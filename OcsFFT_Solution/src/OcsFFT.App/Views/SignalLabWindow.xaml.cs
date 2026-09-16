@@ -27,14 +27,26 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class SignalLabWindow : Window
     {
-        /// <summary>One editable tone row (strings — parsed tolerantly).</summary>
+        /// <summary>
+        /// One editable tone row (strings — parsed tolerantly). Members are
+        /// PROPERTIES: WPF bindings cannot target fields (they would bind
+        /// to nothing and silently never update).
+        /// </summary>
         private sealed class ToneRow
         {
-            public string FrequencyText = "1000";
-            public string AmplitudeText = "1";
-            public string PhaseText = "0";
-            public string DutyText = "0.5";
-            public int ShapeIndex;
+            public string FrequencyText { get; set; }
+            public string AmplitudeText { get; set; }
+            public string PhaseText { get; set; }
+            public string DutyText { get; set; }
+            public int ShapeIndex { get; set; }
+
+            public ToneRow()
+            {
+                FrequencyText = "1000";
+                AmplitudeText = "1";
+                PhaseText = "0";
+                DutyText = "0.5";
+            }
         }
 
         private const int PreviewSamples = 65536;

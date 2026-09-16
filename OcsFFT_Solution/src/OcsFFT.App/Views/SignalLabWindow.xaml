@@ -1,7 +1,7 @@
 ﻿<Window x:Class="Enf.OcsFFT.App.Views.SignalLabWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
         Title="Signal Lab — Create · Preview · Record · Replay"
         Width="1180" Height="720"
         WindowStartupLocation="CenterOwner"

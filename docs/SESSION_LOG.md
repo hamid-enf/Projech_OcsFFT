@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–2 ✅ · **3 🔶 Signal Lab** — data spine + recipes + digital sources + channel architecture + **in-app Test button** done; UI (Signal Lab window, scope views) next |
-| **What's next** | ENF: `git pull` → Rebuild (round 12: AutoRange member/type shadowing) → self-test + **View → Signal Lab…** walkthrough (create → Preview → Play → Record → Save/Open .enfcap) → report. Then Phase 4 scope views. |
+| **What's next** | ENF: `git pull` → Rebuild (round 13: cross-assembly xmlns + ToneRow fields→properties) → self-test + **View → Signal Lab…** walkthrough → report. Then Phase 4 scope views. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -482,6 +482,23 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 **Static suite extended:** member/type-shadowing check — in every OcsFFT.Charting C# file, declared members whose names collide with SciChart type names used bare in that file are flagged. Project scans clean.
 
 **Next session should:** ENF rebuild → self-test + Signal Lab walkthrough; then Phase 4.
+
+---
+
+## Session 3.6 — 2026-09-16 — "Build round 13: cross-assembly xmlns + the binding-to-fields trap"
+
+**Reported by ENF:** `MC3074: 'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views'` + warning `CS0649: ToneRow.ShapeIndex never assigned`.
+
+**Root causes (two, both mine):**
+
+1. **clr-namespace without `;assembly=` only resolves in the SAME assembly.** SignalLabWindow (App) referenced the Charting control without `;assembly=Enf.OcsFFT.Charting` — the previous views (ConnectionBar etc.) were same-assembly, so the pattern looked fine. Fixed: `clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting`.
+2. **CS0649 was a real runtime bug in disguise:** WPF `{Binding}` cannot target public FIELDS — only properties. ToneRow exposed fields, so every tone TextBox/ComboBox would have bound to nothing (silently empty, never updating). Converted all five members to auto-properties `{ get; set; }` with constructor defaults.
+
+**Static suite extended:**
+- clr-namespace check: cross-assembly namespace references must carry `;assembly=`; local ones must not.
+- Review rule recorded: classes used as ItemsSource rows with `{Binding}` templates must expose properties, not fields (grep-level check; ToneRow was the only case).
+
+**Next session should:** ENF rebuild → self-test + Signal Lab walkthrough (tone rows must now actually bind: edit frequency, see the validation line update); then Phase 4.
 
 ---
 
