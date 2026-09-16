@@ -1878,6 +1878,32 @@ namespace Enf.OcsFFT.Core
                 e2.CopySpectrumRe(), e2.CopySpectrumIm(), null, Fs2, WindowKind.Rect, 8);
             SelfTest.Check(rmHalf.FundamentalAmplitude == r2.FundamentalAmplitude,
                 "one-sided buffer path equals the full-spectrum path");
+
+            // --------------------------------------------------------------
+            // K. Window compensation (display reconstruction of the frame).
+            // --------------------------------------------------------------
+            double[] compRect = WindowFunctions.Compensate(WindowKind.Rect, two, 0.25);
+            bool rectIdentity = true;
+            for (int i = 0; i < N2; i++)
+            {
+                if (compRect[i] != two[i]) { rectIdentity = false; break; }
+            }
+            SelfTest.Check(rectIdentity, "rect compensation is the identity (window = 1)");
+
+            var hannFrame = new double[N2];
+            for (int i = 0; i < N2; i++) hannFrame[i] = WindowFunctions.Value(WindowKind.Hann, i, N2);
+            double[] compHann = WindowFunctions.Compensate(WindowKind.Hann, hannFrame, 0.25);
+            int ones = 0;
+            for (int i = 0; i < N2; i++)
+            {
+                if (compHann[i] == 1.0) ones++;
+                else if (compHann[i] != 0.0) ones = -1000;
+            }
+            SelfTest.Check(ones == 683, "Hann compensation reconstructs exactly inside the guard (683 of 1024 at guard 0.25)",
+                "ones=" + ones.ToString(CultureInfo.InvariantCulture));
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { WindowFunctions.Compensate(WindowKind.Hann, hannFrame, 0.0); },
+                "compensation rejects a non-positive guard");
         }
 
         private static double BinAmplitude(SpectrumEditor editor, int bin)

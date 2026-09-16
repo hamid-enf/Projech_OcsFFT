@@ -94,5 +94,26 @@ namespace Enf.OcsFFT.Core.Fft
             }
             return output;
         }
+
+        /// <summary>
+        /// Undo the window for DISPLAY reconstruction: frame[n] / w[n] where
+        /// the window is at least <paramref name="guard"/> (0..1), and 0
+        /// outside that region (the window is too small there to divide
+        /// honestly — those samples are shown as 0, never extrapolated).
+        /// Exact inverse of Apply inside the guard region; used by the FFT
+        /// Analyzer to show the edited IFFT frame on the signal's own scale.
+        /// </summary>
+        public static double[] Compensate(WindowKind kind, double[] frame, double guard)
+        {
+            if (frame == null) throw new ArgumentNullException("frame");
+            if (guard <= 0 || guard > 1) throw new ArgumentOutOfRangeException("guard");
+            double[] output = new double[frame.Length];
+            for (int n = 0; n < frame.Length; n++)
+            {
+                double w = Value(kind, n, frame.Length);
+                output[n] = w >= guard ? frame[n] / w : 0.0;
+            }
+            return output;
+        }
     }
 }

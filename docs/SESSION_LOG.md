@@ -774,6 +774,23 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.20 — 2026-09-17 — "R23: the real Y-axis culprit — the waveform chart showed the WINDOWED frame"
+
+**ENF's run (R22 build):** self-test error gone (357/0 implied), but "the Y axis in the FFT part is still not fixed". Second workspace recycle this session happened before the fix — recovered from the pushed branch (fetch + reset), zero loss.
+
+**Root cause (missed in R22):** the R22 fix pinned ONLY the spectrum chart's Y. The actual "traces very small in height" complaint was about the WAVEFORM chart (bottom), which kept auto-Y over the IFFT frame — and that frame is the WINDOWED signal: the Hann window tapers it to 0 at both ends, so versus the scope's view of the same signal the trace reads as collapsed in height. An axis-range fix cannot repair that; the displayed DOMAIN was wrong for the user's mental model.
+
+**Fix (display-domain, honest):**
+
+1. `WindowFunctions.Compensate(kind, frame, guard)` — exact inverse of Apply where the window >= guard (0..1), 0 outside (never extrapolated). Mirror-verified: compensated IFFT frame == raw signal to 2.4e-15 inside the guard (Hann demo, 43691/65536 samples at guard 0.25); guard-region count for the N=1024 Hann test = 683 exactly.
+2. Waveform chart: cyan = the RAW analyzed block (scope view, full height, always); orange = the edited IFFT frame COMPENSATED for display, shown only when the spectrum is modified. New façade primitive `SimpleLineChart.ClearLine(line)` for per-line detach.
+3. Spectrum chart: Y now hugs the data (max bin + 6 dB, floor - 6 dB, span bounded 20..160 dB, never below -240) — demo view ≈ [-107.9, +5.4], the 5.1 look; still immune to the R22 -240 stretch. Reference (cyan) line appears only when modified; orange = current.
+4. +3 self-test checks (suite 360): rect compensation identity; Hann guard reconstruction 683/1024; guard validation.
+
+**ENF re-run:** pull -> sync-check (`git log --oneline -1` = newest) -> Rebuild -> self-test 360/0 -> FFT Analyzer -> Demo -> Analyze: the waveform now shows the full-height sine (cyan); after a Notch 2000/30/10 the orange reconstruction appears (full height, edit applied; the ~8 % edge regions where the window < 0.25 show as 0 — labeled in the chart header). If any view still looks wrong: screenshot + which chart.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

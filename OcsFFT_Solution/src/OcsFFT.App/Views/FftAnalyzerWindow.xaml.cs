@@ -42,6 +42,11 @@ namespace Enf.OcsFFT.App.Views
         private double[] _editedFrame;
         private double _analysisFs;
         private WindowKind _analysisWindow;
+        private double[] _rawBlock;
+
+        /// <summary>Window guard for the display reconstruction (below it the
+        /// window cannot be divided honestly; those samples show as 0).</summary>
+        private const double DisplayWindowGuard = 0.25;
 
         public FftAnalyzerWindow(PerformanceProfile profile)
         {
@@ -153,6 +158,7 @@ namespace Enf.OcsFFT.App.Views
             // forward transform (editing the previous analysis is discarded).
             _analysisFs = fs;
             _analysisWindow = SelectedWindow();
+            _rawBlock = samples;
             _editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs);
             _originalDb = (double[])result.Db.Clone();
             _originalFrame = _editor.OriginalWaveform();
@@ -215,28 +221,52 @@ namespace Enf.OcsFFT.App.Views
             SpectrumResult m = SpectrumAnalyzer.MeasureFromSpectrum(
                 _editedRe, _editedIm, _editedFrame, _analysisFs, _analysisWindow, 8);
 
-            // Spectrum: X pinned to 0..fs/2; Y pinned to a bounded, data-driven
-            // window (40..160 dB of span around the measured content) — pure
+            // Spectrum: X pinned to 0..fs/2; Y pinned to a tight, data-hugging
+            // window — 6 dB above the strongest bin, 6 dB below the noise
+            // floor, span bounded to 20..160 dB and never below -240. Pure
             // auto-range would stretch to the -240 dB floor whenever an edit
-            // zeroes bins and squash the visible trace. Zoom modifiers remain
-            // available for full-range inspection.
-            double peakDb = m.FundamentalAmplitude > 0
-                ? 20.0 * Math.Log10(m.FundamentalAmplitude) : -60.0;
-            double yMax = Math.Max(0.0, peakDb + 6.0);
-            double yMin = m.NoiseFloorDb - 30.0;
-            if (yMin > yMax - 40.0) yMin = yMax - 40.0;
+            // zeroes bins (the R22 squash); zoom modifiers remain available.
+            double dataMaxDb = SpectrumAnalyzer.DbFloor;
+            for (int k = 0; k < m.Db.Length; k++)
+            {
+                if (m.Db[k] > dataMaxDb) dataMaxDb = m.Db[k];
+            }
+            double yMax = dataMaxDb + 6.0;
+            double yMin = m.NoiseFloorDb - 6.0;
+            if (yMin > yMax - 20.0) yMin = yMax - 20.0;
             if (yMin < yMax - 160.0) yMin = yMax - 160.0;
             if (yMin < SpectrumAnalyzer.DbFloor) yMin = SpectrumAnalyzer.DbFloor;
+            if (yMax <= yMin) yMax = yMin + 20.0;
             SpectrumChart.SetAxisAutoRange(false, false);
             SpectrumChart.SetXRange(0, _analysisFs / 2);
             SpectrumChart.SetYRange(yMin, yMax);
             SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, _profile.ScopeMaxPointsPerRender);
-            SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, _profile.ScopeMaxPointsPerRender);
+            if (_editor.IsModified)
+            {
+                SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, _profile.ScopeMaxPointsPerRender);
+            }
+            else
+            {
+                SpectrumChart.ClearLine(1);
+            }
 
-            // Waveform: the IFFT round-trip of the analysis frame.
+            // Waveform: cyan = the analyzed signal itself (scope view, full
+            // height); orange = the edited reconstruction — the IFFT frame
+            // with the window COMPENSATED for display (exact division where
+            // the window >= the guard, 0 outside it). The orange trace only
+            // appears once the spectrum is modified.
             WaveformChart.SetAxisAutoRange(true, true);
-            WaveformChart.SetLineData(0, _editedFrame, _analysisFs, _profile.ScopeMaxPointsPerRender);
-            WaveformChart.SetLineData(1, _originalFrame, _analysisFs, _profile.ScopeMaxPointsPerRender);
+            WaveformChart.SetLineData(1, _rawBlock, _analysisFs, _profile.ScopeMaxPointsPerRender);
+            if (_editor.IsModified)
+            {
+                double[] reconstructed = WindowFunctions.Compensate(
+                    _analysisWindow, _editedFrame, DisplayWindowGuard);
+                WaveformChart.SetLineData(0, reconstructed, _analysisFs, _profile.ScopeMaxPointsPerRender);
+            }
+            else
+            {
+                WaveformChart.ClearLine(0);
+            }
 
             MeasureText.Text = FormatMeasurements(m);
             UpdateEditorPanels();
@@ -279,7 +309,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_editor.IsModified)
             {
                 EditorStateText.Text = "unmodified";
-                DiffText.Text = "editor: no edits — the orange trace is the unedited spectrum.";
+                DiffText.Text = "editor: no edits — cyan shows the analyzed signal (the edited traces appear once you edit).";
                 return;
             }
 

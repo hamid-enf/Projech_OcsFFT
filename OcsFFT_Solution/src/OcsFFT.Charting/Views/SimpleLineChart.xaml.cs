@@ -132,6 +132,13 @@ namespace Enf.OcsFFT.Charting.Views
             get { return _streaming; }
         }
 
+        /// <summary>Detach one line's data (that line goes blank; the others keep theirs).</summary>
+        public void ClearLine(int line)
+        {
+            CheckLine(line);
+            _lines[line].DataSeries = null;
+        }
+
         /// <summary>Detach all data (chart goes blank; nothing is retained).</summary>
         public void ClearAll()
         {

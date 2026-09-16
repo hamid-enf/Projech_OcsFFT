@@ -117,7 +117,7 @@
             <StackPanel>
                 <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
                 <TextBlock x:Name="DiffText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0" />
-                <TextBlock Text="Honest metrology: frequencies are quantized to the bin resolution fs/N; the fundamental is the largest bin (no sub-bin interpolation in this stage); THD covers harmonics 2..8 below Nyquist; the noise floor is the median of the dB spectrum; DC/RMS are measured on the raw samples (on the edited IFFT frame after an edit). The editor edits the windowed spectrum; the waveform view is its IFFT round-trip (the analysis frame), so the diff compares like with like. Masks and bin edits follow the FFTA library semantics exactly. Nothing is smoothed or invented."
+                <TextBlock Text="Honest metrology: frequencies are quantized to the bin resolution fs/N; the fundamental is the largest bin (no sub-bin interpolation in this stage); THD covers harmonics 2..8 below Nyquist; the noise floor is the median of the dB spectrum; DC/RMS are measured on the raw samples (on the edited IFFT frame after an edit). The editor edits the windowed spectrum; the waveform's cyan trace is the analyzed signal itself and the orange trace is the edited IFFT frame with the window COMPENSATED for display (exact division where the window >= 0.25; samples outside that region show as 0) — the diff metrics are computed on the un-compensated frames. Masks and bin edits follow the FFTA library semantics exactly. Nothing is smoothed or invented."
                            TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
@@ -130,11 +130,11 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="2*" />
             </Grid.RowDefinitions>
-            <GroupBox Grid.Row="0" Header="SPECTRUM dB — orange: edited · cyan: original">
+            <GroupBox Grid.Row="0" Header="SPECTRUM dB — orange: current (edited) · cyan: original (appears when edited)">
                 <charting:SimpleLineChart x:Name="SpectrumChart" />
             </GroupBox>
             <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="Transparent" />
-            <GroupBox Grid.Row="2" Header="WAVEFORM — IFFT round-trip of the analysis frame — orange: edited · cyan: original">
+            <GroupBox Grid.Row="2" Header="WAVEFORM — cyan: analyzed signal · orange: edited reconstruction (window-compensated IFFT round-trip)">
                 <charting:SimpleLineChart x:Name="WaveformChart" />
             </GroupBox>
         </Grid>
