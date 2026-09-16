@@ -74,6 +74,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Scope", ScopeViewTests.Run);
             RunCase("Trigger", TriggerTests.Run);
             RunCase("FFT", FftTests.Run);
+            RunCase("FFT editor", FftEditorTests.Run);
 
             var result = new SelfTestResult
             {

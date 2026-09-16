@@ -354,3 +354,37 @@ native build being present, and numbers agree across host/device.
 was first computed by an independent Python mirror of the engine (same
 algorithm, different implementation) — the same pre-shipment
 verification used for the trigger engine.
+
+### 12.1 Spectrum editor (stage 5.2, Session 3.17)
+
+The differentiator — analysis *plus editing* (absent in all 24 scanned
+competitors). Editing domain = the ONE-SIDED spectrum (bins 0..N/2),
+exactly the FFTA model:
+
+* `SpectrumMask` — C# mirror of `ffta_mask.c`, formula for formula:
+  low/high/band-pass/band-stop/notch creators with inclusive hard bounds,
+  shaped transitions (Rectangular/Hann/Hamming/Blackman/FlatTop/Kaiser/
+  Gaussian `smooth01`), the high-pass DC rule (cutoff > 0 forces the DC
+  bin to 0), delete/extract bin windows clamped at both ends. Band-stop
+  is the exact complement of band-pass; notch(center, bw) ==
+  band-stop(center ± bw/2).
+* `SpectrumEditor` — FFTA-aligned primitives (`ScaleBin` gain =
+  `FFTA_ChangeBinAmplitudeF32`, `RotateBin` = `FFTA_ChangeBinPhaseF32`,
+  `ApplyMask` = `FFTA_ApplyRealMaskF32`), bounded snapshot undo/redo
+  (16 steps, bit-exact), and the one-sided-real IFFT round-trip:
+  enforce Im[0] = Im[N/2] = 0 (`FFTA_EnforceOneSidedRealIfftF32`),
+  rebuild X[N-k] = conj(X[k]), invert (1/N convention). The residual
+  imaginary part is exposed as an honesty metric.
+* `SpectrumAnalyzer.MeasureFromSpectrum` — the full measurement set
+  computed directly from a forward transform (full N-bin or one-sided
+  buffer), so an EDITED spectrum is re-measured without re-windowing;
+  `Analyze` delegates to it (one code path).
+* Waveform domain: the editor edits the WINDOWED spectrum the analyzer
+  produced; IFFT returns that analysis frame in the time domain, and the
+  diff view compares edited vs unedited frames — like with like. Speaker
+  audition is deferred under the standing no-sound-card-output
+  constraint (visual before/after + diff now).
+
+**Verification:** the whole editor stack was mirrored in Python first
+(mask formulas, editing semantics, round-trip); all 38 `FftEditorTests`
+expectations are mirror-produced numbers.

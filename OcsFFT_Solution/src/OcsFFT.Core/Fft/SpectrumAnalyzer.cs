@@ -84,25 +84,84 @@ namespace Enf.OcsFFT.Core.Fft
             if (harmonicCount < 1) harmonicCount = 1;
 
             int n = samples.Length;
-            int half = n / 2;
-
-            // DC + RMS on the RAW samples (before any window — the metrology
-            // reference is the signal itself).
-            double sum = 0;
-            double sumSquares = 0;
-            for (int i = 0; i < n; i++)
-            {
-                sum += samples[i];
-                sumSquares += samples[i] * samples[i];
-            }
-            double dc = sum / n;
-            double rms = Math.Sqrt(sumSquares / n);
 
             // Window + FFT.
             double[] windowed = WindowFunctions.Apply(window, samples);
             double[] re = (double[])windowed.Clone();
             double[] im = new double[n];
             FftEngine.Forward(re, im);
+
+            // Measurements — DC/RMS are computed inside on the RAW samples
+            // (the waveform parameter IS the raw block here; the metrology
+            // reference is the signal itself, never the windowed frame).
+            // The result keeps the FULL transform for the editor.
+            return MeasureFromSpectrum(re, im, samples, sampleRateHz, window, harmonicCount);
+        }
+
+        /// <summary>
+        /// Compute the full measurement set directly from a forward
+        /// transform — used by Analyze and by the spectrum editor to
+        /// re-measure an EDITED spectrum without re-windowing. re/im must
+        /// hold at least N/2+1 bins (full-length arrays are fine — only
+        /// the one-sided prefix is read). DC/RMS come from the given
+        /// waveform (raw samples for Analyze, the IFFT frame for editor
+        /// results); pass null to skip them (reported as 0).
+        /// </summary>
+        public static SpectrumResult MeasureFromSpectrum(double[] re, double[] im,
+                                                         double[] waveform,
+                                                         double sampleRateHz,
+                                                         WindowKind window, int harmonicCount)
+        {
+            if (re == null) throw new ArgumentNullException("re");
+            if (im == null) throw new ArgumentNullException("im");
+            if (re.Length != im.Length) throw new ArgumentException("re/im must have equal length.");
+            // Accept either a full N-bin transform (power of two) or a
+            // one-sided N/2+1 buffer (the editor's domain).
+            int n;
+            if (FftEngine.IsPowerOfTwo(re.Length))
+            {
+                n = re.Length;
+            }
+            else
+            {
+                n = 2 * (re.Length - 1);
+                if (n < 2 || !FftEngine.IsPowerOfTwo(n))
+                {
+                    throw new ArgumentException("Spectrum length must be N (power of two) or N/2+1, got " + re.Length + ".");
+                }
+            }
+            int half = n / 2;
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (harmonicCount < 1) harmonicCount = 1;
+
+            double dc = 0;
+            double rms = 0;
+            if (waveform != null)
+            {
+                if (waveform.Length != n)
+                {
+                    throw new ArgumentException("Waveform must have one sample per FFT bin (N = " + n + ").");
+                }
+                double sum = 0;
+                double sumSquares = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    sum += waveform[i];
+                    sumSquares += waveform[i] * waveform[i];
+                }
+                dc = sum / n;
+                rms = Math.Sqrt(sumSquares / n);
+            }
+
+            return MeasureCore(re, im, n, dc, rms, sampleRateHz, window, harmonicCount);
+        }
+
+        private static SpectrumResult MeasureCore(double[] re, double[] im, int n,
+                                                  double dc, double rms,
+                                                  double sampleRateHz,
+                                                  WindowKind window, int harmonicCount)
+        {
+            int half = n / 2;
 
             // Single-sided CG-compensated amplitude spectrum.
             double cg = WindowFunctions.CoherentGain(window);

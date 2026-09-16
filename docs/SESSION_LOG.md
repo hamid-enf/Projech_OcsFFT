@@ -718,6 +718,30 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.17 — 2026-09-16 — "Phase 5 stage 5.2: the spectrum EDITOR — masks, bin editing, IFFT round-trip"
+
+**ENF gave the go-ahead** (stage 5.1 ACCEPTED: self-test 315/0, demo readings bit-exact, .enfcap open confirmed working).
+
+**Sandbox event first:** between the R20 push and ENF's replies the workspace was RECYCLED — `/home/user/Projech_OcsFFT` replaced by a fresh single-commit clone (base `adb46fd`, archives only). Recovery: `git fetch origin arena/01a0aa09-projech-ocsfft` -> `git reset --hard FETCH_HEAD` -> full tree back at the pushed tip, zero work lost (every stage is pushed immediately). Recovery recorded in 3.16's addendum; always re-verify `git log --oneline -1` after a suspicious gap.
+
+**Design (FFTA-aligned by construction):** the editing domain is the ONE-SIDED spectrum (bins 0..N/2) — FFTA's own model. Read `libs/FFT_lib` headers first: `ffta_mask.h` (mask creators over the one-sided buffer with `FFTA_MaskShape` transitions), `ffta_spectrum_edit.h` (Delete/ExtractBins with width, ChangeBinAmplitude = RELATIVE gain, ChangeBinPhase = RELATIVE rotation), `ffta_ifft.h` (`FFTA_IFFTRealF32` + `FFTA_EnforceOneSidedRealIfftF32`: zero Im[0]/Im[N/2], conjugate reconstruction at IFFT time). The C# editor mirrors all of it so stage 5.3's bit-exactness harness is meaningful.
+
+**Delivered:**
+
+1. `Core/Fft/SpectrumMask.cs` — exact transcription of `ffta_mask.c` (smooth01 per shape incl. the FlatTop cubic smoothstep, the Kaiser smoothstep, the Hamming (raw-0.08)/0.92 normalization, the Gaussian sigma=0.35 base correction; inclusive hard bounds; high-pass kills the DC bin iff cutoff > 0; band-stop = complement; notch = band-stop centered; delete/extract windows clamped). Validation mirrors FFTA_ERR_BAD_CONFIG.
+2. `Core/Fft/SpectrumEditor.cs` — one-sided editing domain built from `SpectrumResult.Re/Im` (prefix), FFTA primitives (ScaleBin/RotateBin/ApplyMask), bounded snapshot undo/redo (limit 16, bit-exact, redo cleared on new edit, reset is undoable), `ToWaveform` = enforce + conjugate build + `FftEngine.Inverse` with `LastInverseImaginaryResidue` exposed, `Diff` (bins changed, max dB delta, frame RMS before/after, error RMS).
+3. `Core/Fft/SpectrumAnalyzer.cs` — refactored: `Analyze` now delegates to a new public `MeasureFromSpectrum(re, im, waveform, ...)` which accepts full N-bin OR one-sided N/2+1 buffers; the editor re-measures edited spectra WITHOUT re-windowing. Analyze's outputs are unchanged (same code path — all 315 prior checks must stay green).
+4. `FftEditorTests` (+38 checks, suite 353): round-trip identity + residue; unity-mask bit-identity; hard LP (inclusive cutoff bin, fundamental survives, H2/H3 gone, THD~0); notch (removes exactly the 2 kHz tone, error RMS 0.008660 = the windowed tone's RMS); high-pass DC rule both ways; band-stop complement; notch identity; delete/extract clamping; all 7 transition shapes at the midpoint (Rectangular = delayed step — FFTA quirk pinned); bin gain/rotation exactness on a coherent two-tone; edited-frame RMS exact; re-measure harmonic coincidence (THD 85.714 %); undo/redo/reset bit-exact; undo depth bounded; rotated-DC dropped by enforcement (FFTA behaviour); validation; full-vs-one-sided path equality.
+5. `App/Views/FftAnalyzerWindow` — EDITOR panel (mask kind + shape + transition + kind-dependent fields, bin f/amplitude/phase editing in analyzer display units, Zero bin, Undo/Redo/Reset + state), dual charts via the façade (spectrum dB + IFFT waveform; orange = edited, cyan = original), measurements re-rendered from the edited spectrum, honest edit-diff line (bins changed · max |dB| · frame RMS before/after · removed/added RMS · imag residue). Speaker audition DEFERRED (standing no-sound-card-output constraint — visual before/after + diff delivered instead; one decision away if ENF wants playback).
+
+**Mirror-first discipline held:** the whole editor stack was mirrored in Python (mirror52: NetRandom + demo + masks + editor) and every test expectation verified before the C# was written. Notable mirror catches/confirmations: the notch error-RMS is the WINDOWED tone RMS (0.02/sqrt(2) x sqrt(mean(w^2)) = 0.008660), Rectangular transitions are delayed steps, and the LP boundary bin 2048 (= 1500.0 Hz exactly) is inclusive.
+
+**Stage 5.2 test recipe (ENF):** pull -> sync-check (`git log --oneline -1` = newest, `git status` clean) -> **Rebuild Solution** -> 1) self-test: 353 passed / 0 failed (new section "FFT / editor: masks, bins, IFFT round-trip"); 2) FFT Analyzer -> Demo signal -> Analyze -> apply a Notch at 2000 Hz width 30 transition 10 (shape Hann) -> the 2 kHz tone disappears from the orange spectrum, H2 -> 0 in the measurements, the waveform diff shows the removed tone, error RMS ~ 0.0087; 3) Undo -> everything back; Redo -> re-applied; 4) bin edit: f=1000, amplitude 0.5 -> Set bin -> A1 reads ~0.465 (0.9304 x 0.5); 5) Low-pass 1500 (Rectangular, transition 0) -> H2/H3 vanish, THD ~ 0.
+
+**Next session should:** ENF hands-on 5.2 -> fixes if any -> then the ROADMAP order: FFTA native P/Invoke + bit-exactness harness (5.3), or the spectrum-view extras (log axis, averaging) per ENF's priority.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

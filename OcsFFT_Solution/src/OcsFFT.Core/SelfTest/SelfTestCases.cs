@@ -1596,4 +1596,296 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+
+    // =====================================================================
+    // FFT editor (stage 5.2): FFTA-aligned masks, bin editing, the
+    // one-sided-real IFFT round-trip, bounded undo/redo. Every numeric
+    // expectation was verified against the independent Python mirror
+    // (mirror52) BEFORE these tests were written.
+    // =====================================================================
+    internal static class FftEditorTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("FFT / editor: masks, bins, IFFT round-trip");
+
+            // --------------------------------------------------------------
+            // Shared demo signal — the analyzer view's declared source.
+            // --------------------------------------------------------------
+            const int Nd = 65536;
+            const double FsD = 48000;
+            var gen = new SignalGenerator(FsD, new[]
+            {
+                new Tone(1000, 1.0, 0),
+                new Tone(2000, 0.02, 0),
+                new Tone(3000, 0.05, 0)
+            }, 0.001, 0, 0x454E46);
+            double[] demo = gen.Generate(Nd);
+            SpectrumResult rd = SpectrumAnalyzer.Analyze(demo, FsD, WindowKind.Hann, 8);
+
+            // --------------------------------------------------------------
+            // A. Unedited round-trip + unity mask.
+            // --------------------------------------------------------------
+            var ed = new SpectrumEditor(rd.Re, rd.Im, Nd, FsD);
+            double[] frame0 = ed.OriginalWaveform();
+            double[] w = ed.ToWaveform();
+            double maxErr = 0;
+            for (int i = 0; i < Nd; i++)
+            {
+                double e = Math.Abs(w[i] - frame0[i]);
+                if (e > maxErr) maxErr = e;
+            }
+            SelfTest.Check(maxErr < 1e-12, "unedited IFFT round-trip is identity",
+                "maxErr=" + maxErr.ToString("E2", CultureInfo.InvariantCulture));
+            SelfTest.Check(ed.LastInverseImaginaryResidue < 1e-10, "inverse imaginary residue ~ 0",
+                ed.LastInverseImaginaryResidue.ToString("E2", CultureInfo.InvariantCulture));
+            SelfTest.Check(!ed.IsModified, "fresh editor reports unmodified");
+
+            ed.ApplyMask(SpectrumMask.Unity(Nd / 2 + 1));
+            double[] reU = ed.CopySpectrumRe();
+            double[] reO = ed.CopyOriginalSpectrumRe();
+            bool unitySame = true;
+            for (int k = 0; k < reU.Length; k++)
+            {
+                if (reU[k] != reO[k]) { unitySame = false; break; }
+            }
+            SelfTest.Check(unitySame, "unity mask leaves the spectrum bit-identical");
+            SelfTest.Check(ed.CanUndo && !ed.IsModified, "unity mask is undoable but is no modification");
+            ed.Undo();
+
+            // --------------------------------------------------------------
+            // B. Hard low-pass: inclusive cutoff, harmonics removed.
+            // --------------------------------------------------------------
+            double[] lp = SpectrumMask.LowPass(Nd, FsD, 1500, 0, MaskShape.Rectangular);
+            SelfTest.Check(lp[2048] == 1.0, "low-pass keeps the exact cutoff bin (inclusive)");
+            SelfTest.Check(lp[2049] == 0.0, "low-pass zeroes the bin just above cutoff");
+            SelfTest.Check(lp[0] == 1.0, "low-pass keeps DC");
+            ed.ApplyMask(lp);
+            SpectrumResult ml = SpectrumAnalyzer.MeasureFromSpectrum(
+                ed.CopySpectrumRe(), ed.CopySpectrumIm(), null, FsD, WindowKind.Hann, 8);
+            SelfTest.Check(Math.Abs(ml.FundamentalHz - 999.76) < 0.01 && Math.Abs(ml.FundamentalAmplitude - 0.9304) < 0.0005,
+                "after low-pass: fundamental survives untouched",
+                "f0=" + ml.FundamentalHz.ToString("F2", CultureInfo.InvariantCulture) +
+                " A1=" + ml.FundamentalAmplitude.ToString("F4", CultureInfo.InvariantCulture));
+            SelfTest.Check(ml.HarmonicAmplitudes[0] == 0 && ml.HarmonicAmplitudes[1] == 0 && ml.ThdPercent < 1e-9,
+                "after low-pass: H2/H3 gone, THD ~ 0");
+            ed.Undo();
+
+            // --------------------------------------------------------------
+            // C. Notch removes exactly its tone (shaped transition).
+            // --------------------------------------------------------------
+            double[] nt = SpectrumMask.Notch(Nd, FsD, 2000, 30, 10, MaskShape.Hann);
+            SelfTest.Check(nt[2730] == 0.0, "notch gain at the H2 bin is 0");
+            ed.ApplyMask(nt);
+            SpectrumResult mn = SpectrumAnalyzer.MeasureFromSpectrum(
+                ed.CopySpectrumRe(), ed.CopySpectrumIm(), null, FsD, WindowKind.Hann, 8);
+            SelfTest.Check(Math.Abs(mn.FundamentalAmplitude - 0.9304) < 0.0005
+                && Math.Abs(mn.HarmonicAmplitudes[1] - 0.0250) < 0.0002,
+                "notch leaves the fundamental and the 3 kHz tone",
+                "A1=" + mn.FundamentalAmplitude.ToString("F4", CultureInfo.InvariantCulture) +
+                " H3=" + mn.HarmonicAmplitudes[1].ToString("F4", CultureInfo.InvariantCulture));
+            SelfTest.Check(mn.HarmonicAmplitudes[0] < 1e-12, "notch removes the 2 kHz tone",
+                mn.HarmonicAmplitudes[0].ToString("E2", CultureInfo.InvariantCulture));
+            double[] wN = ed.ToWaveform();
+            SpectrumEditDiff df = ed.Diff(frame0, wN);
+            SelfTest.Check(df.BinsChanged > 27 && df.MaxDeltaDb > 200,
+                "diff sees the notch (stop band + transition skirt)",
+                "bins=" + df.BinsChanged + " maxDelta=" + df.MaxDeltaDb.ToString("F1", CultureInfo.InvariantCulture) + " dB");
+            SelfTest.Check(Math.Abs(df.ErrorRms - 0.008660) < 1e-4,
+                "error RMS = RMS of the windowed 2 kHz tone",
+                df.ErrorRms.ToString("F6", CultureInfo.InvariantCulture));
+            ed.Undo();
+
+            // --------------------------------------------------------------
+            // D. High-pass vs DC (FFTA semantics).
+            // --------------------------------------------------------------
+            double[] hp = SpectrumMask.HighPass(Nd, FsD, 100, 0, MaskShape.Rectangular);
+            SelfTest.Check(hp[0] == 0.0, "high-pass with cutoff > 0 kills the DC bin");
+            double[] hp0 = SpectrumMask.HighPass(Nd, FsD, 0, 0, MaskShape.Rectangular);
+            SelfTest.Check(hp0[0] == 1.0, "high-pass with cutoff = 0 keeps DC (FFTA rule)");
+            ed.ApplyMask(hp);
+            double[] wH = ed.ToWaveform();
+            double mean = 0;
+            for (int i = 0; i < Nd; i++) mean += wH[i];
+            mean /= Nd;
+            SelfTest.Check(Math.Abs(mean) < 1e-12, "high-passed frame has zero mean",
+                mean.ToString("E2", CultureInfo.InvariantCulture));
+            ed.Undo();
+
+            // --------------------------------------------------------------
+            // E. Mask algebra.
+            // --------------------------------------------------------------
+            double[] bp = SpectrumMask.BandPass(Nd, FsD, 1000, 3000, 0, MaskShape.Rectangular);
+            double[] bs = SpectrumMask.BandStop(Nd, FsD, 1000, 3000, 0, MaskShape.Rectangular);
+            double maxSum = 0;
+            for (int k = 0; k < bp.Length; k++)
+            {
+                double d2 = Math.Abs(bp[k] + bs[k] - 1.0);
+                if (d2 > maxSum) maxSum = d2;
+            }
+            SelfTest.Check(maxSum < 1e-15, "band-stop is the exact complement of band-pass");
+            double[] nt2 = SpectrumMask.Notch(Nd, FsD, 2000, 30, 0, MaskShape.Rectangular);
+            double[] bs2 = SpectrumMask.BandStop(Nd, FsD, 1985, 2015, 0, MaskShape.Rectangular);
+            bool notchEqual = true;
+            for (int k = 0; k < nt2.Length; k++)
+            {
+                if (nt2[k] != bs2[k]) { notchEqual = false; break; }
+            }
+            SelfTest.Check(notchEqual, "notch(center, bw) == band-stop(center - bw/2, center + bw/2)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { SpectrumMask.BandPass(Nd, FsD, 3000, 1000, 0, MaskShape.Rectangular); },
+                "band-pass rejects an inverted band");
+
+            // --------------------------------------------------------------
+            // F. Delete/extract bin windows (clamped at both ends).
+            // --------------------------------------------------------------
+            int halfD = Nd / 2;
+            double[] dl = SpectrumMask.DeleteBins(halfD + 1, new[] { 0, 5, halfD }, 2);
+            SelfTest.Check(dl[0] == 0 && dl[1] == 0 && dl[2] == 0 && dl[3] == 0 && dl[4] == 1,
+                "delete mask windows clamp at bin 0 (bin-5 window reaches bin 3)");
+            SelfTest.Check(dl[halfD - 3] == 1 && dl[halfD - 2] == 0 && dl[halfD] == 0,
+                "delete mask windows clamp at Nyquist");
+            double[] xl = SpectrumMask.ExtractBins(halfD + 1, new[] { 0, 5, halfD }, 2);
+            bool complement = true;
+            for (int k = 0; k < xl.Length; k++)
+            {
+                if (Math.Abs(1.0 - dl[k] - xl[k]) > 1e-15) { complement = false; break; }
+            }
+            SelfTest.Check(complement, "extract mask is the complement of the delete mask");
+
+            // --------------------------------------------------------------
+            // G. Transition shapes (LP cutoff 1000, transition 500; bin 1707
+            //    = 1250.24 Hz, t = 0.5005; bin 2185 = 1600 Hz, beyond).
+            // --------------------------------------------------------------
+            double gHann = SpectrumMask.LowPass(Nd, FsD, 1000, 500, MaskShape.Hann)[1707];
+            double gHamming = SpectrumMask.LowPass(Nd, FsD, 1000, 500, MaskShape.Hamming)[1707];
+            double gBlackman = SpectrumMask.LowPass(Nd, FsD, 1000, 500, MaskShape.Blackman)[1707];
+            double gFlatTop = SpectrumMask.LowPass(Nd, FsD, 1000, 500, MaskShape.FlatTop)[1707];
+            double gKaiser = SpectrumMask.LowPass(Nd, FsD, 1000, 500, MaskShape.Kaiser)[1707];
+            double gGaussian = SpectrumMask.LowPass(Nd, FsD, 1000, 500, MaskShape.Gaussian)[1707];
+            SelfTest.Check(Math.Abs(gHann - 0.4992) < 0.002 && Math.Abs(gHamming - 0.4992) < 0.002
+                && Math.Abs(gFlatTop - 0.4991) < 0.002 && Math.Abs(gKaiser - 0.4993) < 0.002,
+                "Hann/Hamming/FlatTop/Kaiser transitions pass ~0.5 at the midpoint",
+                gHann.ToString("F4", CultureInfo.InvariantCulture) + "/" + gHamming.ToString("F4", CultureInfo.InvariantCulture)
+                + "/" + gFlatTop.ToString("F4", CultureInfo.InvariantCulture) + "/" + gKaiser.ToString("F4", CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(gBlackman - 0.6592) < 0.002 && Math.Abs(gGaussian - 0.6498) < 0.002,
+                "Blackman/Gaussian transitions sit higher at the midpoint",
+                gBlackman.ToString("F4", CultureInfo.InvariantCulture) + "/" + gGaussian.ToString("F4", CultureInfo.InvariantCulture));
+            double[] gRect = SpectrumMask.LowPass(Nd, FsD, 1000, 500, MaskShape.Rectangular);
+            SelfTest.Check(gRect[1707] == 1.0 && gRect[2185] == 0.0,
+                "rectangular shape = delayed step inside the transition (FFTA smooth01)");
+
+            // --------------------------------------------------------------
+            // H. Bin editing primitives (coherent two-tone, N = 1024, Rect).
+            // --------------------------------------------------------------
+            const int N2 = 1024;
+            const double Fs2 = 1024;
+            var two = new double[N2];
+            for (int i = 0; i < N2; i++)
+            {
+                two[i] = 0.7 * Math.Sin(2.0 * Math.PI * 100 * i / N2)
+                       + 0.3 * Math.Sin(2.0 * Math.PI * 300 * i / N2);
+            }
+            SpectrumResult r2 = SpectrumAnalyzer.Analyze(two, Fs2, WindowKind.Rect, 8);
+            var e2 = new SpectrumEditor(r2.Re, r2.Im, N2, Fs2);
+            SelfTest.Check(Math.Abs(BinAmplitude(e2, 100) - 0.7) < 1e-9
+                && Math.Abs(BinAmplitude(e2, 300) - 0.3) < 1e-9,
+                "two-tone reference amplitudes at the exact bins");
+
+            e2.ScaleBin(100, 0.5);
+            SelfTest.Check(Math.Abs(BinAmplitude(e2, 100) - 0.35) < 1e-12,
+                "bin gain scales the amplitude exactly",
+                BinAmplitude(e2, 100).ToString("F6", CultureInfo.InvariantCulture));
+            double phi0 = Math.Atan2(e2.CopySpectrumIm()[300], e2.CopySpectrumRe()[300]);
+            e2.RotateBin(300, Math.PI / 2);
+            double phi1 = Math.Atan2(e2.CopySpectrumIm()[300], e2.CopySpectrumRe()[300]);
+            SelfTest.Check(Math.Abs(phi1) < 1e-9 && Math.Abs(phi0 + Math.PI / 2) < 1e-9,
+                "bin rotation shifts the phase by the given angle",
+                Math.Abs(phi1 - phi0 - Math.PI / 2).ToString("E2", CultureInfo.InvariantCulture) + " rad");
+
+            double[] w2 = e2.ToWaveform();
+            double rms2 = 0;
+            for (int i = 0; i < N2; i++) rms2 += w2[i] * w2[i];
+            rms2 = Math.Sqrt(rms2 / N2);
+            SelfTest.Check(Math.Abs(rms2 - Math.Sqrt((0.35 * 0.35 + 0.3 * 0.3) / 2)) < 1e-9,
+                "edited frame RMS is exact", rms2.ToString("F9", CultureInfo.InvariantCulture));
+
+            SpectrumResult m2 = SpectrumAnalyzer.MeasureFromSpectrum(
+                e2.CopySpectrumRe(), e2.CopySpectrumIm(), w2, Fs2, WindowKind.Rect, 8);
+            SelfTest.Check(Math.Abs(m2.FundamentalAmplitude - 0.35) < 1e-9
+                && Math.Abs(m2.ThdPercent - 100.0 * 0.3 / 0.35) < 0.001,
+                "re-measuring the edited spectrum (H3 lands on the 300-bin)",
+                "A1=" + m2.FundamentalAmplitude.ToString("F4", CultureInfo.InvariantCulture) +
+                " THD=" + m2.ThdPercent.ToString("F3", CultureInfo.InvariantCulture) + " %");
+
+            // Undo x2 restores bit-exactly, redo re-applies, reset returns home.
+            e2.Undo();
+            e2.Undo();
+            SelfTest.Check(e2.CopySpectrumRe()[100] == r2.Re[100]
+                && Math.Abs(Math.Atan2(e2.CopySpectrumIm()[300], e2.CopySpectrumRe()[300]) + Math.PI / 2) < 1e-9,
+                "undo restores the pre-edit spectrum bit-exactly");
+            e2.Redo();
+            SelfTest.Check(Math.Abs(BinAmplitude(e2, 100) - 0.35) < 1e-12, "redo re-applies the edit");
+            e2.Reset();
+            SelfTest.Check(!e2.IsModified && e2.CopySpectrumRe()[100] == r2.Re[100],
+                "reset returns to the analysis-time spectrum");
+
+            // Undo depth is bounded.
+            var e4 = new SpectrumEditor(r2.Re, r2.Im, N2, Fs2);
+            for (int i = 0; i < 20; i++) e4.ScaleBin(5, 1.0);
+            int undone = 0;
+            while (e4.Undo()) undone++;
+            SelfTest.CheckEqual(SpectrumEditor.UndoLimit, undone, "undo depth is bounded at the limit");
+
+            // --------------------------------------------------------------
+            // I. Rotating DC then inverting drops it (FFTA enforcement).
+            // --------------------------------------------------------------
+            var dcSig = new double[N2];
+            for (int i = 0; i < N2; i++) dcSig[i] = 0.25 + 0.5 * Math.Sin(2.0 * Math.PI * 50 * i / N2);
+            SpectrumResult r3 = SpectrumAnalyzer.Analyze(dcSig, Fs2, WindowKind.Rect, 8);
+            var e3 = new SpectrumEditor(r3.Re, r3.Im, N2, Fs2);
+            double[] w3orig = e3.OriginalWaveform();
+            double mean0 = 0;
+            for (int i = 0; i < N2; i++) mean0 += w3orig[i];
+            mean0 /= N2;
+            e3.RotateBin(0, Math.PI / 2);
+            double[] w3 = e3.ToWaveform();
+            double mean3 = 0;
+            for (int i = 0; i < N2; i++) mean3 += w3[i];
+            mean3 /= N2;
+            SelfTest.Check(Math.Abs(mean0 - 0.25) < 1e-9 && Math.Abs(mean3) < 1e-12,
+                "rotated DC is dropped by the real-output enforcement (FFTA behaviour)",
+                mean0.ToString("F4", CultureInfo.InvariantCulture) + " -> " + mean3.ToString("E2", CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // J. Validation + path consistency.
+            // --------------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { e2.ScaleBin(-1, 1.0); }, "editor rejects a negative bin");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { e2.ScaleBin(N2 / 2 + 1, 1.0); }, "editor rejects a bin above N/2");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { e2.ApplyMask(new double[10]); }, "editor rejects a wrong-length mask");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { SpectrumAnalyzer.MeasureFromSpectrum(new double[6], new double[6], null, 1000, WindowKind.Rect, 8); },
+                "measure rejects a malformed spectrum length");
+
+            SpectrumResult rmFull = SpectrumAnalyzer.MeasureFromSpectrum(r2.Re, r2.Im, two, Fs2, WindowKind.Rect, 8);
+            SelfTest.Check(rmFull.FundamentalAmplitude == r2.FundamentalAmplitude
+                && rmFull.ThdPercent == r2.ThdPercent && rmFull.NoiseFloorDb == r2.NoiseFloorDb,
+                "measure-from-spectrum reproduces Analyze exactly (full arrays)");
+            SpectrumResult rmHalf = SpectrumAnalyzer.MeasureFromSpectrum(
+                e2.CopySpectrumRe(), e2.CopySpectrumIm(), null, Fs2, WindowKind.Rect, 8);
+            SelfTest.Check(rmHalf.FundamentalAmplitude == r2.FundamentalAmplitude,
+                "one-sided buffer path equals the full-spectrum path");
+        }
+
+        private static double BinAmplitude(SpectrumEditor editor, int bin)
+        {
+            double[] re = editor.CopySpectrumRe();
+            double[] im = editor.CopySpectrumIm();
+            return 2.0 * Math.Sqrt(re[bin] * re[bin] + im[bin] * im[bin]) / editor.Length;
+        }
+    }
+
 }

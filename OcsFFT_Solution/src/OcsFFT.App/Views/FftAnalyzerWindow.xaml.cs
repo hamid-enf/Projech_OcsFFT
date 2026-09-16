@@ -1,18 +1,15 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Views / FftAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
-// Phase 5 flagship instrument, stage 5.1: block spectrum analysis over
-// the FFTA-aligned host engine (Core/Fft: FftEngine + WindowFunctions +
-// SpectrumAnalyzer). Sources: a declared demo signal (1 kHz + 2% 2nd +
-// 5% 3rd harmonic + noise, fs = 48 kS/s) or a .enfcap capture. The
-// spectrum EDITOR (bin editing, masks, IFFT round-trip) and STFT arrive
-// in stages 5.2/5.3 — this view is the honest measurement foundation
-// they build on.
+// Phase 5 flagship instrument. Stage 5.1: block spectrum analysis over the
+// FFTA-aligned host engine (Core/Fft). Stage 5.2: the spectrum EDITOR —
+// FFTA-aligned mask filters (ffta_mask semantics), bin amplitude/phase
+// editing, bounded undo/redo, and the one-sided-real IFFT round-trip with
+// a before/after waveform overlay and an honest edit-diff readout.
 //
-// The chart is the SimpleLineChart façade — this file never touches
-// SciChart. The X axis is the frequency axis (bins are uniformly spaced
-// at fs/N, so the façade's uniform-time API maps directly: pass the
-// inverse bin width as the "sample rate").
+// The charts are the SimpleLineChart façade — this file never touches
+// SciChart. Line 0 (orange) = edited, line 1 (cyan) = original, on both
+// the spectrum and the waveform (IFFT round-trip) view.
 // =====================================================================
 
 using System;
@@ -35,6 +32,16 @@ namespace Enf.OcsFFT.App.Views
         private string _loadedFileName;
         private double[] _demoSamples;
         private double _demoRate;
+
+        // Editor state (stage 5.2).
+        private SpectrumEditor _editor;
+        private double[] _originalDb;
+        private double[] _originalFrame;
+        private double[] _editedRe;
+        private double[] _editedIm;
+        private double[] _editedFrame;
+        private double _analysisFs;
+        private WindowKind _analysisWindow;
 
         public FftAnalyzerWindow(PerformanceProfile profile)
         {
@@ -136,7 +143,21 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            Display(result, samples.Length, fs);
+            if (samples.Length != result.Length)
+            {
+                HintText.Text = "Capture shorter than the selected block — analyzed the first "
+                    + result.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
+            }
+
+            // Stage 5.2: every analysis opens a fresh editor over the same
+            // forward transform (editing the previous analysis is discarded).
+            _analysisFs = fs;
+            _analysisWindow = SelectedWindow();
+            _editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs);
+            _originalDb = (double[])result.Db.Clone();
+            _originalFrame = _editor.OriginalWaveform();
+
+            RenderEdited();
         }
 
         private double[] SelectBlock(double[] available)
@@ -180,14 +201,37 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void Display(SpectrumResult r, int blockLength, double fs)
+        // ==================================================================
+        // Rendering (current = edited spectrum, reference = original)
+        // ==================================================================
+        private void RenderEdited()
         {
-            // Frequency axis via the façade's uniform-spacing API: the
-            // "sample rate" of the bin sequence is the inverse bin width.
-            SpectrumChart.SetAxisAutoRange(false, true);
-            SpectrumChart.SetXRange(0, fs / 2);
-            SpectrumChart.SetLineData(0, r.Db, r.Length / fs, _profile.ScopeMaxPointsPerRender);
+            if (_editor == null) return;
 
+            _editedFrame = _editor.ToWaveform();
+            _editedRe = _editor.CopySpectrumRe();
+            _editedIm = _editor.CopySpectrumIm();
+
+            SpectrumResult m = SpectrumAnalyzer.MeasureFromSpectrum(
+                _editedRe, _editedIm, _editedFrame, _analysisFs, _analysisWindow, 8);
+
+            // Spectrum: X pinned to 0..fs/2, Y auto; orange = edited, cyan = original.
+            SpectrumChart.SetAxisAutoRange(false, true);
+            SpectrumChart.SetXRange(0, _analysisFs / 2);
+            SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, _profile.ScopeMaxPointsPerRender);
+            SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, _profile.ScopeMaxPointsPerRender);
+
+            // Waveform: the IFFT round-trip of the analysis frame.
+            WaveformChart.SetAxisAutoRange(true, true);
+            WaveformChart.SetLineData(0, _editedFrame, _analysisFs, _profile.ScopeMaxPointsPerRender);
+            WaveformChart.SetLineData(1, _originalFrame, _analysisFs, _profile.ScopeMaxPointsPerRender);
+
+            MeasureText.Text = FormatMeasurements(m);
+            UpdateEditorPanels();
+        }
+
+        private static string FormatMeasurements(SpectrumResult r)
+        {
             var sb = new StringBuilder();
             sb.Append("block ").Append(r.Length.ToString("N0", CultureInfo.InvariantCulture));
             sb.Append("  |  window ").Append(r.Window);
@@ -212,13 +256,297 @@ namespace Enf.OcsFFT.App.Views
             sb.Append("noise floor ").Append(r.NoiseFloorDb.ToString("F1", CultureInfo.InvariantCulture)).Append(" dB");
             sb.Append("  |  DC ").Append(r.DcOffset.ToString("F4", CultureInfo.InvariantCulture));
             sb.Append("  |  RMS ").Append(r.TotalRms.ToString("F4", CultureInfo.InvariantCulture));
-            MeasureText.Text = sb.ToString();
+            return sb.ToString();
+        }
 
-            if (blockLength != r.Length)
+        private void UpdateEditorPanels()
+        {
+            UndoButton.IsEnabled = _editor.CanUndo;
+            RedoButton.IsEnabled = _editor.CanRedo;
+
+            if (!_editor.IsModified)
             {
-                HintText.Text = "Capture shorter than the selected block — analyzed the first "
-                    + r.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
+                EditorStateText.Text = "unmodified";
+                DiffText.Text = "editor: no edits — the orange trace is the unedited spectrum.";
+                return;
             }
+
+            EditorStateText.Text = "edited";
+            SpectrumEditDiff d = _editor.Diff(_originalFrame, _editedFrame);
+            var sb = new StringBuilder();
+            sb.Append("edit diff: ").Append(d.BinsChanged.ToString(CultureInfo.InvariantCulture)).Append(" bins changed");
+            sb.Append("  |  max |Δ| ").Append(d.MaxDeltaDb.ToString("F1", CultureInfo.InvariantCulture)).Append(" dB");
+            sb.Append("  |  frame RMS ").Append(d.RmsBefore.ToString("F4", CultureInfo.InvariantCulture))
+              .Append(" -> ").Append(d.RmsAfter.ToString("F4", CultureInfo.InvariantCulture));
+            sb.Append("  |  removed/added RMS ").Append(d.ErrorRms.ToString("F5", CultureInfo.InvariantCulture));
+            sb.Append("  |  IFFT imag residue ").Append(_editor.LastInverseImaginaryResidue.ToString("E1", CultureInfo.InvariantCulture));
+            DiffText.Text = sb.ToString();
+        }
+
+        // ==================================================================
+        // Editor: masks
+        // ==================================================================
+        private void OnMaskKindChanged(object sender, SelectionChangedEventArgs e)
+        {
+            // Fires during XAML init before the labels exist — guard.
+            if (CutoffLabel == null || LowLabel == null) return;
+            int kind = MaskKindCombo.SelectedIndex;
+            bool cutoff = kind == 0 || kind == 1;
+            bool band = kind == 2 || kind == 3;
+            bool notch = kind == 4;
+            CutoffLabel.Visibility = cutoff ? Visibility.Visible : Visibility.Collapsed;
+            CutoffBox.Visibility = cutoff ? Visibility.Visible : Visibility.Collapsed;
+            LowLabel.Visibility = band ? Visibility.Visible : Visibility.Collapsed;
+            LowBox.Visibility = band ? Visibility.Visible : Visibility.Collapsed;
+            HighLabel.Visibility = band ? Visibility.Visible : Visibility.Collapsed;
+            HighBox.Visibility = band ? Visibility.Visible : Visibility.Collapsed;
+            CenterLabel.Visibility = notch ? Visibility.Visible : Visibility.Collapsed;
+            CenterBox.Visibility = notch ? Visibility.Visible : Visibility.Collapsed;
+            BandwidthLabel.Visibility = notch ? Visibility.Visible : Visibility.Collapsed;
+            BandwidthBox.Visibility = notch ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnApplyMask(object sender, RoutedEventArgs e)
+        {
+            if (_editor == null)
+            {
+                HintText.Text = "Analyze a source first — the editor works on the analyzed spectrum.";
+                return;
+            }
+
+            double transition = ParseField(TransitionBox.Text);
+            if (double.IsNaN(transition) || transition < 0)
+            {
+                HintText.Text = "Transition must be a number >= 0 (Hz).";
+                return;
+            }
+            MaskShape shape = SelectedShape();
+
+            try
+            {
+                double[] mask;
+                int n = _editor.Length;
+                double fs = _analysisFs;
+                switch (MaskKindCombo.SelectedIndex)
+                {
+                    case 0:
+                        {
+                            double cutoff = RequireField(CutoffBox.Text, "cutoff");
+                            mask = SpectrumMask.LowPass(n, fs, cutoff, transition, shape);
+                            break;
+                        }
+                    case 1:
+                        {
+                            double cutoff = RequireField(CutoffBox.Text, "cutoff");
+                            mask = SpectrumMask.HighPass(n, fs, cutoff, transition, shape);
+                            break;
+                        }
+                    case 2:
+                        {
+                            double low = RequireField(LowBox.Text, "low");
+                            double high = RequireField(HighBox.Text, "high");
+                            mask = SpectrumMask.BandPass(n, fs, low, high, transition, shape);
+                            break;
+                        }
+                    case 3:
+                        {
+                            double low = RequireField(LowBox.Text, "low");
+                            double high = RequireField(HighBox.Text, "high");
+                            mask = SpectrumMask.BandStop(n, fs, low, high, transition, shape);
+                            break;
+                        }
+                    default:
+                        {
+                            double center = RequireField(CenterBox.Text, "center");
+                            double bandwidth = RequireField(BandwidthBox.Text, "width");
+                            if (bandwidth < 0) throw new ArgumentException("Notch width must be >= 0 Hz.");
+                            mask = SpectrumMask.Notch(n, fs, center, bandwidth, transition, shape);
+                            break;
+                        }
+                }
+                _editor.ApplyMask(mask);
+                RenderEdited();
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Mask not applied: " + ex.Message;
+            }
+        }
+
+        private static MaskShape SelectedShape()
+        {
+            switch (ShapeCombo.SelectedIndex)
+            {
+                case 0: return MaskShape.Rectangular;
+                case 2: return MaskShape.Hamming;
+                case 3: return MaskShape.Blackman;
+                case 4: return MaskShape.FlatTop;
+                case 5: return MaskShape.Kaiser;
+                case 6: return MaskShape.Gaussian;
+                default: return MaskShape.Hann;
+            }
+        }
+
+        // ==================================================================
+        // Editor: bin editing (amplitude/phase in analyzer display units)
+        // ==================================================================
+        private void OnSetBin(object sender, RoutedEventArgs e)
+        {
+            if (_editor == null)
+            {
+                HintText.Text = "Analyze a source first — the editor works on the analyzed spectrum.";
+                return;
+            }
+
+            double freq = ParseField(BinFreqBox.Text);
+            if (double.IsNaN(freq) || freq < 0)
+            {
+                HintText.Text = "Bin frequency must be a number >= 0 (Hz).";
+                return;
+            }
+            int bin = FrequencyToBin(freq);
+            if (bin < 0 || bin > _editor.Half)
+            {
+                HintText.Text = "Frequency is outside the one-sided spectrum (0 .. fs/2).";
+                return;
+            }
+
+            double cg = WindowFunctions.CoherentGain(_analysisWindow);
+            double currentAmp = CompensatedAmplitude(bin, cg);
+            double currentPhase = Math.Atan2(_editedIm[bin], _editedRe[bin]);
+
+            double targetAmp;
+            if (string.IsNullOrWhiteSpace(BinAmpBox.Text))
+            {
+                targetAmp = currentAmp;
+            }
+            else
+            {
+                targetAmp = ParseField(BinAmpBox.Text);
+                if (double.IsNaN(targetAmp) || targetAmp < 0)
+                {
+                    HintText.Text = "Amplitude must be a number >= 0 (same units as the measurements).";
+                    return;
+                }
+            }
+
+            double targetPhaseRad = currentPhase;
+            if (!string.IsNullOrWhiteSpace(BinPhaseBox.Text))
+            {
+                double deg = ParseField(BinPhaseBox.Text);
+                if (double.IsNaN(deg))
+                {
+                    HintText.Text = "Phase must be a number (degrees).";
+                    return;
+                }
+                targetPhaseRad = deg * Math.PI / 180.0;
+            }
+
+            try
+            {
+                if (targetAmp == 0)
+                {
+                    _editor.ScaleBin(bin, 0);
+                }
+                else if (currentAmp > 0)
+                {
+                    if (targetAmp != currentAmp)
+                    {
+                        _editor.ScaleBin(bin, targetAmp / currentAmp);
+                    }
+                    if (Math.Abs(targetPhaseRad - currentPhase) > 1e-12)
+                    {
+                        _editor.RotateBin(bin, targetPhaseRad - currentPhase);
+                    }
+                }
+                else
+                {
+                    HintText.Text = "Bin " + bin + " (" + (bin * _editor.BinWidthHz).ToString("F2", CultureInfo.InvariantCulture)
+                        + " Hz) is empty — an amplitude edit needs existing spectral content (use masks on neighbouring tones).";
+                    return;
+                }
+                RenderEdited();
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Bin edit failed: " + ex.Message;
+            }
+        }
+
+        private void OnZeroBin(object sender, RoutedEventArgs e)
+        {
+            if (_editor == null)
+            {
+                HintText.Text = "Analyze a source first — the editor works on the analyzed spectrum.";
+                return;
+            }
+            double freq = ParseField(BinFreqBox.Text);
+            if (double.IsNaN(freq) || freq < 0)
+            {
+                HintText.Text = "Bin frequency must be a number >= 0 (Hz).";
+                return;
+            }
+            int bin = FrequencyToBin(freq);
+            if (bin < 0 || bin > _editor.Half)
+            {
+                HintText.Text = "Frequency is outside the one-sided spectrum (0 .. fs/2).";
+                return;
+            }
+            _editor.ScaleBin(bin, 0);
+            RenderEdited();
+        }
+
+        private int FrequencyToBin(double freq)
+        {
+            return (int)Math.Round(freq / _editor.BinWidthHz);
+        }
+
+        /// <summary>Single-sided CG-compensated amplitude at one bin (the measurement panel's convention).</summary>
+        private double CompensatedAmplitude(int bin, double cg)
+        {
+            double mag = Math.Sqrt(_editedRe[bin] * _editedRe[bin] + _editedIm[bin] * _editedIm[bin]);
+            double scale = (bin == 0 || bin == _editor.Half) ? 1.0 / _editor.Length : 2.0 / _editor.Length;
+            return mag * scale / cg;
+        }
+
+        // ==================================================================
+        // Editor: history
+        // ==================================================================
+        private void OnUndo(object sender, RoutedEventArgs e)
+        {
+            if (_editor == null || !_editor.Undo()) return;
+            RenderEdited();
+        }
+
+        private void OnRedo(object sender, RoutedEventArgs e)
+        {
+            if (_editor == null || !_editor.Redo()) return;
+            RenderEdited();
+        }
+
+        private void OnResetEditor(object sender, RoutedEventArgs e)
+        {
+            if (_editor == null) return;
+            _editor.Reset();
+            RenderEdited();
+        }
+
+        // ==================================================================
+        // Helpers
+        // ==================================================================
+        private static double ParseField(string text)
+        {
+            double value;
+            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)) return value;
+            if (double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value)) return value;
+            return double.NaN;
+        }
+
+        private static double RequireField(string text, string name)
+        {
+            double value = ParseField(text);
+            if (double.IsNaN(value)) throw new ArgumentException("The " + name + " field must be a number.");
+            return value;
         }
 
         private static string ToDb(double amplitude)
