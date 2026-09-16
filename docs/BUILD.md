@@ -1,4 +1,4 @@
-# Building & Testing ENF OcsFFT (Phase 1)
+﻿# Building & Testing ENF OcsFFT (Phase 1)
 
 > **خلاصه (فارسی):** راهنمای بیلد و اجرای تست روی ویندوز. نیازمند Visual Studio 2022 یا .NET SDK و .NET Framework 4.7.2 Developer Pack.
 
@@ -48,6 +48,9 @@ exit code 0.
 | Symptom | Fix |
 | --- | --- |
 | `NETSDK` or targeting pack errors | Install the ".NET desktop development" workload / 4.7.2 targeting pack |
+| **`NU1105: Unable to find project information for …OcsFFT.Charting.csproj`** (or "not part of the current solution") | The working copy is out of sync: the `OcsFFT.sln` on disk is older than the `App.csproj`. Run **`sync-workspace.bat`** in the repo root (or: `git fetch origin` → `git checkout arena/01a0aa09-projech-ocsfft` → `git reset --hard origin/arena/01a0aa09-projech-ocsfft`), then delete `.vs`, reopen the solution, rebuild. The Solution Explorer must show **6 projects** (incl. OcsFFT.Charting). |
+| "The tag 'SciChartSurface' does not exist in XML namespace" | Same root cause as NU1105 (stale VS project cache) — run `sync-workspace.bat`, reopen, rebuild. **Never add SciChart references manually**: all references (incl. the SciChart DLLs under `libs/SciChart`) are declared in the `.csproj` files in git. |
+| Build shows only 5 projects / OcsFFT.Charting missing in Solution Explorer | The solution file is stale — run `sync-workspace.bat`. |
 | XAML markup compile errors | Ensure VS 2022 (SDK-style WPF on net472 needs VS2019 16.3+); a clean rebuild (`Ctrl+Shift+B` twice or delete `bin`/`obj`) fixes stale generated files |
 | `IOException`/`UnauthorizedAccessException` on connect | The port is in use by another app (Arduino Serial Monitor, another terminal) — close it |
 | No COM ports listed | Plug the device in, press ⟳ (Ctrl+R); check the driver in Device Manager |

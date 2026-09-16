@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0 ✅ · 1 ✅ · **2 🔶 in progress** — SciChart smoke + benchmark harness delivered, awaiting ENF build/test |
-| **What's next** | ENF does the **VS clean-reload procedure** (close VS → delete `.vs` → pull → reopen → restore → rebuild), then: dialog colours + Scope demo benchmark; numbers per tier recorded in ROADMAP |
+| **What's next** | ENF runs **`sync-workspace.bat`** (repo root) — their local `OcsFFT.sln` is stale/torn (5 projects, no Charting) while `App.csproj` is new — then reopen + rebuild; then dialog colours + Scope demo benchmark |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment. |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -271,6 +271,34 @@ Phase-1 styles set `Foreground` on `ComboBox`/`MenuItem`, but never replaced the
 
 1. `git fetch` + read this entry. If ENF still reports errors after the clean-reload procedure → inspect the actual VS Output window text (not the Error List summary) and fix accordingly.
 2. Once the demo runs: collect per-tier benchmark numbers into ROADMAP Phase 2; continue SciChart deep review round 2 + oscilloscope requirements spec; Phase 3 (Signal Lab) design can start.
+
+---
+
+## Session 2.7 — 2026-09-16 — "Build round 6: NU1105 root cause = torn working copy; sync-workspace.bat"
+
+**Reported by ENF**
+
+- "I never added the library DLL references — where should I add them?" + build output:
+  `error NU1105: Unable to find project information for …OcsFFT.Charting.csproj … not part of the current solution` and
+  `Build: 0 succeeded, 1 failed, 4 up-to-date`.
+
+**Diagnosis (final)**
+
+- Repo verified at HEAD: sln contains **6 projects** (Charting GUID …C106), all 5 Charting files tracked, SciChart DLLs tracked (30 files under `libs/SciChart/`).
+- ENF's build summary shows only **5 projects** (4 up-to-date + App) → the `OcsFFT.sln` on their disk is the OLD one (no Charting entry), while their `App.csproj` is the NEW one (has the Charting ProjectReference). NuGet restore resolves project references through the solution graph → reference to a project not in the solution = exactly NU1105 with the message they got. The earlier "SciChartSurface tag does not exist" was the same torn state read by the XAML compiler.
+- Conclusion: a previous pull/merge on the ENF machine left the solution file stale (likely a conflict resolution that kept the local sln, or an interrupted sync).
+
+**Answer to ENF's question:** nowhere — no manual Add Reference is ever needed. All references (project references + SciChart DLL HintPaths into `libs/SciChart`) are declared inside the `.csproj` files in git. Manual adding would duplicate them.
+
+**Done**
+
+1. **`sync-workspace.bat`** (repo root, ASCII, CRLF): aborts broken merges → stashes local changes → `git fetch` → `checkout arena/01a0aa09-projech-ocsfft` → `reset --hard origin/…` → `git clean -fdx OcsFFT_Solution` (bin/obj) → deletes `.vs` → prints final state + next steps. Fails loudly with guidance if `git` is not in PATH.
+2. `docs/BUILD.md` Troubleshooting: rows for NU1105, SciChartSurface-tag error, "only 5 projects in Solution Explorer" — all pointing at `sync-workspace.bat`, plus the explicit "never add SciChart references manually" rule.
+
+**Next session should**
+
+1. `git fetch` + read this entry. If ENF still fails after `sync-workspace.bat`, collect: the bat's console output + `git log --oneline -3` from their machine + the VS **Output window** text.
+2. Once green: dialog colour check → test suite → Scope demo benchmark numbers per tier → Phase 2 continues (SciChart round 2 + requirements spec) and Phase 3 (Signal Lab) design.
 
 ---
 
