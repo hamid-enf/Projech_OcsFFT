@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0 ✅ · 1 ✅ · **2 🔶 in progress** — SciChart smoke + benchmark harness delivered, awaiting ENF build/test |
-| **What's next** | ENF: `git pull` → Rebuild (round 7 fixed the real MC3074). Then: dialog colours check → test suite → Scope demo benchmark numbers per tier |
+| **What's next** | ENF: `git pull` → Rebuild (round 8: ChartModifier singular + ModifierGroup). Then: dialog colours check → test suite → Scope demo benchmark numbers per tier |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment. |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -334,6 +334,18 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 
 1. `git fetch` + read this entry; if ENF reports another error, re-verify the exact API against the doc XML first (the DLLs + .xml docs in libs are the source of truth for this SDK build).
 2. Once green: benchmark numbers per tier → ROADMAP; Phase 2 continues (SciChart round 2 review, oscilloscope requirements spec); Phase 3 Signal Lab design.
+
+---
+
+## Session 2.9 — 2026-09-16 — "Build round 8: ChartModifier is singular + ModifierGroup"
+
+**Reported by ENF:** `MC3074: The tag 'SciChartSurface.ChartModifiers' does not exist` (line 71) — xmlns now resolves; XAxis/YAxis/RenderableSeries property-elements parsed fine.
+
+**Root cause:** SciChart attaches modifiers via the **singular** `ChartModifier` property holding a `ModifierGroup` — there is no `ChartModifiers` collection property-element. Doc-XML verified: `P:…SciChartSurface.ChartModifier`, `T:…ChartModifiers.ModifierGroup` exist; `XAxis`/`YAxis`/`RenderableSeries` properties confirmed present (those parsed).
+
+**Done:** XAML block replaced with `ChartModifier` + `ModifierGroup`; **machine verification now covers every `s:` tag AND property-element** used in our XAML against `SciChart.Charting.xml` (11/11 OK), plus the xmlns URI bytes check in the DLLs from round 7.
+
+**Next session should:** if the build is green on ENF's machine → collect benchmark numbers per tier into ROADMAP; continue Phase 2 (SciChart round 2 review, oscilloscope requirements spec) and Phase 3 (Signal Lab) design. If another MC error arrives → same method: check the exact tag/property in the SDK doc XML beside the DLLs.
 
 ---
 

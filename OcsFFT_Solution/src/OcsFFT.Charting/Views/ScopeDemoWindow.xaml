@@ -68,11 +68,15 @@
                                             Stroke="#FFFF7A00"
                                             StrokeThickness="1" />
             </s:SciChartSurface.RenderableSeries>
-            <s:SciChartSurface.ChartModifiers>
-                <s:MouseWheelZoomModifier />
-                <s:RubberBandXyZoomModifier />
-                <s:ZoomExtentsModifier />
-            </s:SciChartSurface.ChartModifiers>
+            <!-- SciChart attaches modifiers through the (singular) ChartModifier
+                 property holding a ModifierGroup — not a ChartModifiers collection. -->
+            <s:SciChartSurface.ChartModifier>
+                <s:ModifierGroup>
+                    <s:MouseWheelZoomModifier />
+                    <s:RubberBandXyZoomModifier />
+                    <s:ZoomExtentsModifier />
+                </s:ModifierGroup>
+            </s:SciChartSurface.ChartModifier>
         </s:SciChartSurface>
 
     </DockPanel>
