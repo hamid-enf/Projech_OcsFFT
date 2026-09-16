@@ -445,6 +445,41 @@ def check_app_scichart_boundary():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 16. Every charting: tag used in App XAML must resolve to a public class
+#     in the Charting assembly (cross-assembly tag existence)
+# ---------------------------------------------------------------------------
+def check_charting_tags_resolve():
+    problems = []
+    charting_views = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views")
+    public_classes = {}
+    for name in sorted(os.listdir(charting_views)):
+        if not name.endswith(".xaml.cs"):
+            continue
+        code = open(os.path.join(charting_views, name), "r", encoding="utf-8-sig").read()
+        match = re.search(r"public\s+partial\s+class\s+(\w+)", code)
+        if match:
+            public_classes[match.group(1)] = name
+    if not public_classes:
+        return ["no public UserControl classes found in OcsFFT.Charting/Views"]
+
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        if "OcsFFT.Charting" in path:
+            continue  # Charting's own XAML does not use the charting: prefix
+        text = read_text(path).decode("utf-8-sig")
+        for match in re.finditer(r"<charting:(\w+)", text):
+            tag = match.group(1)
+            if tag not in public_classes:
+                problems.append("%s uses charting:%s but no public class of that name "
+                                "exists in OcsFFT.Charting/Views" % (os.path.relpath(path, ROOT), tag))
+        # The xmlns must point at the Charting assembly explicitly (cross-assembly).
+        if re.search(r"<charting:\w+", text):
+            if 'xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"' not in text:
+                problems.append("%s uses charting: tags without the assembly-qualified "
+                                "xmlns declaration" % os.path.relpath(path, ROOT))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -461,6 +496,7 @@ CHECKS = [
     ("self-test registration", check_selftest_registration),
     ("BCL usings", check_bcl_usings),
     ("App never references SciChart directly", check_app_scichart_boundary),
+    ("App charting: tags resolve in Charting", check_charting_tags_resolve),
 ]
 
 

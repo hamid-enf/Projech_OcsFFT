@@ -648,6 +648,31 @@ Corroborating model facts (official SciChart v6+ licensing docs): developer mach
 
 ---
 
+## Session 3.14 — 2026-09-16 — "Run round 19: 'tag does not exist' = stale working copy — version fingerprinting"
+
+**ENF's report:** tests pass without errors, but the App build fails with three markup errors — "The tag 'DigitalLaneChart'/'SimpleLineChart' does not exist in XML namespace 'clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting'" (lines 61 / 295 / 309).
+
+**Forensics (from the error line numbers alone):**
+
+1. **Version fingerprint.** The error places `SimpleLineChart` at line 309 of OscilloscopeWindow.xaml — but the CURRENT (4.2) file has it at line 486; the 4.1 file (197cc8b) had it at exactly 309. SignalLabWindow's 295 and DigitalScopeWindow's 61 match both. Conclusion: the working copy carries **pre-4.2 files** — stale or torn, while the console test exe kept running green because it builds only Core/Licensing/Transport. The App+Charting projects had not been built since round 16, so the drift stayed invisible.
+2. **Repo code exonerated.** The only Charting delta since the last successful app build is DigitalLaneChart (4.1) + the SimpleLineChart stage-4.2 edit — both reviewed line-by-line; and every SciChart member they use was verified against the SHIPPED DLLs' metadata (`set_DrawLabels`, `set_VisibleRange`, `set_AutoRange` accessors and the `DoubleRange` type all exist in libs/SciChart). A missing-type build failure from this code is not possible; a stale/mixed tree is the only consistent explanation (this machine's documented torn-copy pattern).
+
+**Fixes shipped this round:**
+
+1. **Static check 16 — "App charting: tags resolve in Charting"**: every `charting:` tag used in App XAML must match a public UserControl class in `Charting/Views`, and every file using the prefix must carry the assembly-qualified xmlns. A renamed/moved Charting class now fails the suite before it can reach ENF's machine.
+2. BUILD.md troubleshooting row for this exact error family, including the line-number fingerprint technique and the recovery sequence.
+
+**Recovery for ENF (the app must be built, not just the tests):**
+
+1. Repo root → run **`sync-workspace.bat`** (or `git fetch` + `git reset --hard origin/arena/01a0aa09-projech-ocsfft`); `git log --oneline -1` must show the newest commit and `git status` must be CLEAN.
+2. Delete the `.vs` folder; VS → **Clean Solution** → **Rebuild Solution** (all 6 projects).
+3. If anything still fails: send the FIRST error from the **Output pane (Build)** — not the Error List (it keeps stale entries).
+4. Then the stage-4.2 hands-on recipe (SESSION_LOG 3.13) + self-test (~283 checks).
+
+**Lesson:** "tests pass" is NOT "the product builds" — the test exe covers three of six projects. Every hands-on round must include a full-solution rebuild; the fingerprint technique (error line numbers vs git history) diagnoses a stale copy without touching the machine.
+
+---
+
 
 <!-- Template for future sessions:
 
