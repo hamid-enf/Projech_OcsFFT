@@ -11,10 +11,43 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0 ✅ · 1 🔶 code complete — third build round fixed (ambiguity scan now clean) |
-| **What's next** | **ENF re-tests the build + Phase 1 acceptance checklist** (`phases/PHASE1_REPORT.md`); then Phase 2 (SciChart deep-dive + 20–30 competitor scan) |
-| **Blockers** | None known. Sandbox cannot compile (.NET unavailable on Linux) — compile rounds happen on ENF's machine (Sessions 1.1–1.3) |
+| **Phase** | 0 ✅ · 1 🔶 **builds & runs clean** — first UI feedback round in progress |
+| **What's next** | ENF re-runs and continues the Phase 1 acceptance checklist (`phases/PHASE1_REPORT.md`), now with readable dropdowns; then Phase 2 (SciChart deep-dive + 20–30 competitor scan) |
+| **Blockers** | None. First full build succeeded on ENF's machine ✅ |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
+
+---
+
+## Session 1.4 — 2026-09-16 — "First run: dark dropdowns (white-on-white text fix) + control templates"
+
+**Reported by ENF (first successful run 🎉)**
+
+- Options/dropdown items are unreadable: light text on the *stock white* popup background (screenshot provided by ENF; also referenced on GitHub).
+
+**Root cause**
+
+Phase-1 styles set `Foreground` on `ComboBox`/`MenuItem`, but never replaced their **ControlTemplates** — WPF's stock templates draw the dropdown/submenu popups with white system colours, so our light item text landed on white. Classic WPF theming trap.
+
+**Done**
+
+1. **ComboBox — full custom template** (both themes): dark input background + border, arrow glyph, hit-layer toggle (full-area open/close), proper **editable mode** (`PART_EditableTextBox` with transparent background, themed caret), and a themed dropdown popup (`Brush.Surface` + border + rounded corners + styled scrollbar). Hover/focus/disabled states included.
+2. **ComboBoxItem — full template**: transparent → hover (`AccentSoft`) → selected (`Accent` + `AccentText`).
+3. **MenuItem — full template** covering all four roles (`TopLevelHeader`/`TopLevelItem`/`SubmenuItem`/`SubmenuHeader`) with themed submenu popups, check glyph for checkable items (Profiles menu), input-gesture text (Ctrl+S etc.), and submenu arrow.
+4. **ContextMenu — full template** (themed surface; fixes right-click menus on command buttons).
+5. **CheckBox — full template**: themed box + accent check glyph (DTR/RTS etc. now clearly visible in both themes).
+6. **ListBox/ListBoxItem — new templates** (Profile dialog was unstyled → white list in dark theme).
+7. Both `Dark.xaml` and `Light.xaml` updated with identical structure (verified: same 21 styles, all StaticResource keys resolve, no duplicates); all XAML well-formed; BOM verified.
+
+**Notes**
+
+- ENF also asked for better 2D/3D graphics: that is exactly Phase 2+ (SciChart v8 — 2D charts, spectrograms, 3D waterfalls). This round was the WPF theming fix; the visual *showcase* work starts with the oscilloscope module.
+- The uploaded screenshot could not be read in the sandbox (no vision); the fix is derived from the code-level root cause, which matches the description exactly.
+
+**Next session should**
+
+1. ENF: `git pull`, rebuild, visually verify: connection-bar combos (incl. editable baud), View menu, Profiles menu (check marks), right-click on a command button, Settings dialog combos, Profile dialog list, checkboxes — in **both** themes.
+2. Continue the `PHASE1_REPORT.md` checklist (A→G) on hardware.
+3. If all green → close Phase 1, start Phase 2 (SciChart v8 deep review + competitor scan per `docs/research/COMPETITOR_SCAN.md`).
 
 ---
 
