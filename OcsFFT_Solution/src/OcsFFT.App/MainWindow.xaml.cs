@@ -21,6 +21,9 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Licensing;
 using Enf.OcsFFT.Transport;
 using Microsoft.Win32;
+// Type-name disambiguation (this file needs both WPF/BCL and our namespaces):
+using LicenseManager = Enf.OcsFFT.Licensing.LicenseManager;   // vs System.ComponentModel.LicenseManager
+using ValidationError = Enf.OcsFFT.Core.ValidationError;       // vs System.Windows.Controls.ValidationError
 
 namespace Enf.OcsFFT.App
 {

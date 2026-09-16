@@ -11,10 +11,37 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0 ✅ · 1 🔶 code complete — first build round fixed |
+| **Phase** | 0 ✅ · 1 🔶 code complete — second build round fixed |
 | **What's next** | **ENF re-tests the build + Phase 1 acceptance checklist** (`phases/PHASE1_REPORT.md`); then Phase 2 (SciChart deep-dive + 20–30 competitor scan) |
-| **Blockers** | None known. Sandbox cannot compile (.NET unavailable on Linux) — first compile happened on ENF's machine (see Session 1.1) |
+| **Blockers** | None known. Sandbox cannot compile (.NET unavailable on Linux) — compile rounds happen on ENF's machine (Sessions 1.1 / 1.2) |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
+
+---
+
+## Session 1.2 — 2026-09-16 — "Second build fixes (type ambiguities + delegate mismatch)"
+
+**Reported by ENF (VS2022 build)**
+
+- `Cannot implicitly convert 'Action<ConnectionState>' to 'Action'` + `Delegate 'Action' does not take 1 arguments` — SerialService
+- `ValidationError` ambiguous (×4) — vs `System.Windows.Controls.ValidationError`
+- `LicenseManager` ambiguous (×3) — vs `System.ComponentModel.LicenseManager`
+- Warning: `ConnectionBar._suppressEvents` assigned but never used
+
+**Done**
+
+1. `SerialService.cs`: the `StateChanged` event is `Action<ConnectionState>` — the local handler variable was wrongly typed `Action`. Fixed to `Action<ConnectionState>` (explains both delegate errors).
+2. `MainWindow.xaml.cs`: added using-aliases for `LicenseManager` (= `Enf.OcsFFT.Licensing.LicenseManager`, clashes with `System.ComponentModel.LicenseManager` because `CancelEventArgs` needs `System.ComponentModel`) and `ValidationError` (= `Enf.OcsFFT.Core.ValidationError`, clashes with the WPF one in `System.Windows.Controls`).
+3. `CommandEditorDialog.xaml.cs`: same `ValidationError` alias (4th ambiguity: this file imports both `System.Windows.Controls` and `Enf.OcsFFT.Core`).
+4. `ConnectionBar.xaml.cs`: removed the unused `_suppressEvents` field and its assignments (no combo events fire from this bar, so suppression was never needed).
+5. Systematic ambiguity scan across every source file for the known colliding names (`ValidationError`, `LicenseManager`) — clean after the aliases; no other imports collide with our type names.
+6. BOM re-applied to the four edited files; full automated check suite passes (balance, XAML well-formedness, handler & API cross-checks).
+
+**Lesson recorded (applies to all future code):** when a file needs both WPF/BCL namespaces and ours, alias our types that share a BCL/WPF name at the top of the file (`ValidationError`, `LicenseManager` are the two known cases in this codebase).
+
+**Next session should**
+
+1. ENF: `git pull`, **Build → Clean Solution → Rebuild**, run `tests\run-tests.bat`, then the `PHASE1_REPORT.md` checklist (A→G).
+2. If further compile errors appear → Session 1.3 fix round (paste the error list). If green → close Phase 1 and start Phase 2 (SciChart v8 deep review + competitor scan per `docs/research/COMPETITOR_SCAN.md`).
 
 ---
 

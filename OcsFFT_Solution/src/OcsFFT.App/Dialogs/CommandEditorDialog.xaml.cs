@@ -11,6 +11,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Enf.OcsFFT.Core;
+// Type-name disambiguation (WPF has its own ValidationError in System.Windows.Controls):
+using ValidationError = Enf.OcsFFT.Core.ValidationError;
 
 namespace Enf.OcsFFT.App.Dialogs
 {

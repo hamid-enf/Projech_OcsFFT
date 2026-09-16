@@ -25,7 +25,6 @@ namespace Enf.OcsFFT.App.Views
 
         private readonly List<PortInfo> _ports = new List<PortInfo>();
         private bool _connected;
-        private bool _suppressEvents;
 
         public ConnectionBar()
         {
@@ -73,7 +72,6 @@ namespace Enf.OcsFFT.App.Views
         public void Initialize(SerialSettings settings)
         {
             if (settings == null) return;
-            _suppressEvents = true;
 
             BaudCombo.Text = settings.BaudRate.ToString(CultureInfo.InvariantCulture);
             DataBitsCombo.SelectedItem = settings.DataBits.Numeric().ToString(CultureInfo.InvariantCulture);
@@ -82,8 +80,6 @@ namespace Enf.OcsFFT.App.Views
             SelectByLabel(FlowCombo, settings.FlowControl.Label());
             DtrCheck.IsChecked = settings.Dtr;
             RtsCheck.IsChecked = settings.Rts;
-
-            _suppressEvents = false;
         }
 
         /// <summary>Populate the port combo preserving/restore the selection.</summary>

@@ -79,7 +79,7 @@ namespace Enf.OcsFFT.App.Services
             {
                 if (_state == value) return;
                 _state = value;
-                Action handler = StateChanged;
+                Action<ConnectionState> handler = StateChanged;
                 if (handler != null) handler(value);
             }
         }
