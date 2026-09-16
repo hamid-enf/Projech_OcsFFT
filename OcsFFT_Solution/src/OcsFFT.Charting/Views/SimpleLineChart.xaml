@@ -20,10 +20,10 @@
             <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
         </s:SciChartSurface.YAxis>
         <s:SciChartSurface.RenderableSeries>
-            <s:FastLineRenderableSeries x:Name="Line0" Stroke="#FFFF7A00" StrokeThickness="1.2" />
-            <s:FastLineRenderableSeries x:Name="Line1" Stroke="#FF00C8D8" StrokeThickness="1.2" />
-            <s:FastLineRenderableSeries x:Name="Line2" Stroke="#FF7AC820" StrokeThickness="1.2" />
-            <s:FastLineRenderableSeries x:Name="Line3" Stroke="#FFFF3DA8" StrokeThickness="1.2" />
+            <s:FastLineRenderableSeries x:Name="Line0" Stroke="#FFFF7A00" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Line1" Stroke="#FF00C8D8" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Line2" Stroke="#FF7AC820" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Line3" Stroke="#FFFF3DA8" StrokeThickness="1" />
         </s:SciChartSurface.RenderableSeries>
         <s:SciChartSurface.ChartModifier>
             <s:ModifierGroup>

@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–2 ✅ · **3 🔶 Signal Lab** — data spine + recipes + digital sources + channel architecture + **in-app Test button** done; UI (Signal Lab window, scope views) next |
-| **What's next** | ENF: `git pull` → Rebuild (round 13: cross-assembly xmlns + ToneRow fields→properties) → self-test + **View → Signal Lab…** walkthrough → report. Then Phase 4 scope views. |
+| **What's next** | ENF: `git pull` → Rebuild → run → Signal Lab must open (StrokeThickness int fix) and **no license watermark** (real KeyCode embedded) → self-test + walkthrough → report. Then Phase 4 scope views. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -499,6 +499,19 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 - Review rule recorded: classes used as ItemsSource rows with `{Binding}` templates must expose properties, not fields (grep-level check; ToneRow was the only case).
 
 **Next session should:** ENF rebuild → self-test + Signal Lab walkthrough (tone rows must now actually bind: edit frequency, see the validation line update); then Phase 4.
+
+---
+
+## Session 3.7 — 2026-09-16 — "Run round 14: StrokeThickness is int + the real license key found"
+
+**Reported by ENF:** (a) opening Signal Lab throws `Invalid value for property 'StrokeThickness': '1.2'` ×4 (runtime XamlParseException — the app crash handler caught it and displayed the message); (b) Scope demo runs but shows *"The runtime license key is not valid"*; ENF: "کلید لایسنسش رو بهت دادم، براش ست کن".
+
+**Root causes + fixes:**
+
+1. **SciChart v8 `StrokeThickness` is an int, not double.** `StrokeThickness="1.2"` in SimpleLineChart.xaml type-converts at RUNTIME (custom-assembly properties are not compile-checked) → XamlParseException on window open. ScopeDemoWindow used `="1"` which is why it worked. Fixed: all four lines → `StrokeThickness="1"`. New static check: SciChart (`s:`) element StrokeThickness values must be integer literals (WPF's own Path StrokeThickness stays double — check scoped to s: elements).
+2. **The license key was doubly wrong:** (a) my embedded constant was a CORRUPTED copy of RuntimeLicense.txt (650 vs 652 chars, drift from char 188 — copy damage when the file was first created); (b) more fundamentally, **RuntimeLicense.txt itself contains a different key than the activated license** — the real runtime key is `License.json → KeyCode` (SC-BUNDLE-SDK-PRO, IsTrialLicense=false, expiry 2030-12-12, WPF-2D/3D, customer hamid jafari). Fixed: embedded the 708-char KeyCode; header comment documents the source; new static check keeps the embedded key in sync with License.json.
+
+**Next session should:** ENF: pull → rebuild → Signal Lab opens and works; Scope demo / Signal Lab show NO license warning box. Then continue: Phase 4 scope views (analog CH1..CH4 + digital lanes) + benchmark numbers collection.
 
 ---
 
