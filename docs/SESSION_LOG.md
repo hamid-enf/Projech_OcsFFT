@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–2 ✅ · **3 🔶 Signal Lab** — data spine + recipes + digital sources + channel architecture + **in-app Test button** done; UI (Signal Lab window, scope views) next |
-| **What's next** | ENF: `git pull` → Rebuild → **Tools → Run self-test…** (must be all green, ~160 checks) → report. Next build step: Signal Lab UI (recipe editor + live preview + record/save/load .enfcap), then Phase 4 analog/digital scope views. *(Build round 10 fixed: test-exe usings — the .com MC3074 in ENF's Error List was stale again, Charting compiled fine.)* |
+| **What's next** | ENF: `git pull` → Rebuild → **Tools → Run self-test…** (~175 checks) + **View → Signal Lab…** (build a signal, Preview, Play, Record, Save/Open .enfcap) → report. Then Phase 4 scope views. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -434,6 +434,26 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 **Static suite extended (the real gain):** new **BCL-using check** — every bare use of common BCL types (Encoding/StringBuilder/Thread/File/Directory/Path/IOException/InvalidDataException/FileStream/Interlocked) must have its `using` in that file (fully-qualified usage and same-named members excluded; caught one false positive: `Settings.cs` declares a *field* named `Encoding` — excluded by the member-declaration heuristic). Whole solution now scans clean.
 
 **Next session should:** ENF rebuilds → Tools → Run self-test… (expect ~160 green) → then Signal Lab UI per Session 3.1 plan.
+
+---
+
+## Session 3.3 — 2026-09-16 — "Signal Lab UI v1 (create · preview · record · .enfcap) + workspace recovery"
+
+**ENF confirmed:** build round 10 fixed, all green → "بریم ادامه".
+
+**⚠️ Environment event (recorded for continuity):** the sandbox workspace was RE-CLONED from GitHub mid-session (fresh clone at `adb46fd`, local branch pointing there instead of origin's tip). **Recovery: `git fetch origin <branch>` + `git reset --hard FETCH_HEAD`** — nothing was lost because everything was already pushed (the GitHub remote is the source of truth; this is exactly why). Only the in-progress `CaptureRecorder.cs` was uncommitted; it was rescued from the tree before the reset. Lesson: commit/push early, especially before starting new files.
+
+**Done — Signal Lab UI v1 (the Create-Signal module):**
+
+1. **`SimpleLineChart`** (`OcsFFT.Charting/Views`): reusable chart façade — 4 fixed series (CH1..CH4 colours) declared in XAML (colours via type converter, no runtime Stroke assignment), `SetLineData` (static view with honest display decimation), `BeginStream`/`AppendStream`/`EndStream` (FIFO at capacity), `ClearAll`, `AutoRange` toggle. ONLY the previously verified SciChart API set is used — zero new API surface. The App never touches SciChart (single-boundary rule intact).
+2. **`SignalLabWindow`** (`App/Views`, `View → Signal Lab…`): full recipe editor for all 6 kinds — tone rows (add/remove, shape/duty per row), sweep params, arbitrary table (paste numbers, live count), AM/FM (carrier + sine modulator), PWM; live validation (`recipe.Validate()` shown as plain-language ✓/✗); Preview (static, decimated to the performance budget); Play/Stop (FIFO streaming at profile tick, 2048 samples/tick); Record (duration → background `CaptureRecorder` with live progress, honest drop counts, 200 M-sample ceiling); Save `.enfcap` (recipe provenance stored in `source_params`!); Open + show loaded captures (checksum-verified). Handler signatures exact (`TextChanged` vs `SelectionChanged` split).
+3. **`CaptureRecorder`** (Core): chunked record loop — 64k chunks, progress callback, cancellation predicate, honest exhaustion; 9 new self-test checks (exact count, over-capacity counting, exhaustion, cancellation+progress).
+4. Static suite: new check — **XML comments must not contain `--`** (caught a real XAML break: `<!-- ---------- panel ---------- -->` is invalid XML); full sweep clean (BOM, balance, dup classes, handlers, window-style, BCL-usings, SelfTest registration, xmlns confinement).
+
+**Next session should:**
+
+1. `git fetch` + read this entry. ENF rebuild + test: self-test green, then Signal Lab walkthrough (create a multitone → Preview → Play → Record 1 s → Save → reopen → Show in preview).
+2. Fix whatever ENF reports; then Phase 4 begins: **analog scope view (CH1..CH4)** over the same spine — multi-line SimpleLineChart is already in place — plus the digital lanes view (D0..D9) design.
 
 ---
 

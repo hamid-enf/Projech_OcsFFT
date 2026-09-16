@@ -1025,4 +1025,52 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // CaptureRecorder (Phase 3)
+    // ====================================================================
+    internal static class CaptureRecorderTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Capture / recorder");
+
+            // --- Exact count into StopWhenFull, no losses.
+            var buffer = new CaptureBuffer(1000, CaptureOverflowPolicy.StopWhenFull, 48000, "test", null);
+            var source = SignalGenerator.Sine(48000, 1000, 1, 0, 1);
+            long recorded = CaptureRecorder.Record(source, 1000, buffer, null, null);
+            CaptureSnapshot snap = buffer.Snapshot();
+            SelfTest.CheckEqual(1000L, recorded, "recorder exact count");
+            SelfTest.CheckEqual(0L, snap.DroppedCount, "recorder no drops");
+            SelfTest.Check(snap.IsFull, "recorder fills the buffer");
+
+            // --- Larger than capacity: StopWhenFull keeps the first samples.
+            var big = new CaptureBuffer(500, CaptureOverflowPolicy.StopWhenFull, 48000, "test", null);
+            long bigRecorded = CaptureRecorder.Record(SignalGenerator.Sine(48000, 1000, 1, 0, 2), 5000, big, null, null);
+            CaptureSnapshot bigSnap = big.Snapshot();
+            SelfTest.CheckEqual(5000L, bigRecorded, "recorder reports source total");
+            SelfTest.CheckEqual(4500L, bigSnap.DroppedCount, "recorder counts over-capacity loss");
+            SelfTest.Check(bigSnap.Samples.Length == 500, "recorder keeps capacity samples");
+
+            // --- Exhausted non-looping source: honest early stop.
+            var tiny = new CaptureBuffer(1000, CaptureOverflowPolicy.StopWhenFull, 100, "test", null);
+            var finite = new ArbitrarySignal(new double[] { 1, 2, 3 }, 100, false);
+            long finiteRecorded = CaptureRecorder.Record(finite, 100, tiny, null, null);
+            SelfTest.CheckEqual(3L, finiteRecorded, "recorder stops at exhaustion");
+
+            // --- Progress + cancellation.
+            long lastProgress = -1;
+            int calls = 0;
+            var cancelled = new CaptureBuffer(100000, CaptureOverflowPolicy.StopWhenFull, 48000, "test", null);
+            long cancelledRecorded = CaptureRecorder.Record(
+                SignalGenerator.Sine(48000, 1000, 1, 0, 3),
+                300000,
+                cancelled,
+                delegate (long done) { lastProgress = done; calls++; },
+                delegate () { return calls >= 2; });
+            SelfTest.Check(cancelledRecorded < 300000, "recorder honours cancellation");
+            SelfTest.Check(lastProgress == cancelledRecorded, "recorder progress matches final count");
+            SelfTest.Check(calls == 2, "recorder progress call count");
+        }
+    }
+
 }

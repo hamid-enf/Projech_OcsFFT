@@ -2,8 +2,8 @@
 
 > **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. ساختار: بنیان‌ها → کنسول سریال → کارگاه سیگنال (تولید سیگنال آزمایشی → اسیلوسکوپ → FFT/ویرایش طیف → STFT) → تحلیل منطقی → و در **آخرین** مرحله طراحی پروتکل سخت‌افزار (اترنت/سریال پرسرعت). هر فاز معیار پذیرش و شرط عبور دارد. سشن‌های بعدی دقیقاً از همین فایل ادامه می‌دهند.
 
-**Last updated:** 2026-09-16 (Session 3.1)
-**Overall status:** Phase 0–2 ✅ accepted · **Phase 3 Signal Lab in progress** — data spine + standardized recipes + digital sources + **in-app Test button** done; Signal Lab UI next. **Instrument architecture fixed (ENF decision): 4 analog in · 10 digital in · 10 digital out** — see §1a.
+**Last updated:** 2026-09-16 (Session 3.2)
+**Overall status:** Phase 0–2 ✅ accepted · **Phase 3 Signal Lab: data spine + recipes + digital sources + Test button + SIGNAL LAB UI (create · preview · record · .enfcap save/open/replay)** delivered — awaiting ENF build/test. Instrument architecture: 4 analog in · 10 digital in · 10 digital out (§1a).
 **Companion files:** [`SESSION_LOG.md`](SESSION_LOG.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`phases/`](phases/) · [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)
 
 ---
@@ -117,7 +117,9 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 - [x] **In-app Test button** (ENF request): core test suite moved into the library (`Core/SelfTest`), Tools → *Run self-test…* streams the live results; the console runner wraps the same suite + adds licensing/transport integration tests
 - [x] **FFTA capability catalogue** (`Core/Fft/FftaCapabilities.cs`): 25 surveyed library capabilities — the FFT Analyzer UI will be bounded by this (everything real; gaps get implemented in FFTA, not faked in UI)
 - [ ] **Arbitrary waveform editor** UI: point/segment editing, math expression composer (safe evaluator, no dynamic compile), import CSV/WAV; sample-rate aware
-- [ ] Signal Lab UI: source list, parameter forms with live preview, output routing (null/**DAC when Phase 7 exists**), capture record/stop/annotate, save/load .enfcap
+- [x] **Signal Lab UI v1** (`View → Signal Lab…`): recipe editor for all 6 kinds (tone rows with add/remove, live validation with plain-language errors), Preview (static, display-decimated to the performance budget), Play/Stop (FIFO streaming at the profile tick), Record (duration → CaptureRecorder on a background thread → live progress → honest drop counts), Save/Open `.enfcap` with full recipe provenance in `source_params`, show loaded captures in the preview. Charting goes through the new **`SimpleLineChart`** façade (`OcsFFT.Charting`): 4 fixed lines (CH1..CH4 colours), static + FIFO stream modes, zero SciChart exposure to the App.
+- [x] `CaptureRecorder` (Core): chunked recording loop (64k chunks, progress callback, cancellation, honest exhaustion) + 9 self-test checks
+- [ ] Signal Lab UI v2: output routing (null/**DAC when Phase 7 exists**), annotations, multitone preset library, expression composer
 - [ ] Workbench shell: instrument tabs (Console | Signal Lab | Scope | Spectrum …) with resource-ownership ("Busy" arbitration — WaveForms pattern)
 - [ ] Capture migration scaffold v1→v2 (when v2 exists)
 
@@ -188,6 +190,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 ## Change log (roadmap revisions)
 
+- **2026-09-16 (S3.2):** Signal Lab UI v1 + SimpleLineChart façade + CaptureRecorder; sandbox workspace was re-cloned mid-session (fresh clone at adb46fd) — recovered from origin (nothing lost: everything was pushed); XML-comment `--` trap found by the static suite and added to its checks.
 - **2026-09-16 (S3.1):** ENF fixed the instrument architecture (4 analog in / 10 digital in / 10 digital out; analog+digital scope, FFT, create+analyze signal); delivered: ChannelCatalog, PwmGenerator, PatternGenerator, SignalRecipe/SignalFactory (standardized Create-Signal), FftaCapabilities catalogue, in-app Test button (core suite moved into Core/SelfTest).
 - **2026-09-16 (S3.0):** Phase 2 accepted by ENF (demo green) → Phase 3 started: ISampleSource + 4 source classes + CaptureBuffer + .enfcap v1 + 25 tests. Docs: ARCHITECTURE §9 (signal & capture spine spec).
 - **2026-09-16 (S2.6–2.10):** build rounds 5–9 (VS stale state, torn sln → sync-workspace.bat; SDK xmlns .co.uk; ChartModifier singular; CompositionTarget/FifoCapacity C# fixes) — all closed, demo green.

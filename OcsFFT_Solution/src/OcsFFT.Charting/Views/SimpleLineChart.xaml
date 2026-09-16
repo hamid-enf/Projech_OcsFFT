@@ -1,0 +1,36 @@
+﻿<UserControl x:Class="Enf.OcsFFT.Charting.Views.SimpleLineChart"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="http://schemas.abtsoftware.co.uk/scichart">
+    <!-- Reusable line-chart building block for every instrument view
+         (Signal Lab preview, scope channels, later spectra).
+
+         Four fixed series declared in XAML on purpose: colours go through
+         the XAML type converter (survives SciChart Color/Brush type
+         drift), and no runtime Stroke assignment is ever needed — only
+         the already-verified API is touched from code (XyDataSeries,
+         FifoCapacity, Append, Clear, DataSeries, NumericAxis.AutoRange).
+         Lines 0..3 match the four analog channels (CH1..CH4). -->
+    <s:SciChartSurface x:Name="Chart"
+                       Background="#FF1E1E22">
+        <s:SciChartSurface.XAxis>
+            <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
+        </s:SciChartSurface.XAxis>
+        <s:SciChartSurface.YAxis>
+            <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
+        </s:SciChartSurface.YAxis>
+        <s:SciChartSurface.RenderableSeries>
+            <s:FastLineRenderableSeries x:Name="Line0" Stroke="#FFFF7A00" StrokeThickness="1.2" />
+            <s:FastLineRenderableSeries x:Name="Line1" Stroke="#FF00C8D8" StrokeThickness="1.2" />
+            <s:FastLineRenderableSeries x:Name="Line2" Stroke="#FF7AC820" StrokeThickness="1.2" />
+            <s:FastLineRenderableSeries x:Name="Line3" Stroke="#FFFF3DA8" StrokeThickness="1.2" />
+        </s:SciChartSurface.RenderableSeries>
+        <s:SciChartSurface.ChartModifier>
+            <s:ModifierGroup>
+                <s:MouseWheelZoomModifier />
+                <s:RubberBandXyZoomModifier />
+                <s:ZoomExtentsModifier />
+            </s:ModifierGroup>
+        </s:SciChartSurface.ChartModifier>
+    </s:SciChartSurface>
+</UserControl>

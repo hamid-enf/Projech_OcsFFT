@@ -760,6 +760,18 @@ namespace Enf.OcsFFT.App
             demo.Show();
         }
 
+        private void OnSignalLab(object sender, RoutedEventArgs e)
+        {
+            // Create-Signal workbench: standardized recipes + preview +
+            // record to .enfcap + replay (Phase 3 UI).
+            var lab = new Enf.OcsFFT.App.Views.SignalLabWindow(
+                PerformanceProfile.For(_config.Performance.Tier, _hardware))
+            {
+                Owner = this
+            };
+            lab.Show();
+        }
+
         private void OnSelfTest(object sender, RoutedEventArgs e)
         {
             // The Test button (ENF brief): run the core suite in-app.

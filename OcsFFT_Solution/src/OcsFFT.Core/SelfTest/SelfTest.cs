@@ -67,6 +67,7 @@ namespace Enf.OcsFFT.Core
                 SignalGeneratorTests.Run();
                 SignalSourceTests.Run();
                 CaptureTests.Run();
+                CaptureRecorderTests.Run();
                 DigitalAndRecipeTests.Run();
             }
             catch (Exception ex)
