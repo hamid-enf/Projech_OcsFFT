@@ -1914,4 +1914,238 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+
+    // =====================================================================
+    // FFTA native bridge (stage 5.3): P/Invoke vs the C# mirror engine.
+    // Tolerances are MEASURED against the FFTA portable-reference backend
+    // (golden vectors, sandbox gcc build): spectrum agreement sits at the
+    // float32 rounding level (~1e-5 relative to the peak bin); the bounds
+    // below carry ~100x headroom for compiler/libm variation (MSVC vs gcc).
+    // When Enf.Ffta.dll is absent the whole section is SKIPPED — never
+    // faked (build it: libs/FFT_lib/build/windows/build-ffta-dll.bat).
+    // =====================================================================
+    internal static class FftaNativeTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("FFTA native bridge (dll)");
+
+            if (!FftaNative.IsAvailable)
+            {
+                SelfTest.Check(true, "Enf.Ffta.dll not present — section SKIPPED (build: libs/FFT_lib/build/windows/build-ffta-dll.bat)");
+                return;
+            }
+
+            const int N = 1024;
+            const double Fs = 1024;
+
+            // Shared two-tone block, float32-cast like the native input.
+            var samples = new double[N];
+            for (int i = 0; i < N; i++)
+            {
+                samples[i] = 0.7 * Math.Sin(2.0 * Math.PI * 100 * i / N)
+                           + 0.3 * Math.Sin(2.0 * Math.PI * 300 * i / N);
+            }
+            float[] input = new float[N];
+            var f64 = new double[N];
+            for (int i = 0; i < N; i++)
+            {
+                input[i] = (float)samples[i];
+                f64[i] = input[i];
+            }
+
+            using (var session = new FftaSession(N, Fs, WindowKind.Hann))
+            {
+                session.Process(input);
+                SpectrumResult expected = SpectrumAnalyzer.Analyze(f64, Fs, WindowKind.Hann, 8);
+
+                SelfTest.Check(Math.Abs(session.FundamentalHz - expected.FundamentalHz) < 1e-6,
+                    "native F0 equals the C# bin (two-tone)",
+                    session.FundamentalHz.ToString("F3", CultureInfo.InvariantCulture) + " vs " +
+                    expected.FundamentalHz.ToString("F3", CultureInfo.InvariantCulture));
+                SelfTest.Check(Math.Abs(session.FundamentalAmplitude - expected.FundamentalAmplitude) < 1e-4,
+                    "native A1 agrees (two-tone, measured max err 1e-6)",
+                    session.FundamentalAmplitude.ToString("F6", CultureInfo.InvariantCulture) + " vs " +
+                    expected.FundamentalAmplitude.ToString("F6", CultureInfo.InvariantCulture));
+                SelfTest.Check(Math.Abs(session.ThdPercent - expected.ThdPercent) < 5e-3,
+                    "native THD agrees (two-tone 42.857 %)",
+                    session.ThdPercent.ToString("F4", CultureInfo.InvariantCulture) + " vs " +
+                    expected.ThdPercent.ToString("F4", CultureInfo.InvariantCulture));
+
+                float[] fRe = session.GetSpectrumRe();
+                float[] fIm = session.GetSpectrumIm();
+                float[] fMag = session.GetMagnitude();
+
+                // Spectrum vs the C# double engine on the same f32 samples.
+                double[] wRe = WindowFunctions.Apply(WindowKind.Hann, f64);
+                var wIm = new double[N];
+                var eRe = (double[])wRe.Clone();
+                var eIm = new double[N];
+                FftEngine.Forward(eRe, eIm);
+                double peak = 0;
+                for (int k = 0; k <= N / 2; k++)
+                {
+                    double m = Math.Sqrt(eRe[k] * eRe[k] + eIm[k] * eIm[k]);
+                    if (m > peak) peak = m;
+                }
+                double maxSpec = 0;
+                for (int k = 0; k <= N / 2; k++)
+                {
+                    double dre = Math.Abs(fRe[k] - eRe[k]);
+                    double dim = Math.Abs(fIm[k] - eIm[k]);
+                    if (dre > maxSpec) maxSpec = dre;
+                    if (dim > maxSpec) maxSpec = dim;
+                }
+                SelfTest.Check(maxSpec / peak < 1e-3,
+                    "native spectrum matches the double engine (measured 1.1e-5 of peak)",
+                    (maxSpec / peak).ToString("E2", CultureInfo.InvariantCulture));
+
+                double cg = WindowFunctions.CoherentGain(WindowKind.Hann);
+                double maxAmp = 0;
+                for (int k = 0; k <= N / 2; k++)
+                {
+                    double scale = (k == 0 || k == N / 2) ? 1.0 / N : 2.0 / N;
+                    double amp = Math.Sqrt(eRe[k] * eRe[k] + eIm[k] * eIm[k]) * scale / cg;
+                    double d = Math.Abs(fMag[k] - amp);
+                    if (d > maxAmp) maxAmp = d;
+                }
+                SelfTest.Check(maxAmp < 1e-4,
+                    "native amplitudes match the double engine (measured 2.5e-6)",
+                    maxAmp.ToString("E2", CultureInfo.InvariantCulture));
+
+                // Round-trip: same one-sided spectrum through the native and
+                // C# inverses (conjugate rebuild + 1/N).
+                var cRe = new float[N / 2 + 1];
+                var cIm = new float[N / 2 + 1];
+                for (int k = 0; k <= N / 2; k++)
+                {
+                    cRe[k] = (float)eRe[k];
+                    cIm[k] = (float)eIm[k];
+                }
+                float[] nativeBack = session.Inverse(cRe, cIm);
+                var fullRe = new double[N];
+                var fullIm = new double[N];
+                for (int k = 0; k <= N / 2; k++)
+                {
+                    fullRe[k] = eRe[k];
+                    fullIm[k] = eIm[k];
+                }
+                fullIm[0] = 0;
+                fullIm[N / 2] = 0;
+                for (int k = 1; k < N / 2; k++)
+                {
+                    fullRe[N - k] = fullRe[k];
+                    fullIm[N - k] = -fullIm[k];
+                }
+                FftEngine.Inverse(fullRe, fullIm);
+                double maxIrt = 0;
+                for (int i = 0; i < N; i++)
+                {
+                    double d = Math.Abs(nativeBack[i] - fullRe[i]);
+                    if (d > maxIrt) maxIrt = d;
+                }
+                SelfTest.Check(maxIrt < 1e-3,
+                    "native IFFT round-trip matches the C# inverse (measured 1.4e-7)",
+                    maxIrt.ToString("E2", CultureInfo.InvariantCulture));
+
+                // Mask agreement: smooth notch gains through both engines.
+                double[] gain = SpectrumMask.Notch(N, Fs, 300, 10, 5, MaskShape.Hann);
+                var maskF = new float[N / 2 + 1];
+                for (int k = 0; k <= N / 2; k++) maskF[k] = (float)gain[k];
+                var mRe = (float[])cRe.Clone();
+                var mIm = (float[])cIm.Clone();
+                FftaNative.ApplyMask(mRe, mIm, maskF);
+                double maxMask = 0;
+                for (int k = 0; k <= N / 2; k++)
+                {
+                    double dre = Math.Abs(mRe[k] - cRe[k] * gain[k]);
+                    double dim = Math.Abs(mIm[k] - cIm[k] * gain[k]);
+                    if (dre > maxMask) maxMask = dre;
+                    if (dim > maxMask) maxMask = dim;
+                }
+                SelfTest.Check(maxMask < 1e-3,
+                    "native mask application matches the double multiply",
+                    maxMask.ToString("E2", CultureInfo.InvariantCulture));
+            }
+
+            // Demo signal, N = 4096: the analyzer's declared source.
+            const int Nd = 4096;
+            const double Fsd = 48000;
+            var gen = new SignalGenerator(Fsd, new[]
+            {
+                new Tone(1000, 1.0, 0),
+                new Tone(2000, 0.02, 0),
+                new Tone(3000, 0.05, 0)
+            }, 0.001, 0, 0x454E46);
+            double[] demoD = gen.Generate(Nd);
+            var demoF = new float[Nd];
+            var demo64 = new double[Nd];
+            for (int i = 0; i < Nd; i++)
+            {
+                demoF[i] = (float)demoD[i];
+                demo64[i] = demoF[i];
+            }
+
+            using (var session = new FftaSession(Nd, Fsd, WindowKind.Hann))
+            {
+                session.Process(demoF);
+                SpectrumResult expected = SpectrumAnalyzer.Analyze(demo64, Fsd, WindowKind.Hann, 8);
+                SelfTest.Check(Math.Abs(session.FundamentalAmplitude - expected.FundamentalAmplitude) < 1e-4
+                    && Math.Abs(session.FundamentalAmplitude - 0.9304) < 1e-3,
+                    "native demo A1 ~ 0.9304 (Hann, N = 4096)",
+                    session.FundamentalAmplitude.ToString("F5", CultureInfo.InvariantCulture));
+                SelfTest.Check(Math.Abs(session.ThdPercent - expected.ThdPercent) < 5e-3,
+                    "native demo THD agrees",
+                    session.ThdPercent.ToString("F4", CultureInfo.InvariantCulture) + " vs " +
+                    expected.ThdPercent.ToString("F4", CultureInfo.InvariantCulture));
+            }
+
+            // FlatTop with FFTA's own classic coefficients (1, -1.93, 1.29,
+            // -0.388, 0.0322 — peak-normalized, CG = 1): the C# engine's
+            // mean-normalized coefficients describe the same window shape in
+            // a different scale; this test compares against FFTA's definition.
+            using (var session = new FftaSession(Nd, Fsd, WindowKind.FlatTop))
+            {
+                session.Process(demoF);
+                float[] mag = session.GetMagnitude();
+                var ftWin = new double[Nd];
+                for (int n = 0; n < Nd; n++)
+                {
+                    double t = 2.0 * Math.PI * n / Nd;
+                    ftWin[n] = 1.0 - 1.93 * Math.Cos(t) + 1.29 * Math.Cos(2 * t)
+                             - 0.388 * Math.Cos(3 * t) + 0.0322 * Math.Cos(4 * t);
+                }
+                double ftCg = 0;
+                for (int n = 0; n < Nd; n++) ftCg += ftWin[n];
+                ftCg /= Nd;
+                var re = new double[Nd];
+                for (int i = 0; i < Nd; i++) re[i] = demo64[i] * ftWin[i];
+                var im = new double[Nd];
+                FftEngine.Forward(re, im);
+                double maxAmp = 0;
+                for (int k = 0; k <= Nd / 2; k++)
+                {
+                    double scale = (k == 0 || k == Nd / 2) ? 1.0 / Nd : 2.0 / Nd;
+                    double amp = Math.Sqrt(re[k] * re[k] + im[k] * im[k]) * scale / ftCg;
+                    double d = Math.Abs(mag[k] - amp);
+                    if (d > maxAmp) maxAmp = d;
+                }
+                SelfTest.Check(maxAmp < 1e-4,
+                    "native FlatTop amplitudes match FFTA's coefficient definition (measured 1.1e-6)",
+                    maxAmp.ToString("E2", CultureInfo.InvariantCulture));
+                SelfTest.Check(Math.Abs(session.FundamentalAmplitude - 1.0) < 5e-3,
+                    "native FlatTop demo A1 ~ 1.0",
+                    session.FundamentalAmplitude.ToString("F5", CultureInfo.InvariantCulture));
+            }
+
+            // Validation: unsupported window + bad sizes.
+            SelfTest.CheckThrows<NotSupportedException>(
+                delegate { new FftaSession(N, Fs, WindowKind.BlackmanHarris); },
+                "native path rejects the 4-term BH (no FFTA counterpart)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new FftaSession(1000, Fs, WindowKind.Hann); },
+                "native session rejects a non-power-of-two size");
+        }
+    }
+
 }

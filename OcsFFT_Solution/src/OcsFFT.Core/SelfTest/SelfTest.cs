@@ -76,6 +76,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Trigger", TriggerTests.Run);
             RunCase("FFT", FftTests.Run);
             RunCase("FFT editor", FftEditorTests.Run);
+            RunCase("FFTA native", FftaNativeTests.Run);
 
             var result = new SelfTestResult
             {

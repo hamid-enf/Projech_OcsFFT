@@ -830,6 +830,33 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.23 — 2026-09-17 — "Stage 5.3: the FFTA native bridge — the simulator now runs against the real library"
+
+**ENF confirmed 5.2 working** ("حله درست شد — بریم ادامه") after the R24 theme-GroupBox fix. Stage 5.2 ACCEPTED; per the R21 directive (test data simulated BASED ON the FFT library, prepared for the protocol stage) stage 5.3 = the native bridge.
+
+**Sandbox groundwork (all real, no guessing):**
+
+1. The whole FFTA library builds clean with `gcc -std=c99 -O2 -Wall` (portable reference backend; CMSIS not needed on host) — `basic_usage` runs. The reference FFT is a DIRECT DFT with double accumulators and float32 storage — mathematically the C# engine's definition, so agreement is expected at the f32 rounding level.
+2. Convention verification: windows PERIODIC (2πn/N) like the C# engine; amplitudes single-sided, 2/(N·CG), DC/Nyquist halved (identical to SpectrumAnalyzer); FlatTop = the classic peak-normalized coefficients (1, −1.93, 1.29, −0.388, 0.0322, CG = 1) — same shape as ours, different scale; their BLACKMAN is 3-term (our BH4 has no twin). searchWidthBins = 0 gives exact-bin harmonics (our semantics).
+3. Golden-vector harness (golden.c + Python double mirror): measured agreement — spectrum 1.1e-5 of peak, amps 2.5e-6, A1 1e-6, F0 exact, two-tone THD 42.8571 % exact, IFFT round-trip 1.4e-7, FlatTop-with-their-coefficients 1.1e-6. Comparison-script bugs found and fixed along the way (argmax off-by-one; FlatTop scale convention — the huge first-pass "errors" were my mirror using OUR coefficients vs THEIRS).
+4. Glue API (ffta_csharp_glue.c) driven end-to-end in the sandbox: probe/create/process/spectrum/magnitude/F0/A1/THD/inverse/mask/destroy all green (mag[101] = 0.35 on the two-tone is CORRECT Hann physics — the −6 dB shoulder at 1 bin, the R20 discovery).
+
+**Delivered (R26):**
+
+1. `libs/FFT_lib/glue/ffta_csharp_glue.c` — flat blittable C API (handles, no struct marshaling); semantics locked to the C# engine (no DC removal, no interpolation, exact-bin harmonics, PEAK unit).
+2. `libs/FFT_lib/build/windows/build-ffta-dll.bat` — one-command MSVC x64 build (from the "x64 Native Tools Command Prompt"); copies Enf.Ffta.dll next to the app exes it finds; clear error paths.
+3. `Core/Fft/FftaNative.cs` — IsAvailable probe (DllNotFound/BadImageFormat/EntryPointNotFound → honest false), FftaSession (IDisposable), static ApplyMask; WindowKind→FFTA mapping with the BH4 divergence rejected explicitly.
+4. `FftaNativeTests` (+11 checks with the DLL, +1 SKIP line without): two-tone + demo4096 (Hann) spectrum/amps/A1/F0/THD agreement; FlatTop against FFTA's own coefficient definition; IFFT round-trip; smooth-mask agreement; validation (BH4 rejected, non-pow2 rejected). Tolerances = measured values with ~100x headroom.
+5. BUILD.md: the DLL build how-to; BuildInfo → "R26 · 2026-09-17 · stage 5.3" (self-test header + window title).
+
+**Compile risks for ENF's round (no sandbox MSVC):** (a) the MSVC compile of src/*.c + glue (gcc-clean, C99/C11, /std:c11 given — unknown-flag is only a D9002 warning on older cl); (b) the P/Invoke layer itself (blittable-only surface, kept deliberately tiny); (c) bitness (app vs prompt) — BadImageFormatException is caught by the probe and reported as not-available, with the x86 hint in BUILD.md.
+
+**R26 test recipe (ENF):** pull -> sync-check -> Rebuild Solution -> 1) self-test WITHOUT the DLL: first line "build R26 · 2026-09-17 · stage 5.3", 360 passed + 1 "FFTA native ... SKIPPED" = 361/0; 2) build the DLL (x64 Native Tools Command Prompt -> run libs\FFT_lib\build\windows\build-ffta-dll.bat), re-run self-test: the section runs 11 checks -> 372/0 total; 3) FFT Analyzer unchanged (the UI stays on the C# mirror engine this round; a "use native" toggle is a later increment). If the bat errors, paste its output verbatim.
+
+**Next:** ENF's R26 round -> then per ROADMAP: STFT spectrogram (heatmap) or Q15/Q31 + CMSIS backend, or back to Phase 4.3 scope — ENF's pick.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

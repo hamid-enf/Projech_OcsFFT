@@ -1,6 +1,24 @@
-# Building & Testing ENF OcsFFT (Phase 1)
+﻿# Building & Testing ENF OcsFFT (Phase 1)
 
 > **خلاصه (فارسی):** راهنمای بیلد و اجرای تست روی ویندوز. نیازمند Visual Studio 2022 یا .NET SDK و .NET Framework 4.7.2 Developer Pack.
+
+
+### Enf.Ffta.dll — the native FFTA bridge (stage 5.3, optional)
+
+The FFT Analyzer runs on the C# mirror engine by default. The native FFTA
+bridge adds a self-test section comparing the C# engine against the real
+FFTA library (agreement at the float32 rounding level). To enable it:
+
+1. Open the **x64 Native Tools Command Prompt for VS 2022** (Start menu →
+   Visual Studio 2022 folder).
+2. Run `libs\FFT_lib\build\windows\build-ffta-dll.bat`.
+3. It builds `Enf.Ffta.dll` and copies it next to the app exe.
+
+Without the DLL everything still works — the self-test prints
+`Enf.Ffta.dll not present — section SKIPPED`. An unavailable probe caused
+by `BadImageFormatException` means a bitness mismatch (build from the x86
+prompt for a 32-bit app run).
+
 
 ## Prerequisites
 

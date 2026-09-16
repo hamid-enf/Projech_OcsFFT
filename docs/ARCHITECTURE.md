@@ -388,3 +388,31 @@ exactly the FFTA model:
 **Verification:** the whole editor stack was mirrored in Python first
 (mask formulas, editing semantics, round-trip); all 38 `FftEditorTests`
 expectations are mirror-produced numbers.
+
+### 12.2 Native FFTA bridge (stage 5.3, Session 3.23)
+
+The bridge to the device path: the REAL FFTA library (libs/FFT_lib)
+compiled as `Enf.Ffta.dll` and driven from C# through a flat, fully
+blittable glue API (`libs/FFT_lib/glue/ffta_csharp_glue.c` — handles +
+primitives + flat arrays; no FFTA struct is marshaled by value).
+
+* `Core/Fft/FftaNative.cs` — availability probe (absent DLL → the mirror
+  engine keeps working, native self-test section reports SKIPPED, results
+  never faked), `FftaSession` (fixed N/window, Process/GetSpectrum/
+  GetMagnitude/Fundamental/THD/Inverse), static `ApplyMask`.
+* Semantics match the C# engine by construction: no DC removal, no
+  interpolation, exact-bin harmonics 2..8, PEAK unit, single-sided
+  CG-compensated. Window mapping Rect/Hann/Hamming/FlatTop; the C#
+  4-term Blackman-Harris has no FFTA counterpart (3-term Blackman) and is
+  rejected honestly. NOTE: FFTA's flat-top uses the classic peak-normalized
+  coefficients (1, −1.93, 1.29, −0.388, 0.0322, CG = 1) — same window
+  shape as the C# engine's mean-normalized form in a different scale.
+* Bit-exactness harness (`FftaNativeTests`, 11 checks when the DLL is
+  present): identical vectors through both engines; tolerances MEASURED
+  against the reference backend in the sandbox (gcc build + golden
+  vectors): spectrum 1.1e-5 of the peak bin, amplitudes 2.5e-6, A1 1e-6,
+  F0 exact, THD agrees, IFFT round-trip 1.4e-7 — the C# bounds carry
+  ~100x headroom (1e-3 / 1e-4 / 5e-3).
+* Build: `libs/FFT_lib/build/windows/build-ffta-dll.bat` (x64 Native
+  Tools prompt; MSVC, /std:c11, /O2). Remaining for later rounds: Q15/Q31
+  fixed-point paths and the CMSIS-DSP accelerated backend.
