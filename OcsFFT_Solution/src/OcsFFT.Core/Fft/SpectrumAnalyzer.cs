@@ -187,7 +187,12 @@ namespace Enf.OcsFFT.Core.Fft
                 result.Frequencies[k] = (double)k * result.BinWidthHz;
                 result.Amplitudes[k] = mag * scale / cg;
                 double amp = result.Amplitudes[k];
-                result.Db[k] = amp > 0 ? 20.0 * Math.Log10(amp) : DbFloor;
+                // dB clamped at the documented display floor: exact zeros AND
+                // numerically-tiny bins (clean captures can sit below -300 dB,
+                // which would stretch any auto-ranged axis into uselessness).
+                double db = amp > 0 ? 20.0 * Math.Log10(amp) : DbFloor;
+                if (db < DbFloor) db = DbFloor;
+                result.Db[k] = db;
             }
 
             // Peak detection: largest non-DC, non-Nyquist bin.

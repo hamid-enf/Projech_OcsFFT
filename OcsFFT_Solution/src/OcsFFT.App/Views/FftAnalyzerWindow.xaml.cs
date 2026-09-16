@@ -215,9 +215,21 @@ namespace Enf.OcsFFT.App.Views
             SpectrumResult m = SpectrumAnalyzer.MeasureFromSpectrum(
                 _editedRe, _editedIm, _editedFrame, _analysisFs, _analysisWindow, 8);
 
-            // Spectrum: X pinned to 0..fs/2, Y auto; orange = edited, cyan = original.
-            SpectrumChart.SetAxisAutoRange(false, true);
+            // Spectrum: X pinned to 0..fs/2; Y pinned to a bounded, data-driven
+            // window (40..160 dB of span around the measured content) — pure
+            // auto-range would stretch to the -240 dB floor whenever an edit
+            // zeroes bins and squash the visible trace. Zoom modifiers remain
+            // available for full-range inspection.
+            double peakDb = m.FundamentalAmplitude > 0
+                ? 20.0 * Math.Log10(m.FundamentalAmplitude) : -60.0;
+            double yMax = Math.Max(0.0, peakDb + 6.0);
+            double yMin = m.NoiseFloorDb - 30.0;
+            if (yMin > yMax - 40.0) yMin = yMax - 40.0;
+            if (yMin < yMax - 160.0) yMin = yMax - 160.0;
+            if (yMin < SpectrumAnalyzer.DbFloor) yMin = SpectrumAnalyzer.DbFloor;
+            SpectrumChart.SetAxisAutoRange(false, false);
             SpectrumChart.SetXRange(0, _analysisFs / 2);
+            SpectrumChart.SetYRange(yMin, yMax);
             SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, _profile.ScopeMaxPointsPerRender);
             SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, _profile.ScopeMaxPointsPerRender);
 

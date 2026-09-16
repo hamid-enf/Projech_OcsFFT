@@ -759,6 +759,21 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.19 — 2026-09-16 — "R22: 5.2 hands-on — 357/1 + squashed traces; one test expectation fixed, spectrum Y range pinned"
+
+**ENF's run:** self-test 357 passed / 1 failed; FFT Analyzer traces "became very small in height".
+
+**FAIL root cause — wrong TEST expectation, not code:** "delete mask windows clamp at bin 0" asserted `dl[4] == 1`, but the width-2 window around bin 5 covers bins 3..7 (FFTA mark_bins: lo = b-width clamped, hi = b+width clamped), so bins 3..7 are ALL zero and the first survivor is bin 8. Mirror re-verified (dl[0..2]=0 from the clamped bin-0 window, dl[3..7]=0, dl[8]=1). The S3.17 note "38 checks / suite 353" also miscounted: console truth is **42 editor checks / 357 total**. Expectation corrected in place; count stays 357.
+
+**Squash root cause (the height complaint):** the spectrum's Y axis was AutoRange.Always over the dB array. (a) Any edit that zeroes bins (hard masks, Zero bin) puts them at the -240 floor -> the axis stretches to -240 and the whole visible trace compresses into the top ~40 %. (b) Clean captures (no noise) have numerically-tiny bins BELOW -300 dB — the DbFloor only caught exact zeros, contrary to the documented "floor -240 dB". Fixes:
+
+1. `SpectrumAnalyzer.MeasureCore` now clamps Db at DbFloor from BOTH sides (code now matches its own doc; display-only change, no measurement affected).
+2. `FftAnalyzerWindow.RenderEdited` pins the spectrum Y range instead of auto: yMax = max(0, peakDb + 6), yMin = floor - 30, guarded to a 40..160 dB span and never below -240. Demo view ≈ [-132, +5.4] — matches the 5.1 look; after a hard low-pass the passband keeps full detail (zeroed bins sit below the view; zoom modifiers still reach them). Waveform chart keeps honest auto-range (it fills by construction).
+
+**State:** both fixes pushed. ENF re-run: pull -> sync-check -> Rebuild -> self-test **357 / 0** -> the 5.2 recipe again; the spectrum should now keep its height through every edit.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

@@ -1741,8 +1741,8 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             int halfD = Nd / 2;
             double[] dl = SpectrumMask.DeleteBins(halfD + 1, new[] { 0, 5, halfD }, 2);
-            SelfTest.Check(dl[0] == 0 && dl[1] == 0 && dl[2] == 0 && dl[3] == 0 && dl[4] == 1,
-                "delete mask windows clamp at bin 0 (bin-5 window reaches bin 3)");
+            SelfTest.Check(dl[0] == 0 && dl[2] == 0 && dl[3] == 0 && dl[4] == 0 && dl[7] == 0 && dl[8] == 1,
+                "delete mask windows clamp at bin 0 and span +/-width (bin 5 +/- 2 covers bins 3..7)");
             SelfTest.Check(dl[halfD - 3] == 1 && dl[halfD - 2] == 0 && dl[halfD] == 0,
                 "delete mask windows clamp at Nyquist");
             double[] xl = SpectrumMask.ExtractBins(halfD + 1, new[] { 0, 5, halfD }, 2);
