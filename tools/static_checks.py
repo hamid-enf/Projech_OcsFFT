@@ -426,6 +426,25 @@ def check_bcl_usings():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 16. Single SciChart boundary: the App assembly never touches SciChart
+# ---------------------------------------------------------------------------
+def check_app_scichart_boundary():
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    for base, _dirs, files in os.walk(app):
+        for name in files:
+            if not name.endswith(".cs"):
+                continue
+            path = os.path.join(base, name)
+            code = open(path, "r", encoding="utf-8-sig").read()
+            for lineno, line in enumerate(code.splitlines(), start=1):
+                if "using SciChart" in line or re.search(r"\bSciChart\.[A-Z]", line):
+                    problems.append("%s:%d references SciChart directly (use the "
+                                    "OcsFFT.Charting facades)" % (os.path.relpath(path, ROOT), lineno))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -441,6 +460,7 @@ CHECKS = [
     ("no SciChart type/member shadowing", check_shadowing),
     ("self-test registration", check_selftest_registration),
     ("BCL usings", check_bcl_usings),
+    ("App never references SciChart directly", check_app_scichart_boundary),
 ]
 
 

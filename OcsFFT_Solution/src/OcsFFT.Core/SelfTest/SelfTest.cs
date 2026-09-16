@@ -69,6 +69,7 @@ namespace Enf.OcsFFT.Core
                 CaptureTests.Run();
                 CaptureRecorderTests.Run();
                 DigitalAndRecipeTests.Run();
+                ScopeViewTests.Run();
             }
             catch (Exception ex)
             {

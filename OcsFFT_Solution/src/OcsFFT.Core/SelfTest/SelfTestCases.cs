@@ -11,6 +11,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -1070,6 +1071,175 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(cancelledRecorded < 300000, "recorder honours cancellation");
             SelfTest.Check(lastProgress == cancelledRecorded, "recorder progress matches final count");
             SelfTest.Check(calls == 2, "recorder progress call count");
+        }
+    }
+
+    // ====================================================================
+    // ScopeViewTests (Phase 4 stage 1: running measurements + digital bus)
+    // ====================================================================
+    internal static class ScopeViewTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Scope / running measurements + digital bus");
+
+            // --------------------------------------------------------------
+            // RunningMeasurements — pure sine, exactly 1000 periods.
+            // --------------------------------------------------------------
+            var sine = new SignalGenerator(100000, new[] { new Tone(1000, 1.0, 0) }, 0, 0, 1);
+            var sineStats = new RunningMeasurements();
+            sineStats.Add(sine.Generate(100000));
+            SelfTest.Check(Math.Abs(sineStats.Vpp - 2.0) < 1e-6, "sine Vpp = 2.0", sineStats.Vpp.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(sineStats.Mean) < 1e-6, "sine mean = 0", sineStats.Mean.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(sineStats.Rms - Math.Sqrt(0.5)) < 1e-4, "sine RMS = 0.7071", sineStats.Rms.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(sineStats.FrequencyHz(100000) - 1000.0) <= 2.0, "sine frequency = 1 kHz", sineStats.FrequencyHz(100000).ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(sineStats.Duty - 0.5) <= 0.01, "sine duty = 0.5", sineStats.Duty.ToString(CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // RunningMeasurements — square wave duty/frequency (PwmGenerator).
+            // --------------------------------------------------------------
+            var square = new PwmGenerator(100000, 1000, 0.25);
+            var squareStats = new RunningMeasurements();
+            squareStats.Add(square.Generate(100000));
+            SelfTest.Check(Math.Abs(squareStats.Vpp - 1.0) < 1e-9, "square Vpp = 1.0", squareStats.Vpp.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(squareStats.Mean - 0.25) < 1e-4, "square mean = 0.25", squareStats.Mean.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(squareStats.Rms - 0.5) < 1e-4, "square RMS = 0.5", squareStats.Rms.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(squareStats.Duty - 0.25) < 1e-4, "square duty = 0.25", squareStats.Duty.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(squareStats.FrequencyHz(100000) - 1000.0) <= 2.0, "square frequency = 1 kHz", squareStats.FrequencyHz(100000).ToString(CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // RunningMeasurements — DC: no crossings, duty 1, Vpp 0.
+            // --------------------------------------------------------------
+            var dc = new SignalGenerator(1000, null, 0, 2.5, 1);
+            var dcStats = new RunningMeasurements();
+            dcStats.Add(dc.Generate(1000));
+            SelfTest.Check(dcStats.Vpp == 0.0, "DC Vpp = 0");
+            SelfTest.Check(dcStats.Mean == 2.5, "DC mean = 2.5");
+            SelfTest.Check(dcStats.Rms == 2.5, "DC RMS = 2.5");
+            SelfTest.Check(dcStats.FrequencyHz(1000) == 0.0, "DC frequency = 0");
+            SelfTest.Check(dcStats.Duty == 1.0, "DC duty = 1");
+
+            // --------------------------------------------------------------
+            // RunningMeasurements — chunk independence (exact equality).
+            // --------------------------------------------------------------
+            var multi = new SignalGenerator(
+                48000,
+                new[]
+                {
+                    new Tone(1000, 0.7, 0),
+                    new Tone(2500, 0.3, 30, WaveShape.Square, 0.3)
+                },
+                0.01, 0.1, 7);
+            double[] stream = multi.Generate(50000);
+            var whole = new RunningMeasurements();
+            whole.Add(stream);
+
+            var pieced = new RunningMeasurements();
+            int[] chunkSizes = { 1, 7, 113, 2048, 3, 999, 46829 };
+            int offset = 0;
+            foreach (int size in chunkSizes)
+            {
+                var piece = new double[size];
+                Array.Copy(stream, offset, piece, 0, size);
+                pieced.Add(piece);
+                offset += size;
+            }
+            SelfTest.CheckEqual(whole.Count, pieced.Count, "chunked count identical");
+            SelfTest.CheckEqual(whole.Vpp, pieced.Vpp, "chunked Vpp identical");
+            SelfTest.CheckEqual(whole.Mean, pieced.Mean, "chunked mean identical");
+            SelfTest.CheckEqual(whole.Rms, pieced.Rms, "chunked RMS identical");
+            SelfTest.CheckEqual(whole.Duty, pieced.Duty, "chunked duty identical");
+            SelfTest.CheckEqual(whole.FrequencyHz(48000), pieced.FrequencyHz(48000), "chunked frequency identical");
+
+            // --------------------------------------------------------------
+            // DigitalBusGenerator — PerLinePwm is bit-identical to PwmGenerator.
+            // --------------------------------------------------------------
+            var bus = new DigitalBusGenerator(100000, DigitalBusPattern.PerLinePwm);
+            bus.SetLine(0, true, 1000, 0.25);
+            bus.SetLine(1, true, 4000, 0.1);
+            for (int line = 2; line < ChannelCatalog.DigitalInputCount; line++)
+            {
+                bus.SetLine(line, false, 1000, 0.5);
+            }
+            var reference0 = new PwmGenerator(100000, 1000, 0.25);
+            var reference1 = new PwmGenerator(100000, 4000, 0.1);
+            uint[] words = bus.Generate(100000);
+            double[] ref0 = reference0.Generate(100000);
+            double[] ref1 = reference1.Generate(100000);
+            int mismatches = 0;
+            for (int i = 0; i < words.Length; i++)
+            {
+                if ((words[i] & 1u) != (uint)ref0[i]) mismatches++;
+                if (((words[i] >> 1) & 1u) != (uint)ref1[i]) mismatches++;
+                if ((words[i] & ~3u) != 0) mismatches++;
+            }
+            SelfTest.Check(mismatches == 0, "bus PWM lines bit-identical to PwmGenerator", mismatches + " mismatches");
+
+            // --------------------------------------------------------------
+            // DigitalBusGenerator — counter and walking-one patterns.
+            // --------------------------------------------------------------
+            var counter = new DigitalBusGenerator(1000, DigitalBusPattern.Counter);
+            uint[] counterWords = counter.Generate(2000);
+            bool counterOk = true;
+            for (int i = 0; i < counterWords.Length; i++)
+            {
+                if (counterWords[i] != (uint)(i % 1024)) { counterOk = false; break; }
+            }
+            SelfTest.Check(counterOk, "counter pattern counts 0..1023 with wrap");
+
+            var walker = new DigitalBusGenerator(1000, DigitalBusPattern.WalkingOne);
+            uint[] walkWords = walker.Generate(25);
+            bool walkOk = walkWords.Length == 25;
+            for (int i = 0; walkOk && i < walkWords.Length; i++)
+            {
+                if (walkWords[i] != 1u << (i % 10)) walkOk = false;
+            }
+            SelfTest.Check(walkOk, "walking-one pattern rotates D0..D9");
+
+            // --------------------------------------------------------------
+            // DigitalBusGenerator — random is deterministic + chunk-continuous.
+            // --------------------------------------------------------------
+            var randomA = new DigitalBusGenerator(1000, DigitalBusPattern.Random);
+            var randomB = new DigitalBusGenerator(1000, DigitalBusPattern.Random);
+            uint[] randomStraight = randomA.Generate(1000);
+            uint[] randomAgain = randomB.Generate(1000);
+            bool sameSeed = true;
+            for (int i = 0; i < randomStraight.Length; i++)
+            {
+                if (randomStraight[i] != randomAgain[i]) { sameSeed = false; break; }
+            }
+            SelfTest.Check(sameSeed, "random pattern deterministic per seed");
+
+            var randomC = new DigitalBusGenerator(1000, DigitalBusPattern.Random);
+            uint[] part1 = randomC.Generate(300);
+            uint[] part2 = randomC.Generate(700);
+            bool chunkedRandom = part1.Length == 300 && part2.Length == 700;
+            for (int i = 0; chunkedRandom && i < 300; i++)
+            {
+                if (part1[i] != randomStraight[i]) chunkedRandom = false;
+            }
+            for (int i = 0; chunkedRandom && i < 700; i++)
+            {
+                if (part2[i] != randomStraight[300 + i]) chunkedRandom = false;
+            }
+            SelfTest.Check(chunkedRandom, "random pattern chunk-continuous");
+
+            bool masked = true;
+            foreach (uint word in randomStraight)
+            {
+                if ((word & ~ChannelCatalog.DigitalInputMask) != 0) { masked = false; break; }
+            }
+            SelfTest.Check(masked, "bus words respect the 10-line mask");
+
+            // --------------------------------------------------------------
+            // DigitalBusGenerator — validation.
+            // --------------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { bus.SetLine(0, true, 60000, 0.5); }, "line frequency >= SampleRate/2 rejected");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { bus.SetLine(0, true, 1000, 0); }, "duty 0 rejected");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { bus.SetLine(10, true, 1000, 0.5); }, "invalid line index rejected");
         }
     }
 

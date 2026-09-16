@@ -251,3 +251,48 @@ the library (public `SelfTest.RunAll(Action<string>)` +
 output. The console exe wraps the same suite and appends the
 licensing/transport integration tests (those reference assemblies Core
 cannot). One suite, two runners — results can never diverge.
+
+## 11. Instrument views — scope (Phase 4, Session 3.10)
+
+**Analog oscilloscope** (`App/Views/OscilloscopeWindow`, chart façade
+`Charting/Views/SimpleLineChart`): four front-ends (CH1..CH4) over ONE
+shared time axis — a real scope has one timebase, so the window owns a
+single sample rate (1 / 2.5 / 5 / 10 MS/s) and every enabled channel
+streams at it. Rolling mode = FIFO streaming; point budgets are tier-
+bounded (`ScopeMaxPointsPerRender / 10` split across enabled channels)
+and the status line always shows the ACHIEVED throughput per channel —
+budgets are transparent, never silently slowed. Config edits while
+running restart acquisition (probe-rewire semantics: the source is the
+probe).
+
+**Live measurements** (`Core/Signals/RunningMeasurements`): samples,
+Vpp, Vmin, Vmax, mean, RMS, frequency, duty — computed on the real
+sample stream, chunk-continuous. The mid-level reference is
+(min+max)/2 of everything seen so far: a pure function of the sample
+sequence, so chunking cannot change any decision (exact-equality
+self-test). Startup-cycle error is documented in the UI, not hidden.
+
+**Digital scope** (`App/Views/DigitalScopeWindow`, chart façade
+`Charting/Views/DigitalLaneChart`): ten fixed lanes, D0 on top, one lane
+unit apart (y = (9−k)·2 + level), fixed Y range so lane geometry is
+stable regardless of which lanes stream; Y axis draws no labels — lane
+names/levels live in the host view. **Edge-preserving conversion**: per
+lane only real transitions plus one anchor per chunk end become points;
+a vertical edge is two points at the exact transition sample time. No
+decimation, by design: dropping digital samples would invent a waveform
+(no-fake-data rule). Memory is bounded by the per-lane FIFO; scratch
+buffers are reused (grow-only) to avoid GC churn while streaming.
+
+**Synthetic bus source** (`Core/Signals/DigitalBusGenerator`):
+PerLinePwm (own frequency + duty per line — per-sample math is ordered
+to be bit-identical to `PwmGenerator`, proven by self-test), Counter,
+WalkingOne, Random (seeded LCG — reproducible; chunk-continuity
+self-tested). All words masked to `0x3FF`. Lane config is editable
+between runs; live edits apply from the next Generate call.
+
+**Boundary rules** (machine-enforced): the App assembly never
+references SciChart directly — every chart goes through a
+`Charting/Views` façade with an XAML-declared surface (static check 15);
+SciChart API usage is pinned to the verified set (doc-XML-verified
+additions this phase: `AxisCore.VisibleRange`, `SciChart.Data.Model.
+DoubleRange`, `AxisCore.DrawLabels`).

@@ -564,6 +564,29 @@ Corroborating model facts (official SciChart v6+ licensing docs): developer mach
 
 ---
 
+## Session 3.10 — 2026-09-16 — "Phase 4 stage 1: both scope instruments live"
+
+**ENF confirmed:** the SciChart runtime licence warning is GONE — run round 16 accepted, the licence saga (rounds 13–16) is closed. Phase 3 / Signal Lab accepted by ENF's go-ahead ("حله مشکل بر طرف شد، بریم ادامه").
+
+**Delivered — Phase 4 stage 1, the two instrument views:**
+
+1. `Core/Signals/RunningMeasurements.cs` — chunk-continuous measurement accumulator (samples, Vpp, min/max, mean, RMS, frequency by mid-level up-crossings, duty). Mid-level reference = (min+max)/2 of everything seen so far: a pure function of the sample sequence, so chunking cannot change any decision — proven by exact-equality self-tests.
+2. `Core/Signals/DigitalBusGenerator.cs` — synthetic 10-line bus source: PerLinePwm (per-line frequency/duty; per-sample math ordered to be **bit-identical to PwmGenerator** — self-tested), Counter, WalkingOne, Random (seeded LCG, reproducible; chunk-continuity self-tested). All words masked to 0x3FF.
+3. `Charting/Views/DigitalLaneChart` — 10-lane logic-chart façade: 10 XAML-declared series (zero runtime SciChart property sets), fixed lane geometry via `AxisCore.VisibleRange` + `SciChart.Data.Model.DoubleRange(-0.5, 19.5)` (both verified from the SDK doc XMLs first), `DrawLabels="False"` on Y (names live in the host view), X rolling. **Edge-preserving conversion**: per lane only real transitions + one anchor per chunk end become points; a vertical edge is two points at the exact transition sample time. NO decimation by design — dropping digital samples would invent a waveform (no-fake-data rule); memory stays bounded by the per-lane FIFO. Scratch buffers reused (grow-only) so streaming does not churn the GC.
+4. `App/Views/OscilloscopeWindow` — CH1..CH4 rolling scope: per-channel enable + test source (sine/square/triangle/sawtooth/noise/DC with frequency/amplitude/offset/duty/noise), one shared sample rate (1/2.5/5/10 MS/s), tier-bounded budgets (`ScopeMaxPointsPerRender/10` split across enabled channels), live measurement grid (8 metrics × 4 channels, code-built), status line with **achieved** throughput per channel + FPS (budget transparency), config edits restart acquisition (probe-rewire semantics). Default CH1 = 1 MHz sine + noise at 2.5 MS/s — the ROADMAP acceptance headline.
+5. `App/Views/DigitalScopeWindow` — D0..D9: 10 lane rows built in code (enable/name/frequency/duty/live level), pattern selector (per-line PWM / counter / walking-one / random), rate selector (100 kS/s / 1 MS/s / 2.5 MS/s), live bus word (D9..D0) + measured edge rate (popcount-1024 table + Core RateCounter), lane editors apply to PWM mode only.
+6. MainWindow View menu: Oscilloscope + Digital inputs items (Scope demo kept as the Phase-2 benchmark).
+7. Self-tests: `ScopeViewTests` registered in the runner (+~25 checks → suite ≈ 200): sine/square/DC analytic measurements, exact chunk-independence, PWM-line bit-identity vs PwmGenerator, counter/walking/random patterns, validation throws.
+8. `tools/static_checks.py`: new check 15 — **the App assembly never references SciChart directly** (single-boundary rule now machine-enforced); `DoubleRange → SciChart.Data.Model` added to the usings map. 15/15 checks pass.
+
+**Traps avoided this round** (each was caught before ENF's build, by review or the suite): `--` inside a XAML comment body in DigitalLaneChart (the suite caught it); parse-time `SelectionChanged`/`Checked`/`TextChanged` events firing before later-named elements exist (guards in `OnSourceSelectionChanged` / `OnAutoRangeChanged`); missing `using Enf.OcsFFT.Charting` for FpsMeter; float-boundary tolerances in the square-wave self-test loosened to 1e-4 (0.01 is not exactly representable); `PerformanceTier.Label()` lives in Enums.cs, not Performance.cs.
+
+**Stage 4.1 test recipe (ENF):** pull → rebuild → 1) View → Oscilloscope → Run: 4 coloured traces, CH1 column shows ≈1 MHz / Vpp≈2; 2) edit CH2 duty to 0.75 → acquisition restarts (hint text), Run again; 3) View → Digital inputs → Run: 10 PWM lanes, change pattern to Binary counter → dense edge rendering; 4) Tools → Run self-test — all green (~200 checks).
+
+**Next session should:** ENF hands-on test of stage 4.1 → fix anything → stage 4.2 (manual V/div + s/div, edge trigger, .enfcap replay into the scope, deep-memory strategy).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

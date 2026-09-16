@@ -760,6 +760,30 @@ namespace Enf.OcsFFT.App
             demo.Show();
         }
 
+        private void OnOscilloscope(object sender, RoutedEventArgs e)
+        {
+            // Phase 4 analog instrument: CH1..CH4 rolling scope with live
+            // measurements (synthetic test sources until Phase 7).
+            var window = new Enf.OcsFFT.App.Views.OscilloscopeWindow(
+                PerformanceProfile.For(_config.Performance.Tier, _hardware))
+            {
+                Owner = this
+            };
+            window.Show();
+        }
+
+        private void OnDigitalScope(object sender, RoutedEventArgs e)
+        {
+            // Phase 4 digital instrument: D0..D9 logic lanes from a
+            // synthetic bus source (per-line PWM / test patterns).
+            var window = new Enf.OcsFFT.App.Views.DigitalScopeWindow(
+                PerformanceProfile.For(_config.Performance.Tier, _hardware))
+            {
+                Owner = this
+            };
+            window.Show();
+        }
+
         private void OnSignalLab(object sender, RoutedEventArgs e)
         {
             // Create-Signal workbench: standardized recipes + preview +

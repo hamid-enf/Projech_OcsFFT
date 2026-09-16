@@ -46,6 +46,9 @@
                 <MenuItem x:Name="MenuThemeDark" Header="Theme: _Dark" Click="OnThemeDark" />
                 <MenuItem x:Name="MenuThemeLight" Header="Theme: _Light" Click="OnThemeLight" />
                 <Separator />
+                <MenuItem Header="_Oscilloscope — analog CH1..CH4…" Click="OnOscilloscope" />
+                <MenuItem Header="_Digital inputs — D0..D9 lanes…" Click="OnDigitalScope" />
+                <Separator />
                 <MenuItem Header="_Signal Lab — create · record · replay…" Click="OnSignalLab" />
                 <MenuItem Header="Scope _demo — Phase 2 smoke test…" Click="OnScopeDemo" />
             </MenuItem>

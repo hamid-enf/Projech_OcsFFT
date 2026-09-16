@@ -1,0 +1,416 @@
+﻿// =====================================================================
+// ENF OcsFFT — App / Views / DigitalScopeWindow.xaml.cs
+// ---------------------------------------------------------------------------
+// Phase 4 digital instrument, stage 1: ten logic lanes (D0..D9) fed by a
+// synthetic bus source (DigitalBusGenerator). Per-line PWM gives every
+// line its own frequency + duty (the 10-digital-line model ENF fixed);
+// counter / walking-one / seeded-random patterns exercise dense-edge
+// rendering. The lane level indicators and the live bus word are real
+// samples of the generated stream; edge rate is measured, not assumed.
+//
+// Stage 2 (next): edge/pattern trigger, per-line naming, protocol-decode
+// hooks. The chart is the DigitalLaneChart façade -- this file never
+// touches SciChart.
+// =====================================================================
+
+using System;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Channels;
+using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class DigitalScopeWindow : Window
+    {
+        private readonly PerformanceProfile _profile;
+        private readonly FpsMeter _fps = new FpsMeter();
+        private readonly DispatcherTimer _streamTimer;
+        private readonly DispatcherTimer _statusTimer;
+
+        private readonly CheckBox[] _laneEnable = new CheckBox[ChannelCatalog.DigitalInputCount];
+        private readonly TextBox[] _laneFreq = new TextBox[ChannelCatalog.DigitalInputCount];
+        private readonly TextBox[] _laneDuty = new TextBox[ChannelCatalog.DigitalInputCount];
+        private readonly TextBlock[] _laneLevel = new TextBlock[ChannelCatalog.DigitalInputCount];
+
+        private DigitalBusGenerator _generator;
+        private RateCounter _edgeRate = new RateCounter();
+        private bool _running;
+        private int _wordsPerTick;
+        private double _activeSampleRate;
+        private uint _lastWord;
+        private bool _lastWordValid;
+
+        public DigitalScopeWindow(PerformanceProfile profile)
+        {
+            InitializeComponent();
+            _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
+
+            BuildLaneRows();
+
+            // Show the selected rate on the status line before the first Run.
+            _activeSampleRate = SelectedSampleRate();
+
+            _streamTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(Math.Max(4.0, _profile.FrameIntervalMs))
+            };
+            _streamTimer.Tick += OnStreamTick;
+
+            _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _statusTimer.Tick += OnStatusTick;
+            _statusTimer.Start();
+
+            CompositionTarget.Rendering += OnCompositionFrame;
+            Closed += OnWindowClosed;
+            UpdateStatus();
+        }
+
+        // ==================================================================
+        // Lane rows (built in code: 10 rows of enable/name/freq/duty/level)
+        // ==================================================================
+        private void BuildLaneRows()
+        {
+            string[] defaultFreq = { "10000", "5000", "1000", "2000", "100", "20000", "50000", "500", "5", "100000" };
+            string[] defaultDuty = { "0.5", "0.25", "0.5", "0.75", "0.5", "0.5", "0.1", "0.5", "0.5", "0.05" };
+
+            var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 0, 0, 2) };
+            header.Children.Add(MakeLabel("Line", 40, true));
+            header.Children.Add(MakeLabel("Frequency (Hz)", 96, true));
+            header.Children.Add(MakeLabel("Duty", 50, true));
+            header.Children.Add(MakeLabel("Lvl", 30, true));
+            LanePanel.Children.Add(header);
+
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 0) };
+
+                var enable = new CheckBox { IsChecked = true, VerticalAlignment = VerticalAlignment.Center };
+                enable.Checked += OnLaneToggled;
+                enable.Unchecked += OnLaneToggled;
+                _laneEnable[lane] = enable;
+                row.Children.Add(enable);
+
+                var name = new TextBlock
+                {
+                    Text = ChannelCatalog.DigitalInputName(lane),
+                    Width = 40,
+                    Margin = new Thickness(8, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontWeight = FontWeights.SemiBold
+                };
+                row.Children.Add(name);
+
+                var freq = new TextBox { Width = 96, Text = defaultFreq[lane] };
+                freq.TextChanged += OnLaneTextChanged;
+                _laneFreq[lane] = freq;
+                row.Children.Add(freq);
+
+                var duty = new TextBox { Width = 50, Margin = new Thickness(6, 0, 0, 0), Text = defaultDuty[lane] };
+                duty.TextChanged += OnLaneTextChanged;
+                _laneDuty[lane] = duty;
+                row.Children.Add(duty);
+
+                var level = new TextBlock
+                {
+                    Text = "\u2014",
+                    Width = 30,
+                    Margin = new Thickness(10, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontFamily = new FontFamily("Consolas")
+                };
+                _laneLevel[lane] = level;
+                row.Children.Add(level);
+
+                LanePanel.Children.Add(row);
+            }
+        }
+
+        private static TextBlock MakeLabel(string text, double width, bool bold)
+        {
+            var label = new TextBlock
+            {
+                Text = text,
+                Width = width,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            if (bold) label.FontWeight = FontWeights.SemiBold;
+            return label;
+        }
+
+        // ==================================================================
+        // Run / Stop
+        // ==================================================================
+        private void OnRunStop(object sender, RoutedEventArgs e)
+        {
+            if (_running)
+            {
+                Stop("Stopped.");
+                return;
+            }
+
+            string error;
+            if (!TryBuildGenerator(out error))
+            {
+                HintText.Text = error;
+                return;
+            }
+
+            _lastWordValid = false;
+            _edgeRate = new RateCounter();
+            _wordsPerTick = Math.Max(500, Math.Min(50000, _profile.ScopeMaxPointsPerRender / 10));
+            LaneChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
+
+            _fps.Reset();
+            _running = true;
+            RunButton.Content = "Stop";
+            HintText.Text = "";
+            _streamTimer.Start();
+            UpdateStatus();
+        }
+
+        private bool TryBuildGenerator(out string error)
+        {
+            error = null;
+            double fs = SelectedSampleRate();
+            DigitalBusPattern pattern = SelectedPattern();
+            _generator = new DigitalBusGenerator(fs, pattern);
+
+            if (pattern == DigitalBusPattern.PerLinePwm)
+            {
+                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                {
+                    string name = ChannelCatalog.DigitalInputName(lane);
+                    if (_laneEnable[lane].IsChecked != true)
+                    {
+                        _generator.SetLine(lane, false, 1000, 0.5);
+                        continue;
+                    }
+
+                    double freq = Parse(_laneFreq[lane].Text, 0, ref error, name + " frequency");
+                    double duty = Parse(_laneDuty[lane].Text, 0, ref error, name + " duty");
+                    if (error != null) return false;
+
+                    try
+                    {
+                        _generator.SetLine(lane, true, freq, duty);
+                    }
+                    catch (ArgumentOutOfRangeException ex)
+                    {
+                        error = name + ": " + ex.Message;
+                        return false;
+                    }
+                }
+            }
+
+            _activeSampleRate = fs;
+            return true;
+        }
+
+        private DigitalBusPattern SelectedPattern()
+        {
+            switch (PatternCombo.SelectedIndex)
+            {
+                case 1: return DigitalBusPattern.Counter;
+                case 2: return DigitalBusPattern.WalkingOne;
+                case 3: return DigitalBusPattern.Random;
+                default: return DigitalBusPattern.PerLinePwm;
+            }
+        }
+
+        private double SelectedSampleRate()
+        {
+            switch (RateCombo.SelectedIndex)
+            {
+                case 0: return 100000;
+                case 2: return 2500000;
+                default: return 1000000;
+            }
+        }
+
+        private void Stop(string reason)
+        {
+            _streamTimer.Stop();
+            _running = false;
+            RunButton.Content = "Run";
+            if (reason != null)
+            {
+                HintText.Text = reason;
+            }
+            UpdateStatus();
+        }
+
+        // ==================================================================
+        // Streaming
+        // ==================================================================
+        private void OnStreamTick(object sender, EventArgs e)
+        {
+            if (!_running || _generator == null) return;
+
+            uint[] words = _generator.Generate(_wordsPerTick);
+            if (words.Length == 0) return;
+
+            LaneChart.AppendStream(words, _activeSampleRate);
+            _fps.AddPoints(words.Length);
+
+            // Edge rate: count bit changes between consecutive words of
+            // the REAL stream (including the boundary to the last chunk).
+            uint previous = _lastWordValid ? _lastWord : words[0];
+            long edges = 0;
+            for (int i = 0; i < words.Length; i++)
+            {
+                edges += Popcount10[(int)((previous ^ words[i]) & ChannelCatalog.DigitalInputMask)];
+                previous = words[i];
+            }
+            _edgeRate.Add(edges);
+
+            _lastWord = words[words.Length - 1];
+            _lastWordValid = true;
+        }
+
+        private void OnCompositionFrame(object sender, EventArgs e)
+        {
+            _fps.Frame();
+        }
+
+        // ==================================================================
+        // Status + lane levels
+        // ==================================================================
+        private void OnStatusTick(object sender, EventArgs e)
+        {
+            UpdateStatus();
+        }
+
+        private void UpdateStatus()
+        {
+            string tier = _profile.Tier.Label();
+            string bus = _lastWordValid
+                ? "  |  bus D9..D0 " + ToBinary10(_lastWord)
+                : "";
+            StatusText.Text =
+                "profile " + tier +
+                "  |  fs " + FormatRate(_activeSampleRate) + "S/s" +
+                "  |  achieved " + FormatRate(_fps.PointsPerSecond) + "S/s" +
+                "  |  " + FormatRate(_edgeRate.RatePerSecond()) + " edges/s" +
+                "  |  " + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture) + " FPS" +
+                bus;
+
+            if (_lastWordValid)
+            {
+                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                {
+                    int bit = (int)((_lastWord >> lane) & 1u);
+                    _laneLevel[lane].Text = bit.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+        }
+
+        private static string ToBinary10(uint word)
+        {
+            return Convert.ToString(word & ChannelCatalog.DigitalInputMask, 2).PadLeft(10, '0');
+        }
+
+        private static string FormatRate(double value)
+        {
+            if (value >= 1e6) return (value / 1e6).ToString("F2", CultureInfo.InvariantCulture) + " M";
+            if (value >= 1e3) return (value / 1e3).ToString("F1", CultureInfo.InvariantCulture) + " k";
+            return value.ToString("F0", CultureInfo.InvariantCulture) + " ";
+        }
+
+        // ==================================================================
+        // Config edits
+        // ==================================================================
+        private void OnSourceSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            // Fires during XAML parsing (SelectedIndex attributes) before
+            // the lane panel exists; guard.
+            if (LanePanel == null || HintText == null) return;
+
+            // Lane editors only apply to the per-line PWM pattern.
+            LanePanel.IsEnabled = SelectedPattern() == DigitalBusPattern.PerLinePwm;
+            if (SelectedPattern() != DigitalBusPattern.PerLinePwm && !_running)
+            {
+                HintText.Text = "Lane settings apply to Per-line PWM mode.";
+            }
+            ConfigChanged();
+        }
+
+        private void OnLaneToggled(object sender, RoutedEventArgs e)
+        {
+            ConfigChanged();
+        }
+
+        private void OnLaneTextChanged(object sender, TextChangedEventArgs e)
+        {
+            ConfigChanged();
+        }
+
+        private void ConfigChanged()
+        {
+            if (_running)
+            {
+                Stop("Configuration changed \u2014 press Run to restart acquisition.");
+            }
+        }
+
+        private void OnClear(object sender, RoutedEventArgs e)
+        {
+            Stop(null);
+            LaneChart.ClearAll();
+            _lastWordValid = false;
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                _laneLevel[lane].Text = "\u2014";
+            }
+            HintText.Text = "";
+            UpdateStatus();
+        }
+
+        private void OnWindowClosed(object sender, EventArgs e)
+        {
+            _running = false;
+            _streamTimer.Stop();
+            _statusTimer.Stop();
+            CompositionTarget.Rendering -= OnCompositionFrame;
+        }
+
+        // ==================================================================
+        // Helpers
+        // ==================================================================
+        private static double Parse(string text, double fallback, ref string error, string field)
+        {
+            double value;
+            if (double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+            {
+                return value;
+            }
+            if (error == null) error = "Invalid number for " + field + ": \"" + (text ?? "").Trim() + "\"";
+            return fallback;
+        }
+
+        // Popcount for 10-bit bus words (edges/s measurement).
+        private static readonly int[] Popcount10 = BuildPopcount10();
+
+        private static int[] BuildPopcount10()
+        {
+            var table = new int[ChannelCatalog.DigitalInputMask + 1];
+            for (int value = 0; value < table.Length; value++)
+            {
+                int bits = 0;
+                int rest = value;
+                while (rest != 0)
+                {
+                    bits += rest & 1;
+                    rest >>= 1;
+                }
+                table[value] = bits;
+            }
+            return table;
+        }
+    }
+}

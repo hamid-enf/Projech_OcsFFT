@@ -125,20 +125,28 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 **Acceptance:** user builds a 3-tone + noise signal, previews it, captures 10 s, replays a region — all offline, no device.
 
-## Phase 4 — Oscilloscope (time domain) 🔲 — analog + digital instruments
+## Phase 4 — Oscilloscope (time domain) 🟨 — analog + digital instruments
 
 Two instruments over one capture spine (channel counts fixed in §1a / ChannelCatalog):
 
-- [ ] **Analog scope (CH1..CH4)**: per-channel enable/colour/scale/offset; time-base; memory depth per performance tier; trigger engine (edge first, then pulse-width/window/runt — PicoScope trigger library as reference)
-- [ ] Display modes: rolling (streaming FIFO — SciChart) and triggered (capture-then-view); persistence mode with heat colouring; XY mode
-- [ ] Measurements: Vpp/min/max/mean/RMS, frequency, period, duty, rise/fall time; **DeepMeasure-style per-cycle stats over the whole capture** (PicoScope differentiator, feasible on deep memory)
+**Stage 4.1 — delivered 2026-09-16 (rolling mode, synthetic sources, self-tested):**
+
+- [x] **Analog scope CH1..CH4** (View → Oscilloscope): per-channel enable + declared test source (sine/square/triangle/sawtooth/noise/DC; frequency, amplitude, offset, duty, noise RMS) over one shared time axis (1 / 2.5 / 5 / 10 MS/s); rolling FIFO streaming at tier-bounded point budgets; **live measurements** — samples, Vpp, Vmin, Vmax, mean, RMS, frequency, duty — computed by `Core/Signals/RunningMeasurements` (chunk-continuous, mid-level reference documented as honest metrology, ~25 self-test checks)
+- [x] **Digital scope D0..D9** (View → Digital inputs): 10 fixed lanes (D0 on top), **edge-preserving rendering** — only real transition samples become points, vertical edges land exactly on the transition sample, no interpolation, no decimation (dropping digital samples would invent a waveform); per-line PWM source (own frequency + duty per line) plus counter / walking-one / seeded-random test patterns via `Core/Signals/DigitalBusGenerator` (bit-identical to `PwmGenerator` per line — proven by self-test); live lane levels, live bus word (D9..D0), measured edge rate
+- [x] New `Charting/Views/DigitalLaneChart` façade (10 XAML-declared series, fixed lane geometry via verified `DoubleRange`, Y labels off — lane names live in the hosting view); config edits while running restart acquisition (like rewiring a probe); achieved throughput + FPS always on the status line (budgets are transparent, never silently slowed)
+
+**Remaining (stage 4.2+):**
+
+- [ ] Manual V/div + s/div (visible-range control per channel); memory depth per performance tier; trigger engine (edge first, then pulse-width/window/runt — PicoScope trigger library as reference)
+- [ ] Display modes: triggered (capture-then-view) and persistence mode with heat colouring; XY mode
+- [ ] Measurements: rise/fall time; **DeepMeasure-style per-cycle stats over the whole capture** (PicoScope differentiator, feasible on deep memory)
 - [ ] Cursors/rulers: horizontal, vertical, tracking, delta; annotations/bookmarks (Saleae pattern)
-- [ ] **Digital scope (D0..D9)**: bus-style timing view (logic-analyzer lanes), edge/pattern trigger, per-line names; feeds the later protocol decoders
-- [ ] Sources: synthetic recipes (Phase 3) + file replay + serial console tap (live ASCII/hex → numeric channel parse)
+- [ ] Digital scope: edge/pattern trigger, per-line names, protocol-decode hooks (feeds the later protocol decoders)
+- [ ] Sources: file replay (.enfcap) into the scope views + serial console tap (live ASCII/hex → numeric channel parse)
 - [ ] Deep memory strategy: capture decoupled from render; visible-range loading; per-tier point budgets (ScopeMaxPointsPerRender)
 - [ ] Export CSV/JSON; reference-waveform overlay
 
-**Acceptance:** 1 MHz synthetic sine displays correctly with measurements; 10 M-point capture scrolls smoothly on Balanced tier; benchmarks recorded.
+**Acceptance:** 1 MHz synthetic sine displays correctly with measurements ✅ (stage 1 — default CH1); 10 M-point capture scrolls smoothly on Balanced tier (stage 4.2 with deep memory); benchmarks recorded.
 
 ## Phase 5 — FFT / Spectrum Editor / STFT (FFTA integration) 🔲
 
@@ -190,6 +198,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 ## Change log (roadmap revisions)
 
+- **2026-09-16 (S3.10 / Phase 4.1):** licence VERIFIED fixed by ENF; delivered stage 4.1 — analog scope CH1..CH4 (rolling mode, live measurements via RunningMeasurements) + digital scope D0..D9 (DigitalLaneChart, edge-preserving lanes, DigitalBusGenerator: per-line PWM bit-identical to PwmGenerator, counter/walking/random); +~25 self-test checks; static suite now enforces the App-never-touches-SciChart boundary (15 checks).
 - **2026-09-16 (S3.9 / run round 16):** licence solved by forensics: the ORIGINAL RuntimeLicense.txt was authentic all along (KeyCode = machine-generated witness agrees at the two disputed positions; every embedded copy so far was slipped). Restored the file, embedded it byte-exact via code generation, added file-based key override (no rebuild to swap), Tools → SciChart licence diagnostics window, and committed `tools/static_checks.py` (the static suite — previously lost in the sandbox re-clone).
 - **2026-09-16 (S3.2):** Signal Lab UI v1 + SimpleLineChart façade + CaptureRecorder; sandbox workspace was re-cloned mid-session (fresh clone at adb46fd) — recovered from origin (nothing lost: everything was pushed); XML-comment `--` trap found by the static suite and added to its checks.
 - **2026-09-16 (S3.1):** ENF fixed the instrument architecture (4 analog in / 10 digital in / 10 digital out; analog+digital scope, FFT, create+analyze signal); delivered: ChannelCatalog, PwmGenerator, PatternGenerator, SignalRecipe/SignalFactory (standardized Create-Signal), FftaCapabilities catalogue, in-app Test button (core suite moved into Core/SelfTest).

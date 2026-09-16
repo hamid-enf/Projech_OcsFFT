@@ -1,0 +1,48 @@
+﻿<UserControl x:Class="Enf.OcsFFT.Charting.Views.DigitalLaneChart"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="http://schemas.abtsoftware.co.uk/scichart">
+    <!-- Logic-lane chart for the digital instrument view (D0..D9).
+
+         Ten fixed lane series declared in XAML on purpose (same rules as
+         SimpleLineChart: colours go through the XAML type converter, and
+         code-behind never sets a SciChart visual property). Lane k draws
+         its low level at y = (9-k)*2 and high at +1, so D0 is the TOP
+         lane and lanes never overlap. The Y axis is pinned to a fixed
+         range (set from code via the verified DoubleRange type) so lane
+         positions stay stable no matter which lanes stream; it draws no
+         labels because the lane names live in the hosting view.
+
+         Data conversion is edge-preserving by construction: only level
+         transitions plus one anchor per chunk end become points, so a
+         rendered edge is always a real transition sample; nothing is
+         interpolated or dropped silently. -->
+    <s:SciChartSurface x:Name="Chart"
+                       Background="#FF1E1E22">
+        <s:SciChartSurface.XAxis>
+            <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
+        </s:SciChartSurface.XAxis>
+        <s:SciChartSurface.YAxis>
+            <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Never" DrawLabels="False" />
+        </s:SciChartSurface.YAxis>
+        <s:SciChartSurface.RenderableSeries>
+            <s:FastLineRenderableSeries x:Name="Lane0" Stroke="#FFFF7A00" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Lane1" Stroke="#FF00C8D8" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Lane2" Stroke="#FF7AC820" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Lane3" Stroke="#FFFF3DA8" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Lane4" Stroke="#FFFFD25A" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Lane5" Stroke="#FF6E9BFF" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Lane6" Stroke="#FFB06BE8" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Lane7" Stroke="#FF50E5C0" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Lane8" Stroke="#FFFF9E6E" StrokeThickness="1" />
+            <s:FastLineRenderableSeries x:Name="Lane9" Stroke="#FFB8C0D0" StrokeThickness="1" />
+        </s:SciChartSurface.RenderableSeries>
+        <s:SciChartSurface.ChartModifier>
+            <s:ModifierGroup>
+                <s:MouseWheelZoomModifier />
+                <s:RubberBandXyZoomModifier />
+                <s:ZoomExtentsModifier />
+            </s:ModifierGroup>
+        </s:SciChartSurface.ChartModifier>
+    </s:SciChartSurface>
+</UserControl>
