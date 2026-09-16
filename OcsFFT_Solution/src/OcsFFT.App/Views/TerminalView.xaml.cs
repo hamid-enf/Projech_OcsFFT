@@ -26,6 +26,8 @@ using System.Windows.Threading;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core;
 using Microsoft.Win32;
+// Type-name disambiguation (WPF has its own RenderOptions in System.Windows.Media):
+using RenderOptions = Enf.OcsFFT.Core.RenderOptions;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -223,7 +225,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void FullRender()
         {
-            long skipped;
+            long skipped = 0;
             List<TerminalChunk> chunks = _sourceBuffer != null
                 ? _sourceBuffer.Tail(RerenderByteBudget, out skipped)
                 : new List<TerminalChunk>();

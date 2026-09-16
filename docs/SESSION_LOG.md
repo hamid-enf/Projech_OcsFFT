@@ -11,10 +11,33 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0 ✅ · 1 🔶 code complete — second build round fixed |
+| **Phase** | 0 ✅ · 1 🔶 code complete — third build round fixed (ambiguity scan now clean) |
 | **What's next** | **ENF re-tests the build + Phase 1 acceptance checklist** (`phases/PHASE1_REPORT.md`); then Phase 2 (SciChart deep-dive + 20–30 competitor scan) |
-| **Blockers** | None known. Sandbox cannot compile (.NET unavailable on Linux) — compile rounds happen on ENF's machine (Sessions 1.1 / 1.2) |
+| **Blockers** | None known. Sandbox cannot compile (.NET unavailable on Linux) — compile rounds happen on ENF's machine (Sessions 1.1–1.3) |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
+
+---
+
+## Session 1.3 — 2026-09-16 — "Third build fixes (RenderOptions ambiguity + definite assignment)"
+
+**Reported by ENF (VS2022 build)**
+
+- `RenderOptions` ambiguous (×2) — `Enf.OcsFFT.Core.RenderOptions` vs `System.Windows.Media.RenderOptions`
+- `Use of unassigned local variable 'skipped'` — TerminalView.FullRender
+
+**Done**
+
+1. `TerminalView.xaml.cs`: added `using RenderOptions = Enf.OcsFFT.Core.RenderOptions;` (the file imports System.Windows.Media for brushes; WPF ships its own RenderOptions there).
+2. `TerminalView.FullRender`: `long skipped;` → `long skipped = 0;` — the variable was only assigned via `out` inside the true-branch of a ternary, so C# definite-assignment analysis could not prove initialization.
+3. **Proactive whole-codebase scan** for any remaining (a) name ambiguities between our types and WPF/BCL types per-file based on imported namespaces, and (b) unassigned-local patterns — result: ambiguity scan **CLEAN** (RenderOptions was the last one; ValidationError/LicenseManager already aliased in 1.2); the five heuristic "unassigned" hits were verified as false positives (direct TryParse/TryGetValue calls).
+4. Full automated check suite passes (brace balance, XAML well-formedness, handler cross-check, BOM on all sources).
+
+**Known-colliding names ledger (append when a new one appears):** `ValidationError` (Core vs System.Windows.Controls), `LicenseManager` (Licensing vs System.ComponentModel), `RenderOptions` (Core vs System.Windows.Media). All currently aliased at usage sites.
+
+**Next session should**
+
+1. ENF: `git pull`, **Build → Clean Solution → Rebuild**, run `tests\run-tests.bat`, then the `PHASE1_REPORT.md` checklist (A→G).
+2. If further compile errors appear → Session 1.4 fix round (paste the error list). If green → close Phase 1 and start Phase 2 (SciChart v8 deep review + competitor scan per `docs/research/COMPETITOR_SCAN.md`).
 
 ---
 
