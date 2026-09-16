@@ -4,7 +4,7 @@
  * A thin flat API over the FFTA pipeline so the C# side never marshals
  * FFTA's large structs by value. Everything is blittable: handles,
  * primitives, and flat float arrays. Compiled together with the FFTA
- * sources into Enf.Ffta.dll by build/windows/build-ffta-dll.bat.
+ * sources into Enf.Ffta.dll by libs/FFT_lib/build-ffta-dll.bat.
  *
  * Semantics match the C# mirror engine (stage 5.1/5.2):
  *   - no DC removal, no detrend (DC is measured, never removed);

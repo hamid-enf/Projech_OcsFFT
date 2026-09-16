@@ -1,4 +1,4 @@
-# ENF OcsFFT — Architecture
+﻿# ENF OcsFFT — Architecture
 
 > **خلاصه (فارسی):** سند معماری پروژه به همراه تصمیمات ثبت‌شده (ADR). لایه‌ها، مدل تریدینگ، طراحی لایسنسینگ و مسیر ارتقای کارایی برای اسیلوسکوپ 1 مگاهرتزی را توضیح می‌دهد.
 
@@ -413,6 +413,6 @@ primitives + flat arrays; no FFTA struct is marshaled by value).
   vectors): spectrum 1.1e-5 of the peak bin, amplitudes 2.5e-6, A1 1e-6,
   F0 exact, THD agrees, IFFT round-trip 1.4e-7 — the C# bounds carry
   ~100x headroom (1e-3 / 1e-4 / 5e-3).
-* Build: `libs/FFT_lib/build/windows/build-ffta-dll.bat` (x64 Native
+* Build: `libs/FFT_lib/build-ffta-dll.bat` (x64 Native
   Tools prompt; MSVC, /std:c11, /O2). Remaining for later rounds: Q15/Q31
   fixed-point paths and the CMSIS-DSP accelerated backend.

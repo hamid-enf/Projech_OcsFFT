@@ -1922,7 +1922,7 @@ namespace Enf.OcsFFT.Core
     // float32 rounding level (~1e-5 relative to the peak bin); the bounds
     // below carry ~100x headroom for compiler/libm variation (MSVC vs gcc).
     // When Enf.Ffta.dll is absent the whole section is SKIPPED — never
-    // faked (build it: libs/FFT_lib/build/windows/build-ffta-dll.bat).
+    // faked (build it: libs/FFT_lib/build-ffta-dll.bat).
     // =====================================================================
     internal static class FftaNativeTests
     {
@@ -1932,7 +1932,7 @@ namespace Enf.OcsFFT.Core
 
             if (!FftaNative.IsAvailable)
             {
-                SelfTest.Check(true, "Enf.Ffta.dll not present — section SKIPPED (build: libs/FFT_lib/build/windows/build-ffta-dll.bat)");
+                SelfTest.Check(true, "Enf.Ffta.dll not present — section SKIPPED (build: libs/FFT_lib/build-ffta-dll.bat)");
                 return;
             }
 

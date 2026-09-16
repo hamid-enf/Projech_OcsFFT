@@ -859,6 +859,24 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.24 — 2026-09-17 — "R27: the missing bat — .gitignore's [Bb]uild/ silently ate it"
+
+**ENF:** R26a compile cascade fixed (solution builds again), but `build-ffta-dll.bat` does not exist in the pulled tree.
+
+**Root cause (found in one check):** the script was placed at `libs/FFT_lib/build/windows/build-ffta-dll.bat` — and `.gitignore` line 11 `[Bb]uild/` excludes ANY directory named build. `git add -A` silently skipped it; `git status` showed clean because ignored files are hidden. The glue file (glue/) WAS tracked — only the bat was lost. NEW STANDING TRAP: never place repo content under a path that matches an ignore pattern ([Bb]uild/, bin/, obj/, x64/ ...); after adding files, verify with `git status --short` (or `git ls-files <path>`) that they actually staged.
+
+**Fix (R27):** script moved to `libs/FFT_lib/build-ffta-dll.bat` (outside any ignored path; `git check-ignore` confirms clean). Internal paths adjusted (compile from FFT_lib root: /Iinclude src\*.c glue\..., app-bin copy = %~dp0..\..). `.gitignore` now also guards the native build outputs (Enf.Ffta.dll, *.obj, *.lib, *.exp under FFT_lib) so a built DLL can never be committed accidentally. All references updated (BUILD.md, ARCHITECTURE 12.2, FftaNative.cs, FftaNativeTests skip message, glue header). Staging verified explicitly this time (`A libs/FFT_lib/build-ffta-dll.bat` seen in git status).
+
+**ENF's steps now (in order):**
+
+1. `git pull` -> sync-check: `git log --oneline -1` = the R27 commit; `libs\FFT_lib\build-ffta-dll.bat` must EXIST (dir listing).
+2. Rebuild Solution -> self-test: first line "build R26 · 2026-09-17 · stage 5.3"; expect 360 passed + "FFTA native ... SKIPPED" = 361/0.
+3. Build the DLL: Start menu -> "x64 Native Tools Command Prompt for VS 2022" -> `cd /d D:\Projech_OcsFFT\git` -> `libs\FFT_lib\build-ffta-dll.bat`. It must print "Built: ...Enf.Ffta.dll" and copy it next to the exes.
+4. Run the app self-test again: the "FFTA native bridge (dll)" section now runs 11 checks -> 372/0 total.
+5. Report: the bat's console output + the self-test tail (or paste errors verbatim).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

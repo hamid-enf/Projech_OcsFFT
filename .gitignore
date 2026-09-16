@@ -42,6 +42,12 @@ Thumbs.db
 .DS_Store
 desktop.ini
 
+# --- Native FFTA bridge outputs (built locally by build-ffta-dll.bat) ---
+libs/FFT_lib/Enf.Ffta.dll
+libs/FFT_lib/*.obj
+libs/FFT_lib/*.lib
+libs/FFT_lib/*.exp
+
 # --- App-generated runtime data (never belongs in the repo) ---
 *.quarantine-*.json
 config.json.bak

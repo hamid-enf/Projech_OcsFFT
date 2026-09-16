@@ -2,7 +2,7 @@
 // ENF OcsFFT — Core / Fft / FftaNative.cs
 // ---------------------------------------------------------------------------
 // Stage 5.3: the native FFTA bridge. P/Invoke surface over Enf.Ffta.dll
-// (built by libs/FFT_lib/build/windows/build-ffta-dll.bat from the FFTA
+// (built by libs/FFT_lib/build-ffta-dll.bat from the FFTA
 // portable-reference sources + glue/ffta_csharp_glue.c). The glue exposes
 // a flat, fully-blittable API (handles + primitives + flat arrays) so no
 // FFTA struct is ever marshaled by value.
@@ -205,7 +205,7 @@ namespace Enf.OcsFFT.Core.Fft
             if (!FftaNative.IsAvailable)
             {
                 throw new InvalidOperationException(
-                    "Enf.Ffta.dll is not available — build it with libs/FFT_lib/build/windows/build-ffta-dll.bat.");
+                    "Enf.Ffta.dll is not available — build it with libs/FFT_lib/build-ffta-dll.bat.");
             }
             if (!FftEngine.IsPowerOfTwo(fftSize)) throw new ArgumentException("FFT size must be a power of two.");
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
