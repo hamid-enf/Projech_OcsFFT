@@ -230,8 +230,12 @@ namespace Enf.OcsFFT.App.Views
             _editedRe = _editor.CopySpectrumRe();
             _editedIm = _editor.CopySpectrumIm();
 
+            // Metrology domain: the RAW analyzed block while unmodified (the
+            // 5.1 readings — RMS 0.7081 for the demo, not the windowed frame's
+            // 0.4336); once edited, the edited IFFT frame (as documented).
+            double[] metrologyWaveform = _editor.IsModified ? _editedFrame : _rawBlock;
             SpectrumResult m = SpectrumAnalyzer.MeasureFromSpectrum(
-                _editedRe, _editedIm, _editedFrame, _analysisFs, _analysisWindow, 8);
+                _editedRe, _editedIm, metrologyWaveform, _analysisFs, _analysisWindow, 8);
 
             // Spectrum: X pinned to 0..fs/2; Y pinned to a tight, data-hugging
             // window — 6 dB above the strongest bin, 6 dB below the noise

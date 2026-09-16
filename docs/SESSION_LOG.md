@@ -805,6 +805,14 @@ Verified readings (mirror = ENF, digit for digit):
 
 **ENF re-run (R23c):** pull -> sync-check -> Rebuild Solution -> 1) self-test: first line MUST read "build R23c · 2026-09-17" (if not, the binary is stale), 360/0; 2) FFT Analyzer: title "(5.2 · R23c)", hint line names the build; Demo -> Analyze: two FULL-HEIGHT charts (spectrum ~3/5, waveform ~2/5 of a now-900-px window) with visible Y axes; waveform = full-height cyan sine; 3) if anything still looks wrong: send a screenshot that includes the TITLE BAR and the "axes:" line (or type both values) — that pair pinpoints data vs layout vs binary in one round. Re-attach the screenshot in chat if possible (the previous attachment was lost to a sandbox recycle — not ignored).
 
+**CONFIRMED same session — the screenshot WAS recovered:** ENF uploaded it directly to the branch (commit `165fc7e`, `image.png` on the repo root — the first ENF-side commit on this branch). Forensics without vision: pixel classification (chart-surface color, orange/cyan trace colors, axis-text gray) + OCR (rapidocr). Findings, all matching ENF's words exactly: the star rows were correctly sized (~239/~160 px) but each chart rendered only ~85/~65 px at the TOP of its GroupBox with dead space below; the waveform's cyan trace was a 12-px band; the waveform chart had NO Y-axis labels at all (no room); one lone spectrum Y label ("-80") survived. ROOT CAUSE: the app theme's GroupBox ControlTemplate (both Dark.xaml and Light.xaml) hosted content in a vertical STACKPANEL — infinite-height measure -> the SciChart UserControl collapsed to its minimum. No earlier view ever put a chart inside a GroupBox, which is why 4.x scopes filled correctly. Bonus finding: the unmodified-state RMS read 0.4336 (the WINDOWED frame's RMS) instead of 5.1's 0.7081 (raw).
+
+**Fixes shipped on top of R23c (still tagged R23c — nothing had been built yet):**
+
+1. GroupBox template fixed in BOTH themes: StackPanel -> Grid (Auto header row + Star content row). Identical layout for every text GroupBox; stretch content now actually fills. This is an app-wide class-of-bug fix.
+2. Unmodified-state DC/RMS now measured on the RAW block (5.1 readings restored: RMS 0.7081, DC 0.0002 for the demo); once edited, the edited IFFT frame as documented.
+3. Local R24 commit rebased onto ENF's upload commit (branch tip history: ... 7da6026 -> 165fc7e [ENF upload] -> R24). `image.png` stays in the repo (ENF's own upload; not an archive).
+
 ---
 
 <!-- Template for future sessions:
