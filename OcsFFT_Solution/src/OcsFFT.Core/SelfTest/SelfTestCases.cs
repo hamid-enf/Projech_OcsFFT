@@ -1022,6 +1022,30 @@ namespace Enf.OcsFFT.Core
             }
             SelfTest.Check(allRoundTrip, "recipe JSON round-trip + factory build (all 6 kinds)");
 
+            // --- JSON number fidelity: fractional values must survive a
+            //     round-trip exactly (round-18 regression: JavaScriptSerializer
+            //     returns decimals and fractional numbers silently became the
+            //     fallback -- sweep period 0.2 read back as 0).
+            var numbers = new Dictionary<string, object>
+            {
+                { "a", 0.2 }, { "b", -1.75 }, { "c", 0.001 }, { "d", 1024.5 }, { "e", 48000 }
+            };
+            var numbersBack = (IDictionary<string, object>)Json.Read(Json.Write(numbers));
+            SelfTest.CheckEqual(0.2, Dicts.AsDouble(numbersBack, "a", -1), "json fractional 0.2 round-trips");
+            SelfTest.CheckEqual(-1.75, Dicts.AsDouble(numbersBack, "b", -1), "json negative fractional round-trips");
+            SelfTest.CheckEqual(0.001, Dicts.AsDouble(numbersBack, "c", -1), "json small fractional round-trips");
+            SelfTest.CheckEqual(1024.5, Dicts.AsDouble(numbersBack, "d", -1), "json large fractional round-trips");
+            SelfTest.CheckEqual(48000.0, Dicts.AsDouble(numbersBack, "e", -1), "json integral round-trips");
+
+            // --- Arbitrary tables keep fractional samples through JSON.
+            var fracArb = new SignalRecipe { Kind = SignalRecipeKind.Arbitrary, SampleRateHz = 8000 };
+            fracArb.Table = new double[] { 0.1, 0.25, -0.5, 0.999 };
+            SignalRecipe fracBack = SignalRecipe.FromDict(Json.Read(Json.Write(fracArb.ToDict())));
+            bool tableExact = fracBack.Table.Length == 4
+                && fracBack.Table[0] == 0.1 && fracBack.Table[1] == 0.25
+                && fracBack.Table[2] == -0.5 && fracBack.Table[3] == 0.999;
+            SelfTest.Check(tableExact, "arbitrary table fractional samples survive JSON round-trip");
+
             // --- Recipe validation catches nonsense.
             var badNyquist = new SignalRecipe { SampleRateHz = 1000 };
             badNyquist.Tones.Add(new ToneRecipe { FrequencyHz = 900, Amplitude = 1 });

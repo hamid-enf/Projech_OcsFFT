@@ -610,6 +610,25 @@ Corroborating model facts (official SciChart v6+ licensing docs): developer mach
 
 ---
 
+## Session 3.12 — 2026-09-16 — "Run round 18: the last failure was a real data-integrity bug — decimal/double"
+
+**ENF's run:** `Passed: 247, Failed: 1` — per-case isolation proved itself (Channels/recipes crashed, Scope still ran). The one failure was the best kind: a REAL product bug the suite had never reached before (this section never executed until round 17's isolation fix).
+
+**Bug:** `Json.Read` (framework `JavaScriptSerializer`) returns FRACTIONAL JSON numbers as `System.Decimal`, but every model reads numbers as `double`/`int`/`long` (`Dicts.AsDouble`, recipe tables, capture headers). A decimal slipping through silently became the caller's FALLBACK value: sweep period `0.2` read back as `0` → "Sweep period must be positive" on a perfectly valid recipe; tone amplitudes/duties, AM depth, FM deviation, dc offset, noise RMS and fractional arbitrary-table samples were all zeroed or dropped on load. Integral numbers (int) worked, which is why configs/profiles looked fine and every earlier JSON test passed — the landmine only fired on fractions. Data-integrity rule violated → fixed at the root.
+
+**Fix (round 18):**
+1. `Json.Read` now normalizes the whole deserialized tree ONCE (`NormalizeNumbers`): decimals/floats → doubles, everything else untouched. Fixes every consumer in one place; the tree shape the models expect is preserved.
+2. Defense-in-depth: `Dicts.AsDouble` accepts `decimal`; `SignalRecipe` table parsing accepts `decimal` (both marked as such — the source normalization is the real fix).
+3. Regression tests: fractional JSON round-trips (0.2 / −1.75 / 0.001 / 1024.5 / 48000) + arbitrary table with fractional samples — plus the existing all-6-kinds recipe round-trip, which now passes for real (it was silently corrupted for tones too: amplitude 0.8 → 0, duty 0.25 → 0.5 — Validate() didn't reject zeros, so only the sweep crashed).
+
+**Impact assessment:** config/profile files use integral values (baud, data bits, buffer bytes) — unaffected. `.enfcap` headers store `sample_rate` (usually integral) and `source_params` = recipe dicts — a SAVED fractional recipe re-loaded as a recipe would have been corrupted; Signal Lab's Open path only displays params today, so no user data was destroyed, but the Phase-4.2 ".enfcap replay into the scope" would have tripped this immediately.
+
+**Lesson:** a `is double` type test against a deserializer's output is a contract with that serializer's numeric mapping — assert the mapping explicitly (now tested).
+
+**Next session should:** ENF: pull → rebuild → Tools → Run self-test → expect **`Failed: 0`** (~253 checks). Then stage 4.2 (manual V/div + s/div, edge trigger, .enfcap replay into the scope, deep-memory strategy).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

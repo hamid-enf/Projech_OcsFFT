@@ -43,7 +43,47 @@ namespace Enf.OcsFFT.Core
         {
             if (string.IsNullOrEmpty(json)) return null;
             var serializer = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
-            return serializer.DeserializeObject(json);
+            return NormalizeNumbers(serializer.DeserializeObject(json));
+        }
+
+        // ------------------------------------------------------------------
+        // Number normalization
+        // ------------------------------------------------------------------
+        // JavaScriptSerializer returns FRACTIONAL JSON numbers as
+        // System.Decimal, but every model in this codebase reads numbers
+        // back as double/int/long (Dicts.AsDouble, recipe tables, capture
+        // headers). A decimal slipping through used to silently become the
+        // caller's fallback value -- round-18 bug: a sweep period of 0.2 s
+        // read back as 0 and every fractional tone amplitude/arbitrary
+        // sample was lost or zeroed on load. Normalizing ONCE, at the
+        // source, fixes every consumer and keeps the tree shape the
+        // models expect: decimals/floats become doubles, everything else
+        // passes through untouched.
+        private static object NormalizeNumbers(object value)
+        {
+            var dict = value as IDictionary<string, object>;
+            if (dict != null)
+            {
+                foreach (string key in new List<string>(dict.Keys))
+                {
+                    dict[key] = NormalizeNumbers(dict[key]);
+                }
+                return dict;
+            }
+
+            var list = value as System.Collections.IList;
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    list[i] = NormalizeNumbers(list[i]);
+                }
+                return list;
+            }
+
+            if (value is decimal) return (double)(decimal)value;
+            if (value is float) return (double)(float)value;
+            return value;
         }
 
         // ------------------------------------------------------------------

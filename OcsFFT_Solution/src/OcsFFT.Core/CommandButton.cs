@@ -302,6 +302,7 @@ namespace Enf.OcsFFT.Core
             if (value is double) return (double)value;
             if (value is int) return (int)value;
             if (value is long) return (long)value;
+            if (value is decimal) return (double)(decimal)value; // defense-in-depth (Json.Read already normalizes)
             if (value is string)
             {
                 double parsed;

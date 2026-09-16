@@ -274,6 +274,7 @@ namespace Enf.OcsFFT.Core.Signals
                     if (v is double) values.Add((double)v);
                     else if (v is int) values.Add((int)v);
                     else if (v is long) values.Add((long)v);
+                    else if (v is decimal) values.Add((double)(decimal)v); // defense-in-depth (Json.Read already normalizes)
                     else if (v is string)
                     {
                         double parsed;
