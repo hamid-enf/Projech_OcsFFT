@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–2 ✅ · **3 🔶 Signal Lab** — data spine + recipes + digital sources + channel architecture + **in-app Test button** done; UI (Signal Lab window, scope views) next |
-| **What's next** | ENF: `git pull` → Rebuild → **Tools → Run self-test…** (~175 checks) + **View → Signal Lab…** (build a signal, Preview, Play, Record, Save/Open .enfcap) → report. Then Phase 4 scope views. |
+| **What's next** | ENF: `git pull` → Rebuild (round 11: missing RenderableSeries using) → self-test + **View → Signal Lab…** walkthrough (create → Preview → Play → Record → Save/Open .enfcap) → report. Then Phase 4 scope views. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -454,6 +454,20 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 
 1. `git fetch` + read this entry. ENF rebuild + test: self-test green, then Signal Lab walkthrough (create a multitone → Preview → Play → Record 1 s → Save → reopen → Show in preview).
 2. Fix whatever ENF reports; then Phase 4 begins: **analog scope view (CH1..CH4)** over the same spine — multi-line SimpleLineChart is already in place — plus the digital lanes view (D0..D9) design.
+
+---
+
+## Session 3.4 — 2026-09-16 — "Build round 11: missing RenderableSeries using + SciChart-using check"
+
+**Reported by ENF:** `CS0246: FastLineRenderableSeries could not be found` in `SimpleLineChart.xaml.cs(24)` (CS0006 downstream as usual).
+
+**Root cause (mine):** SimpleLineChart declares `FastLineRenderableSeries[]` as a C# field type, but the file lacked `using SciChart.Charting.Visuals.RenderableSeries;`. In ScopeDemoWindow this type name was never written in C# (XAML only), so the gap never surfaced before.
+
+**Fix:** using added (namespace verified: `T:SciChart.Charting.Visuals.RenderableSeries.FastLineRenderableSeries` in the SDK doc XML); dead `using SciChart.Data.Model;` removed from the same file.
+
+**Static suite extended:** new **SciChart-using check** — every bare SciChart type name used in OcsFFT.Charting C# files must have its namespace using (mappings verified against the doc XML: SciChartSurface/NumericAxis/AutoRange/FastLineRenderableSeries/XyDataSeries/modifiers/ModifierGroup). Whole Charting project scans clean.
+
+**Next session should:** ENF rebuild → self-test + Signal Lab walkthrough; then Phase 4 (analog scope CH1..CH4 + digital lanes D0..D9 views).
 
 ---
 

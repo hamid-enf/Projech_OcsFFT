@@ -15,7 +15,7 @@ using System;
 using System.Windows.Controls;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Axes;
-using SciChart.Data.Model;
+using SciChart.Charting.Visuals.RenderableSeries;
 
 namespace Enf.OcsFFT.Charting.Views
 {
