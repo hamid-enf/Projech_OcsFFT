@@ -49,6 +49,7 @@ namespace Enf.OcsFFT.Core
             _failures = new List<string>();
 
             _log("ENF OcsFFT — core self-test");
+            _log("build " + BuildInfo.Tag);
             _log(new string('=', 60));
 
             // Each case class runs in its own guard: one crashing case must

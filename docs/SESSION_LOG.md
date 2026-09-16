@@ -791,6 +791,22 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.21 — 2026-09-17 — "R24: 'still the same' — layout starvation hypothesis + build identification"
+
+**ENF's report:** "still the same — the Y axis either does not exist or its value is very small" + a screenshot (attached in chat AND supposedly on GitHub). FORENSIC LIMITS: the sandbox was recycled a third time this session and /home/user/uploads did not survive; GitHub main shows no new commits and no issues (adb46fd still tip) — the image is not reachable. Diagnosis proceeded from the text.
+
+**Primary hypothesis (fits every word of both rounds' complaints):** the CHART AREA itself is being squeezed, not the data. Stage 5.2 added the editor GroupBox (~90 px), a second chart, and a longer measurements panel to the same 800-px window as 5.1 — the bottom panel has NO height bound, so when its wrapped text grows, the chart grid is starved. Below roughly 40 px of chart height SciChart draws no Y-axis ticks at all ("the axis does not exist") and the traces become thin slivers ("very small in height"). This also explains why R22's axis-range fix and R23's display-domain fix changed nothing visible ("هنوز همونه"): neither touched the LAYOUT. Secondary hypothesis kept open: a stale binary (R19 history) — R23c makes that decidable from any screenshot.
+
+**R23c delivered:**
+
+1. LAYOUT HARDENING: measurements panel bounded (ScrollViewer, MaxHeight 190 — it can never eat the window); chart rows get MinHeight 230/150; window 1280x900 with MinWidth 1024 / MinHeight 640; the (previously invisible) GridSplitter now has a visible grip.
+2. BUILD IDENTIFICATION (the R19/R23 lesson, made permanent): new `Core/BuildInfo.cs` (single manual constant, bumped each shipped round). The self-test header prints "build R23c · 2026-09-17" as its first line; the FFT Analyzer title carries "(5.2 · R23c)"; the window's initial hint line names the build. Every future paste/screenshot dates the binary instantly.
+3. ON-SCREEN AXIS DIAGNOSTICS: the diff line now ALWAYS ends with "axes: spectrum Y [min .. max] dB | waveform auto (raw block Vpp x.xxxx)" — a screenshot now reports exactly what the code computed and what data went in (remote debugging without machine access).
+
+**ENF re-run (R23c):** pull -> sync-check -> Rebuild Solution -> 1) self-test: first line MUST read "build R23c · 2026-09-17" (if not, the binary is stale), 360/0; 2) FFT Analyzer: title "(5.2 · R23c)", hint line names the build; Demo -> Analyze: two FULL-HEIGHT charts (spectrum ~3/5, waveform ~2/5 of a now-900-px window) with visible Y axes; waveform = full-height cyan sine; 3) if anything still looks wrong: send a screenshot that includes the TITLE BAR and the "axes:" line (or type both values) — that pair pinpoints data vs layout vs binary in one round. Re-attach the screenshot in chat if possible (the previous attachment was lost to a sandbox recycle — not ignored).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

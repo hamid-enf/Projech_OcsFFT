@@ -43,6 +43,9 @@ namespace Enf.OcsFFT.App.Views
         private double _analysisFs;
         private WindowKind _analysisWindow;
         private double[] _rawBlock;
+        private double _rawVpp;
+        private double _lastSpectrumYMin;
+        private double _lastSpectrumYMax;
 
         /// <summary>Window guard for the display reconstruction (below it the
         /// window cannot be divided honestly; those samples show as 0).</summary>
@@ -53,6 +56,8 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced,
                 HardwareCapabilities.Detect());
+            HintText.Text = "build " + BuildInfo.Tag
+                + " — pick a source: Demo signal or Open .enfcap…, then Analyze.";
         }
 
         // ==================================================================
@@ -159,6 +164,13 @@ namespace Enf.OcsFFT.App.Views
             _analysisFs = fs;
             _analysisWindow = SelectedWindow();
             _rawBlock = samples;
+            double rawMin = 0, rawMax = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                if (i == 0 || samples[i] < rawMin) rawMin = samples[i];
+                if (i == 0 || samples[i] > rawMax) rawMax = samples[i];
+            }
+            _rawVpp = rawMax - rawMin;
             _editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs);
             _originalDb = (double[])result.Db.Clone();
             _originalFrame = _editor.OriginalWaveform();
@@ -237,6 +249,8 @@ namespace Enf.OcsFFT.App.Views
             if (yMin < yMax - 160.0) yMin = yMax - 160.0;
             if (yMin < SpectrumAnalyzer.DbFloor) yMin = SpectrumAnalyzer.DbFloor;
             if (yMax <= yMin) yMax = yMin + 20.0;
+            _lastSpectrumYMin = yMin;
+            _lastSpectrumYMax = yMax;
             SpectrumChart.SetAxisAutoRange(false, false);
             SpectrumChart.SetXRange(0, _analysisFs / 2);
             SpectrumChart.SetYRange(yMin, yMax);
@@ -306,10 +320,17 @@ namespace Enf.OcsFFT.App.Views
             UndoButton.IsEnabled = _editor.CanUndo;
             RedoButton.IsEnabled = _editor.CanRedo;
 
+            string axes = "axes: spectrum Y ["
+                + _lastSpectrumYMin.ToString("F1", CultureInfo.InvariantCulture) + " .. "
+                + _lastSpectrumYMax.ToString("F1", CultureInfo.InvariantCulture) + "] dB"
+                + "  |  waveform auto (raw block Vpp "
+                + _rawVpp.ToString("F4", CultureInfo.InvariantCulture) + ")";
+
             if (!_editor.IsModified)
             {
                 EditorStateText.Text = "unmodified";
-                DiffText.Text = "editor: no edits — cyan shows the analyzed signal (the edited traces appear once you edit).";
+                DiffText.Text = "editor: no edits — cyan shows the analyzed signal (the edited traces appear once you edit).  "
+                    + axes;
                 return;
             }
 
@@ -322,6 +343,7 @@ namespace Enf.OcsFFT.App.Views
               .Append(" -> ").Append(d.RmsAfter.ToString("F4", CultureInfo.InvariantCulture));
             sb.Append("  |  removed/added RMS ").Append(d.ErrorRms.ToString("F5", CultureInfo.InvariantCulture));
             sb.Append("  |  IFFT imag residue ").Append(_editor.LastInverseImaginaryResidue.ToString("E1", CultureInfo.InvariantCulture));
+            sb.Append("  |  ").Append(axes);
             DiffText.Text = sb.ToString();
         }
 
