@@ -1,0 +1,64 @@
+﻿<Window x:Class="Enf.OcsFFT.App.Views.FftAnalyzerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="FFT Analyzer — spectrum · measurements (stage 5.1)"
+        Width="1150" Height="720"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Style="{DynamicResource WindowStyle}">
+    <!-- Phase 5 flagship instrument, stage 5.1: block spectrum analysis over
+         the FFTA-aligned host engine (Core/Fft). Sources: built-in demo
+         signal or a .enfcap capture. Every displayed number is measured on
+         real samples (no smoothing, no invented points); the honest-metrology
+         notes below the measurements state what each value means and its
+         limits. The spectrum EDITOR (bin editing + IFFT round-trip) and
+         STFT spectrogram arrive in stages 5.2/5.3. -->
+    <DockPanel Margin="10">
+
+        <!-- ======================= Source / analysis ======================= -->
+        <GroupBox DockPanel.Dock="Top" Header="SOURCE / ANALYSIS">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Demo signal" MinWidth="104" Click="OnDemo" />
+                    <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
+
+                    <TextBlock Text="Window:" VerticalAlignment="Center" Margin="16,0,6,0" />
+                    <ComboBox x:Name="WindowCombo" MinWidth="130" SelectedIndex="1">
+                        <ComboBoxItem Content="Rect (none)" />
+                        <ComboBoxItem Content="Hann" />
+                        <ComboBoxItem Content="Hamming" />
+                        <ComboBoxItem Content="Blackman-Harris" />
+                        <ComboBoxItem Content="Flat-Top" />
+                    </ComboBox>
+
+                    <TextBlock Text="Block N:" VerticalAlignment="Center" Margin="12,0,6,0" />
+                    <ComboBox x:Name="BlockCombo" MinWidth="96" SelectedIndex="2">
+                        <ComboBoxItem Content="4096" />
+                        <ComboBoxItem Content="16384" />
+                        <ComboBoxItem Content="65536" />
+                        <ComboBoxItem Content="262144" />
+                    </ComboBox>
+
+                    <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Margin="14,0,0,0" Click="OnAnalyze" />
+                </StackPanel>
+                <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- ======================= Measurements ======================= -->
+        <GroupBox DockPanel.Dock="Bottom" Header="MEASUREMENTS" Margin="0,10,0,0">
+            <StackPanel>
+                <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
+                <TextBlock Text="Honest metrology: frequencies are quantized to the bin resolution fs/N; the fundamental is the largest bin (no sub-bin interpolation in this stage); THD covers harmonics 2..8 below Nyquist; the noise floor is the median of the dB spectrum; DC/RMS are measured on the raw samples. Nothing is smoothed or invented."
+                           TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- ======================= Spectrum (fills remaining space) ======================= -->
+        <charting:SimpleLineChart x:Name="SpectrumChart" Margin="0,10,10,10" />
+
+    </DockPanel>
+</Window>

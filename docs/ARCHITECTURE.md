@@ -325,3 +325,32 @@ live; source/trigger changes restart acquisition. `.enfcap` replay
 loads a capture into the scope: trigger-aligned window in Triggered
 mode, full decimated view otherwise; measurements always come from the
 real samples shown.
+
+## 12. Spectrum engine (Phase 5, Session 3.15)
+
+**Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS
+library in `libs/FFT_lib`) is the capability reference and the
+device-side engine; the HOST analysis path is a C# mirror with aligned
+conventions (`Core/Fft/`), so UI-critical latencies never depend on a
+native build being present, and numbers agree across host/device.
+
+* `FftEngine` — iterative radix-2 Cooley-Tukey, double precision,
+  power-of-two lengths. Forward is UNSCALED, inverse includes 1/N
+  (FFTA conventions). Round-trip identity is self-tested to < 1e-9.
+* `WindowFunctions` — the FFTA window family (Rect/Hann/Hamming/
+  Blackman-Harris/Flat-Top) in PERIODIC form with SIGNED stored
+  coefficients; coherent gain (= c0) compensates amplitudes after
+  windowing. The flat-top's 5th coefficient is negative — verified
+  numerically (the alternating-sign assumption gives +0.9 dB scalloping
+  instead of the designed < 0.01 dB).
+* `SpectrumAnalyzer` — window → FFT → single-sided CG-compensated
+  amplitude spectrum; fundamental = largest non-DC bin (no sub-bin
+  interpolation yet), harmonics 2..8 below Nyquist + THD, noise floor =
+  median of the dB spectrum, DC/RMS measured on the RAW samples (DC is
+  reported, never silently removed). Every value traces to real
+  samples; the UI carries the honest-metrology notes.
+
+**Verification discipline:** every self-test expectation in `FftTests`
+was first computed by an independent Python mirror of the engine (same
+algorithm, different implementation) — the same pre-shipment
+verification used for the trigger engine.

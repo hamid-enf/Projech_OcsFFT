@@ -48,6 +48,7 @@
                 <Separator />
                 <MenuItem Header="_Oscilloscope — analog CH1..CH4…" Click="OnOscilloscope" />
                 <MenuItem Header="_Digital inputs — D0..D9 lanes…" Click="OnDigitalScope" />
+                <MenuItem Header="FFT _Analyzer — spectrum…" Click="OnFftAnalyzer" />
                 <Separator />
                 <MenuItem Header="_Signal Lab — create · record · replay…" Click="OnSignalLab" />
                 <MenuItem Header="Scope _demo — Phase 2 smoke test…" Click="OnScopeDemo" />

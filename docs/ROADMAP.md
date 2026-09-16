@@ -157,16 +157,24 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 **Acceptance:** 1 MHz synthetic sine displays correctly with measurements ✅ (stage 1 — default CH1); 10 M-point capture scrolls smoothly on Balanced tier (stage 4.2 with deep memory); benchmarks recorded.
 
-## Phase 5 — FFT / Spectrum Editor / STFT (FFTA integration) 🔲
+## Phase 5 — FFT / Spectrum Editor / STFT (FFTA integration) 🟨 — the flagship
 
 **Goal:** the flagship — analysis *and* editing. Capabilities are bounded by the FFTA library's API surface (see `libs/FFT_lib` docs).
 
-- [ ] FFTA host integration: P/Invoke bindings + memory plan; measure on host (stage profiler) — decision gate: P/Invoke vs selected C# mirror for UI-critical paths
-- [ ] Spectrum view: windows (Rect/Hann/Hamming/Blackman-Harris/Flat-Top), linear/dB scaling, log-freq axis, display modes instantaneous/N-average/exponential/peak-hold/forever (REW taxonomy — maps to `ffta_average`)
-- [ ] Measurements: fundamental, harmonics, THD/THD+N, SFDR, SNR, noise floor (`ffta_harmonic`, `ffta_noise`, `ffta_metrics`); honest metrology notes in UI (what each mode is valid for)
+**Stage 5.1 — delivered 2026-09-16 (host spectrum engine + analyzer view, FFTA-aligned):**
+
+- [x] **Host engine (the C# mirror for UI-critical paths, per the decision gate):** `Core/Fft/FftEngine` (iterative radix-2, double, power-of-two, unscaled-forward/1-N-inverse FFTA conventions), `WindowFunctions` (Rect/Hann/Hamming/Blackman-Harris/Flat-Top, periodic forms, coherent-gain compensation; the flat-top's 5th coefficient sign verified numerically — the naive alternating-sign form costs +0.9 dB scalloping), `SpectrumAnalyzer` (single-sided CG-compensated amplitude spectrum, peak detection, harmonics 2..8 + THD, median noise floor, DC/RMS on raw samples — every number traces to real samples)
+- [x] **Analyzer view** (View → FFT Analyzer): demo source (1 kHz + 2% H2 + 5% H3 + noise) or .enfcap capture; window/block-N selection; dB spectrum on 0..fs/2; measurements panel with honest-metrology notes
+- [x] `FftTests` self-test section (+27 checks, suite ≈ 310): round-trip identity, exact coherent-bin amplitudes, two-tone independence, window CGs, flat-top <1% off-bin accuracy vs rect −4 dB scalloping, square-wave THD = analytic value, DC/RMS/Nyquist handling, validation — **all expectations verified by an independent Python mirror before the tests were written**
+
+**Remaining (stages 5.2+):**
+
 - [ ] **Spectrum editor (unique feature):** bin amplitude/phase editing, mask filters (low/high/band-pass/notch via `ffta_mask*`), IFFT round-trip with one-sided-real enforcement (`ffta_ifft`), audition before/after, diff view
+- [ ] FFTA native integration: P/Invoke bindings + memory plan; bit-exactness harness vs the C# mirror (Q15/Q31 verification against F32); stage profiler measurements
+- [ ] Spectrum view extras: log-freq axis (after API verification), linear scaling option, display modes instantaneous/N-average/exponential/peak-hold/forever (REW taxonomy — maps to `ffta_average`)
+- [ ] Measurements: THD+N, SFDR, SNR (`ffta_noise`, `ffta_metrics`); sub-bin peak interpolation (`ffta_peak` family)
 - [ ] STFT spectrogram/waterfall (`ffta_stft`): SciChart heatmap, configurable hop/window, draggable window markers with live preview (REW interaction pattern)
-- [ ] DC/detrend/normalize pre-processing; averaging modes; Q15/Q31 path verification against F32 (bit-exactness report)
+- [ ] DC/detrend/normalize pre-processing options; averaging modes
 - [ ] Export: CSV/JSON spectra + annotated project files
 
 **Acceptance:** known synthetic signals produce analytically correct spectra (test vectors: single tone at bin centre → exact amplitude; twin tones → resolvable per window choice); edited spectrum round-trips through IFFT with documented error bounds; user performs a notch-filter edit end-to-end.
@@ -207,6 +215,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 ## Change log (roadmap revisions)
 
+- **2026-09-16 (S3.15 / Phase 5.1):** Phase 4.2 accepted (app builds + hands-on green after the round-19 recovery). Phase 5 opened: FFTA-aligned host spectrum engine (FftEngine radix-2 + WindowFunctions with the numerically-verified flat-top coefficients + SpectrumAnalyzer with CG-compensated single-sided amplitudes, harmonics/THD, median noise floor, raw DC/RMS), FFT Analyzer view (demo source / .enfcap, window + block selection, dB spectrum, honest-metrology measurements), FftTests (+27 checks, ≈310 total; every expectation pre-verified by an independent Python mirror).
 - **2026-09-16 (S3.13 / Phase 4.2):** suite fully green on ENF's machine (260/0). Delivered stage 4.2: edge-trigger engine (EdgeTrigger + TriggeredAcquisition — lockstep multi-channel windows, bounded pre-trigger rings, chunk-invariant), Triggered/Single modes, manual s/div + V/div + position on an 8×10 graticule, .enfcap replay into the scope, SimpleLineChart time-origin/range APIs; +23 self-test checks (~283 total); trigger math verified by full Python simulation before the build round.
 - **2026-09-16 (S3.12 / run round 18):** last self-test failure root-caused to a REAL data-integrity bug: JavaScriptSerializer returns fractional JSON numbers as `decimal`, models read `double` → fractions silently became fallbacks (sweep period 0.2 → 0; tone amplitudes/AM depth/FM deviation/fractional arb samples zeroed on load). Fixed at the source: `Json.Read` normalizes the whole tree (decimals→doubles); decimal branches in `Dicts`/recipe tables as defense-in-depth; fractional round-trip regression tests added.
 - **2026-09-16 (S3.11 / run round 17):** first full self-test run on a real machine: fixed a REAL .enfcap bug (Load read the header length one byte late — magic is 7 bytes, offsets hardcoded 8/12; Save was always correct so old files stay valid), per-case test isolation (one crash no longer hides sections), EnumCoercion numeric fallthrough (Coerce(7)→Seven), public minimum-floor constants, and 9 stale Phase-1 test expectations rewritten against the hardened contracts.

@@ -784,6 +784,18 @@ namespace Enf.OcsFFT.App
             window.Show();
         }
 
+        private void OnFftAnalyzer(object sender, RoutedEventArgs e)
+        {
+            // Phase 5 flagship instrument: spectrum analysis (stage 5.1)
+            // over the FFTA-aligned host engine; editor + STFT follow.
+            var window = new Enf.OcsFFT.App.Views.FftAnalyzerWindow(
+                PerformanceProfile.For(_config.Performance.Tier, _hardware))
+            {
+                Owner = this
+            };
+            window.Show();
+        }
+
         private void OnSignalLab(object sender, RoutedEventArgs e)
         {
             // Create-Signal workbench: standardized recipes + preview +

@@ -73,6 +73,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Channels/recipes", DigitalAndRecipeTests.Run);
             RunCase("Scope", ScopeViewTests.Run);
             RunCase("Trigger", TriggerTests.Run);
+            RunCase("FFT", FftTests.Run);
 
             var result = new SelfTestResult
             {

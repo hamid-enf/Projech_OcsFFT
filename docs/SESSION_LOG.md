@@ -674,6 +674,28 @@ Corroborating model facts (official SciChart v6+ licensing docs): developer mach
 ---
 
 
+## Session 3.15 — 2026-09-16 — "Phase 5 opens: the FFT engine + analyzer, FFTA-aligned"
+
+**ENF confirmed:** stage 4.2 green after the round-19 stale-copy recovery (sync-workspace + full rebuild). Phase 4.2 accepted.
+
+**Decision (ROADMAP Phase-5 gate):** FFTA (libs/FFT_lib) is C/CMSIS source, not a prebuilt DLL — P/Invoke would gate every UI path on a native build. Stage 5.1 therefore ships the **C# mirror with FFTA-aligned conventions** (unscaled forward / 1-N inverse; the FFTA window family; capability names from FftaCapabilities): host-side analysis is real and immediate, and the numbers are designed to agree with FFTA when the native path lands (stage 5.3, bit-exactness harness).
+
+**Delivered:**
+
+1. `Core/Fft/FftEngine.cs` — iterative radix-2 Cooley-Tukey, double precision, power-of-two lengths; `IsPowerOfTwo`/`NextPowerOfTwo`; in-place Forward/Inverse.
+2. `Core/Fft/WindowFunctions.cs` — Rect/Hann/Hamming/Blackman-Harris/Flat-Top, PERIODIC forms, SIGNED stored coefficients + coherent-gain compensation. **Numeric discovery:** the 5-term flat-top's 5th coefficient is NEGATIVE — the naive alternating-sign assumption gives +0.9 dB scalloping at half-bin offset instead of the designed < 0.01 dB. Found by sweeping all 16 sign patterns against the flatness criterion (ripple 0.0092 dB); coefficients are now stored explicitly, never derived.
+3. `Core/Fft/SpectrumAnalyzer.cs` — window -> FFT -> single-sided CG-compensated amplitude spectrum (DC/Nyquist bins not doubled); fundamental = largest non-DC bin; harmonics 2..8 + THD; noise floor = median dB; DC/RMS on RAW samples. Honest-metrology notes surface in the UI.
+4. `App/Views/FftAnalyzerWindow` — Demo signal (1 kHz + 2% H2 + 5% H3 + noise RMS 0.001 @ 48 kS/s) or Open .enfcap; window + block-N selection (4k..256k, largest fitting power of two for short captures); dB spectrum over 0..fs/2 via the SimpleLineChart facade (the facade's uniform-spacing API maps directly: "sample rate" = inverse bin width); measurements panel. View-menu wiring.
+5. `FftTests` (+27 checks -> suite ~310): pow-two helpers/validation, round-trip identity < 1e-9, coherent single-bin exactness (amplitude 1.0 +/-1e-9, all other bins <1e-9, THD <1e-6, noise floor < -180 dB), two-tone independence, window CGs exact, Hann-windowed amplitude calibration, flat-top off-bin < 1% vs rect -4 dB scalloping, square-wave THD = analytic 41.415 %, DC/RMS on raw samples, Nyquist bin handling.
+
+**Verification discipline (same as the trigger engine):** the entire engine was mirrored in Python FIRST; every C# test expectation is a number the mirror produced — including the two bugs the mirror caught before they shipped (the mirror's own missing 1/N in the inverse, and the flat-top sign error in the first draft).
+
+**Stage 5.1 test recipe (ENF):** pull -> sync-check (`git log --oneline -1` = newest, `git status` clean) -> **Rebuild Solution** -> 1) self-test ~310, Failed: 0; 2) View -> FFT Analyzer -> Demo signal -> Analyze: fundamental ~1 kHz, THD ~5.4 % (2 % H2 + 5 % H3), noise floor ~-100 dB; 3) window -> Flat-Top, Analyze again — A1 reads ~1.00 despite the off-bin tone (Hann reads ~0.93: honest scalloping, not a bug); 4) Open a .enfcap from Signal Lab -> spectrum + measurements of the real capture.
+
+**Next session should:** ENF hands-on 5.1 -> fixes if any -> stage 5.2 = the differentiator: spectrum EDITOR (bin editing, masks, IFFT round-trip, audition, diff view).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

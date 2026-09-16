@@ -1437,4 +1437,163 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // FftTests (Phase 5 stage 5.1: engine + windows + spectrum analyzer)
+    // All numeric expectations verified by an independent Python mirror
+    // before this file was written (see SESSION_LOG 3.15).
+    // ====================================================================
+    internal static class FftTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("FFT / engine + windows + spectrum");
+
+            // --------------------------------------------------------------
+            // Power-of-two helpers + validation.
+            // --------------------------------------------------------------
+            SelfTest.Check(FftEngine.IsPowerOfTwo(1024), "1024 is a power of two");
+            SelfTest.Check(!FftEngine.IsPowerOfTwo(1000), "1000 is not a power of two");
+            SelfTest.Check(!FftEngine.IsPowerOfTwo(0), "0 is not a power of two");
+            SelfTest.CheckEqual(1024, FftEngine.NextPowerOfTwo(1000), "next power of two rounds up");
+            SelfTest.CheckEqual(4096, FftEngine.NextPowerOfTwo(4096), "next power of two exact");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { FftEngine.Forward(new double[1000], new double[1000]); },
+                "non-power-of-two FFT rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { SpectrumAnalyzer.Analyze(new double[1000], 48000, WindowKind.Hann, 8); },
+                "analyzer rejects non-power-of-two block");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { SpectrumAnalyzer.Analyze(new double[1024], 0, WindowKind.Hann, 8); },
+                "analyzer rejects non-positive sample rate");
+
+            // --------------------------------------------------------------
+            // Round-trip: Inverse(Forward(x)) == x.
+            // --------------------------------------------------------------
+            var rng = new Random(7);
+            var signal = new double[1024];
+            for (int i = 0; i < signal.Length; i++) signal[i] = rng.NextDouble() * 2.0 - 1.0;
+            var re = (double[])signal.Clone();
+            var im = new double[1024];
+            FftEngine.Forward(re, im);
+            FftEngine.Inverse(re, im);
+            double maxErr = 0;
+            for (int i = 0; i < 1024; i++)
+            {
+                double e = Math.Abs(re[i] - signal[i]);
+                if (e > maxErr) maxErr = e;
+            }
+            SelfTest.Check(maxErr < 1e-9, "FFT/IFFT round-trip is identity", "maxErr=" + maxErr.ToString("E2", CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // Coherent sine: exact single-bin spectrum (rect).
+            // --------------------------------------------------------------
+            const int N1 = 1024;
+            const double Fs1 = 48000;
+            var sine = new double[N1];
+            for (int i = 0; i < N1; i++) sine[i] = Math.Sin(2.0 * Math.PI * 100 * i / N1);
+            SpectrumResult r = SpectrumAnalyzer.Analyze(sine, Fs1, WindowKind.Rect, 8);
+            SelfTest.CheckEqual(N1 / 2 + 1, r.Amplitudes.Length, "spectrum has N/2+1 bins");
+            SelfTest.Check(Math.Abs(r.FundamentalHz - 100.0 * Fs1 / N1) < 1e-9, "fundamental at the exact bin");
+            SelfTest.Check(Math.Abs(r.FundamentalAmplitude - 1.0) < 1e-9, "coherent amplitude reads 1.0",
+                r.FundamentalAmplitude.ToString("F12", CultureInfo.InvariantCulture));
+            double other = 0;
+            for (int k = 1; k < N1 / 2; k++)
+            {
+                if (k == 100) continue;
+                if (r.Amplitudes[k] > other) other = r.Amplitudes[k];
+            }
+            SelfTest.Check(other < 1e-9, "all other bins are zero", "max=" + other.ToString("E2", CultureInfo.InvariantCulture));
+            SelfTest.Check(r.ThdPercent < 1e-6, "pure sine THD ~ 0", r.ThdPercent.ToString("E2", CultureInfo.InvariantCulture));
+            SelfTest.Check(r.NoiseFloorDb < -180, "numerical noise floor below -180 dB",
+                r.NoiseFloorDb.ToString("F1", CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(r.DcOffset) < 1e-9, "sine DC ~ 0");
+            SelfTest.Check(Math.Abs(r.TotalRms - Math.Sqrt(0.5)) < 1e-9, "sine RMS = 0.7071");
+
+            // --------------------------------------------------------------
+            // Two tones read independently.
+            // --------------------------------------------------------------
+            var two = new double[N1];
+            for (int i = 0; i < N1; i++)
+            {
+                two[i] = 0.7 * Math.Sin(2.0 * Math.PI * 50 * i / N1)
+                       + 0.3 * Math.Sin(2.0 * Math.PI * 300 * i / N1 + 0.5);
+            }
+            SpectrumResult r2 = SpectrumAnalyzer.Analyze(two, Fs1, WindowKind.Rect, 8);
+            SelfTest.Check(Math.Abs(r2.Amplitudes[50] - 0.7) < 1e-9, "tone A amplitude exact");
+            SelfTest.Check(Math.Abs(r2.Amplitudes[300] - 0.3) < 1e-9, "tone B amplitude exact");
+
+            // --------------------------------------------------------------
+            // Windows: coherent gains.
+            // --------------------------------------------------------------
+            const int Nw = 4096;
+            SelfTest.Check(Math.Abs(WindowFunctions.CoherentGain(WindowKind.Hann) - 0.5) < 1e-12, "Hann CG = 0.5");
+            SelfTest.Check(Math.Abs(WindowFunctions.CoherentGain(WindowKind.Hamming) - 0.54) < 1e-12, "Hamming CG = 0.54");
+            SelfTest.Check(Math.Abs(WindowFunctions.CoherentGain(WindowKind.BlackmanHarris) - 0.35871) < 1e-12, "BH CG = 0.35871");
+            SelfTest.Check(Math.Abs(WindowFunctions.CoherentGain(WindowKind.FlatTop) - 0.21557895) < 1e-12, "FlatTop CG = 0.21557895");
+            double meanHann = 0;
+            for (int i = 0; i < Nw; i++) meanHann += WindowFunctions.Value(WindowKind.Hann, i, Nw);
+            SelfTest.Check(Math.Abs(meanHann / Nw - 0.5) < 1e-12, "window mean equals coherent gain");
+
+            // --------------------------------------------------------------
+            // Windowed amplitude stays calibrated; scalloping behaviour.
+            // --------------------------------------------------------------
+            SpectrumResult rh = SpectrumAnalyzer.Analyze(sine, Fs1, WindowKind.Hann, 8);
+            SelfTest.Check(Math.Abs(rh.FundamentalAmplitude - 1.0) < 1e-9, "Hann-windowed coherent amplitude still 1.0",
+                rh.FundamentalAmplitude.ToString("F12", CultureInfo.InvariantCulture));
+
+            const int N2 = 4096;
+            var offBin = new double[N2];
+            for (int i = 0; i < N2; i++) offBin[i] = Math.Sin(2.0 * Math.PI * 100.5 * i / N2);
+            SpectrumResult rft = SpectrumAnalyzer.Analyze(offBin, Fs1, WindowKind.FlatTop, 8);
+            double ftPeak = 0;
+            for (int k = 95; k <= 107; k++)
+            {
+                if (rft.Amplitudes[k] > ftPeak) ftPeak = rft.Amplitudes[k];
+            }
+            SelfTest.Check(ftPeak > 0.99 && ftPeak < 1.01, "flat-top reads off-bin amplitude within 1%",
+                ftPeak.ToString("F4", CultureInfo.InvariantCulture));
+            SpectrumResult rrect = SpectrumAnalyzer.Analyze(offBin, Fs1, WindowKind.Rect, 8);
+            double rectPeak = 0;
+            for (int k = 95; k <= 107; k++)
+            {
+                if (rrect.Amplitudes[k] > rectPeak) rectPeak = rrect.Amplitudes[k];
+            }
+            SelfTest.Check(rectPeak < 0.7, "rect window scallops an off-bin tone (-4 dB)",
+                rectPeak.ToString("F4", CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // Harmonics / THD: band-limited square (odd 1/n tones).
+            // --------------------------------------------------------------
+            var squareish = new double[N2];
+            for (int i = 0; i < N2; i++)
+            {
+                double v = 0;
+                for (int h = 1; h <= 39; h += 2)
+                {
+                    v += (1.0 / h) * Math.Sin(2.0 * Math.PI * 20 * h * i / N2);
+                }
+                squareish[i] = v;
+            }
+            SpectrumResult rs = SpectrumAnalyzer.Analyze(squareish, Fs1, WindowKind.Rect, 8);
+            double expectedThd = 100.0 * Math.Sqrt(1.0 / 9 + 1.0 / 25 + 1.0 / 49);
+            SelfTest.Check(Math.Abs(rs.ThdPercent - expectedThd) < 0.1, "square THD = sum of odd harmonics",
+                rs.ThdPercent.ToString("F3", CultureInfo.InvariantCulture) + " vs " + expectedThd.ToString("F3", CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(rs.FundamentalAmplitude - 1.0) < 1e-6, "square fundamental reads 1.0");
+
+            // --------------------------------------------------------------
+            // DC + Nyquist handling.
+            // --------------------------------------------------------------
+            var withDc = new double[N1];
+            for (int i = 0; i < N1; i++) withDc[i] = 0.25 + Math.Sin(2.0 * Math.PI * 100 * i / N1);
+            SpectrumResult rd = SpectrumAnalyzer.Analyze(withDc, Fs1, WindowKind.Rect, 8);
+            SelfTest.Check(Math.Abs(rd.DcOffset - 0.25) < 1e-9, "DC offset measured on raw samples");
+            SelfTest.Check(Math.Abs(rd.TotalRms - 0.75) < 1e-9, "RMS includes DC");
+
+            var nyquist = new double[N1];
+            for (int i = 0; i < N1; i++) nyquist[i] = (i % 2 == 0) ? 1.0 : -1.0;
+            SpectrumResult rn = SpectrumAnalyzer.Analyze(nyquist, Fs1, WindowKind.Rect, 8);
+            SelfTest.Check(Math.Abs(rn.Amplitudes[N1 / 2] - 1.0) < 1e-9, "Nyquist bin amplitude exact (not doubled)");
+        }
+    }
+
 }
