@@ -1,4 +1,4 @@
-<UserControl x:Class="Enf.OcsFFT.App.Views.TerminalView"
+﻿<UserControl x:Class="Enf.OcsFFT.App.Views.TerminalView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid>

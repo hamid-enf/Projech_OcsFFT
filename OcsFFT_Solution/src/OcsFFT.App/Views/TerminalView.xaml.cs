@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / TerminalView.xaml.cs
 // ---------------------------------------------------------------------------
 // The receive pane. The TerminalBuffer (core) is the source of truth; this
@@ -148,7 +148,9 @@ namespace Enf.OcsFFT.App.Views
             if (!_renderQueued)
             {
                 _renderQueued = true;
-                Dispatcher.BeginInvoke((Action)FlushPending, DispatcherPriority.Render);
+                // Classic overload (DispatcherPriority, Delegate) — available on
+                // every WPF/.NET Framework version.
+                Dispatcher.BeginInvoke(DispatcherPriority.Render, (Action)FlushPending);
             }
         }
 
@@ -277,7 +279,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     var run = new Run(segment.Text)
                     {
-                        Foreground = ResolveBrush("Brush." + segment.Direction.Label())
+                        Foreground = ResolveBrush(BrushKeyFor(segment.Direction))
                     };
                     paragraph.Inlines.Add(run);
                 }
@@ -306,6 +308,22 @@ namespace Enf.OcsFFT.App.Views
             Brush brush = TryFindResource(key) as Brush;
             if (brush == null) brush = Brushes.Gray;
             return brush;
+        }
+
+        /// <summary>
+        /// Theme resource key for a direction's colour. Resource keys are
+        /// case-sensitive and Direction.Label() returns uppercase ("RX"),
+        /// so the mapping must be explicit.
+        /// </summary>
+        private static string BrushKeyFor(Direction direction)
+        {
+            switch (direction)
+            {
+                case Direction.Tx: return "Brush.Tx";
+                case Direction.Info: return "Brush.Info";
+                case Direction.Error: return "Brush.Error";
+                default: return "Brush.Rx";
+            }
         }
 
         private bool IsAtBottom()

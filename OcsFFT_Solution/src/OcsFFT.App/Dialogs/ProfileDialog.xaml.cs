@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Dialogs / ProfileDialog.xaml.cs
 // ---------------------------------------------------------------------------
 // Profile manager: create / rename / duplicate / delete / activate.
@@ -87,7 +87,7 @@ namespace Enf.OcsFFT.App.Dialogs
                     return;
                 }
                 Profile profile = _manager.Add(name);
-                _manager.SetActive(profile.Id);
+                SwitchViaOwner(profile.Id);
                 Rebuild();
             }
         }
@@ -158,8 +158,26 @@ namespace Enf.OcsFFT.App.Dialogs
         {
             ProfileRow row = SelectedRow;
             if (row == null) return;
-            _manager.SetActive(row.Profile.Id);
+            SwitchViaOwner(row.Profile.Id);
             Rebuild();
+        }
+
+        /// <summary>
+        /// Activate a profile through the owner MainWindow so the previous
+        /// profile's send history is persisted before the switch (falls back
+        /// to a plain SetActive when opened without an owner window).
+        /// </summary>
+        private void SwitchViaOwner(string profileId)
+        {
+            var mainWindow = Owner as MainWindow;
+            if (mainWindow != null)
+            {
+                mainWindow.SwitchProfile(profileId);
+            }
+            else
+            {
+                _manager.SetActive(profileId);
+            }
         }
 
         private void OnListDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)

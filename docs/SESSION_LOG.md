@@ -11,10 +11,39 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0 ✅ · 1 🔶 code complete |
-| **What's next** | **ENF tests Phase 1 on real hardware** per `phases/PHASE1_REPORT.md`; then Phase 2 (SciChart deep-dive + 20–30 competitor scan, see ROADMAP) |
-| **Blockers** | None known. Build could not be verified in the dev sandbox (Linux, no .NET) — compile check happens on ENF's Windows/VS2022 machine |
-| **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → restore (no NuGet needed) → F5. Details: [`BUILD.md`](BUILD.md) |
+| **Phase** | 0 ✅ · 1 🔶 code complete — first build round fixed |
+| **What's next** | **ENF re-tests the build + Phase 1 acceptance checklist** (`phases/PHASE1_REPORT.md`); then Phase 2 (SciChart deep-dive + 20–30 competitor scan) |
+| **Blockers** | None known. Sandbox cannot compile (.NET unavailable on Linux) — first compile happened on ENF's machine (see Session 1.1) |
+| **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
+
+---
+
+## Session 1.1 — 2026-09-16 — "First build fixes"
+
+**Reported by ENF (VS2022 build)**
+
+- `IReadOnlyCollection<FeatureId>` has no `Contains` → compile error in `OcsFFT.Licensing`
+- Two cascading `Metadata file …Enf.OcsFFT.Licensing.dll could not be found` errors in App/Tests (consequence of the above)
+
+**Done**
+
+1. `Edition.cs`: `Contains` now routes through the underlying `HashSet` via a private `SetFor(edition)` — no LINQ needed (root cause: `IReadOnlyCollection<T>` has no `Contains` instance method on .NET Framework and the file had no `using System.Linq`). Cascading metadata errors disappear once Licensing compiles.
+2. **UTF-8 BOM added to all 49 `.cs`/`.xaml` files** — sources contain `— ⚠ é ⟳ …` and ENF's Windows may use the Persian codepage (windows-1256); without a BOM the compiler could misinterpret those bytes.
+3. Bugs found & fixed during the review round:
+   - `TerminalView`: direction colour lookup used `Direction.Label()` (uppercase "RX") against PascalCase theme keys ("Brush.Rx") → all terminal text would render grey. Added explicit `BrushKeyFor()` mapping.
+   - `TerminalView`: `Dispatcher.BeginInvoke((Action)x, priority)` swapped to the classic `(DispatcherPriority, Delegate)` overload available on every .NET Framework version.
+   - `MainWindow`/`ProfileDialog`: profile switching now goes through `MainWindow.SwitchProfile()` which persists the outgoing profile's send history first; `OnProfilesChanged` only reloads history when the *active* profile actually changed (was: blind persist on every change = wiped the loaded history; also the Changed handler was subscribed after `SetProfiles`, leaving the Profiles menu unpopulated at startup).
+4. Process note: a batch of parallel edits to the same file corrupted `MainWindow.xaml.cs` (duplicated tail fragment) — detected by the automated brace-balance check, file rewritten cleanly. Rule going forward: **edit one file at a time, never parallel edits to the same file**.
+
+**Risks / known gaps**
+
+- Still not compiled in this sandbox; the fix targets the reported error plus reviewed follow-ups. If VS reports further errors, paste them and they will be fixed in Session 1.2.
+- All automated checks pass: brace balance, XAML well-formedness, XAML↔code-behind handler cross-check, MainWindow↔views API cross-check, BOM on every source file.
+
+**Next session should**
+
+1. ENF: `git pull`, then in VS **Build → Clean Solution → Rebuild** (stale bin/obj from the failed round must go), run `tests/run-tests.bat`, then the `PHASE1_REPORT.md` checklist.
+2. If new compile errors appear → fix round (Session 1.2). If green → Phase 2 kickoff (SciChart v8 deep review + competitor scan).
 
 ---
 

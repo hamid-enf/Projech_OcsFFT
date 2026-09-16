@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / MainWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Controller: wires services, panels, menus, shortcuts, profiles and the
@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.App
         private SendHistory _history;
         private bool _closing;
         private string _configNotice;
+        private string _lastActiveProfileId = "";
 
         public MainWindow()
         {
@@ -47,9 +48,10 @@ namespace Enf.OcsFFT.App
             // ---- send history (owned by the active profile) ----
             _history = new SendHistory(_config.Commands.HistoryLimit);
 
-            // ---- profiles (fires Changed → loads history + panels) ----
-            _profiles.SetProfiles(_config.Profiles, _config.ActiveProfileId);
+            // ---- profiles (Changed fires during SetProfiles → loads history,
+            //      panels and the profiles menu) ----
             _profiles.Changed += OnProfilesChanged;
+            _profiles.SetProfiles(_config.Profiles, _config.ActiveProfileId);
 
             // ---- services wiring ----
             _service.EchoTx = _config.Terminal.EchoTx;
@@ -169,6 +171,7 @@ namespace Enf.OcsFFT.App
 
                 // Terminal settings as currently shown.
                 Terminal.WriteBack(_config.Terminal);
+                _config.Terminal.LineEnding = SendPanel.SelectedLineEnding;
 
                 // Window geometry.
                 AppearanceSettings a = _config.Appearance;
@@ -292,7 +295,7 @@ namespace Enf.OcsFFT.App
                 }
                 if (_service.Send(payload))
                 {
-                    _history.Add(hexMode ? text : text);
+                    _history.Add(text);
                     SendPanel.SetHistoryEntries(_history.Entries);
                     _store.MarkDirty();
                     SendPanel.FlashSent();
@@ -305,14 +308,6 @@ namespace Enf.OcsFFT.App
             catch (ValidationError ex)
             {
                 MessageBox.Show(this, ex.Message, "Cannot send", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
-
-        private void OnSendFromTerminal(byte[] payload)
-        {
-            if (!_service.Send(payload))
-            {
-                ShowNotConnectedHint();
             }
         }
 
@@ -411,12 +406,37 @@ namespace Enf.OcsFFT.App
         // ==================================================================
         private void OnProfilesChanged()
         {
-            PersistHistoryIntoProfile();
-            LoadHistoryFromProfile();
+            Profile active = _profiles.ActiveProfile;
+            string activeId = active == null ? "" : active.Id;
+
+            if (!string.Equals(activeId, _lastActiveProfileId, StringComparison.Ordinal))
+            {
+                // The active profile switched (or the first load): swap the
+                // send history. The previous profile's history was already
+                // persisted by SwitchProfile() before the switch happened.
+                _lastActiveProfileId = activeId;
+                LoadHistoryFromProfile();
+            }
+
             LoadProfileIntoPanels();
             RebuildProfilesMenu();
-            ProfileText.Text = "Profile: " + (_profiles.ActiveProfile == null ? "—" : _profiles.ActiveProfile.Name);
+            ProfileText.Text = "Profile: " + (active == null ? "—" : active.Name);
             _store.MarkDirty();
+        }
+
+        /// <summary>
+        /// Switch the active profile, saving the current profile's send
+        /// history first so nothing is lost. All switch paths (menu, profile
+        /// dialog) must go through here.
+        /// </summary>
+        public void SwitchProfile(string profileId)
+        {
+            if (string.IsNullOrEmpty(profileId)) return;
+            if (_profiles.Find(profileId) == null) return;
+            if (string.Equals(profileId, _profiles.ActiveProfileId, StringComparison.Ordinal)) return;
+
+            PersistHistoryIntoProfile();
+            _profiles.SetActive(profileId);
         }
 
         private void LoadHistoryFromProfile()
@@ -474,7 +494,7 @@ namespace Enf.OcsFFT.App
         {
             var item = (MenuItem)sender;
             string id = item.Tag as string;
-            if (id != null) _profiles.SetActive(id);
+            SwitchProfile(id);
         }
 
         private void OnManageProfiles(object sender, RoutedEventArgs e)

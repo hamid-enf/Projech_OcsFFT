@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Licensing / Edition.cs
 // ---------------------------------------------------------------------------
 // Editions and the feature catalogue. This is the FOUNDATION of the
@@ -112,6 +112,11 @@ namespace Enf.OcsFFT.Licensing
 
         public static IReadOnlyCollection<FeatureId> For(Edition edition)
         {
+            return SetFor(edition);
+        }
+
+        private static HashSet<FeatureId> SetFor(Edition edition)
+        {
             switch (edition)
             {
                 case Edition.Pro: return Pro;
@@ -121,9 +126,14 @@ namespace Enf.OcsFFT.Licensing
             }
         }
 
+        /// <summary>
+        /// Membership test. Goes straight to the HashSet (O(1)) — note that
+        /// IReadOnlyCollection&lt;T&gt; has no Contains instance method on
+        /// .NET Framework, so this must not rely on LINQ being imported.
+        /// </summary>
         public static bool Contains(Edition edition, FeatureId feature)
         {
-            return For(edition).Contains(feature);
+            return SetFor(edition).Contains(feature);
         }
 
         public static string DisplayName(Edition edition)
