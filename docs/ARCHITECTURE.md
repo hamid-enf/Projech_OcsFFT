@@ -416,3 +416,26 @@ primitives + flat arrays; no FFTA struct is marshaled by value).
 * Build: `libs/FFT_lib/build-ffta-dll.bat` (x64 Native
   Tools prompt; MSVC, /std:c11, /O2). Remaining for later rounds: Q15/Q31
   fixed-point paths and the CMSIS-DSP accelerated backend.
+
+### 12.3 STFT spectrogram (stage 5.4, Session 3.27)
+
+Time-frequency heatmap over the host engine — the C# mirror of FFTA's
+STFT framing (`ffta_stft.c` scheduler: frame k covers [k·hop, k·hop+N),
+frame count = 1 + (L−N)/hop, hop 1..N, N pow-2 ≥ 8).
+
+* `Core/Fft/StftAnalyzer` — per frame: window → real FFT → single-sided
+  CG-compensated PEAK amplitudes (the app-wide convention) → dB with the
+  −240 floor; per-result metadata (hop seconds, bin width, frame times,
+  strongest cell). No DC removal (displayed, never silently removed).
+* `Charting/Views/SimpleHeatmapChart` — the heatmap façade
+  (FastUniformHeatmapRenderableSeries + UniformHeatmapDataSeries +
+  HeatmapColorPalette; API verified against the shipped v8 DLL metadata
+  and XML docs — constructor takes the full 2D array with uniform axis
+  steps; color range and axis ranges pinned from code).
+* `App/Views/SpectrogramWindow` — demo chirp (SweepGenerator 200 Hz →
+  15 kHz linear, 1 s @ 48 kS/s) or .enfcap; window/N/hop/floor controls;
+  X = time (frame steps of hop/fs), Y = frequency 0..fs/2, color = dB.
+* `FftStftTests` (+12): frame-count formula, validation, coherent
+  two-tone exactness in EVERY frame (on-bin + periodic Hann + CG comp),
+  Hann-shoulder bound, chirp peak-bin walk (strictly increasing,
+  frame-100 ≈ 8.25 kHz) — all mirror-verified first.

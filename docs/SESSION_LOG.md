@@ -901,6 +901,28 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.27 — 2026-09-17 — "Stage 5.4: the STFT spectrogram — the standard roadmap continues"
+
+**ENF:** DLL built and deployed to BOTH outputs (R29 fix confirmed working — "Copied to:" lines for App and Tests). Directive: "استاندارد جلو برو" — proceed with the standard roadmap order. Stage 5.3 closed (the probe-guarded native section verifies itself on every self-test run). Stage 5.4 = STFT spectrogram (the next unchecked ROADMAP item).
+
+**Groundwork:** read `ffta_stft.h/.c` in full — scheduler semantics (frame k covers [k·hop, k·hop+N); frames = 1+(L−N)/hop; hop 1..N; N pow-2 >= 8; ring buffer + circular history for streaming), raw-magnitude rows + STFT_MagToDb(ref, floor) as the display conversion. SciChart v8 heatmap API verified from the SHIPPED DLL + XML docs before any code: `UniformHeatmapDataSeries<TX,TY,TZ>(TZ[,], xStart, xStep, yStart, yStep, IPointMetadata[,])` (static 2D array; namespace `SciChart.Charting.Model.DataSeries.Heatmap2DArrayDataSeries` — dotted fully-qualified names are nested-class/namespace-ambiguous-safe in C#), `FastUniformHeatmapRenderableSeries.ColorMap` -> `HeatmapColorPalette` (Minimum/Maximum/GradientStops of System.Windows.Media.GradientStop).
+
+**Mirror-first (mirror54):** two-tone N=256 hop=64 L=1000 -> 12 frames, tone bins EXACT in every frame (0.7/0.3, on-bin + periodic Hann + CG comp), max off-bin = the Hann shoulder 0.35 (-9.12 dB); frame-count table verified; chirp 200->15000 Hz @ 48 k -> 184 frames, peak bins STRICTLY increasing, frame-100 peak = 8250 Hz vs sweep 8251 Hz.
+
+**Delivered (R30):**
+
+1. `Core/Fft/StftAnalyzer.cs` — FFTA-scheduler framing + the app-wide single-sided CG-compensated amplitude convention + dB floor -240; metadata (HopSeconds, BinWidthHz, FrameStartSeconds, MaxDb).
+2. `Charting/Views/SimpleHeatmapChart` — heatmap façade: SetData(2D array + uniform steps) / SetColorRange / SetAxisRanges; ENF-colormap gradient stops in XAML; zoom modifiers included.
+3. `App/Views/SpectrogramWindow` — demo chirp (SweepGenerator 200 Hz -> 15 kHz linear, 1 s @ 48 kS/s) or .enfcap; window/N (256/1024/4096)/hop (N/4, N/2, N)/floor controls; readout line (frames, overlap %, bin width, duration, color range, strongest cell). Menu: View -> "STFT _Spectrogram — time·frequency…".
+4. `FftStftTests` (+12 checks): frame-count formula (4 cases), validation (4), two-tone every-frame exactness + shoulder bound + metadata, chirp peak walk (strictly increasing; frame-100 ~ 8.25 kHz).
+5. BuildInfo -> "R30 · 2026-09-17 · stage 5.4".
+
+**Expected suite (ENF's round):** without the DLL 372/0 (incl. the SKIP line); with the DLL 382/0. New section: "FFT / STFT spectrogram" = 12 checks. UI: View -> STFT Spectrogram -> Demo chirp -> Analyze = a clean rising diagonal (200 Hz -> 15 kHz over 1 s, 184 frames @ N=1024, hop N/4); .enfcap files render their own time-frequency content.
+
+**Risks for the round (no sandbox build):** the heatmap façade is new SciChart surface usage (API verified against shipped metadata; XAML-only palette, code only sets DataSeries/Minimum/Maximum/VisibleRange); StftAnalyzer is pure Core (mirror-verified). If the heatmap XAML fails to compile, the error will name SimpleHeatmapChart.xaml — paste it verbatim.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

@@ -2148,4 +2148,121 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+
+    // =====================================================================
+    // STFT spectrogram (stage 5.4): FFTA-aligned framing + the app-wide
+    // amplitude convention. Expectations verified by the independent
+    // Python mirror (mirror54) BEFORE these tests were written.
+    // =====================================================================
+    internal static class FftStftTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("FFT / STFT spectrogram");
+
+            // --------------------------------------------------------------
+            // Frame-count formula (FFTA scheduler: 1 + (L-N)/hop).
+            // --------------------------------------------------------------
+            var zeros = new double[1000];
+            SelfTest.CheckEqual(12, StftAnalyzer.Analyze(zeros, 1000, WindowKind.Hann, 256, 64).FrameCount,
+                "frame count: N=256 hop=64 L=1000 -> 12");
+            SelfTest.CheckEqual(3, StftAnalyzer.Analyze(zeros, 1000, WindowKind.Hann, 256, 256).FrameCount,
+                "frame count: hop = N -> 3");
+            SelfTest.CheckEqual(1, StftAnalyzer.Analyze(new double[256], 1000, WindowKind.Hann, 256, 64).FrameCount,
+                "frame count: L = N -> 1");
+            SelfTest.CheckEqual(184, StftAnalyzer.Analyze(new double[48000], 48000, WindowKind.Hann, 1024, 256).FrameCount,
+                "frame count: N=1024 hop=256 L=48000 -> 184");
+
+            // --------------------------------------------------------------
+            // Validation.
+            // --------------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { StftAnalyzer.Analyze(zeros, 1000, WindowKind.Hann, 256, 0); },
+                "STFT rejects hop = 0");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { StftAnalyzer.Analyze(zeros, 1000, WindowKind.Hann, 256, 512); },
+                "STFT rejects hop > N");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { StftAnalyzer.Analyze(new double[100], 1000, WindowKind.Hann, 256, 64); },
+                "STFT rejects a block shorter than the window");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { StftAnalyzer.Analyze(zeros, 1000, WindowKind.Hann, 1000, 64); },
+                "STFT rejects a non-power-of-two window");
+
+            // --------------------------------------------------------------
+            // Coherent two-tone: every frame reads the tones exactly
+            // (on-bin + periodic Hann + CG compensation).
+            // --------------------------------------------------------------
+            const int N = 256;
+            const double Fs = 256;
+            var two = new double[1000];
+            for (int i = 0; i < two.Length; i++)
+            {
+                two[i] = 0.7 * Math.Sin(2.0 * Math.PI * 32 * i / N)
+                       + 0.3 * Math.Sin(2.0 * Math.PI * 96 * i / N);
+            }
+            StftResult r = StftAnalyzer.Analyze(two, Fs, WindowKind.Hann, N, 64);
+            SelfTest.CheckEqual(129, r.Bins, "two-tone bins = N/2 + 1");
+            SelfTest.Check(Math.Abs(r.HopSeconds - 64.0 / 256.0) < 1e-12
+                && Math.Abs(r.BinWidthHz - 1.0) < 1e-12
+                && Math.Abs(r.FrameStartSeconds[11] - 2.75) < 1e-12,
+                "hop/bin/time metadata exact");
+            double worst32 = 0, worst96 = 0, worstOff = 0;
+            for (int f = 0; f < r.FrameCount; f++)
+            {
+                worst32 = Math.Max(worst32, Math.Abs(Math.Pow(10, r.Db[f][32] / 20) - 0.7));
+                worst96 = Math.Max(worst96, Math.Abs(Math.Pow(10, r.Db[f][96] / 20) - 0.3));
+                for (int k = 1; k < r.Bins - 1; k++)
+                {
+                    if (k == 32 || k == 96) continue;
+                    worstOff = Math.Max(worstOff, Math.Pow(10, r.Db[f][k] / 20));
+                }
+            }
+            SelfTest.Check(worst32 < 1e-9, "every frame reads tone A exactly",
+                worst32.ToString("E2", CultureInfo.InvariantCulture));
+            SelfTest.Check(worst96 < 1e-9, "every frame reads tone B exactly",
+                worst96.ToString("E2", CultureInfo.InvariantCulture));
+            SelfTest.Check(worstOff < 0.36, "off-bin content stays at the Hann shoulder (~0.35)",
+                worstOff.ToString("F4", CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // Chirp: the peak bin walks up with time (mirror-verified).
+            // --------------------------------------------------------------
+            const int Nc = 1024;
+            const double Fsc = 48000;
+            var chirp = new double[48000];
+            double phase = 0;
+            for (int i = 0; i < chirp.Length; i++)
+            {
+                double t = (double)i / Fsc;
+                double freq = 200.0 + (15000.0 - 200.0) * t;
+                phase += 2.0 * Math.PI * freq / Fsc;
+                chirp[i] = Math.Sin(phase);
+            }
+            StftResult c = StftAnalyzer.Analyze(chirp, Fsc, WindowKind.Hann, Nc, 256);
+            SelfTest.CheckEqual(184, c.FrameCount, "chirp frame count = 184");
+            int[] peaks = new int[c.FrameCount];
+            for (int f = 0; f < c.FrameCount; f++)
+            {
+                int best = 1;
+                for (int k = 2; k < c.Bins - 1; k++)
+                {
+                    if (c.Db[f][k] > c.Db[f][best]) best = k;
+                }
+                peaks[f] = best;
+            }
+            bool increasing = true;
+            for (int f = 1; f < peaks.Length; f++)
+            {
+                if (peaks[f] <= peaks[f - 1]) { increasing = false; break; }
+            }
+            SelfTest.Check(increasing, "chirp peak bin strictly increases over time",
+                "first=" + peaks[0] + " last=" + peaks[peaks.Length - 1]);
+            SelfTest.Check(peaks[peaks.Length - 1] - peaks[0] > 300
+                && Math.Abs(peaks[100] * c.BinWidthHz - 8250.0) <= c.BinWidthHz,
+                "chirp peak tracks the sweep (frame 100 ~ 8.25 kHz)",
+                "f100=" + (peaks[100] * c.BinWidthHz).ToString("F1", CultureInfo.InvariantCulture) + " Hz");
+        }
+    }
+
 }

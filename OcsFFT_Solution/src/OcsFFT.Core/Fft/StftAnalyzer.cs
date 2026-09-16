@@ -1,0 +1,136 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Fft / StftAnalyzer.cs
+// ---------------------------------------------------------------------------
+// Short-Time Fourier Transform — the C# mirror of FFTA's STFT engine
+// (libs/FFT_lib/src/ffta_stft.c), block variant for static spectrograms.
+//
+// FFTA-aligned semantics:
+//   * frame k covers samples [k·hop, k·hop + N) — the classic scheduler
+//     ("a new frame is computed when samplesBuffered >= N and
+//     (samplesBuffered - N) % hop == 0"), so the frame count is
+//     1 + floor((L - N) / hop) with automatic overlap (hop = N/2 -> 50%);
+//   * hop is valid in 1..N; N must be a power of two >= 8;
+//   * per frame: window -> real FFT -> single-sided CG-compensated PEAK
+//     amplitudes (the app-wide convention of SpectrumAnalyzer) -> dB with
+//     the documented -240 floor. FFTA stores raw magnitudes and converts
+//     with a user reference (STFT_MagToDb); the amplitude convention here
+//     is the equivalent calibrated form (ref = N·CG/2 per bin);
+//   * no DC removal by default (DC is displayed, never silently removed —
+//     same honest-metrology rule as the analyzer).
+//
+// The native bridge (stage 5.3) verifies the underlying FFT against the
+// same library; this engine is the host display path for the spectrogram.
+// =====================================================================
+
+using System;
+
+namespace Enf.OcsFFT.Core.Fft
+{
+    /// <summary>Result of one STFT analysis (a static spectrogram).</summary>
+    public sealed class StftResult
+    {
+        /// <summary>FFT size N (power of two).</summary>
+        public int FftSize;
+        /// <summary>Hop in samples (1..N).</summary>
+        public int Hop;
+        /// <summary>Number of frames (rows of the spectrogram).</summary>
+        public int FrameCount;
+        /// <summary>One-sided bins per frame (N/2 + 1).</summary>
+        public int Bins;
+        /// <summary>Sample rate in Hz.</summary>
+        public double SampleRateHz;
+        /// <summary>Bin resolution fs/N.</summary>
+        public double BinWidthHz;
+        /// <summary>Time between frame starts (hop / fs).</summary>
+        public double HopSeconds;
+        /// <summary>Window length in seconds (N / fs).</summary>
+        public double WindowSeconds;
+        /// <summary>dB spectrogram: [frame][bin], floored at -240.</summary>
+        public double[][] Db;
+        /// <summary>Start time of each frame (k·hop / fs).</summary>
+        public double[] FrameStartSeconds;
+        /// <summary>Strongest dB value in the spectrogram (color-scale ceiling reference).</summary>
+        public double MaxDb;
+    }
+
+    public static class StftAnalyzer
+    {
+        /// <summary>
+        /// Analyze one block as a spectrogram. Throws ArgumentException for a
+        /// non-power-of-two (or &lt; 8) window, a hop outside 1..N, or a block
+        /// shorter than the window.
+        /// </summary>
+        public static StftResult Analyze(double[] samples, double sampleRateHz,
+                                         WindowKind window, int fftSize, int hop)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (fftSize < 8 || !FftEngine.IsPowerOfTwo(fftSize))
+            {
+                throw new ArgumentException("STFT window length must be a power of two >= 8, got " + fftSize + ".");
+            }
+            if (hop < 1 || hop > fftSize)
+            {
+                throw new ArgumentException("STFT hop must be in 1.." + fftSize + " samples, got " + hop + ".");
+            }
+            if (samples.Length < fftSize)
+            {
+                throw new ArgumentException("Block shorter than the STFT window: " + samples.Length +
+                    " samples < N = " + fftSize + ". Pick a smaller window.");
+            }
+
+            int n = fftSize;
+            int length = samples.Length;
+            int frames = 1 + (length - n) / hop;
+            int bins = n / 2 + 1;
+            double cg = WindowFunctions.CoherentGain(window);
+
+            // Window table computed once (periodic, signed coefficients).
+            var w = new double[n];
+            for (int i = 0; i < n; i++) w[i] = WindowFunctions.Value(window, i, n);
+
+            var result = new StftResult
+            {
+                FftSize = n,
+                Hop = hop,
+                FrameCount = frames,
+                Bins = bins,
+                SampleRateHz = sampleRateHz,
+                BinWidthHz = sampleRateHz / n,
+                HopSeconds = (double)hop / sampleRateHz,
+                WindowSeconds = (double)n / sampleRateHz,
+                Db = new double[frames][],
+                FrameStartSeconds = new double[frames],
+                MaxDb = SpectrumAnalyzer.DbFloor
+            };
+
+            var re = new double[n];
+            var im = new double[n];
+            for (int f = 0; f < frames; f++)
+            {
+                int start = f * hop;
+                for (int i = 0; i < n; i++)
+                {
+                    re[i] = samples[start + i] * w[i];
+                    im[i] = 0;
+                }
+                FftEngine.Forward(re, im);
+
+                var row = new double[bins];
+                for (int k = 0; k < bins; k++)
+                {
+                    double mag = Math.Sqrt(re[k] * re[k] + im[k] * im[k]);
+                    double scale = (k == 0 || k == bins - 1) ? 1.0 / n : 2.0 / n;
+                    double amp = mag * scale / cg;
+                    double db = amp > 0 ? 20.0 * Math.Log10(amp) : SpectrumAnalyzer.DbFloor;
+                    if (db < SpectrumAnalyzer.DbFloor) db = SpectrumAnalyzer.DbFloor;
+                    row[k] = db;
+                    if (db > result.MaxDb) result.MaxDb = db;
+                }
+                result.Db[f] = row;
+                result.FrameStartSeconds[f] = (double)start / sampleRateHz;
+            }
+            return result;
+        }
+    }
+}

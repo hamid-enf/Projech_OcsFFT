@@ -1,0 +1,68 @@
+﻿<Window x:Class="Enf.OcsFFT.App.Views.SpectrogramWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="STFT Spectrogram — time · frequency (stage 5.4 · R30)"
+        Width="1200" Height="760" MinWidth="900" MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Style="{DynamicResource WindowStyle}">
+    <!-- Phase 5 stage 5.4: the STFT spectrogram — time-frequency heatmap over
+         the FFTA-aligned host engine (frame k covers [k·hop, k·hop+N), the
+         classic FFTA scheduler). Sources: a declared demo chirp (200 Hz ->
+         15 kHz linear over 1 s @ 48 kS/s) or a .enfcap capture. Every cell
+         is a real measured single-sided CG-compensated amplitude in dB;
+         nothing is smoothed or invented. -->
+    <DockPanel Margin="10">
+
+        <!-- ======================= Source / analysis ======================= -->
+        <GroupBox DockPanel.Dock="Top" Header="SOURCE / ANALYSIS">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Demo chirp" MinWidth="104" Click="OnDemo" />
+                    <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
+
+                    <TextBlock Text="Window:" VerticalAlignment="Center" Margin="16,0,6,0" />
+                    <ComboBox x:Name="WindowCombo" MinWidth="120" SelectedIndex="1">
+                        <ComboBoxItem Content="Rect (none)" />
+                        <ComboBoxItem Content="Hann" />
+                        <ComboBoxItem Content="Hamming" />
+                        <ComboBoxItem Content="Blackman-Harris" />
+                        <ComboBoxItem Content="Flat-Top" />
+                    </ComboBox>
+
+                    <TextBlock Text="N:" VerticalAlignment="Center" Margin="12,0,6,0" />
+                    <ComboBox x:Name="SizeCombo" MinWidth="76" SelectedIndex="1">
+                        <ComboBoxItem Content="256" />
+                        <ComboBoxItem Content="1024" />
+                        <ComboBoxItem Content="4096" />
+                    </ComboBox>
+
+                    <TextBlock Text="Hop:" VerticalAlignment="Center" Margin="12,0,6,0" />
+                    <ComboBox x:Name="HopCombo" MinWidth="72" SelectedIndex="0">
+                        <ComboBoxItem Content="N/4" />
+                        <ComboBoxItem Content="N/2" />
+                        <ComboBoxItem Content="N" />
+                    </ComboBox>
+
+                    <TextBlock Text="floor (dB):" VerticalAlignment="Center" Margin="12,0,6,0" />
+                    <TextBox x:Name="FloorBox" MinWidth="48">-110</TextBox>
+
+                    <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Margin="14,0,0,0" Click="OnAnalyze" />
+                </StackPanel>
+                <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- ======================= Readout ======================= -->
+        <GroupBox DockPanel.Dock="Bottom" Header="SPECTROGRAM" Margin="0,10,0,0">
+            <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"
+                       Text="pick a source, then Analyze" />
+        </GroupBox>
+
+        <!-- ======================= Heatmap (fills remaining space) ======================= -->
+        <charting:SimpleHeatmapChart x:Name="SpectrogramChart" Margin="0,10,10,10" />
+
+    </DockPanel>
+</Window>

@@ -796,6 +796,18 @@ namespace Enf.OcsFFT.App
             window.Show();
         }
 
+        private void OnSpectrogram(object sender, RoutedEventArgs e)
+        {
+            // Phase 5 stage 5.4: STFT spectrogram (time-frequency heatmap)
+            // over the FFTA-aligned host engine.
+            var window = new Enf.OcsFFT.App.Views.SpectrogramWindow(
+                PerformanceProfile.For(_config.Performance.Tier, _hardware))
+            {
+                Owner = this
+            };
+            window.Show();
+        }
+
         private void OnSignalLab(object sender, RoutedEventArgs e)
         {
             // Create-Signal workbench: standardized recipes + preview +

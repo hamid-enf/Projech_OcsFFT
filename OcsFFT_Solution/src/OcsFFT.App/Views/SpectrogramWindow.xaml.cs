@@ -1,0 +1,210 @@
+﻿// =====================================================================
+// ENF OcsFFT — App / Views / SpectrogramWindow.xaml.cs
+// ---------------------------------------------------------------------------
+// Phase 5 stage 5.4: the STFT spectrogram view — a time-frequency heatmap
+// over the FFTA-aligned host engine (Core/Fft/StftAnalyzer; frame k covers
+// [k·hop, k·hop+N), the FFTA scheduler). Sources: a declared demo chirp
+// (SweepGenerator: 200 Hz -> 15 kHz linear, 1 s @ 48 kS/s) or a .enfcap
+// capture. The chart is the SimpleHeatmapChart façade — this file never
+// touches SciChart.
+// =====================================================================
+
+using System;
+using System.Globalization;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class SpectrogramWindow : Window
+    {
+        private CaptureData _loadedCapture;
+        private string _loadedFileName;
+        private double[] _demoSamples;
+        private double _demoRate;
+
+        public SpectrogramWindow(PerformanceProfile profile)
+        {
+            InitializeComponent();
+            // The profile parameter keeps the window-factory signature uniform
+            // across instrument views (the heatmap needs no point budget —
+            // the data series is one cell per frame×bin).
+            HintText.Text = "build " + BuildInfo.Tag
+                + " — pick a source: Demo chirp or Open .enfcap…, then Analyze.";
+        }
+
+        // ==================================================================
+        // Sources
+        // ==================================================================
+        private void OnDemo(object sender, RoutedEventArgs e)
+        {
+            _loadedCapture = null;
+            _loadedFileName = null;
+
+            const double fs = 48000;
+            var generator = new SweepGenerator(
+                fs, 200, 15000, 1.0, 1.0, 0, SweepMode.Linear);
+            _demoSamples = generator.Generate(48000);
+            _demoRate = fs;
+
+            HintText.Text = "Demo source (declared): linear chirp 200 Hz -> 15 kHz, A=1.0, "
+                + "1.0 s @ 48 kS/s (48,000 samples).";
+            AnalyzeButton.IsEnabled = true;
+        }
+
+        private void OnOpenCapture(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            CaptureData loaded;
+            try
+            {
+                loaded = CaptureFile.Load(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Could not open capture: " + ex.Message;
+                return;
+            }
+
+            _demoSamples = null;
+            _loadedCapture = loaded;
+            _loadedFileName = System.IO.Path.GetFileName(dialog.FileName);
+            HintText.Text = "File: " + _loadedFileName
+                + "  ·  " + loaded.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatRate(loaded.SampleRateHz) + "S/s"
+                + "  ·  " + loaded.SourceType;
+            AnalyzeButton.IsEnabled = true;
+        }
+
+        // ==================================================================
+        // Analysis
+        // ==================================================================
+        private void OnAnalyze(object sender, RoutedEventArgs e)
+        {
+            double[] samples;
+            double fs;
+
+            if (_loadedCapture != null && _loadedCapture.Samples != null && _loadedCapture.Samples.Length > 0)
+            {
+                fs = _loadedCapture.SampleRateHz;
+                samples = _loadedCapture.Samples;
+            }
+            else if (_demoSamples != null && _demoSamples.Length > 0)
+            {
+                fs = _demoRate;
+                samples = _demoSamples;
+            }
+            else
+            {
+                HintText.Text = "Pick a source first: Demo chirp or Open .enfcap…";
+                return;
+            }
+
+            double floor;
+            if (!double.TryParse(FloorBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out floor)
+                && !double.TryParse(FloorBox.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out floor))
+            {
+                HintText.Text = "Floor must be a number (dB), e.g. -110.";
+                return;
+            }
+
+            int n = SelectedSize();
+            int hop = SelectedHop(n);
+            WindowKind window = SelectedWindow();
+
+            StftResult result;
+            try
+            {
+                result = StftAnalyzer.Analyze(samples, fs, window, n, hop);
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Analysis failed: " + ex.Message;
+                return;
+            }
+
+            Render(result, fs, floor);
+        }
+
+        private void Render(StftResult r, double fs, double floor)
+        {
+            // Heatmap orientation: X = time (frames), Y = frequency (bins).
+            var z = new double[r.Bins, r.FrameCount];
+            for (int f = 0; f < r.FrameCount; f++)
+            {
+                var row = r.Db[f];
+                for (int k = 0; k < r.Bins; k++)
+                {
+                    z[k, f] = row[k];
+                }
+            }
+
+            SpectrogramChart.SetData(z, 0.0, r.HopSeconds, 0.0, r.BinWidthHz);
+            double ceiling = Math.Ceiling(r.MaxDb);
+            SpectrogramChart.SetColorRange(floor, Math.Max(ceiling, floor + 20.0));
+            SpectrogramChart.SetAxisRanges(0.0, r.FrameCount * r.HopSeconds, 0.0, fs / 2);
+
+            var sb = new StringBuilder();
+            sb.Append("frames ").Append(r.FrameCount.ToString("N0", CultureInfo.InvariantCulture));
+            sb.Append("  |  window ").Append(r.Window).Append(" N = ").Append(r.FftSize.ToString("N0", CultureInfo.InvariantCulture));
+            sb.Append(" (").Append(r.WindowSeconds.ToString("F2", CultureInfo.InvariantCulture)).Append(" s)");
+            sb.Append("  |  hop ").Append(r.Hop.ToString("N0", CultureInfo.InvariantCulture));
+            sb.Append(" = ").Append((100.0 * (r.FftSize - r.Hop) / r.FftSize).ToString("F0", CultureInfo.InvariantCulture)).Append(" % overlap");
+            sb.Append("  |  bin ").Append(r.BinWidthHz.ToString("F2", CultureInfo.InvariantCulture)).Append(" Hz");
+            sb.Append("  |  duration ").Append((r.FrameCount * r.HopSeconds).ToString("F3", CultureInfo.InvariantCulture)).Append(" s");
+            sb.Append("  |  colors ").Append(floor.ToString("F0", CultureInfo.InvariantCulture)).Append(" .. ")
+              .Append(Math.Max(Math.Ceiling(r.MaxDb), floor + 20.0).ToString("F0", CultureInfo.InvariantCulture)).Append(" dB");
+            sb.Append("  |  strongest ").Append(r.MaxDb.ToString("F1", CultureInfo.InvariantCulture)).Append(" dB");
+            MeasureText.Text = sb.ToString();
+        }
+
+        private WindowKind SelectedWindow()
+        {
+            switch (WindowCombo.SelectedIndex)
+            {
+                case 0: return WindowKind.Rect;
+                case 2: return WindowKind.Hamming;
+                case 3: return WindowKind.BlackmanHarris;
+                case 4: return WindowKind.FlatTop;
+                default: return WindowKind.Hann;
+            }
+        }
+
+        private int SelectedSize()
+        {
+            switch (SizeCombo.SelectedIndex)
+            {
+                case 0: return 256;
+                case 2: return 4096;
+                default: return 1024;
+            }
+        }
+
+        private int SelectedHop(int n)
+        {
+            switch (HopCombo.SelectedIndex)
+            {
+                case 1: return n / 2;
+                case 2: return n;
+                default: return n / 4;
+            }
+        }
+
+        private static string FormatRate(double value)
+        {
+            if (value >= 1e6) return (value / 1e6).ToString("F2", CultureInfo.InvariantCulture) + " M";
+            if (value >= 1e3) return (value / 1e3).ToString("F1", CultureInfo.InvariantCulture) + " k";
+            return value.ToString("F0", CultureInfo.InvariantCulture) + " ";
+        }
+    }
+}

@@ -1,0 +1,43 @@
+﻿<!-- ENF OcsFFT — Charting / Views / SimpleHeatmapChart.xaml
+     Reusable heatmap façade (spectrograms). Consumers never touch SciChart:
+     they call SetData / SetColorRange / SetAxisRanges. Same single-boundary
+     rule as SimpleLineChart; the only verified API used here is
+     FastUniformHeatmapRenderableSeries + UniformHeatmapDataSeries +
+     HeatmapColorPalette (v8, confirmed against the shipped DLL metadata). -->
+<UserControl x:Class="Enf.OcsFFT.Charting.Views.SimpleHeatmapChart"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="http://schemas.abtsoftware.co.uk/scichart">
+    <s:SciChartSurface x:Name="Chart"
+                       Background="#FF1E1E22">
+        <s:SciChartSurface.XAxis>
+            <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Never" AxisTitle="time (s)" />
+        </s:SciChartSurface.XAxis>
+        <s:SciChartSurface.YAxis>
+            <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Never" AxisTitle="frequency (Hz)" />
+        </s:SciChartSurface.YAxis>
+        <s:SciChartSurface.RenderableSeries>
+            <s:FastUniformHeatmapRenderableSeries x:Name="Heatmap">
+                <s:FastUniformHeatmapRenderableSeries.ColorMap>
+                    <s:HeatmapColorPalette x:Name="Palette" Minimum="-120" Maximum="0">
+                        <s:HeatmapColorPalette.GradientStops>
+                            <GradientStop Offset="0" Color="#FF131326" />
+                            <GradientStop Offset="0.2" Color="#FF1B3A6B" />
+                            <GradientStop Offset="0.45" Color="#FF1F7A8C" />
+                            <GradientStop Offset="0.7" Color="#FF3FA34D" />
+                            <GradientStop Offset="0.85" Color="#FFE8C516" />
+                            <GradientStop Offset="1" Color="#FFFF7A00" />
+                        </s:HeatmapColorPalette.GradientStops>
+                    </s:HeatmapColorPalette>
+                </s:FastUniformHeatmapRenderableSeries.ColorMap>
+            </s:FastUniformHeatmapRenderableSeries>
+        </s:SciChartSurface.RenderableSeries>
+        <s:SciChartSurface.ChartModifier>
+            <s:ModifierGroup>
+                <s:MouseWheelZoomModifier />
+                <s:RubberBandXyZoomModifier />
+                <s:ZoomExtentsModifier />
+            </s:ModifierGroup>
+        </s:SciChartSurface.ChartModifier>
+    </s:SciChartSurface>
+</UserControl>
