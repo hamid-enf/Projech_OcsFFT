@@ -696,6 +696,28 @@ Corroborating model facts (official SciChart v6+ licensing docs): developer mach
 
 ---
 
+## Session 3.16 — 2026-09-16 — "Run round 20: stage 5.1 hands-on — every digit verified, two honest deviations explained"
+
+**ENF reported (no issues raised):** full self-test on the real machine **315 passed / 0 failed** (FFT section = 33 checks, all PASS — the S3.15 note said "+27 / ~310"; console truth is 33 / 315), plus FFT Analyzer screenshots: the demo signal analyzed under Hann AND Flat-Top, block 65,536.
+
+**Verification (this session):** rebuilt the independent Python mirror BIT-EXACT — .NET Framework `System.Random` (Knuth subtractive) + Marsaglia-polar Box-Muller + the exact demo construction (1 kHz A=1 + 2 kHz A=0.02 + 3 kHz A=0.05 + noise RMS 0.001, fs 48 kS/s, N 65536, seed 0x454E46) + SpectrumAnalyzer semantics. **The mirror reproduces every displayed digit of both screenshots**, including the pure-noise harmonic bins H4..H8 — matching those to 0.1 dB proves ENF's build runs the repo code (identical RNG stream => identical noise realization). The S3.15 compile risk (SignalGenerator ctor usage in FftAnalyzerWindow) is CLOSED — the whole solution built and ran.
+
+Verified readings (mirror = ENF, digit for digit):
+
+- Hann: f0 999.76 Hz, A1 0.9304 (-0.6 dB), THD 3.128 %, H2 0.0149 (-36.5 dB), H3 0.0250 (-32.0 dB), floor -101.9 dB, DC 0.0002, RMS 0.7081.
+- Flat-Top: A1 1.0006 (0.0 dB), THD 5.222 %, H2 0.0199 (-34.0 dB), H3 0.0483 (-26.3 dB), floor -97.3 dB, DC 0.0002, RMS 0.7081.
+
+**Two deviations from the S3.15 quoted expectations — both honest metrology, not bugs (mirror-diagnosed):**
+
+1. **Flat-Top THD 5.222 % vs the quoted ~5.4 % (analytic 5.385 %).** The quote assumed harmonics at their true bins; stage 5.1 measures harmonics at `Round(peakBin·h)` (quantized, disclaimed in the UI). The 1 kHz tone sits at bin 1365.33 -> peak bin 1365 -> H3 is measured at 3×1365 = **4095**, but the 3 kHz tone is EXACTLY on bin 4096 (3000×65536/48000 = 4096) -> 1-bin offset -> window response at 1 bin: Flat-Top |c1|/2/CG = 0.96631 (-0.30 dB) -> 0.0483; Hann = exactly 0.5 (-6.02 dB) -> **0.0250 = exactly half the true 0.05 — visible in ENF's Hann screenshot**. H2 at 0.667-bin offset reads 0.0199 under Flat-Top. Fix scheduled: sub-bin peak interpolation / harmonic peak search (ROADMAP 5.2+, `ffta_peak` family). Rule of thumb recorded: harmonic-bin error grows with h × (fundamental bin fraction), so high harmonics under Hann can read far low on off-bin signals — honest, and improved in 5.2+.
+2. **Flat-Top noise floor -97.3 dB vs Hann -101.9 dB (delta 4.6 dB).** -4.0 dB is ENBW (3.7702 vs 1.5000 bins — the price of amplitude flatness), +0.58 dB is a median shift: the flat-top's far sidelobes decay ~1/distance (endpoint w[0] = -0.0143 != 0), so the off-bin 1 kHz tone's skirts lift ~10 % of bins above the pure-noise level and the median of the actual dB spectrum follows. Mirror proof: noise-only floor with the same seed = -97.88 dB -> with tones -97.3. Also: DC 0.0002 is the off-bin tones' finite-record mean (tones-only mean +0.000170) measured on raw samples — honest, not a DC component in the signal.
+
+**Not evidenced in ENF's report:** recipe step 4 (open a .enfcap in the analyzer) — asked; no blocker expected (the .enfcap path shares SelectBlock/Analyze with the demo path).
+
+**Verdict: stage 5.1 hands-on = CLEAN.** Awaiting ENF's explicit go for stage 5.2 (spectrum EDITOR — the differentiator: bin editing, masks, IFFT round-trip, audition, diff view). Do not start 5.2 until confirmed.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
