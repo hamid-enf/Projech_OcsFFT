@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Session Log (continuity file)
+# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -537,6 +537,30 @@ Results:
 3. Static check: embedded key must equal the (now correct) RuntimeLicense.txt — one canonical key, machine-verified.
 
 **Next session should:** ENF: pull → rebuild → Scope demo / Signal Lab must show NO license warning. Then Phase 4 (analog scope CH1..CH4 + digital lanes D0..D9).
+
+---
+
+## Session 3.9 — 2026-09-16 — "Run round 16: the file was right, the copies were wrong"
+
+**Reported by ENF:** the licence warning still appears after round 15 ("بازم همون").
+
+**Forensic re-examination — the round-15 conclusion was backwards.** A fourth, machine-generated witness exists: `License.json → KeyCode` (708 chars) is Licensing-Wizard output — it cannot contain typing slips. The KeyCode and the runtime key share the licence-core ciphertext, identical everywhere the two token types overlap ([0,32), [54,188), [189,311), [312,357)). At the two disputed positions the ORIGINAL `RuntimeLicense.txt` (as first committed, d86589e) agrees with the KeyCode: **'u' @188, 'v' @311**. ENF's chat pastes (both sessions) carry the same two slips ('v'@188, 'd'@311); the session-1 embedded constant was a 650-char hand-typing with four slips (188 'u'→'v', 311 dropped, 643 dropped, 645 'W'→'w').
+
+Conclusion: **the authentic runtime key is the original file — and it was never actually embedded.** Session-1 tested 4 slips, round 14 the wrong token type (machine-bound KeyCode), round 15 two slips. Round 15 also "repaired" the authentic file to match a corrupt paste — exactly backwards; round 16 restored it (`git checkout d86589e -- libs/SciChart/RuntimeLicense.txt`).
+
+Corroborating model facts (official SciChart v6+ licensing docs): developer machines are licensed by the Licensing Wizard per-machine activation; the RUNTIME key is a bare token (the XML `<LicenseContract>` format died with v5) needed only on non-activated machines; the KeyCode is machine-bound — which is why R14's attempt was rejected.
+
+**Fixes**
+
+1. `SciChartRuntimeLicense.cs` regenerated **mechanically** (python writes the file; the key is never typed): embedded constant == restored file, 652 chars; provenance header documents the corrected story and warns never to trust a pasted/typed key over a file.
+2. Key resolution chain at startup: `SciChartRuntimeLicense.txt` next to the exe → repo `libs/SciChart/RuntimeLicense.txt` (walk-up from the exe) → embedded constant. Wrapped/partial key files are rejected with a log warning, never silently applied. The startup log records source, length and SHA-256.
+3. New **Tools → SciChart licence diagnostics…** window (`Dialogs/LicenseDiagnosticsWindow`): copy-and-paste-able report (source, length, SHA-256, apply result / exception) — verifiable text instead of screenshots.
+4. `ChartingBoot` now exposes `WasApplied` / `LastApplyError`.
+5. **`tools/static_checks.py` — the static suite is now committed to the repo.** The previous copy lived only in a sandbox and was lost to the mid-session re-clone. 14 checks: BOM, comment/string-aware brace balance, XAML `--` (comment bodies), XAML well-formedness, clr-namespace assembly rule, SciChart xmlns + integer StrokeThickness, themed Window roots, handler stubs, **licence sync (embedded == file == KeyCode witness prefix)**, no archives, SciChart usings map, member/type shadowing ban, self-test registration, BCL usings. All pass.
+
+**Lesson (added to the standing rules):** a machine-generated witness (wizard output) outranks any hand-typed or chat-pasted copy; the byte-perfect artifact is the FILE. And: commit the tools, not just the code.
+
+**Next session should:** ENF pull → rebuild → run. Expected: **no licence warning**. If it still appears: Tools → SciChart licence diagnostics → *Copy details* → send the text; and obtain the runtime key byte-exact from the Licensing Wizard / licence email as a FILE (never retype) and drop it next to the exe as `SciChartRuntimeLicense.txt` — restart, no rebuild needed.
 
 ---
 

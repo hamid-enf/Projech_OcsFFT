@@ -782,6 +782,18 @@ namespace Enf.OcsFFT.App
             window.Show();
         }
 
+        private void OnLicenseDiagnostics(object sender, RoutedEventArgs e)
+        {
+            // Read-only provenance + apply result for the SciChart runtime
+            // key (run round 16): verifiable copy-and-paste text instead
+            // of guessing from screenshots.
+            var window = new Enf.OcsFFT.App.Dialogs.LicenseDiagnosticsWindow
+            {
+                Owner = this
+            };
+            window.Show();
+        }
+
         private void OnAbout(object sender, RoutedEventArgs e)
         {
             var dialog = new Dialogs.AboutDialog { Owner = this };

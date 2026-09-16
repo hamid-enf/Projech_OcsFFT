@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+# =====================================================================
+# ENF OcsFFT — tools/static_checks.py
+# ---------------------------------------------------------------------------
+# The repository static check suite. Re-established in run round 16 and
+# committed to the repo (the previous copy lived only in a sandbox and was
+# lost to a re-clone). Run from the repository root:
+#
+#     python3 tools/static_checks.py
+#
+# Every check must pass before a commit is pushed. The checks encode the
+# real build/run traps this project has hit (see docs/SESSION_LOG.md).
+# =====================================================================
+import json
+import os
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SOLUTION = os.path.join(ROOT, "OcsFFT_Solution")
+
+# project dir name -> root namespace (assembly name == root namespace here)
+PROJECT_NS = {
+    "OcsFFT.App": "Enf.OcsFFT.App",
+    "OcsFFT.Charting": "Enf.OcsFFT.Charting",
+    "OcsFFT.Core": "Enf.OcsFFT.Core",
+    "OcsFFT.Licensing": "Enf.OcsFFT.Licensing",
+    "OcsFFT.Transport": "Enf.OcsFFT.Transport",
+}
+
+SCICHART_XMLNS = "http://schemas.abtsoftware.co.uk/scichart"
+
+# Verified SciChart v8 type -> namespace (from the SDK doc XMLs).
+SCICHART_TYPES = {
+    "SciChartSurface": "SciChart.Charting.Visuals",
+    "FastLineRenderableSeries": "SciChart.Charting.Visuals.RenderableSeries",
+    "NumericAxis": "SciChart.Charting.Visuals.Axes",
+    "XyDataSeries": "SciChart.Charting.Model.DataSeries",
+    "MouseWheelZoomModifier": "SciChart.Charting.ChartModifiers",
+    "RubberBandXyZoomModifier": "SciChart.Charting.ChartModifiers",
+    "ZoomExtentsModifier": "SciChart.Charting.ChartModifiers",
+    "ModifierGroup": "SciChart.Charting.ChartModifiers",
+}
+
+# Common BCL type usage -> required using (or a fully-qualified use).
+BCL_USINGS = [
+    (r"\bList<", "System.Collections.Generic"),
+    (r"\bDictionary<", "System.Collections.Generic"),
+    (r"\bHashSet<", "System.Collections.Generic"),
+    (r"\bIEnumerable\b", "System.Collections.Generic"),
+    (r"\bStringBuilder\b", "System.Text"),
+    (r"\bTask\b", "System.Threading.Tasks"),
+    (r"\bSHA256\b", "System.Security.Cryptography"),
+    (r"\bFile\b", "System.IO"),
+    (r"\bDirectory\b", "System.IO"),
+    (r"\bFunc<", "System"),
+    (r"\bAction\b", "System"),
+]
+
+
+def fail(msg):
+    return [msg]
+
+
+def iter_files(subdir, extensions):
+    for base, _dirs, files in os.walk(os.path.join(ROOT, subdir)):
+        if ".git" in base:
+            continue
+        for name in files:
+            if os.path.splitext(name)[1] in extensions:
+                yield os.path.join(base, name)
+
+
+def project_of(path):
+    parts = os.path.relpath(path, SOLUTION).replace("\\", "/").split("/")
+    if parts and parts[0] == "src" and len(parts) > 1:
+        parts = parts[1:]
+    return PROJECT_NS.get(parts[0]) if parts else None
+
+
+def read_text(path):
+    with open(path, "rb") as handle:
+        data = handle.read()
+    return data
+
+
+# ---------------------------------------------------------------------------
+# 1. UTF-8 BOM on every C#/XAML source
+# ---------------------------------------------------------------------------
+def check_bom():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs", ".xaml"})):
+        if not read_text(path).startswith(b"\xef\xbb\xbf"):
+            problems.append("missing UTF-8 BOM: " + os.path.relpath(path, ROOT))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 2. Brace balance, string/char/verbatim/comment aware; no interpolation
+# ---------------------------------------------------------------------------
+def scan_csharp(text):
+    """Yields ('code', char) for characters that are real code."""
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if c == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif c == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+        elif c == "@" and nxt == '"':
+            i += 2
+            while i < n:
+                if text[i] == '"' and (i + 1 < n and text[i + 1] == '"'):
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+        elif c == '"':
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+        elif c == "'":
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == "'":
+                    i += 1
+                    break
+                i += 1
+        else:
+            yield "code", c
+            i += 1
+
+
+def check_braces():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        text = read_text(path).decode("utf-8-sig")
+        if "$\"" in text:
+            problems.append("interpolated strings are not used in this codebase: "
+                            + os.path.relpath(path, ROOT))
+        depth = 0
+        for _kind, ch in scan_csharp(text):
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth < 0:
+                    break
+        if depth != 0:
+            problems.append("unbalanced braces (%+d): %s" % (depth, os.path.relpath(path, ROOT)))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 3./4. XAML sanity: no '--' anywhere, well-formed XML
+# ---------------------------------------------------------------------------
+def check_xaml_text():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        text = read_text(path).decode("utf-8-sig")
+        # '--' inside a comment BODY is illegal XML; the <!-- and --> markers
+        # themselves obviously contain it, so inspect the captured bodies only.
+        for match in re.finditer(r"<!--(.*?)-->", text, re.DOTALL):
+            if "--" in match.group(1):
+                problems.append("XAML comment body must not contain '--': "
+                                + os.path.relpath(path, ROOT))
+    return problems
+
+
+def check_xaml_wellformed():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        try:
+            ET.parse(path)
+        except ET.ParseError as ex:
+            problems.append("not well-formed XML: %s (%s)" % (os.path.relpath(path, ROOT), ex))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 5. clr-namespace assembly rule (MC3074 trap)
+# ---------------------------------------------------------------------------
+def check_clr_namespace():
+    problems = []
+    pattern = re.compile(r'xmlns:(\w+)="clr-namespace:([^;"]+)(;assembly=([^"]+))?"')
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        own = project_of(path)
+        text = read_text(path).decode("utf-8-sig")
+        for match in pattern.finditer(text):
+            prefix, ns, _semi, assembly = match.group(1), match.group(2), match.group(3), match.group(4)
+            same = own is not None and (ns == own or ns.startswith(own + "."))
+            if same:
+                if assembly is not None:
+                    problems.append("same-assembly clr-namespace must not carry ;assembly= (%s): %s"
+                                    % (prefix, os.path.relpath(path, ROOT)))
+                continue
+            # Which Enf project owns this namespace (if any)?
+            owner = None
+            for candidate in PROJECT_NS.values():
+                if ns == candidate or ns.startswith(candidate + "."):
+                    owner = candidate
+                    break
+            if owner is not None:
+                if assembly is None:
+                    problems.append("cross-assembly clr-namespace %s needs ;assembly=%s (%s): %s"
+                                    % (ns, owner, prefix, os.path.relpath(path, ROOT)))
+                elif assembly != owner:
+                    problems.append("clr-namespace ;assembly=%s should be %s (%s): %s"
+                                    % (assembly, owner, prefix, os.path.relpath(path, ROOT)))
+            elif assembly is None:
+                # External namespace (System etc.) still needs an assembly.
+                problems.append("clr-namespace %s needs ;assembly= (%s): %s"
+                                % (ns, prefix, os.path.relpath(path, ROOT)))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 6./7. SciChart XAML rules: xmlns URL, integer StrokeThickness
+# ---------------------------------------------------------------------------
+def scichart_prefixes(text):
+    prefixes = set()
+    for match in re.finditer(r'xmlns:(\w+)="([^"]+)"', text):
+        if "abtsoftware" in match.group(2):
+            prefixes.add(match.group(1))
+    return prefixes
+
+
+def check_scichart_xaml():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        text = read_text(path).decode("utf-8-sig")
+        for match in re.finditer(r'xmlns:\w+="(http://schemas\.abtsoftware\.[^"]+)"', text):
+            if match.group(1) != SCICHART_XMLNS:
+                problems.append("SciChart xmlns must be %s (not .com): %s"
+                                % (SCICHART_XMLNS, os.path.relpath(path, ROOT)))
+        prefixes = scichart_prefixes(text)
+        if not prefixes:
+            continue
+        for prefix in prefixes:
+            for match in re.finditer(r"<%s:[\w.]+[^>]*?>" % re.escape(prefix), text):
+                tag = match.group(0)
+                thick = re.search(r'StrokeThickness="([^"]*)"', tag)
+                if thick and not re.fullmatch(r"\d+", thick.group(1)):
+                    problems.append("SciChart StrokeThickness must be an integer literal, got \"%s\": %s"
+                                    % (thick.group(1), os.path.relpath(path, ROOT)))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 8. Every Window root must use the themed style
+# ---------------------------------------------------------------------------
+def check_window_style():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        text = read_text(path).decode("utf-8-sig")
+        match = re.search(r"<\s*Window[\s>]", text)
+        if match and 'Style="{DynamicResource WindowStyle}"' not in text:
+            problems.append("Window root lacks Style=\"{DynamicResource WindowStyle}\": "
+                            + os.path.relpath(path, ROOT))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 9. XAML event handlers must exist in the code-behind
+# ---------------------------------------------------------------------------
+EVENT_ATTRS = ("Click", "TextChanged", "SelectionChanged", "Checked", "Unchecked")
+
+
+def check_handlers():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        text = read_text(path).decode("utf-8-sig")
+        handlers = set()
+        for attr in EVENT_ATTRS:
+            for match in re.finditer(r'\b%s="(\w+)"' % attr, text):
+                handlers.add((attr, match.group(1)))
+        if not handlers:
+            continue
+        behind = path + ".cs"
+        if not os.path.exists(behind):
+            problems.append("missing code-behind: " + os.path.relpath(path, ROOT))
+            continue
+        code = read_text(behind).decode("utf-8-sig")
+        for attr, name in sorted(handlers):
+            if not re.search(r"void\s+%s\s*\(\s*object\s+sender" % name, code):
+                problems.append("%s=\"%s\" has no matching handler in %s"
+                                % (attr, name, os.path.relpath(behind, ROOT)))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 10. Licence: embedded constant == authentic file == KeyCode witness
+# ---------------------------------------------------------------------------
+def check_license():
+    problems = []
+    txt_path = os.path.join(ROOT, "libs", "SciChart", "RuntimeLicense.txt")
+    txt = open(txt_path, "r", encoding="utf-8-sig").read().strip()
+    if len(txt) != 652:
+        problems.append("RuntimeLicense.txt must be the bare 652-char token, got %d" % len(txt))
+    if not re.fullmatch(r"[A-Za-z0-9+/=]+", txt):
+        problems.append("RuntimeLicense.txt contains whitespace/invalid characters")
+
+    cs_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "SciChartRuntimeLicense.cs")
+    code = open(cs_path, "r", encoding="utf-8-sig").read()
+    match = re.search(r'"([A-Za-z0-9+/=]{600,})"', code)
+    if not match:
+        problems.append("SciChartRuntimeLicense.cs: no embedded key constant found")
+        return problems
+    embedded = match.group(1)
+    if embedded != txt:
+        problems.append("embedded key != RuntimeLicense.txt (byte-exact sync broken)")
+
+    lj_path = os.path.join(ROOT, "libs", "SciChart", "License.json")
+    key_code = json.load(open(lj_path, "r", encoding="utf-8-sig"))["KeyCode"]
+    if embedded[:32] != key_code[:32]:
+        problems.append("embedded key does not share the licence-core prefix with "
+                        "License.json KeyCode (witness mismatch)")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 11. No archive files in the repository
+# ---------------------------------------------------------------------------
+def check_no_archives():
+    problems = []
+    bad = {".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".iso"}
+    for base, _dirs, files in os.walk(ROOT):
+        if ".git" in base:
+            continue
+        for name in files:
+            if os.path.splitext(name)[1].lower() in bad:
+                problems.append("archive file in repo: " + os.path.relpath(os.path.join(base, name), ROOT))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 12. SciChart-using C# files must have the mapped usings (CS0246 trap)
+# ---------------------------------------------------------------------------
+def check_scichart_usings():
+    problems = []
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting")
+    for base, _dirs, files in os.walk(charting):
+        for name in files:
+            if not name.endswith(".cs"):
+                continue
+            path = os.path.join(base, name)
+            code = open(path, "r", encoding="utf-8-sig").read()
+            for type_name, ns in SCICHART_TYPES.items():
+                if re.search(r"\b%s\b" % type_name, code):
+                    has_using = ("using %s;" % ns) in code
+                    has_fq = (ns + "." + type_name) in code
+                    if not (has_using or has_fq):
+                        problems.append("%s uses SciChart type %s without 'using %s;' or a "
+                                        "fully-qualified use" % (name, type_name, ns))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 13. Member/type shadowing ban in the Charting assembly (CS0154 trap)
+# ---------------------------------------------------------------------------
+def check_shadowing():
+    problems = []
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting")
+    forbidden = set(SCICHART_TYPES) | {"AutoRange"}
+    for base, _dirs, files in os.walk(charting):
+        for name in files:
+            if not name.endswith(".cs"):
+                continue
+            path = os.path.join(base, name)
+            code = open(path, "r", encoding="utf-8-sig").read()
+            for member in forbidden:
+                if re.search(r"\b(?:public|private|internal|protected)\s+[\w.<>\[\]?]+\s+%s\s*(?:\{|=|;)"
+                             % member, code):
+                    problems.append("%s declares a member named like the SciChart type '%s'"
+                                    % (name, member))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 14. SelfTest cases must be registered in the runner
+# ---------------------------------------------------------------------------
+def check_selftest_registration():
+    problems = []
+    cases_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    runner_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")
+    cases = open(cases_path, "r", encoding="utf-8-sig").read()
+    runner = open(runner_path, "r", encoding="utf-8-sig").read()
+    for match in re.finditer(r"class\s+(\w+)", cases):
+        name = match.group(1)
+        if name not in runner:
+            problems.append("self-test case class %s is not registered in SelfTest.cs" % name)
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 15. BCL usings (net472 / C# 7.3 compile trap)
+# ---------------------------------------------------------------------------
+def check_bcl_usings():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        code = read_text(path).decode("utf-8-sig")
+        for pattern, ns in BCL_USINGS:
+            if re.search(pattern, code):
+                has_using = ("using %s;" % ns) in code
+                has_fq = (ns + ".") in code
+                if not (has_using or has_fq):
+                    problems.append("%s uses %s without 'using %s;' (pattern %s)"
+                                    % (os.path.relpath(path, ROOT), ns.split(".")[-1], ns, pattern))
+    return problems
+
+
+CHECKS = [
+    ("UTF-8 BOM on all sources", check_bom),
+    ("brace balance (comment/string aware)", check_braces),
+    ("XAML contains no '--'", check_xaml_text),
+    ("XAML well-formed", check_xaml_wellformed),
+    ("clr-namespace assembly rule", check_clr_namespace),
+    ("SciChart xmlns + integer StrokeThickness", check_scichart_xaml),
+    ("Window roots themed", check_window_style),
+    ("XAML handlers exist in code-behind", check_handlers),
+    ("licence key sync + KeyCode witness", check_license),
+    ("no archive files", check_no_archives),
+    ("SciChart usings map", check_scichart_usings),
+    ("no SciChart type/member shadowing", check_shadowing),
+    ("self-test registration", check_selftest_registration),
+    ("BCL usings", check_bcl_usings),
+]
+
+
+def main():
+    failed = 0
+    for name, fn in CHECKS:
+        try:
+            problems = fn()
+        except Exception as ex:  # a crashing check is a failing check
+            problems = ["check crashed: %r" % (ex,)]
+        if problems:
+            failed += 1
+            print("[FAIL] %s" % name)
+            for problem in problems:
+                print("       - %s" % problem)
+        else:
+            print("[PASS] %s" % name)
+    print()
+    if failed:
+        print("RESULT: %d of %d checks FAILED" % (failed, len(CHECKS)))
+        return 1
+    print("RESULT: all %d checks passed" % len(CHECKS))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

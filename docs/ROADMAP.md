@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Project Roadmap
+# ENF OcsFFT — Project Roadmap
 
 > **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. ساختار: بنیان‌ها → کنسول سریال → کارگاه سیگنال (تولید سیگنال آزمایشی → اسیلوسکوپ → FFT/ویرایش طیف → STFT) → تحلیل منطقی → و در **آخرین** مرحله طراحی پروتکل سخت‌افزار (اترنت/سریال پرسرعت). هر فاز معیار پذیرش و شرط عبور دارد. سشن‌های بعدی دقیقاً از همین فایل ادامه می‌دهند.
 
@@ -190,6 +190,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 ## Change log (roadmap revisions)
 
+- **2026-09-16 (S3.9 / run round 16):** licence solved by forensics: the ORIGINAL RuntimeLicense.txt was authentic all along (KeyCode = machine-generated witness agrees at the two disputed positions; every embedded copy so far was slipped). Restored the file, embedded it byte-exact via code generation, added file-based key override (no rebuild to swap), Tools → SciChart licence diagnostics window, and committed `tools/static_checks.py` (the static suite — previously lost in the sandbox re-clone).
 - **2026-09-16 (S3.2):** Signal Lab UI v1 + SimpleLineChart façade + CaptureRecorder; sandbox workspace was re-cloned mid-session (fresh clone at adb46fd) — recovered from origin (nothing lost: everything was pushed); XML-comment `--` trap found by the static suite and added to its checks.
 - **2026-09-16 (S3.1):** ENF fixed the instrument architecture (4 analog in / 10 digital in / 10 digital out; analog+digital scope, FFT, create+analyze signal); delivered: ChannelCatalog, PwmGenerator, PatternGenerator, SignalRecipe/SignalFactory (standardized Create-Signal), FftaCapabilities catalogue, in-app Test button (core suite moved into Core/SelfTest).
 - **2026-09-16 (S3.0):** Phase 2 accepted by ENF (demo green) → Phase 3 started: ISampleSource + 4 source classes + CaptureBuffer + .enfcap v1 + 25 tests. Docs: ARCHITECTURE §9 (signal & capture spine spec).

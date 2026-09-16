@@ -51,11 +51,18 @@ namespace Enf.OcsFFT.App
             Log.Info("OcsFFT starting. " + LicenseManager.Describe());
 
             // SciChart runtime licence (Phase 2+): must be applied before the
-            // first chart surface is created. Failure is non-fatal — charts
+            // first chart surface is created. The key is resolved from the
+            // override file (exe folder / repo libs folder) or the embedded
+            // authentic constant; the source and SHA-256 are logged so a key
+            // problem is always verifiable. Failure is non-fatal — charts
             // then show the trial watermark and we record the reason.
-            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyRuntimeLicense(SciChartRuntimeLicense.Key))
+            string scichartKey = SciChartRuntimeLicense.Resolve();
+            Log.Info("SciChart runtime licence — " + SciChartRuntimeLicense.Describe());
+            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyRuntimeLicense(scichartKey))
             {
-                Log.Warn("SciChart runtime licence could not be applied — charts run with the trial watermark.");
+                Log.Warn("SciChart runtime licence could not be applied ("
+                    + Enf.OcsFFT.Charting.ChartingBoot.LastApplyError
+                    + ") — charts run with the trial watermark.");
             }
 
             try
