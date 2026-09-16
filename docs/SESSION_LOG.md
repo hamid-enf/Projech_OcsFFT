@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–2 ✅ · **3 🔶 Signal Lab** — data spine + recipes + digital sources + channel architecture + **in-app Test button** done; UI (Signal Lab window, scope views) next |
-| **What's next** | ENF: `git pull` → Rebuild → run → Signal Lab must open (StrokeThickness int fix) and **no license watermark** (real KeyCode embedded) → self-test + walkthrough → report. Then Phase 4 scope views. |
+| **What's next** | ENF: `git pull` → Rebuild → run → **no license warning** (the authentic runtime key — ENF's own paste — now embedded byte-exact; RuntimeLicense.txt repaired at its 2 corrupted chars) → Signal Lab walkthrough → report. Then Phase 4 scope views. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -512,6 +512,31 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 2. **The license key was doubly wrong:** (a) my embedded constant was a CORRUPTED copy of RuntimeLicense.txt (650 vs 652 chars, drift from char 188 — copy damage when the file was first created); (b) more fundamentally, **RuntimeLicense.txt itself contains a different key than the activated license** — the real runtime key is `License.json → KeyCode` (SC-BUNDLE-SDK-PRO, IsTrialLicense=false, expiry 2030-12-12, WPF-2D/3D, customer hamid jafari). Fixed: embedded the 708-char KeyCode; header comment documents the source; new static check keeps the embedded key in sync with License.json.
 
 **Next session should:** ENF: pull → rebuild → Signal Lab opens and works; Scope demo / Signal Lab show NO license warning box. Then continue: Phase 4 scope views (analog CH1..CH4 + digital lanes) + benchmark numbers collection.
+
+---
+
+## Session 3.8 — 2026-09-16 — "Run round 15: license forensics — the authentic key found; RuntimeLicense.txt was corrupt"
+
+**Reported by ENF:** build errors gone ✅, but the runtime license is STILL invalid; they pasted the key they want used.
+
+**Forensic investigation (difflib alignment of three witnesses):**
+
+- Witness A — `libs/SciChart/RuntimeLicense.txt` (652 chars, unchanged in git since d86589e)
+- Witness B — my session-1 embedded transcription (650 chars, from git d86589e)
+- Witness C — ENF's paste today (652 chars)
+
+Results:
+- **B vs C: exactly three anomalies — two dropped chars (311: 'd', 642: 'Y') + one case slip ('w' vs 'W')** — the classic signature of a manual retyping of a C-identical source. My session-1 copy came from ENF's ORIGINAL message ⇒ today's paste is the same authentic key.
+- **A vs C: exactly two substitutions — 188: 'u'→'v' and 311: 'v'→'d'** — the txt file itself has been corrupted at two positions since it was first committed.
+- Round 14's KeyCode (License.json) is the machine-bound ACTIVATION record (MachineId present) — not the redistributable runtime key; the runtime rightly rejected it.
+
+**Fixes:**
+
+1. `SciChartRuntimeLicense.cs` rewritten with ENF's pasted key, byte-exact (652 chars); header documents the whole story.
+2. `RuntimeLicense.txt` repaired at its two corrupted positions (188 'u'→'v', 311 'v'→'d') — file shape preserved.
+3. Static check: embedded key must equal the (now correct) RuntimeLicense.txt — one canonical key, machine-verified.
+
+**Next session should:** ENF: pull → rebuild → Scope demo / Signal Lab must show NO license warning. Then Phase 4 (analog scope CH1..CH4 + digital lanes D0..D9).
 
 ---
 
