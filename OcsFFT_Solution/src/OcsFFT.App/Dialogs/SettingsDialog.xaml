@@ -1,0 +1,121 @@
+<Window x:Class="Enf.OcsFFT.App.Dialogs.SettingsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Settings"
+        Width="540" Height="620"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <DockPanel Margin="14">
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="OK" Style="{StaticResource PrimaryButton}" MinWidth="92" Click="OnOk" />
+            <Button Content="Cancel" MinWidth="92" Margin="8,0,0,0" IsCancel="True" Click="OnCancel" />
+        </StackPanel>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+
+                <TextBlock Text="TERMINAL" Style="{StaticResource HeaderLabel}" Margin="0,4,0,6" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="200" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Label Grid.Row="0" Content="Buffer size" />
+                    <ComboBox Grid.Row="0" x:Name="BufferCombo" HorizontalAlignment="Left" MinWidth="140"
+                              ToolTip="How much captured data is kept in memory" />
+
+                    <Label Grid.Row="1" Content="Text encoding" />
+                    <ComboBox Grid.Row="1" x:Name="EncodingCombo" HorizontalAlignment="Left" MinWidth="140"
+                              ToolTip="Decoding applied to received bytes" />
+
+                    <Label Grid.Row="2" Content="Hex bytes per line" />
+                    <TextBox Grid.Row="2" x:Name="HexPerLineBox" HorizontalAlignment="Left" Width="70" />
+
+                    <Label Grid.Row="3" Content="Terminal font size" />
+                    <TextBox Grid.Row="3" x:Name="TerminalFontBox" HorizontalAlignment="Left" Width="70" />
+
+                    <Label Grid.Row="4" Content="Timestamps" />
+                    <CheckBox Grid.Row="4" x:Name="TimestampCheck" VerticalAlignment="Center" />
+
+                    <Label Grid.Row="5" Content="Auto-scroll" />
+                    <CheckBox Grid.Row="5" x:Name="AutoScrollCheck" VerticalAlignment="Center" />
+
+                    <Label Grid.Row="6" Content="Echo transmitted text" />
+                    <CheckBox Grid.Row="6" x:Name="EchoCheck" VerticalAlignment="Center" />
+                </Grid>
+
+                <Separator Margin="0,12,0,8" />
+                <TextBlock Text="COMMANDS" Style="{StaticResource HeaderLabel}" Margin="0,0,0,6" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="200" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Label Grid.Row="0" Content="Button columns" />
+                    <ComboBox Grid.Row="0" x:Name="ColumnsCombo" HorizontalAlignment="Left" MinWidth="70" />
+
+                    <Label Grid.Row="1" Content="History limit" />
+                    <TextBox Grid.Row="1" x:Name="HistoryLimitBox" HorizontalAlignment="Left" Width="70" />
+
+                    <Label Grid.Row="2" Content="Confirm delete" />
+                    <CheckBox Grid.Row="2" x:Name="ConfirmDeleteCheck" VerticalAlignment="Center" />
+
+                    <Label Grid.Row="3" Content="Flash on send" />
+                    <CheckBox Grid.Row="3" x:Name="FlashCheck" VerticalAlignment="Center" />
+                </Grid>
+
+                <Separator Margin="0,12,0,8" />
+                <TextBlock Text="APPEARANCE" Style="{StaticResource HeaderLabel}" Margin="0,0,0,6" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="200" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Label Grid.Row="0" Content="Theme" />
+                    <ComboBox Grid.Row="0" x:Name="ThemeCombo" HorizontalAlignment="Left" MinWidth="140">
+                        <ComboBoxItem Content="Dark" />
+                        <ComboBoxItem Content="Light" />
+                    </ComboBox>
+
+                    <Label Grid.Row="1" Content="UI font size" />
+                    <TextBox Grid.Row="1" x:Name="FontBox" HorizontalAlignment="Left" Width="70" />
+                </Grid>
+
+                <Separator Margin="0,12,0,8" />
+                <TextBlock Text="LICENSING (foundation)" Style="{StaticResource HeaderLabel}" Margin="0,0,0,6" />
+                <StackPanel>
+                    <CheckBox x:Name="DevUnlockCheck"
+                              Content="Development: unlock all features locally"
+                              ToolTip="license.dev_unlock_all — must be OFF in release builds" />
+                    <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               Text="The commercial activation model (online / offline / hybrid) is being designed. This switch only affects the current machine and is stored in config.json." />
+                    <TextBlock x:Name="EditionInfo" Margin="0,8,0,0" FontSize="11" FontWeight="SemiBold" />
+                </StackPanel>
+
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

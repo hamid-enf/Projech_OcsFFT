@@ -1,0 +1,80 @@
+# ENF OcsFFT — Session Log (continuity file)
+
+> **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
+
+**Rule:** the session that starts work appends its entry at the END of this file, in the template below. Never rewrite history; amend only the *current status* block at the top.
+
+---
+
+## Current status (read this first)
+
+| | |
+| --- | --- |
+| **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
+| **Phase** | 0 ✅ · 1 🔶 code complete |
+| **What's next** | **ENF tests Phase 1 on real hardware** per `phases/PHASE1_REPORT.md`; then Phase 2 (SciChart deep-dive + 20–30 competitor scan, see ROADMAP) |
+| **Blockers** | None known. Build could not be verified in the dev sandbox (Linux, no .NET) — compile check happens on ENF's Windows/VS2022 machine |
+| **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → restore (no NuGet needed) → F5. Details: [`BUILD.md`](BUILD.md) |
+
+---
+
+## Session 1 — 2026-09-16 — "Phase 0 + Phase 1"
+
+**Done**
+
+1. **Repository housekeeping (Phase 0):**
+   - Extracted `FFT_lib.zip` → `libs/FFT_lib` (the ENF FFTA C library: FFT/IFFT, windows, masks/filters, STFT, harmonics, peak interpolation, noise floor, Q15/Q31, CSV/JSON export, STM32 UART/lwIP platform exports, CMSIS-DSP backend)
+   - Extracted `OcsFFT_Solution.rar` (old VS2022 SciChart smoke-test stub, net472) → replaced by the new layered solution; the old stub was deleted (its only asset — the SciChart runtime licence key — now lives in `src/OcsFFT.App/SciChartRuntimeLicense.cs`)
+   - Extracted `SciChart.zip`+`.z01` → `libs/SciChart` (SDK v8.0.0.27737, net462; **dropped** the duplicate net6.0-windows folder and `SciChart.Examples.ExternalDependencies.dll` to keep the repo lean — both recoverable from git history commit `adb46fd`)
+   - Deleted all archives; `.gitignore` now blocks `*.zip/*.rar/...`
+   - Copied Python UI reference screenshots → `docs/reference/`
+2. **Reviewed the Python reference app** (github.com/hamid-enf/Serial_App — ENF Serial Command Console, PySide6, 411 tests): features, layered architecture, threading model, RX aggregator, terminal buffer/renderer, render budget, profiles/commands/config models. All behavioural contracts were mirrored.
+3. **Phase 1 implementation (C# WPF, net472, SDK-style projects):**
+   - `OcsFFT.Core` — enums/codec/history/rx-aggregator/terminal-buffer+renderer/stats/errors/commands/profiles/settings/config-store/paths/logging/json (hand-rolled writer + JavaScriptSerializer reader, zero NuGet)
+   - `OcsFFT.Transport` — `ITransport`, `SerialPortTransport`, `LoopbackTransport`, WMI `PortEnumerator`
+   - `OcsFFT.Licensing` — editions, feature catalogue, `ILicenseProvider`, Dev/Free providers, `LicenseManager` gate, Free limits, dev master-switch
+   - `OcsFFT.App` — serial worker thread (exactly-once CLOSED), 33 ms frame-tick service, MainWindow shell, ConnectionBar/TerminalView/SendPanel/CommandPanel, dialogs (command editor, profiles, settings, about, input), dark/light themes, autosave, shortcuts
+   - `tests/OcsFFT.Core.Tests` — console runner, ~60 checks
+4. **Docs:** ROADMAP, SESSION_LOG (this file), ARCHITECTURE (incl. licensing ADR), BUILD, PHASE1_REPORT (acceptance checklist), research/COMPETITOR_SCAN seed.
+
+**Decisions taken (recorded as ADRs in ARCHITECTURE.md)**
+
+- ADR-1 stay on .NET Framework 4.7.2 for Phase 1–2; .NET 8 migration re-evaluated with Phase 3 performance work
+- ADR-2 zero NuGet packages in Phase 1 (offline-buildable)
+- ADR-3 licensing gate API (`IsFeatureEnabled`) chosen before the activation model; providers swappable; dev master-switch defaults ON during development
+- ADR-4 `ITransport` abstraction mandatory for all hardware links (serial now, Ethernet in Phase 6)
+- ADR-5 code-behind UI (thin, like the Python app) with a fully testable core — full MVVM deferred until the scope module where data-binding genuinely pays off
+- ADR-6 RichTextBox terminal with paragraph cap + bounded re-render; custom Direct2D text renderer is the planned escalation if profiling demands it
+
+**Risks / known gaps**
+
+- The solution has **not been compiled** (sandbox has no .NET) — expect the usual first-build friction on the Windows machine; every file passed automated balance/XAML-wellformedness/cross-reference checks instead
+- `TerminalView` renders via RichTextBox paragraph cap 4000 — performance at 2 Mbaud should be verified in acceptance (Python numbers: ≤ 36 % UI thread at 8 Mbit/s)
+- WMI port descriptions can be slow (~300 ms) — already on a background thread
+- SciChart not yet referenced (Phase 2+) — by design
+
+**Next session should**
+
+1. Read this file + ROADMAP.
+2. If ENF reported Phase 1 issues → fix them first (`phases/PHASE1_REPORT.md` has the checklist and expected results).
+3. Otherwise start Phase 2: SciChart v8 deep review + competitor scan (target 20–30 products → `docs/research/COMPETITOR_SCAN.md`), then the charting smoke-test project.
+
+---
+
+<!-- Template for future sessions:
+
+## Session N — YYYY-MM-DD — "title"
+
+**Done**
+1. ...
+
+**Decisions taken**
+- ADR-n ...
+
+**Risks / known gaps**
+- ...
+
+**Next session should**
+1. ...
+
+-->

@@ -1,0 +1,129 @@
+<Window x:Class="Enf.OcsFFT.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Enf.OcsFFT.App"
+        xmlns:views="clr-namespace:Enf.OcsFFT.App.Views"
+        Title="ENF OcsFFT — Serial Console"
+        Width="1180" Height="760"
+        WindowStartupLocation="CenterScreen">
+
+    <DockPanel>
+
+        <!-- ======================= Menu ======================= -->
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="_File">
+                <MenuItem Header="Save session as _TXT…" Click="OnSaveTxt" InputGestureText="Ctrl+S" />
+                <MenuItem Header="Save session as _CSV…" Click="OnSaveCsv" />
+                <MenuItem Header="Save session as _binary…" Click="OnSaveBinary" />
+                <Separator />
+                <MenuItem Header="_Import profile…" Click="OnImportProfile" />
+                <MenuItem Header="_Export profile…" Click="OnExportProfile" />
+                <Separator />
+                <MenuItem Header="E_xit" Click="OnExit" InputGestureText="Alt+F4" />
+            </MenuItem>
+            <MenuItem Header="_Connection">
+                <MenuItem Header="_Connect / Disconnect" Click="OnToggleConnect" InputGestureText="Ctrl+D" />
+                <MenuItem Header="_Refresh ports" Click="OnRefreshPorts" InputGestureText="Ctrl+R" />
+                <Separator />
+                <MenuItem Header="_Settings…" Click="OnOpenSettings" />
+            </MenuItem>
+            <MenuItem Header="_Profiles" x:Name="ProfilesMenu">
+                <MenuItem Header="_Manage profiles…" Click="OnManageProfiles" />
+                <Separator />
+                <!-- dynamic profile entries appended in code -->
+            </MenuItem>
+            <MenuItem Header="_View">
+                <MenuItem Header="Display mode:" />
+                <MenuItem x:Name="MenuModeAscii" Header="_ASCII / Text" Click="OnModeAscii" />
+                <MenuItem x:Name="MenuModeHex" Header="_Hex" Click="OnModeHex" />
+                <MenuItem x:Name="MenuModeBoth" Header="Hex + _ASCII" Click="OnModeBoth" />
+                <Separator />
+                <MenuItem x:Name="MenuTimestamps" Header="_Timestamps" Click="OnToggleTimestamps" />
+                <MenuItem x:Name="MenuAutoScroll" Header="Auto-_scroll" Click="OnToggleAutoScroll" />
+                <MenuItem x:Name="MenuEchoTx" Header="_Echo transmitted text" Click="OnToggleEchoTx" />
+                <Separator />
+                <MenuItem x:Name="MenuThemeDark" Header="Theme: _Dark" Click="OnThemeDark" />
+                <MenuItem x:Name="MenuThemeLight" Header="Theme: _Light" Click="OnThemeLight" />
+            </MenuItem>
+            <MenuItem Header="_Tools">
+                <MenuItem Header="_Stop all auto-repeats" Click="OnStopAllAutoSend" InputGestureText="Ctrl+Shift+S" />
+                <Separator />
+                <MenuItem Header="Open _logs folder" Click="OnOpenLogs" />
+                <MenuItem Header="Open _config folder" Click="OnOpenConfigFolder" />
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="_About ENF OcsFFT…" Click="OnAbout" />
+            </MenuItem>
+        </Menu>
+
+        <!-- ======================= Connection bar ======================= -->
+        <views:ConnectionBar x:Name="ConnectionBar" DockPanel.Dock="Top" />
+
+        <!-- ======================= License / dev banner ======================= -->
+        <Border x:Name="LicenseBanner"
+                DockPanel.Dock="Top"
+                Background="{DynamicResource Brush.AccentSoft}"
+                BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="0,0,0,1"
+                Padding="10,4">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="✕" Click="OnDismissBanner"
+                        Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Brush.TextDim}"
+                        VerticalAlignment="Center" ToolTip="Hide this notice" />
+                <TextBlock x:Name="BannerText" VerticalAlignment="Center" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.Text}" FontSize="11" />
+            </DockPanel>
+        </Border>
+
+        <!-- ======================= Status bar ======================= -->
+        <StatusBar DockPanel.Dock="Bottom">
+            <StatusBarItem>
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse x:Name="StateDot" Width="9" Height="9" Fill="#FF5A5D68" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StateText" Text="Disconnected" Margin="6,0,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+            </StatusBarItem>
+            <Separator />
+            <StatusBarItem>
+                <TextBlock x:Name="StatsText" Text="RX 0 B · TX 0 B" />
+            </StatusBarItem>
+            <StatusBarItem>
+                <TextBlock x:Name="BufferText" Text="Buffer 0 B" />
+            </StatusBarItem>
+            <StatusBarItem HorizontalAlignment="Right">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="ProfileText" Text="Profile: Default" Margin="0,0,14,0" />
+                    <Border Background="{DynamicResource Brush.Accent}" CornerRadius="3" Padding="7,1">
+                        <TextBlock x:Name="EditionText" Text="FREE" Foreground="{DynamicResource Brush.AccentText}"
+                                   FontWeight="SemiBold" FontSize="10" />
+                    </Border>
+                </StackPanel>
+            </StatusBarItem>
+        </StatusBar>
+
+        <!-- ======================= Body ======================= -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="420" />
+                <ColumnDefinition Width="6" />
+                <ColumnDefinition Width="Auto" MinWidth="260" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left: terminal over send panel -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <views:TerminalView x:Name="Terminal" Grid.Row="0" />
+                <views:SendPanel x:Name="SendPanel" Grid.Row="1" />
+            </Grid>
+
+            <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          Background="{DynamicResource Brush.Border}" ShowsPreview="False" />
+
+            <!-- Right: command buttons -->
+            <views:CommandPanel x:Name="CommandPanel" Grid.Column="2" MinWidth="260" />
+        </Grid>
+    </DockPanel>
+</Window>

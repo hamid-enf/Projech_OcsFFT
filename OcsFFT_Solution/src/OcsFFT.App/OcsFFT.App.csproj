@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Enf.OcsFFT.App</RootNamespace>
+    <AssemblyName>Enf.OcsFFT.App</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Company>ENF</Company>
+    <Product>ENF OcsFFT</Product>
+    <Copyright>Copyright © ENF 2026</Copyright>
+    <Version>0.1.0</Version>
+    <AssemblyTitle>ENF OcsFFT — Serial Console &amp; Oscilloscope</AssemblyTitle>
+    <Description>ENF OcsFFT application: a professional serial monitor, oscilloscope, FFT/IFFT analyzer, signal builder and logic analyzer for industrial work.</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OcsFFT.Core\OcsFFT.Core.csproj" />
+    <ProjectReference Include="..\OcsFFT.Transport\OcsFFT.Transport.csproj" />
+    <ProjectReference Include="..\OcsFFT.Licensing\OcsFFT.Licensing.csproj" />
+  </ItemGroup>
+
+  <!--
+    SciChart SDK v8 (libs/SciChart, net462) is intentionally NOT referenced yet.
+    It becomes a project reference in Phase 3 (oscilloscope) — see docs/ROADMAP.md.
+  -->
+
+</Project>

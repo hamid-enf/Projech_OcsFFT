@@ -1,0 +1,789 @@
+// =====================================================================
+// ENF OcsFFT — App / MainWindow.xaml.cs
+// ---------------------------------------------------------------------------
+// Controller: wires services, panels, menus, shortcuts, profiles and the
+// autosave loop. The heavy lifting lives in the views and the core layer —
+// this file orchestrates, it does not compute.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.App.Views;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Licensing;
+using Enf.OcsFFT.Transport;
+using Microsoft.Win32;
+
+namespace Enf.OcsFFT.App
+{
+    public partial class MainWindow : Window
+    {
+        private readonly AppConfig _config;
+        private readonly ConfigStore _store;
+        private readonly ProfileManager _profiles = new ProfileManager();
+        private readonly SerialService _service = new SerialService();
+        private readonly System.Windows.Threading.DispatcherTimer _autosave;
+
+        private SendHistory _history;
+        private bool _closing;
+        private string _configNotice;
+
+        public MainWindow()
+        {
+            var app = (App)Application.Current;
+            _config = app.Config;
+            _store = app.Store;
+
+            InitializeComponent();
+
+            // ---- send history (owned by the active profile) ----
+            _history = new SendHistory(_config.Commands.HistoryLimit);
+
+            // ---- profiles (fires Changed → loads history + panels) ----
+            _profiles.SetProfiles(_config.Profiles, _config.ActiveProfileId);
+            _profiles.Changed += OnProfilesChanged;
+
+            // ---- services wiring ----
+            _service.EchoTx = _config.Terminal.EchoTx;
+            _service.Buffer.ByteBudget = _config.Terminal.MaxBufferBytes;
+            _service.ChunksAppended += OnChunksAppended;
+            _service.StateChanged += OnConnectionStateChanged;
+            _service.ErrorRaised += OnServiceError;
+            _service.StatsChanged += OnStatsChanged;
+
+            // ---- panels ----
+            ConnectionBar.Initialize(_config.Serial);
+            ConnectionBar.ConnectRequested += OnConnectClicked;
+            ConnectionBar.RefreshRequested += RefreshPorts;
+
+            Terminal.Initialize(_config.Terminal);
+            Terminal.SetSourceBuffer(_service.Buffer);
+            Terminal.SetServiceAccessor(delegate { return _service; });
+            Terminal.SetFont(_config.Appearance.TerminalFontFamily, _config.Appearance.TerminalFontSize);
+            Terminal.OptionsChanged += OnTerminalOptionsChanged;
+
+            SendPanel.SendRequested += OnSendRequested;
+            SendPanel.SetHistoryEntries(_history.Entries);
+            SendPanel.SetLineEnding(_config.Terminal.LineEnding);
+
+            CommandPanel.Initialize(_config);
+            CommandPanel.CommandSendRequested += OnCommandButtonSend;
+            CommandPanel.CommandEditRequested += OnCommandButtonEdit;
+            CommandPanel.CommandAddRequested += OnCommandButtonAdd;
+            CommandPanel.CommandDeleteRequested += OnCommandButtonDelete;
+            CommandPanel.CommandMoved += OnCommandButtonMoved;
+            CommandPanel.LicensingNotice += OnLicensingNotice;
+            LoadProfileIntoPanels();
+
+            // ---- menus & shortcuts ----
+            RefreshMenusFromConfig();
+
+            // ---- autosave ----
+            _autosave = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(10)
+            };
+            _autosave.Tick += (s, e) => AutosaveNow();
+            _autosave.Start();
+
+            RefreshPorts();
+            UpdateEditionUi();
+            LicenseManager.LicenseChanged += OnLicenseChanged;
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            ApplyWindowGeometry();
+        }
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            if (!_closing)
+            {
+                _closing = true;
+                try
+                {
+                    _service.Disconnect();
+                    _service.Dispose();
+                    PersistEverything(force: true);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Shutdown persistence failed", ex);
+                }
+            }
+            base.OnClosing(e);
+        }
+
+        // ==================================================================
+        // Startup / shutdown helpers
+        // ==================================================================
+        public void ShowConfigNotice(string notice)
+        {
+            _configNotice = notice;
+            BannerText.Text = notice;
+        }
+
+        private void ApplyWindowGeometry()
+        {
+            AppearanceSettings a = _config.Appearance;
+            try
+            {
+                if (!double.IsNaN(a.WindowLeft) && !double.IsNaN(a.WindowTop))
+                {
+                    WindowStartupLocation = WindowStartupLocation.Manual;
+                    Left = a.WindowLeft;
+                    Top = a.WindowTop;
+                }
+                if (a.WindowWidth >= 400 && a.WindowHeight >= 300)
+                {
+                    Width = a.WindowWidth;
+                    Height = a.WindowHeight;
+                }
+                if (a.WindowMaximized)
+                {
+                    WindowState = WindowState.Maximized;
+                }
+            }
+            catch (Exception)
+            {
+                // Multi-monitor leftovers: keep defaults.
+            }
+        }
+
+        private void PersistEverything(bool force)
+        {
+            try
+            {
+                // Serial settings as currently shown.
+                _config.Serial = ConnectionBar.GetSettings();
+
+                // Terminal settings as currently shown.
+                Terminal.WriteBack(_config.Terminal);
+
+                // Window geometry.
+                AppearanceSettings a = _config.Appearance;
+                WindowState normal = WindowState == WindowState.Minimized ? WindowState.Normal : WindowState;
+                if (normal == WindowState.Maximized)
+                {
+                    a.WindowMaximized = true;
+                }
+                else
+                {
+                    a.WindowMaximized = false;
+                    a.WindowLeft = Left;
+                    a.WindowTop = Top;
+                    a.WindowWidth = Width;
+                    a.WindowHeight = Height;
+                }
+
+                // Profiles + history.
+                PersistHistoryIntoProfile();
+                _config.Profiles = _profiles.Profiles.ToList();
+                _config.ActiveProfileId = _profiles.ActiveProfileId;
+
+                _store.MarkDirty();
+                if (force) _store.Save(_config);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Persist failed", ex);
+            }
+        }
+
+        private void AutosaveNow()
+        {
+            try
+            {
+                PersistEverything(force: false);
+                _store.SaveIfDirty(_config);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Autosave failed", ex);
+            }
+        }
+
+        // ==================================================================
+        // Connection
+        // ==================================================================
+        private void OnToggleConnect(object sender, RoutedEventArgs e)
+        {
+            ConnectionBar.RequestToggleConnect();
+        }
+
+        private void OnConnectClicked(bool wantConnect)
+        {
+            if (wantConnect)
+            {
+                _config.Serial = ConnectionBar.GetSettings();
+                _service.EchoTx = _config.Terminal.EchoTx;
+                _service.Connect(_config.Serial);
+            }
+            else
+            {
+                _service.Disconnect();
+            }
+        }
+
+        private void OnConnectionStateChanged(ConnectionState state)
+        {
+            ConnectionBar.SetConnected(state == ConnectionState.Connected ||
+                                       state == ConnectionState.Connecting);
+            switch (state)
+            {
+                case ConnectionState.Connecting:
+                    StateDot.Fill = (Brush)FindResource("Brush.Warning");
+                    StateText.Text = "Connecting…";
+                    break;
+                case ConnectionState.Connected:
+                    StateDot.Fill = (Brush)FindResource("Brush.Success");
+                    StateText.Text = "Connected · " + _service.PortSummary;
+                    break;
+                default:
+                    StateDot.Fill = (Brush)FindResource("Brush.TextFaint");
+                    StateText.Text = "Disconnected";
+                    break;
+            }
+            OnStatsChanged();
+        }
+
+        private void OnServiceError(UserError error)
+        {
+            if (error == null) return;
+            MessageBox.Show(this, error.Message + "\n\n" + (error.Hint ?? ""),
+                error.Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        private void OnStatsChanged()
+        {
+            StatsText.Text = "RX " + Format.Bytes(_service.RxTotal) + " · " + Format.Rate(_service.RxRate) +
+                             "   TX " + Format.Bytes(_service.TxTotal) + " · " + Format.Rate(_service.TxRate);
+            BufferText.Text = "Buffer " + Format.Bytes(_service.BufferBytes) + " / " + Format.Bytes(_service.BufferBudget) +
+                              (_service.DroppedBytes > 0 ? " · dropped " + Format.Bytes(_service.DroppedBytes) : "");
+            Terminal.UpdateBufferLabel(_service.BufferBytes);
+        }
+
+        private void OnChunksAppended(IList<TerminalChunk> chunks)
+        {
+            Terminal.AppendChunks(chunks);
+        }
+
+        // ==================================================================
+        // Sending
+        // ==================================================================
+        private void OnSendRequested(string text, bool hexMode, LineEnding lineEnding)
+        {
+            try
+            {
+                byte[] payload = Codec.BuildPayload(text, hexMode, lineEnding, _config.Terminal.Encoding);
+                if (payload.Length == 0 && !hexMode)
+                {
+                    return; // nothing to send (empty + no terminator)
+                }
+                if (_service.Send(payload))
+                {
+                    _history.Add(hexMode ? text : text);
+                    SendPanel.SetHistoryEntries(_history.Entries);
+                    _store.MarkDirty();
+                    SendPanel.FlashSent();
+                }
+                else if (!_service.IsConnected)
+                {
+                    ShowNotConnectedHint();
+                }
+            }
+            catch (ValidationError ex)
+            {
+                MessageBox.Show(this, ex.Message, "Cannot send", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OnSendFromTerminal(byte[] payload)
+        {
+            if (!_service.Send(payload))
+            {
+                ShowNotConnectedHint();
+            }
+        }
+
+        private void ShowNotConnectedHint()
+        {
+            Terminal.ShowNotice("⚠ Not connected — press Connect first (Ctrl+D).");
+        }
+
+        // ==================================================================
+        // Terminal options
+        // ==================================================================
+        private void OnTerminalOptionsChanged()
+        {
+            _service.EchoTx = _config.Terminal.EchoTx;
+            _service.Buffer.ByteBudget = _config.Terminal.MaxBufferBytes;
+            _store.MarkDirty();
+            RefreshMenusFromConfig();
+        }
+
+        private void RefreshMenusFromConfig()
+        {
+            TerminalSettings t = _config.Terminal;
+            MenuModeAscii.IsChecked = t.DisplayMode == DisplayMode.Ascii;
+            MenuModeHex.IsChecked = t.DisplayMode == DisplayMode.Hex;
+            MenuModeBoth.IsChecked = t.DisplayMode == DisplayMode.Both;
+            MenuTimestamps.IsChecked = t.ShowTimestamp;
+            MenuAutoScroll.IsChecked = t.AutoScroll;
+            MenuEchoTx.IsChecked = t.EchoTx;
+            MenuThemeDark.IsChecked = _config.Appearance.Theme == ThemeMode.Dark;
+            MenuThemeLight.IsChecked = _config.Appearance.Theme == ThemeMode.Light;
+        }
+
+        private void OnModeAscii(object sender, RoutedEventArgs e) { SetDisplayMode(DisplayMode.Ascii); }
+        private void OnModeHex(object sender, RoutedEventArgs e) { SetDisplayMode(DisplayMode.Hex); }
+        private void OnModeBoth(object sender, RoutedEventArgs e) { SetDisplayMode(DisplayMode.Both); }
+
+        private void SetDisplayMode(DisplayMode mode)
+        {
+            _config.Terminal.DisplayMode = mode;
+            Terminal.ApplyOptions(_config.Terminal);
+            _store.MarkDirty();
+            RefreshMenusFromConfig();
+        }
+
+        private void OnToggleTimestamps(object sender, RoutedEventArgs e)
+        {
+            _config.Terminal.ShowTimestamp = !_config.Terminal.ShowTimestamp;
+            Terminal.ApplyOptions(_config.Terminal);
+            _store.MarkDirty();
+            RefreshMenusFromConfig();
+        }
+
+        private void OnToggleAutoScroll(object sender, RoutedEventArgs e)
+        {
+            _config.Terminal.AutoScroll = !_config.Terminal.AutoScroll;
+            Terminal.ApplyOptions(_config.Terminal);
+            _store.MarkDirty();
+            RefreshMenusFromConfig();
+        }
+
+        private void OnToggleEchoTx(object sender, RoutedEventArgs e)
+        {
+            _config.Terminal.EchoTx = !_config.Terminal.EchoTx;
+            _service.EchoTx = _config.Terminal.EchoTx;
+            _store.MarkDirty();
+            RefreshMenusFromConfig();
+        }
+
+        private void OnThemeDark(object sender, RoutedEventArgs e) { SetTheme(ThemeMode.Dark); }
+        private void OnThemeLight(object sender, RoutedEventArgs e) { SetTheme(ThemeMode.Light); }
+
+        private void SetTheme(ThemeMode theme)
+        {
+            _config.Appearance.Theme = theme;
+            ApplyTheme(theme);
+            _store.MarkDirty();
+            RefreshMenusFromConfig();
+        }
+
+        private void ApplyTheme(ThemeMode theme)
+        {
+            var dictionaries = Application.Current.Resources.MergedDictionaries;
+            dictionaries.Clear();
+            dictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("Themes/" + (theme == ThemeMode.Light ? "Light" : "Dark") + ".xaml", UriKind.Relative)
+            });
+            // Re-render: the terminal carries theme-dependent brushes in its runs.
+            Terminal.ApplyOptions(_config.Terminal, forceRerender: true);
+            OnConnectionStateChanged(_service.State);
+            UpdateEditionUi();
+        }
+
+        // ==================================================================
+        // Profiles
+        // ==================================================================
+        private void OnProfilesChanged()
+        {
+            PersistHistoryIntoProfile();
+            LoadHistoryFromProfile();
+            LoadProfileIntoPanels();
+            RebuildProfilesMenu();
+            ProfileText.Text = "Profile: " + (_profiles.ActiveProfile == null ? "—" : _profiles.ActiveProfile.Name);
+            _store.MarkDirty();
+        }
+
+        private void LoadHistoryFromProfile()
+        {
+            Profile active = _profiles.ActiveProfile;
+            if (active == null) return;
+            _history = new SendHistory(_config.Commands.HistoryLimit);
+            for (int i = active.History.Count - 1; i >= 0; i--)
+            {
+                _history.Add(active.History[i]);
+            }
+            if (SendPanel != null) SendPanel.SetHistoryEntries(_history.Entries);
+        }
+
+        private void PersistHistoryIntoProfile()
+        {
+            Profile active = _profiles.ActiveProfile;
+            if (active == null || _history == null) return;
+            var entries = new List<string>(_history.Entries);
+            entries.Reverse(); // history is newest-first; profile stores oldest-first like Python
+            active.History = entries;
+        }
+
+        private void LoadProfileIntoPanels()
+        {
+            Profile active = _profiles.ActiveProfile;
+            if (active == null) return;
+            CommandPanel.SetProfile(active);
+            ProfileText.Text = "Profile: " + active.Name;
+        }
+
+        private void RebuildProfilesMenu()
+        {
+            // Keep the single static entry ("Manage profiles…"), then rebuild.
+            var staticItems = ProfilesMenu.Items.OfType<MenuItem>().Take(1).ToList();
+            ProfilesMenu.Items.Clear();
+            foreach (MenuItem item in staticItems) ProfilesMenu.Items.Add(item);
+            ProfilesMenu.Items.Add(new Separator());
+
+            foreach (Profile profile in _profiles.Profiles)
+            {
+                var item = new MenuItem
+                {
+                    Header = profile.Name,
+                    IsCheckable = true,
+                    IsChecked = profile.Id == _profiles.ActiveProfileId,
+                    Tag = profile.Id
+                };
+                item.Click += OnProfileMenuItemClick;
+                ProfilesMenu.Items.Add(item);
+            }
+        }
+
+        private void OnProfileMenuItemClick(object sender, RoutedEventArgs e)
+        {
+            var item = (MenuItem)sender;
+            string id = item.Tag as string;
+            if (id != null) _profiles.SetActive(id);
+        }
+
+        private void OnManageProfiles(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Dialogs.ProfileDialog(this, _profiles) { Owner = this };
+            dialog.ShowDialog();
+        }
+
+        private void OnImportProfile(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = "Import profile",
+                Filter = "Profile files (*.json)|*.json|All files (*.*)|*.*",
+                InitialDirectory = AppPaths.DefaultProfileExportDir()
+            };
+            if (dialog.ShowDialog(this) == true)
+            {
+                try
+                {
+                    var dict = JsonDict.ReadFile(dialog.FileName);
+                    if (dict == null) throw new ValidationError("The file is not a readable profile.");
+                    Profile profile = Profile.FromDict(dict);
+                    profile.Id = CommandButton.NewId();
+                    _profiles.Add(profile);
+                    MessageBox.Show(this, "Profile \"" + profile.Name + "\" imported with " +
+                        profile.Buttons.Count + " command buttons.", "Import",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Import failed: " + ex.Message, "Import",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+        }
+
+        private void OnExportProfile(object sender, RoutedEventArgs e)
+        {
+            Profile active = _profiles.ActiveProfile;
+            if (active == null) return;
+            PersistHistoryIntoProfile();
+
+            var dialog = new SaveFileDialog
+            {
+                Title = "Export profile",
+                Filter = "Profile files (*.json)|*.json",
+                FileName = MakeSafeFileName(active.Name) + ".json",
+                InitialDirectory = AppPaths.DefaultProfileExportDir()
+            };
+            if (dialog.ShowDialog(this) == true)
+            {
+                try
+                {
+                    File.WriteAllText(dialog.FileName, Json.Write(active.ToDict()));
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Export failed: " + ex.Message, "Export",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+        }
+
+        private static string MakeSafeFileName(string name)
+        {
+            var invalid = Path.GetInvalidFileNameChars();
+            var sb = new System.Text.StringBuilder(name.Length);
+            foreach (char c in name)
+            {
+                sb.Append(invalid.Contains(c) ? '_' : c);
+            }
+            return sb.Length == 0 ? "profile" : sb.ToString();
+        }
+
+        // ==================================================================
+        // Command buttons
+        // ==================================================================
+        private void OnCommandButtonSend(CommandButton button)
+        {
+            try
+            {
+                LineEnding ending = button.ResolvedLineEnding(_config.Terminal.LineEnding);
+                byte[] payload = Codec.BuildPayload(button.Command, button.HexMode, ending, _config.Terminal.Encoding);
+                if (payload.Length == 0) return;
+                if (!_service.Send(payload))
+                {
+                    ShowNotConnectedHint();
+                }
+            }
+            catch (ValidationError ex)
+            {
+                MessageBox.Show(this, "\"" + button.Name + "\": " + ex.Message, "Cannot send",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OnCommandButtonEdit(CommandButton button)
+        {
+            var dialog = new Dialogs.CommandEditorDialog(button) { Owner = this };
+            if (dialog.ShowDialog() == true)
+            {
+                CommandPanel.RefreshButtons();
+                _store.MarkDirty();
+            }
+        }
+
+        private void OnCommandButtonAdd()
+        {
+            var button = new CommandButton { Name = "Command " + (CommandPanel.ButtonCount + 1) };
+            var dialog = new Dialogs.CommandEditorDialog(button) { Owner = this };
+            if (dialog.ShowDialog() == true)
+            {
+                CommandPanel.AddButton(button);
+                _store.MarkDirty();
+            }
+        }
+
+        private void OnCommandButtonDelete(CommandButton button)
+        {
+            Profile active = _profiles.ActiveProfile;
+            if (active == null) return;
+            if (_config.Commands.ConfirmDelete)
+            {
+                var result = MessageBox.Show(this,
+                    "Delete command button \"" + button.Name + "\"?", "Delete",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (result != MessageBoxResult.Yes) return;
+            }
+            CommandPanel.RemoveButton(button);
+            _store.MarkDirty();
+        }
+
+        private void OnCommandButtonMoved(CommandButton button, int delta)
+        {
+            CommandPanel.MoveButton(button, delta);
+            _store.MarkDirty();
+        }
+
+        private void OnLicensingNotice(string message)
+        {
+            MessageBox.Show(this, message, "ENF OcsFFT edition",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void OnStopAllAutoSend(object sender, RoutedEventArgs e)
+        {
+            CommandPanel.StopAllAutoSend();
+        }
+
+        // ==================================================================
+        // Session save
+        // ==================================================================
+        private void OnSaveTxt(object sender, RoutedEventArgs e) { Terminal.SaveSessionText(this); }
+        private void OnSaveCsv(object sender, RoutedEventArgs e) { Terminal.SaveSessionCsv(this); }
+        private void OnSaveBinary(object sender, RoutedEventArgs e) { Terminal.SaveSessionBinary(this); }
+
+        private void OnOpenSettings(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Dialogs.SettingsDialog(_config) { Owner = this };
+            if (dialog.ShowDialog() == true)
+            {
+                ApplyTheme(_config.Appearance.Theme);
+                Terminal.ApplyOptions(_config.Terminal, forceRerender: true);
+                Terminal.SetFont(_config.Appearance.TerminalFontFamily, _config.Appearance.TerminalFontSize);
+                _service.EchoTx = _config.Terminal.EchoTx;
+                _service.Buffer.ByteBudget = _config.Terminal.MaxBufferBytes;
+                _history.Limit = _config.Commands.HistoryLimit;
+                CommandPanel.ApplySettings(_config);
+                RefreshMenusFromConfig();
+                UpdateEditionUi();
+                _store.MarkDirty();
+            }
+        }
+
+        private void OnOpenLogs(object sender, RoutedEventArgs e)
+        {
+            OpenFolderInExplorer(AppPaths.LogDir());
+        }
+
+        private void OnOpenConfigFolder(object sender, RoutedEventArgs e)
+        {
+            OpenFolderInExplorer(AppPaths.AppDataDir());
+        }
+
+        private static void OpenFolderInExplorer(string path)
+        {
+            try
+            {
+                if (!Directory.Exists(path)) Directory.CreateDirectory(path);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = path,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Could not open folder " + path + ": " + ex.Message);
+            }
+        }
+
+        // ==================================================================
+        // Misc UI
+        // ==================================================================
+        private void OnRefreshPorts(object sender, RoutedEventArgs e) { RefreshPorts(); }
+
+        private void RefreshPorts()
+        {
+            ConnectionBar.SetRefreshing(true);
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                List<PortInfo> ports;
+                try
+                {
+                    ports = PortEnumerator.GetPorts();
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("Port enumeration failed: " + ex.Message);
+                    ports = new List<PortInfo>();
+                }
+                Dispatcher.BeginInvoke((Action)(delegate
+                {
+                    ConnectionBar.PopulatePorts(ports);
+                    ConnectionBar.SetRefreshing(false);
+                }));
+            });
+        }
+
+        private void OnExit(object sender, RoutedEventArgs e)
+        {
+            Close();
+        }
+
+        private void OnAbout(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Dialogs.AboutDialog { Owner = this };
+            dialog.ShowDialog();
+        }
+
+        private void OnDismissBanner(object sender, RoutedEventArgs e)
+        {
+            LicenseBanner.Visibility = Visibility.Collapsed;
+        }
+
+        private void UpdateEditionUi()
+        {
+            Edition edition = LicenseManager.CurrentEdition;
+            EditionText.Text = EditionFeatures.DisplayName(edition) + (LicenseManager.DevUnlockAll ? " · dev" : "");
+            if (LicenseManager.DevUnlockAll)
+            {
+                BannerText.Text = _configNotice ??
+                    "Development build — every feature is unlocked locally (license.dev_unlock_all = true). " +
+                    "This switch must be OFF in release builds. The commercial activation model is being designed; see docs/ARCHITECTURE.md.";
+                LicenseBanner.Visibility = Visibility.Visible;
+            }
+            else if (_configNotice != null)
+            {
+                BannerText.Text = _configNotice;
+                LicenseBanner.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                LicenseBanner.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void OnLicenseChanged(object sender, LicenseInfo info)
+        {
+            Dispatcher.BeginInvoke((Action)UpdateEditionUi);
+        }
+
+        // ==================================================================
+        // Keyboard shortcuts (window level, preview so TextBoxes don't swallow)
+        // ==================================================================
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            base.OnPreviewKeyDown(e);
+            if (e.Handled) return;
+
+            bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+            bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+
+            if (ctrl && !shift && e.Key == Key.D)
+            {
+                e.Handled = true;
+                ConnectionBar.RequestToggleConnect();
+            }
+            else if (ctrl && !shift && e.Key == Key.R)
+            {
+                e.Handled = true;
+                RefreshPorts();
+            }
+            else if (ctrl && !shift && e.Key == Key.L)
+            {
+                e.Handled = true;
+                Terminal.ClearTerminal(_service);
+            }
+            else if (ctrl && !shift && e.Key == Key.S)
+            {
+                e.Handled = true;
+                Terminal.SaveSessionText(this);
+            }
+            else if (ctrl && shift && e.Key == Key.S)
+            {
+                e.Handled = true;
+                CommandPanel.StopAllAutoSend();
+            }
+        }
+    }
+}

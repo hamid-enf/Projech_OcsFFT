@@ -1,0 +1,47 @@
+<Window x:Class="Enf.OcsFFT.App.Dialogs.AboutDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="About ENF OcsFFT"
+        Width="480" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False">
+    <StackPanel Margin="22">
+        <TextBlock Text="ENF OcsFFT" FontSize="26" FontWeight="Bold"
+                   Foreground="{DynamicResource Brush.Accent}" />
+        <TextBlock Text="Serial Console · Oscilloscope · FFT Analyzer · Logic Analyzer"
+                   FontSize="12" Margin="0,4,0,14"
+                   Foreground="{DynamicResource Brush.TextDim}" />
+
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="Version" Width="110" Foreground="{DynamicResource Brush.TextDim}" />
+            <TextBlock x:Name="VersionText" Text="0.1.0 (Phase 1)" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+            <TextBlock Text="Edition" Width="110" Foreground="{DynamicResource Brush.TextDim}" />
+            <TextBlock x:Name="EditionText" Text="FREE" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+            <TextBlock Text="Project" Width="110" Foreground="{DynamicResource Brush.TextDim}" />
+            <TextBlock Text="github.com/hamid-enf/Projech_OcsFFT (private)" />
+        </StackPanel>
+
+        <Separator Margin="0,14,0,10" />
+
+        <TextBlock TextWrapping="Wrap" FontSize="11.5" LineHeight="18"
+                   Text="A professional tool for working with analog and digital signals: a fast serial console today; an oscilloscope, FFT/IFFT analyzer, spectrum editor, signal generator and logic analyzer as the roadmap unfolds — engineered for industrial use, with USB/serial for slow links and Ethernet for 1 MHz+ capture." />
+
+        <TextBlock Text="Signed ENF — engineered with high industrial standards."
+                   Margin="0,10,0,0" FontSize="11" FontStyle="Italic"
+                   Foreground="{DynamicResource Brush.TextDim}" />
+
+        <Separator Margin="0,14,0,10" />
+
+        <TextBlock FontSize="10.5" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Brush.TextFaint}"
+                   Text="Third-party: SciChart® SDK v8 (charting, from Phase 3) used under licence. The FFT engine is the ENF FFTA C library. Test-suite heritage: ENF Serial Command Console (Python) — github.com/hamid-enf/Serial_App." />
+
+        <Button Content="Close" HorizontalAlignment="Right" MinWidth="90" Margin="0,16,0,0"
+                IsCancel="True" Click="OnClose" />
+    </StackPanel>
+</Window>

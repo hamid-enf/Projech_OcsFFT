@@ -1,0 +1,62 @@
+# ENF OcsFFT
+
+**Serial Console · Oscilloscope · FFT/IFFT Analyzer · Signal Lab · Logic Analyzer**
+*A commercial-grade, industrial signal workbench for Windows — an ENF project.*
+
+> **فارسی:** این مخزن پروژه‌ی اصلی OcsFFT است: یک برنامه‌ی WPF (‎.NET Framework 4.7.2) که با استانداردهای صنعتی توسعه می‌یابد — بخش سریال مانیتور (فاز ۱، بازپیاده‌سازی کامل [ENF Serial Command Console پایتون](https://github.com/hamid-enf/Serial_App))، سپس اسیلوسکوپ، آنالایزر FFT/IFFT، آزمایشگاه سیگنال و لاجیک آنالایزر. چارت‌ها با SciChart SDK v8 و ریاضیات FFT با کتابخانه‌ی C خودمان (FFTA). **مخزن خصوصی است؛ لطفاً عمومی نکنید.**
+
+---
+
+## Status
+
+| Phase | Scope | State |
+| --- | --- | --- |
+| 0 | Repo, libs, foundations | ✅ done |
+| 1 | Serial console (C# port of the Python app) | 🔶 code complete — **awaiting acceptance test on hardware** ([checklist](docs/phases/PHASE1_REPORT.md)) |
+| 2 | SciChart deep-dive + competitor research | ⬜ next |
+| 3–7 | Oscilloscope → FFT analyzer → signal lab/logic → high-speed transports (Ethernet, ≥1 MHz) → licensing activation | ⬜ planned |
+
+Full roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md) · Continuity log: [`docs/SESSION_LOG.md`](docs/SESSION_LOG.md)
+
+## Build (Windows / VS2022)
+
+```text
+1. Open OcsFFT_Solution/OcsFFT.sln     (no NuGet restore needed — zero packages)
+2. F5                                    → Enf.OcsFFT.App.exe
+3. tests/run-tests.bat                   → core test suite (~60 checks)
+```
+
+Details & troubleshooting: [`docs/BUILD.md`](docs/BUILD.md)
+
+## Repository layout
+
+```
+OcsFFT_Solution/     layered solution (Core · Transport · Licensing · App · Tests)
+libs/SciChart/       SciChart SDK v8 (net462) + licence      [referenced from Phase 3]
+libs/FFT_lib/        ENF FFTA — C FFT/analysis library       [integrated from Phase 4]
+docs/                roadmap, session log, architecture (ADRs), research, phase reports
+```
+
+## Architecture at a glance
+
+- **Core** (no WPF, no hardware): models, hex/ASCII codec, RX aggregator, terminal
+  buffer + renderer, config store (atomic + backup + quarantine), logging
+- **Transport**: `ITransport` seam — serial/USB today, Ethernet for ≥1 MHz capture later
+- **Licensing**: editions + feature gates (`IsFeatureEnabled`) with a swappable
+  provider so offline/online/hybrid activation drops in later; dev master-switch
+  while under development
+- **App**: one reader/writer thread, 33 ms frame-tick UI drain, bounded buffers
+  everywhere — a 2 Mbaud firehose costs ~30 UI updates per second
+
+Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+
+## Licensing & credits
+
+- Application: **proprietary, ENF** — all rights reserved. Not for redistribution.
+- SciChart® SDK v8 used under the SC-BUNDLE-SDK-PRO licence (see `libs/SciChart`).
+- FFT math: ENF FFTA C library (`libs/FFT_lib`).
+- Phase-1 behaviour ported from the MIT-licensed
+  [ENF Serial Command Console](https://github.com/hamid-enf/Serial_App) (Python, same author).
+
+---
+*Signed ENF · engineered to industrial standards, phase by phase.*

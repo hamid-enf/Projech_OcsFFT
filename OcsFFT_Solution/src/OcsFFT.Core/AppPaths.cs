@@ -1,0 +1,125 @@
+// =====================================================================
+// ENF OcsFFT — Core / AppPaths.cs
+// ---------------------------------------------------------------------------
+// Configuration and data locations. Ported from
+// serial_console/config/paths.py.
+//
+//   Roaming:    %APPDATA%\ENF\OcsFFT\        (config.json, logs\)
+//   Portable:   <exe>\portable.marker present → <exe>\data\
+//
+// The portable root lets a technician carry the app on a USB stick with its
+// settings, which is a common request on factory floors.
+// =====================================================================
+
+using System;
+using System.IO;
+
+namespace Enf.OcsFFT.Core
+{
+    public static class AppPaths
+    {
+        public const string PortableMarkerFileName = "portable.marker";
+
+        private static string _portableRoot;
+
+        /// <summary>Root of all writable application data.</summary>
+        public static string AppDataDir()
+        {
+            string portable = PortableRoot();
+            if (portable != null) return portable;
+
+            string baseDir = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (string.IsNullOrEmpty(baseDir))
+            {
+                baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            }
+            return Path.Combine(baseDir, "ENF", "OcsFFT");
+        }
+
+        public static string ConfigFile()
+        {
+            return Path.Combine(AppDataDir(), "config.json");
+        }
+
+        public static string ConfigBackupFile()
+        {
+            return Path.Combine(AppDataDir(), "config.json.bak");
+        }
+
+        public static string LogDir()
+        {
+            return Path.Combine(AppDataDir(), "logs");
+        }
+
+        /// <summary>Directory for quarantined corrupt configs (beside the config).</summary>
+        public static string QuarantineDir()
+        {
+            return Path.Combine(AppDataDir(), "quarantine");
+        }
+
+        public static string DefaultProfileExportDir()
+        {
+            return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        }
+
+        public static void EnsureDirs()
+        {
+            try
+            {
+                Directory.CreateDirectory(AppDataDir());
+                Directory.CreateDirectory(LogDir());
+                Directory.CreateDirectory(QuarantineDir());
+            }
+            catch (Exception)
+            {
+                // Read-only media or policy lock-down: the app still runs,
+                // it just cannot persist settings or logs.
+            }
+        }
+
+        /// <summary>
+        /// The portable root, or null. Memoised because the marker check hits
+        /// the file system.
+        /// </summary>
+        public static string PortableRoot()
+        {
+            if (_portableRoot != null) return _portableRoot.Length == 0 ? null : _portableRoot;
+
+            try
+            {
+                string exeDir = BaseDirectory();
+                if (exeDir != null && File.Exists(Path.Combine(exeDir, PortableMarkerFileName)))
+                {
+                    string dataDir = Path.Combine(exeDir, "data");
+                    _portableRoot = dataDir;
+                    return dataDir;
+                }
+            }
+            catch (Exception)
+            {
+                // fall through to roaming
+            }
+            _portableRoot = string.Empty;
+            return null;
+        }
+
+        /// <summary>Reset the memoised portable root (tests).</summary>
+        public static void ResetCacheForTests()
+        {
+            _portableRoot = null;
+        }
+
+        public static string BaseDirectory()
+        {
+            try
+            {
+                string dir = AppDomain.CurrentDomain.BaseDirectory;
+                return string.IsNullOrEmpty(dir) ? null : dir;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+    }
+}

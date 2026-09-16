@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>Enf.OcsFFT.Core</RootNamespace>
+    <AssemblyName>Enf.OcsFFT.Core</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Company>ENF</Company>
+    <Product>ENF OcsFFT</Product>
+    <Copyright>Copyright © ENF 2026</Copyright>
+    <Version>0.1.0</Version>
+    <AssemblyTitle>ENF OcsFFT — Core (models, codec, buffers, config)</AssemblyTitle>
+    <Description>Layered core of the ENF OcsFFT serial console / oscilloscope / FFT analyzer. No WPF, no serial hardware — fully unit-testable.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- JavaScriptSerializer (built into .NET Framework) — zero NuGet dependencies by design. -->
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+
+</Project>

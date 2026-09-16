@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>Enf.OcsFFT.Transport</RootNamespace>
+    <AssemblyName>Enf.OcsFFT.Transport</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Company>ENF</Company>
+    <Product>ENF OcsFFT</Product>
+    <Copyright>Copyright © ENF 2026</Copyright>
+    <Version>0.1.0</Version>
+    <AssemblyTitle>ENF OcsFFT — Transport (serial/USB layer)</AssemblyTitle>
+    <Description>Hardware I/O boundary of ENF OcsFFT. ITransport abstraction over System.IO.Ports (serial/USB) plus a loopback transport for tests. Ethernet transport arrives in a later phase behind the same interface.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- SerialPort lives in System.dll on .NET Framework; WMI descriptions need System.Management. -->
+    <Reference Include="System.Management" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OcsFFT.Core\OcsFFT.Core.csproj" />
+  </ItemGroup>
+
+</Project>

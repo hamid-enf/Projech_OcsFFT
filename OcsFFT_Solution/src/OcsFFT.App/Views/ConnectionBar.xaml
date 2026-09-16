@@ -1,0 +1,51 @@
+<UserControl x:Class="Enf.OcsFFT.App.Views.ConnectionBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Background="{DynamicResource Brush.Surface}"
+            BorderBrush="{DynamicResource Brush.Border}"
+            BorderThickness="0,0,0,1"
+            Padding="8,6">
+        <DockPanel LastChildFill="False">
+
+            <Button x:Name="ConnectButton"
+                    DockPanel.Dock="Right"
+                    Style="{StaticResource PrimaryButton}"
+                    Content="Connect"
+                    MinWidth="104"
+                    Click="OnConnectClick"
+                    ToolTip="Open/close the serial port (Ctrl+D)" />
+
+            <StackPanel Orientation="Horizontal">
+
+                <TextBlock Text="Port" Style="{StaticResource HeaderLabel}" />
+                <ComboBox x:Name="PortCombo" MinWidth="220" MaxWidth="360"
+                          VerticalAlignment="Center"
+                          ToolTip="Serial ports detected on this system (Ctrl+R to refresh)" />
+                <Button x:Name="RefreshButton" Content="⟳" Margin="4,0,12,0" Padding="8,3"
+                        Click="OnRefreshClick" ToolTip="Refresh the port list (Ctrl+R)" />
+
+                <TextBlock Text="Baud" Style="{StaticResource HeaderLabel}" />
+                <ComboBox x:Name="BaudCombo" IsEditable="True" MinWidth="100"
+                          VerticalAlignment="Center"
+                          ToolTip="Standard rates are listed; any value the driver supports can be typed" />
+
+                <TextBlock Text="Data" Style="{StaticResource HeaderLabel}" Margin="12,0,0,0" />
+                <ComboBox x:Name="DataBitsCombo" MinWidth="54" VerticalAlignment="Center" />
+
+                <TextBlock Text="Parity" Style="{StaticResource HeaderLabel}" Margin="8,0,0,0" />
+                <ComboBox x:Name="ParityCombo" MinWidth="86" VerticalAlignment="Center" />
+
+                <TextBlock Text="Stop" Style="{StaticResource HeaderLabel}" Margin="8,0,0,0" />
+                <ComboBox x:Name="StopBitsCombo" MinWidth="54" VerticalAlignment="Center" />
+
+                <TextBlock Text="Flow" Style="{StaticResource HeaderLabel}" Margin="8,0,0,0" />
+                <ComboBox x:Name="FlowCombo" MinWidth="150" VerticalAlignment="Center" />
+
+                <CheckBox x:Name="DtrCheck" Content="DTR" Margin="12,0,0,0"
+                          ToolTip="Data Terminal Ready line state when the port opens" />
+                <CheckBox x:Name="RtsCheck" Content="RTS" Margin="4,0,0,0"
+                          ToolTip="Request To Send line state when the port opens" />
+            </StackPanel>
+        </DockPanel>
+    </Border>
+</UserControl>

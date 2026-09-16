@@ -1,0 +1,177 @@
+# ENF OcsFFT — Architecture
+
+> **خلاصه (فارسی):** سند معماری پروژه به همراه تصمیمات ثبت‌شده (ADR). لایه‌ها، مدل تریدینگ، طراحی لایسنسینگ و مسیر ارتقای کارایی برای اسیلوسکوپ 1 مگاهرتزی را توضیح می‌دهد.
+
+**Last updated:** 2026-09-16 (Session 1)
+
+---
+
+## 1. Stack
+
+| Layer | Technology |
+| --- | --- |
+| UI | WPF on **.NET Framework 4.7.2** (C# 7.3, SDK-style projects) |
+| Charting | **SciChart SDK v8** (`libs/SciChart`, net462; licence `SC-BUNDLE-SDK-PRO`) — referenced from Phase 3 |
+| FFT math | **ENF FFTA C library** (`libs/FFT_lib`) — CMSIS-DSP backend + reference backend, host-usable |
+| I/O | `System.IO.Ports` (serial/USB) behind `ITransport`; Ethernet planned |
+| Persistence | JSON (`config.json`) via hand-rolled writer + `JavaScriptSerializer` reader — **zero NuGet dependencies** |
+
+## 2. Solution layout
+
+```
+OcsFFT_Solution/
+├── src/
+│   ├── OcsFFT.Core/        models, codec, buffers, renderer, config, logging  (NO WPF, NO hardware)
+│   ├── OcsFFT.Transport/   ITransport, SerialPortTransport, Loopback, ports    (hardware boundary)
+│   ├── OcsFFT.Licensing/   editions, feature gates, providers                  (commercial base)
+│   └── OcsFFT.App/         WPF shell, worker thread, frame-tick service, views, dialogs, themes
+└── tests/
+    └── OcsFFT.Core.Tests/  console test runner (no test framework dependency)
+```
+
+Dependency rule (mirrors the Python original): `Core` depends on nothing.
+`Transport` and `Licensing` depend on `Core`. `App` depends on all three.
+Never the reverse. That is why the entire business logic runs in the test
+runner without a window or a COM port.
+
+## 3. Threading model
+
+```
+┌──────────────────────────── UI thread ─────────────────────────────┐
+│ MainWindow ── SerialService ── DispatcherTimer (33 ms) ── drain ─┐ │
+│                                   │                              ▼ │
+│                                   │                        TerminalBuffer
+└───────────────────────────────────┼────────────────────────────────┘
+                                    │ thread-safe structures
+┌───────────────────────────────────┼────────────────────────────────┐
+│  SerialWorker (dedicated thread)  │                                │
+│    while (!stop):                 │                                │
+│      drainOneTx()                 │  ConcurrentQueue<WorkerEvent>  │
+│      read → RxAggregator.Push     │  lock-guarded Queue<byte[]> tx │
+└───────────────────────────────────┴────────────────────────────────┘
+```
+
+Key decisions (inherited from the proven Python design):
+
+- **A blocking-free poll-then-read loop.** The worker checks
+  `BytesAvailable` (cheap driver query) and reads only what is there; when
+  idle it sleeps 2 ms. No `TimeoutException` churn, ≤ 2 ms added latency.
+- **`RxAggregator` between the threads.** One frame's data is handed to the
+  UI per 33 ms tick (capped at 512 KiB/frame). A 2 Mbaud firehose costs the
+  UI ~30 updates a second instead of thousands.
+- **Bounded everything.** RX accumulator ceiling (16 MiB) drops the *oldest*
+  bytes and *counts* them; the terminal buffer honours the user's 1–50 MiB
+  byte budget the same way; the TX queue is capped at 2048 frames and tells
+  the sender to back off. Bounded memory beats a graceful death.
+- **Signals, not shared state.** The UI sees `ChunksAppended`,
+  `StateChanged`, `ErrorRaised`, `StatsChanged` — events drained on the same
+  tick as data, so there is no re-entrancy hazard.
+- **Exactly one `Closed` event.** An `Interlocked` flag decides whether the
+  thread (fault) or `Stop()` (user) ends the session.
+- **The display adapts; the capture never does.** `TerminalBuffer` is the
+  source of truth; the RichTextBox keeps at most 4000 paragraphs; full
+  re-renders are bounded to the newest 2 MiB.
+
+## 4. Transport abstraction
+
+`ITransport` is the seam for the product's bandwidth story:
+
+- **Phase 1** — `SerialPortTransport` (USB CDC / RS-232 adapters). Tuned:
+  1 MiB driver read buffer, generous write buffer, null/parity bytes
+  preserved for binary protocols.
+- **Phase 6** — `EthernetTransport` (TCP/UDP + binary framing) targeting
+  ≥ 1 MS/s sustained for the oscilloscope; plus, if profiling demands, a
+  Win32 overlapped-I/O serial transport. Both slot in behind the same
+  interface; nothing above the transport layer changes.
+
+Throughput note: `System.IO.Ports` comfortably sustains ~1 MB/s; above that
+the plan is the Ethernet path or the overlapped-I/O transport, not tuning
+the managed wrapper.
+
+## 5. Licensing architecture
+
+**Requirement (from the project brief):** the product must be built as a
+commercial Free/Pro-tiered application from day one, but the activation
+model (online / offline / hybrid) is not yet decided — so the *foundation*
+must be model-agnostic.
+
+### Design
+
+```
+FeatureId (catalogue)          Edition (Free / Pro / Enterprise)
+        └────────────┐  ┌──────────────┘
+                     ▼  ▼
+              EditionFeatures (edition → feature set)
+                     │
+   LicenseInfo ◄─────┤
+   (edition, expiry, customer, source)
+        │            │
+ILicenseProvider      ▼
+(dev | free-default |   LicenseManager  ───►  IsFeatureEnabled(FeatureId)  ◄── every call site
+ file* | server*)          ▲                                   in the product
+                           │
+              license.dev_unlock_all (config, dev master-switch)
+```
+
+- **One API.** Feature code asks `LicenseManager.IsFeatureEnabled(FeatureId.X)`
+  and nothing else. No UI compares editions, so tiers can be reshaped without
+  touching feature code. Free-tier numeric limits (button count, concurrent
+  auto-repeats, profile count) live in `FreeLimits` next to the gates.
+- **Swappable provider.** `ILicenseProvider.Load()` returns a `LicenseInfo`.
+  Today: `DevLicenseProvider` (Pro, development) and `FreeDefaultProvider`.
+  Planned (Phase 7): `FileLicenseProvider` (signed offline `.lic`),
+  `OnlineLicenseProvider` (activation server), hybrid (online activate →
+  cached lease with expiry + grace).
+- **Expiry degrades gracefully.** An expired licence evaluates to Free
+  everywhere, automatically.
+- **Development master-switch.** `license.dev_unlock_all = true` in
+  `config.json` (default while under development) unlocks everything locally
+  so testing is never blocked. The banner in the UI keeps it visible.
+  **Release checklist item:** default must be false and the banner absent in
+  public builds.
+- Current free/pro split is documented in `Edition.cs` and is explicitly a
+  *starting point*: serial console + basic hex tools + basic scope are Free;
+  unlimited buttons, multi auto-repeat, exports, FFT/spectrum editor, STFT,
+  signal generator, logic analyzer, Ethernet/high-speed = Pro.
+
+### What is intentionally NOT built yet
+
+Signature verification, machine binding, activation UI, server protocol.
+The interfaces and data model were sized so these drop in without touching
+feature call sites.
+
+## 6. Decision record (ADRs)
+
+- **ADR-1 — .NET Framework 4.7.2 for Phases 1–2.** Matches the existing
+  solution and SciChart's net462 build. Re-evaluate .NET 8 when the
+  oscilloscope performance work starts (SciChart ships net6 builds; SDK-style
+  projects make the migration mechanical).
+- **ADR-2 — Zero NuGet in Phase 1.** The product must build on a clean,
+  offline industrial machine. JSON via BCL; tests are a console runner.
+- **ADR-3 — Licensing gate API before activation model.** Rationale in §5.
+- **ADR-4 — `ITransport` for every hardware link.** Rationale in §4.
+- **ADR-5 — Thin code-behind UI + fully testable core.** Matches the proven
+  Python architecture; MVVM gets introduced with the scope module where
+  data-binding genuinely pays off (SciChart MVVM usage).
+- **ADR-6 — RichTextBox terminal now, custom renderer later.** Paragraph cap
+  + bounded re-render keep it responsive at serial rates. The escalation
+  path for extreme rates is a Direct2D-backed text surface.
+- **ADR-7 — ASCII-safe C# 7.3.** The codebase deliberately avoids C# 8+
+  syntax (net472 default) — keep it that way until ADR-1 is revisited.
+- **ADR-8 — Config repairs, never rejects.** Hand-edited or corrupt config
+  files are clamped/quarantined, and the app always starts (mirrors the
+  Python app's survival guarantees).
+
+## 7. Data locations
+
+- Roaming install: `%APPDATA%\ENF\OcsFFT\` — `config.json` (+`.bak`,
+  `quarantine\`, `logs\`)
+- Portable mode: `<exe>\portable.marker` present → `<exe>\data\`
+
+## 8. Performance playbook (serial console)
+
+Measured on the Python reference (same architecture): 115200 baud → ~10 %
+UI thread; 2 Mbit/s → ~17 %; 8 Mbit/s → ~34 %. The C# port should do at
+least as well; acceptance re-measures. If the terminal ever becomes the
+bottleneck: (1) lower `MaxBytesPerFrame`, (2) raise paragraph trimming
+aggressiveness, (3) ADR-6 escalation.
