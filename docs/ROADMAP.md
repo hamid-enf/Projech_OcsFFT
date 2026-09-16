@@ -135,16 +135,25 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 - [x] **Digital scope D0..D9** (View → Digital inputs): 10 fixed lanes (D0 on top), **edge-preserving rendering** — only real transition samples become points, vertical edges land exactly on the transition sample, no interpolation, no decimation (dropping digital samples would invent a waveform); per-line PWM source (own frequency + duty per line) plus counter / walking-one / seeded-random test patterns via `Core/Signals/DigitalBusGenerator` (bit-identical to `PwmGenerator` per line — proven by self-test); live lane levels, live bus word (D9..D0), measured edge rate
 - [x] New `Charting/Views/DigitalLaneChart` façade (10 XAML-declared series, fixed lane geometry via verified `DoubleRange`, Y labels off — lane names live in the hosting view); config edits while running restart acquisition (like rewiring a probe); achieved throughput + FPS always on the status line (budgets are transparent, never silently slowed)
 
-**Remaining (stage 4.2+):**
+**Remaining (stage 4.3+):**
 
-- [ ] Manual V/div + s/div (visible-range control per channel); memory depth per performance tier; trigger engine (edge first, then pulse-width/window/runt — PicoScope trigger library as reference)
-- [ ] Display modes: triggered (capture-then-view) and persistence mode with heat colouring; XY mode
+- [ ] Trigger modes beyond the edge trigger: pulse-width/window/runt (PicoScope trigger library as reference); digital-side triggering
+- [ ] Display modes: persistence with heat colouring; XY mode
 - [ ] Measurements: rise/fall time; **DeepMeasure-style per-cycle stats over the whole capture** (PicoScope differentiator, feasible on deep memory)
 - [ ] Cursors/rulers: horizontal, vertical, tracking, delta; annotations/bookmarks (Saleae pattern)
 - [ ] Digital scope: edge/pattern trigger, per-line names, protocol-decode hooks (feeds the later protocol decoders)
-- [ ] Sources: file replay (.enfcap) into the scope views + serial console tap (live ASCII/hex → numeric channel parse)
-- [ ] Deep memory strategy: capture decoupled from render; visible-range loading; per-tier point budgets (ScopeMaxPointsPerRender)
+- [ ] Deep memory strategy beyond window caps: streaming capture to disk; visible-range loading for >2 M-sample windows
+- [ ] Serial console tap as a live source (live ASCII/hex → numeric channel parse)
 - [ ] Export CSV/JSON; reference-waveform overlay
+
+**Stage 4.2 — delivered 2026-09-16 (trigger + timebase + vertical + replay):**
+
+- [x] **Trigger engine (edge)**: `Core/Signals/EdgeTrigger` (pure per-sample-pair crossing rule) + `TriggeredAcquisition.CaptureMulti` — streams all channels in lockstep, cuts one window [T−pre, T+post) per channel out of the REAL stream, aligned on absolute sample indices; bounded pre-trigger rings (memory never grows while waiting); honest no-trigger tails; chunk-invariant (proven at chunk=1); ~22 self-test checks
+- [x] **Triggered mode UI**: Run (continuous re-arm) + Single; trigger channel/edge/level; window from s/div (10 divisions, trigger centred, 256..2 M samples)
+- [x] **Manual timebase**: s/div (1 µs .. 1 s, 1-2-5 sequence); fixed X window in triggered/replay views
+- [x] **Manual vertical**: V/div (1 mV .. 5 V) + position per channel on an 8-division graticule (y = (raw − position)/Vdiv); applies LIVE in every mode; "Auto-scale Y" fallback
+- [x] **.enfcap replay into the scope**: Open capture → trigger-aligned window (Triggered mode) or full decimated view; measurements from the real file samples
+- [x] `SimpleLineChart`: SetLineData with time origin (trigger-centred X), SetXRange/SetYRange, per-axis auto-range
 
 **Acceptance:** 1 MHz synthetic sine displays correctly with measurements ✅ (stage 1 — default CH1); 10 M-point capture scrolls smoothly on Balanced tier (stage 4.2 with deep memory); benchmarks recorded.
 
@@ -198,6 +207,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 ## Change log (roadmap revisions)
 
+- **2026-09-16 (S3.13 / Phase 4.2):** suite fully green on ENF's machine (260/0). Delivered stage 4.2: edge-trigger engine (EdgeTrigger + TriggeredAcquisition — lockstep multi-channel windows, bounded pre-trigger rings, chunk-invariant), Triggered/Single modes, manual s/div + V/div + position on an 8×10 graticule, .enfcap replay into the scope, SimpleLineChart time-origin/range APIs; +23 self-test checks (~283 total); trigger math verified by full Python simulation before the build round.
 - **2026-09-16 (S3.12 / run round 18):** last self-test failure root-caused to a REAL data-integrity bug: JavaScriptSerializer returns fractional JSON numbers as `decimal`, models read `double` → fractions silently became fallbacks (sweep period 0.2 → 0; tone amplitudes/AM depth/FM deviation/fractional arb samples zeroed on load). Fixed at the source: `Json.Read` normalizes the whole tree (decimals→doubles); decimal branches in `Dicts`/recipe tables as defense-in-depth; fractional round-trip regression tests added.
 - **2026-09-16 (S3.11 / run round 17):** first full self-test run on a real machine: fixed a REAL .enfcap bug (Load read the header length one byte late — magic is 7 bytes, offsets hardcoded 8/12; Save was always correct so old files stay valid), per-case test isolation (one crash no longer hides sections), EnumCoercion numeric fallthrough (Coerce(7)→Seven), public minimum-floor constants, and 9 stale Phase-1 test expectations rewritten against the hardened contracts.
 - **2026-09-16 (S3.10 / Phase 4.1):** licence VERIFIED fixed by ENF; delivered stage 4.1 — analog scope CH1..CH4 (rolling mode, live measurements via RunningMeasurements) + digital scope D0..D9 (DigitalLaneChart, edge-preserving lanes, DigitalBusGenerator: per-line PWM bit-identical to PwmGenerator, counter/walking/random); +~25 self-test checks; static suite now enforces the App-never-touches-SciChart boundary (15 checks).

@@ -1,0 +1,228 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / TriggeredAcquisition.cs
+// ---------------------------------------------------------------------------
+// Triggered acquisition for the analog scope (Phase 4.2): stream all
+// channels in lockstep, watch the trigger channel for an edge, then cut
+// one window [T-pre, T+post) out of the REAL sample stream of every
+// channel, aligned on the same absolute sample indices.
+//
+// House rules, as everywhere:
+//   * chunk-continuous: the trigger decision is made per (previous,
+//     current) sample pair, and the pre-trigger history lives in
+//     bounded ring buffers (one per channel) — the result is identical
+//     for any chunk size (self-tested down to chunk size 1, where every
+//     chunk boundary is a stream boundary);
+//   * honest: if the sources exhaust (or the run is cancelled) before a
+//     trigger, Triggered=false and the windows are the TAIL samples that
+//     really existed — nothing is fabricated;
+//   * bounded memory: pre-trigger rings hold exactly `preTrigger`
+//     samples per channel regardless of how long the scope waits.
+//
+// The UI maps channels to sources; this class only knows ISampleSource.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using Enf.OcsFFT.Core.Capture;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>Result of one triggered acquisition.</summary>
+    public sealed class TriggeredCaptureResult
+    {
+        /// <summary>One window per source (null entry when a source was shorter than the window start).</summary>
+        public double[][] Windows;
+
+        /// <summary>True when the trigger fired and the windows are centred on it.</summary>
+        public bool Triggered;
+
+        /// <summary>Index of the trigger sample inside Windows[triggerChannel]; -1 when not triggered.</summary>
+        public int TriggerIndexInWindow;
+
+        /// <summary>Trigger-channel samples examined during the search.</summary>
+        public long Examined;
+    }
+
+    public static class TriggeredAcquisition
+    {
+        /// <summary>
+        /// Stream every source in lockstep and cut one window per channel
+        /// around the first edge crossing on the trigger channel.
+        /// </summary>
+        /// <param name="sources">Channels; all are advanced by the same sample counts.</param>
+        /// <param name="triggerChannel">Index into sources whose edge is watched.</param>
+        /// <param name="level">Trigger level (signal units).</param>
+        /// <param name="edge">Edge direction.</param>
+        /// <param name="preTrigger">Samples wanted before the trigger sample (>= 0).</param>
+        /// <param name="postTrigger">Samples wanted after and including the trigger sample (>= 1).</param>
+        /// <param name="chunkSize">Generation chunk size (>= 1; only affects memory, never the result).</param>
+        /// <param name="cancel">Polled between chunks; null for never.</param>
+        public static TriggeredCaptureResult CaptureMulti(
+            ISampleSource[] sources, int triggerChannel,
+            double level, TriggerEdge edge,
+            int preTrigger, int postTrigger,
+            int chunkSize, Func<bool> cancel)
+        {
+            if (sources == null) throw new ArgumentNullException("sources");
+            if (sources.Length == 0) throw new ArgumentException("At least one source is required.");
+            if (triggerChannel < 0 || triggerChannel >= sources.Length)
+                throw new ArgumentOutOfRangeException("triggerChannel");
+            if (sources[triggerChannel] == null)
+                throw new ArgumentNullException("sources[triggerChannel]", "The trigger source must not be null.");
+            if (postTrigger < 1) throw new ArgumentOutOfRangeException("postTrigger");
+            if (chunkSize < 1) chunkSize = 1;
+            if (preTrigger < 0) preTrigger = 0;
+
+            int n = sources.Length;
+            double fs = sources[triggerChannel].SampleRateHz;
+
+            // Bounded pre-trigger history + not-triggered tail, per channel.
+            var preRings = new CaptureBuffer[n];
+            var tailRings = new CaptureBuffer[n];
+            int ringCapacity = Math.Max(1, preTrigger);
+            int tailCapacity = Math.Max(1, preTrigger + postTrigger);
+            for (int ch = 0; ch < n; ch++)
+            {
+                string name = "trigger-pre/ch" + ch;
+                preRings[ch] = new CaptureBuffer(ringCapacity, CaptureOverflowPolicy.DropOldest, fs, name, null);
+                tailRings[ch] = new CaptureBuffer(tailCapacity, CaptureOverflowPolicy.DropOldest, fs, "trigger-tail/ch" + ch, null);
+            }
+
+            var result = new TriggeredCaptureResult
+            {
+                Windows = new double[n][],
+                Triggered = false,
+                TriggerIndexInWindow = -1,
+                Examined = 0
+            };
+
+            bool hasPrev = false;
+            double prev = 0;
+            long examined = 0;
+
+            while (true)
+            {
+                if (cancel != null && cancel()) break;
+
+                // Advance ALL channels by one chunk (lockstep keeps the
+                // channels aligned on absolute sample indices).
+                var chunks = new double[n][];
+                bool triggerExhausted = false;
+                for (int ch = 0; ch < n; ch++)
+                {
+                    chunks[ch] = sources[ch] != null ? sources[ch].Generate(chunkSize) : new double[0];
+                    if (ch == triggerChannel && chunks[ch].Length == 0) triggerExhausted = true;
+                }
+                if (triggerExhausted) break;
+                double[] triggerChunk = chunks[triggerChannel];
+                examined += triggerChunk.Length;
+
+                // Tail rings see everything (for the not-triggered result).
+                for (int ch = 0; ch < n; ch++)
+                {
+                    if (chunks[ch].Length > 0) tailRings[ch].Append(chunks[ch]);
+                }
+
+                // Find the first crossing inside this chunk. Index 0 needs
+                // the last sample of the PREVIOUS chunk (stream continuity).
+                int local = -1;
+                if (hasPrev && EdgeTrigger.IsCrossing(prev, triggerChunk[0], level, edge))
+                {
+                    local = 0;
+                }
+                else
+                {
+                    local = EdgeTrigger.Find(triggerChunk, 1, level, edge);
+                }
+
+                if (local < 0)
+                {
+                    // No trigger yet: this whole chunk is pre-trigger history.
+                    for (int ch = 0; ch < n; ch++)
+                    {
+                        if (chunks[ch].Length > 0) preRings[ch].Append(chunks[ch]);
+                    }
+                    if (triggerChunk.Length > 0)
+                    {
+                        prev = triggerChunk[triggerChunk.Length - 1];
+                        hasPrev = true;
+                    }
+                    continue;
+                }
+
+                // ---- Trigger found: absolute index T = examined - len + local.
+
+                // Samples of this chunk BEFORE the trigger belong to the
+                // pre-trigger history (aligned across channels). A channel
+                // that exhausted mid-chunk contributes what it really has.
+                if (local > 0)
+                {
+                    for (int ch = 0; ch < n; ch++)
+                    {
+                        int headLength = Math.Min(local, chunks[ch].Length);
+                        if (headLength <= 0) continue;
+                        var headCh = new double[headLength];
+                        Array.Copy(chunks[ch], 0, headCh, 0, headLength);
+                        preRings[ch].Append(headCh);
+                    }
+                }
+
+                // Assemble: pre-history ++ post (post starts AT the trigger
+                // sample and continues into freshly generated chunks).
+                // Each channel continues ONLY its own stream from here —
+                // generating other channels here would desynchronize them.
+                var windows = new double[n][];
+                int triggerIndexInWindow = -1;
+                for (int ch = 0; ch < n; ch++)
+                {
+                    double[] preSnap = preTrigger > 0 ? preRings[ch].Snapshot().Samples : new double[0];
+
+                    // Post begins at the same chunk-local index on every
+                    // channel (lockstep keeps the channels aligned).
+                    var post = new List<double>(postTrigger);
+                    for (int i = local; i < chunks[ch].Length && post.Count < postTrigger; i++)
+                    {
+                        post.Add(chunks[ch][i]);
+                    }
+
+                    // Keep generating this channel's own stream until it has
+                    // postTrigger samples, or it exhausts / the run cancels.
+                    while (post.Count < postTrigger)
+                    {
+                        if (cancel != null && cancel()) break;
+                        double[] next = sources[ch] != null ? sources[ch].Generate(chunkSize) : new double[0];
+                        if (next.Length == 0) break; // channel exhausted — honest short post
+                        for (int i = 0; i < next.Length && post.Count < postTrigger; i++)
+                        {
+                            post.Add(next[i]);
+                        }
+                    }
+
+                    var window = new double[preSnap.Length + post.Count];
+                    Array.Copy(preSnap, 0, window, 0, preSnap.Length);
+                    post.CopyTo(window, preSnap.Length);
+                    windows[ch] = window;
+
+                    if (ch == triggerChannel)
+                    {
+                        triggerIndexInWindow = preSnap.Length;
+                    }
+                }
+
+                result.Windows = windows;
+                result.Triggered = true;
+                result.TriggerIndexInWindow = triggerIndexInWindow;
+                result.Examined = examined;
+                return result;
+            }
+
+            // ---- No trigger (exhaustion or cancel): honest tail windows.
+            for (int ch = 0; ch < n; ch++)
+            {
+                result.Windows[ch] = tailRings[ch].Snapshot().Samples;
+            }
+            result.Examined = examined;
+            return result;
+        }
+    }
+}

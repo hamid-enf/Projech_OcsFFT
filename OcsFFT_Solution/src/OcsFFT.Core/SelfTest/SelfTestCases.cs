@@ -1295,4 +1295,146 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // TriggerTests (Phase 4 stage 2: edge trigger + triggered acquisition)
+    // ====================================================================
+    internal static class TriggerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Scope / edge trigger + triggered acquisition");
+
+            // --------------------------------------------------------------
+            // EdgeTrigger on hand-made arrays (exact indices).
+            // --------------------------------------------------------------
+            double[] ramp = { 0, 0.1, 0.2, 0.3, 0.2, 0.1, 0, 0.1, 0.2 };
+            SelfTest.CheckEqual(3, EdgeTrigger.Find(ramp, 1, 0.25, TriggerEdge.Rising), "rising crossing found");
+            SelfTest.CheckEqual(4, EdgeTrigger.Find(ramp, 1, 0.25, TriggerEdge.Falling), "falling crossing found");
+            SelfTest.CheckEqual(3, EdgeTrigger.Find(ramp, 1, 0.25, TriggerEdge.Both), "both finds the rising first");
+            SelfTest.CheckEqual(-1, EdgeTrigger.Find(ramp, 1, 0.9, TriggerEdge.Rising), "no crossing returns -1");
+            SelfTest.Check(EdgeTrigger.IsCrossing(0.24, 0.25, 0.25, TriggerEdge.Rising), "level sample belongs to high side");
+            SelfTest.Check(!EdgeTrigger.IsCrossing(0.25, 0.24, 0.25, TriggerEdge.Rising), "equal-to-below is not a rising edge");
+
+            // --------------------------------------------------------------
+            // Basic acquisition: sine 1 kHz @ 48 kS/s, level 0.25, rising.
+            // 48 samples/period; sample[1]=0.1305 < 0.25, sample[2]=0.2588
+            // >= 0.25 -> the trigger is at absolute index 2 (only 2 pre
+            // samples exist, so the window starts at stream position 0).
+            // --------------------------------------------------------------
+            var trig = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { SignalGenerator.Sine(48000, 1000, 1, 0, 42) },
+                0, 0.25, TriggerEdge.Rising, 100, 200, 4096, null);
+            SelfTest.Check(trig.Triggered, "acquisition triggers on rising edge");
+            SelfTest.CheckEqual(2, trig.TriggerIndexInWindow, "trigger index = first rising crossing");
+            SelfTest.CheckEqual(202, trig.Windows[0].Length, "window = available pre + post");
+
+            double[] direct = SignalGenerator.Sine(48000, 1000, 1, 0, 42).Generate(1000);
+            bool windowMatch = true;
+            for (int i = 0; i < 202; i++)
+            {
+                if (trig.Windows[0][i] != direct[i]) { windowMatch = false; break; }
+            }
+            SelfTest.Check(windowMatch, "window samples match the source stream");
+
+            // Chunk independence at the extreme: chunk = 1 makes every
+            // stream position a chunk boundary.
+            var trigTiny = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { SignalGenerator.Sine(48000, 1000, 1, 0, 42) },
+                0, 0.25, TriggerEdge.Rising, 100, 200, 1, null);
+            bool identical = trigTiny.Triggered
+                && trigTiny.TriggerIndexInWindow == trig.TriggerIndexInWindow
+                && trigTiny.Windows[0].Length == trig.Windows[0].Length;
+            for (int i = 0; identical && i < trig.Windows[0].Length; i++)
+            {
+                if (trigTiny.Windows[0][i] != trig.Windows[0][i]) identical = false;
+            }
+            SelfTest.Check(identical, "trigger result independent of chunk size (chunk=1)");
+
+            // --------------------------------------------------------------
+            // Mid-stream trigger (phase 180: -sin first rises through 0.25
+            // at sample 26) with FULL pre-history available.
+            // --------------------------------------------------------------
+            var trigLate = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { new SignalGenerator(48000, new[] { new Tone(1000, 1, 180) }, 0, 0, 42) },
+                0, 0.25, TriggerEdge.Rising, 10, 10, 4096, null);
+            SelfTest.Check(trigLate.Triggered && trigLate.TriggerIndexInWindow == 10,
+                "late trigger keeps full pre-history");
+            SelfTest.CheckEqual(20, trigLate.Windows[0].Length, "late window = pre + post");
+            double[] lateDirect = new SignalGenerator(48000, new[] { new Tone(1000, 1, 180) }, 0, 0, 42).Generate(200);
+            SelfTest.Check(trigLate.Windows[0][10] == lateDirect[26] && trigLate.Windows[0][0] == lateDirect[16],
+                "late window is the exact stream slice [T-pre, T+post)");
+
+            // --------------------------------------------------------------
+            // Multi-channel alignment: channel 2's window must be the SAME
+            // absolute slice of its own stream.
+            // --------------------------------------------------------------
+            var multi = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[]
+                {
+                    new SignalGenerator(48000, new[] { new Tone(1000, 1, 180) }, 0, 0, 42),
+                    new SignalGenerator(48000, new[] { new Tone(700, 0.5, 30) }, 0, 0, 43)
+                },
+                0, 0.25, TriggerEdge.Rising, 10, 10, 777, null);
+            double[] directB = new SignalGenerator(48000, new[] { new Tone(700, 0.5, 30) }, 0, 0, 43).Generate(200);
+            bool aligned = multi.Triggered && multi.Windows[1].Length == 20;
+            for (int i = 0; aligned && i < 20; i++)
+            {
+                if (multi.Windows[1][i] != directB[16 + i]) aligned = false;
+            }
+            SelfTest.Check(aligned, "multi-channel windows aligned on absolute indices");
+
+            // --------------------------------------------------------------
+            // Zero pre-trigger: the window begins AT the trigger sample.
+            // --------------------------------------------------------------
+            var preZero = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { SignalGenerator.Sine(48000, 1000, 1, 0, 42) },
+                0, 0.25, TriggerEdge.Rising, 0, 50, 4096, null);
+            SelfTest.Check(preZero.Triggered && preZero.TriggerIndexInWindow == 0 && preZero.Windows[0].Length == 50,
+                "zero pre-trigger window starts at the trigger sample");
+            SelfTest.Check(preZero.Windows[0][0] == direct[2], "zero-pre window begins with the trigger sample");
+
+            // --------------------------------------------------------------
+            // No trigger on a finite source: honest tail, nothing fabricated.
+            // --------------------------------------------------------------
+            double[] dcTable = new double[50];
+            for (int i = 0; i < dcTable.Length; i++) dcTable[i] = 1.0;
+            var dc = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { new ArbitrarySignal(dcTable, 1000, false) },
+                0, 2.5, TriggerEdge.Rising, 10, 10, 64, null);
+            SelfTest.Check(!dc.Triggered && dc.TriggerIndexInWindow == -1, "finite DC source never triggers");
+            SelfTest.Check(dc.Windows[0].Length == 20, "no-trigger returns honest tail window");
+            bool allOne = true;
+            foreach (double v in dc.Windows[0])
+            {
+                if (v != 1.0) { allOne = false; break; }
+            }
+            SelfTest.Check(allOne, "no-trigger tail contains real samples");
+
+            // --------------------------------------------------------------
+            // Cancellation is polled between chunks.
+            // --------------------------------------------------------------
+            int polls = 0;
+            var cancelled = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] { SignalGenerator.Sine(48000, 1000, 1, 0, 42) },
+                0, 2.5, TriggerEdge.Rising, 10, 10, 128,
+                delegate { polls++; return polls > 2; });
+            SelfTest.Check(!cancelled.Triggered && cancelled.Windows[0].Length == 20,
+                "cancellation honoured (honest tail)");
+
+            // --------------------------------------------------------------
+            // Validation.
+            // --------------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { TriggeredAcquisition.CaptureMulti(
+                    new ISampleSource[] { SignalGenerator.Sine(48000, 1000, 1, 0, 42) },
+                    1, 0, TriggerEdge.Rising, 1, 1, 64, null); },
+                "invalid trigger channel rejected");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { TriggeredAcquisition.CaptureMulti(
+                    new ISampleSource[] { SignalGenerator.Sine(48000, 1000, 1, 0, 42) },
+                    0, 0, TriggerEdge.Rising, 1, 0, 64, null); },
+                "zero post-trigger rejected");
+        }
+    }
+
 }

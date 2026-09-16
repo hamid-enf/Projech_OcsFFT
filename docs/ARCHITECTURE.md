@@ -302,3 +302,26 @@ references SciChart directly — every chart goes through a
 SciChart API usage is pinned to the verified set (doc-XML-verified
 additions this phase: `AxisCore.VisibleRange`, `SciChart.Data.Model.
 DoubleRange`, `AxisCore.DrawLabels`).
+
+**Trigger engine (stage 4.2)** (`Core/Signals/EdgeTrigger.cs` +
+`Core/Signals/TriggeredAcquisition.cs`): the crossing rule is a pure
+per-sample-pair function (rising: prev < level && cur >= level — the
+level sample belongs to the high side). `CaptureMulti` streams every
+channel in lockstep (same sample counts) and, when the trigger channel
+crosses, cuts one window [T−pre, T+post) from EVERY channel's real
+stream at the same absolute sample indices. Pre-trigger history lives
+in per-channel CaptureBuffer rings (DropOldest) — memory is bounded by
+`pre` samples per channel no matter how long the scope waits for a
+trigger. No-trigger (exhaustion/cancel) returns honest tail windows.
+Chunk-invariance is self-tested down to chunk size 1 (every position a
+chunk boundary).
+
+**Scope display semantics (stage 4.2)**: manual timebase (s/div,
+10-division window, trigger centred at t=0 via the chart façade's
+time-origin overload) and manual vertical scale (V/div + position,
+8-division graticule, y_display = (raw − position) / Vdiv — the DATA is
+never modified, only the drawn transform). Vertical settings apply
+live; source/trigger changes restart acquisition. `.enfcap` replay
+loads a capture into the scope: trigger-aligned window in Triggered
+mode, full decimated view otherwise; measurements always come from the
+real samples shown.

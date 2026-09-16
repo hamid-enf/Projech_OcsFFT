@@ -1,26 +1,35 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
-// Phase 4 analog instrument, stage 1: four channels (CH1..CH4) over one
-// shared time axis in rolling mode. Per channel: enable + declared test
-// source (sine/square/triangle/sawtooth/noise/DC with frequency,
-// amplitude, offset, duty, noise). Live measurements (Vpp/min/max/mean/
-// RMS/frequency/duty) are computed by RunningMeasurements on the REAL
-// sample stream; the status line reports the achieved throughput per
-// channel so the point budget is transparent, never silently slowed.
+// Phase 4 analog instrument, stage 2: a real scope front-end.
+//   * Modes: Rolling (free-run FIFO, stage 4.1) and Triggered — the
+//     EdgeTrigger/TriggeredAcquisition engine (Core/Signals) cuts one
+//     window per channel out of the REAL stream, aligned on the same
+//     absolute sample indices, centred on the trigger sample.
+//   * Manual timebase: 10-division window derived from s/div.
+//   * Manual vertical: V/div + position per channel on an 8-division
+//     graticule (y_display = (raw - position) / Vdiv); "Auto-scale Y"
+//     falls back to auto-fitting. Vertical settings apply LIVE.
+//   * .enfcap replay: open a capture file into this view (trigger-
+//     aligned window in Triggered mode, full decimated view otherwise).
 //
-// Stage 2 (next): manual V/div + s/div, edge trigger, cursors, capture
-// (Single) and .enfcap replay into this view. The chart is the
-// SimpleLineChart façade -- this file never touches SciChart.
+// Source config edits while running restart acquisition (probe-rewire
+// semantics); trigger settings are read at arm time. The chart is the
+// SimpleLineChart façade — this file never touches SciChart.
+//
+// Stage 4.3 (next): cursors, persistence, XY, digital-side triggering.
 // =====================================================================
 
 using System;
 using System.Globalization;
+using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting;
@@ -30,10 +39,24 @@ namespace Enf.OcsFFT.App.Views
     public partial class OscilloscopeWindow : Window
     {
         private const int MetricCount = 8;
+        private const long MaxWindowSamples = 2000000;
+        private const long MinWindowSamples = 256;
+        private const int GraticuleHalfDivisions = 4; // 8-division grid
 
         private static readonly string[] MetricNames =
         {
             "Samples", "Vpp", "Vmin", "Vmax", "Mean", "RMS", "Frequency", "Duty"
+        };
+
+        private static readonly double[] VdivValues =
+        {
+            0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5
+        };
+
+        private static readonly double[] SdivValues =
+        {
+            1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4,
+            1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1.0
         };
 
         private readonly PerformanceProfile _profile;
@@ -48,15 +71,38 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox[] _offset;
         private readonly TextBox[] _duty;
         private readonly TextBox[] _noise;
+        private readonly ComboBox[] _vdiv;
+        private readonly TextBox[] _position;
 
         private readonly ISampleSource[] _sources = new ISampleSource[ChannelCatalog.AnalogInputCount];
         private readonly RunningMeasurements[] _measurements = new RunningMeasurements[ChannelCatalog.AnalogInputCount];
         private readonly TextBlock[,] _cells = new TextBlock[MetricCount, ChannelCatalog.AnalogInputCount];
 
         private bool _running;
+        private bool _triggerMode;          // current acquisition mode
         private int _pointsPerTick;
         private int _enabledCount;
         private double _activeSampleRate;
+
+        // Triggered acquisition state (arm-time snapshot). The
+        // generation counter invalidates dispatcher callbacks that a
+        // STOPPED trigger task may still have queued (BeginInvoke is
+        // asynchronous; the old task can outlive its Stop by one callback).
+        private volatile bool _stopTriggered;
+        private volatile int _triggerGeneration;
+        private Task _triggerTask;
+        private bool _singleShot;
+        private int _captureCount;
+        private int _trigChannel;
+        private double _trigLevel;
+        private TriggerEdge _trigEdge;
+        private int _preSamples;
+        private int _postSamples;
+        private string _lastTriggerStatus = "";
+
+        // Loaded capture (.enfcap replay).
+        private CaptureData _loadedCapture;
+        private string _loadedFileName;
 
         public OscilloscopeWindow(PerformanceProfile profile)
         {
@@ -70,15 +116,14 @@ namespace Enf.OcsFFT.App.Views
             _offset = new[] { Ch1Offset, Ch2Offset, Ch3Offset, Ch4Offset };
             _duty = new[] { Ch1Duty, Ch2Duty, Ch3Duty, Ch4Duty };
             _noise = new[] { Ch1Noise, Ch2Noise, Ch3Noise, Ch4Noise };
+            _vdiv = new[] { Ch1Vdiv, Ch2Vdiv, Ch3Vdiv, Ch4Vdiv };
+            _position = new[] { Ch1Position, Ch2Position, Ch3Position, Ch4Position };
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch] = new RunningMeasurements();
             }
 
             BuildMeasurementGrid();
-
-            // Show the selected rate on the status line before the first Run.
-            _activeSampleRate = SelectedSampleRate();
 
             _streamTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
@@ -147,7 +192,54 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // Run / Stop
+        // Vertical transform (live settings, applied in every mode)
+        // ==================================================================
+        private double VdivOf(int ch)
+        {
+            int index = _vdiv[ch].SelectedIndex;
+            return (index >= 0 && index < VdivValues.Length) ? VdivValues[index] : 0.5;
+        }
+
+        private double PositionOf(int ch)
+        {
+            double value;
+            if (!double.TryParse((_position[ch].Text ?? "").Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value))
+            {
+                value = 0;
+            }
+            return value;
+        }
+
+        /// <summary>Raw volts -> graticule divisions: (raw - position) / Vdiv.</summary>
+        private double[] Transform(int ch, double[] raw)
+        {
+            double vdiv = VdivOf(ch);
+            double position = PositionOf(ch);
+            double[] result = new double[raw.Length];
+            for (int i = 0; i < raw.Length; i++)
+            {
+                result[i] = (raw[i] - position) / vdiv;
+            }
+            return result;
+        }
+
+        private bool AutoScaleY
+        {
+            get { return AutoScaleCheck.IsChecked == true; }
+        }
+
+        private void ApplyGraticule()
+        {
+            ScopeChart.SetAxisAutoRange(_triggerMode ? false : true, AutoScaleY);
+            if (!AutoScaleY)
+            {
+                ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
+            }
+        }
+
+        // ==================================================================
+        // Run / Stop / Single
         // ==================================================================
         private void OnRunStop(object sender, RoutedEventArgs e)
         {
@@ -156,7 +248,27 @@ namespace Enf.OcsFFT.App.Views
                 Stop("Stopped.");
                 return;
             }
+            if (ModeCombo.SelectedIndex == 1)
+            {
+                StartTriggered(false);
+            }
+            else
+            {
+                StartRolling();
+            }
+        }
 
+        private void OnSingle(object sender, RoutedEventArgs e)
+        {
+            if (_running)
+            {
+                Stop(null);
+            }
+            StartTriggered(true);
+        }
+
+        private void StartRolling()
+        {
             string error;
             if (!TryBuildSources(out error))
             {
@@ -169,19 +281,163 @@ namespace Enf.OcsFFT.App.Views
                 _measurements[ch].Reset();
             }
 
-            // Bounded budgets from the performance tier (industrial rule:
-            // never strain the system silently; achieved throughput is
-            // reported on the status line).
+            _triggerMode = false;
+            _lastTriggerStatus = "";
             _pointsPerTick = Math.Max(1000, Math.Min(100000,
                 _profile.ScopeMaxPointsPerRender / 10 / Math.Max(1, _enabledCount)));
             ScopeChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
-            ScopeChart.AutoRangeEnabled = AutoRangeCheck.IsChecked == true;
+            ApplyGraticule();
 
             _fps.Reset();
             _running = true;
             RunButton.Content = "Stop";
             ConfigHint.Text = "";
             _streamTimer.Start();
+            UpdateStatus();
+        }
+
+        private void StartTriggered(bool single)
+        {
+            string error;
+            if (!TryBuildSources(out error))
+            {
+                ConfigHint.Text = error;
+                return;
+            }
+
+            _trigChannel = Math.Max(0, TrigChannelCombo.SelectedIndex);
+            if (_sources[_trigChannel] == null)
+            {
+                ConfigHint.Text = "Trigger channel " + ChannelCatalog.AnalogInputName(_trigChannel)
+                    + " is disabled — enable it or pick another channel.";
+                return;
+            }
+
+            error = null;
+            _trigLevel = Parse(TrigLevelBox.Text, 0, ref error, "trigger level");
+            if (error != null)
+            {
+                ConfigHint.Text = error;
+                return;
+            }
+            int edgeIndex = TrigEdgeCombo.SelectedIndex;
+            _trigEdge = edgeIndex == 1 ? TriggerEdge.Falling : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
+
+            _activeSampleRate = SelectedSampleRate();
+            long window = WindowSamples(_activeSampleRate);
+            _postSamples = (int)(window / 2);
+            _preSamples = (int)(window - _postSamples);
+
+            _triggerMode = true;
+            _singleShot = single;
+            _stopTriggered = false;
+            _captureCount = 0;
+            _lastTriggerStatus = "armed";
+            _streamTimer.Stop();
+
+            _running = true;
+            RunButton.Content = "Stop";
+            ConfigHint.Text = "";
+            int generation = ++_triggerGeneration;
+            _triggerTask = Task.Run(delegate { TriggerLoop(generation); });
+            UpdateStatus();
+        }
+
+        private long WindowSamples(double sampleRateHz)
+        {
+            int index = SdivCombo.SelectedIndex;
+            double sdiv = (index >= 0 && index < SdivValues.Length) ? SdivValues[index] : 2e-4;
+            long window = (long)Math.Round(10.0 * sdiv * sampleRateHz);
+            if (window < MinWindowSamples) window = MinWindowSamples;
+            if (window > MaxWindowSamples) window = MaxWindowSamples;
+            return window;
+        }
+
+        private void TriggerLoop(int generation)
+        {
+            while (!_stopTriggered)
+            {
+                TriggeredCaptureResult result = null;
+                try
+                {
+                    result = TriggeredAcquisition.CaptureMulti(
+                        _sources, _trigChannel, _trigLevel, _trigEdge,
+                        _preSamples, _postSamples, 4096,
+                        delegate { return _stopTriggered; });
+                }
+                catch (Exception ex)
+                {
+                    string message = ex.Message;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        ConfigHint.Text = "Triggered acquisition failed: " + message;
+                    }));
+                    break;
+                }
+
+                TriggeredCaptureResult captured = result;
+                int capturedGeneration = generation;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (capturedGeneration == _triggerGeneration)
+                    {
+                        DisplayTriggered(captured);
+                    }
+                }));
+
+                if (_singleShot)
+                {
+                    break;
+                }
+                System.Threading.Thread.Sleep(40); // re-arm pacing
+            }
+
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (generation != _triggerGeneration) return; // a newer run owns the UI
+                _running = false;
+                RunButton.Content = "Run";
+                UpdateStatus();
+            }));
+        }
+
+        private void DisplayTriggered(TriggeredCaptureResult result)
+        {
+            if (!_running || result == null || result.Windows == null)
+            {
+                return;
+            }
+
+            _captureCount++;
+            ApplyGraticule();
+
+            int maxWindowLength = 1;
+            for (int ch = 0; ch < result.Windows.Length && ch < _sources.Length; ch++)
+            {
+                double[] window = result.Windows[ch];
+                if (window == null || window.Length == 0 || _sources[ch] == null)
+                {
+                    continue;
+                }
+                if (window.Length > maxWindowLength) maxWindowLength = window.Length;
+
+                int pre = result.Triggered ? result.TriggerIndexInWindow : 0;
+                double t0 = -pre / _activeSampleRate;
+                ScopeChart.SetLineData(ch, Transform(ch, window), _activeSampleRate, t0,
+                    _profile.ScopeMaxPointsPerRender);
+
+                _measurements[ch].Reset();
+                _measurements[ch].Add(window);
+            }
+
+            int preForRange = result.Triggered ? result.TriggerIndexInWindow : 0;
+            double rangeStart = -preForRange / _activeSampleRate;
+            ScopeChart.SetXRange(rangeStart, rangeStart + maxWindowLength / _activeSampleRate);
+
+            _lastTriggerStatus = result.Triggered
+                ? "TRIGGERED (T at " + result.TriggerIndexInWindow + " of "
+                  + maxWindowLength + ", examined " + result.Examined + " samples)"
+                : "NO TRIGGER — tail shown (source exhausted or stopped)";
             UpdateStatus();
         }
 
@@ -264,6 +520,15 @@ namespace Enf.OcsFFT.App.Views
         private void Stop(string reason)
         {
             _streamTimer.Stop();
+            _stopTriggered = true;
+            _triggerGeneration++; // invalidate any queued callbacks from the task
+            if (_triggerTask != null)
+            {
+                Task task = _triggerTask;
+                _triggerTask = null;
+                try { task.Wait(1500); }
+                catch (Exception) { }
+            }
             _running = false;
             RunButton.Content = "Run";
             ScopeChart.EndStream();
@@ -275,11 +540,11 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // Streaming
+        // Rolling streaming
         // ==================================================================
         private void OnStreamTick(object sender, EventArgs e)
         {
-            if (!_running) return;
+            if (!_running || _triggerMode) return;
 
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -289,7 +554,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] chunk = source.Generate(_pointsPerTick);
                 if (chunk.Length == 0) continue;
 
-                ScopeChart.AppendStream(ch, chunk, _activeSampleRate);
+                ScopeChart.AppendStream(ch, Transform(ch, chunk), _activeSampleRate);
                 _measurements[ch].Add(chunk);
                 _fps.AddPoints(chunk.Length);
             }
@@ -298,6 +563,101 @@ namespace Enf.OcsFFT.App.Views
         private void OnCompositionFrame(object sender, EventArgs e)
         {
             _fps.Frame();
+        }
+
+        // ==================================================================
+        // .enfcap replay
+        // ==================================================================
+        private void OnOpenCapture(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            CaptureData loaded;
+            try
+            {
+                loaded = CaptureFile.Load(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Could not open capture: " + ex.Message;
+                return;
+            }
+
+            if (_running)
+            {
+                Stop(null);
+            }
+
+            _loadedCapture = loaded;
+            _loadedFileName = Path.GetFileName(dialog.FileName);
+            DisplayLoadedCapture();
+        }
+
+        private void DisplayLoadedCapture()
+        {
+            if (_loadedCapture == null || _loadedCapture.Samples == null
+                || _loadedCapture.Samples.Length == 0)
+            {
+                return;
+            }
+
+            double[] samples = _loadedCapture.Samples;
+            double fs = _loadedCapture.SampleRateHz;
+            _activeSampleRate = fs;
+
+            // In Triggered mode, align the view on the first edge found in
+            // the FILE with the current trigger settings.
+            double[] view = samples;
+            int pre = 0;
+            bool aligned = false;
+            if (ModeCombo.SelectedIndex == 1 && samples.Length > 1)
+            {
+                string parseError = null;
+                double level = Parse(TrigLevelBox.Text, 0, ref parseError, "trigger level");
+                int edgeIndex = TrigEdgeCombo.SelectedIndex;
+                TriggerEdge edge = edgeIndex == 1 ? TriggerEdge.Falling
+                    : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
+                int t = EdgeTrigger.Find(samples, 1, level, edge);
+                if (t >= 0)
+                {
+                    long window = WindowSamples(fs);
+                    int wPre = (int)(window / 2);
+                    int start = Math.Max(0, t - wPre);
+                    int length = (int)Math.Min(samples.Length - start, window);
+                    if (length >= 2)
+                    {
+                        view = new double[length];
+                        Array.Copy(samples, start, view, 0, length);
+                        pre = t - start;
+                        aligned = true;
+                    }
+                }
+            }
+
+            _triggerMode = true; // static view semantics (fixed X window)
+            ApplyGraticule();
+            ScopeChart.ClearAll();
+            double t0 = -pre / fs;
+            ScopeChart.SetXRange(t0, t0 + view.Length / fs);
+            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+
+            for (int ch = 0; ch < _measurements.Length; ch++)
+            {
+                _measurements[ch].Reset();
+            }
+            _measurements[0].Add(view);
+
+            ConfigHint.Text = "File: " + _loadedFileName
+                + "  ·  " + samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatRate(fs) + "S/s"
+                + "  ·  " + _loadedCapture.SourceType
+                + (aligned ? "  ·  trigger-aligned view" : "  ·  full capture (decimated)");
+            _lastTriggerStatus = aligned ? "FILE TRIGGER-ALIGNED" : "FILE full view";
+            UpdateStatus();
         }
 
         // ==================================================================
@@ -310,13 +670,28 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateStatus()
         {
-            double achievedPerChannel = _enabledCount > 0 ? _fps.PointsPerSecond / _enabledCount : 0;
             string tier = _profile.Tier.Label();
-            StatusText.Text =
-                "profile " + tier +
-                "  |  fs " + FormatRate(_activeSampleRate) + "S/s" +
-                "  |  achieved " + FormatRate(achievedPerChannel) + "S/s per channel" +
-                "  |  " + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture) + " FPS";
+            if (_running && _triggerMode)
+            {
+                StatusText.Text =
+                    "profile " + tier +
+                    "  |  TRIGGERED MODE " + (_singleShot ? "(single)" : "(continuous)")
+                    + "  |  fs " + FormatRate(_activeSampleRate) + "S/s"
+                    + "  |  window " + (_preSamples + _postSamples).ToString("N0", CultureInfo.InvariantCulture)
+                    + " (pre " + _preSamples + " / post " + _postSamples + ")"
+                    + "  |  capture #" + _captureCount
+                    + "  |  " + _lastTriggerStatus;
+            }
+            else
+            {
+                double achievedPerChannel = _enabledCount > 0 ? _fps.PointsPerSecond / _enabledCount : 0;
+                StatusText.Text =
+                    "profile " + tier +
+                    "  |  fs " + FormatRate(_activeSampleRate) + "S/s" +
+                    "  |  achieved " + FormatRate(achievedPerChannel) + "S/s per channel" +
+                    "  |  " + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture) + " FPS"
+                    + ((_lastTriggerStatus.Length > 0 && !_running) ? "  |  " + _lastTriggerStatus : "");
+            }
 
             for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
             {
@@ -361,7 +736,8 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // Config edits (restart acquisition, like rewiring a probe)
+        // Config edits (restart acquisition, like rewiring a probe).
+        // V/div and Position apply LIVE (read on the UI thread per frame).
         // ==================================================================
         private void OnParameterTextChanged(object sender, TextChangedEventArgs e)
         {
@@ -378,19 +754,30 @@ namespace Enf.OcsFFT.App.Views
             ConfigChanged();
         }
 
+        private void OnAcquisitionConfigChanged(object sender, RoutedEventArgs e)
+        {
+            ConfigChanged();
+        }
+
         private void ConfigChanged()
         {
             if (_running)
             {
-                Stop("Configuration changed \u2014 press Run to restart acquisition.");
+                Stop("Configuration changed \u2014 press Run (or Single) to restart acquisition.");
             }
         }
 
-        private void OnAutoRangeChanged(object sender, RoutedEventArgs e)
+        private void OnAutoScaleChanged(object sender, RoutedEventArgs e)
         {
-            // Fires during XAML parsing before the chart exists; guard.
             if (ScopeChart == null) return;
-            ScopeChart.AutoRangeEnabled = AutoRangeCheck.IsChecked == true;
+            if (_running)
+            {
+                ApplyGraticule();
+            }
+            else if (_loadedCapture != null)
+            {
+                DisplayLoadedCapture();
+            }
         }
 
         private void OnClear(object sender, RoutedEventArgs e)
@@ -401,6 +788,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 _measurements[ch].Reset();
             }
+            _loadedCapture = null;
+            _loadedFileName = null;
+            _lastTriggerStatus = "";
             ConfigHint.Text = "";
             UpdateStatus();
         }
@@ -408,6 +798,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnWindowClosed(object sender, EventArgs e)
         {
             _running = false;
+            _stopTriggered = true;
             _streamTimer.Stop();
             _statusTimer.Stop();
             CompositionTarget.Rendering -= OnCompositionFrame;

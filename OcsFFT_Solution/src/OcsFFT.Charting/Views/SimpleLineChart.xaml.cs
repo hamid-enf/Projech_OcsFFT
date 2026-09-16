@@ -39,9 +39,19 @@ namespace Enf.OcsFFT.Charting.Views
         // ------------------------------------------------------------------
         /// <summary>
         /// Replace the data of one line (static view). Samples are spaced at
-        /// 1 / sampleRateHz seconds; decimated to maxPoints for drawing.
+        /// 1 / sampleRateHz seconds starting at t=0; decimated to maxPoints.
         /// </summary>
         public void SetLineData(int line, double[] samples, double sampleRateHz, int maxPoints)
+        {
+            SetLineData(line, samples, sampleRateHz, 0.0, maxPoints);
+        }
+
+        /// <summary>
+        /// Replace the data of one line (static view) with an explicit
+        /// time-axis origin (trigger-centred views: pass
+        /// t0 = -preTrigger / sampleRateHz so the trigger sample is t=0).
+        /// </summary>
+        public void SetLineData(int line, double[] samples, double sampleRateHz, double t0Seconds, int maxPoints)
         {
             CheckLine(line);
             if (samples == null) throw new ArgumentNullException("samples");
@@ -56,7 +66,7 @@ namespace Enf.OcsFFT.Charting.Views
             for (int i = 0; i < drawn; i++)
             {
                 int index = i * stride;
-                x[i] = index / sampleRateHz;
+                x[i] = t0Seconds + index / sampleRateHz;
                 y[i] = samples[index];
             }
             series.Append(x, y);
@@ -151,6 +161,34 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         private bool _autoRangeEnabled = true;
+
+        /// <summary>
+        /// Independent auto-range control per axis (rolling scopes want
+        /// X auto + Y pinned to the graticule). AutoRangeEnabled keeps
+        /// toggling both for existing callers.
+        /// </summary>
+        public void SetAxisAutoRange(bool xAxis, bool yAxis)
+        {
+            _autoRangeEnabled = xAxis && yAxis;
+            AutoRange xMode = xAxis ? AutoRange.Always : AutoRange.Never;
+            AutoRange yMode = yAxis ? AutoRange.Always : AutoRange.Never;
+            ((NumericAxis)Chart.XAxis).AutoRange = xMode;
+            ((NumericAxis)Chart.YAxis).AutoRange = yMode;
+        }
+
+        /// <summary>Pin the X axis to a fixed range (turn X auto-range off first).</summary>
+        public void SetXRange(double min, double max)
+        {
+            if (max <= min) throw new ArgumentOutOfRangeException("max");
+            ((NumericAxis)Chart.XAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
+        }
+
+        /// <summary>Pin the Y axis to a fixed range (turn Y auto-range off first).</summary>
+        public void SetYRange(double min, double max)
+        {
+            if (max <= min) throw new ArgumentOutOfRangeException("max");
+            ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
+        }
 
         private void CheckLine(int line)
         {

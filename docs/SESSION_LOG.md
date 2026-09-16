@@ -583,8 +583,6 @@ Corroborating model facts (official SciChart v6+ licensing docs): developer mach
 
 **Stage 4.1 test recipe (ENF):** pull → rebuild → 1) View → Oscilloscope → Run: 4 coloured traces, CH1 column shows ≈1 MHz / Vpp≈2; 2) edit CH2 duty to 0.75 → acquisition restarts (hint text), Run again; 3) View → Digital inputs → Run: 10 PWM lanes, change pattern to Binary counter → dense edge rendering; 4) Tools → Run self-test — all green (~200 checks).
 
-**Next session should:** ENF hands-on test of stage 4.1 → fix anything → stage 4.2 (manual V/div + s/div, edge trigger, .enfcap replay into the scope, deep-memory strategy).
-
 ---
 
 ## Session 3.11 — 2026-09-16 — "Run round 17: first full self-test run — 1 real bug + 9 stale tests"
@@ -628,6 +626,28 @@ Corroborating model facts (official SciChart v6+ licensing docs): developer mach
 **Next session should:** ENF: pull → rebuild → Tools → Run self-test → expect **`Failed: 0`** (~253 checks). Then stage 4.2 (manual V/div + s/div, edge trigger, .enfcap replay into the scope, deep-memory strategy).
 
 ---
+
+## Session 3.13 — 2026-09-16 — "Phase 4 stage 2: the scope becomes a scope — trigger, timebase, V/div, replay"
+
+**ENF's run:** `Passed: 260, Failed: 0` — the suite is fully green on a real machine for the first time (three real bugs found and fixed on the way: licence, .enfcap offsets, decimal/double). Phase 4.1 accepted.
+
+**Delivered — stage 4.2:**
+
+1. `Core/Signals/EdgeTrigger.cs` — the crossing rule as a pure per-sample-pair function (rising: prev < level && cur >= level; the level sample belongs to the high side) + `Find` over arrays.
+2. `Core/Signals/TriggeredAcquisition.cs` — `CaptureMulti(sources, triggerChannel, level, edge, pre, post, chunk, cancel)`: all channels stream in LOCKSTEP; when the trigger channel crosses, one window [T−pre, T+post) is cut from EVERY channel's real stream at the same absolute indices (pre-trigger history lives in per-channel `CaptureBuffer` rings — bounded memory however long the scope waits). Honest no-trigger tails on exhaustion/cancel. Chunk-invariant by construction.
+3. `SimpleLineChart` façade additions (verified API only): `SetLineData` overload with a time origin (trigger-centred X: t0 = −pre/fs), `SetXRange`/`SetYRange` (`AxisCore.VisibleRange` + `DoubleRange`), per-axis auto-range (`SetAxisAutoRange`).
+4. `OscilloscopeWindow` stage 2: **Triggered mode** (Run = continuous re-arm at ~25 captures/s, Single = one-shot; trigger channel/edge/level; window = 10 × s/div with the trigger centred, clamped 256..2 M samples); **manual timebase** (s/div 1 µs..1 s, 1-2-5); **manual vertical** (V/div 1 mV..5 V + position per channel on an 8-division graticule, y = (raw − position)/Vdiv, applies LIVE; Auto-scale Y fallback); **.enfcap replay** (Open → trigger-aligned window in Triggered mode, full decimated view otherwise; measurements from the real file samples — the acceptance path for "10 M-point capture displays smoothly").
+5. Self-tests: `TriggerTests` registered (+23 checks → suite ≈ 283): exact crossing indices, early/mid-stream/zero-pre triggers, exact stream-slice windows, **chunk-invariance at chunk=1**, multi-channel alignment against independently generated streams, honest tails, cancellation, validation throws.
+6. Concurrency care: trigger loop runs on a background task with a generation counter — dispatcher callbacks queued by a STOPPED task can never clobber the UI state of a newly armed run (found in self-review, not on ENF's machine).
+
+**Verification before shipping:** the whole trigger math was simulated in Python against the exact C# assertions (sine crossing at sample 2; phase-180 first rising crossing at 26; multi windows = dA[16:36]/dB[16:36]; chunk 1/777/4096 identical) — this caught a wrong test expectation (falling index 4, not 5) and confirmed the multi-alignment design before ENF's build.
+
+**Stage 4.2 test recipe (ENF):** pull → rebuild → 1) self-test (≈283, Failed: 0); 2) Oscilloscope → Mode **Triggered**, Run → waveform FREEZES centred on the CH1 rising edge at t=0, capture counter increments; 3) change trigger edge/level → restart, view re-centres; 4) **Single** → one capture, Run state resets; 5) V/div of CH1 → 100 mV → trace expands live (8-division graticule); position → shifts; 6) Signal Lab → record 1 s @ 48 k → Save → Oscilloscope → Open .enfcap… → full capture + measurements; 7) Rolling mode still works as in 4.1.
+
+**Next session should:** ENF hands-on stage 4.2 → fixes if any → stage 4.3 (cursors, persistence, XY, digital-side trigger) or Phase 5 FFT kickoff per ENF's preference.
+
+---
+
 
 <!-- Template for future sessions:
 

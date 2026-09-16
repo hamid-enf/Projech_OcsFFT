@@ -72,6 +72,7 @@ namespace Enf.OcsFFT.Core
             RunCase("CaptureRecorder", CaptureRecorderTests.Run);
             RunCase("Channels/recipes", DigitalAndRecipeTests.Run);
             RunCase("Scope", ScopeViewTests.Run);
+            RunCase("Trigger", TriggerTests.Run);
 
             var result = new SelfTestResult
             {
