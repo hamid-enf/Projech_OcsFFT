@@ -28,14 +28,22 @@ namespace Enf.OcsFFT.App.Services
 
     public sealed class SerialService : IDisposable
     {
+        /// <summary>Default per-frame render budget (Balanced tier).</summary>
+        public const int DefaultMaxBytesPerFrame = 512 * 1024;
+
+        /// <summary>Default frame tick (Balanced tier).</summary>
+        public const double DefaultFrameIntervalMs = 33;
+
         /// <summary>
         /// Per-frame render budget: at most this many RX bytes are handed to
         /// the UI in a single tick. The remainder stays in the aggregator —
-        /// bounded latency, no unbounded frame cost.
+        /// bounded latency, no unbounded frame cost. Tuned by the
+        /// performance profile (see Performance.cs).
         /// </summary>
-        public const int MaxBytesPerFrame = 512 * 1024;
+        public int MaxBytesPerFrame { get; private set; }
 
-        public const double FrameIntervalMs = 33;
+        /// <summary>Current frame tick interval in ms.</summary>
+        public double FrameIntervalMs { get; private set; }
 
         private readonly DispatcherTimer _timer;
         private readonly RxAggregator _rx = new RxAggregator();
@@ -61,12 +69,28 @@ namespace Enf.OcsFFT.App.Services
 
         public SerialService()
         {
+            MaxBytesPerFrame = DefaultMaxBytesPerFrame;
+            FrameIntervalMs = DefaultFrameIntervalMs;
             _timer = new DispatcherTimer(DispatcherPriority.Background)
             {
                 Interval = TimeSpan.FromMilliseconds(FrameIntervalMs)
             };
             _timer.Tick += OnTimerTick;
             _timer.Start();
+        }
+
+        /// <summary>
+        /// Apply a performance profile: adapts the frame tick and the
+        /// per-frame drain budget to the machine/tier. Values are clamped so
+        /// no profile can destabilise the UI.
+        /// </summary>
+        public void ApplyProfile(PerformanceProfile profile)
+        {
+            if (profile == null) return;
+            FrameIntervalMs = Math.Max(4.0, Math.Min(100.0, profile.FrameIntervalMs));
+            MaxBytesPerFrame = Math.Max(16 * 1024, Math.Min(4 * 1024 * 1024, profile.SerialMaxBytesPerFrame));
+            _timer.Interval = TimeSpan.FromMilliseconds(FrameIntervalMs);
+            Log.Info("Performance profile applied: " + profile.Describe());
         }
 
         // ------------------------------------------------------------------

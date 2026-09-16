@@ -46,6 +46,7 @@ namespace Enf.OcsFFT.Core.Tests
                 LicensingTests.Run();
                 LoopbackTests.Run();
                 StatsTests.Run();
+                PerformanceTests.Run();
             }
             catch (Exception ex)
             {
@@ -643,5 +644,74 @@ namespace Enf.OcsFFT.Core.Tests
             Program.Check(Format.Bytes(2048).StartsWith("2.00 kB") || Format.Bytes(2048).StartsWith("2 kB"), "format kB: " + Format.Bytes(2048));
             Program.Check(Format.Rate(1024).EndsWith("/s"), "format rate suffix");
         }
+
+    // ====================================================================
+    // Performance profiles
+    // ====================================================================
+    internal static class PerformanceTests
+    {
+        public static void Run()
+        {
+            Program.Section("Performance");
+
+            // Hardware detection: honest values, never zero CPUs.
+            HardwareCapabilities hw = HardwareCapabilities.Detect();
+            Program.Check(hw.ProcessorCount >= 1, "cpu count detected: " + hw.ProcessorCount);
+            Program.Check(hw.TotalMemoryBytes > 0, "memory detected: " + hw.Describe());
+
+            // Tier presets: every budget bounded and monotonic Low -> Maximum.
+            PerformanceProfile low = PerformanceProfile.For(PerformanceTier.Low, hw);
+            PerformanceProfile balanced = PerformanceProfile.For(PerformanceTier.Balanced, hw);
+            PerformanceProfile high = PerformanceProfile.For(PerformanceTier.High, hw);
+            PerformanceProfile maximum = PerformanceProfile.For(PerformanceTier.Maximum, hw);
+
+            Program.Check(low.FrameIntervalMs == 50 && low.SerialMaxBytesPerFrame == 128 * 1024, "low preset");
+            Program.Check(balanced.FrameIntervalMs == 33, "balanced preset");
+            Program.Check(high.FrameIntervalMs == 16 && high.ScopeTargetFps == 60, "high preset");
+            Program.Check(maximum.FrameIntervalMs == 8 && maximum.ScopeMaxPointsPerRender == 1000 * 1000, "maximum preset");
+
+            Program.Check(low.SerialMaxBytesPerFrame < balanced.SerialMaxBytesPerFrame &&
+                          balanced.SerialMaxBytesPerFrame < high.SerialMaxBytesPerFrame &&
+                          high.SerialMaxBytesPerFrame <= maximum.SerialMaxBytesPerFrame, "drain budget monotonic");
+            Program.Check(low.FrameIntervalMs > balanced.FrameIntervalMs &&
+                          balanced.FrameIntervalMs > high.FrameIntervalMs &&
+                          high.FrameIntervalMs > maximum.FrameIntervalMs, "frame interval monotonic");
+            Program.Check(low.WorkerPriority <= balanced.WorkerPriority &&
+                          balanced.WorkerPriority <= high.WorkerPriority, "priority never above AboveNormal");
+
+            // Auto resolution rules (hardware-shaped, conservative).
+            Program.CheckEqual(PerformanceTier.Low,
+                PerformanceProfile.ResolveAuto(new HardwareCapabilities { ProcessorCount = 2, TotalMemoryBytes = 8L * 1024 * 1024 * 1024 }),
+                "auto: weak cpu -> low");
+            Program.CheckEqual(PerformanceTier.Low,
+                PerformanceProfile.ResolveAuto(new HardwareCapabilities { ProcessorCount = 8, TotalMemoryBytes = 2L * 1024 * 1024 * 1024 }),
+                "auto: weak ram -> low");
+            Program.CheckEqual(PerformanceTier.Balanced,
+                PerformanceProfile.ResolveAuto(new HardwareCapabilities { ProcessorCount = 4, TotalMemoryBytes = 8L * 1024 * 1024 * 1024 }),
+                "auto: mid cpu -> balanced");
+            Program.CheckEqual(PerformanceTier.High,
+                PerformanceProfile.ResolveAuto(new HardwareCapabilities { ProcessorCount = 12, TotalMemoryBytes = 16L * 1024 * 1024 * 1024 }),
+                "auto: strong -> high");
+            // Auto NEVER escalates to Maximum.
+            Program.Check(PerformanceProfile.ResolveAuto(new HardwareCapabilities { ProcessorCount = 64, TotalMemoryBytes = 128L * 1024 * 1024 * 1024 })
+                != PerformanceTier.Maximum, "auto never picks maximum");
+
+            // Auto tier goes through the resolver.
+            Program.Check(PerformanceProfile.For(PerformanceTier.Auto, new HardwareCapabilities { ProcessorCount = 2, TotalMemoryBytes = 2L * 1024 * 1024 * 1024 }).Tier
+                == PerformanceTier.Low, "For(Auto) resolves through hardware");
+
+            // Config round-trip + coercion.
+            var settings = new PerformanceSettings { Tier = PerformanceTier.High };
+            string json = Json.Write(settings.ToDict());
+            var readBack = PerformanceSettings.FromDict(Json.Read(json));
+            Program.CheckEqual(PerformanceTier.High, readBack.Tier, "performance json round-trip");
+            var hostile = PerformanceSettings.FromDict(new Dictionary<string, object> { { "tier", "turbo" } });
+            Program.CheckEqual(PerformanceTier.Auto, hostile.Tier, "bad tier falls back to auto");
+            Program.Check(PerformanceTierExtensions.Coerce("MAXIMUM", PerformanceTier.Auto) == PerformanceTier.Maximum, "tier coerce case-insensitive");
+
+            // Describe() renders without throwing and mentions the frame tick.
+            Program.Check(low.Describe().Contains("50 ms"), "profile describe: " + low.Describe());
+        }
+    }
     }
 }

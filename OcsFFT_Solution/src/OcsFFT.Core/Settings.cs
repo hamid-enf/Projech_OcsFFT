@@ -264,6 +264,37 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    public sealed class PerformanceSettings
+    {
+        /// <summary>
+        /// Which performance profile to use. Auto resolves from the detected
+        /// hardware at startup (never above High; Maximum is manual-only).
+        /// </summary>
+        public PerformanceTier Tier = PerformanceTier.Auto;
+
+        public PerformanceSettings Clone()
+        {
+            return (PerformanceSettings)MemberwiseClone();
+        }
+
+        public Dictionary<string, object> ToDict()
+        {
+            return new Dictionary<string, object>
+            {
+                { "tier", Tier.ConfigValue() }
+            };
+        }
+
+        public static PerformanceSettings FromDict(object raw)
+        {
+            var p = new PerformanceSettings();
+            var dict = raw as IDictionary<string, object>;
+            if (dict == null) return p;
+            p.Tier = PerformanceTierExtensions.Coerce(Dicts.Get(dict, "tier"), PerformanceTier.Auto);
+            return p;
+        }
+    }
+
     /// <summary>The whole persisted application state.</summary>
     public sealed class AppConfig
     {
@@ -273,6 +304,7 @@ namespace Enf.OcsFFT.Core
         public TerminalSettings Terminal = new TerminalSettings();
         public AppearanceSettings Appearance = new AppearanceSettings();
         public CommandSettings Commands = new CommandSettings();
+        public PerformanceSettings Performance = new PerformanceSettings();
         public LicenseSettings License = new LicenseSettings();
         public List<Profile> Profiles = new List<Profile>();
         public string ActiveProfileId = "";
@@ -297,6 +329,7 @@ namespace Enf.OcsFFT.Core
                 { "terminal", Terminal.ToDict() },
                 { "appearance", Appearance.ToDict() },
                 { "commands", Commands.ToDict() },
+                { "performance", Performance.ToDict() },
                 { "license", License.ToDict() },
                 { "profiles", profiles },
                 { "active_profile_id", ActiveProfileId ?? "" }
@@ -313,6 +346,7 @@ namespace Enf.OcsFFT.Core
             config.Terminal = TerminalSettings.FromDict(Dicts.Get(dict, "terminal"));
             config.Appearance = AppearanceSettings.FromDict(Dicts.Get(dict, "appearance"));
             config.Commands = CommandSettings.FromDict(Dicts.Get(dict, "commands"));
+            config.Performance = PerformanceSettings.FromDict(Dicts.Get(dict, "performance"));
             config.License = LicenseSettings.FromDict(Dicts.Get(dict, "license"));
 
             var profiles = new List<Profile>();

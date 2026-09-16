@@ -342,6 +342,53 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    /// <summary>Performance profile selection (budgets live in Performance.cs).</summary>
+    public enum PerformanceTier
+    {
+        /// <summary>Pick from the detected hardware (recommended).</summary>
+        Auto,
+        /// <summary>Low-power / old machines: relaxed timers, small budgets.</summary>
+        Low,
+        /// <summary>Typical desktop.</summary>
+        Balanced,
+        /// <summary>Strong multi-core machines.</summary>
+        High,
+        /// <summary>Workstations — manual selection only.</summary>
+        Maximum
+    }
+
+    public static class PerformanceTierExtensions
+    {
+        public static string ConfigValue(this PerformanceTier value)
+        {
+            switch (value)
+            {
+                case PerformanceTier.Low: return "low";
+                case PerformanceTier.Balanced: return "balanced";
+                case PerformanceTier.High: return "high";
+                case PerformanceTier.Maximum: return "maximum";
+                default: return "auto";
+            }
+        }
+
+        public static string Label(this PerformanceTier value)
+        {
+            switch (value)
+            {
+                case PerformanceTier.Low: return "Low";
+                case PerformanceTier.Balanced: return "Balanced";
+                case PerformanceTier.High: return "High";
+                case PerformanceTier.Maximum: return "Maximum";
+                default: return "Auto";
+            }
+        }
+
+        public static PerformanceTier Coerce(object raw, PerformanceTier fallback)
+        {
+            return EnumCoercion.Coerce(raw, fallback, ConfigValue, Label);
+        }
+    }
+
     /// <summary>
     /// Shared tolerant-enum parsing. Accepts the config value or the human
     /// readable label, case-insensitively, so hand-edited configuration files

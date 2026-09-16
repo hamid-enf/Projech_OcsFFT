@@ -1,4 +1,4 @@
-# ENF OcsFFT — Session Log (continuity file)
+﻿# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -11,9 +11,9 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0 ✅ · 1 🔶 **builds & runs clean** — first UI feedback round in progress |
-| **What's next** | ENF re-runs and continues the Phase 1 acceptance checklist (`phases/PHASE1_REPORT.md`), now with readable dropdowns; then Phase 2 (SciChart deep-dive + 20–30 competitor scan) |
-| **Blockers** | None. First full build succeeded on ENF's machine ✅ |
+| **Phase** | 0 ✅ · 1 ✅ builds & runs · 1.5 🔶 **in working tree (uncommitted→committed this session)** · 2 🔶 in progress |
+| **What's next** | ENF builds & visually checks S1.5 (new templates + 5-tab Settings incl. Performance); then Phase 2 continues: SciChart v8 deep review + `OcsFFT.Charting` smoke project + per-tier benchmark harness |
+| **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment. |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
 ---
@@ -170,6 +170,45 @@ Phase-1 styles set `Foreground` on `ComboBox`/`MenuItem`, but never replaced the
 1. Read this file + ROADMAP.
 2. If ENF reported Phase 1 issues → fix them first (`phases/PHASE1_REPORT.md` has the checklist and expected results).
 3. Otherwise start Phase 2: SciChart v8 deep review + competitor scan (target 20–30 products → `docs/research/COMPETITOR_SCAN.md`), then the charting smoke-test project.
+
+---
+
+## Session 1.5/2 — 2026-09-16 — "Full theme sweep, performance profiles, new phase direction"
+
+**Reported by ENF**
+
+- Dropdowns are now readable ✅, but tabs / Settings / other controls still show bad colouring (stock WPF chrome).
+- Major new direction (recorded in ROADMAP §1 rules): **test-data-first** — scope/FFT phases run entirely on self-generated synthetic signals; the receive protocol (Ethernet/high-speed) is **designed LAST**, after everything else is verified. The app is a general **signal workbench** (create → apply to output → capture → observe → modify) targeting the user's **STM32H7 (DAC+ADC)** board with board-side FFT via the FFTA library. Performance tiers selectable (Auto/Low/Balanced/High/Maximum) from detected hardware, stability-first. No fake data; data integrity preserved across phases. Competitor scan 10–30 products with ~5 deep dives to set the UI bar.
+
+**Done**
+
+1. **Theme completion (S1.5):** both `Dark.xaml`/`Light.xaml` now carry 23 full-template styles in identical order: Button/TextBox/ComboBox(+Item, editable hit-test fix — toggle collapses to arrow column so text clicks edit)/Menu(bottom border)/MenuItem(4 roles)/ContextMenu/CheckBox/RadioButton/ListBox(+Item)/ScrollBar(both orientations, custom thumb hover/drag)/ToolTip/StatusBar(top border)/GroupBox(card + header strip)/TabControl/TabItem(accent underline)/Separator + FocusVisualStyle keys. XML well-formed; StaticResource keys resolve; verified by script.
+2. **Settings dialog rewrite:** 5 tabs — Terminal / Commands / Appearance / **Performance** / Licensing. Performance tab: hardware readout (CPU count, RAM — honest fallback flagged `MemoryEstimated`), Auto/Low/Balanced/High/Maximum radios, live profile description on change.
+3. **Performance engine (`OcsFFT.Core/Performance.cs`):** `PerformanceTier` enum + extensions in Enums.cs (`ConfigValue`/`Label`/`Coerce`, round-trips "auto"/"low"/"balanced"/"high"/"maximum"); `HardwareCapabilities.Detect()` (ProcessorCount + GlobalMemoryStatusEx P/Invoke); `PerformanceProfile.For(tier, hw)` + `ResolveAuto()` (**Auto = Low if ≤2 cores or <4 GiB; High if ≥8 cores and ≥8 GiB; else Balanced; never Maximum**) + `Describe()`; budgets: frame tick 50/33/16/8 ms, drain 128 KB/256 KB/512 KB/1 MB, scope points 50 k/200 k/500 k/1 M, FPS 20/30/60/60, priority Normal/Normal/AboveNormal/AboveNormal, GPU flags.
+4. **Wiring:** `PerformanceSettings` (Tier=Auto default) in Settings.cs + `performance` section in `AppConfig.ToDict/FromDict`; `SerialService.ApplyProfile()` clamps & applies tick + drain budget (4–100 ms, 16 KB–4 MB), logs via `Log.Info`; MainWindow detects hardware at startup, applies profile, re-applies on Settings OK.
+5. **Tests:** `PerformanceTests` — preset budgets, monotonicity, priority ceiling, Auto resolution rules (weak-CPU/weak-RAM/mid/strong), Auto≠Maximum, JSON round-trip, hostile coercion ("turbo"→Auto), case-insensitive coerce, Describe() output.
+6. **Competitor scan (Phase 2 research):** `docs/research/COMPETITOR_SCAN.md` — 24-product matrix + 5 deep dives (PicoScope 7, Saleae Logic 2, WaveForms, REW, ENF Python console) with citations; synthesis §3 feeds requirements: workspace model, FFT feature floor, averaging taxonomy, demo-mode pattern, resource arbitration, licensing/pricing references.
+7. **ROADMAP restructured** (test-data-first order): Phase 3 = Signal Lab (synthetic sources + capture pipeline, no hardware), 4 = Oscilloscope, 5 = FFT/Spectrum Editor/STFT, 6 = Logic, 7 = Transports **last**, 8 = Licensing activation. Non-negotiable rules formalized (§1).
+8. Static suite green: brace balance, XAML well-formed, handler/API cross-refs, theme key integrity, ambiguity scan, BOM on all files.
+
+**Decisions taken**
+
+- PerformanceTier enum lives in Enums.cs with the other enums; budgets in Performance.cs (single source).
+- Auto never escalates to Maximum — workstation tier is manual-only by design (stability-first).
+- Worker priorities cap at AboveNormal — the app never fights the OS.
+- Synthetic sources are deterministic (seeded RNG) — reproducibility is part of the no-fake-data rule.
+
+**Risks / known gaps**
+
+- Theme sweep not yet visually confirmed by ENF (sandbox cannot run WPF).
+- SciChart integration not started; benchmark harness pending.
+- S1.5 Settings dialog expects MainWindow to pass current config; verify layout at runtime on a small window.
+
+**Next session should**
+
+1. Read ROADMAP §1 rules (test-data-first) + this entry. Check GitHub for new user commits/screenshots (`git fetch`).
+2. If ENF reports S1.5 visual issues → fix templates first.
+3. Otherwise Phase 2: SciChart v8 review → `OcsFFT.Charting` project + smoke chart (synthetic 1 MHz sine) → benchmark harness with per-tier numbers.
 
 ---
 

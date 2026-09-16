@@ -88,7 +88,8 @@ namespace Enf.OcsFFT.Core
         }
     }
 
-    /// <summary>Human-readable byte formatting shared by the status bar and dialogs.</summary>
+    /// <summary>Human-readable byte and point formatting shared by the status bar,
+    /// dialogs and performance descriptions.</summary>
     public static class Format
     {
         private static readonly string[] Units = { "B", "kB", "MB", "GB", "TB" };
@@ -111,6 +112,20 @@ namespace Enf.OcsFFT.Core
         {
             if (bytesPerSecond < 0) bytesPerSecond = 0;
             return Bytes((long)Math.Round(bytesPerSecond)) + "/s";
+        }
+
+        /// <summary>Point-count formatting (performance descriptions).</summary>
+        public static string Points(int value)
+        {
+            if (value >= 1000 * 1000 && value % (1000 * 1000) == 0)
+            {
+                return (value / (1000 * 1000)) + " M";
+            }
+            if (value >= 1000 && value % 1000 == 0)
+            {
+                return (value / 1000) + " k";
+            }
+            return value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 }

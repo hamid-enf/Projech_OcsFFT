@@ -1,7 +1,9 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Dialogs / SettingsDialog.xaml.cs
 // ---------------------------------------------------------------------------
-// Application settings. Ported from serial_console/ui/dialogs/settings_dialog.py.
+// Tabbed settings: Terminal · Commands · Appearance · Performance · Licensing.
+// Ported from serial_console/ui/dialogs/settings_dialog.py and extended with
+// the ENF performance-profile foundation.
 // =====================================================================
 
 using System;
@@ -10,6 +12,8 @@ using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Licensing;
+// Type-name disambiguation:
+using LicenseManager = Enf.OcsFFT.Licensing.LicenseManager;
 
 namespace Enf.OcsFFT.App.Dialogs
 {
@@ -21,6 +25,7 @@ namespace Enf.OcsFFT.App.Dialogs
         };
 
         private readonly AppConfig _config;
+        private readonly HardwareCapabilities _hardware;
         private bool _suppress;
 
         /// <summary>True when OK was pressed and the config was updated.</summary>
@@ -30,9 +35,11 @@ namespace Enf.OcsFFT.App.Dialogs
         {
             InitializeComponent();
             _config = config;
+            _hardware = HardwareCapabilities.Detect();
 
             _suppress = true;
 
+            // ---- Terminal ----
             for (int i = 0; i < BufferPresets.Labels.Length; i++)
             {
                 BufferCombo.Items.Add(BufferPresets.Labels[i]);
@@ -58,6 +65,7 @@ namespace Enf.OcsFFT.App.Dialogs
             AutoScrollCheck.IsChecked = config.Terminal.AutoScroll;
             EchoCheck.IsChecked = config.Terminal.EchoTx;
 
+            // ---- Commands ----
             for (int i = 1; i <= 8; i++) ColumnsCombo.Items.Add(i.ToString());
             ColumnsCombo.SelectedItem = config.Appearance.CommandButtonColumns.ToString(CultureInfo.InvariantCulture);
             if (ColumnsCombo.SelectedItem == null) ColumnsCombo.SelectedItem = "2";
@@ -66,15 +74,58 @@ namespace Enf.OcsFFT.App.Dialogs
             ConfirmDeleteCheck.IsChecked = config.Commands.ConfirmDelete;
             FlashCheck.IsChecked = config.Commands.FlashOnSend;
 
+            // ---- Appearance ----
             ThemeCombo.SelectedIndex = config.Appearance.Theme == ThemeMode.Light ? 1 : 0;
             FontBox.Text = config.Appearance.FontSize.ToString(CultureInfo.InvariantCulture);
 
+            // ---- Performance ----
+            HardwareText.Text = _hardware.Describe();
+            SelectPerfRadio(config.Performance.Tier);
+            UpdatePerfDescription();
+
+            // ---- Licensing ----
             DevUnlockCheck.IsChecked = config.License.DevUnlockAll;
             EditionInfo.Text = LicenseManager.Describe();
 
             _suppress = false;
         }
 
+        // ------------------------------------------------------------------
+        private void SelectPerfRadio(PerformanceTier tier)
+        {
+            PerfAuto.IsChecked = tier == PerformanceTier.Auto;
+            PerfLow.IsChecked = tier == PerformanceTier.Low;
+            PerfBalanced.IsChecked = tier == PerformanceTier.Balanced;
+            PerfHigh.IsChecked = tier == PerformanceTier.High;
+            PerfMaximum.IsChecked = tier == PerformanceTier.Maximum;
+        }
+
+        private PerformanceTier SelectedTier()
+        {
+            if (PerfLow.IsChecked == true) return PerformanceTier.Low;
+            if (PerfBalanced.IsChecked == true) return PerformanceTier.Balanced;
+            if (PerfHigh.IsChecked == true) return PerformanceTier.High;
+            if (PerfMaximum.IsChecked == true) return PerformanceTier.Maximum;
+            return PerformanceTier.Auto;
+        }
+
+        private void UpdatePerfDescription()
+        {
+            PerformanceTier tier = SelectedTier();
+            PerformanceProfile profile = PerformanceProfile.For(tier, _hardware);
+            string source = tier == PerformanceTier.Auto
+                ? "Auto → " + PerformanceProfile.ResolveAuto(_hardware) + " on this machine"
+                : tier.ToString();
+            PerfDescription.Text = "Effective profile: " + source + "\n" + profile.Describe();
+        }
+
+        private void OnPerfChanged(object sender, RoutedEventArgs e)
+        {
+            if (_suppress) return;
+            UpdatePerfDescription();
+        }
+
+        // ------------------------------------------------------------------
         private void OnOk(object sender, RoutedEventArgs e)
         {
             if (_suppress) return;
@@ -100,9 +151,10 @@ namespace Enf.OcsFFT.App.Dialogs
             _config.Commands.FlashOnSend = FlashCheck.IsChecked == true;
 
             ThemeMode newTheme = ThemeCombo.SelectedIndex == 1 ? ThemeMode.Light : ThemeMode.Dark;
-            bool themeChanged = newTheme != _config.Appearance.Theme;
             _config.Appearance.Theme = newTheme;
             _config.Appearance.FontSize = ParseDouble(FontBox.Text, _config.Appearance.FontSize, 8, 40);
+
+            _config.Performance.Tier = SelectedTier();
 
             bool devUnlockChanged = DevUnlockCheck.IsChecked != _config.License.DevUnlockAll;
             _config.License.DevUnlockAll = DevUnlockCheck.IsChecked == true;

@@ -1,119 +1,169 @@
 # ENF OcsFFT — Project Roadmap
 
-> **خلاصه (فارسی):** این فایل نقشه‌ی راه رسمی پروژه است. هر فاز، تسک‌ها، وضعیت و معیار پذیرش را مشخص می‌کند و در پایان هر سشن به‌روز می‌شود. فایل همیشه باید وضعیت واقعی را نشان دهد تا سشن بعدی دقیقاً بداند از کجا شروع کند.
+> **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. ساختار: بنیان‌ها → کنسول سریال → کارگاه سیگنال (تولید سیگنال آزمایشی → اسیلوسکوپ → FFT/ویرایش طیف → STFT) → تحلیل منطقی → و در **آخرین** مرحله طراحی پروتکل سخت‌افزار (اترنت/سریال پرسرعت). هر فاز معیار پذیرش و شرط عبور دارد. سشن‌های بعدی دقیقاً از همین فایل ادامه می‌دهند.
 
-**Last updated:** 2026-09-16 (Session 1)
-**Overall status:** Phase 0 complete · Phase 1 code complete — **awaiting on-hardware acceptance testing by ENF**
-**Companion files:** [`SESSION_LOG.md`](SESSION_LOG.md) (what each session did) · [`ARCHITECTURE.md`](ARCHITECTURE.md) (how it is built) · [`phases/PHASE1_REPORT.md`](phases/PHASE1_REPORT.md) (acceptance checklist)
-
----
-
-## Product vision
-
-ENF OcsFFT is a commercial-grade, industrial-strength workbench for analog and digital signals:
-
-| Module | Role |
-| --- | --- |
-| **Serial Console** | Full replacement for the ENF Serial Command Console (Python) — connection manager, terminal, HEX tools, command buttons, profiles |
-| **Oscilloscope** | Professional multi-channel time-domain view, ≥ 1 MHz bandwidth targets, deep memory |
-| **FFT / IFFT Analyzer** | Spectrum view, measurements, bin editing, masks/filters, IFFT round-trip — powered by the ENF **FFTA** C library |
-| **Signal Lab** | Signal synthesis (generator), viewing, editing, transforms |
-| **Logic Analyzer** | Digital capture + protocol decoding |
-| **Transports** | USB/serial for slow links; **Ethernet** for high-rate (1 MHz+) acquisition |
-
-Charting: **SciChart SDK v8** (WPF, licensed `SC-BUNDLE-SDK-PRO` — see `libs/SciChart`).
-FFT math: **FFTA** C library (`libs/FFT_lib`) — windowing, masks/filters, STFT, harmonics, peaks, noise, Q15/Q31, CSV/JSON export.
-
-Engineering principles (non-negotiable):
-
-1. **Layered, testable core** — business logic has no WPF and no hardware dependencies.
-2. **Transport abstraction** — serial today, Ethernet tomorrow, behind one `ITransport`.
-3. **Licensing built-in from day one** — every sellable capability goes through `LicenseManager.IsFeatureEnabled`.
-4. **Performance budgets** — the UI adapts (bounded frames), the capture never drops unless a hard ceiling forces it, and then it *tells* the user.
-5. **Everything recorded on GitHub** — roadmap, session log, decisions; any session can pick up exactly where the last one stopped.
+**Last updated:** 2026-09-16 (Session 1.5/2)
+**Overall status:** Phase 0–1 complete (user-accepted build) · **Phase 2 in progress** (UI polish S1.5 + performance profiles + competitor scan done; SciChart integration next)
+**Companion files:** [`SESSION_LOG.md`](SESSION_LOG.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`phases/`](phases/) · [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)
 
 ---
 
-## Phase 0 — Repository & foundations ✅ (Session 1)
+## 1. Product vision — the ENF Signal Workbench
 
-- [x] Extract `FFT_lib.zip`, `OcsFFT_Solution.rar`, `SciChart.zip` (+`.z01`)
-- [x] Organise: `libs/SciChart` (net462 build; net6 + Examples DLL dropped, recoverable from git history `adb46fd`), `libs/FFT_lib`, `docs/`, restructured solution
-- [x] Delete all archives from the working tree (`.gitignore` blocks re-adding)
-- [x] `.gitignore`, layered solution skeleton (Core / Transport / Licensing / App / Tests)
-- [x] Reference screenshots of the Python UI → `docs/reference/`
+A commercial-grade, industrial-strength Windows workbench for analog and digital signals, built around the user's **STM32H7 board (DAC + ADC)** and the **FFTA C library** (board-side and host-side FFT).
 
-## Phase 1 — Serial Console in C# (port of the Python app) 🔶 code complete — user acceptance pending
+| Module | Role | Status |
+| --- | --- | --- |
+| **Serial Console** | ENF Serial Command Console, natively rebuilt (connection manager, terminal, HEX tools, command buttons, profiles) | ✅ Phase 1 |
+| **Signal Lab** | Create arbitrary signals (sine/square/noise/sweep/multitone/arb), edit them, apply them to outputs (DAC), capture, observe, modify — *the workbench core* | 🔲 Phase 3 |
+| **Oscilloscope** | Professional multi-channel time-domain view; ≥ 1 MHz design target; deep memory; triggers; measurements | 🔲 Phase 4 |
+| **FFT / Spectrum Editor** | Spectrum view + measurements + **bin editing + IFFT round-trip** (unique — competitors don't have it) via FFTA | 🔲 Phase 5 |
+| **STFT / Spectrogram** | Time-frequency heatmap, waterfall | 🔲 Phase 5 |
+| **Logic Analyzer** | Digital channels + protocol decoders | 🔲 Phase 6 |
+| **Transports** | USB/serial base; **Ethernet** high-speed layer — *designed LAST, after everything else is tested* | 🔲 Phase 7 |
 
-**Goal:** the ENF Serial Command Console, rebuilt natively in WPF/.NET Framework 4.7.2 with the same behaviour and better speed.
+**Guiding rules (non-negotiable):**
 
-- [x] **Core (no WPF, no hardware):**
-  - [x] Enums with tolerant parsing; codec (hex parse/format/dump, UTF-8 stream decoding, payload building)
-  - [x] Send history (bounded, dedup, cursor navigation)
-  - [x] `RxAggregator` — thread-safe RX accumulator, hard ceiling, drop-oldest + counting
-  - [x] `TerminalBuffer` (source of truth, byte budget, trim-oldest) + stateful `TerminalRenderer` (timestamps at line starts, direction-break, hex/hexdump modes, per-direction decoders)
-  - [x] `CommandButton` / `Profile` / `ProfileManager` models with repair-not-reject JSON round-trip
-  - [x] `AppConfig` tree + `ConfigStore` (atomic save, `.bak`, quarantine, prune) + portable/roaming paths + rotating file logger
-  - [x] Error mapping → plain-language messages with hints
-  - [x] Stats: rate counters, human-readable byte formatting
-- [x] **Transport:** `ITransport` abstraction, `SerialPortTransport` (System.IO.Ports, 1 MiB read buffer, poll-then-read loop), `LoopbackTransport` (tests), WMI port enumeration with descriptions
-- [x] **Licensing foundation:** `Edition`, `FeatureId` catalogue, `LicenseInfo`, `ILicenseProvider` (+Dev/Free providers), `LicenseManager` gates, Free-tier limits, dev master-switch
-- [x] **App (WPF):** dedicated reader/writer thread with exactly-once CLOSED event; 33 ms dispatcher frame tick; connection bar; terminal (ASCII/HEX/HEX+ASCII, timestamps, RX/TX colours, auto-scroll with pause, paragraph cap, bounded re-render); send panel (HEX mode, line endings, history ↑/↓); command buttons (CRUD, duplicate, move, auto-repeat ≥20 ms, flash, colour, licensing caps); profiles (create/rename/duplicate/delete/import/export); settings dialog; dark/light themes; status bar (state, rates, buffer, edition badge); menu + shortcuts (Ctrl+D/R/L/S, Ctrl+Shift+S); autosave every 10 s
-- [x] **Tests:** console test suite (~60 checks) covering codec, enums, history, aggregator, buffer, renderer, buttons, profiles, config store (quarantine/backup/repair), licensing gates, loopback threading
-- [ ] **Acceptance (ENF, on real hardware):** build in VS2022 → run tests → exercise the checklist in `phases/PHASE1_REPORT.md` (COM port, USB adapters, flood test, unplug test)
+1. **Test-data-first.** No hardware protocol is designed or implemented until the whole analysis stack is verified on self-generated synthetic data and file replay. The app must be fully usable *without any device* (demo mode — PicoScope/Saleae pattern).
+2. **No fake data.** Every number on screen traces to a real sample: synthetic sources are *declared* sources with known parameters; captures are immutable with checksums; nothing is interpolated silently.
+3. **Data integrity across phases.** Capture files, settings, and profiles survive every upgrade (schema versioning, migration, repair-not-reject) — verified by round-trip tests each phase.
+4. **Performance tiers.** Auto/Low/Balanced/High/Maximum profiles from detected hardware; bounded budgets everywhere; industrial stability over raw speed; never strain the user's system silently. **Implemented** (`OcsFFT.Core/Performance.cs`).
+5. **Professional UI.** Competitor-informed design bar (see [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)); full custom dark/light themes; no default WPF chrome anywhere.
+6. **Licensing built-in** — every sellable capability passes `LicenseManager.IsFeatureEnabled()`. Activation model undecided (deliberately deferred to Phase 8).
+7. **Everything on GitHub** — this roadmap, the session log, and ADRs are the project's memory.
 
-**Known follow-ups for Phase 1.x (not blocking acceptance):**
-- [ ] Drag-and-drop reordering of command buttons (menu move works today)
-- [ ] Loopback/demo mode in the UI (`--demo` equivalent)
-- [ ] Command-line flags (`--config`, `--version`)
-- [ ] CI workflow (build + tests on `windows-latest`)
+**Technology:** WPF, .NET Framework 4.7.2, C# 7.3, zero NuGet. Charts: **SciChart v8 Pro** (licensed to 2030, `libs/SciChart`). FFT math: **FFTA** (`libs/FFT_lib`) — its capability list *bounds* our software features (F32/CMSIS windows, mask filters, bin editing, one-sided-real IFFT, peaks+interp, harmonics, noise floor, RMS, STFT, averaging, DC/detrend/normalize, Q15/Q31, CSV/JSON export, stage profiler).
 
-## Phase 2 — Charting & competitive research 🔲 next
+---
 
-**Goal:** know exactly what "industrial best" looks like before writing scope code, and lock the SciChart v8 integration pattern.
+## 2. Phase plan (summary)
 
-- [ ] SciChart v8 deep review: render series (`FastLineRenderableSeries`, `Heatmap`/`Spectrogram`, waterfall), `XyDataSeries` unsorted/append performance, `ResamplingMode`, GPU (DirectX) renderer, `SciChartGroup`/multi-chart sync, modifiers (zoom pan, rubber band, tooltip, cursor), real-time FIFO scrolling charts, axis types, mvvm usage, licensing API in code
-- [ ] Benchmark harness: 1 M points streaming @ 30–60 FPS target; measure with/without resampling, DirectX vs HighQuality CPU raster
-- [ ] **Competitor scan (20–30 products)** → `docs/research/COMPETITOR_SCAN.md`: Saleae Logic, PicoScope, Tektronix/Keysight/Rigol/Hantek/Siglent PC suites, LabVIEW, SignalExpress, Time Nsight/Nutaq?, DIAdem, MATLAB/Simulink scopes, Audacity/spectral tools, Sigrok/PulseView, Serial Studio, Arduino IDE Serial Plotter, PLX-DAQ, Megauni, WitMotion, KLONDYKE?, InstrumentNET, Advanced Serial Port Monitor, Docklight, CoolTerm, Termite, HTerm, RealTerm, Tera Term, SecureCRT, tabby/serial terminals, Owon/UNI-T PC software, Analog Discovery (WaveForms), Scopy, Teledyne LeCroy, National Instruments, Owon, Rigol UltraSigma, EMONA?, Quanser? — categories: serial terminals, PC oscilloscopes, FFT analyzers, logic analyzers, DAQ suites. Extract: UX patterns, trigger models, FFT features (windows, averaging, cursors, THD, markers), licensing/pricing models (important for our own tiering!)
-- [ ] Requirements spec for the oscilloscope module derived from the scan (input channels, memory depth, trigger types, measurements, export)
-- [ ] Decide FFT integration strategy: P/Invoke to FFTA C library vs C# port (measure FFTA on host first)
-- [ ] Wire SciChart reference + runtime license into a new `OcsFFT.Charting` project; smoke-test chart with synthetic 1 MHz-ish data
+| Phase | Name | Depends on | Status |
+| --- | --- | --- | --- |
+| 0 | Foundations & repo hygiene | — | ✅ |
+| 1 | Serial Console (C# port) | 0 | ✅ accepted on user machine (3 build-fix rounds) |
+| 1.x | UI polish rounds (themes, templates) | 1 | 🔶 S1.1–1.4 done · **S1.5 in working tree** |
+| 2 | Charting foundation + performance profiles + research | 1 | 🔶 profiles+scan done · SciChart next |
+| 3 | Signal Lab (synthetic sources, capture pipeline, files) | 2 | 🔲 |
+| 4 | Oscilloscope (time domain) | 3 | 🔲 |
+| 5 | FFT / Spectrum Editor / STFT (FFTA integration) | 4 | 🔲 |
+| 6 | Logic Analyzer + decoders | 5 | 🔲 |
+| 7 | Hardware transports (serial binary framing → Ethernet ≥1 MS/s) — **DESIGNED LAST** | 3–6 verified | 🔲 |
+| 8 | Licensing activation & productization | all | 🔲 decisions pending |
 
-## Phase 3 — Oscilloscope module (time domain) 🔲
+---
 
-- [ ] `OscilloscopeChannel` model, time-base, trigger engine (edge first), capture pipeline ring buffer
-- [ ] Scrolling + triggered display modes; measurements (Vpp, RMS, mean, freq, duty)
-- [ ] Serial/USB live source (ITransport) + file replay source (recorded captures)
-- [ ] Deep-memory strategy with SciChart `ResamplingMode` + visible-range loading
+## Phase 0 — Foundations ✅ (Session 1)
 
-## Phase 4 — FFT/IFFT Analyzer 🔲
+- [x] Extract user archives; organise `libs/SciChart` (net462 only), `libs/FFT_lib`, `docs/`, solution restructure
+- [x] Archives deleted; `.gitignore` blocks re-adding
+- [x] Layered skeleton: `OcsFFT.Core` (no WPF/hardware) / `OcsFFT.Transport` / `OcsFFT.Licensing` / `OcsFFT.App` / `tests/OcsFFT.Core.Tests`
+- [x] Python reference screenshots → `docs/reference/`
 
-- [ ] Host integration of the FFTA C library (P/Invoke) — windowing, averages, metrics, harmonics, peaks, noise floor
-- [ ] Spectrum view (dB/linear, log freq axis optional), cursors/markers, THD+N readouts
-- [ ] Spectrum editor: bin amplitude/phase editing, masks (low/high/band-pass, notch…), IFFT round-trip audition/reconstruction
-- [ ] STFT spectrogram/waterfall (2D heatmap → potential 3D with SciChart3D)
+## Phase 1 — Serial Console 🔶 code complete, user-accepted build
 
-## Phase 5 — Signal Lab + Logic Analyzer 🔲
+**Goal:** the ENF Serial Command Console rebuilt natively (WPF/net472) with identical behaviour and better speed.
 
-- [ ] Signal generator (sine/square/triangle/arbitrary, noise, sweeps; export & playback via DAC-equipped devices)
-- [ ] Logic analyzer: digital channels, protocol decoders (UART/I²C/SPI first), trigger on pattern
+Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, CommandButton/Profile models, AppConfig/ConfigStore atomic+quarantine, error mapping, stats), Transport (`ITransport`, SerialPort 1 MiB buffer poll-then-read, Loopback, WMI enumeration), Licensing foundation (Edition/FeatureId/LicenseManager/Free limits/dev switch), App (reader/writer thread exactly-once CLOSED, 33 ms frame tick, connection bar, terminal 3 modes, send panel, command buttons with auto-repeat, profiles, settings, dark/light, status bar, autosave), ~60-check test suite.
 
-## Phase 6 — High-speed transports 🔲
+- [x] Build green on user machine (VS2022) — 3 fix rounds (S1.1 metadata cascade, S1.2 CS0104 ×7, S1.3 CS0104 ×2 + CS0165)
+- [x] `phases/PHASE1_REPORT.md` acceptance checklist issued
+- [ ] **Open:** final user sign-off on the checklist (COM flood, unplug, USB adapters)
 
-- [ ] Ethernet transport (`ITransport` over TCP/UDP + binary framing protocol; target ≥ 1 MS/s sustained)
-- [ ] Win32 overlapped-I/O serial transport if System.IO.Ports becomes the bottleneck
-- [ ] Device-side reference firmware protocol (STM32 + lwIP already prototyped in `libs/FFT_lib/platform/`)
+**Phase 1.x polish (running alongside later phases):**
+- [x] S1.1–S1.3 build/ambiguity fixes; BOM policy on all 49+ files
+- [x] S1.4 full custom templates: ComboBox/ComboBoxItem/MenuItem(4 roles)/ContextMenu/CheckBox/ListBox — white-on-white dropdown fixed
+- [ ] S1.5 (working tree): Menu/ScrollBar/ToolTip/StatusBar/GroupBox templates, TabControl/TabItem, editable ComboBox hit-test, **Settings dialog → 5 tabs incl. Performance**, **performance profile engine wired into SerialService** — *pending user visual acceptance*
+- [ ] Drag-drop reordering of command buttons; `--demo`/`--config` flags; CI on `windows-latest`
 
-## Phase 7 — Licensing activation & productization 🔲 (decisions pending ENF)
+## Phase 2 — Charting foundation, performance profiles, research 🔶 in progress
 
-- [ ] Choose activation model: offline signed licence file / online server / hybrid (online activate → cached lease)
-- [ ] Signature scheme (Ed25519/RSA), machine binding, grace periods
-- [ ] Activation & licence-management UI, trial mode
-- [ ] Release checklist: flip `license.dev_unlock_all` default to false, remove dev banner
-- [ ] Installer (Inno Setup), code signing, crash reporting
+**Goal:** lock SciChart v8 integration + performance architecture before any scope UI; know exactly what "industrial best" means.
+
+- [x] **Competitor scan** — 24-product matrix + 5 deep dives (PicoScope 7, Saleae Logic 2, WaveForms, REW, our Python console) → [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md); requirements synthesis §3 (workspace model, FFT feature floor, averaging taxonomy, licensing references)
+- [x] **Performance profile engine** — `Performance.cs`: `HardwareCapabilities.Detect()` (CPU + GlobalMemoryStatusEx, honest fallback), tiers Auto/Low/Balanced/High/Maximum with bounded budgets (frame tick 50→8 ms, drain 128 KB→1 MB, scope points 50 k→1 M, FPS 20→60, priority ≤ AboveNormal; **Auto never picks Maximum**), `PerformanceSettings` persisted under `performance` section, Settings→Performance tab (hardware readout + radio + live description), wired into `SerialService.ApplyProfile()` at startup + on settings OK; `PerformanceTests` in suite
+- [ ] SciChart v8 deep review: `FastLineRenderableSeries`, heatmap/spectrogram, `XyDataSeries` append/FIFO performance, `ResamplingMode`, DirectX renderer, `SciChartGroup` sync, modifiers (zoom/pan/rubber-band/tooltip/cursor), axes, MVVM usage, runtime license activation
+- [ ] Benchmark harness: 1 M points streaming @ 30–60 FPS; resampling on/off; DirectX vs CPU raster; **numbers recorded per performance tier** (Low→Maximum), published in docs
+- [ ] New `OcsFFT.Charting` project; smoke test with synthetic 1 MHz-ish sine + noise
+- [ ] Oscilloscope requirements spec from the scan (channels, memory depth, trigger types, measurements, export)
+
+**Acceptance:** benchmark table per tier; smoke chart renders 1 M points smoothly on Balanced; user sees the chart demo.
+
+## Phase 3 — Signal Lab (synthetic sources & capture pipeline) 🔲
+
+**Goal:** create, observe, modify signals with **zero hardware** — this replaces "protocol design" as the data source for all later phases. *New direction from ENF: the user has no real data; everything runs on self-generated test data until Phase 7.*
+
+- [ ] **Signal source framework** (`OcsFFT.Core.Signals`): `ISignalSource` — parameterized sine (freq/amp/offset/phase), square (duty), triangle, sawtooth, DC, white/Gaussian noise, chirp/sweep (linear/exponential), multitone (sum of partials), AM/FM modulation; deterministic seeded RNG (reproducible — anti-fake-data rule)
+- [ ] **Arbitrary waveform editor**: point/segment editing, math expression composer (safe evaluator, no dynamic compile), import CSV/WAV, envelope editing; sample-rate aware
+- [ ] **Capture pipeline** (reuse console patterns): `CaptureBuffer` ring/linear with immutable snapshots, checksums, source metadata (params, generator version); capture files (`.enfcap`) with schema versioning + migration (data-integrity rule)
+- [ ] **File replay source**: play any capture at native/variable rate, loop, region select
+- [ ] Signal Lab UI: source list, parameter forms with live preview, output routing (null/sound-card dev-preview/**DAC when Phase 7 exists**), capture record/stop/annotate
+- [ ] Workbench shell: instrument tabs (Console | Signal Lab | Scope | Spectrum …) with resource-ownership model ("Busy" arbitration — WaveForms pattern)
+- [ ] Tests: signal parameterization round-trips, seeded determinism, capture file corruption/quarantine, migration v1→v2
+
+**Acceptance:** user builds a 3-tone + noise signal, previews it, captures 10 s, replays a region — all offline, no device.
+
+## Phase 4 — Oscilloscope (time domain) 🔲
+
+- [ ] `OscilloscopeChannel` model; time-base; memory depth per performance tier; trigger engine (edge first, then pulse-width/window/runt — PicoScope trigger library as reference)
+- [ ] Display modes: rolling (streaming FIFO — SciChart) and triggered (capture-then-view); persistence mode with heat colouring; XY mode
+- [ ] Measurements: Vpp/min/max/mean/RMS, frequency, period, duty, rise/fall time; **DeepMeasure-style per-cycle stats over the whole capture** (PicoScope differentiator, feasible on deep memory)
+- [ ] Cursors/rulers: horizontal, vertical, tracking, delta; annotations/bookmarks (Saleae pattern)
+- [ ] Sources: synthetic (Phase 3) + file replay + serial console tap (live ASCII/hex → numeric channel parse)
+- [ ] Deep memory strategy: capture decoupled from render; visible-range loading; per-tier point budgets (ScopeMaxPointsPerRender)
+- [ ] Export CSV/JSON; reference-waveform overlay
+
+**Acceptance:** 1 MHz synthetic sine displays correctly with measurements; 10 M-point capture scrolls smoothly on Balanced tier; benchmarks recorded.
+
+## Phase 5 — FFT / Spectrum Editor / STFT (FFTA integration) 🔲
+
+**Goal:** the flagship — analysis *and* editing. Capabilities are bounded by the FFTA library's API surface (see `libs/FFT_lib` docs).
+
+- [ ] FFTA host integration: P/Invoke bindings + memory plan; measure on host (stage profiler) — decision gate: P/Invoke vs selected C# mirror for UI-critical paths
+- [ ] Spectrum view: windows (Rect/Hann/Hamming/Blackman-Harris/Flat-Top), linear/dB scaling, log-freq axis, display modes instantaneous/N-average/exponential/peak-hold/forever (REW taxonomy — maps to `ffta_average`)
+- [ ] Measurements: fundamental, harmonics, THD/THD+N, SFDR, SNR, noise floor (`ffta_harmonic`, `ffta_noise`, `ffta_metrics`); honest metrology notes in UI (what each mode is valid for)
+- [ ] **Spectrum editor (unique feature):** bin amplitude/phase editing, mask filters (low/high/band-pass/notch via `ffta_mask*`), IFFT round-trip with one-sided-real enforcement (`ffta_ifft`), audition before/after, diff view
+- [ ] STFT spectrogram/waterfall (`ffta_stft`): SciChart heatmap, configurable hop/window, draggable window markers with live preview (REW interaction pattern)
+- [ ] DC/detrend/normalize pre-processing; averaging modes; Q15/Q31 path verification against F32 (bit-exactness report)
+- [ ] Export: CSV/JSON spectra + annotated project files
+
+**Acceptance:** known synthetic signals produce analytically correct spectra (test vectors: single tone at bin centre → exact amplitude; twin tones → resolvable per window choice); edited spectrum round-trips through IFFT with documented error bounds; user performs a notch-filter edit end-to-end.
+
+## Phase 6 — Logic Analyzer + decoders 🔲
+
+- [ ] Digital channel capture (from synthetic pattern sources first — protocol-independent)
+- [ ] UART/I²C/SPI decoders (inline + tabular dual view — Saleae pattern); timing markers
+- [ ] Pattern trigger; measurements between edges
+- [ ] Extension point design for future decoder plugins (Saleae HLA model as reference)
+
+## Phase 7 — Hardware transports (serial framing → Ethernet) 🔲 **DESIGNED LAST — by explicit ENF decision**
+
+**Precondition:** Phases 3–6 fully verified on synthetic/file data. Only then is the receive protocol designed.
+
+- [ ] Requirements from measured reality: what rate does the H7 ADC actually produce? What did our benchmarks show we can sustain per tier?
+- [ ] Serial/USB binary framing protocol (length-prefixed, checksummed, resync-capable) — replaces raw console stream for scope data
+- [ ] Ethernet transport (`ITransport` over TCP/UDP, lwIP reference already in `libs/FFT_lib/platform/`); target ≥ 1 MS/s sustained
+- [ ] H7 device roles: DAC arbitrary-waveform playback (from Signal Lab exports) + ADC streaming capture; board-side FFT via FFTA with result streaming
+- [ ] Loopback/flood/stability soak tests; unplug/recovery; exactly-once close events (console patterns reused)
+- [ ] Win32 overlapped-I/O serial if System.IO.Ports bottlenecks
+
+## Phase 8 — Licensing activation & productization 🔲 (decisions pending ENF)
+
+- [ ] Activation model choice: offline signed file / online / hybrid (online activate → cached lease)
+- [ ] Ed25519/RSA signatures, machine binding, grace periods; activation + licence-management UI; trial mode
+- [ ] Release hardening: `license.dev_unlock_all` → **false**, dev banner removed, installer (Inno Setup), code signing, crash reporting policy
+- [ ] Pricing references from the competitor scan (Free core + Pro upgrade — REW-like; attack per-feature pricing of scope vendors)
+
+---
 
 ## Cross-cutting backlog
 
 - [ ] CI (build + tests) on GitHub Actions `windows-latest`
-- [ ] Installer + versioning scheme
-- [ ] Crash/telemetry policy (respecting industrial privacy expectations)
-- [ ] Localization framework (English/Persian) — worth deciding early for UI strings
+- [ ] Installer + semantic versioning; crash/telemetry policy (industrial privacy)
+- [ ] Localization framework (English/Persian) — decide before Phase 4 UI strings multiply
+- [ ] Keyboard-first operation map (industrial users expect shortcuts)
+
+## Change log (roadmap revisions)
+
+- **2026-09-16 (S1.5/2):** restructured to test-data-first order — Signal Lab (Phase 3) inserted before Oscilloscope; transports moved to Phase 7 (last) per ENF decision; performance-profile engine + competitor scan recorded as Phase 2 deliverables; vision table + non-negotiable rules formalized.
+- **2026-09-15 (S1):** original phased roadmap.

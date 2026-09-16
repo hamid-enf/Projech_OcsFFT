@@ -39,6 +39,7 @@ namespace Enf.OcsFFT.App
         private bool _closing;
         private string _configNotice;
         private string _lastActiveProfileId = "";
+        private HardwareCapabilities _hardware;
 
         public MainWindow()
         {
@@ -90,6 +91,11 @@ namespace Enf.OcsFFT.App
 
             // ---- menus & shortcuts ----
             RefreshMenusFromConfig();
+
+            // ---- performance profile (hardware-adaptive budgets) ----
+            _hardware = HardwareCapabilities.Detect();
+            ApplyPerformanceProfile();
+            Log.Info("Hardware: " + _hardware.Describe());
 
             // ---- autosave ----
             _autosave = new System.Windows.Threading.DispatcherTimer
@@ -390,6 +396,13 @@ namespace Enf.OcsFFT.App
             RefreshMenusFromConfig();
         }
 
+        /// <summary>(Re-)apply the configured performance profile to all services.</summary>
+        private void ApplyPerformanceProfile()
+        {
+            PerformanceProfile profile = PerformanceProfile.For(_config.Performance.Tier, _hardware);
+            _service.ApplyProfile(profile);
+        }
+
         private void ApplyTheme(ThemeMode theme)
         {
             var dictionaries = Application.Current.Resources.MergedDictionaries;
@@ -667,6 +680,7 @@ namespace Enf.OcsFFT.App
                 _service.Buffer.ByteBudget = _config.Terminal.MaxBufferBytes;
                 _history.Limit = _config.Commands.HistoryLimit;
                 CommandPanel.ApplySettings(_config);
+                ApplyPerformanceProfile();
                 RefreshMenusFromConfig();
                 UpdateEditionUi();
                 _store.MarkDirty();
