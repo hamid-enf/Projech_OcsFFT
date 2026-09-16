@@ -18,6 +18,7 @@
 
 using System;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Signals;
@@ -143,7 +144,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void UpdateBenchmarkText()
         {
-            long fifo = _series != null ? _series.FifoCapacity : 0;
+            long fifo = _series != null ? (_series.FifoCapacity ?? 0) : 0;
             string tier = _profile != null ? _profile.Tier.Label() : "?";
             BenchmarkText.Text =
                 "profile " + tier.PadRight(8) +
@@ -198,6 +199,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void OnAutoRangeChanged(object sender, RoutedEventArgs e)
         {
+            if (Chart == null) return; // event can fire during InitializeComponent
             AutoRange mode = AutoRangeCheck.IsChecked == true ? AutoRange.Always : AutoRange.Never;
             ((NumericAxis)Chart.XAxis).AutoRange = mode;
             ((NumericAxis)Chart.YAxis).AutoRange = mode;

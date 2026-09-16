@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0 ✅ · 1 ✅ · **2 🔶 in progress** — SciChart smoke + benchmark harness delivered, awaiting ENF build/test |
-| **What's next** | ENF: `git pull` → Rebuild (round 8: ChartModifier singular + ModifierGroup). Then: dialog colours check → test suite → Scope demo benchmark numbers per tier |
+| **What's next** | ENF: `git pull` → Rebuild (round 9: C# fixes — CompositionTarget using + nullable FifoCapacity; full C# API audit 11/11). Then: dialog colours → test suite → Scope demo benchmark numbers |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment. |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -346,6 +346,24 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 **Done:** XAML block replaced with `ChartModifier` + `ModifierGroup`; **machine verification now covers every `s:` tag AND property-element** used in our XAML against `SciChart.Charting.xml` (11/11 OK), plus the xmlns URI bytes check in the DLLs from round 7.
 
 **Next session should:** if the build is green on ENF's machine → collect benchmark numbers per tier into ROADMAP; continue Phase 2 (SciChart round 2 review, oscilloscope requirements spec) and Phase 3 (Signal Lab) design. If another MC error arrives → same method: check the exact tag/property in the SDK doc XML beside the DLLs.
+
+---
+
+## Session 2.10 — 2026-09-16 — "Build round 9: XAML now compiles; two C# fixes + full C# API audit"
+
+**Reported by ENF:** "پس چرا اینقدر زیاد میشه :)" + CS0103 (`CompositionTarget` ×2), CS0266 (`int?` → `long`), CS0006 (downstream). Note: the `.com` MC3074 in their Error List was a STALE entry — the 6:32 build output contains no XAML error → **the XAML compiles now**; remaining errors were plain C#.
+
+**Why so many rounds (honest answer):** the sandbox cannot compile .NET — ENF's VS is the first compiler every change meets, so API mismatches surface one machine-round at a time; each failed project cascades (CS0006); and the VS Error List keeps old errors visible. Since round 7 every API is verified against the SDK's own doc XML — round 9 extended that audit to the C# side.
+
+**Fixes (both bugs were mine):**
+
+1. `CompositionTarget` lives in **System.Windows.Media** — using added (subscribe + unsubscribe sites).
+2. `FifoCapacity` is **`int?`** (nullable) in this SDK build — `?? 0` added at the read site.
+3. Extra hardening: null guard in `OnAutoRangeChanged` (Checked can fire during InitializeComponent before the `Chart` field exists).
+
+**C# API audit (all verified against SciChart.Charting.xml):** XyDataSeries`2 ctor, DataSeries`2.FifoCapacity, Append(IEnumerable,IEnumerable) — the array overload does not exist in this build but double[] binds to IEnumerable, DataSeries`2.Clear, BaseRenderableSeries.DataSeries, SciChartSurface.XAxis/YAxis, AxisCore.AutoRange, AutoRange enum (Visuals.Axes), SetRuntimeLicenseKey — **11/11 OK**.
+
+**Next session should:** if green → benchmark numbers per tier → ROADMAP; Phase 2 continues; Phase 3 design. If a runtime error appears in the Scope demo (window opens but crashes) → check the app log (`%APPDATA%\ENF\OcsFFT\logs`) and report the stack trace.
 
 ---
 
