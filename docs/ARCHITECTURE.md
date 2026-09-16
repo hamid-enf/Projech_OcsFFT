@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Architecture
+# ENF OcsFFT — Architecture
 
 > **خلاصه (فارسی):** سند معماری پروژه به همراه تصمیمات ثبت‌شده (ADR). لایه‌ها، مدل تریدینگ، طراحی لایسنسینگ و مسیر ارتقای کارایی برای اسیلوسکوپ 1 مگاهرتزی را توضیح می‌دهد.
 
@@ -200,10 +200,16 @@ under the lock.
 
 | offset | size | content |
 | --- | --- | --- |
-| 0 | 8 | ASCII magic `ENFCAP1` (trailing digit = schema version) |
-| 8 | 4 | Int32 LE: header JSON byte length |
-| 12 | H | UTF-8 JSON header (no BOM) |
-| 12+H | 8·N | payload: N doubles, little-endian |
+| 0 | 7 | ASCII magic `ENFCAP1` (trailing digit = schema version) |
+| 7 | 4 | Int32 LE: header JSON byte length |
+| 11 | H | UTF-8 JSON header (no BOM) |
+| 11+H | 8·N | payload: N doubles, little-endian |
+
+(The magic is SEVEN bytes. Round 17 fixed a real bug where `Load`
+hardcoded 8/12 offsets — one byte late for the length field — so every
+load failed; `Save` had always written the correct layout, so files
+saved by earlier builds remain valid. All offsets are now derived from
+`Magic.Length` in code and cannot drift again.)
 
 Header keys: `schema_version` (=1), `sample_rate`, `sample_count`,
 `created_utc` (ISO-8601 "o"), `source_type`, `source_params` (verbatim

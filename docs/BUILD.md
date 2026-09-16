@@ -40,8 +40,9 @@ dotnet run --project tests/OcsFFT.Core.Tests
 or run `tests/run-tests.bat`, or set `OcsFFT.Core.Tests` as the startup
 project in VS and F5.
 
-**Expected:** every line `[PASS]`, ending with `Passed: ~60  Failed: 0`,
-exit code 0.
+**Expected:** every line `[PASS]`, ending with `Passed: ~200  Failed: 0`,
+exit code 0. (The count grows as phases add cases; the exact number is
+whatever the suite reports — what matters is `Failed: 0`.)
 
 ## Static check suite
 

@@ -587,6 +587,29 @@ Corroborating model facts (official SciChart v6+ licensing docs): developer mach
 
 ---
 
+## Session 3.11 — 2026-09-16 — "Run round 17: first full self-test run — 1 real bug + 9 stale tests"
+
+**ENF ran the complete self-test for the first time on a real machine** (after stage-4.1 hands-on): `Passed: 164, Failed: 10` — and the run DIED at CaptureTests, silently skipping three sections (recorder / channels+recipes / scope ≈ 54 more checks). Root causes, from code forensics:
+
+**1. REAL PRODUCT BUG — .enfcap `Load` was off by one since S3.0.** The magic `ENFCAP1` is SEVEN bytes, but `Load` hardcoded offsets 8/12 (`ToInt32(all, 8)`), reading the length field one byte late: bytes `01 00 00 7B` = 3 length bytes + the JSON's `{` → "implausible header length: 2063597569". `Save` always wrote the correct layout, so every file ever saved is VALID — only loading was broken (Signal Lab Save worked, Open would have failed; the walkthrough never reached it). Fix: all offsets derived from `Magic.Length` (7 / 11 / 11+H); format doc + ARCHITECTURE §9 corrected; existing files load unchanged.
+
+**2. Harness bug — one crash silenced a third of the suite.** `SelfTest.RunAll` wrapped ALL case classes in one try/catch. Fix: per-case isolation (`RunCase`), so an uncaught exception in one section can never hide the rest.
+
+**3. Nine stale/invalid test expectations** (Phase-1-era checks; the product was hardened later — minimum floors — and two checks were simply never satisfiable; the sandbox cannot execute .NET, and this was the first full run on a real machine):
+- `databits numeric` expected `Eight.Numeric() == 2` — impossible: `Numeric()` returns the WIRE bit count (5/6/7/8); 2 was the enum's underlying value confusion. Test fixed to `Seven.Numeric() == 7`.
+- `RxAggregator(1024)` ceiling + `TerminalBuffer.ByteBudget = 6` — both products clamp to documented 64 KiB floors (`MinimumCeilingBytes` / `MinimumByteBudget`, now public constants). Tests rewritten to verify the clamp AND real overflow at the floor (68,000→65,536 with exactly 2,464 dropped; batch.Dropped reporting added as a new check).
+- `drain all returns pending` read `Pending` AFTER draining (always 0) — would fail under any correct behavior; captures pending before drain now.
+- `direction switch breaks the line` demanded the substring `abc\ndef`, but with timestamps on, the new line correctly starts with a fresh timestamp. Now asserts a line break strictly between "abc" and "def".
+- `databits numeric coerce` (`Coerce(7) → Eight`) exposed a real COERCION GAP, not just a bad test: numeric raw values that are not enum underlying values returned the fallback instead of trying the config-value match. `EnumCoercion.Coerce` now falls through to the text match — `Coerce(7)` → Seven, and numeric `data_bits` in configs coerces correctly (ConfigStore test turned green via the product fix, as it should).
+
+**Also:** sine duty tolerance 1e-2 → 2e-2 (sampled pure sine measures 0.51: the sample exactly at the mid-level counts as "above"); BUILD.md expected count refreshed (~200).
+
+**Lesson:** a test suite that has never executed is a hypothesis, not a suite — the first real run is a milestone worth celebrating even at 10 failures. Per-case isolation + "count grows, Failed must be 0" documented.
+
+**Next session should:** ENF: pull → rebuild → **Tools → Run self-test** (now truly ~224 checks — recorder/channels/scope sections will run for the first time) → expect `Failed: 0`; then Signal Lab Save → Open round-trip on a real file (the fixed loader); then stage 4.2.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

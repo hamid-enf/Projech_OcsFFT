@@ -403,7 +403,11 @@ namespace Enf.OcsFFT.Core
             if (raw is T) return (T)raw;
             if (raw == null) return fallback;
 
-            // Numeric enum values stored by older schemas.
+            // Numeric raw values: first try the enum's UNDERLYING value
+            // (older schemas stored e.g. 3 for the fourth member). If that
+            // is not a defined member, fall through to the text match below
+            // so CONFIG-VALUE numerics coerce too (DataBits 7 must mean
+            // Seven, whose config value is "7" -- its underlying value is 2).
             if (raw is int || raw is long || raw is short || raw is byte)
             {
                 T parsed;
@@ -412,7 +416,6 @@ namespace Enf.OcsFFT.Core
                 {
                     return parsed;
                 }
-                return fallback;
             }
 
             string text = Convert.ToString(raw).Trim().ToLowerInvariant();

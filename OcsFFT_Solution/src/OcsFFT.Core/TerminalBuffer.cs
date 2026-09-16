@@ -39,6 +39,13 @@ namespace Enf.OcsFFT.Core
     /// <summary>Thread-safe, byte-budgeted chunk store.</summary>
     public sealed class TerminalBuffer
     {
+        /// <summary>
+        /// Floor for ByteBudget: the user setting range is 1-50 MB, and a
+        /// budget below this floor is clamped up (a tiny budget would drop
+        /// whole chunks on every append and make the terminal useless).
+        /// </summary>
+        public const long MinimumByteBudget = 64 * 1024;
+
         private readonly object _lock = new object();
         private readonly List<TerminalChunk> _chunks = new List<TerminalChunk>(256);
         private long _bytes;
@@ -54,7 +61,7 @@ namespace Enf.OcsFFT.Core
             {
                 lock (_lock)
                 {
-                    _byteBudget = Math.Max(64 * 1024, value);
+                    _byteBudget = Math.Max(MinimumByteBudget, value);
                     TrimLocked();
                 }
             }

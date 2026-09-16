@@ -5,9 +5,9 @@
 // every load:
 //
 //   offset  size  content
-//   0       8     ASCII magic "ENFCAP1" (the trailing digit = schema)
-//   8       4     Int32 little-endian: header JSON byte length
-//   12      H     UTF-8 JSON header (no BOM):
+//   0       7     ASCII magic "ENFCAP1" (the trailing digit = schema)
+//   7       4     Int32 little-endian: header JSON byte length
+//   11      H     UTF-8 JSON header (no BOM):
 //                    schema_version   int    (1)
 //                    sample_rate      double (Hz)
 //                    sample_count     long
@@ -16,7 +16,7 @@
 //                    source_params    object (free-form, recorded verbatim)
 //                    checksum_fn      string ("fnv1a64")
 //                    payload_checksum string (16 hex digits, FNV-1a 64)
-//   12+H    8*N   payload: N doubles, little-endian
+//   11+H    8*N   payload: N doubles, little-endian
 //
 // Guarantees (data-integrity rules):
 //   * checksum covers the payload — single flipped byte is detected;
@@ -97,21 +97,30 @@ namespace Enf.OcsFFT.Core.Capture
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             byte[] all = File.ReadAllBytes(path);
-            if (all.Length < 12) throw Corrupt("file too small for header");
+
+            // Layout: [7-byte magic][4-byte header length][JSON][payload].
+            // The magic "ENFCAP1" is SEVEN bytes -- every offset below is
+            // derived from Magic.Length so it can never drift from the
+            // actual magic size again (round-17 bug: Load hardcoded 8/12
+            // and read the length one byte late, corrupting every load).
+            int lengthOffset = Magic.Length;
+            int headerOffset = Magic.Length + 4;
+
+            if (all.Length < headerOffset) throw Corrupt("file too small for header");
             if (!StartsWithMagic(all)) throw Corrupt("bad magic");
 
-            int headerLength = BitConverter.ToInt32(all, 8);
+            int headerLength = BitConverter.ToInt32(all, lengthOffset);
             if (headerLength <= 0 || headerLength > 1024 * 1024)
                 throw Corrupt("implausible header length: " + headerLength);
 
-            long payloadLength = (long)all.Length - 12 - headerLength;
+            long payloadLength = (long)all.Length - headerOffset - headerLength;
             if (payloadLength < 0 || payloadLength % 8 != 0)
                 throw Corrupt("payload length is not a multiple of 8");
 
             long sampleCount = payloadLength / 8;
             if (sampleCount > MaxSamples) throw Corrupt("sample count exceeds ceiling");
 
-            string headerJson = new UTF8Encoding(false).GetString(all, 12, headerLength);
+            string headerJson = new UTF8Encoding(false).GetString(all, headerOffset, headerLength);
             object parsed = Json.Read(headerJson);
             var header = parsed as IDictionary<string, object>;
             if (header == null) throw Corrupt("header is not a JSON object");
@@ -132,7 +141,7 @@ namespace Enf.OcsFFT.Core.Capture
             if (checksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + checksumFn);
 
             string storedChecksum = Dicts.AsString(header, "payload_checksum", "");
-            byte[] payload = Extract(all, 12 + headerLength, (int)payloadLength);
+            byte[] payload = Extract(all, headerOffset + headerLength, (int)payloadLength);
             if (Fnv1a64Hex(payload) != storedChecksum.ToUpperInvariant())
                 throw Corrupt("payload checksum mismatch — file is damaged");
 

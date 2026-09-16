@@ -51,30 +51,27 @@ namespace Enf.OcsFFT.Core
             _log("ENF OcsFFT — core self-test");
             _log(new string('=', 60));
 
-            try
-            {
-                CodecTests.Run();
-                EnumTests.Run();
-                HistoryTests.Run();
-                AggregatorTests.Run();
-                BufferTests.Run();
-                RendererTests.Run();
-                CommandButtonTests.Run();
-                ProfileTests.Run();
-                ConfigTests.Run();
-                StatsTests.Run();
-                PerformanceTests.Run();
-                SignalGeneratorTests.Run();
-                SignalSourceTests.Run();
-                CaptureTests.Run();
-                CaptureRecorderTests.Run();
-                DigitalAndRecipeTests.Run();
-                ScopeViewTests.Run();
-            }
-            catch (Exception ex)
-            {
-                Fail("UNCAUGHT", ex.ToString());
-            }
+            // Each case class runs in its own guard: one crashing case must
+            // never hide the results of the sections after it (round-17
+            // lesson -- one uncaught .enfcap failure silenced a third of
+            // the suite, including sections that had never run before).
+            RunCase("Codec", CodecTests.Run);
+            RunCase("Enums", EnumTests.Run);
+            RunCase("Send history", HistoryTests.Run);
+            RunCase("RxAggregator", AggregatorTests.Run);
+            RunCase("TerminalBuffer", BufferTests.Run);
+            RunCase("TerminalRenderer", RendererTests.Run);
+            RunCase("CommandButton", CommandButtonTests.Run);
+            RunCase("Profiles", ProfileTests.Run);
+            RunCase("ConfigStore", ConfigTests.Run);
+            RunCase("Stats", StatsTests.Run);
+            RunCase("Performance", PerformanceTests.Run);
+            RunCase("Signals/SignalGenerator", SignalGeneratorTests.Run);
+            RunCase("Signals/shapes", SignalSourceTests.Run);
+            RunCase("Capture", CaptureTests.Run);
+            RunCase("CaptureRecorder", CaptureRecorderTests.Run);
+            RunCase("Channels/recipes", DigitalAndRecipeTests.Run);
+            RunCase("Scope", ScopeViewTests.Run);
 
             var result = new SelfTestResult
             {
@@ -85,6 +82,22 @@ namespace Enf.OcsFFT.Core
             _log(new string('=', 60));
             _log("Core self-test — Passed: " + _passed + "   Failed: " + _failed);
             return result;
+        }
+
+        // ------------------------------------------------------------------
+        // Per-case isolation: one crashing case class must never hide the
+        // results of the sections after it.
+        // ------------------------------------------------------------------
+        private static void RunCase(string name, Action run)
+        {
+            try
+            {
+                run();
+            }
+            catch (Exception ex)
+            {
+                Fail("UNCAUGHT in " + name, ex.ToString());
+            }
         }
 
         // ------------------------------------------------------------------

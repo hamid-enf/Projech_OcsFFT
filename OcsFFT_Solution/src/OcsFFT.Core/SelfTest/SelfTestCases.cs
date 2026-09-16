@@ -85,7 +85,8 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckEqual(LineEnding.None, LineEndingExtensions.Coerce("bogus", LineEnding.None), "coerce fallback");
             SelfTest.CheckEqual(ParityMode.Mark, ParityModeExtensions.Coerce("Mark", ParityMode.None), "parity coerce");
             SelfTest.CheckEqual(DataBitsMode.Seven, DataBitsModeExtensions.Coerce(7, DataBitsMode.Eight), "databits numeric coerce");
-            SelfTest.CheckEqual(2, DataBitsMode.Eight.Numeric(), "databits numeric");
+            SelfTest.CheckEqual(DataBitsMode.Seven, DataBitsModeExtensions.Coerce("7", DataBitsMode.Eight), "databits text coerce");
+            SelfTest.CheckEqual(7, DataBitsMode.Seven.Numeric(), "databits numeric");
             SelfTest.CheckEqual(1.5, StopBitsMode.OnePointFive.Numeric(), "stopbits numeric");
             SelfTest.CheckEqual(0, (int)FlowControlMode.None, "flow none");
         }
@@ -134,15 +135,26 @@ namespace Enf.OcsFFT.Core
         {
             SelfTest.Section("RxAggregator");
 
-            var agg = new RxAggregator(1024);
-            agg.Push(new byte[600], 600);
-            agg.Push(new byte[600], 600);
-            SelfTest.Check(agg.Pending <= 1024, "ceiling enforced", "pending=" + agg.Pending);
-            SelfTest.Check(agg.TotalDropped >= 600 - (1024 - 600), "drops counted", "dropped=" + agg.TotalDropped);
+            // The ceiling has a documented floor (MinimumCeilingBytes): a
+            // sub-floor request is clamped UP, never honoured as-is.
+            SelfTest.Check(new RxAggregator(1).CeilingBytes == RxAggregator.MinimumCeilingBytes,
+                "ceiling below floor clamped up");
 
+            // Overflow at the real floor: 68,000 bytes into a 65,536-byte
+            // ceiling must drop the 2,464 OLDEST bytes and keep the newest.
+            var agg = new RxAggregator(RxAggregator.MinimumCeilingBytes);
+            agg.Push(new byte[60000], 60000);
+            agg.Push(new byte[8000], 8000);
+            SelfTest.Check(agg.Pending <= RxAggregator.MinimumCeilingBytes, "ceiling enforced", "pending=" + agg.Pending);
+            SelfTest.Check(agg.TotalDropped == 68000 - RxAggregator.MinimumCeilingBytes,
+                "drops counted", "dropped=" + agg.TotalDropped);
+
+            int pendingBeforeDrain = agg.Pending;
             RxBatch batch = agg.Drain(0);
-            SelfTest.Check(batch.Data.Length == agg.Pending, "drain all returns pending");
+            SelfTest.Check(batch.Data.Length == pendingBeforeDrain, "drain all returns pending");
             SelfTest.Check(agg.Pending == 0, "drain empties");
+            SelfTest.Check(batch.Dropped == 68000 - RxAggregator.MinimumCeilingBytes,
+                "batch reports drops since previous drain");
 
             agg.Push(new byte[5000], 5000);
             RxBatch partial = agg.Drain(1000);
@@ -172,9 +184,19 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckEqual(9L, buffer.TotalBytes, "byte count excludes text chunks");
             SelfTest.Check(buffer.Snapshot()[2].Text == "connected", "text chunk round-trips");
 
+            // The byte budget has a documented floor (MinimumByteBudget):
+            // sub-floor requests are clamped up, never honoured as-is.
             buffer.ByteBudget = 6;
-            SelfTest.Check(buffer.TotalBytes <= 6, "byte budget trimming", "bytes=" + buffer.TotalBytes);
-            SelfTest.Check(buffer.DroppedChunks >= 1, "dropped chunks counted");
+            SelfTest.Check(buffer.ByteBudget == TerminalBuffer.MinimumByteBudget,
+                "byte budget below floor clamped up", "budget=" + buffer.ByteBudget);
+
+            // Trimming at the real floor: ~80 KB of chunks into a 64 KB
+            // budget must drop the oldest whole chunks.
+            buffer.Append(Direction.Rx, new byte[40000], 40000);
+            buffer.Append(Direction.Tx, new byte[40000], 40000);
+            SelfTest.Check(buffer.TotalBytes <= TerminalBuffer.MinimumByteBudget,
+                "byte budget trimming", "bytes=" + buffer.TotalBytes);
+            SelfTest.Check(buffer.DroppedChunks >= 1, "dropped chunks counted", "dropped=" + buffer.DroppedChunks);
 
             buffer.ByteBudget = 5L * 1024 * 1024;
             buffer.Append(Direction.Rx, new byte[64], 64);
@@ -219,7 +241,13 @@ namespace Enf.OcsFFT.Core
             midLine.Add(new TerminalChunk { Direction = Direction.Rx, Data = Encoding.UTF8.GetBytes("abc"), TimestampUtc = DateTime.UtcNow });
             midLine.Add(new TerminalChunk { Direction = Direction.Tx, Data = Encoding.UTF8.GetBytes("def\n"), TimestampUtc = DateTime.UtcNow });
             string mixed = TerminalRenderer.ToPlainText(renderer.RenderChunks(midLine));
-            SelfTest.Check(mixed.Contains("abc\ndef"), "direction switch breaks the line: " + mixed.Replace("\n", "\\n"));
+            // A direction switch must start a new line. With timestamps on,
+            // the new line begins with a fresh timestamp, so assert a line
+            // break BETWEEN "abc" and "def" rather than the raw substring.
+            int abcAt = mixed.IndexOf("abc", StringComparison.Ordinal);
+            int defAt = mixed.IndexOf("def", StringComparison.Ordinal);
+            SelfTest.Check(abcAt >= 0 && defAt > abcAt && mixed.IndexOf('\n', abcAt) < defAt,
+                "direction switch breaks the line: " + mixed.Replace("\n", "\\n"));
 
             // Hex mode.
             renderer.Reset();
@@ -1093,7 +1121,7 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(Math.Abs(sineStats.Mean) < 1e-6, "sine mean = 0", sineStats.Mean.ToString(CultureInfo.InvariantCulture));
             SelfTest.Check(Math.Abs(sineStats.Rms - Math.Sqrt(0.5)) < 1e-4, "sine RMS = 0.7071", sineStats.Rms.ToString(CultureInfo.InvariantCulture));
             SelfTest.Check(Math.Abs(sineStats.FrequencyHz(100000) - 1000.0) <= 2.0, "sine frequency = 1 kHz", sineStats.FrequencyHz(100000).ToString(CultureInfo.InvariantCulture));
-            SelfTest.Check(Math.Abs(sineStats.Duty - 0.5) <= 0.01, "sine duty = 0.5", sineStats.Duty.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(Math.Abs(sineStats.Duty - 0.5) <= 0.02, "sine duty = 0.5", sineStats.Duty.ToString(CultureInfo.InvariantCulture));
 
             // --------------------------------------------------------------
             // RunningMeasurements — square wave duty/frequency (PwmGenerator).

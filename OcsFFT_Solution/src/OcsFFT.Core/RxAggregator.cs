@@ -39,10 +39,16 @@ namespace Enf.OcsFFT.Core
     public sealed class RxAggregator
     {
         public const int DefaultCeilingBytes = 16 * 1024 * 1024;
-        private const int MinCeiling = 64 * 1024;
+
+        /// <summary>
+        /// Floor for CeilingBytes: a ceiling below one frame's worth of a
+        /// high-baud stream would thrash (drops on nearly every push), so
+        /// smaller requested ceilings are clamped UP to this value.
+        /// </summary>
+        public const int MinimumCeilingBytes = 64 * 1024;
 
         private readonly object _lock = new object();
-        private byte[] _buffer = new byte[MinCeiling];
+        private byte[] _buffer = new byte[MinimumCeilingBytes];
         private int _length;
         private int _ceiling;
         private long _droppedSinceDrain;
@@ -51,7 +57,7 @@ namespace Enf.OcsFFT.Core
 
         public RxAggregator(int ceilingBytes = DefaultCeilingBytes)
         {
-            _ceiling = Math.Max(MinCeiling, ceilingBytes);
+            _ceiling = Math.Max(MinimumCeilingBytes, ceilingBytes);
         }
 
         public int CeilingBytes
@@ -63,7 +69,7 @@ namespace Enf.OcsFFT.Core
         {
             lock (_lock)
             {
-                _ceiling = Math.Max(MinCeiling, ceilingBytes);
+                _ceiling = Math.Max(MinimumCeilingBytes, ceilingBytes);
             }
         }
 
