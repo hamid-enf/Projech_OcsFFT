@@ -644,6 +644,7 @@ namespace Enf.OcsFFT.Core.Tests
             Program.Check(Format.Bytes(2048).StartsWith("2.00 kB") || Format.Bytes(2048).StartsWith("2 kB"), "format kB: " + Format.Bytes(2048));
             Program.Check(Format.Rate(1024).EndsWith("/s"), "format rate suffix");
         }
+    }
 
     // ====================================================================
     // Performance profiles
@@ -712,6 +713,5 @@ namespace Enf.OcsFFT.Core.Tests
             // Describe() renders without throwing and mentions the frame tick.
             Program.Check(low.Describe().Contains("50 ms"), "profile describe: " + low.Describe());
         }
-    }
     }
 }

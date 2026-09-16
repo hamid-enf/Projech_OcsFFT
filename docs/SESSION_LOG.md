@@ -190,6 +190,7 @@ Phase-1 styles set `Foreground` on `ComboBox`/`MenuItem`, but never replaced the
 6. **Competitor scan (Phase 2 research):** `docs/research/COMPETITOR_SCAN.md` — 24-product matrix + 5 deep dives (PicoScope 7, Saleae Logic 2, WaveForms, REW, ENF Python console) with citations; synthesis §3 feeds requirements: workspace model, FFT feature floor, averaging taxonomy, demo-mode pattern, resource arbitration, licensing/pricing references.
 7. **ROADMAP restructured** (test-data-first order): Phase 3 = Signal Lab (synthetic sources + capture pipeline, no hardware), 4 = Oscilloscope, 5 = FFT/Spectrum Editor/STFT, 6 = Logic, 7 = Transports **last**, 8 = Licensing activation. Non-negotiable rules formalized (§1).
 8. Static suite green: brace balance, XAML well-formed, handler/API cross-refs, theme key integrity, ambiguity scan, BOM on all files.
+9. **Build round 4 (ENF report: `The name 'PerformanceTests' does not exist`):** the python insertion point landed the new test class *inside* `StatsTests` (nested scope → CS0103 from `Program.Main`; brace balance alone cannot catch this). Fixed by extracting it to namespace scope; **static suite now also verifies every `class` declaration sits at namespace depth** and that all `X.Run()` call sites resolve — this bug class is now machine-checked.
 
 **Decisions taken**
 
