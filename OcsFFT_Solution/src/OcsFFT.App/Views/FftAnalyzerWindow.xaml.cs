@@ -373,7 +373,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private static MaskShape SelectedShape()
+        private MaskShape SelectedShape()
         {
             switch (ShapeCombo.SelectedIndex)
             {

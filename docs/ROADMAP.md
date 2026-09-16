@@ -161,6 +161,8 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 **Goal:** the flagship — analysis *and* editing. Capabilities are bounded by the FFTA library's API surface (see `libs/FFT_lib` docs).
 
+**ENF scope directive (R21, 2026-09-16):** the product's computations run ON THE HARDWARE (H7 + FFTA); the app receives data via the transport protocols. The host-side engine exists to SIMULATE test data based on the FFT library and to have the UI hardened before the protocol stage — it is not the compute path. Keep FFTA alignment; do not over-invest in host-side analysis perfectionism.
+
 **Stage 5.1 — delivered 2026-09-16, ACCEPTED same day (R20) — host spectrum engine + analyzer view, FFTA-aligned:**
 
 - [x] **Host engine (the C# mirror for UI-critical paths, per the decision gate):** `Core/Fft/FftEngine` (iterative radix-2, double, power-of-two, unscaled-forward/1-N-inverse FFTA conventions), `WindowFunctions` (Rect/Hann/Hamming/Blackman-Harris/Flat-Top, periodic forms, coherent-gain compensation; the flat-top's 5th coefficient sign verified numerically — the naive alternating-sign form costs +0.9 dB scalloping), `SpectrumAnalyzer` (single-sided CG-compensated amplitude spectrum, peak detection, harmonics 2..8 + THD, median noise floor, DC/RMS on raw samples — every number traces to real samples)
@@ -172,12 +174,10 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 **Remaining (stages 5.2+):**
 
 - [x] **Stage 5.2 delivered (2026-09-16): the spectrum EDITOR — the differentiator.** `SpectrumMask` (C# mirror of `ffta_mask.c`: low/high/band-pass/band-stop/notch with shaped transitions, the high-pass DC rule, delete/extract bin windows), `SpectrumEditor` (FFTA-aligned bin amplitude gain + phase rotation, bounded snapshot undo/redo, one-sided-real IFFT round-trip with conjugate reconstruction and the imaginary-residue honesty metric), `SpectrumAnalyzer.MeasureFromSpectrum` (re-measure an edited spectrum without re-windowing), FFT Analyzer UI: mask panel, bin editor, undo/redo/reset, dual charts (spectrum + IFFT waveform, edited/original overlay), honest edit-diff readout. +38 self-test checks (suite 353). Speaker audition deferred under the no-sound-card-output constraint; click-to-pick bin editing is a later façade extension (numeric entry now).
-- [ ] FFTA native integration: P/Invoke bindings + memory plan; bit-exactness harness vs the C# mirror (Q15/Q31 verification against F32); stage profiler measurements
-- [ ] Spectrum view extras: log-freq axis (after API verification), linear scaling option, display modes instantaneous/N-average/exponential/peak-hold/forever (REW taxonomy — maps to `ffta_average`)
-- [ ] Measurements: THD+N, SFDR, SNR (`ffta_noise`, `ffta_metrics`); sub-bin peak interpolation (`ffta_peak` family)
+- [ ] FFTA native integration (the device bridge): P/Invoke bindings + memory plan; bit-exactness harness vs the C# simulator (Q15/Q31 verification against F32); stage profiler measurements
 - [ ] STFT spectrogram/waterfall (`ffta_stft`): SciChart heatmap, configurable hop/window, draggable window markers with live preview (REW interaction pattern)
-- [ ] DC/detrend/normalize pre-processing options; averaging modes
 - [ ] Export: CSV/JSON spectra + annotated project files
+- [ ] DEPRIORITIZED per the R21 directive (revisit when computed from device data, or on ENF request): sub-bin peak interpolation; THD+N/SFDR/SNR; log-freq axis + linear scaling; averaging modes (REW taxonomy); DC/detrend/normalize pre-processing — the hardware computes, the app displays
 
 **Acceptance:** known synthetic signals produce analytically correct spectra (test vectors: single tone at bin centre → exact amplitude; twin tones → resolvable per window choice); edited spectrum round-trips through IFFT with documented error bounds; user performs a notch-filter edit end-to-end.
 
@@ -217,6 +217,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 ## Change log (roadmap revisions)
 
+- **2026-09-16 (S3.18 / R21):** first 5.2 build error fixed (CS0120: `SelectedShape` was static while reading `ShapeCombo` — now instance; full static-vs-instance sweep clean). ENF scope directive recorded: computations belong to the hardware (H7 + FFTA); the host FFT is the FFTA-based simulator preparing the protocol stage — host-side analysis extras (sub-bin interpolation, THD+N/SNR/SFDR, log axis, averaging) deprioritized, native-FFTA bridge and protocol prep re-framed accordingly.
 - **2026-09-16 (S3.17 / Phase 5.2):** stage 5.1 ACCEPTED (315/0 hands-on, every digit reproduced bit-exact by the mirror; .enfcap open confirmed). Delivered stage 5.2, the spectrum EDITOR: FFTA-transcribed mask library, one-sided editing domain with bounded undo/redo, one-sided-real IFFT round-trip, re-measurement of edited spectra, dual-chart UI with edit diff. +38 checks (suite 353); all expectations verified by the Python mirror first. (Sandbox workspace was recycled mid-session and recovered from the pushed branch — zero loss.)
 - **2026-09-16 (S3.16 / R20):** Stage 5.1 hands-on round on the real machine: self-test 315/0 (FFT section 33/33), FFT Analyzer verified under Hann + Flat-Top. Bit-exact mirror reproduction of every displayed digit; both deviations from the quoted expectations (Flat-Top THD 5.222 %, floor −97.3 dB) explained as honest quantized metrology — no bugs. Sub-bin interpolation (5.2+) recorded as the fix for harmonic-bin quantization.
 - **2026-09-16 (S3.15 / Phase 5.1):** Phase 4.2 accepted (app builds + hands-on green after the round-19 recovery). Phase 5 opened: FFTA-aligned host spectrum engine (FftEngine radix-2 + WindowFunctions with the numerically-verified flat-top coefficients + SpectrumAnalyzer with CG-compensated single-sided amplitudes, harmonics/THD, median noise floor, raw DC/RMS), FFT Analyzer view (demo source / .enfcap, window + block selection, dB spectrum, honest-metrology measurements), FftTests (+27 checks, ≈310 total; every expectation pre-verified by an independent Python mirror).

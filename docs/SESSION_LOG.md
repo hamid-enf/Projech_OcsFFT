@@ -742,6 +742,23 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.18 — 2026-09-16 — "R21: first 5.2 build error fixed + ENF's scope directive for the FFT phase"
+
+**Build error (ENF, first Rebuild of 5.2):** CS0120 — `SelectedShape()` was declared `static` while reading the `ShapeCombo` instance field. One-line fix (made instance; the other static helpers are pure). Programmatic sweep of all stage-5.2 files for further static-vs-instance access: CLEAN. BOM re-added after the edit (recurring trap).
+
+**ENF scope directive (recorded verbatim in intent):** the purpose of the in-app TEST DATA is a REALISTIC DISPLAY, not a bit-perfect host FFT for its own sake. The product's computations happen ON THE HARDWARE (H7 runs FFTA); the software only receives data via Ethernet/other protocols. The goal of the test-side FFT is that the test data is SIMULATED BASED ON THE FFT LIBRARY and prepares the final stage where the PROTOCOL is built. "So there is no need to get deeply involved with it."
+
+**What this means (interpretation recorded for future sessions):**
+
+1. The host engine (Core/Fft) is a SIMULATION SCAFFOLD + test-vector source + verification reference for device output — not the product's compute path. Stages 5.1/5.2 already satisfy the directive: FFTA-aligned conventions, FFTA-transcribed masks/editing, no invention.
+2. DEPRIORITIZED on the host: sub-bin interpolation refinement, THD+N/SFDR/SNR host implementations, averaging modes, log axis — these become relevant when computed from DEVICE data; the display side can come back to them then.
+3. The native FFTA path (stage 5.3) is the BRIDGE to the device (P/Invoke + bit-exactness of the simulator against the real library) — value confirmed by the directive, priority per ENF.
+4. The protocol stage (Phase 7) remains DESIGNED LAST (standing decision, reaffirmed by ENF calling it "the final stage"); the FFT simulator's job is to have realistic data + a hardened UI ready before that stage opens.
+
+**State:** fix pushed; ENF to re-run the stage-5.2 hands-on recipe (unchanged: self-test 353/0, notch 2000/30/10, undo/redo, bin edit f=1000 A=0.5 -> A1 ~ 0.465, low-pass 1500).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
