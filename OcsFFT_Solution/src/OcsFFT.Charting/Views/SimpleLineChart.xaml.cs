@@ -133,16 +133,24 @@ namespace Enf.OcsFFT.Charting.Views
             _streaming = false;
         }
 
-        /// <summary>Toggle axis auto-ranging (off = manual/zoomed).</summary>
-        public bool AutoRange
+        /// <summary>
+        /// Toggle axis auto-ranging (off = manual/zoomed). Named
+        /// "AutoRangeEnabled" — a member named AutoRange would shadow the
+        /// SciChart AutoRange enum inside this class (CS0154 trap).
+        /// </summary>
+        public bool AutoRangeEnabled
         {
+            get { return _autoRangeEnabled; }
             set
             {
+                _autoRangeEnabled = value;
                 AutoRange mode = value ? AutoRange.Always : AutoRange.Never;
                 ((NumericAxis)Chart.XAxis).AutoRange = mode;
                 ((NumericAxis)Chart.YAxis).AutoRange = mode;
             }
         }
+
+        private bool _autoRangeEnabled = true;
 
         private void CheckLine(int line)
         {

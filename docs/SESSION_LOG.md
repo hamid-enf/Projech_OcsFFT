@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–2 ✅ · **3 🔶 Signal Lab** — data spine + recipes + digital sources + channel architecture + **in-app Test button** done; UI (Signal Lab window, scope views) next |
-| **What's next** | ENF: `git pull` → Rebuild (round 11: missing RenderableSeries using) → self-test + **View → Signal Lab…** walkthrough (create → Preview → Play → Record → Save/Open .enfcap) → report. Then Phase 4 scope views. |
+| **What's next** | ENF: `git pull` → Rebuild (round 12: AutoRange member/type shadowing) → self-test + **View → Signal Lab…** walkthrough (create → Preview → Play → Record → Save/Open .enfcap) → report. Then Phase 4 scope views. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -468,6 +468,20 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 **Static suite extended:** new **SciChart-using check** — every bare SciChart type name used in OcsFFT.Charting C# files must have its namespace using (mappings verified against the doc XML: SciChartSurface/NumericAxis/AutoRange/FastLineRenderableSeries/XyDataSeries/modifiers/ModifierGroup). Whole Charting project scans clean.
 
 **Next session should:** ENF rebuild → self-test + Signal Lab walkthrough; then Phase 4 (analog scope CH1..CH4 + digital lanes D0..D9 views).
+
+---
+
+## Session 3.5 — 2026-09-16 — "Build round 12: property named AutoRange shadowed the AutoRange enum (CS0154)"
+
+**Reported by ENF:** `CS0154: SimpleLineChart.AutoRange cannot be used … lacks the get accessor` ×2 at SimpleLineChart.xaml.cs(141).
+
+**Root cause (classic C# trap, mine):** the façade exposed a write-only property named `AutoRange` — inside its own setter, `AutoRange.Always` resolved to the *property* instead of the SciChart *enum type* → CS0154. In ScopeDemoWindow the same expression was fine because no member carried that name.
+
+**Fix:** property renamed to `AutoRangeEnabled` (now get+set, state tracked) — no collision, `AutoRange.Always/Never` resolve to the enum again.
+
+**Static suite extended:** member/type-shadowing check — in every OcsFFT.Charting C# file, declared members whose names collide with SciChart type names used bare in that file are flagged. Project scans clean.
+
+**Next session should:** ENF rebuild → self-test + Signal Lab walkthrough; then Phase 4.
 
 ---
 
