@@ -23,7 +23,37 @@ using System;
 
 namespace Enf.OcsFFT.Core.Signals
 {
-    /// <summary>A single spectral component of a synthetic signal.</summary>
+    /// <summary>
+    /// Contract for every sample producer in the workbench (synthetic
+    /// sources, file replay, later hardware streams). Implementations must
+    /// be deterministic where the source allows it and chunk-continuous:
+    /// generating in any chunk sizes must equal one large generation.
+    /// </summary>
+    public interface ISampleSource
+    {
+        /// <summary>Sample rate in Hz.</summary>
+        double SampleRateHz { get; }
+
+        /// <summary>Total samples emitted so far.</summary>
+        long SamplesEmitted { get; }
+
+        /// <summary>Produce the next <paramref name="count"/> samples.</summary>
+        double[] Generate(int count);
+
+        /// <summary>Return to the initial state.</summary>
+        void Reset();
+    }
+
+    /// <summary>Standard waveform shapes a tone can take.</summary>
+    public enum WaveShape
+    {
+        Sine,
+        Square,
+        Triangle,
+        Sawtooth
+    }
+
+    /// <summary>A single component of a synthetic signal.</summary>
     public sealed class Tone
     {
         /// <summary>Frequency in Hz. Must be &gt; 0 and &lt; SampleRate / 2.</summary>
@@ -32,12 +62,23 @@ namespace Enf.OcsFFT.Core.Signals
         public double Amplitude;
         /// <summary>Starting phase in degrees.</summary>
         public double PhaseDeg;
+        /// <summary>Waveform shape (default sine).</summary>
+        public WaveShape Shape;
+        /// <summary>Square-wave duty cycle, 0..1 (other shapes ignore it).</summary>
+        public double Duty;
 
         public Tone(double frequencyHz, double amplitude, double phaseDeg)
+            : this(frequencyHz, amplitude, phaseDeg, WaveShape.Sine, 0.5)
+        {
+        }
+
+        public Tone(double frequencyHz, double amplitude, double phaseDeg, WaveShape shape, double duty)
         {
             FrequencyHz = frequencyHz;
             Amplitude = amplitude;
             PhaseDeg = phaseDeg;
+            Shape = shape;
+            Duty = duty;
         }
     }
 
@@ -45,7 +86,7 @@ namespace Enf.OcsFFT.Core.Signals
     /// Parameterized synthetic source: sum of tones + Gaussian noise + DC
     /// offset. Streaming-capable (chunk-continuous) and deterministic.
     /// </summary>
-    public sealed class SignalGenerator
+    public sealed class SignalGenerator : ISampleSource
     {
         private readonly Tone[] _tones;
         private readonly double _noiseRms;
@@ -114,8 +155,9 @@ namespace Enf.OcsFFT.Core.Signals
                 for (int k = 0; k < _tones.Length; k++)
                 {
                     Tone tone = _tones[k];
-                    v += tone.Amplitude * Math.Sin(2.0 * Math.PI * tone.FrequencyHz * t
-                                                   + tone.PhaseDeg * Math.PI / 180.0);
+                    double phase = 2.0 * Math.PI * tone.FrequencyHz * t
+                                   + tone.PhaseDeg * Math.PI / 180.0;
+                    v += tone.Amplitude * Evaluate(tone, phase);
                 }
                 if (_noiseRms > 0)
                 {
@@ -150,6 +192,45 @@ namespace Enf.OcsFFT.Core.Signals
         // Gaussian noise via Box-Muller (polar form, no Math.Log per pair when
         // pending). Deterministic because Random is seeded.
         // ------------------------------------------------------------------
+        /// <summary>
+        /// Evaluate one tone sample from its phase. Phase-continuous for
+        /// every shape, so chunked generation stays identical to one-shot.
+        /// </summary>
+        private static double Evaluate(Tone tone, double phase)
+        {
+            switch (tone.Shape)
+            {
+                case WaveShape.Square:
+                    {
+                        double frac = FractionOfCycle(phase);
+                        double duty = tone.Duty <= 0 || tone.Duty >= 1 ? 0.5 : tone.Duty;
+                        return frac < duty ? 1.0 : -1.0;
+                    }
+                case WaveShape.Triangle:
+                    {
+                        double frac = FractionOfCycle(phase);
+                        return frac < 0.5 ? frac * 4.0 - 1.0 : 3.0 - frac * 4.0;
+                    }
+                case WaveShape.Sawtooth:
+                    {
+                        double frac = FractionOfCycle(phase);
+                        return frac * 2.0 - 1.0;
+                    }
+                default:
+                    return Math.Sin(phase);
+            }
+        }
+
+        /// <summary>Phase expressed as a fraction of one cycle, in [0,1).</summary>
+        private static double FractionOfCycle(double phase)
+        {
+            double frac = phase / (2.0 * Math.PI);
+            frac -= Math.Floor(frac);
+            if (frac < 0) frac += 1.0;
+            if (frac >= 1.0) frac -= 1.0;
+            return frac;
+        }
+
         private double NextGaussian()
         {
             if (_noisePending)

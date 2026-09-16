@@ -2,8 +2,8 @@
 
 > **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. ساختار: بنیان‌ها → کنسول سریال → کارگاه سیگنال (تولید سیگنال آزمایشی → اسیلوسکوپ → FFT/ویرایش طیف → STFT) → تحلیل منطقی → و در **آخرین** مرحله طراحی پروتکل سخت‌افزار (اترنت/سریال پرسرعت). هر فاز معیار پذیرش و شرط عبور دارد. سشن‌های بعدی دقیقاً از همین فایل ادامه می‌دهند.
 
-**Last updated:** 2026-09-16 (Session 2.5)
-**Overall status:** Phase 0–1 complete (user-accepted build) · **Phase 2 in progress** (S1.5 profiles + scan accepted; dialog-theming root fix S1.6; SciChart smoke + benchmark harness delivered — awaiting ENF build/test)
+**Last updated:** 2026-09-16 (Session 3.0)
+**Overall status:** Phase 0–1 complete ✅ · **Phase 2 delivered & user-accepted** (SciChart smoke runs green — build rounds 4–9 closed) · **Phase 3 Signal Lab started: data spine complete in Core** (sources + capture + .enfcap), UI next
 **Companion files:** [`SESSION_LOG.md`](SESSION_LOG.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`phases/`](phases/) · [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)
 
 ---
@@ -94,17 +94,18 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 **Acceptance:** ENF opens Scope demo → Start → smooth scrolling trace at profile FPS target, benchmark line shows measured numbers; 1 MHz preset shows the declared 1 V / 0.707 V RMS sine.
 
-## Phase 3 — Signal Lab (synthetic sources & capture pipeline) 🔲
+## Phase 3 — Signal Lab (synthetic sources & capture pipeline) 🔶 in progress — data spine done
 
-**Goal:** create, observe, modify signals with **zero hardware** — this replaces "protocol design" as the data source for all later phases. *New direction from ENF: the user has no real data; everything runs on self-generated test data until Phase 7.*
+**Goal:** create, observe, modify signals with **zero hardware** — this replaces "protocol design" as the data source for all later phases. *Per ENF direction: no real data exists yet; everything runs on self-generated test data until Phase 7.*
 
-- [ ] **Signal source framework** (`OcsFFT.Core.Signals`): `ISignalSource` — parameterized sine (freq/amp/offset/phase), square (duty), triangle, sawtooth, DC, white/Gaussian noise, chirp/sweep (linear/exponential), multitone (sum of partials), AM/FM modulation; deterministic seeded RNG (reproducible — anti-fake-data rule)
-- [ ] **Arbitrary waveform editor**: point/segment editing, math expression composer (safe evaluator, no dynamic compile), import CSV/WAV, envelope editing; sample-rate aware
-- [ ] **Capture pipeline** (reuse console patterns): `CaptureBuffer` ring/linear with immutable snapshots, checksums, source metadata (params, generator version); capture files (`.enfcap`) with schema versioning + migration (data-integrity rule)
-- [ ] **File replay source**: play any capture at native/variable rate, loop, region select
-- [ ] Signal Lab UI: source list, parameter forms with live preview, output routing (null/sound-card dev-preview/**DAC when Phase 7 exists**), capture record/stop/annotate
-- [ ] Workbench shell: instrument tabs (Console | Signal Lab | Scope | Spectrum …) with resource-ownership model ("Busy" arbitration — WaveForms pattern)
-- [ ] Tests: signal parameterization round-trips, seeded determinism, capture file corruption/quarantine, migration v1→v2
+- [x] **Signal source framework** (`OcsFFT.Core.Signals`) — `ISampleSource` contract (chunk-continuous, deterministic, resettable); `SignalGenerator` (sine/square-with-duty/triangle/sawtooth tones, multitone sum, Gaussian noise Box-Muller, DC, seeded RNG); `SweepGenerator` (linear/exponential chirp, periodic phase-continuous restart); `ArbitrarySignal` (defensively-copied table playback, honest exhaustion — shorter arrays, never padding); `ModulatedSignal` (AM envelope / FM phase-accumulator with any ISampleSource modulator)
+- [x] **Capture pipeline** — `CaptureBuffer` (thread-safe ring, `DropOldest`/`StopWhenFull` policies, losses counted & reported, immutable `CaptureSnapshot`); **`.enfcap` v1 file format** (magic + JSON header + LE double payload + FNV-1a-64 checksum as hex string, strict validation, atomic save; spec in ARCHITECTURE §9)
+- [x] **File replay source**: any capture loads into `ArbitrarySignal` (looping or one-shot) — replay IS the table playback
+- [x] **Tests**: 25 new checks (shape exactness, sweep cycle count, arb looping/exhaustion/defensive copy, AM/FM analytic envelopes + shifted frequency, ring wrap order, thread-safety smoke, bit-exact file round-trip, corruption/truncation/bad-magic rejection, atomic overwrite)
+- [ ] **Arbitrary waveform editor** UI: point/segment editing, math expression composer (safe evaluator, no dynamic compile), import CSV/WAV; sample-rate aware
+- [ ] Signal Lab UI: source list, parameter forms with live preview, output routing (null/**DAC when Phase 7 exists**), capture record/stop/annotate, save/load .enfcap
+- [ ] Workbench shell: instrument tabs (Console | Signal Lab | Scope | Spectrum …) with resource-ownership ("Busy" arbitration — WaveForms pattern)
+- [ ] Capture migration scaffold v1→v2 (when v2 exists)
 
 **Acceptance:** user builds a 3-tone + noise signal, previews it, captures 10 s, replays a region — all offline, no device.
 
@@ -170,6 +171,8 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 ## Change log (roadmap revisions)
 
+- **2026-09-16 (S3.0):** Phase 2 accepted by ENF (demo green) → Phase 3 started: ISampleSource + 4 source classes + CaptureBuffer + .enfcap v1 + 25 tests. Docs: ARCHITECTURE §9 (signal & capture spine spec).
+- **2026-09-16 (S2.6–2.10):** build rounds 5–9 (VS stale state, torn sln → sync-workspace.bat; SDK xmlns .co.uk; ChartModifier singular; CompositionTarget/FifoCapacity C# fixes) — all closed, demo green.
 - **2026-09-16 (S2.6):** build round 5 = VS stale-state after pull (clean-reload procedure documented in SESSION_LOG 2.6); ScopeDemoWindow moved into OcsFFT.Charting — single SciChart boundary; App has no direct SciChart compile references.
 - **2026-09-16 (S2.5):** Phase 2 charting foundation delivered (Charting project, SignalGenerator, Scope demo + benchmark UI); S1.6 dialog-theming root fix; csproj files brought under the BOM policy.
 - **2026-09-16 (S1.5/2):** restructured to test-data-first order — Signal Lab (Phase 3) inserted before Oscilloscope; transports moved to Phase 7 (last) per ENF decision; performance-profile engine + competitor scan recorded as Phase 2 deliverables; vision table + non-negotiable rules formalized.

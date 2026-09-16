@@ -1,4 +1,4 @@
-# ENF OcsFFT — Architecture
+﻿# ENF OcsFFT — Architecture
 
 > **خلاصه (فارسی):** سند معماری پروژه به همراه تصمیمات ثبت‌شده (ADR). لایه‌ها، مدل تریدینگ، طراحی لایسنسینگ و مسیر ارتقای کارایی برای اسیلوسکوپ 1 مگاهرتزی را توضیح می‌دهد.
 
@@ -175,3 +175,44 @@ UI thread; 2 Mbit/s → ~17 %; 8 Mbit/s → ~34 %. The C# port should do at
 least as well; acceptance re-measures. If the terminal ever becomes the
 bottleneck: (1) lower `MaxBytesPerFrame`, (2) raise paragraph trimming
 aggressiveness, (3) ADR-6 escalation.
+
+## 9. Signal & capture spine (Phase 3, Session 3.0)
+
+**ISampleSource contract** (`Core/Signals`): every producer implements
+`SampleRateHz`, `SamplesEmitted`, `Generate(count)`, `Reset()`. House rules:
+chunk-continuous (any chunking ≡ one-shot), deterministic where the source
+allows (seeded RNG, phase accumulators), and honest exhaustion (a finished
+non-looping source returns SHORTER arrays — never padded/fabricated data).
+
+Implementations: `SignalGenerator` (tones with WaveShape sine/square/triangle/
+sawtooth + Gaussian noise + DC), `SweepGenerator` (periodic phase-continuous
+linear/exponential chirp; position kept modulo period so precision cannot
+drift), `ArbitrarySignal` (defensively-copied table = arbitrary waveforms AND
+file replay), `ModulatedSignal` (AM envelope / FM phase-accumulator, modulator
+= any ISampleSource).
+
+**CaptureBuffer**: thread-safe bounded store, `DropOldest` (live view —
+newest win, oldest loss COUNTED) or `StopWhenFull` (explicit recordings —
+first samples win, `IsFull` reported). Snapshots are immutable copies taken
+under the lock.
+
+**`.enfcap` v1 file format** (`Core/Capture/CaptureFile.cs`):
+
+| offset | size | content |
+| --- | --- | --- |
+| 0 | 8 | ASCII magic `ENFCAP1` (trailing digit = schema version) |
+| 8 | 4 | Int32 LE: header JSON byte length |
+| 12 | H | UTF-8 JSON header (no BOM) |
+| 12+H | 8·N | payload: N doubles, little-endian |
+
+Header keys: `schema_version` (=1), `sample_rate`, `sample_count`,
+`created_utc` (ISO-8601 "o"), `source_type`, `source_params` (verbatim
+provenance), `checksum_fn` ("fnv1a64"), `payload_checksum` (16 hex digits —
+stored as STRING because ulong exceeds double precision and would silently
+corrupt as a JSON number).
+
+Guarantees: payload checksum catches any flipped byte; exact length
+validation rejects truncation/trailing junk; atomic save (`.tmp` +
+`File.Replace`/`Move`) can never destroy a previous good file; schema
+mismatch throws with an explicit migration hook message. Load failures raise
+`InvalidDataException` — callers quarantine (ConfigStore pattern).

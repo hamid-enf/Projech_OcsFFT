@@ -11,9 +11,9 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0 ✅ · 1 ✅ · **2 🔶 in progress** — SciChart smoke + benchmark harness delivered, awaiting ENF build/test |
-| **What's next** | ENF: `git pull` → Rebuild (round 9: C# fixes — CompositionTarget using + nullable FifoCapacity; full C# API audit 11/11). Then: dialog colours → test suite → Scope demo benchmark numbers |
-| **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment. |
+| **Phase** | 0 ✅ · 1 ✅ · **2 ✅ accepted by ENF** (Scope demo green) · **3 🔶 Signal Lab — data spine complete in Core** (ISampleSource + SignalGenerator/Sweep/Arbitrary/Modulated + CaptureBuffer + .enfcap v1 + 25 tests), UI not started |
+| **What's next** | ENF: `git pull` → Rebuild → run tests (new sections: *Signals / shapes…* and *Capture / buffer + .enfcap file* must be green). Then session continues: **Signal Lab UI** (source panel + preview chart + record→save/load .enfcap) on top of the finished spine. Scope demo benchmark numbers per tier still welcome for the ROADMAP table. |
+| **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
 ---
@@ -364,6 +364,38 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 **C# API audit (all verified against SciChart.Charting.xml):** XyDataSeries`2 ctor, DataSeries`2.FifoCapacity, Append(IEnumerable,IEnumerable) — the array overload does not exist in this build but double[] binds to IEnumerable, DataSeries`2.Clear, BaseRenderableSeries.DataSeries, SciChartSurface.XAxis/YAxis, AxisCore.AutoRange, AutoRange enum (Visuals.Axes), SetRuntimeLicenseKey — **11/11 OK**.
 
 **Next session should:** if green → benchmark numbers per tier → ROADMAP; Phase 2 continues; Phase 3 design. If a runtime error appears in the Scope demo (window opens but crashes) → check the app log (`%APPDATA%\ENF\OcsFFT\logs`) and report the stack trace.
+
+---
+
+## Session 3.0 — 2026-09-16 — "Phase 2 ACCEPTED ✅ → Phase 3 started: Signal Lab data spine"
+
+**ENF confirmed:** everything works ("الان عالیه و همه‌چیز خوب شده") — Scope demo green, build rounds 4–9 closed. Direction: update GitHub fully (progress + remaining path), then start the main work. ENF will close the session after this — this entry is the handoff.
+
+**Done — Phase 3 data spine (all pure BCL, no WPF/SciChart → low build risk):**
+
+1. **`ISampleSource`** contract (`Core/Signals`): `SampleRateHz` / `SamplesEmitted` / `Generate(count)` / `Reset()` — every producer speaks it; rules: chunk-continuous, deterministic, honest exhaustion.
+2. **`SignalGenerator` upgraded**: tones now carry `WaveShape` (Sine/Square-with-duty/Triangle/Sawtooth) — phase-continuous evaluation, so existing behaviour (sine) is unchanged.
+3. **`SweepGenerator`**: linear/exponential chirp, periodic + phase-continuous restart; sample position kept modulo period (no precision drift on long streams).
+4. **`ArbitrarySignal`**: defensively-copied table playback with looping; non-loop exhaustion returns SHORTER arrays (never padded — no-fake-data rule); this class doubles as the file-replay source.
+5. **`ModulatedSignal`**: AM (envelope) / FM (phase accumulator) over any ISampleSource modulator; sample-rate match enforced.
+6. **`CaptureBuffer`** (`Core/Capture`): thread-safe bounded store; `DropOldest` (live view) / `StopWhenFull` (recordings); losses COUNTED (never hidden); immutable `CaptureSnapshot`.
+7. **`.enfcap` v1** (`CaptureFile`): magic `ENFCAP1` + JSON header + LE-double payload + FNV-1a-64 checksum (hex string — ulong would corrupt as a JSON number); strict validation (checksum, exact length, magic, schema); atomic save via `.tmp` + `File.Replace`. Spec documented in ARCHITECTURE §9.
+8. **25 new tests** (SignalSourceTests + CaptureTests): shape exactness at analytic sample points, sweep ~20-cycle period, arb looping/exhaustion/defensive-copy, AM 1.5·A envelope with peak-landing carrier (100 Hz @ 10 kHz), FM 150 Hz shifted frequency via rising edges, ring wrap order, StopWhenFull semantics, 2-thread append smoke (100k appends, 99k drops counted), bit-exact file round-trip + metadata + timestamp, corruption/truncation/bad-magic rejection, atomic overwrite, no temp leftovers.
+9. Docs: ROADMAP (Phase 3 progress + changelog), ARCHITECTURE §9 (format spec), this entry.
+
+**Standing knowledge (do not re-learn):**
+
+- SciChart SDK xmlns is **`.co.uk`**; `ChartModifier` singular + `ModifierGroup`; `AutoRange` enum in `Visuals.Axes`; `FifoCapacity` is `int?`; axis text via `TickTextBrush`. Verify ANY new SciChart API against `libs/SciChart/SciChart SDK/Lib/net462/*.xml` before writing code — the doc XML beside the DLLs is the source of truth for this build.
+- Pure-BCL Core code has compiled first-try every time; the build errors so far were all WPF/SciChart API surface. Prefer pushing Core logic ahead of UI glue.
+- Static suite lives in session history (python): BOM + brace balance + class depth + XAML/handler + window-style + theme keys + run-call resolution + SciChart API-vs-doc-XML audit. Re-run before every commit.
+
+**Next session should (in order):**
+
+1. `git fetch` + read ROADMAP §Phase 3 + this entry.
+2. If ENF reported build/test failures → fix first (expectation: none — pure BCL).
+3. Build the **Signal Lab UI**: a new tab/window with source list (SignalGenerator/Sweep/Arbitrary/Modulated constructors as forms), live preview on a SciChartSurface (reuse ScopeDemoWindow patterns), Record → CaptureBuffer → Save .enfcap, Open → load → replay via ArbitrarySignal. Keep SciChart usage to the already-verified API set; new chart APIs must be doc-XML-audited first.
+4. After UI: workbench shell tabs (Console | Signal Lab | …) with "Busy" resource arbitration.
+5. Collect Scope demo benchmark numbers per tier when ENF has them.
 
 ---
 
