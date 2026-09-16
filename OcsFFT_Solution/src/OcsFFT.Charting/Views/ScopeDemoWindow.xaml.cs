@@ -23,7 +23,6 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Signals;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Axes;
-using SciChart.Data.Model;
 
 namespace Enf.OcsFFT.Charting.Views
 {

@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0 ✅ · 1 ✅ · **2 🔶 in progress** — SciChart smoke + benchmark harness delivered, awaiting ENF build/test |
-| **What's next** | ENF runs **`sync-workspace.bat`** (repo root) — their local `OcsFFT.sln` is stale/torn (5 projects, no Charting) while `App.csproj` is new — then reopen + rebuild; then dialog colours + Scope demo benchmark |
+| **What's next** | ENF: `git pull` → Rebuild (round 7 fixed the real MC3074). Then: dialog colours check → test suite → Scope demo benchmark numbers per tier |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment. |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -299,6 +299,41 @@ Phase-1 styles set `Foreground` on `ComboBox`/`MenuItem`, but never replaced the
 
 1. `git fetch` + read this entry. If ENF still fails after `sync-workspace.bat`, collect: the bat's console output + `git log --oneline -3` from their machine + the VS **Output window** text.
 2. Once green: dialog colour check → test suite → Scope demo benchmark numbers per tier → Phase 2 continues (SciChart round 2 + requirements spec) and Phase 3 (Signal Lab) design.
+
+---
+
+## Session 2.8 — 2026-09-16 — "Build round 7: MC3074 root cause — SDK xmlns is .co.uk, not .com"
+
+**Reported by ENF (after sync-workspace.bat — 6 projects now build; CS0006 was only a downstream of Charting failing)**
+
+- `ScopeDemoWindow.xaml(50,10): error MC3074: The tag 'SciChartSurface' does not exist in XML namespace 'http://schemas.abtsoftware.com/scichart'`
+
+**Root cause — found by binary inspection of the SDK**
+
+The SciChart SDK build in `libs/SciChart` (file dates Oct 2023, net462, genuine .NETFramework v4.6.2 assemblies) maps its XAML namespace as:
+
+```
+http://schemas.abtsoftware.co.uk/scichart     ← defined in the DLLs (XmlnsDefinition blobs)
+http://schemas.abtsoftware.com/scichart       ← does NOT exist in these DLLs → MC3074
+```
+
+Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.abtsoftware.*` strings (attribute blobs are ASCII in the metadata), and cross-check every type/member against `SciChart.Charting.xml` doc files sitting next to the DLLs.
+
+**Second latent bug caught in the same pass (would have been the NEXT build error):**
+- `AutoRange` enum lives in `SciChart.Charting.Visuals.Axes` in this build — NOT `SciChart.Data.Model`. Removed the wrong using before it could bite.
+- Axis colouring: this build has `TickTextBrush` (AxisCore) — **no** `TextColor`, **no** `AxisTitleColor`, no per-axis title styling. Axis titles dropped from the smoke window (benchmark line explains the axes); tick labels coloured via `TickTextBrush`.
+- Everything else re-verified against the doc XML: `XyDataSeries`2` (+ inherited `DataSeries`2.FifoCapacity`), `NumericAxis` (+ `AxisCore.AutoRange`), `FastLineRenderableSeries` (+ `BaseRenderableSeries.Stroke/StrokeThickness/DataSeries`), the 3 zoom modifiers, `SciChartSurface.SetRuntimeLicenseKey`.
+
+**Done**
+
+1. `ScopeDemoWindow.xaml`: xmlns → `.co.uk` (with an in-file comment documenting the discovery); axis props → `TickTextBrush`, titles dropped.
+2. `ScopeDemoWindow.xaml.cs`: `using SciChart.Data.Model;` removed.
+3. Machine checks now run in-session: xmlns URI must exist as bytes in the SDK DLLs; every `s:` tag must exist in the doc XML.
+
+**Next session should**
+
+1. `git fetch` + read this entry; if ENF reports another error, re-verify the exact API against the doc XML first (the DLLs + .xml docs in libs are the source of truth for this SDK build).
+2. Once green: benchmark numbers per tier → ROADMAP; Phase 2 continues (SciChart round 2 review, oscilloscope requirements spec); Phase 3 Signal Lab design.
 
 ---
 
