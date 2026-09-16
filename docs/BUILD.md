@@ -3,6 +3,20 @@
 > **خلاصه (فارسی):** راهنمای بیلد و اجرای تست روی ویندوز. نیازمند Visual Studio 2022 یا .NET SDK و .NET Framework 4.7.2 Developer Pack.
 
 
+### "Unable to delete file … being used by another process / locked by MSBuild.exe"
+
+A zombie MSBuild node (or a still-running test exe) is holding a DLL in
+`bin\Debug\net472`. Recovery:
+
+1. Close Visual Studio.
+2. `taskkill /F /IM MSBuild.exe` (repeat until "not found"; also close any
+   running OcsFFT/test consoles).
+3. Reopen the solution → **Clean Solution** → **Rebuild Solution**.
+
+The locked-file error alone produces the whole familiar cascade (missing
+metadata files, "tag does not exist" in XAML) — check the **Output pane**,
+not the Error List, and fix the FIRST error only.
+
 ### Enf.Ffta.dll — the native FFTA bridge (stage 5.3, optional)
 
 The FFT Analyzer runs on the C# mirror engine by default. The native FFTA

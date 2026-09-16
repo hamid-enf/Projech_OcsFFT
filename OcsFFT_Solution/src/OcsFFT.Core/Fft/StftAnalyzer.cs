@@ -39,6 +39,8 @@ namespace Enf.OcsFFT.Core.Fft
         public int Bins;
         /// <summary>Sample rate in Hz.</summary>
         public double SampleRateHz;
+        /// <summary>Window used for every frame.</summary>
+        public WindowKind Window;
         /// <summary>Bin resolution fs/N.</summary>
         public double BinWidthHz;
         /// <summary>Time between frame starts (hop / fs).</summary>
@@ -96,6 +98,7 @@ namespace Enf.OcsFFT.Core.Fft
                 FrameCount = frames,
                 Bins = bins,
                 SampleRateHz = sampleRateHz,
+                Window = window,
                 BinWidthHz = sampleRateHz / n,
                 HopSeconds = (double)hop / sampleRateHz,
                 WindowSeconds = (double)n / sampleRateHz,

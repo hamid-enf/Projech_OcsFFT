@@ -923,6 +923,16 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.28 — 2026-09-17 — "R31: StftResult.Window authoring bug + a zombie-MSBuild file lock"
+
+**ENF's build:** (1) CS1061 'StftResult' does not contain a definition for 'Window' — REAL authoring bug: SpectrogramWindow's readout referenced r.Window but the field was never declared (the no-sandbox-compiler trap again; the XAML-name sweep does not cover property references). Fixed: `Window` added to StftResult and assigned in Analyze (honest metadata — which window produced the spectrogram). Programmatic sweep: every StftResult member referenced by the window AND the tests now exists.
+
+(2) "Unable to delete Enf.OcsFFT.Core.dll ... locked by MSBuild.exe (660)" — a zombie MSBuild node held the output; that alone reproduces the whole cascade (metadata files missing, "tag does not exist" for SimpleHeatmapChart — Charting could not be referenced/loaded cleanly mid-broken-graph). BUILD.md gained the recovery row: close VS -> `taskkill /F /IM MSBuild.exe` -> reopen -> Clean Solution -> Rebuild Solution. Standing rule repeated: read the OUTPUT pane, fix the FIRST error only — the Error List is stale-prone.
+
+**ENF's steps:** pull (tip = R31) -> close VS -> taskkill /F /IM MSBuild.exe (until "not found") -> reopen -> Clean -> Rebuild Solution -> self-test: build R30... NOTE the tag string still reads R30 (BuildInfo was bumped in the R30 commit; no rebuild of tag needed this round — the R31 commit carries it forward unchanged) -> expect 372/0 without the DLL, 382/0 with it (12 STFT checks). Then View -> STFT Spectrogram -> Demo chirp -> Analyze = the rising 200 Hz -> 15 kHz diagonal.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
