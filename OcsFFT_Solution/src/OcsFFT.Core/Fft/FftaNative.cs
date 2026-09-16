@@ -21,6 +21,7 @@
 // =====================================================================
 
 using System;
+using System.Runtime.InteropServices;
 
 namespace Enf.OcsFFT.Core.Fft
 {
