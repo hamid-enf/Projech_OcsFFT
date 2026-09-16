@@ -1,9 +1,9 @@
 @echo off
 REM =====================================================================
-REM ENF OcsFFT — build Enf.Ffta.dll (the FFTA portable-reference DLL for
+REM ENF OcsFFT -- build Enf.Ffta.dll (the FFTA portable-reference DLL for
 REM the C# P/Invoke bridge, stage 5.3).
 REM
-REM LOCATION NOTE: this script deliberately lives at libs\FFT_lib\ root —
+REM LOCATION NOTE: this script deliberately lives at libs\FFT_lib\ root --
 REM NOT inside a "build" folder (the repo .gitignore excludes [Bb]uild/
 REM directories, which silently kept an earlier copy out of git).
 REM
@@ -28,7 +28,7 @@ if errorlevel 1 (
 echo Compiling FFTA portable reference + C# glue ...
 cl /nologo /O2 /W3 /std:c11 /LD /Iinclude src\*.c glue\ffta_csharp_glue.c /Fe:Enf.Ffta.dll
 if errorlevel 1 (
-    echo [ERROR] compilation failed — see the messages above.
+    echo [ERROR] compilation failed -- see the messages above.
     exit /b 1
 )
 del /q *.obj >nul 2>nul
@@ -40,15 +40,20 @@ if not exist Enf.Ffta.dll (
 echo Built: %~dp0Enf.Ffta.dll
 
 set "ROOT=%~dp0..\.."
-set "APPBIN=%ROOT%\OcsFFT_Solution\src\OcsFFT.App\bin"
-if exist "%APPBIN%" (
-    for /d %%A in ("%APPBIN%\*") do for /d %%B in ("%%~A\*") do (
-        copy /y Enf.Ffta.dll "%%~B\" >nul
-        echo Copied to: %%~B\
+REM Deploy next to EVERY produced exe that runs the self-test: the app
+REM (in-app Test button) AND the console test runner -- a .NET app loads
+REM Enf.Ffta.dll from ITS OWN output directory, so one copy is not enough.
+for %%D in ("%ROOT%\OcsFFT_Solution\src\OcsFFT.App\bin" "%ROOT%\OcsFFT_Solution\tests\OcsFFT.Core.Tests\bin") do (
+    if exist "%%~D" (
+        for /d %%A in ("%%~D\*") do for /d %%B in ("%%~A\*") do (
+            copy /y Enf.Ffta.dll "%%~B\" >nul
+            echo Copied to: %%~B\
+        )
     )
-) else (
-    echo Note: %APPBIN% does not exist yet — build the solution first,
-    echo then re-run this script ^(or copy Enf.Ffta.dll next to the exe^).
+)
+if not exist "%ROOT%\OcsFFT_Solution\src\OcsFFT.App\bin" (
+    echo Note: the app output directory does not exist yet -- build the
+    echo solution first, then re-run this script.
 )
 
 echo.

@@ -891,6 +891,16 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.26 — 2026-09-17 — "R29: FFTA DLL BUILT on Windows — deploy gap fixed (console test exe needs its own copy)"
+
+**MILESTONE:** ENF built Enf.Ffta.dll successfully — all 22 translation units compiled clean under MSVC /std:c11 (the R28 QPC patch included), "Built: ...Enf.Ffta.dll", copied to the App output. First native FFTA build on the Windows side.
+
+**Gap found before it bit:** the bat only deployed next to the APP exe, but the console test runner (the output ENF pastes) loads Enf.Ffta.dll from ITS OWN directory (tests/OcsFFT.Core.Tests/bin/...) — the native section would have printed SKIPPED despite the DLL existing. R29: the bat now deploys to BOTH output trees. Also made the bat pure ASCII + CRLF (the em-dashes were printing garbled in cmd; and a failed intermediate write truncated the file mid-edit — restored via git checkout, then written atomically. LESSON: modify-in-memory then one write; never open-for-write before the content is proven encodable).
+
+**ENF's steps:** git pull -> re-run `libs\FFT_lib\build-ffta-dll.bat` (recompiles in seconds; MORE "Copied to:" lines now, including the OcsFFT.Core.Tests path) -> run the self-test -> expect the "FFTA native bridge (dll)" section with 11 checks and 372/0 total. (Manual alternative without pulling: `copy libs\FFT_lib\Enf.Ffta.dll OcsFFT_Solution\tests\OcsFFT.Core.Tests\bin\Debug\net472\`.)
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
