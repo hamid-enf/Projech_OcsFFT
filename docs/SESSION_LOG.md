@@ -815,6 +815,21 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.22 — 2026-09-17 — "R25 green: stage 5.2 ACCEPTED — Phase 5 opens stage 5.3 (the FFTA native bridge)"
+
+**ENF confirmed:** "حله درست شد" — the R23c/d03e914 build works: full-height charts, visible Y axes, correct traces. Stage 5.2 (spectrum editor: FFTA masks, bin editing, IFFT round-trip, undo/redo, diff) is ACCEPTED after four fix rounds (R21 CS0120 static/instance; R22 wrong test expectation + Db clamp; R23 wrong display domain — windowed frame; R24 theme GroupBox StackPanel collapse — confirmed by pixel+OCR forensics on ENF's uploaded screenshot).
+
+**Stage 5.3 opened (per the R21 directive — "test data simulated BASED ON the FFT library, prepared for the protocol stage"):** the native FFTA bridge.
+
+1. Build FFTA (libs/FFT_lib) as a Windows DLL (MSVC script — ENF runs one command; zero-NuGet rule untouched, native build via script).
+2. `Core/Fft/Native/FftaNative.cs` — P/Invoke bindings for the verified minimal surface (portable F32 backend: fft/ifft, windows, masks, spectrum edit, one-sided real ifft).
+3. Bit-exactness harness as a self-test section: identical vectors through FftaNative and the C# mirror; F32-vs-double tolerance bounds defined from REAL measurements (sandbox builds the lib with gcc and measures the actual agreement — no invented tolerances); Q15/Q31 vs F32 sanity.
+4. DLL-absent => the section reports SKIPPED (never fake native results); C# mirror remains the fallback engine.
+
+**Sandbox plan:** gcc (if present) builds the portable backend here; the harness measures actual F32-vs-double agreement; those measured numbers become the C# test tolerances.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
