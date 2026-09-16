@@ -933,6 +933,16 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.29 — 2026-09-17 — "R32: spectrogram hands-on — every readout number matches the mirror"
+
+**ENF:** "خب ارور رفع شد" — the R31 build compiles and the STFT Spectrogram window runs. Pasted readout (Demo chirp, Hann, N=1024, hop=N/4, floor -110): frames 184 · hop 256 = 75 % overlap · bin 46.88 Hz · duration 0.981 s · colors -110..-2 dB · strongest -2.4 dB.
+
+**Verification:** ALL six readout values equal the mirror54 predictions exactly (184; 75 %; 46.875; 0.9813; chirp peak 0.756 -> -2.43 dB; ceil(-2.4) = -2). The strongest-cell value matching the mirror's chirp peak amplitude is data-level proof the engine computes the verified math on ENF's machine (not a static string).
+
+**Still pending from ENF:** (a) the self-test tail (expected 372/0 without the DLL, 382/0 with it — 12 "FFT / STFT spectrogram" checks), (b) explicit visual confirmation of the rising 200 Hz -> 15 kHz diagonal.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
