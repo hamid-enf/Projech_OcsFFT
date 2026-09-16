@@ -79,6 +79,7 @@ namespace Enf.OcsFFT.Core
             RunCase("FFTA native", FftaNativeTests.Run);
             RunCase("STFT", FftStftTests.Run);
             RunCase("FFT export", FftExportTests.Run);
+            RunCase("Arb editor", ArbWaveTests.Run);
 
             var result = new SelfTestResult
             {

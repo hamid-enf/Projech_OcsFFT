@@ -1,0 +1,522 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / ExpressionEvaluator.cs
+// ---------------------------------------------------------------------------
+// Stage 3.7: the math-expression composer for arbitrary waveforms — a SAFE
+// evaluator (tokenizer + recursive-descent parser + AST walk, NO dynamic
+// compile, no Reflection.Emit, nothing from the Expression* namespaces).
+// Every operation is an explicit branch; every error is a plain-language
+// FormatException with the 1-based character position.
+//
+// Grammar (precedence low -> high):
+//   expr   := term  (('+' | '-') term)*
+//   term   := unary (('*' | '/' | '%') unary)*
+//   unary  := '-' unary | power
+//   power  := atom ('^' unary)?          // RIGHT-associative; exponent may
+//                                        // carry its own unary minus (2^-3)
+//   atom   := number | identifier | identifier '(' args ')' | '(' expr ')'
+//
+// Semantics (documented + test-verified against the Python mirror):
+//   * '^' binds TIGHTER than unary minus: -3^2 = -9 (math convention).
+//   * '%' is the C# remainder (sign of the dividend): -7%3 = -1.
+//   * '/' follows IEEE rules: 1/0 = +Infinity, 0/0 = NaN (honest, no throw).
+//   * round() is banker's rounding (Math.Round default): round(2.5) = 2.
+//   * sinc is the UNNORMALIZED form sin(x)/x with sinc(0) = 1.
+// Variables: t (seconds), n (sample index), fs (sample rate).
+// Constants: pi, e.   Functions: sin cos tan asin acos atan atan2 abs sign
+// sqrt exp ln log10 pow floor ceil round min max clamp square sinc.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>
+    /// Safe arithmetic expression evaluator over the sample variables
+    /// (t = seconds, n = sample index, fs = sample rate). No dynamic
+    /// compilation — a hand-written parser walking a small AST.
+    /// </summary>
+    public static class ExpressionEvaluator
+    {
+        // ------------------------------------------------------------------
+        // Public API
+        // ------------------------------------------------------------------
+        /// <summary>Evaluate one expression at one sample point.</summary>
+        /// <exception cref="FormatException">Any syntax or name error; the message carries the 1-based position.</exception>
+        public static double Evaluate(string expression, double t, double n, double fs)
+        {
+            if (expression == null) throw new FormatException("Expression is null.");
+            List<Token> tokens = Tokenize(expression);
+            Node root = new Parser(tokens).ParseRoot();
+            return root.Evaluate(t, n, fs);
+        }
+
+        /// <summary>Non-throwing variant: false + a plain-language error on failure.</summary>
+        public static bool TryEvaluate(string expression, double t, double n, double fs,
+            out double result, out string error)
+        {
+            try
+            {
+                result = Evaluate(expression, t, n, fs);
+                error = null;
+                return true;
+            }
+            catch (FormatException ex)
+            {
+                result = 0.0;
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Sample an expression into a table: entry i is the expression with
+        /// t = i/fs and n = i. Sample rate must be positive; count >= 0.
+        /// </summary>
+        public static double[] Sample(string expression, double sampleRateHz, int count)
+        {
+            if (expression == null) throw new FormatException("Expression is null.");
+            if (sampleRateHz <= 0) throw new ArgumentException("Sample rate must be positive.");
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+
+            // Parse ONCE, evaluate per sample (the AST is immutable).
+            List<Token> tokens = Tokenize(expression);
+            Node root = new Parser(tokens).ParseRoot();
+            var table = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                table[i] = root.Evaluate(i / sampleRateHz, i, sampleRateHz);
+            }
+            return table;
+        }
+
+        // ------------------------------------------------------------------
+        // Tokens
+        // ------------------------------------------------------------------
+        private sealed class Token
+        {
+            public const int Number = 0;
+            public const int Identifier = 1;
+            public const int Op = 2;
+            public const int End = 3;
+
+            public int Kind;
+            public string Text;
+            public double Value;
+            public int Pos;
+        }
+
+        private static List<Token> Tokenize(string text)
+        {
+            var tokens = new List<Token>();
+            int i = 0;
+            while (i < text.Length)
+            {
+                char c = text[i];
+                if (char.IsWhiteSpace(c)) { i++; continue; }
+
+                if (char.IsDigit(c) || c == '.')
+                {
+                    int start = i;
+                    bool digits = false;
+                    while (i < text.Length && char.IsDigit(text[i])) { i++; digits = true; }
+                    if (i < text.Length && text[i] == '.')
+                    {
+                        i++;
+                        while (i < text.Length && char.IsDigit(text[i])) { i++; digits = true; }
+                    }
+                    if (!digits)
+                    {
+                        throw new FormatException("Malformed number at position " + (start + 1) + ".");
+                    }
+                    // Optional exponent — only when well-formed (digit or +/- digit).
+                    if (i < text.Length && (text[i] == 'e' || text[i] == 'E'))
+                    {
+                        int save = i;
+                        i++;
+                        if (i < text.Length && (text[i] == '+' || text[i] == '-')) i++;
+                        if (i < text.Length && char.IsDigit(text[i]))
+                        {
+                            while (i < text.Length && char.IsDigit(text[i])) i++;
+                        }
+                        else
+                        {
+                            i = save;   // 'e' belongs to an identifier like 'e' — but a
+                                        // number is already complete, so this is malformed.
+                            throw new FormatException("Malformed number exponent at position " + (save + 1) + ".");
+                        }
+                    }
+                    string literal = text.Substring(start, i - start);
+                    double value;
+                    if (!double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                    {
+                        throw new FormatException("Malformed number '" + literal + "' at position " + (start + 1) + ".");
+                    }
+                    tokens.Add(new Token { Kind = Token.Number, Text = literal, Value = value, Pos = start });
+                    continue;
+                }
+
+                if (char.IsLetter(c) || c == '_')
+                {
+                    int start = i;
+                    while (i < text.Length && (char.IsLetterOrDigit(text[i]) || text[i] == '_')) i++;
+                    tokens.Add(new Token
+                    {
+                        Kind = Token.Identifier,
+                        Text = text.Substring(start, i - start),
+                        Pos = start
+                    });
+                    continue;
+                }
+
+                if (c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '^'
+                    || c == '(' || c == ')' || c == ',')
+                {
+                    tokens.Add(new Token { Kind = Token.Op, Text = c.ToString(CultureInfo.InvariantCulture), Pos = i });
+                    i++;
+                    continue;
+                }
+
+                throw new FormatException("Unexpected character '" + c + "' at position " + (i + 1) + ".");
+            }
+            tokens.Add(new Token { Kind = Token.End, Text = "", Pos = text.Length });
+            return tokens;
+        }
+
+        // ------------------------------------------------------------------
+        // AST
+        // ------------------------------------------------------------------
+        private abstract class Node
+        {
+            public abstract double Evaluate(double t, double n, double fs);
+        }
+
+        private sealed class NumberNode : Node
+        {
+            private readonly double _value;
+            public NumberNode(double value) { _value = value; }
+            public override double Evaluate(double t, double n, double fs) { return _value; }
+        }
+
+        private sealed class VarNode : Node
+        {
+            private readonly int _kind;   // 0 = t, 1 = n, 2 = fs
+            public VarNode(int kind) { _kind = kind; }
+            public override double Evaluate(double t, double n, double fs)
+            {
+                switch (_kind)
+                {
+                    case 0: return t;
+                    case 1: return n;
+                    default: return fs;
+                }
+            }
+        }
+
+        private sealed class NegNode : Node
+        {
+            private readonly Node _child;
+            public NegNode(Node child) { _child = child; }
+            public override double Evaluate(double t, double n, double fs)
+            {
+                return -_child.Evaluate(t, n, fs);
+            }
+        }
+
+        private sealed class BinaryNode : Node
+        {
+            private readonly char _op;
+            private readonly Node _left;
+            private readonly Node _right;
+            public BinaryNode(char op, Node left, Node right) { _op = op; _left = left; _right = right; }
+            public override double Evaluate(double t, double n, double fs)
+            {
+                double a = _left.Evaluate(t, n, fs);
+                double b = _right.Evaluate(t, n, fs);
+                switch (_op)
+                {
+                    case '+': return a + b;
+                    case '-': return a - b;
+                    case '*': return a * b;
+                    case '/': return a / b;      // IEEE: /0 -> Infinity/NaN, honest
+                    case '%': return a % b;      // remainder, sign of the dividend
+                    default: return Math.Pow(a, b);
+                }
+            }
+        }
+
+        private sealed class CallNode : Node
+        {
+            private readonly string _name;
+            private readonly Node[] _args;
+            public CallNode(string name, Node[] args) { _name = name; _args = args; }
+            public override double Evaluate(double t, double n, double fs)
+            {
+                // Arity was validated at parse time; evaluate once per arg.
+                var values = new double[_args.Length];
+                for (int i = 0; i < _args.Length; i++)
+                {
+                    values[i] = _args[i].Evaluate(t, n, fs);
+                }
+                switch (_name)
+                {
+                    case "sin": return Math.Sin(values[0]);
+                    case "cos": return Math.Cos(values[0]);
+                    case "tan": return Math.Tan(values[0]);
+                    case "asin": return Math.Asin(values[0]);
+                    case "acos": return Math.Acos(values[0]);
+                    case "atan": return Math.Atan(values[0]);
+                    case "atan2": return Math.Atan2(values[0], values[1]);
+                    case "abs": return Math.Abs(values[0]);
+                    case "sign": return Math.Sign(values[0]);
+                    case "sqrt": return Math.Sqrt(values[0]);
+                    case "exp": return Math.Exp(values[0]);
+                    case "ln": return Math.Log(values[0]);
+                    case "log10": return Math.Log10(values[0]);
+                    case "pow": return Math.Pow(values[0], values[1]);
+                    case "floor": return Math.Floor(values[0]);
+                    case "ceil": return Math.Ceiling(values[0]);
+                    case "round": return Math.Round(values[0]);      // banker's
+                    case "min":
+                        {
+                            double best = values[0];
+                            for (int i = 1; i < values.Length; i++) if (values[i] < best) best = values[i];
+                            return best;
+                        }
+                    case "max":
+                        {
+                            double best = values[0];
+                            for (int i = 1; i < values.Length; i++) if (values[i] > best) best = values[i];
+                            return best;
+                        }
+                    case "clamp":
+                        {
+                            double lo = values[1], hi = values[2];
+                            if (lo > hi)
+                            {
+                                double tmp = lo; lo = hi; hi = tmp;   // tolerant swap
+                            }
+                            double v = values[0];
+                            if (v < lo) return lo;
+                            if (v > hi) return hi;
+                            return v;
+                        }
+                    case "square": return values[0] * values[0];
+                    case "sinc":
+                        {
+                            // UNNORMALIZED sin(x)/x with the exact 0/0 -> 1 case.
+                            if (values[0] == 0.0) return 1.0;
+                            return Math.Sin(values[0]) / values[0];
+                        }
+                    default:
+                        throw new FormatException("Unknown function '" + _name + "'.");
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Parser (recursive descent)
+        // ------------------------------------------------------------------
+        private sealed class Parser
+        {
+            private readonly List<Token> _tokens;
+            private int _pos;
+
+            public Parser(List<Token> tokens) { _tokens = tokens; }
+
+            private Token Current { get { return _tokens[_pos]; } }
+
+            public Node ParseRoot()
+            {
+                if (Current.Kind == Token.End)
+                {
+                    throw new FormatException("Expression is empty.");
+                }
+                Node node = ParseExpr();
+                if (Current.Kind != Token.End)
+                {
+                    throw new FormatException("Unexpected '" + Current.Text + "' at position "
+                        + (Current.Pos + 1) + ".");
+                }
+                return node;
+            }
+
+            private Node ParseExpr()
+            {
+                Node node = ParseTerm();
+                while (Current.Kind == Token.Op && (Current.Text == "+" || Current.Text == "-"))
+                {
+                    char op = Current.Text[0];
+                    _pos++;
+                    node = new BinaryNode(op, node, ParseTerm());
+                }
+                return node;
+            }
+
+            private Node ParseTerm()
+            {
+                Node node = ParseUnary();
+                while (Current.Kind == Token.Op &&
+                       (Current.Text == "*" || Current.Text == "/" || Current.Text == "%"))
+                {
+                    char op = Current.Text[0];
+                    _pos++;
+                    node = new BinaryNode(op, node, ParseUnary());
+                }
+                return node;
+            }
+
+            private Node ParseUnary()
+            {
+                if (Current.Kind == Token.Op && Current.Text == "-")
+                {
+                    _pos++;
+                    return new NegNode(ParseUnary());
+                }
+                // A leading '+' is accepted and ignored (documented tolerance).
+                if (Current.Kind == Token.Op && Current.Text == "+")
+                {
+                    _pos++;
+                    return ParseUnary();
+                }
+                return ParsePower();
+            }
+
+            private Node ParsePower()
+            {
+                Node atom = ParseAtom();
+                if (Current.Kind == Token.Op && Current.Text == "^")
+                {
+                    _pos++;
+                    // Right-associative; the exponent may carry a unary minus.
+                    return new BinaryNode('^', atom, ParseUnary());
+                }
+                return atom;
+            }
+
+            private Node ParseAtom()
+            {
+                if (Current.Kind == Token.Number)
+                {
+                    double value = Current.Value;
+                    _pos++;
+                    return new NumberNode(value);
+                }
+
+                if (Current.Kind == Token.Identifier)
+                {
+                    string name = Current.Text;
+                    int pos = Current.Pos;
+                    _pos++;
+
+                    if (Current.Kind == Token.Op && Current.Text == "(")
+                    {
+                        return ParseCall(name, pos);
+                    }
+
+                    switch (name)
+                    {
+                        case "t": return new VarNode(0);
+                        case "n": return new VarNode(1);
+                        case "fs": return new VarNode(2);
+                        case "pi": return new NumberNode(Math.PI);
+                        case "e": return new NumberNode(Math.E);
+                        default:
+                            throw new FormatException("Unknown identifier '" + name + "' at position "
+                                + (pos + 1) + ".");
+                    }
+                }
+
+                if (Current.Kind == Token.Op && Current.Text == "(")
+                {
+                    _pos++;
+                    Node inner = ParseExpr();
+                    if (Current.Kind != Token.Op || Current.Text != ")")
+                    {
+                        throw new FormatException("Missing ')' at position " + (Current.Pos + 1) + ".");
+                    }
+                    _pos++;
+                    return inner;
+                }
+
+                throw new FormatException("Unexpected '" + (Current.Kind == Token.End ? "end of expression"
+                    : Current.Text) + "' at position " + (Current.Pos + 1) + ".");
+            }
+
+            private Node ParseCall(string name, int namePos)
+            {
+                int arity = FunctionArity(name);
+                if (arity == 0)
+                {
+                    throw new FormatException("Unknown function '" + name + "' at position "
+                        + (namePos + 1) + ".");
+                }
+
+                _pos++;   // consume '('
+                var args = new List<Node>();
+                if (!(Current.Kind == Token.Op && Current.Text == ")"))
+                {
+                    args.Add(ParseExpr());
+                    while (Current.Kind == Token.Op && Current.Text == ",")
+                    {
+                        _pos++;
+                        args.Add(ParseExpr());
+                    }
+                }
+                if (Current.Kind != Token.Op || Current.Text != ")")
+                {
+                    throw new FormatException("Missing ')' after the arguments of '" + name
+                        + "' at position " + (Current.Pos + 1) + ".");
+                }
+                _pos++;
+
+                // Arity: min/max take 2 or more; everything else is exact.
+                bool arityOk = arity < 0 ? args.Count >= 2 : args.Count == arity;
+                if (!arityOk)
+                {
+                    throw new FormatException("Function '" + name + "' at position " + (namePos + 1)
+                        + " expects " + (arity < 0 ? "2 or more" : arity.ToString(CultureInfo.InvariantCulture))
+                        + " argument" + (arity == 1 ? "" : "s") + ", got "
+                        + args.Count.ToString(CultureInfo.InvariantCulture) + ".");
+                }
+                return new CallNode(name, args.ToArray());
+            }
+
+            private static int FunctionArity(string name)
+            {
+                switch (name)
+                {
+                    case "sin":
+                    case "cos":
+                    case "tan":
+                    case "asin":
+                    case "acos":
+                    case "atan":
+                    case "abs":
+                    case "sign":
+                    case "sqrt":
+                    case "exp":
+                    case "ln":
+                    case "log10":
+                    case "floor":
+                    case "ceil":
+                    case "round":
+                    case "square":
+                    case "sinc":
+                        return 1;
+                    case "atan2":
+                    case "pow":
+                        return 2;
+                    case "min":
+                    case "max":
+                        return -1;   // 2 or more
+                    case "clamp":
+                        return 3;
+                    default:
+                        return 0;    // unknown
+                }
+            }
+        }
+    }
+}

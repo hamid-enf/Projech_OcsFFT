@@ -52,6 +52,7 @@
                 <MenuItem Header="STFT _Spectrogram — time·frequency…" Click="OnSpectrogram" />
                 <Separator />
                 <MenuItem Header="_Signal Lab — create · record · replay…" Click="OnSignalLab" />
+                <MenuItem Header="Arbitrary _waveform editor — points · expression · import…" Click="OnArbWaveEditor" />
                 <MenuItem Header="Scope _demo — Phase 2 smoke test…" Click="OnScopeDemo" />
             </MenuItem>
             <MenuItem Header="_Tools">

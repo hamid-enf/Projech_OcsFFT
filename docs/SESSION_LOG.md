@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–4.2 ✅ · 5.1–5.4 ✅ (5.4 hands-on verified, R32) · **5.5 export delivered (R33, awaiting hands-on)** |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app Test button: **396/0** without the DLL incl. the SKIPPED line, **408/0** with; console runner: **418/430** — first line `build R33 · 2026-09-17 · stage 5.5`) → export walkthrough (FFT Analyzer + Spectrogram, CSV and JSON) → report. Still pending from R32: the self-test tail + visual confirm of the rising chirp diagonal. Then Phase 6 Logic Analyzer (ROADMAP order). |
+| **Phase** | 0–4.2 ✅ · 5.1–5.5 ✅ (5.5 accepted R34) · **3.7 arb-waveform editor delivered (R34, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **439/0** without the DLL incl. the SKIPPED line, **451/0** with; console: **461/473** — first line `build R34 · 2026-09-17 · stage 3.7`) → arb-editor walkthrough (expression · points · WAV/CSV import · Send to Signal Lab) → report. Then stage 3.8 (Signal Lab v2 + workbench shell), 4.3–4.6 (scope completion), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -968,6 +968,31 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test tail (391/402 console), export walkthrough both windows (CSV opens in Excel; JSON re-importable numbers), visual chirp-diagonal confirm from R32.
 2. Then Phase 6 Logic Analyzer (ROADMAP order): digital capture D0..D9 + UART/I²C/SPI decoders (Saleae pattern).
+
+## Session 3.31 — 2026-09-17 — "R34: 5.5 accepted; 'complete every remaining phase BEFORE 6' — stage 3.7 delivered"
+
+**ENF:** "خب اینم اکییه" (5.5 accepted, no issues raised) — then the standing directive for this stretch: **فعلا وارد فاز ۶ نشو؛ قبلش فازهای باقی‌مانده کامل شوند.** Phase 6 is HELD until every remaining Phase 3–5 ROADMAP item is delivered. Agreed order (standard): 3.7 arb editor → 3.8 Signal Lab v2 + workbench shell → 4.3–4.6 scope completion → 5.6 FFTA native completion → 5.7 STFT extras → Phase 6. The R21 DEPRIORITIZED list stays out (host-analysis perfectionism) unless ENF asks. Blocked-by-design items stay open: capture v1→v2 scaffold ("when v2 exists"), DAC output routing (Phase 7).
+
+**Done — stage 3.7, the arbitrary waveform editor**
+1. `Core/Signals/ExpressionEvaluator` — SAFE composer (tokenizer + recursive-descent parser + AST, zero dynamic compile). Semantics documented AND mirror-verified: `^` right-assoc, binds tighter than unary minus (`-3^2=-9`); `%` = C# remainder; IEEE division (1/0 = +Inf, no throw); banker's `round`; unnormalized `sinc`. Variables t/n/fs; pi/e; 23 functions. Errors = plain language + 1-based position. `Sample()` parses once, evaluates per sample.
+2. `Core/Signals/PointWave` — anchor points (index, value per line) + Linear / Step (sample-and-hold) / Smooth (raised-cosine, C1) interpolation; boundary values HOLD outside the anchors; strict validation with plain-language messages.
+3. `Core/Signals/WaveImport` — strict RIFF/WAV (PCM 8/16/24-bit, IEEE float 32/64, first channel of multichannel + honest channel count, full-scale normalization, chunk/block-align/frame-multiple validation) + CSV (value-per-line or 0-based contiguous index,value; invariant; comma = COLUMN separator — "0,5" is index 0 value 5) + `ToCsv` ("R" round-trip).
+4. UI `App/Views/ArbWaveEditorWindow` + menu item + `SignalLabWindow.LoadArbitraryTable` (public hand-off, "R" numbers, 16/line). BuildInfo R34 / "3.7 · 5.2–5.5".
+5. `ArbWaveTests` (+43): every numeric expectation computed by the Python mirror FIRST (precedence table, sampled formula over 8 samples, interpolation values 0.0954915…/0.2928932…, WAV scales). Suite: **in-app 439/0 without DLL, 451/0 with; console 461/473**.
+
+**Caught pre-build (the audit discipline pays)**
+- Smooth midpoints are NOT exactly 0.5/1.0 (cos(π/2) = 6.1e-17 residue) — original exact-equality assertions would have failed on ENF's machine; relaxed to 1e-15 with the reason documented.
+- `err` read as a later argument of the same Check call after an out-assignment in an earlier argument — restructured to a two-statement form (definite-assignment safety).
+- static_checks flagged the test literal `"1 + $"` (dollar-before-quote read as interpolation) — switched to `"1 + @"`, same position-5 error.
+- `ReadInt16` sign bug caught in review: `(ushort)` cast would read 0x8000 as +32768 — fixed to `(short)`.
+
+**Risks / known gaps**
+- No sandbox C# compiler — the 22-point member/signature audit + 16 static checks are the safety net; first build is ENF's.
+- WAV import caps at 16 M samples in the UI (length validation); the parser itself is unbounded but strict.
+
+**Next session should**
+1. ENF hands-on: self-test tail (439/451 in-app, 461/473 console), arb-editor walkthrough (expression `sin(2*pi*1000*t)*exp(-3*t)` · points+interpolation modes · import a real WAV · Send to Signal Lab → Play/Record).
+2. Arena: stage 3.8 — Signal Lab v2 completion (multitone preset library, annotations, null-output routing documented) + the workbench shell (instrument tabs, Busy arbitration).
 
 ---
 

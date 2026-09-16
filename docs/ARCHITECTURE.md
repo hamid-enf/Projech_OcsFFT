@@ -258,6 +258,43 @@ output. The console exe wraps the same suite and appends the
 licensing/transport integration tests (those reference assemblies Core
 cannot). One suite, two runners — results can never diverge.
 
+
+### 10.1 Arbitrary waveform editor (stage 3.7, Session 3.31)
+
+Three real paths to one sample table, all feeding the Signal Lab
+arbitrary recipe (`SignalLabWindow.LoadArbitraryTable` — "R"-formatted,
+round-trippable):
+
+* `Core/Signals/ExpressionEvaluator` — the SAFE math composer (no
+  dynamic compile): tokenizer + recursive-descent parser + AST walk.
+  Documented semantics (mirror-verified): `^` is right-associative and
+  binds tighter than unary minus (`-3^2 = -9`), `%` is the C# remainder
+  (`-7%3 = -1`), division follows IEEE (`1/0 = +Inf`), `round` is
+  banker's, `sinc` is unnormalized `sin(x)/x` with `sinc(0)=1`.
+  Variables `t` (seconds), `n` (index), `fs`; constants `pi`, `e`;
+  23 functions (sin…sinc). Every error is a plain-language message with
+  the 1-based character position.
+* `Core/Signals/PointWave` — anchor points ("index, value" per line,
+  `#`-comments) + interpolation: Linear, Step (sample-and-hold from the
+  last anchor), Smooth (raised-cosine, C1-continuous). Outside the
+  anchors the table HOLDS the boundary value — never invented slopes.
+* `Core/Signals/WaveImport` — strict RIFF/WAV (PCM 8/16/24-bit + IEEE
+  float 32/64; multichannel takes the first channel and reports the
+  count; full-scale normalization −2^(b−1)..2^(b−1) → −1..+1; every
+  chunk size, block-align and frame multiple validated) and CSV
+  (value-per-line or 0-based contiguous "index,value"; invariant; the
+  comma is a COLUMN separator — `"0,5"` is the pair 0→5, never 0.5).
+* `App/Views/ArbWaveEditorWindow` — numeric-entry UI (the established
+  convention; chart dragging stays a later façade extension): fs /
+  length / interpolation, point list, expression box, Import WAV…/CSV…,
+  Export CSV…, honest preview stats (samples · fs · duration · min ·
+  max · RMS) on the SimpleLineChart façade.
+* `ArbWaveTests` (+43): precedence/associativity, function zoo,
+  banker's rounding, IEEE division, sampled-formula mirror match,
+  error reporting with position, point parse/build validation, all
+  three interpolations, boundary fill, WAV scales for every bit depth,
+  stereo-first-channel, all rejection paths, CSV rules + round-trip.
+
 ## 11. Instrument views — scope (Phase 4, Session 3.10)
 
 **Analog oscilloscope** (`App/Views/OscilloscopeWindow`, chart façade

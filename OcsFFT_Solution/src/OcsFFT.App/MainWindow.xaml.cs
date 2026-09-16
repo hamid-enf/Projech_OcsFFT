@@ -820,6 +820,18 @@ namespace Enf.OcsFFT.App
             lab.Show();
         }
 
+        private void OnArbWaveEditor(object sender, RoutedEventArgs e)
+        {
+            // Phase 3 stage 3.7: the arbitrary-waveform editor — points /
+            // safe math expression / WAV+CSV import -> Signal Lab recipe.
+            var window = new Enf.OcsFFT.App.Views.ArbWaveEditorWindow(
+                PerformanceProfile.For(_config.Performance.Tier, _hardware))
+            {
+                Owner = this
+            };
+            window.Show();
+        }
+
         private void OnSelfTest(object sender, RoutedEventArgs e)
         {
             // The Test button (ENF brief): run the core suite in-app.

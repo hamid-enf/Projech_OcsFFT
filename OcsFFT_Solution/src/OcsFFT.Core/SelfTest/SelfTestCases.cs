@@ -2394,4 +2394,313 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Arbitrary-waveform editor (stage 3.7): safe expression evaluator,
+    // point/segment composition, WAV + CSV import. Every numeric
+    // expectation was verified by the independent Python mirror BEFORE
+    // these tests were written (operator precedence, banker's rounding,
+    // interpolation values, normalization scales).
+    // ====================================================================
+    internal static class ArbWaveTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Arb waveform editor (expression · points · import)");
+
+            // --------------------------------------------------------------
+            // Expression evaluator — semantics.
+            // --------------------------------------------------------------
+            SelfTest.Check(
+                ExpressionEvaluator.Evaluate("2+3*4^2", 0, 0, 1) == 50.0
+                && ExpressionEvaluator.Evaluate("10-4-3", 0, 0, 1) == 3.0
+                && ExpressionEvaluator.Evaluate("-3^2", 0, 0, 1) == -9.0
+                && ExpressionEvaluator.Evaluate("2^3^2", 0, 0, 1) == 512.0
+                && ExpressionEvaluator.Evaluate("2^-3", 0, 0, 1) == 0.125,
+                "precedence: ^ over unary-minus, right-assoc, left-assoc + -",
+                ExpressionEvaluator.Evaluate("2+3*4^2", 0, 0, 1).ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(
+                ExpressionEvaluator.Evaluate("-(2+3)", 0, 0, 1) == -5.0
+                && ExpressionEvaluator.Evaluate("  sin( pi /2 ) ", 0, 0, 1) == 1.0
+                && ExpressionEvaluator.Evaluate("((3))", 0, 0, 1) == 3.0,
+                "parentheses + whitespace tolerance");
+            SelfTest.Check(
+                ExpressionEvaluator.Evaluate("1e3 + 2.5E-1", 0, 0, 1) == 1000.25,
+                "scientific number literals");
+            SelfTest.Check(
+                ExpressionEvaluator.Evaluate("ln(e)", 0, 0, 1) == 1.0
+                && ExpressionEvaluator.Evaluate("log10(1000)", 0, 0, 1) == 3.0
+                && Math.Abs(ExpressionEvaluator.Evaluate("atan2(1,1)", 0, 0, 1) - Math.PI / 4) < 1e-15
+                && Math.Abs(ExpressionEvaluator.Evaluate("asin(1)", 0, 0, 1) - Math.PI / 2) < 1e-15,
+                "constants pi/e + ln/log10/atan2/asin");
+            SelfTest.Check(
+                ExpressionEvaluator.Evaluate("abs(-2.5)", 0, 0, 1) == 2.5
+                && ExpressionEvaluator.Evaluate("sign(-3)", 0, 0, 1) == -1
+                && ExpressionEvaluator.Evaluate("sqrt(16)", 0, 0, 1) == 4
+                && ExpressionEvaluator.Evaluate("exp(0)", 0, 0, 1) == 1
+                && ExpressionEvaluator.Evaluate("floor(2.7)", 0, 0, 1) == 2
+                && ExpressionEvaluator.Evaluate("ceil(2.1)", 0, 0, 1) == 3
+                && ExpressionEvaluator.Evaluate("square(3)", 0, 0, 1) == 9
+                && ExpressionEvaluator.Evaluate("clamp(2,0,1)", 0, 0, 1) == 1
+                && ExpressionEvaluator.Evaluate("min(3,-2)", 0, 0, 1) == -2
+                && ExpressionEvaluator.Evaluate("max(3,-2)", 0, 0, 1) == 3
+                && ExpressionEvaluator.Evaluate("pow(2,10)", 0, 0, 1) == 1024,
+                "function zoo matches the mirror");
+            SelfTest.Check(
+                ExpressionEvaluator.Evaluate("round(2.5)", 0, 0, 1) == 2.0
+                && ExpressionEvaluator.Evaluate("round(3.5)", 0, 0, 1) == 4.0,
+                "round is banker's rounding (2.5 -> 2, 3.5 -> 4)");
+            SelfTest.Check(
+                ExpressionEvaluator.Evaluate("sinc(0)", 0, 0, 1) == 1.0
+                && Math.Abs(ExpressionEvaluator.Evaluate("sinc(pi)", 0, 0, 1)) < 1e-12,
+                "sinc = sin(x)/x with sinc(0) = 1 (unnormalized)");
+            SelfTest.Check(
+                double.IsPositiveInfinity(ExpressionEvaluator.Evaluate("1/0", 0, 0, 1))
+                && double.IsNegativeInfinity(ExpressionEvaluator.Evaluate("-1/0", 0, 0, 1))
+                && double.IsNaN(ExpressionEvaluator.Evaluate("0/0", 0, 0, 1))
+                && ExpressionEvaluator.Evaluate("7%3", 0, 0, 1) == 1.0
+                && ExpressionEvaluator.Evaluate("-7%3", 0, 0, 1) == -1.0,
+                "IEEE division (1/0 = +Inf) + C# remainder (-7%3 = -1)");
+
+            // --------------------------------------------------------------
+            // Expression evaluator — sampling + variables.
+            // --------------------------------------------------------------
+            double[] grid = ExpressionEvaluator.Sample("n/fs", 100, 5);
+            SelfTest.Check(
+                grid.Length == 5
+                && grid[0] == 0.0 && grid[1] == 1.0 / 100.0 && grid[4] == 4.0 / 100.0,
+                "variables n/fs: Sample builds the t grid");
+            double[] pulse = ExpressionEvaluator.Sample("sin(2*pi*1000*t)*exp(-3*t)", 8000, 8);
+            double[] mirror = new[]
+            {
+                0.0,
+                0.706841665855834,
+                0.999250281179701,
+                0.706311733355970,
+                0.0,                    // sin(pi)*exp(..) ~ 1.2e-16, checked below
+                -0.705782198156475,
+                -0.997752529352630,
+                -0.705253059959485
+            };
+            double worst = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                if (i == 4) continue;
+                double d = Math.Abs(pulse[i] - mirror[i]);
+                if (d > worst) worst = d;
+            }
+            SelfTest.Check(worst < 1e-12 && Math.Abs(pulse[4]) < 1e-15,
+                "sampled formula matches the Python mirror (8 samples, fs 8000)",
+                worst.ToString("E2", CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // Expression evaluator — errors (safe: no exceptions escape).
+            // --------------------------------------------------------------
+            double dummy;
+            string err;
+            SelfTest.Check(
+                !ExpressionEvaluator.TryEvaluate("q*2", 0, 0, 1, out dummy, out err) && err != null
+                && !ExpressionEvaluator.TryEvaluate("foo(1)", 0, 0, 1, out dummy, out err) && err != null
+                && !ExpressionEvaluator.TryEvaluate("(1+2", 0, 0, 1, out dummy, out err) && err != null
+                && !ExpressionEvaluator.TryEvaluate("1+2)", 0, 0, 1, out dummy, out err) && err != null
+                && !ExpressionEvaluator.TryEvaluate("sin(1,2)", 0, 0, 1, out dummy, out err) && err != null
+                && !ExpressionEvaluator.TryEvaluate("clamp(1,2)", 0, 0, 1, out dummy, out err) && err != null
+                && !ExpressionEvaluator.TryEvaluate("", 0, 0, 1, out dummy, out err) && err != null,
+                "errors are reported, never thrown: names, parens, arity, empty");
+            bool badPosition = !ExpressionEvaluator.TryEvaluate("1 + @", 0, 0, 1, out dummy, out err);
+            SelfTest.Check(badPosition && err != null && err.Contains("position 5"),
+                "error messages carry the 1-based character position",
+                err);
+
+            // --------------------------------------------------------------
+            // Point/segment composition.
+            // --------------------------------------------------------------
+            List<WavePoint> pts = PointWave.Parse("0, 0\r\n10, 1\r\n# comment\r\n\r\n20, 0.5");
+            SelfTest.Check(pts.Count == 3 && pts[0].Index == 0 && pts[0].Value == 0
+                && pts[1].Index == 10 && pts[1].Value == 1
+                && pts[2].Index == 20 && pts[2].Value == 0.5
+                && PointWave.Format(pts) == "0, 0\r\n10, 1\r\n20, 0.5\r\n",
+                "point parse (comments/blanks) + format round-trip");
+            SelfTest.CheckThrows<ArgumentException>(delegate { PointWave.Parse("0"); },
+                "point parse rejects a single column");
+            SelfTest.CheckThrows<ArgumentException>(delegate { PointWave.Parse("x, 1"); },
+                "point parse rejects a non-integer index");
+            SelfTest.CheckThrows<ArgumentException>(delegate { PointWave.Parse("0, abc"); },
+                "point parse rejects a bad value");
+
+            List<WavePoint> two = new List<WavePoint> { new WavePoint(0, 0), new WavePoint(10, 1) };
+            double[] lin = PointWave.Build(two, PointInterpolation.Linear, 16);
+            List<WavePoint> three = new List<WavePoint>
+            {
+                new WavePoint(0, 0), new WavePoint(4, 2), new WavePoint(8, 0)
+            };
+            double[] lin2 = PointWave.Build(three, PointInterpolation.Linear, 12);
+            SelfTest.Check(lin.Length == 16 && lin[0] == 0.0 && lin[5] == 0.5 && lin[15] == 1.0
+                && lin2[2] == 1.0 && lin2[6] == 1.0,
+                "linear interpolation exact (mirror: 0.5 mid, multi-anchor 1.0)");
+            double[] step = PointWave.Build(two, PointInterpolation.Step, 16);
+            SelfTest.Check(step[9] == 0.0 && step[10] == 1.0 && step[15] == 1.0,
+                "step holds the last anchor (i9 = 0, i10 = 1)");
+            double[] sm = PointWave.Build(two, PointInterpolation.Smooth, 16);
+            double[] sm2 = PointWave.Build(three, PointInterpolation.Smooth, 12);
+            SelfTest.Check(
+                Math.Abs(sm[2] - 0.095491502812526) < 1e-12
+                && Math.Abs(sm[5] - 0.5) < 1e-15
+                && Math.Abs(sm2[1] - 0.292893218813452) < 1e-12
+                && Math.Abs(sm2[2] - 1.0) < 1e-15,
+                "smooth (raised-cosine) interpolation matches the mirror",
+                "midpoints are 0.5-3e-17 / 1-6e-17 (cos(pi/2) residue), not exact");
+            List<WavePoint> shifted = new List<WavePoint>
+            {
+                new WavePoint(3, -0.25), new WavePoint(10, 0.75)
+            };
+            double[] fill = PointWave.Build(shifted, PointInterpolation.Linear, 12);
+            double[] single = PointWave.Build(new List<WavePoint> { new WavePoint(0, 0.5) },
+                PointInterpolation.Linear, 4);
+            SelfTest.Check(fill[0] == -0.25 && fill[2] == -0.25 && fill[11] == 0.75
+                && single[0] == 0.5 && single[3] == 0.5,
+                "boundary fill: before-first/after-last hold, single point constant");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { PointWave.Build(new List<WavePoint>(), PointInterpolation.Linear, 16); },
+                "build rejects an empty point list");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { PointWave.Build(new List<WavePoint> { new WavePoint(20, 0) },
+                    PointInterpolation.Linear, 16); },
+                "build rejects an index outside the table");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { PointWave.Build(new List<WavePoint> { new WavePoint(5, 0), new WavePoint(3, 0) },
+                    PointInterpolation.Linear, 16); },
+                "build rejects non-increasing points");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { PointWave.Build(two, PointInterpolation.Linear, 0); },
+                "build rejects a zero length");
+
+            // --------------------------------------------------------------
+            // WAV import (synthesized in-test; every scale mirror-verified).
+            // --------------------------------------------------------------
+            WaveFile w16 = WaveImport.FromWav(BuildWav(1, 1, 48000, 16,
+                ShortsToBytes(new short[] { -16384, 0, 16384 }), -1));
+            SelfTest.Check(w16.SampleRateHz == 48000 && w16.Channels == 1 && w16.BitsPerSample == 16
+                && !w16.IsFloat
+                && w16.Samples.Length == 3
+                && w16.Samples[0] == -0.5 && w16.Samples[1] == 0.0 && w16.Samples[2] == 0.5,
+                "PCM16 mono: full-scale -16384/16384 -> -0.5/+0.5");
+            WaveFile w8 = WaveImport.FromWav(BuildWav(1, 1, 8000, 8,
+                new byte[] { 128, 0, 255 }, -1));
+            SelfTest.Check(w8.Samples[0] == 0.0 && w8.Samples[1] == -1.0
+                && Math.Abs(w8.Samples[2] - 127.0 / 128.0) < 1e-15,
+                "PCM8 unsigned: 128 -> 0, 0 -> -1, 255 -> 0.9921875");
+            WaveFile w24 = WaveImport.FromWav(BuildWav(1, 1, 48000, 24,
+                new byte[] { 0x00, 0x00, 0x40 }, -1));
+            SelfTest.Check(w24.Samples[0] == 0.5,
+                "PCM24: 0x400000 -> +0.5 (sign extension correct)");
+            WaveFile wf32 = WaveImport.FromWav(BuildWav(3, 1, 48000, 32,
+                BitConverter.GetBytes(0.25f), -1));
+            WaveFile wf64 = WaveImport.FromWav(BuildWav(3, 1, 48000, 64,
+                BitConverter.GetBytes(0.25), -1));
+            SelfTest.Check(wf32.IsFloat && wf32.Samples[0] == 0.25
+                && wf64.IsFloat && wf64.BitsPerSample == 64 && wf64.Samples[0] == 0.25,
+                "IEEE float32/float64 pass through unnormalized");
+            WaveFile stereo = WaveImport.FromWav(BuildWav(1, 2, 48000, 16,
+                ShortsToBytes(new short[] { -16384, 32767, 16384, 32767 }), -1));
+            SelfTest.Check(stereo.Channels == 2 && stereo.Samples.Length == 2
+                && stereo.Samples[0] == -0.5 && stereo.Samples[1] == 0.5,
+                "stereo: the FIRST channel is taken, channel count reported");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { WaveImport.FromWav(XorFirstByte(BuildWav(1, 1, 48000, 16, ShortsToBytes(new short[] { 0 }), -1))); },
+                "bad RIFF magic rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    byte[] trunc = BuildWav(1, 1, 48000, 16, ShortsToBytes(new short[] { 1, 2, 3 }), -1);
+                    Array.Resize(ref trunc, trunc.Length - 4);
+                    WaveImport.FromWav(trunc);
+                },
+                "truncated data chunk rejected (declared size > actual bytes)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { WaveImport.FromWav(BuildWav(6, 1, 8000, 8, new byte[] { 0 }, -1)); },
+                "non-PCM/non-float audio format rejected (a-law = 6)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { WaveImport.FromWav(BuildWav(1, 1, 48000, 16, ShortsToBytes(new short[] { 1 }), 3)); },
+                "block-align mismatch rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { WaveImport.FromWav(BuildWav(1, 1, 48000, 16, new byte[] { 1, 2, 3 }, -1)); },
+                "data size not a multiple of the frame size rejected");
+
+            // --------------------------------------------------------------
+            // CSV import.
+            // --------------------------------------------------------------
+            double[] vals = WaveImport.FromCsv("0.5\n-0.25\n# comment\n\n1");
+            double[] headed = WaveImport.FromCsv("value\n0.5\n0.25");
+            SelfTest.Check(vals.Length == 3 && vals[0] == 0.5 && vals[1] == -0.25 && vals[2] == 1.0
+                && headed.Length == 2 && headed[0] == 0.5 && headed[1] == 0.25,
+                "value-per-line CSV: comments/blanks skipped, one header tolerated");
+            double[] indexed = WaveImport.FromCsv("index,value\n0, 0\n1, 0.5\n2, 1");
+            SelfTest.Check(indexed.Length == 3 && indexed[0] == 0.0 && indexed[1] == 0.5 && indexed[2] == 1.0,
+                "index,value pairs parse with a header");
+            SelfTest.Check(WaveImport.FromCsv("0,5").Length == 1 && WaveImport.FromCsv("0,5")[0] == 5.0,
+                "comma is a COLUMN separator: '0,5' = index 0, value 5 (never 0.5)");
+            SelfTest.CheckThrows<ArgumentException>(delegate { WaveImport.FromCsv("2, 1"); },
+                "CSV index must start at 0");
+            SelfTest.CheckThrows<ArgumentException>(delegate { WaveImport.FromCsv("0, 1\n0, 2"); },
+                "CSV duplicate index rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate { WaveImport.FromCsv("0, 1\n2, 3"); },
+                "CSV index gap rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate { WaveImport.FromCsv("0, 1, 2"); },
+                "CSV rejects three columns");
+            SelfTest.CheckThrows<ArgumentException>(delegate { WaveImport.FromCsv("0.5\n1, 2"); },
+                "CSV rejects mixed column counts");
+            double[] roundTrip = WaveImport.FromCsv(WaveImport.ToCsv(new[] { 0.5, -0.25, 1.0 / 3.0 }));
+            SelfTest.Check(roundTrip.Length == 3 && roundTrip[0] == 0.5 && roundTrip[1] == -0.25
+                && roundTrip[2] == 1.0 / 3.0,
+                "ToCsv -> FromCsv round-trips exactly ('R' formatting)");
+        }
+
+        // ------------------------------------------------------------------
+        // Helpers: build a minimal-but-valid WAV in memory.
+        // ------------------------------------------------------------------
+        private static byte[] BuildWav(int format, int channels, int rate, int bits,
+            byte[] data, int alignOverride)
+        {
+            using (var ms = new MemoryStream())
+            using (var bw = new BinaryWriter(ms))
+            {
+                int align = alignOverride >= 0 ? alignOverride : channels * (bits / 8);
+                bw.Write(Encoding.ASCII.GetBytes("RIFF"));
+                bw.Write(36 + data.Length);
+                bw.Write(Encoding.ASCII.GetBytes("WAVE"));
+                bw.Write(Encoding.ASCII.GetBytes("fmt "));
+                bw.Write(16);
+                bw.Write((short)format);
+                bw.Write((short)channels);
+                bw.Write(rate);
+                bw.Write(rate * align);
+                bw.Write((short)align);
+                bw.Write((short)bits);
+                bw.Write(Encoding.ASCII.GetBytes("data"));
+                bw.Write(data.Length);
+                bw.Write(data);
+                return ms.ToArray();
+            }
+        }
+
+        private static byte[] ShortsToBytes(short[] values)
+        {
+            var bytes = new byte[values.Length * 2];
+            for (int i = 0; i < values.Length; i++)
+            {
+                byte[] pair = BitConverter.GetBytes(values[i]);
+                bytes[i * 2] = pair[0];
+                bytes[i * 2 + 1] = pair[1];
+            }
+            return bytes;
+        }
+
+        private static byte[] XorFirstByte(byte[] bytes)
+        {
+            var copy = (byte[])bytes.Clone();
+            copy[0] ^= 0x20;
+            return copy;
+        }
+    }
+
 }

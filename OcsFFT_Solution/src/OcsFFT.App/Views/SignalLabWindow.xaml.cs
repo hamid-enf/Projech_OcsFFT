@@ -15,6 +15,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -77,6 +78,39 @@ namespace Enf.OcsFFT.App.Views
             _playTimer.Tick += OnPlayTick;
 
             Closed += OnWindowClosed;
+            UpdateValidation();
+            UpdateArbCount();
+        }
+
+        /// <summary>
+        /// Stage 3.7 hand-off: load an arbitrary-table recipe built by the
+        /// waveform editor (points / expression / WAV-CSV import). Values
+        /// are formatted with round-trippable "R" numbers, 16 per line.
+        /// </summary>
+        public void LoadArbitraryTable(double[] table, double sampleRateHz)
+        {
+            if (table == null || table.Length == 0)
+            {
+                throw new ArgumentException("Table needs at least one sample.");
+            }
+            if (sampleRateHz <= 0)
+            {
+                throw new ArgumentException("Sample rate must be positive.");
+            }
+
+            KindCombo.SelectedIndex = 2;   // Arbitrary
+            SampleRateBox.Text = sampleRateHz.ToString("0.###", CultureInfo.InvariantCulture);
+
+            var sb = new StringBuilder(table.Length * 14);
+            for (int i = 0; i < table.Length; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(i % 16 == 0 ? "\r\n" : " ");
+                }
+                sb.Append(table[i].ToString("R", CultureInfo.InvariantCulture));
+            }
+            ArbTableBox.Text = sb.ToString();
             UpdateValidation();
             UpdateArbCount();
         }
