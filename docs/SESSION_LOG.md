@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–2 ✅ · **3 🔶 Signal Lab** — data spine + recipes + digital sources + channel architecture + **in-app Test button** done; UI (Signal Lab window, scope views) next |
-| **What's next** | ENF: `git pull` → Rebuild → **Tools → Run self-test…** (must be all green, ~160 checks) → report. Next build step: Signal Lab UI (recipe editor + live preview + record/save/load .enfcap), then Phase 4 analog/digital scope views. |
+| **What's next** | ENF: `git pull` → Rebuild → **Tools → Run self-test…** (must be all green, ~160 checks) → report. Next build step: Signal Lab UI (recipe editor + live preview + record/save/load .enfcap), then Phase 4 analog/digital scope views. *(Build round 10 fixed: test-exe usings — the .com MC3074 in ENF's Error List was stale again, Charting compiled fine.)* |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -420,6 +420,20 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 1. `git fetch` + read this entry + ROADMAP §1a.
 2. ENF feedback expected: rebuild + **Tools → Run self-test…** result (all green expected).
 3. Build the **Signal Lab UI**: recipe editor (kind picker + parameter forms + validation errors inline), live SciChart preview (verified API set only), Record → CaptureBuffer → save `.enfcap`, Open → load → replay. Then Phase 4 scope views (analog CH1..4 + digital lanes D0..D9) over the same spine.
+
+---
+
+## Session 3.2 — 2026-09-16 — "Build round 10: test-exe usings (my miss); BCL-using check added"
+
+**Reported by ENF:** CS0103 `Encoding` ×4, CS0246 `Thread` ×2, `StringBuilder` — all in `tests/…/Program.cs`. (The `.com` MC3074 at the top of their message was again a stale Error List entry — the 7:23 output shows Charting SUCCEEDED, and **Core compiled clean = the SelfTest migration into the library worked**; App too. Only the console exe failed.)
+
+**Root cause (mine):** when the test exe became a thin wrapper, I rewrote its using block down to `System` + `System.Collections.Generic` — but the Licensing/Loopback integration blocks appended into that file use `Encoding`, `Thread`, `StringBuilder`, which previously resolved via the old file-wide usings.
+
+**Fix:** restored `System.IO`, `System.Linq`, `System.Text`, `System.Threading` in the exe.
+
+**Static suite extended (the real gain):** new **BCL-using check** — every bare use of common BCL types (Encoding/StringBuilder/Thread/File/Directory/Path/IOException/InvalidDataException/FileStream/Interlocked) must have its `using` in that file (fully-qualified usage and same-named members excluded; caught one false positive: `Settings.cs` declares a *field* named `Encoding` — excluded by the member-declaration heuristic). Whole solution now scans clean.
+
+**Next session should:** ENF rebuilds → Tools → Run self-test… (expect ~160 green) → then Signal Lab UI per Session 3.1 plan.
 
 ---
 
