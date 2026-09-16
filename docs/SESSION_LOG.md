@@ -877,6 +877,20 @@ Verified readings (mirror = ENF, digit for digit):
 
 ---
 
+## Session 3.25 — 2026-09-17 — "R28: MSVC vs POSIX — ffta_profiler.c used clock_gettime"
+
+**ENF's bat run:** everything compiled EXCEPT `src\ffta_profiler.c(58)`: C4013 'clock_gettime' undefined + C2065 'CLOCK_MONOTONIC' undeclared. All other 21 translation units compiled clean under MSVC /std:c11 (the glue included).
+
+**Root cause:** the profiler's host branch used the POSIX monotonic clock; the library's host path had only ever been compiled with gcc (Linux/POSIX). MSVC has no clock_gettime/CLOCK_MONOTONIC.
+
+**Fix (FFTA library extension, per the standing "extend FFTA where missing" directive):** `FFTA_ProfilerTicks64` now has three branches — DWT (real ARM compilers, unchanged), `_WIN32` (QueryPerformanceCounter/Frequency, THE Windows monotonic clock, double-math ns conversion), POSIX (clock_gettime, unchanged — gcc-verified clean after the patch). `_POSIX_C_SOURCE` define now guarded to non-Windows. BOMs stripped from the two touched C files to match the library's no-BOM convention (the BOM rule applies to the C# solution sources).
+
+**Sandbox verification:** full glue test re-run green after the patch (probe/bins/CG/F0/A1/THD/mask/inverse). The Windows branch is by-review only (no MSVC in sandbox) — standard Win32 API, kernel32-linked-by-default.
+
+**ENF's steps:** git pull (tip = R28) -> re-run `libs\FFT_lib\build-ffta-dll.bat` in the x64 Native Tools prompt -> expect "Built: ...Enf.Ffta.dll" + copy lines -> app self-test: 372/0 with the 11 "FFTA native bridge (dll)" checks live. If anything else fails to compile under MSVC, paste it verbatim (each round has surfaced exactly one portability gap; the surface left is small now).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

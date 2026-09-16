@@ -1,5 +1,8 @@
-/* Must precede every system header so clock_gettime is visible on host. */
+/* Must precede every system header so clock_gettime is visible on POSIX
+ * hosts. Windows uses QueryPerformanceCounter instead (see Ticks64). */
+#ifndef _WIN32
 #define _POSIX_C_SOURCE 199309L
+#endif
 
 #include "ffta_profiler.h"
 
@@ -21,7 +24,11 @@
 #define FFTA_PROF_HAS_DWT 0
 #endif
 
-#include <time.h>
+#ifdef _WIN32
+#include <windows.h>   /* QueryPerformanceCounter/Frequency (monotonic) */
+#else
+#include <time.h>      /* clock_gettime(CLOCK_MONOTONIC) */
+#endif
 #include <stdio.h>
 
 void FFTA_ProfilerInit(void)
@@ -53,6 +60,13 @@ uint64_t FFTA_ProfilerTicks64(void)
     /* DWT->CYCCNT must be enabled first (FFTA_ProfilerInit / DWT_Init).
      * 32-bit wrap is fine: callers only take deltas. */
     return (uint64_t)FFTA_DWT_CYCCNT;
+#elif defined(_WIN32)
+    /* Windows host: QueryPerformanceCounter is THE monotonic clock
+     * (clock_gettime/CLOCK_MONOTONIC do not exist under MSVC). */
+    LARGE_INTEGER freq, counter;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&counter);
+    return (uint64_t)((double)counter.QuadPart * 1e9 / (double)freq.QuadPart);
 #else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
