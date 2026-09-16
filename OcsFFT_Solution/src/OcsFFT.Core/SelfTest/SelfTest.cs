@@ -78,6 +78,7 @@ namespace Enf.OcsFFT.Core
             RunCase("FFT editor", FftEditorTests.Run);
             RunCase("FFTA native", FftaNativeTests.Run);
             RunCase("STFT", FftStftTests.Run);
+            RunCase("FFT export", FftExportTests.Run);
 
             var result = new SelfTestResult
             {

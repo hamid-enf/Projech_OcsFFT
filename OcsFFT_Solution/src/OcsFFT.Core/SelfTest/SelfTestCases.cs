@@ -2265,4 +2265,133 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+
+    // =====================================================================
+    // Export (stage 5.5): CSV/JSON spectrum + spectrogram exports.
+    // Round-trip proof: "R"-formatted values parse back to the EXACT
+    // doubles; JSON is re-read with the app's own Json stack.
+    // =====================================================================
+    internal static class FftExportTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("FFT / export CSV + JSON");
+
+            // JavaScriptSerializer returns int for integer-looking JSON numbers
+            // ("1", "48000") and double for fractional ones -- Convert handles
+            // every boxed numeric without unboxing exceptions.
+
+            const int N = 1024;
+            const double Fs = 48000;
+            var sine = new double[N];
+            for (int i = 0; i < N; i++) sine[i] = Math.Sin(2.0 * Math.PI * 100 * i / N);
+            SpectrumResult r = SpectrumAnalyzer.Analyze(sine, Fs, WindowKind.Rect, 8);
+
+            // --------------------------------------------------------------
+            // Spectrum CSV.
+            // --------------------------------------------------------------
+            string csv = SpectrumExport.ToCsv(r);
+            string[] lines = csv.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+            SelfTest.CheckEqual(N / 2 + 2, lines.Length, "CSV has a header + one row per bin");
+            SelfTest.Check(lines[0] == "bin,frequency_hz,amplitude,db", "CSV header exact",
+                lines[0]);
+            string[] row100 = lines[101].Split(',');
+            // "R" round-trips exactly, but the FFT itself carries ~1e-13
+            // twiddle error — tolerances match the FftTests conventions.
+            SelfTest.Check(row100[0] == "100"
+                && double.Parse(row100[1], CultureInfo.InvariantCulture) == 100.0 * Fs / N
+                && Math.Abs(double.Parse(row100[2], CultureInfo.InvariantCulture) - 1.0) < 1e-9
+                && Math.Abs(double.Parse(row100[3], CultureInfo.InvariantCulture)) < 1e-8,
+                "CSV row for the coherent bin round-trips exactly (f, A=1.0, dB=0)",
+                lines[101]);
+            SelfTest.Check(row100[1].Contains(".") && !row100[1].Contains(","),
+                "CSV uses invariant dot decimals");
+
+            // --------------------------------------------------------------
+            // Spectrum JSON — re-read with the app's own Json stack.
+            // --------------------------------------------------------------
+            string json = SpectrumExport.ToJson(r, "demo", "coherent 1 kHz sine \"quoted\" \\ test", "stage 5.5 check");
+            var root = (Dictionary<string, object>)Json.Read(json);
+            SelfTest.Check((string)root["format"] == "enf-fft-spectrum"
+                && Convert.ToInt32(root["version"]) == 1,
+                "JSON format/version fields");
+            var analysis = (Dictionary<string, object>)root["analysis"];
+            SelfTest.Check(Convert.ToDouble(analysis["fftSize"]) == N
+                && (string)analysis["window"] == "Rect"
+                && Convert.ToDouble(analysis["sampleRateHz"]) == Fs,
+                "JSON analysis metadata round-trips");
+            var measurements = (Dictionary<string, object>)root["measurements"];
+            SelfTest.Check(Convert.ToDouble(measurements["a1"]) == r.FundamentalAmplitude
+                && Convert.ToDouble(measurements["thdPercent"]) == r.ThdPercent,
+                "JSON measurements round-trip exactly");
+            var source = (Dictionary<string, object>)root["source"];
+            SelfTest.Check((string)source["name"] == "coherent 1 kHz sine \"quoted\" \\ test",
+                "JSON source name survives escaping (quotes + backslash)");
+            var freqs = (object[])root["frequencyHz"];
+            var amps = (object[])root["amplitude"];
+            var dbs = (object[])root["db"];
+            SelfTest.Check(freqs.Length == N / 2 + 1 && amps.Length == N / 2 + 1 && dbs.Length == N / 2 + 1
+                && Convert.ToInt32(root["bins"]) == N / 2 + 1,
+                "JSON data arrays have N/2+1 entries");
+            SelfTest.Check(Convert.ToDouble(freqs[100]) == 100.0 * Fs / N
+                && Math.Abs(Convert.ToDouble(amps[100]) - 1.0) < 1e-9,
+                "JSON bin 100 round-trips exactly");
+            var harmonics = (object[])root["harmonics"];
+            SelfTest.Check(harmonics.Length == 7
+                && Convert.ToInt32(((Dictionary<string, object>)harmonics[0])["h"]) == 2,
+                "JSON harmonics list covers H2..H8");
+
+            // --------------------------------------------------------------
+            // Export works on an EDITED spectrum (the current-state object).
+            // --------------------------------------------------------------
+            var editor = new SpectrumEditor(r.Re, r.Im, N, Fs);
+            editor.ApplyMask(SpectrumMask.Notch(N, Fs, 100.0 * Fs / N, 10, 0, MaskShape.Rectangular));
+            SpectrumResult edited = SpectrumAnalyzer.MeasureFromSpectrum(
+                editor.CopySpectrumRe(), editor.CopySpectrumIm(), null, Fs, WindowKind.Rect, 8);
+            string editedJson = SpectrumExport.ToJson(edited, "editor", "notched", "");
+            var editedRoot = (Dictionary<string, object>)Json.Read(editedJson);
+            var editedMeas = (Dictionary<string, object>)editedRoot["measurements"];
+            SelfTest.Check(Convert.ToDouble(editedMeas["a1"]) == edited.FundamentalAmplitude
+                && edited.FundamentalAmplitude < 0.1,
+                "edited-spectrum export carries the edited values (notch removed the tone)",
+                (Convert.ToDouble(editedMeas["a1"])).ToString("E2", CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // Spectrogram CSV (matrix) + JSON (metadata).
+            // --------------------------------------------------------------
+            const int Ns = 256;
+            var two = new double[1000];
+            for (int i = 0; i < two.Length; i++)
+            {
+                two[i] = 0.7 * Math.Sin(2.0 * Math.PI * 32 * i / Ns)
+                       + 0.3 * Math.Sin(2.0 * Math.PI * 96 * i / Ns);
+            }
+            StftResult st = StftAnalyzer.Analyze(two, Ns, WindowKind.Hann, Ns, 64);
+            string stftCsv = SpectrumExport.StftToCsv(st);
+            string[] stftLines = stftCsv.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+            SelfTest.CheckEqual(st.FrameCount + 1, stftLines.Length, "STFT CSV rows = frames + header");
+            string[] header = stftLines[0].Split(',');
+            SelfTest.CheckEqual(st.Bins + 1, header.Length, "STFT CSV columns = bins + time");
+            SelfTest.Check(header[0] == "time_s"
+                && double.Parse(header[33], CultureInfo.InvariantCulture) == 32.0,
+                "STFT CSV header maps columns to bin frequencies");
+            string[] frame0 = stftLines[1].Split(',');
+            SelfTest.Check(double.Parse(frame0[0], CultureInfo.InvariantCulture) == 0.0
+                && double.Parse(frame0[33], CultureInfo.InvariantCulture) == st.Db[0][32],
+                "STFT CSV frame 0: time 0 and the tone cell round-trips exactly");
+
+            string stftJson = SpectrumExport.StftToJson(st, "demo", "two-tone", null);
+            var stftRoot = (Dictionary<string, object>)Json.Read(stftJson);
+            var shape = (Dictionary<string, object>)stftRoot["shape"];
+            var stftAnalysis = (Dictionary<string, object>)stftRoot["analysis"];
+            SelfTest.Check((string)stftRoot["format"] == "enf-fft-stft"
+                && Convert.ToInt32(shape["frames"]) == st.FrameCount
+                && Convert.ToInt32(shape["bins"]) == st.Bins
+                && Convert.ToInt32(stftAnalysis["hop"]) == 64,
+                "STFT JSON metadata round-trips (frames/bins/hop)");
+            SelfTest.Check(Convert.ToDouble(((Dictionary<string, object>)stftRoot["measurements"])["maxDb"]) == st.MaxDb,
+                "STFT JSON strongest cell round-trips");
+        }
+    }
+
 }

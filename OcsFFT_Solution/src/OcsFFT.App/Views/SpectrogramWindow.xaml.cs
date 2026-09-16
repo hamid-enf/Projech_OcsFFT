@@ -27,6 +27,9 @@ namespace Enf.OcsFFT.App.Views
         private string _loadedFileName;
         private double[] _demoSamples;
         private double _demoRate;
+        private StftResult _lastResult;
+        private string _lastSourceKind;
+        private string _lastSourceName;
 
         public SpectrogramWindow(PerformanceProfile profile)
         {
@@ -133,6 +136,10 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            _lastSourceKind = _loadedCapture != null ? "file" : "demo";
+            _lastSourceName = _loadedCapture != null
+                ? (_loadedFileName ?? "capture")
+                : "demo chirp: 200 Hz -> 15 kHz linear, 1.0 s @ 48 kS/s";
             Render(result, fs, floor);
         }
 
@@ -166,6 +173,43 @@ namespace Enf.OcsFFT.App.Views
               .Append(Math.Max(Math.Ceiling(r.MaxDb), floor + 20.0).ToString("F0", CultureInfo.InvariantCulture)).Append(" dB");
             sb.Append("  |  strongest ").Append(r.MaxDb.ToString("F1", CultureInfo.InvariantCulture)).Append(" dB");
             MeasureText.Text = sb.ToString();
+            _lastResult = r;
+            ExportButton.IsEnabled = true;
+        }
+
+        // ==================================================================
+        // Export (stage 5.5): CSV matrix (time x frequency) or JSON metadata.
+        // ==================================================================
+        private void OnExport(object sender, RoutedEventArgs e)
+        {
+            if (_lastResult == null)
+            {
+                HintText.Text = "Analyze a source first — export needs a spectrogram.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Spectrogram CSV matrix (*.csv)|*.csv|Spectrogram JSON metadata (*.json)|*.json",
+                FileName = "spectrogram"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            try
+            {
+                string content = dialog.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                    ? SpectrumExport.StftToJson(_lastResult, _lastSourceKind ?? "unknown",
+                        _lastSourceName ?? "", "exported from the ENF STFT Spectrogram")
+                    : SpectrumExport.StftToCsv(_lastResult);
+                System.IO.File.WriteAllText(dialog.FileName, content, Encoding.UTF8);
+                HintText.Text = "Exported: " + dialog.FileName
+                    + "  ·  " + _lastResult.FrameCount.ToString("N0", CultureInfo.InvariantCulture)
+                    + " frames x " + _lastResult.Bins.ToString("N0", CultureInfo.InvariantCulture)
+                    + " bins (CSV) / metadata (JSON)";
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Export failed: " + ex.Message;
+            }
         }
 
         private WindowKind SelectedWindow()

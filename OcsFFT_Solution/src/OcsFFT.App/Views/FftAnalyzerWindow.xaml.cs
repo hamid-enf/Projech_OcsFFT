@@ -43,6 +43,9 @@ namespace Enf.OcsFFT.App.Views
         private double _analysisFs;
         private WindowKind _analysisWindow;
         private double[] _rawBlock;
+        private SpectrumResult _lastMeasure;
+        private string _lastSourceKind;
+        private string _lastSourceName;
         private double _rawVpp;
         private double _lastSpectrumYMin;
         private double _lastSpectrumYMax;
@@ -164,6 +167,10 @@ namespace Enf.OcsFFT.App.Views
             _analysisFs = fs;
             _analysisWindow = SelectedWindow();
             _rawBlock = samples;
+            _lastSourceKind = _loadedCapture != null ? "file" : "demo";
+            _lastSourceName = _loadedCapture != null
+                ? (_loadedFileName ?? "capture")
+                : "demo: 1 kHz A=1.0 + 2 kHz A=0.02 + 3 kHz A=0.05 + noise RMS 0.001 @ 48 kS/s";
             double rawMin = 0, rawMax = 0;
             for (int i = 0; i < samples.Length; i++)
             {
@@ -288,6 +295,44 @@ namespace Enf.OcsFFT.App.Views
 
             MeasureText.Text = FormatMeasurements(m);
             UpdateEditorPanels();
+
+            _lastMeasure = m;
+            ExportButton.IsEnabled = true;
+        }
+
+        // ==================================================================
+        // Export (stage 5.5): the CURRENT spectrum — edited state included.
+        // ==================================================================
+        private void OnExport(object sender, RoutedEventArgs e)
+        {
+            if (_lastMeasure == null)
+            {
+                HintText.Text = "Analyze a source first — export needs a spectrum.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Spectrum CSV (*.csv)|*.csv|Spectrum JSON (*.json)|*.json",
+                FileName = "spectrum"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            try
+            {
+                string content = dialog.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                    ? SpectrumExport.ToJson(_lastMeasure, _lastSourceKind ?? "unknown",
+                        _lastSourceName ?? "", "exported from the ENF FFT Analyzer")
+                    : SpectrumExport.ToCsv(_lastMeasure);
+                System.IO.File.WriteAllText(dialog.FileName, content, Encoding.UTF8);
+                HintText.Text = "Exported: " + dialog.FileName
+                    + "  ·  " + _lastMeasure.Frequencies.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " bins  ·  window " + _lastMeasure.Window
+                    + (_editor != null && _editor.IsModified ? "  ·  EDITED state" : "  ·  unedited");
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Export failed: " + ex.Message;
+            }
         }
 
         private static string FormatMeasurements(SpectrumResult r)

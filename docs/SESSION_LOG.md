@@ -11,9 +11,9 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–2 ✅ · **3 🔶 Signal Lab** — data spine + recipes + digital sources + channel architecture + **in-app Test button** done; UI (Signal Lab window, scope views) next |
-| **What's next** | ENF: `git pull` → Rebuild → run → **no license warning** (the authentic runtime key — ENF's own paste — now embedded byte-exact; RuntimeLicense.txt repaired at its 2 corrupted chars) → Signal Lab walkthrough → report. Then Phase 4 scope views. |
-| **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale). |
+| **Phase** | 0–4.2 ✅ · 5.1–5.4 ✅ (5.4 hands-on verified, R32) · **5.5 export delivered (R33, awaiting hands-on)** |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app Test button: **396/0** without the DLL incl. the SKIPPED line, **408/0** with; console runner: **418/430** — first line `build R33 · 2026-09-17 · stage 5.5`) → export walkthrough (FFT Analyzer + Spectrogram, CSV and JSON) → report. Still pending from R32: the self-test tail + visual confirm of the rising chirp diagonal. Then Phase 6 Logic Analyzer (ROADMAP order). |
+| **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
 ---
@@ -940,6 +940,34 @@ Verified readings (mirror = ENF, digit for digit):
 **Verification:** ALL six readout values equal the mirror54 predictions exactly (184; 75 %; 46.875; 0.9813; chirp peak 0.756 -> -2.43 dB; ceil(-2.4) = -2). The strongest-cell value matching the mirror's chirp peak amplitude is data-level proof the engine computes the verified math on ENF's machine (not a static string).
 
 **Still pending from ENF:** (a) the self-test tail (expected 372/0 without the DLL, 382/0 with it — 12 "FFT / STFT spectrogram" checks), (b) explicit visual confirmation of the rising 200 Hz -> 15 kHz diagonal.
+
+## Session 3.30 — 2026-09-17 — "R33: stage 5.5 — export (CSV + JSON), the suite formula finally exact"
+
+**Done**
+1. `Core/Fft/SpectrumExport` — spectrum CSV (`bin,frequency_hz,amplitude,db`), spectrum JSON `enf-fft-spectrum` v1 (source/analysis/measurements/harmonics H2..H8/notes/parallel arrays), spectrogram CSV matrix (`time_s` + bin columns, one dB row per frame), spectrogram JSON `enf-fft-stft` v1 (metadata; matrix stays in the CSV — a 184×513 JSON matrix would be ~20 MB). Strings-only, no IO; invariant round-trippable "R" numbers; CRLF; UTC stamp; JSON escaping.
+2. Export buttons in FFT Analyzer (exports the CURRENT spectrum — edited state included; hint reports bins/window/EDITED-or-unedited) and STFT Spectrogram (matrix CSV / metadata JSON). `SaveFileDialog` → `File.WriteAllText` UTF-8. BuildInfo → R33 / 5.2–5.5; window titles bumped.
+3. `FftExportTests` (+18) registered as "FFT export": CSV shape/header/coherent-bin row, JSON metadata/measurements/arrays/harmonics via the app's own `Json` stack, EDITED-spectrum export after `Notch` (A1 < 0.1), STFT CSV matrix shape + tone-cell exactness, STFT JSON metadata. All JSON numeric reads use `Convert.ToDouble/ToInt32` (the boxed-int trap: `(double)boxedInt` throws).
+4. Authoring discipline: programmatic member-existence audit (every `.member` reference vs the real class surface — R31's lesson), method-by-method type check on SpectrumExport (parameter type vs member set), signature checks for `SpectrumMask.Notch`/`MeasureFromSpectrum`/`SpectrumEditor`. Caught pre-build: three over-tight EXACT assertions (amps == 1.0, dB == 0) relaxed to the FftTests tolerances (FFT carries ~1e-13 twiddle error).
+
+**The suite-count formula, finally exact (both prior rounds quoted estimates)**
+- Every earlier count (mine included) missed `CheckThrows<T>(...)` calls — the generic parameter defeats the naive `Check(` pattern. Correct regex: `Check(?:Equal|Throws(?:<T>)?)?\(`. True static call sites: 407 (was counted 380).
+- Runtime = static + 2 duplicates: `CommandButtonTests`' `foreach` over `CreateStarter("Test", 3)`'s 3 buttons runs its Check 3× (verified by reading the code).
+- Native section: 14 static = 1 SKIP line + 13 path checks → without DLL contributes 1, with DLL 13.
+- Console adds 22 integration checks: 13 licensing + 6 loopback fixed call sites, plus the `foreach` over `EditionFeatures.For(Edition.Free)` running 3× (SerialCore, SerialHexTools, ScopeBasic) = 19 + 3.
+- Calibrated against BOTH real observations: 5.1 → 313 static + 2 = 315/0 ✓ exact; 5.2 → 356 + 2 = 358 (357/1) ✓ exact. (4.1's old 260/0 predates 5.x and fits neither runner — historical noise, both 5.x points fit exactly.)
+- **R33 expected: in-app 396/0 without the DLL (incl. the SKIPPED line), 408/0 with; console 418/430. The previously quoted 372/382 (R30) and 391/402 were estimate-based and wrong — 0 failed + the new 18-check export section is the acceptance signal.**
+
+**Decisions taken**
+- Spectrogram JSON carries metadata only (matrix → companion CSV): size sanity + the CSV is what analysis tools actually ingest.
+- Export exports the CURRENT (possibly edited) spectrum object — matches what the user sees; verified by test.
+
+**Risks / known gaps**
+- Sandbox has no C# compiler — the member/signature audits are the compile safety net, not a substitute for ENF's build.
+- Annotated project files (full editor state incl. undo history) deliberately deferred — increment when the protocol stage defines round-trip needs.
+
+**Next session should**
+1. ENF hands-on: self-test tail (391/402 console), export walkthrough both windows (CSV opens in Excel; JSON re-importable numbers), visual chirp-diagonal confirm from R32.
+2. Then Phase 6 Logic Analyzer (ROADMAP order): digital capture D0..D9 + UART/I²C/SPI decoders (Saleae pattern).
 
 ---
 

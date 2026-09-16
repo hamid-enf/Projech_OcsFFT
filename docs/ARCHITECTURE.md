@@ -439,3 +439,36 @@ frame count = 1 + (L−N)/hop, hop 1..N, N pow-2 ≥ 8).
   two-tone exactness in EVERY frame (on-bin + periodic Hann + CG comp),
   Hann-shoulder bound, chirp peak-bin walk (strictly increasing,
   frame-100 ≈ 8.25 kHz) — all mirror-verified first.
+
+### 12.4 Export — CSV + JSON (stage 5.5, Session 3.30)
+
+`Core/Fft/SpectrumExport` — pure string builders (no IO; the views own
+the file dialogs, the tests own the verification). Everything is
+CULTURE-INVARIANT (dot decimal separator) and uses the round-trippable
+`"R"` format, so a re-import reproduces the exact double — nothing is
+silently rounded. CRLF line endings; `exportedUtc` as ISO-8601 UTC.
+
+* **Spectrum CSV** — header `bin,frequency_hz,amplitude,db`, one row per
+  one-sided bin (N/2+1): the analyzer's CG-compensated PEAK convention,
+  the same numbers the charts show.
+* **Spectrum JSON** `enf-fft-spectrum` v1 — `source {kind, name}`,
+  `analysis {fftSize, sampleRateHz, window, binWidthHz}`,
+  `measurements {f0Hz, a1, thdPercent, noiseFloorDb, dcOffset, rms}`,
+  `harmonics [{h, freqHz, amplitude} × H2..H8]`, `notes`, `bins`, and
+  the parallel arrays `frequencyHz[] / amplitude[] / db[]`. JSON strings
+  escaped (quotes, backslash, control chars as \uXXXX).
+* **Spectrogram CSV** — the matrix: header `time_s` + one column per bin
+  frequency; one row per frame (frame start time, then the dB row).
+* **Spectrogram JSON** `enf-fft-stft` v1 — metadata only (settings,
+  `shape {frames, bins, durationSeconds}`, strongest cell, notes): a
+  184×513 dB matrix as JSON would be ~20 MB of noise; the matrix lives
+  in the companion CSV.
+* **Views** — FFT Analyzer's Export exports the CURRENT spectrum (an
+  edited spectrum exports its edited values — verified by test); the
+  spectrogram window exports matrix/metadata. `File.WriteAllText` with
+  UTF-8 (BOM) — Excel-safe.
+* **Json round-trip discipline** — `JavaScriptSerializer` boxes
+  integer-looking numbers as `int` and fractional ones as `double`;
+  every consumer uses `Convert.ToDouble/ToInt32` (never a direct
+  `(double)` unbox — it throws on boxed ints). `FftExportTests` (+18)
+  re-reads every export through the app's own `Json` stack.

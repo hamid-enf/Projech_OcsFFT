@@ -1,0 +1,235 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Fft / SpectrumExport.cs
+// ---------------------------------------------------------------------------
+// Stage 5.5: data export for the FFT instrument family — spectra and
+// spectrograms as CSV (machine-readable tables) and JSON (full metadata,
+// round-trippable numbers). Everything is CULTURE-INVARIANT (dot decimal
+// separator) and formatted with the round-trippable "R" format, so a
+// re-import reproduces the exact double values — nothing is rounded away
+// silently. These functions return STRINGS only (no IO): the views own
+// the file dialogs; the tests own the verification.
+//
+// CSV conventions:
+//   * spectrum: header `bin,frequency_hz,amplitude,db`; one row per
+//     one-sided bin (N/2+1 rows) — the analyzer's CG-compensated PEAK
+//     convention, the same numbers the UI shows;
+//   * spectrogram: a matrix — header `time_s` + one column per bin
+//     frequency; one row per frame (frame start time + dB row).
+//     The standard "time rows x frequency columns" analyzer export.
+//
+// JSON conventions: `enf-fft-spectrum` / `enf-fft-stft`, version 1 —
+// metadata (source, analysis settings, measurements) + parallel data
+// arrays. Spectrogram JSON carries metadata (the matrix belongs in the
+// companion CSV; a 184x513 JSON matrix would be ~20 MB of noise).
+// =====================================================================
+
+using System;
+using System.Globalization;
+using System.Text;
+
+namespace Enf.OcsFFT.Core.Fft
+{
+    public static class SpectrumExport
+    {
+        // ------------------------------------------------------------------
+        // Spectrum CSV
+        // ------------------------------------------------------------------
+        /// <summary>One row per one-sided bin: bin, frequency (Hz), amplitude, dB.</summary>
+        public static string ToCsv(SpectrumResult r)
+        {
+            if (r == null) throw new ArgumentNullException("r");
+            if (r.Frequencies == null || r.Amplitudes == null || r.Db == null)
+            {
+                throw new ArgumentException("Spectrum result carries no data arrays.");
+            }
+
+            var sb = new StringBuilder(64 * r.Frequencies.Length);
+            sb.Append("bin,frequency_hz,amplitude,db\r\n");
+            for (int k = 0; k < r.Frequencies.Length; k++)
+            {
+                sb.Append(k.ToString(CultureInfo.InvariantCulture)).Append(',');
+                sb.Append(R(r.Frequencies[k])).Append(',');
+                sb.Append(R(r.Amplitudes[k])).Append(',');
+                sb.Append(R(r.Db[k])).Append("\r\n");
+            }
+            return sb.ToString();
+        }
+
+        // ------------------------------------------------------------------
+        // Spectrum JSON (metadata + parallel data arrays)
+        // ------------------------------------------------------------------
+        /// <summary>
+        /// Full spectrum export: source info, analysis settings, measurements
+        /// and the complete one-sided spectrum. Pass the source kind/name
+        /// (e.g. "demo" / "1 kHz + 2% H2 + 5% H3 …") and free-text notes
+        /// (both end up as editable JSON fields).
+        /// </summary>
+        public static string ToJson(SpectrumResult r, string sourceKind, string sourceName, string notes)
+        {
+            if (r == null) throw new ArgumentNullException("r");
+            if (r.Frequencies == null || r.Amplitudes == null || r.Db == null)
+            {
+                throw new ArgumentException("Spectrum result carries no data arrays.");
+            }
+
+            var sb = new StringBuilder(96 * r.Frequencies.Length);
+            sb.Append("{\r\n");
+            sb.Append("  \"format\": \"enf-fft-spectrum\",\r\n");
+            sb.Append("  \"version\": 1,\r\n");
+            sb.Append("  \"exportedUtc\": \"").Append(DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)).Append("\",\r\n");
+            sb.Append("  \"source\": {\"kind\": ").Append(JStr(sourceKind)).Append(", \"name\": ").Append(JStr(sourceName)).Append("},\r\n");
+            sb.Append("  \"analysis\": {\"fftSize\": ").Append(r.Length)
+              .Append(", \"sampleRateHz\": ").Append(R(r.SampleRateHz))
+              .Append(", \"window\": ").Append(JStr(r.Window.ToString()))
+              .Append(", \"binWidthHz\": ").Append(R(r.BinWidthHz))
+              .Append("},\r\n");
+            sb.Append("  \"measurements\": {\"f0Hz\": ").Append(R(r.FundamentalHz))
+              .Append(", \"a1\": ").Append(R(r.FundamentalAmplitude))
+              .Append(", \"thdPercent\": ").Append(R(r.ThdPercent))
+              .Append(", \"noiseFloorDb\": ").Append(R(r.NoiseFloorDb))
+              .Append(", \"dcOffset\": ").Append(R(r.DcOffset))
+              .Append(", \"rms\": ").Append(R(r.TotalRms))
+              .Append("},\r\n");
+            sb.Append("  \"harmonics\": [");
+            if (r.HarmonicAmplitudes != null)
+            {
+                for (int h = 0; h < r.HarmonicAmplitudes.Length; h++)
+                {
+                    if (h > 0) sb.Append(", ");
+                    sb.Append("{\"h\": ").Append(h + 2)
+                      .Append(", \"freqHz\": ").Append(R(r.FundamentalHz * (h + 2)))
+                      .Append(", \"amplitude\": ").Append(R(r.HarmonicAmplitudes[h]))
+                      .Append('}');
+                }
+            }
+            sb.Append("],\r\n");
+            sb.Append("  \"notes\": ").Append(JStr(notes ?? "")).Append(",\r\n");
+            sb.Append("  \"bins\": ").Append(r.Frequencies.Length).Append(",\r\n");
+            sb.Append("  \"frequencyHz\": [");
+            AppendArray(sb, r.Frequencies);
+            sb.Append("],\r\n  \"amplitude\": [");
+            AppendArray(sb, r.Amplitudes);
+            sb.Append("],\r\n  \"db\": [");
+            AppendArray(sb, r.Db);
+            sb.Append("]\r\n}\r\n");
+            return sb.ToString();
+        }
+
+        // ------------------------------------------------------------------
+        // Spectrogram CSV (matrix: time rows x frequency columns)
+        // ------------------------------------------------------------------
+        /// <summary>Matrix export: header `time_s` + bin frequencies; one dB row per frame.</summary>
+        public static string StftToCsv(StftResult r)
+        {
+            if (r == null) throw new ArgumentNullException("r");
+            if (r.Db == null || r.FrameCount == 0 || r.Bins == 0)
+            {
+                throw new ArgumentException("Spectrogram result carries no frames.");
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("time_s");
+            for (int k = 0; k < r.Bins; k++)
+            {
+                sb.Append(',').Append(R(k * r.BinWidthHz));
+            }
+            sb.Append("\r\n");
+            for (int f = 0; f < r.FrameCount; f++)
+            {
+                sb.Append(R(r.FrameStartSeconds[f]));
+                var row = r.Db[f];
+                for (int k = 0; k < r.Bins; k++)
+                {
+                    sb.Append(',').Append(R(row[k]));
+                }
+                sb.Append("\r\n");
+            }
+            return sb.ToString();
+        }
+
+        // ------------------------------------------------------------------
+        // Spectrogram JSON (metadata; the matrix belongs in the CSV)
+        // ------------------------------------------------------------------
+        /// <summary>Spectrogram metadata export — settings, shape, duration, strongest cell.</summary>
+        public static string StftToJson(StftResult r, string sourceKind, string sourceName, string notes)
+        {
+            if (r == null) throw new ArgumentNullException("r");
+            if (r.Db == null || r.FrameCount == 0 || r.Bins == 0)
+            {
+                throw new ArgumentException("Spectrogram result carries no frames.");
+            }
+
+            var sb = new StringBuilder(1024);
+            sb.Append("{\r\n");
+            sb.Append("  \"format\": \"enf-fft-stft\",\r\n");
+            sb.Append("  \"version\": 1,\r\n");
+            sb.Append("  \"exportedUtc\": \"").Append(DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)).Append("\",\r\n");
+            sb.Append("  \"source\": {\"kind\": ").Append(JStr(sourceKind)).Append(", \"name\": ").Append(JStr(sourceName)).Append("},\r\n");
+            sb.Append("  \"analysis\": {\"fftSize\": ").Append(r.FftSize)
+              .Append(", \"hop\": ").Append(r.Hop)
+              .Append(", \"window\": ").Append(JStr(r.Window.ToString()))
+              .Append(", \"sampleRateHz\": ").Append(R(r.SampleRateHz))
+              .Append(", \"binWidthHz\": ").Append(R(r.BinWidthHz))
+              .Append(", \"hopSeconds\": ").Append(R(r.HopSeconds))
+              .Append(", \"windowSeconds\": ").Append(R(r.WindowSeconds))
+              .Append("},\r\n");
+            sb.Append("  \"shape\": {\"frames\": ").Append(r.FrameCount)
+              .Append(", \"bins\": ").Append(r.Bins)
+              .Append(", \"durationSeconds\": ").Append(R(r.FrameCount * r.HopSeconds))
+              .Append("},\r\n");
+            sb.Append("  \"measurements\": {\"maxDb\": ").Append(R(r.MaxDb)).Append("},\r\n");
+            sb.Append("  \"notes\": ").Append(JStr(notes ?? "")).Append(",\r\n");
+            sb.Append("  \"data\": \"matrix export lives in the companion CSV (rows = frame start times, columns = bin frequencies)\"\r\n}\r\n");
+            return sb.ToString();
+        }
+
+        // ------------------------------------------------------------------
+        // Helpers
+        // ------------------------------------------------------------------
+        /// <summary>Round-trippable invariant number ("R" = shortest form that parses back to the exact double).</summary>
+        private static string R(double value)
+        {
+            return value.ToString("R", CultureInfo.InvariantCulture);
+        }
+
+        private static void AppendArray(StringBuilder sb, double[] values)
+        {
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append(R(values[i]));
+            }
+        }
+
+        /// <summary>JSON string literal with escaping (quotes, backslash, control chars).</summary>
+        private static string JStr(string text)
+        {
+            if (text == null) text = "";
+            var sb = new StringBuilder(text.Length + 2);
+            sb.Append('"');
+            foreach (char c in text)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < ' ')
+                        {
+                            sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        }
+                        else
+                        {
+                            sb.Append(c);
+                        }
+                        break;
+                }
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+    }
+}
