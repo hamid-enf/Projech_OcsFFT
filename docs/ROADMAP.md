@@ -87,6 +87,7 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 - [x] **Synthetic source foundation** — `OcsFFT.Core/Signals/SignalGenerator.cs`: tones + Gaussian noise + DC, deterministic (seeded), chunk-continuous (10×100 == 1×1000 verified), Nyquist-guarded; `SignalGeneratorTests` (12 checks) in the suite
 - [x] **Scope demo window** (`View → Scope demo`): SciChart surface declared in XAML (colour props type-convert — survives Color/Brush SDK changes), 3 presets (1 MHz sine+noise @2.5 MS/s, multitone, noise), FIFO capacity + tick from the active performance profile, live benchmark readout (FPS, points/s, total, FIFO window)
 - [x] Runtime licence wired at App startup; SciChart payload (SharpDX + natives) copied to output
+- [x] **Single SciChart boundary:** `ScopeDemoWindow` lives in `OcsFFT.Charting` (namespace `Enf.OcsFFT.Charting.Views`); the App references SciChart **only** through that project (`Private=true` transitive copy + `None` payload glob). **VS clean-reload procedure after pulls that add/remove projects:** close VS → delete `.vs` → pull → reopen → restore → rebuild.
 - [ ] **ENF runs the benchmark** on real hardware → numbers per tier (Low/Balanced/High/Maximum) recorded here
 - [ ] SciChart v8 deep review round 2: `ResamplingMode` behaviour, DirectX/VisualXccelerator toggle, `SciChartGroup` sync, heatmap/spectrogram (Phase 5), MVVM pattern decision
 - [ ] Oscilloscope requirements spec from the scan (channels, memory depth, trigger types, measurements, export)
@@ -169,6 +170,7 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 ## Change log (roadmap revisions)
 
+- **2026-09-16 (S2.6):** build round 5 = VS stale-state after pull (clean-reload procedure documented in SESSION_LOG 2.6); ScopeDemoWindow moved into OcsFFT.Charting — single SciChart boundary; App has no direct SciChart compile references.
 - **2026-09-16 (S2.5):** Phase 2 charting foundation delivered (Charting project, SignalGenerator, Scope demo + benchmark UI); S1.6 dialog-theming root fix; csproj files brought under the BOM policy.
 - **2026-09-16 (S1.5/2):** restructured to test-data-first order — Signal Lab (Phase 3) inserted before Oscilloscope; transports moved to Phase 7 (last) per ENF decision; performance-profile engine + competitor scan recorded as Phase 2 deliverables; vision table + non-negotiable rules formalized.
 - **2026-09-15 (S1):** original phased roadmap.

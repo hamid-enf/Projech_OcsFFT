@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0 ✅ · 1 ✅ · **2 🔶 in progress** — SciChart smoke + benchmark harness delivered, awaiting ENF build/test |
-| **What's next** | ENF rebuilds (theme fix + Scope demo) → checks dialog colours (Settings/Profile must be dark now) → runs Scope demo benchmark → numbers per tier recorded in ROADMAP |
+| **What's next** | ENF does the **VS clean-reload procedure** (close VS → delete `.vs` → pull → reopen → restore → rebuild), then: dialog colours + Scope demo benchmark; numbers per tier recorded in ROADMAP |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment. |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -244,6 +244,33 @@ Phase-1 styles set `Foreground` on `ComboBox`/`MenuItem`, but never replaced the
 1. `git fetch` + read this entry. If ENF reports build errors → fix (likely SciChart API naming if v8 moved something).
 2. If ENF reports benchmark numbers → record them in ROADMAP Phase 2; proceed to SciChart deep review round 2 (ResamplingMode, VisualXccelerator GPU toggle, SciChartGroup) and the oscilloscope requirements spec.
 3. Phase 3 (Signal Lab) design can start in parallel: capture pipeline + `.enfcap` file format + signal editor UI on top of `SignalGenerator`.
+
+---
+
+## Session 2.6 — 2026-09-16 — "Build round 5: VS stale-state after pull + single SciChart boundary"
+
+**Reported by ENF (two errors)**
+
+1. `Unable to find project information for …OcsFFT.Charting.csproj … project is unloaded or not part of the current solution … may be invalid or missing targets required for restore.`
+2. `The tag 'SciChartSurface' does not exist in XML namespace 'http://schemas.abtsoftware.com/scichart'. Line 50 Position 10.`
+
+**Diagnosis**
+
+- All files ARE in the repo and on disk (SciChart DLLs tracked: 30 files under `libs/SciChart/`; sln project + config entries verified at HEAD; csproj XML well-formed).
+- Error 1's own text is the clue: *"project is unloaded **or not part of the current solution**"* — Visual Studio was still running with the pre-pull solution state when the new project arrived, so restore/build ran against a stale in-memory solution/project cache. Error 2 is the same root: App's project evaluation was cached **before** the new SciChart references existed, so the XAML compiler had no SciChart assembly.
+- Fix on the ENF side = clean reload (see procedure in ROADMAP/README notes): close VS → delete the hidden `.vs` folder → `git pull` → reopen → let restore finish → Rebuild.
+
+**Hardening done this session (so the structure is also cleaner)**
+
+1. **ScopeDemoWindow moved into `OcsFFT.Charting`** (`Views/`, namespace `Enf.OcsFFT.Charting.Views`): `OcsFFT.Charting` is now the **single assembly that references SciChart** — the App consumes charts only through it (this was the stated architecture goal; App's duplicate SciChart compile references removed).
+2. Charting SciChart references now carry `Private=true` (DLLs flow transitively to the App output via the project reference); App keeps the `None`-copy glob for the full runtime payload (SharpDX + natives) — belt and braces, no conflict.
+3. MainWindow opens the demo via the Charting namespace; theme brushes in the window resolve at runtime from Application resources (DynamicResource) — works from any assembly.
+4. Static suite extended to the Charting project (XAML/handler/window-style checks now scan both App and Charting); xmlns:s is now allowed **only** inside OcsFFT.Charting (machine-checked).
+
+**Next session should**
+
+1. `git fetch` + read this entry. If ENF still reports errors after the clean-reload procedure → inspect the actual VS Output window text (not the Error List summary) and fix accordingly.
+2. Once the demo runs: collect per-tier benchmark numbers into ROADMAP Phase 2; continue SciChart deep review round 2 + oscilloscope requirements spec; Phase 3 (Signal Lab) design can start.
 
 ---
 

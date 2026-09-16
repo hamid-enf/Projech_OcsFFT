@@ -1,5 +1,5 @@
-﻿// =====================================================================
-// ENF OcsFFT — App / Views / ScopeDemoWindow.xaml.cs
+// =====================================================================
+// ENF OcsFFT — Charting / Views / ScopeDemoWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 2 smoke test: SciChart v8 wired end-to-end with a deterministic
 // synthetic source (no hardware, no protocol — test-data-first rule).
@@ -19,14 +19,13 @@
 using System;
 using System.Windows;
 using System.Windows.Threading;
-using Enf.OcsFFT.Charting;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Signals;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Axes;
 using SciChart.Data.Model;
 
-namespace Enf.OcsFFT.App.Views
+namespace Enf.OcsFFT.Charting.Views
 {
     public partial class ScopeDemoWindow : Window
     {

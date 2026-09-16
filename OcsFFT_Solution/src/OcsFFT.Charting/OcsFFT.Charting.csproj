@@ -17,18 +17,23 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- SciChart SDK v8 (net462), file-referenced from libs/ — zero NuGet. -->
+    <!-- SciChart SDK v8 (net462), file-referenced from libs/ — zero NuGet.
+         Private=true so the DLLs flow transitively to consuming apps. -->
     <Reference Include="SciChart.Core">
       <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Core.dll</HintPath>
+      <Private>true</Private>
     </Reference>
     <Reference Include="SciChart.Data">
       <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Data.dll</HintPath>
+      <Private>true</Private>
     </Reference>
     <Reference Include="SciChart.Drawing">
       <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Drawing.dll</HintPath>
+      <Private>true</Private>
     </Reference>
     <Reference Include="SciChart.Charting">
       <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Charting.dll</HintPath>
+      <Private>true</Private>
     </Reference>
   </ItemGroup>
 

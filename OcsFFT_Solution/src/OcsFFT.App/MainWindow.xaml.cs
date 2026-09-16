@@ -750,8 +750,9 @@ namespace Enf.OcsFFT.App
         private void OnScopeDemo(object sender, RoutedEventArgs e)
         {
             // Phase 2 smoke test: synthetic source + SciChart + performance
-            // profile budgets in one window (see Views/ScopeDemoWindow).
-            var demo = new Enf.OcsFFT.App.Views.ScopeDemoWindow(
+            // profile budgets in one window. Lives in OcsFFT.Charting — the
+            // single assembly that references SciChart.
+            var demo = new Enf.OcsFFT.Charting.Views.ScopeDemoWindow(
                 PerformanceProfile.For(_config.Performance.Tier, _hardware))
             {
                 Owner = this

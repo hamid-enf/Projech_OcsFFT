@@ -25,27 +25,12 @@
     <ProjectReference Include="..\OcsFFT.Charting\OcsFFT.Charting.csproj" />
   </ItemGroup>
 
-  <!--
-    SciChart SDK v8 (libs/SciChart, net462), file references — zero NuGet.
-    Active since Phase 2 (charting smoke test / benchmark harness).
-  -->
-  <ItemGroup>
-    <Reference Include="SciChart.Core">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Core.dll</HintPath>
-    </Reference>
-    <Reference Include="SciChart.Data">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Data.dll</HintPath>
-    </Reference>
-    <Reference Include="SciChart.Drawing">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Drawing.dll</HintPath>
-    </Reference>
-    <Reference Include="SciChart.Charting">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Charting.dll</HintPath>
-    </Reference>
-  </ItemGroup>
+
 
   <!-- SciChart runtime payload (SharpDX + natives + optional add-ons) copied
-       next to the exe so the chart runs on any machine without an installer. -->
+       next to the exe so the chart runs on any machine without an installer.
+       Compile-time references live ONLY in OcsFFT.Charting (single boundary);
+       the App consumes the chart through that project. -->
   <ItemGroup>
     <None Include="..\..\..\libs\SciChart\SciChart SDK\Lib\net462\*.dll"
           CopyToOutputDirectory="PreserveNewest"
