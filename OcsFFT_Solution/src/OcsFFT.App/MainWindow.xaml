@@ -51,6 +51,8 @@
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Stop all auto-repeats" Click="OnStopAllAutoSend" InputGestureText="Ctrl+Shift+S" />
                 <Separator />
+                <MenuItem Header="Run _self-test…" Click="OnSelfTest" />
+                <Separator />
                 <MenuItem Header="Open _logs folder" Click="OnOpenLogs" />
                 <MenuItem Header="Open _config folder" Click="OnOpenConfigFolder" />
             </MenuItem>

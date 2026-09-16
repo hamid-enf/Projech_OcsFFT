@@ -1,0 +1,142 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / SelfTest / SelfTest.cs
+// ---------------------------------------------------------------------------
+// The in-app self-test runner. The core test suite lives inside the Core
+// library so the application itself can run it (Tools -> Run self-test):
+// industrial self-diagnostics, per the ENF brief ("a Test button that runs
+// the tests so we can watch the behaviour"). The console test exe wraps
+// the same suite and adds licensing/transport integration tests.
+//
+// Output goes through an Action<string> so both console and UI consumers
+// receive the same live stream; results are also accumulated in a
+// SelfTestResult (counts + failure labels).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Core
+{
+    /// <summary>Outcome of a self-test run.</summary>
+    public sealed class SelfTestResult
+    {
+        public int Passed;
+        public int Failed;
+        public List<string> Failures = new List<string>();
+
+        public bool AllPassed
+        {
+            get { return Failed == 0; }
+        }
+    }
+
+    public static class SelfTest
+    {
+        private static Action<string> _log;
+        private static int _passed;
+        private static int _failed;
+        private static List<string> _failures;
+
+        /// <summary>
+        /// Run the whole core self-test suite. Log lines are streamed to
+        /// <paramref name="log"/> (never null-safe: a null delegate is fine).
+        /// </summary>
+        public static SelfTestResult RunAll(Action<string> log)
+        {
+            _log = log ?? delegate(string s) { };
+            _passed = 0;
+            _failed = 0;
+            _failures = new List<string>();
+
+            _log("ENF OcsFFT — core self-test");
+            _log(new string('=', 60));
+
+            try
+            {
+                CodecTests.Run();
+                EnumTests.Run();
+                HistoryTests.Run();
+                AggregatorTests.Run();
+                BufferTests.Run();
+                RendererTests.Run();
+                CommandButtonTests.Run();
+                ProfileTests.Run();
+                ConfigTests.Run();
+                StatsTests.Run();
+                PerformanceTests.Run();
+                SignalGeneratorTests.Run();
+                SignalSourceTests.Run();
+                CaptureTests.Run();
+                DigitalAndRecipeTests.Run();
+            }
+            catch (Exception ex)
+            {
+                Fail("UNCAUGHT", ex.ToString());
+            }
+
+            var result = new SelfTestResult
+            {
+                Passed = _passed,
+                Failed = _failed,
+                Failures = _failures
+            };
+            _log(new string('=', 60));
+            _log("Core self-test — Passed: " + _passed + "   Failed: " + _failed);
+            return result;
+        }
+
+        // ------------------------------------------------------------------
+        // Assert helpers (same semantics as the former console Program)
+        // ------------------------------------------------------------------
+        public static void Check(bool condition, string name, string detail = null)
+        {
+            if (condition)
+            {
+                _passed++;
+                _log("  [PASS] " + name);
+            }
+            else
+            {
+                _failed++;
+                _failures.Add(name);
+                _log("  [FAIL] " + name + (detail == null ? "" : " — " + detail));
+            }
+        }
+
+        public static void CheckEqual<T>(T expected, T actual, string name)
+        {
+            bool equal = EqualityComparer<T>.Default.Equals(expected, actual);
+            Check(equal, name, equal ? null : "expected <" + expected + "> got <" + actual + ">");
+        }
+
+        public static void CheckThrows<TException>(Action action, string name) where TException : Exception
+        {
+            try
+            {
+                action();
+                Check(false, name, "no exception thrown");
+            }
+            catch (TException)
+            {
+                Check(true, name);
+            }
+            catch (Exception ex)
+            {
+                Check(false, name, "wrong exception: " + ex.GetType().Name);
+            }
+        }
+
+        public static void Fail(string name, string detail)
+        {
+            _failed++;
+            _failures.Add(name);
+            _log("  [FAIL] " + name + " — " + detail);
+        }
+
+        public static void Section(string title)
+        {
+            _log("");
+            _log("— " + title);
+        }
+    }
+}

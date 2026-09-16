@@ -760,6 +760,16 @@ namespace Enf.OcsFFT.App
             demo.Show();
         }
 
+        private void OnSelfTest(object sender, RoutedEventArgs e)
+        {
+            // The Test button (ENF brief): run the core suite in-app.
+            var window = new Enf.OcsFFT.App.Dialogs.SelfTestWindow
+            {
+                Owner = this
+            };
+            window.Show();
+        }
+
         private void OnAbout(object sender, RoutedEventArgs e)
         {
             var dialog = new Dialogs.AboutDialog { Owner = this };

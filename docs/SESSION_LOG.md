@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0 ✅ · 1 ✅ · **2 ✅ accepted by ENF** (Scope demo green) · **3 🔶 Signal Lab — data spine complete in Core** (ISampleSource + SignalGenerator/Sweep/Arbitrary/Modulated + CaptureBuffer + .enfcap v1 + 25 tests), UI not started |
-| **What's next** | ENF: `git pull` → Rebuild → run tests (new sections: *Signals / shapes…* and *Capture / buffer + .enfcap file* must be green). Then session continues: **Signal Lab UI** (source panel + preview chart + record→save/load .enfcap) on top of the finished spine. Scope demo benchmark numbers per tier still welcome for the ROADMAP table. |
+| **Phase** | 0–2 ✅ · **3 🔶 Signal Lab** — data spine + recipes + digital sources + channel architecture + **in-app Test button** done; UI (Signal Lab window, scope views) next |
+| **What's next** | ENF: `git pull` → Rebuild → **Tools → Run self-test…** (must be all green, ~160 checks) → report. Next build step: Signal Lab UI (recipe editor + live preview + record/save/load .enfcap), then Phase 4 analog/digital scope views. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -396,6 +396,30 @@ Verification method (reusable!): scan `SciChart*.dll` bytes for `http://schemas.
 3. Build the **Signal Lab UI**: a new tab/window with source list (SignalGenerator/Sweep/Arbitrary/Modulated constructors as forms), live preview on a SciChartSurface (reuse ScopeDemoWindow patterns), Record → CaptureBuffer → Save .enfcap, Open → load → replay via ArbitrarySignal. Keep SciChart usage to the already-verified API set; new chart APIs must be doc-XML-audited first.
 4. After UI: workbench shell tabs (Console | Signal Lab | …) with "Busy" resource arbitration.
 5. Collect Scope demo benchmark numbers per tier when ENF has them.
+
+---
+
+## Session 3.1 — 2026-09-16 — "ENF fixes the instrument architecture; recipes + digital sources + Test button"
+
+**ENF confirmed:** rebuild 6/6 green, Phase-3 spine checks pass. Architecture direction (verbatim essentials): analog scope with **max 4 analog inputs**; **digital scope** separate; **10 digital inputs** (SPI needs 4 wires; protocol decoding later, LA-style); **10 digital outputs** (0/1 with various PWMs and frequencies — build it, physical source side not yet); **FFT analyzer** aligned with the FFTA library (add what's missing); **create signal** with excellent standardized options (math formulas, load file, …); everything REAL; tests with test data for now — **a Test button in the app**; protocol discussion LAST.
+
+**Done (all pure-BCL Core + one WPF window → low build risk):**
+
+1. **`ChannelCatalog`** (`Core/Channels`): 4 AI (CH1..CH4) · 10 DI (D0..D9) · 10 DO (OUT0..OUT9) + bitmasks + validation + Describe(). Rationale recorded (SPI=4 wires, LA-style decoding future).
+2. **`PwmGenerator`**: 0/1 train from frequency+duty; pure function of sample index → chunk-glitch-free; Nyquist/duty guards. **`PatternGenerator`**: 10-bit bus-state playback, defensive copy, loop or honest exhaustion (uint words — deliberately NOT ISampleSource).
+3. **`SignalRecipe` + `SignalFactory`** (`Core/Signals/SignalRecipe.cs`): the standardized Create-Signal model — 6 kinds (Tones/Sweep/Arbitrary/AM/FM/PWM), full JSON round-trip via existing Json/Dicts, `Validate()` plain-language errors, deterministic factory build; enum extensions (kind/shape/sweep-mode) following the house Coerce pattern.
+4. **`FftaCapabilities`** (`Core/Fft`): 25 surveyed FFTA capabilities — the Phase-5 UI bound; gaps go to the library, never faked.
+5. **In-app Test button**: core suite MOVED into `Core/SelfTest` (public `SelfTest.RunAll(Action<string>)` → `SelfTestResult`); new **Tools → Run self-test…** window streams results live (background task → dispatcher marshalling); console exe = thin wrapper (same suite + Licensing/Loopback integration tests stay there — Core cannot reference those assemblies).
+6. **`DigitalAndRecipeTests`** (~28 checks): catalog constants/names/masks, PWM exact trains (1,0,0,0 @ fs/4 duty 25%; exactly 5000 high @ 50%), chunk continuity, guards, pattern loop/exhaustion/copy, all-6-kinds recipe JSON round-trip + factory build, validation rejections, determinism, FFTA catalogue sanity.
+7. Docs: ROADMAP §1a (architecture table) + Phase 3/4 updates + changelog; ARCHITECTURE §10.
+
+**Process note (recorded for future sessions):** the class-extraction script initially over-captured blocks (braces inside string literals) — Licensing/Loopback leaked into Core and two classes duplicated; caught by the duplicate-class check, fixed by recovering the original from git + a string-aware matcher. The static suite now also checks per-file duplicate classes.
+
+**Next session should:**
+
+1. `git fetch` + read this entry + ROADMAP §1a.
+2. ENF feedback expected: rebuild + **Tools → Run self-test…** result (all green expected).
+3. Build the **Signal Lab UI**: recipe editor (kind picker + parameter forms + validation errors inline), live SciChart preview (verified API set only), Record → CaptureBuffer → save `.enfcap`, Open → load → replay. Then Phase 4 scope views (analog CH1..4 + digital lanes D0..D9) over the same spine.
 
 ---
 

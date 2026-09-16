@@ -216,3 +216,38 @@ validation rejects truncation/trailing junk; atomic save (`.tmp` +
 `File.Replace`/`Move`) can never destroy a previous good file; schema
 mismatch throws with an explicit migration hook message. Load failures raise
 `InvalidDataException` — callers quarantine (ConfigStore pattern).
+
+## 10. Instrument channels, recipes, self-test (Phase 3, Session 3.1)
+
+**Channel model** (`Core/Channels/ChannelCatalog.cs`) — ENF decision
+2026-09-16: 4 analog inputs (CH1..CH4), 10 digital inputs (D0..D9,
+SPI-class buses + future protocol decoding), 10 digital outputs
+(OUT0..OUT9, PWM/pattern generation). Constants live in Core so capture,
+UI, licensing and future transport framing share one truth. Bitmask
+helpers cover the 10-line buses (`0x3FF`).
+
+**Digital sources** (`Core/Signals/DigitalGenerators.cs`):
+`PwmGenerator` — 0/1 train from frequency + duty; the level is a pure
+function of the absolute sample index (chunk-glitch-free). 
+`PatternGenerator` — 10-bit bus-state playback (uint per step),
+defensively copied, looping or honest exhaustion. Not an ISampleSource:
+bus samples are words, not doubles — type honesty over contract symmetry.
+
+**Standardized recipes** (`Core/Signals/SignalRecipe.cs`): the
+Create-Signal model. Kind (Tones/Sweep/Arbitrary/AM/FM/PWM) + parameters
++ sample rate + seed; JSON round-trip (repair-not-reject), `Validate()`
+with plain-language errors, `SignalFactory.Create()` builds the live
+source deterministically. Recipes are what the UI edits, what gets saved,
+and what regenerates bit-identically later.
+
+**FFTA capability catalogue** (`Core/Fft/FftaCapabilities.cs`): the 25
+surveyed capabilities of the user's FFTA C library. The Phase-5 FFT
+Analyzer UI is bounded by this catalogue — a missing capability is added
+to the library, never faked in the UI.
+
+**In-app self-test** (`Core/SelfTest/`): the core test suite lives in
+the library (public `SelfTest.RunAll(Action<string>)` +
+`SelfTestResult`); Tools → *Run self-test…* runs it in-app with live
+output. The console exe wraps the same suite and appends the
+licensing/transport integration tests (those reference assemblies Core
+cannot). One suite, two runners — results can never diverge.

@@ -2,8 +2,8 @@
 
 > **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. ساختار: بنیان‌ها → کنسول سریال → کارگاه سیگنال (تولید سیگنال آزمایشی → اسیلوسکوپ → FFT/ویرایش طیف → STFT) → تحلیل منطقی → و در **آخرین** مرحله طراحی پروتکل سخت‌افزار (اترنت/سریال پرسرعت). هر فاز معیار پذیرش و شرط عبور دارد. سشن‌های بعدی دقیقاً از همین فایل ادامه می‌دهند.
 
-**Last updated:** 2026-09-16 (Session 3.0)
-**Overall status:** Phase 0–1 complete ✅ · **Phase 2 delivered & user-accepted** (SciChart smoke runs green — build rounds 4–9 closed) · **Phase 3 Signal Lab started: data spine complete in Core** (sources + capture + .enfcap), UI next
+**Last updated:** 2026-09-16 (Session 3.1)
+**Overall status:** Phase 0–2 ✅ accepted · **Phase 3 Signal Lab in progress** — data spine + standardized recipes + digital sources + **in-app Test button** done; Signal Lab UI next. **Instrument architecture fixed (ENF decision): 4 analog in · 10 digital in · 10 digital out** — see §1a.
 **Companion files:** [`SESSION_LOG.md`](SESSION_LOG.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`phases/`](phases/) · [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)
 
 ---
@@ -21,6 +21,16 @@ A commercial-grade, industrial-strength Windows workbench for analog and digital
 | **STFT / Spectrogram** | Time-frequency heatmap, waterfall | 🔲 Phase 5 |
 | **Logic Analyzer** | Digital channels + protocol decoders | 🔲 Phase 6 |
 | **Transports** | USB/serial base; **Ethernet** high-speed layer — *designed LAST, after everything else is tested* | 🔲 Phase 7 |
+
+### 1a. Instrument channel architecture (ENF decision, 2026-09-16)
+
+| Group | Count | Names | Role |
+| --- | --- | --- | --- |
+| Analog inputs | **4** | CH1..CH4 | Analog oscilloscope front-end |
+| Digital inputs | **10** | D0..D9 | Logic capture (an SPI bus needs 4 lines); protocol decoding later, logic-analyzer style |
+| Digital outputs | **10** | OUT0..OUT9 | 0/1 generation: per-line PWM (frequency + duty) or pattern playback |
+
+Fixed in code: `OcsFFT.Core/Channels/ChannelCatalog.cs` (single source of truth for every layer). The physical transport/pinout is deliberately **not** designed yet — protocol comes last (Phase 7). Modules: **Analog Scope · Digital Scope · FFT Analyzer (FFTA-bounded) · Create Signal · Analyze Signal** — all fed by synthetic/test data until Phase 7.
 
 **Guiding rules (non-negotiable):**
 
@@ -102,6 +112,10 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 - [x] **Capture pipeline** — `CaptureBuffer` (thread-safe ring, `DropOldest`/`StopWhenFull` policies, losses counted & reported, immutable `CaptureSnapshot`); **`.enfcap` v1 file format** (magic + JSON header + LE double payload + FNV-1a-64 checksum as hex string, strict validation, atomic save; spec in ARCHITECTURE §9)
 - [x] **File replay source**: any capture loads into `ArbitrarySignal` (looping or one-shot) — replay IS the table playback
 - [x] **Tests**: 25 new checks (shape exactness, sweep cycle count, arb looping/exhaustion/defensive copy, AM/FM analytic envelopes + shifted frequency, ring wrap order, thread-safety smoke, bit-exact file round-trip, corruption/truncation/bad-magic rejection, atomic overwrite)
+- [x] **Standardized signal recipes** (`SignalRecipe` + `SignalFactory`): 6 kinds (tones/sweep/arbitrary/AM/FM/PWM), JSON round-trip, full validation with plain-language errors, deterministic rebuild — the Create-Signal backbone ("سیگنال دلخواه، کاملاً استاندارد")
+- [x] **Digital sources**: `PwmGenerator` (0/1 train from frequency+duty — the digital-output building block) and `PatternGenerator` (10-bit bus-state playback; arbitrary waveforms AND digital replay)
+- [x] **In-app Test button** (ENF request): core test suite moved into the library (`Core/SelfTest`), Tools → *Run self-test…* streams the live results; the console runner wraps the same suite + adds licensing/transport integration tests
+- [x] **FFTA capability catalogue** (`Core/Fft/FftaCapabilities.cs`): 25 surveyed library capabilities — the FFT Analyzer UI will be bounded by this (everything real; gaps get implemented in FFTA, not faked in UI)
 - [ ] **Arbitrary waveform editor** UI: point/segment editing, math expression composer (safe evaluator, no dynamic compile), import CSV/WAV; sample-rate aware
 - [ ] Signal Lab UI: source list, parameter forms with live preview, output routing (null/**DAC when Phase 7 exists**), capture record/stop/annotate, save/load .enfcap
 - [ ] Workbench shell: instrument tabs (Console | Signal Lab | Scope | Spectrum …) with resource-ownership ("Busy" arbitration — WaveForms pattern)
@@ -109,13 +123,16 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 **Acceptance:** user builds a 3-tone + noise signal, previews it, captures 10 s, replays a region — all offline, no device.
 
-## Phase 4 — Oscilloscope (time domain) 🔲
+## Phase 4 — Oscilloscope (time domain) 🔲 — analog + digital instruments
 
-- [ ] `OscilloscopeChannel` model; time-base; memory depth per performance tier; trigger engine (edge first, then pulse-width/window/runt — PicoScope trigger library as reference)
+Two instruments over one capture spine (channel counts fixed in §1a / ChannelCatalog):
+
+- [ ] **Analog scope (CH1..CH4)**: per-channel enable/colour/scale/offset; time-base; memory depth per performance tier; trigger engine (edge first, then pulse-width/window/runt — PicoScope trigger library as reference)
 - [ ] Display modes: rolling (streaming FIFO — SciChart) and triggered (capture-then-view); persistence mode with heat colouring; XY mode
 - [ ] Measurements: Vpp/min/max/mean/RMS, frequency, period, duty, rise/fall time; **DeepMeasure-style per-cycle stats over the whole capture** (PicoScope differentiator, feasible on deep memory)
 - [ ] Cursors/rulers: horizontal, vertical, tracking, delta; annotations/bookmarks (Saleae pattern)
-- [ ] Sources: synthetic (Phase 3) + file replay + serial console tap (live ASCII/hex → numeric channel parse)
+- [ ] **Digital scope (D0..D9)**: bus-style timing view (logic-analyzer lanes), edge/pattern trigger, per-line names; feeds the later protocol decoders
+- [ ] Sources: synthetic recipes (Phase 3) + file replay + serial console tap (live ASCII/hex → numeric channel parse)
 - [ ] Deep memory strategy: capture decoupled from render; visible-range loading; per-tier point budgets (ScopeMaxPointsPerRender)
 - [ ] Export CSV/JSON; reference-waveform overlay
 
@@ -171,6 +188,7 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 ## Change log (roadmap revisions)
 
+- **2026-09-16 (S3.1):** ENF fixed the instrument architecture (4 analog in / 10 digital in / 10 digital out; analog+digital scope, FFT, create+analyze signal); delivered: ChannelCatalog, PwmGenerator, PatternGenerator, SignalRecipe/SignalFactory (standardized Create-Signal), FftaCapabilities catalogue, in-app Test button (core suite moved into Core/SelfTest).
 - **2026-09-16 (S3.0):** Phase 2 accepted by ENF (demo green) → Phase 3 started: ISampleSource + 4 source classes + CaptureBuffer + .enfcap v1 + 25 tests. Docs: ARCHITECTURE §9 (signal & capture spine spec).
 - **2026-09-16 (S2.6–2.10):** build rounds 5–9 (VS stale state, torn sln → sync-workspace.bat; SDK xmlns .co.uk; ChartModifier singular; CompositionTarget/FifoCapacity C# fixes) — all closed, demo green.
 - **2026-09-16 (S2.6):** build round 5 = VS stale-state after pull (clean-reload procedure documented in SESSION_LOG 2.6); ScopeDemoWindow moved into OcsFFT.Charting — single SciChart boundary; App has no direct SciChart compile references.
