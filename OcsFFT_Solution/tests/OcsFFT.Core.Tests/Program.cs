@@ -16,12 +16,89 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Tests;
 using Enf.OcsFFT.Licensing;
 using Enf.OcsFFT.Transport;
 
 namespace Enf.OcsFFT.Core.Tests
 {
+    // ====================================================================
+    // Synthetic signal sources (Phase 2 smoke / Phase 3 Signal Lab)
+    // ====================================================================
+    internal static class SignalGeneratorTests
+    {
+        public static void Run()
+        {
+            Program.Section("Signals / SignalGenerator");
+
+            // --- DC-only signal: exact values, no noise drift possible.
+            var dc = new SignalGenerator(1000, null, 0, 2.5, 1);
+            double[] dcChunk = dc.Generate(64);
+            bool allDc = true;
+            foreach (double v in dcChunk) { if (v != 2.5) { allDc = false; break; } }
+            Program.Check(allDc, "dc-only signal is exactly the offset");
+
+            // --- Pure sine at fs/4: analytically known sequence 0, A, 0, -A.
+            var sine = SignalGenerator.Sine(1000, 250, 1.0, 0, 1);
+            double[] s = sine.Generate(8);
+            Program.Check(Math.Abs(s[0]) < 1e-12, "sine fs/4 starts at 0");
+            Program.Check(Math.Abs(s[1] - 1.0) < 1e-12, "sine fs/4 second sample is +A");
+            Program.Check(Math.Abs(s[3] + 1.0) < 1e-12, "sine fs/4 fourth sample is -A");
+
+            // --- Nyquist guard: out-of-band tone must throw.
+            bool threw = false;
+            try { new SignalGenerator(1000, new[] { new Tone(600, 1, 0) }, 0, 0, 1); }
+            catch (ArgumentOutOfRangeException) { threw = true; }
+            Program.Check(threw, "tone above Nyquist rejected");
+
+            // --- Determinism: same seed => identical noise.
+            var g1 = new SignalGenerator(48000, null, 1.0, 0, 42);
+            var g2 = new SignalGenerator(48000, null, 1.0, 0, 42);
+            double[] n1 = g1.Generate(1000);
+            double[] n2 = g2.Generate(1000);
+            bool identical = true;
+            for (int i = 0; i < n1.Length; i++) { if (n1[i] != n2[i]) { identical = false; break; } }
+            Program.Check(identical, "same seed => bit-identical output");
+
+            var g3 = new SignalGenerator(48000, null, 1.0, 0, 43);
+            double[] n3 = g3.Generate(1000);
+            Program.Check(n3[0] != n1[0] || n3[1] != n1[1], "different seed => different noise");
+
+            // --- Chunk continuity: 10x100 chunks == one 1000-sample call.
+            var whole = new SignalGenerator(1_000_000, new[] { new Tone(1000, 0.8, 30) }, 0.05, 0.1, 7);
+            double[] oneShot = whole.Generate(1000);
+            var piecewise = new SignalGenerator(1_000_000, new[] { new Tone(1000, 0.8, 30) }, 0.05, 0.1, 7);
+            double[] joined = new double[1000];
+            for (int c = 0; c < 10; c++)
+            {
+                double[] part = piecewise.Generate(100);
+                Array.Copy(part, 0, joined, c * 100, 100);
+            }
+            bool continuous = true;
+            for (int i = 0; i < 1000; i++) { if (oneShot[i] != joined[i]) { continuous = false; break; } }
+            Program.Check(continuous, "chunked generation identical to one-shot");
+
+            // --- RMS sanity: sine RMS = A / sqrt(2) within tolerance (noise off).
+            var pure = SignalGenerator.Sine(1_000_000, 12345, 1.0, 0, 1);
+            double[] p = pure.Generate(100000);
+            double acc = 0;
+            foreach (double v in p) { acc += v * v; }
+            double rms = Math.Sqrt(acc / p.Length);
+            Program.Check(Math.Abs(rms - 1.0 / Math.Sqrt(2)) < 0.01,
+                "sine RMS ~ A/sqrt(2): " + rms.ToString("F4"));
+
+            // --- SamplesEmitted bookkeeping.
+            Program.CheckEqual(100000L, pure.SamplesEmitted, "sample counter tracks");
+
+            // --- Reset returns to the initial state.
+            pure.Reset();
+            double[] again = pure.Generate(4);
+            bool resetWorked = again[0] == p[0] && again[1] == p[1] && again[2] == p[2] && again[3] == p[3];
+            Program.Check(resetWorked, "reset restores initial state");
+        }
+    }
+
     internal static class Program
     {
         private static int _passed;
@@ -47,6 +124,7 @@ namespace Enf.OcsFFT.Core.Tests
                 LoopbackTests.Run();
                 StatsTests.Run();
                 PerformanceTests.Run();
+                SignalGeneratorTests.Run();
             }
             catch (Exception ex)
             {

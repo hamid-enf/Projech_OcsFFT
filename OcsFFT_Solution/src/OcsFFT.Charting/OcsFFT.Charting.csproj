@@ -1,0 +1,39 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Enf.OcsFFT.Charting</RootNamespace>
+    <AssemblyName>Enf.OcsFFT.Charting</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Company>ENF</Company>
+    <Product>ENF OcsFFT</Product>
+    <Copyright>Copyright © ENF 2026</Copyright>
+    <Version>0.1.0</Version>
+    <AssemblyTitle>ENF OcsFFT — Charting (SciChart integration layer)</AssemblyTitle>
+    <Description>SciChart v8 integration boundary of ENF OcsFFT: licence boot, FPS/rate instrumentation and streaming series helpers. All SciChart-touching code concentrates here so the oscilloscope (Phase 4) and spectrum (Phase 5) modules build on one verified pattern.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- SciChart SDK v8 (net462), file-referenced from libs/ — zero NuGet. -->
+    <Reference Include="SciChart.Core">
+      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="SciChart.Data">
+      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Data.dll</HintPath>
+    </Reference>
+    <Reference Include="SciChart.Drawing">
+      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Drawing.dll</HintPath>
+    </Reference>
+    <Reference Include="SciChart.Charting">
+      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Charting.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OcsFFT.Core\OcsFFT.Core.csproj" />
+  </ItemGroup>
+
+</Project>

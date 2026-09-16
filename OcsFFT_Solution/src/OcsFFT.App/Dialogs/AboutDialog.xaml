@@ -5,7 +5,8 @@
         Width="480" SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
-        ShowInTaskbar="False">
+        ShowInTaskbar="False"
+        Style="{DynamicResource WindowStyle}">
     <StackPanel Margin="22">
         <TextBlock Text="ENF OcsFFT" FontSize="26" FontWeight="Bold"
                    Foreground="{DynamicResource Brush.Accent}" />

@@ -1,0 +1,78 @@
+﻿<Window x:Class="Enf.OcsFFT.App.Views.ScopeDemoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="http://schemas.abtsoftware.com/scichart"
+        Title="Scope Demo — Phase 2 Smoke Test &amp; Benchmark"
+        Width="1024" Height="640"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Style="{DynamicResource WindowStyle}">
+    <DockPanel Margin="10">
+
+        <!-- ======================= Toolbar ======================= -->
+        <GroupBox DockPanel.Dock="Top" Header="SOURCE">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Preset:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ComboBox x:Name="PresetCombo" MinWidth="260" SelectionChanged="OnPresetChanged">
+                    <ComboBoxItem Content="1 MHz sine + noise (fs = 2.5 MS/s)" IsSelected="True" />
+                    <ComboBoxItem Content="10 kHz multitone (fs = 100 kS/s)" />
+                    <ComboBoxItem Content="Broadband noise (fs = 1 MS/s)" />
+                </ComboBox>
+
+                <TextBlock Text="Points / tick:" VerticalAlignment="Center" Margin="16,0,6,0" />
+                <TextBox x:Name="PointsBox" Width="80" TextChanged="OnPointsChanged" />
+
+                <CheckBox x:Name="AutoRangeCheck" Content="Auto-range axes" IsChecked="True"
+                          Margin="16,0,0,0" VerticalAlignment="Center"
+                          Checked="OnAutoRangeChanged" Unchecked="OnAutoRangeChanged" />
+
+                <Button x:Name="StartStopButton" Content="Start" MinWidth="88" Margin="16,0,0,0" Click="OnStartStop" />
+                <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- ======================= Status ======================= -->
+        <GroupBox DockPanel.Dock="Bottom" Header="BENCHMARK" Margin="0,10,0,0">
+            <StackPanel>
+                <TextBlock x:Name="BenchmarkText" FontFamily="Consolas" FontSize="11.5" />
+                <TextBlock Text="Synthetic source — declared parameters, no hardware. The measured sine must read 0.707 V RMS and peaks at ±1.00 V; anything else is a bug."
+                           TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- ======================= Chart =======================
+             Declared in XAML on purpose: SciChart colour properties have
+             changed .NET types across SDK versions (Color vs Brush), and the
+             XAML type converter accepts hex strings for either. Code-behind
+             only owns the data series and the stream. Chart palette is fixed
+             dark (professional scopes stay dark in both UI themes). -->
+        <s:SciChartSurface x:Name="Chart"
+                           Background="#FF1E1E22"
+                           Margin="0,10,0,0">
+            <s:SciChartSurface.XAxis>
+                <s:NumericAxis AxisTitle="Time (s)"
+                               TextColor="#FFD8D8DC"
+                               AxisTitleColor="#FF9A9AA2"
+                               AutoRange="Always" />
+            </s:SciChartSurface.XAxis>
+            <s:SciChartSurface.YAxis>
+                <s:NumericAxis AxisTitle="Amplitude (V)"
+                               TextColor="#FFD8D8DC"
+                               AxisTitleColor="#FF9A9AA2"
+                               AutoRange="Always" />
+            </s:SciChartSurface.YAxis>
+            <s:SciChartSurface.RenderableSeries>
+                <s:FastLineRenderableSeries x:Name="MainSeries"
+                                            Stroke="#FFFF7A00"
+                                            StrokeThickness="1" />
+            </s:SciChartSurface.RenderableSeries>
+            <s:SciChartSurface.ChartModifiers>
+                <s:MouseWheelZoomModifier />
+                <s:RubberBandXyZoomModifier />
+                <s:ZoomExtentsModifier />
+            </s:SciChartSurface.ChartModifiers>
+        </s:SciChartSurface>
+
+    </DockPanel>
+</Window>

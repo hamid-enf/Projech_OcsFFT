@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0 ✅ · 1 ✅ builds & runs · 1.5 🔶 **in working tree (uncommitted→committed this session)** · 2 🔶 in progress |
-| **What's next** | ENF builds & visually checks S1.5 (new templates + 5-tab Settings incl. Performance); then Phase 2 continues: SciChart v8 deep review + `OcsFFT.Charting` smoke project + per-tier benchmark harness |
+| **Phase** | 0 ✅ · 1 ✅ · **2 🔶 in progress** — SciChart smoke + benchmark harness delivered, awaiting ENF build/test |
+| **What's next** | ENF rebuilds (theme fix + Scope demo) → checks dialog colours (Settings/Profile must be dark now) → runs Scope demo benchmark → numbers per tier recorded in ROADMAP |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment. |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -210,6 +210,40 @@ Phase-1 styles set `Foreground` on `ComboBox`/`MenuItem`, but never replaced the
 1. Read ROADMAP §1 rules (test-data-first) + this entry. Check GitHub for new user commits/screenshots (`git fetch`).
 2. If ENF reports S1.5 visual issues → fix templates first.
 3. Otherwise Phase 2: SciChart v8 review → `OcsFFT.Charting` project + smoke chart (synthetic 1 MHz sine) → benchmark harness with per-tier numbers.
+
+---
+
+## Session 2.5 — 2026-09-16 — "Dialog theming root fix + Phase 2 kickoff (SciChart smoke)"
+
+**Reported by ENF**
+
+- Build green ✅ (fix round 4 accepted).
+- Still white-on-white in some places: Settings, and the Profile dialog — "parts not in the top layer that come up when you click an option". Direction: fix completely, then start the next phase.
+
+**Root cause (S1.6) — a real WPF trap**
+
+- Implicit `<Style TargetType="Window">` applies to **exact-type** Window instances only. Every window in this app is a subclass (`MainWindow`, `SettingsDialog`, …) → **no window ever received the themed background**. The main window only *looked* dark because the views cover themselves with their own dark borders; dialogs have no cover → stock white window behind light themed text = white-on-white.
+- **Fix:** themes now define a keyed `WindowStyle` (plus an implicit `BasedOn` alias); every window root references it via `Style="{DynamicResource WindowStyle}"` (DynamicResource so runtime theme swaps re-resolve). Static suite extended: every `<Window>` root must reference `WindowStyle`.
+
+**Done — Phase 2 kickoff (per the new direction: test-data-first, no protocol)**
+
+1. `OcsFFT.Core/Signals/SignalGenerator.cs` — deterministic synthetic sources: tones + Gaussian noise + DC offset; seeded RNG; **chunk-continuous** (any chunking == one-shot); Nyquist-guarded; `DefaultSmoke()` = 1 MHz sine 1 V + 20 mV RMS noise @ 2.5 MS/s (the declared-parameter correctness anchor).
+2. `SignalGeneratorTests` (12 checks): DC exactness, fs/4 analytic sequence, Nyquist rejection, bit-identical determinism, chunk continuity, RMS ≈ A/√2, counter/reset semantics.
+3. **`OcsFFT.Charting` project** (net472, zero NuGet, SciChart v8 net462 file refs): `ChartingBoot.ApplyRuntimeLicense` (non-fatal on failure → watermark + log), `FpsMeter` (1-second measurement windows, FPS + points/s).
+4. **`ScopeDemoWindow`** (`View → Scope demo — Phase 2 smoke test…`): SciChart surface in XAML (hex colour strings type-convert → immune to SciChart Color-vs-Brush type drift), presets, FIFO capacity & tick rate from the active performance profile, zoom modifiers, live benchmark line: profile · render FPS · data rate · total · FIFO window · tick ms.
+5. App startup applies the SciChart runtime licence before any surface; SharpDX + native payload copied to output; solution registers the new project (GUID …C106).
+6. BOM policy extended to `.csproj` files; full static suite green (incl. new WindowStyle + handler checks; class-depth check from fix round 4).
+
+**Risks / known gaps**
+
+- SciChart v8 API surface kept minimal & long-stable (`SciChartSurface`, `NumericAxis`, `XyDataSeries.FifoCapacity`, `FastLineRenderableSeries`, 3 zoom modifiers, `SetRuntimeLicenseKey`); axis colour properties set from XAML strings. If anything moved in v8, it's a small fix round — all SciChart usage is greppable in 3 files.
+- Benchmark numbers not yet measured (ENF machine is the measurement environment).
+
+**Next session should**
+
+1. `git fetch` + read this entry. If ENF reports build errors → fix (likely SciChart API naming if v8 moved something).
+2. If ENF reports benchmark numbers → record them in ROADMAP Phase 2; proceed to SciChart deep review round 2 (ResamplingMode, VisualXccelerator GPU toggle, SciChartGroup) and the oscilloscope requirements spec.
+3. Phase 3 (Signal Lab) design can start in parallel: capture pipeline + `.enfcap` file format + signal editor UI on top of `SignalGenerator`.
 
 ---
 

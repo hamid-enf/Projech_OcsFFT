@@ -1,9 +1,9 @@
-# ENF OcsFFT — Project Roadmap
+﻿# ENF OcsFFT — Project Roadmap
 
 > **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. ساختار: بنیان‌ها → کنسول سریال → کارگاه سیگنال (تولید سیگنال آزمایشی → اسیلوسکوپ → FFT/ویرایش طیف → STFT) → تحلیل منطقی → و در **آخرین** مرحله طراحی پروتکل سخت‌افزار (اترنت/سریال پرسرعت). هر فاز معیار پذیرش و شرط عبور دارد. سشن‌های بعدی دقیقاً از همین فایل ادامه می‌دهند.
 
-**Last updated:** 2026-09-16 (Session 1.5/2)
-**Overall status:** Phase 0–1 complete (user-accepted build) · **Phase 2 in progress** (UI polish S1.5 + performance profiles + competitor scan done; SciChart integration next)
+**Last updated:** 2026-09-16 (Session 2.5)
+**Overall status:** Phase 0–1 complete (user-accepted build) · **Phase 2 in progress** (S1.5 profiles + scan accepted; dialog-theming root fix S1.6; SciChart smoke + benchmark harness delivered — awaiting ENF build/test)
 **Companion files:** [`SESSION_LOG.md`](SESSION_LOG.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`phases/`](phases/) · [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)
 
 ---
@@ -73,7 +73,8 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 **Phase 1.x polish (running alongside later phases):**
 - [x] S1.1–S1.3 build/ambiguity fixes; BOM policy on all 49+ files
 - [x] S1.4 full custom templates: ComboBox/ComboBoxItem/MenuItem(4 roles)/ContextMenu/CheckBox/ListBox — white-on-white dropdown fixed
-- [ ] S1.5 (working tree): Menu/ScrollBar/ToolTip/StatusBar/GroupBox templates, TabControl/TabItem, editable ComboBox hit-test, **Settings dialog → 5 tabs incl. Performance**, **performance profile engine wired into SerialService** — *pending user visual acceptance*
+- [x] S1.5: Menu/ScrollBar/ToolTip/StatusBar/GroupBox templates, TabControl/TabItem, editable ComboBox hit-test, **Settings dialog → 5 tabs incl. Performance**, **performance profile engine wired into SerialService** — accepted (ENF build green after fix round 4)
+- [x] S1.6: **dialog-window theming root fix** — implicit `Style TargetType="Window"` never applied to `x:Class` windows (WPF exact-type rule); every window now references keyed `WindowStyle` via `{DynamicResource}` (theme-swap safe). Root cause of "white dialogs" (Settings/Profile): windows were stock-white behind dark-themed content.
 - [ ] Drag-drop reordering of command buttons; `--demo`/`--config` flags; CI on `windows-latest`
 
 ## Phase 2 — Charting foundation, performance profiles, research 🔶 in progress
@@ -82,12 +83,15 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 - [x] **Competitor scan** — 24-product matrix + 5 deep dives (PicoScope 7, Saleae Logic 2, WaveForms, REW, our Python console) → [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md); requirements synthesis §3 (workspace model, FFT feature floor, averaging taxonomy, licensing references)
 - [x] **Performance profile engine** — `Performance.cs`: `HardwareCapabilities.Detect()` (CPU + GlobalMemoryStatusEx, honest fallback), tiers Auto/Low/Balanced/High/Maximum with bounded budgets (frame tick 50→8 ms, drain 128 KB→1 MB, scope points 50 k→1 M, FPS 20→60, priority ≤ AboveNormal; **Auto never picks Maximum**), `PerformanceSettings` persisted under `performance` section, Settings→Performance tab (hardware readout + radio + live description), wired into `SerialService.ApplyProfile()` at startup + on settings OK; `PerformanceTests` in suite
-- [ ] SciChart v8 deep review: `FastLineRenderableSeries`, heatmap/spectrogram, `XyDataSeries` append/FIFO performance, `ResamplingMode`, DirectX renderer, `SciChartGroup` sync, modifiers (zoom/pan/rubber-band/tooltip/cursor), axes, MVVM usage, runtime license activation
-- [ ] Benchmark harness: 1 M points streaming @ 30–60 FPS; resampling on/off; DirectX vs CPU raster; **numbers recorded per performance tier** (Low→Maximum), published in docs
-- [ ] New `OcsFFT.Charting` project; smoke test with synthetic 1 MHz-ish sine + noise
+- [x] **`OcsFFT.Charting` project** (SDK-style, net472, zero NuGet): file refs to SciChart v8 net462; `ChartingBoot.ApplyRuntimeLicense()` (failure = watermark, never crash); `FpsMeter` (pure timing logic, 1 s windows)
+- [x] **Synthetic source foundation** — `OcsFFT.Core/Signals/SignalGenerator.cs`: tones + Gaussian noise + DC, deterministic (seeded), chunk-continuous (10×100 == 1×1000 verified), Nyquist-guarded; `SignalGeneratorTests` (12 checks) in the suite
+- [x] **Scope demo window** (`View → Scope demo`): SciChart surface declared in XAML (colour props type-convert — survives Color/Brush SDK changes), 3 presets (1 MHz sine+noise @2.5 MS/s, multitone, noise), FIFO capacity + tick from the active performance profile, live benchmark readout (FPS, points/s, total, FIFO window)
+- [x] Runtime licence wired at App startup; SciChart payload (SharpDX + natives) copied to output
+- [ ] **ENF runs the benchmark** on real hardware → numbers per tier (Low/Balanced/High/Maximum) recorded here
+- [ ] SciChart v8 deep review round 2: `ResamplingMode` behaviour, DirectX/VisualXccelerator toggle, `SciChartGroup` sync, heatmap/spectrogram (Phase 5), MVVM pattern decision
 - [ ] Oscilloscope requirements spec from the scan (channels, memory depth, trigger types, measurements, export)
 
-**Acceptance:** benchmark table per tier; smoke chart renders 1 M points smoothly on Balanced; user sees the chart demo.
+**Acceptance:** ENF opens Scope demo → Start → smooth scrolling trace at profile FPS target, benchmark line shows measured numbers; 1 MHz preset shows the declared 1 V / 0.707 V RMS sine.
 
 ## Phase 3 — Signal Lab (synthetic sources & capture pipeline) 🔲
 
@@ -165,5 +169,6 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 ## Change log (roadmap revisions)
 
+- **2026-09-16 (S2.5):** Phase 2 charting foundation delivered (Charting project, SignalGenerator, Scope demo + benchmark UI); S1.6 dialog-theming root fix; csproj files brought under the BOM policy.
 - **2026-09-16 (S1.5/2):** restructured to test-data-first order — Signal Lab (Phase 3) inserted before Oscilloscope; transports moved to Phase 7 (last) per ENF decision; performance-profile engine + competitor scan recorded as Phase 2 deliverables; vision table + non-negotiable rules formalized.
 - **2026-09-15 (S1):** original phased roadmap.

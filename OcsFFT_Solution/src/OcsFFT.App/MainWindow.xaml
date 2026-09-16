@@ -5,7 +5,8 @@
         xmlns:views="clr-namespace:Enf.OcsFFT.App.Views"
         Title="ENF OcsFFT — Serial Console"
         Width="1180" Height="760"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        Style="{DynamicResource WindowStyle}">
 
     <DockPanel>
 
@@ -44,6 +45,8 @@
                 <Separator />
                 <MenuItem x:Name="MenuThemeDark" Header="Theme: _Dark" Click="OnThemeDark" />
                 <MenuItem x:Name="MenuThemeLight" Header="Theme: _Light" Click="OnThemeLight" />
+                <Separator />
+                <MenuItem Header="Scope _demo — Phase 2 smoke test…" Click="OnScopeDemo" />
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Stop all auto-repeats" Click="OnStopAllAutoSend" InputGestureText="Ctrl+Shift+S" />
