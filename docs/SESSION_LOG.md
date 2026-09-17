@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–3 ✅ · 4.1–4.3 ✅ · **4.4 cursors delivered (R46, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **539/0** without the DLL incl. the SKIPPED line, **551/0** with; console: **561/573** — first line `build R46 · 2026-09-17 · stage 4.4`) → cursor walkthrough (A/B Δt+1/Δt+V@A/B on a sine, C/D ΔV, drag, rolling + triggered + file) → report. Then 4.5 XY/persistence, 4.6 measurements/deep memory/serial tap/export, 5.6–5.7 — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (**539/0** without the DLL incl. the SKIPPED line, **551/0** with; console **561/573** — first line `build R47 · 2026-09-17 · stage 4.4`) → rolling-mode cursor re-test (A/B must now ride the live edge and stay visible; drag must feel natural) → the rest of the 4.4 walkthrough → report. Then 4.5 XY/persistence, 4.6 measurements/deep memory/serial tap/export, 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1185,6 +1185,26 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test (539/0 expected, first line `build R46 · 2026-09-17 · stage 4.4`); walkthrough — CH1 sine 1 kHz, enable Cursors A/B: drag A/B onto two adjacent peaks, read Δt ≈ 1.000 ms and 1/Δt ≈ 1.000 kHz, V@A/V@B ≈ peak values; enable C/D around a peak: ΔV ≈ Vpp; check rolling mode (values track the stream), triggered mode (readout refreshes per window), drag a cursor outside the data (honest "—"), uncheck both (readout clears).
 2. Arena: stage 4.5 — XY mode + persistence heat (Charting façade first; SimpleHeatmapChart exists from 5.4).
+
+## Session 3.44 — 2026-09-17 — "R47: rolling-mode cursors drifted off-screen — A/B now ride the live edge"
+
+**ENF's run (R46 build):** "کرسر سی‌دی درست کار می‌کنه، ولی کرسر آبی … وقتی رانش می‌کنم می‌ره اون ته" — C/D (voltage) cursors work; the A/B (time) pair disappears off to the far end when Run is pressed in rolling mode.
+
+**Root cause:** in rolling mode the X axis is ABSOLUTE time since Run (it grows to seconds within moments), but A/B were born at fixed ±1 ms around zero — the stream simply drove away from them. Finding them required ZoomExtents. (C/D never drifts: voltage is an absolute axis in every mode — consistent with ENF's report.)
+
+**Fix (R47) — DSO rolling-cursor behaviour:**
+1. A/B ride the live edge: each rolling tick keeps them at a FIXED OFFSET behind the newest drawn sample (offsets adopted from the cursor's current position; clamped into the drawn window, so a cursor stranded off-screen snaps back into view).
+2. On enable, A/B are born inside the current view (40%/60% of the visible X span — façade `TryGetVisibleXRange`, defensive).
+3. User drags suspend the slide for 800 ms (no fight), then re-anchor the offsets at the release point; programmatic moves are distinguished from drags by a `_slidingCursors` flag around `MoveCursors` (façade: move existing annotations; labels follow via the DP watchers).
+4. Triggered/file modes unchanged — their windows are fixed, cursors stay put, readouts already refresh per window.
+
+(Note: this doc entry was written one commit late — the R47 code commit's audit script aborted on a false positive ("SciChart" in a pre-existing comment; the real boundary check passed 17/17) before the docs writes ran.)
+
+**Suite unchanged (UI mechanics only, no Core surface touched):** in-app **539/0** without the DLL, **551/0** with; console **561/573**. BuildInfo R47.
+
+**Next session should**
+1. ENF: pull → rebuild → rolling Run + Cursors A/B: the lines must now stay ON SCREEN and slide with the stream; drag one and drop it — after ~1 s it rides from the new spot; Δt/1/Δt and V@A/V@B read live values. Then the rest of the 4.4 walkthrough (C/D ΔV, triggered/file readouts).
+2. Arena: stage 4.5 — XY mode + persistence heat (SimpleHeatmapChart exists from 5.4).
 
 ---
 
