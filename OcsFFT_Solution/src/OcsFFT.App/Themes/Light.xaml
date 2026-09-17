@@ -562,7 +562,11 @@
                 <ControlTemplate TargetType="ListViewItem">
                     <Border x:Name="Bd" Background="{TemplateBinding Background}"
                             Padding="{TemplateBinding Padding}">
-                        <ContentPresenter VerticalAlignment="Center" />
+                        <!-- GridView rows are rendered by GridViewRowPresenter
+                             (the columns' DisplayMemberBindings live there). A
+                             plain ContentPresenter shows the item's ToString()
+                             instead — the R52 hands-on bug. -->
+                        <GridViewRowPresenter VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">

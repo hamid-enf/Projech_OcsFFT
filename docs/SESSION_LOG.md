@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–3 ✅ · 4.1–4.5 ✅ · **4.6 DeepMeasure delivered (R50, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (**578/0** without the DLL incl. the SKIPPED line, **590/0** with; console **600/612** — first line `build R52 · 2026-09-17 · stage 4.6`) → re-check the DeepMeasure table colours (dark surface, light text, themed header row) → 4.6 acceptance. Then the remaining 4.x items (deep memory, serial tap, export, reference overlay), 5.6–5.7 — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (**578/0** without the DLL incl. the SKIPPED line, **590/0** with; console **600/612** — first line `build R53 · 2026-09-17 · stage 4.6`) → DeepMeasure table must now show VALUES (freq/period/duty/rise/fall/Vpp/mean per row) with no hang on big files → 4.6 acceptance. Then the remaining 4.x items (deep memory, serial tap, export, reference overlay), 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1279,6 +1279,22 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF: pull → rebuild → re-check the DeepMeasure table (dark surface, light text, themed header) → 4.6 acceptance → the rest of the walkthrough if desired.
 2. Arena: next 4.x items — deep-memory disk streaming, serial console tap as a live source, scope CSV/JSON export, reference-waveform overlay.
+
+## Session 3.50 — 2026-09-17 — "R53: DeepMeasure table showed ToString rows + hung on big data"
+
+**ENF's run (R52 build):** colours fixed, but the table rows showed `Enf.OcsFFT.App.Views.OscilloscopeWindow+DeepRow` instead of values — and sometimes the window HUNG. (His summary line itself proved the math right: 1000 cycles, f 1.042 MHz mean, min 833 kHz / max 1.25 MHz — a 1 MHz square at 2.5 MS/s honestly alternating 2/3-sample periods.)
+
+**Root causes (both mine, R52):**
+1. **ToString rows** — the custom ListViewItem theme template used a plain `ContentPresenter`, but GridView rows are rendered by `GridViewRowPresenter` (the columns' DisplayMemberBindings live there). Headers rendered fine because they belong to the ListView template — matching exactly what ENF saw.
+2. **Hang** — `ShowDeepResult` materialised a DeepRow for EVERY cycle (a multi-megasample .enfcap holds millions of cycles) and the analysis itself ran on the UI thread.
+
+**Fix (R53):** theme ListViewItem templates (Dark + Light) host `GridViewRowPresenter`; the summary TextBlock moved to its own wrapping row (a wrapping TextBlock inside a horizontal StackPanel gets infinite measure width and overflows); blocks > 2 M samples are analysed on a worker (generation-guarded, stable snapshots marshalled back — the established pattern); the table shows at most 1000 rows with "showing first N of M cycles" appended to the summary, which always covers every cycle.
+
+**Suite unchanged:** in-app **578/0** without the DLL, **590/0** with; console **600/612**. BuildInfo R53.
+
+**Next session should**
+1. ENF: pull → rebuild → re-run DeepMeasure (rolling square; a big .enfcap): rows must show values, no hang, "showing first 1000 of N" on huge captures → 4.6 acceptance.
+2. Arena: remaining 4.x items — deep-memory disk streaming, serial console tap, scope CSV/JSON export, reference overlay.
 
 ---
 

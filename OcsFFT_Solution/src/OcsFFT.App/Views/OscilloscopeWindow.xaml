@@ -191,9 +191,11 @@
                         <ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
                     </ComboBox>
                     <Button Content="Analyze" MinWidth="80" Margin="8,0,0,0" Click="OnDeepMeasure" />
-                    <TextBlock x:Name="DeepMeasureSummary" VerticalAlignment="Center" Margin="12,0,0,0"
-                               FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
                 </StackPanel>
+                <!-- Own row: a wrapping TextBlock inside a horizontal StackPanel
+                     gets infinite measure width and overflows the window. -->
+                <TextBlock x:Name="DeepMeasureSummary" Margin="0,4,0,0"
+                           FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
                 <ListView x:Name="DeepMeasureList" MaxHeight="140" Margin="0,6,0,0"
                           FontFamily="Consolas" FontSize="11"
                           ScrollViewer.HorizontalScrollBarVisibility="Disabled">

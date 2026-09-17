@@ -141,6 +141,7 @@ namespace Enf.OcsFFT.App.Views
         // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
         // would be a double[4] (four doubles!), not four double[] slots.
         private readonly double[][] _deepWindow = new double[4][];
+        private int _deepGeneration;   // guards async DeepMeasure results
 
         private bool _cursorOffsetsValid;
         private double _cursorOffsetA;
@@ -1192,52 +1193,99 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            // A full .enfcap can hold millions of cycles: never analyse that
+            // on the UI thread. Worker + generation guard (the established
+            // pattern); the picked arrays are stable snapshots (copies or
+            // per-capture windows), safe to read off-thread.
+            if (data.Length > 2000000)
+            {
+                int generation = ++_deepGeneration;
+                DeepMeasureSummary.Text = "analysing " + data.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples…";
+                DeepMeasureList.ItemsSource = null;
+                double[] snapshot = data;
+                double rate = fs;
+                int channel = ch;
+                string label = source;
+                System.Threading.Tasks.Task.Run(delegate
+                {
+                    DeepMeasureResult result = null;
+                    Exception failure = null;
+                    try { result = DeepMeasure.Analyze(snapshot, rate); }
+                    catch (Exception ex) { failure = ex; }
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (generation != _deepGeneration) return;   // a newer request owns the panel
+                        if (failure != null)
+                        {
+                            DeepMeasureSummary.Text = "DeepMeasure failed: " + failure.Message;
+                            return;
+                        }
+                        ShowDeepResult(result, channel, label, snapshot.Length);
+                    }));
+                });
+                return;
+            }
+
             try
             {
-                DeepMeasureResult result = DeepMeasure.Analyze(data, fs);
-                if (result.CycleCount == 0)
-                {
-                    DeepMeasureSummary.Text = "CH" + (ch + 1) + " · " + source
-                        + " · " + data.Length.ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples — no complete cycles (needs a repetitive waveform)";
-                    DeepMeasureList.ItemsSource = null;
-                    return;
-                }
-
-                double fMin = double.MaxValue, fMax = double.MinValue, fSum = 0;
-                double dutySum = 0; int dutyCount = 0;
-                double riseSum = 0; int riseCount = 0;
-                double fallSum = 0; int fallCount = 0;
-                double vppSum = 0;
-                for (int i = 0; i < result.Cycles.Count; i++)
-                {
-                    DeepCycle c = result.Cycles[i];
-                    if (c.FrequencyHz < fMin) fMin = c.FrequencyHz;
-                    if (c.FrequencyHz > fMax) fMax = c.FrequencyHz;
-                    fSum += c.FrequencyHz;
-                    vppSum += c.Vpp;
-                    if (c.Duty.HasValue) { dutySum += c.Duty.Value; dutyCount++; }
-                    if (c.RiseSeconds.HasValue) { riseSum += c.RiseSeconds.Value; riseCount++; }
-                    if (c.FallSeconds.HasValue) { fallSum += c.FallSeconds.Value; fallCount++; }
-                }
-                int nCycles = result.Cycles.Count;
-                DeepMeasureSummary.Text = "CH" + (ch + 1) + " · " + source
-                    + " · " + nCycles + " cycles · f " + FormatFrequency(fSum / nCycles)
-                    + " (min " + FormatFrequency(fMin) + " / max " + FormatFrequency(fMax) + ")"
-                    + " · duty " + (dutyCount > 0 ? (100.0 * dutySum / dutyCount).ToString("F1", CultureInfo.InvariantCulture) + "%" : "—")
-                    + " · rise " + (riseCount > 0 ? FormatCursorSeconds(riseSum / riseCount) : "—")
-                    + " · fall " + (fallCount > 0 ? FormatCursorSeconds(fallSum / fallCount) : "—")
-                    + " · Vpp " + (vppSum / nCycles).ToString("F3", CultureInfo.InvariantCulture) + " V";
-
-                var rows = new List<DeepRow>(nCycles);
-                for (int i = 0; i < nCycles; i++) rows.Add(new DeepRow(i + 1, result.Cycles[i]));
-                DeepMeasureList.ItemsSource = rows;
+                ShowDeepResult(DeepMeasure.Analyze(data, fs), ch, source, data.Length);
             }
             catch (Exception ex)
             {
                 DeepMeasureSummary.Text = "DeepMeasure failed: " + ex.Message;
                 DeepMeasureList.ItemsSource = null;
             }
+        }
+
+        private void ShowDeepResult(DeepMeasureResult result, int ch, string source, int sampleCount)
+        {
+            if (result == null || result.CycleCount == 0)
+            {
+                DeepMeasureSummary.Text = "CH" + (ch + 1) + " · " + source
+                    + " · " + sampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples — no complete cycles (needs a repetitive waveform)";
+                DeepMeasureList.ItemsSource = null;
+                return;
+            }
+
+            double fMin = double.MaxValue, fMax = double.MinValue, fSum = 0;
+            double dutySum = 0; int dutyCount = 0;
+            double riseSum = 0; int riseCount = 0;
+            double fallSum = 0; int fallCount = 0;
+            double vppSum = 0;
+            for (int i = 0; i < result.Cycles.Count; i++)
+            {
+                DeepCycle c = result.Cycles[i];
+                if (c.FrequencyHz < fMin) fMin = c.FrequencyHz;
+                if (c.FrequencyHz > fMax) fMax = c.FrequencyHz;
+                fSum += c.FrequencyHz;
+                vppSum += c.Vpp;
+                if (c.Duty.HasValue) { dutySum += c.Duty.Value; dutyCount++; }
+                if (c.RiseSeconds.HasValue) { riseSum += c.RiseSeconds.Value; riseCount++; }
+                if (c.FallSeconds.HasValue) { fallSum += c.FallSeconds.Value; fallCount++; }
+            }
+            int nCycles = result.Cycles.Count;
+            DeepMeasureSummary.Text = "CH" + (ch + 1) + " · " + source
+                + " · " + nCycles + " cycles · f " + FormatFrequency(fSum / nCycles)
+                + " (min " + FormatFrequency(fMin) + " / max " + FormatFrequency(fMax) + ")"
+                + " · duty " + (dutyCount > 0 ? (100.0 * dutySum / dutyCount).ToString("F1", CultureInfo.InvariantCulture) + "%" : "—")
+                + " · rise " + (riseCount > 0 ? FormatCursorSeconds(riseSum / riseCount) : "—")
+                + " · fall " + (fallCount > 0 ? FormatCursorSeconds(fallSum / fallCount) : "—")
+                + " · Vpp " + (vppSum / nCycles).ToString("F3", CultureInfo.InvariantCulture) + " V";
+
+            // Never materialise unbounded rows (a huge capture can hold
+            // millions of cycles — the R52 hands-on hang). The SUMMARY
+            // always covers every cycle; the table shows the first rows.
+            const int RowCap = 1000;
+            int shown = Math.Min(nCycles, RowCap);
+            if (nCycles > shown)
+            {
+                DeepMeasureSummary.Text += " · showing first " + shown.ToString("N0", CultureInfo.InvariantCulture)
+                    + " of " + nCycles.ToString("N0", CultureInfo.InvariantCulture) + " cycles in the table";
+            }
+            var rows = new List<DeepRow>(shown);
+            for (int i = 0; i < shown; i++) rows.Add(new DeepRow(i + 1, result.Cycles[i]));
+            DeepMeasureList.ItemsSource = rows;
         }
 
         // ==================================================================
