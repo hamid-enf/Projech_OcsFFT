@@ -3399,14 +3399,29 @@ namespace Enf.OcsFFT.Core
                 "pattern acquisition: honest short pre (only 2 words exist before the fire)",
                 "trigIdx=" + pattern.TriggerIndexInWindow + " len=" + pattern.Window.Length);
 
+            // No-trigger on an INFINITE source: the quiet bus (all lines
+            // disabled -> every word 0) never fires and never exhausts, so a
+            // capture WITHOUT cancellation would spin forever (the R44
+            // hands-on self-test hang). The analog no-trigger twin used a
+            // FINITE source; the correct digital twin is CANCELLATION —
+            // stop after 8 chunks and demand the honest tail: the LAST
+            // pre+post words really generated (real zeros), Triggered=false.
             var quiet = new DigitalBusGenerator(1000, DigitalBusPattern.PerLinePwm);
             for (int lane = 0; lane < 10; lane++) quiet.SetLine(lane, false, 1000, 0.5);
+            int cancelCalls = 0;
             TriggeredWordResult none = TriggeredWordAcquisition.Capture(
-                quiet, new DigitalEdgeTrigger(0, TriggerEdge.Rising), 4, 8, 4096, null);
+                quiet, new DigitalEdgeTrigger(0, TriggerEdge.Rising), 4, 8, 4096,
+                delegate { return ++cancelCalls > 8; });
+            bool tailAllZero = none.Window.Length == 12;
+            for (int i = 0; tailAllZero && i < none.Window.Length; i++)
+            {
+                if (none.Window[i] != 0u) tailAllZero = false;
+            }
             SelfTest.Check(!none.Triggered && none.TriggerIndexInWindow == -1
-                && none.Window.Length == 12,
-                "no-trigger returns the honest tail (last pre+post words), Triggered = false",
-                "len=" + none.Window.Length);
+                && tailAllZero && cancelCalls == 9,
+                "no-trigger on an infinite quiet bus: cancellation honoured -> honest tail (12 real zero words), Triggered = false",
+                "len=" + none.Window.Length + " triggered=" + none.Triggered
+                + " cancelCalls=" + cancelCalls);
         }
     }
 

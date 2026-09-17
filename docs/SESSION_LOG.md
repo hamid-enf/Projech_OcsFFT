@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · 4.1–4.2 ✅ · 4.3a ✅ (R41 accepted) · **4.3b digital triggers delivered (R42, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **524/0** without the DLL incl. the SKIPPED line, **536/0** with; console: **546/558** — first line `build R44 · 2026-09-17 · stage 4.3`) → Digital Inputs triggered mode must now stay responsive (Counter + Lane edge D1 Rising) → the rest of the 4.3b walkthrough → report. Then 4.4+ (cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6–5.7 — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · 4.1–4.2 ✅ · **4.3a+4.3b ✅ (R45 — trigger engine complete, Digital Inputs walkthrough passed)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **524/0** without the DLL incl. the SKIPPED line, **536/0** with; console: **546/558** — first line `build R45 · 2026-09-17 · stage 4.3`; the run must now reach the totals line) → report. Then Arena: 4.4 cursors/rulers, 4.5 XY/persistence, 4.6 measurements/deep memory/serial tap/export, 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1151,6 +1151,24 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF: pull → rebuild → self-test (524/0 expected, first line `build R44 · 2026-09-17 · stage 4.3`) → Digital Inputs: Counter + Lane edge D1 Rising must now stay responsive (~25 windows/s); Walking-one + Bus pattern 0x004/0x3FF; never-matching pattern → honest tail; config change while running → stop + restart prompt.
 2. Arena: stage 4.4 — cursors/rulers on the scope (Charting façade cursor primitives first, SciChart API verified from the shipped XML docs).
+
+## Session 3.42 — 2026-09-17 — "R45: the self-test hang — no-trigger capture on an INFINITE source with no cancel"
+
+**ENF's run (R44 build):** the self-test printed through digital-trigger check 17/18 and never reached the totals line ("انگار گیر میکنه"). The Digital Inputs walkthrough itself PASSED in the same session ("اینم انجام شد") — window responsive, triggers working.
+
+**Root cause — a test bug (the product is innocent):** the last digital check ("no-trigger returns the honest tail") called `TriggeredWordAcquisition.Capture` on an INFINITE source — the quiet bus (all lines disabled → every generated word is 0, `Generate` never returns empty) — with a NULL cancel delegate. The trigger (D0 rising) can never fire and the source can never exhaust, so the capture loop can never exit: a pure spin, forever. The app path always passes `delegate { return _stopTriggered; }` (Stop works — ENF's walkthrough proved it).
+
+**Why the analog twin never hung:** the analog no-trigger test used a FINITE source (non-looping `ArbitrarySignal` — exhausts → loop breaks → tail). The digital port reached for `DigitalBusGenerator` (infinite by nature) and kept the NULL cancel.
+
+**Fix (R45):** the digital no-trigger test is now the CANCELLATION twin — mirroring the analog suite's "cancellation honoured (honest tail)": cancel after 8 chunks → the honest tail (12 real zero words — disabled lines emit 0), Triggered=false, cancelCalls=9 (one call per loop iteration, deterministic). Suite counts unchanged: in-app **524/0** without the DLL, **536/0** with; console **546/558**.
+
+**Process rule (third of the trilogy):** R41 — run every mirror vector to completion; R44 — quote mirror output in full when it feeds an assertion; R45 — a no-trigger capture test needs EITHER a finite source OR a cancel delegate. Never hand Capture an infinite source with a null cancel.
+
+**Status: stage 4.3 (4.3a + 4.3b) is now fully delivered and hands-on accepted — the trigger engine (analog edge/pulse-width/window/runt + digital lane-edge/bus-pattern) is COMPLETE.**
+
+**Next session should**
+1. ENF: pull → rebuild → self-test (524/0 expected, first line `build R45 · 2026-09-17 · stage 4.3`) — the run must reach the final totals line this time.
+2. Arena: stage 4.4 — cursors/rulers on the scope (Charting façade cursor primitives first; horizontal/vertical/tracking/delta; SciChart modifier/annotation API verified from the shipped XML docs).
 
 ---
 
