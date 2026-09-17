@@ -80,6 +80,35 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         // ------------------------------------------------------------------
+        // Parametric X-Y mode (stage 4.5): plot one line as (x, y) pairs —
+        // the X axis becomes the X channel's value (Lissajous). Decimation
+        // happens in Core (XyFrame keeps the pairs in lockstep); this
+        // method only plots what it is given.
+        // ------------------------------------------------------------------
+        /// <summary>
+        /// Replace one line's data with explicit (x, y) pairs (X-Y mode).
+        /// xs and ys must have equal length.
+        /// </summary>
+        public void SetParametricData(int line, double[] xs, double[] ys)
+        {
+            CheckLine(line);
+            if (xs == null) throw new ArgumentNullException("xs");
+            if (ys == null) throw new ArgumentNullException("ys");
+            if (xs.Length != ys.Length)
+            {
+                throw new ArgumentException("X-Y arrays must have equal length.");
+            }
+            var series = new XyDataSeries<double, double>();
+            if (xs.Length > 0)
+            {
+                series.Append(xs, ys);
+            }
+            _lines[line].DataSeries = series;
+            _streaming = false;
+            _streamPosition[line] = 0;
+        }
+
+        // ------------------------------------------------------------------
         // Stream mode
         // ------------------------------------------------------------------
         /// <summary>

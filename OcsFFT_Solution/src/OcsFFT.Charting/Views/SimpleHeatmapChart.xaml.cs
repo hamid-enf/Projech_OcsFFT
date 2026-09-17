@@ -55,6 +55,19 @@ namespace Enf.OcsFFT.Charting.Views
             ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(yMin, yMax);
         }
 
+        /// <summary>
+        /// Set the axis titles (spectrograms: time/frequency; scope
+        /// persistence: time/voltage). AxisTitle is the same property the
+        /// XAML of this very control sets — proven against the shipped v8
+        /// DLL by the existing compiled attribute.
+        /// </summary>
+        public void SetAxisTitles(string xAxis, string yAxis)
+        {
+            if (xAxis == null || yAxis == null) throw new ArgumentNullException("xAxis");
+            ((NumericAxis)Chart.XAxis).AxisTitle = xAxis;
+            ((NumericAxis)Chart.YAxis).AxisTitle = yAxis;
+        }
+
         /// <summary>Detach the data (chart goes blank).</summary>
         public void ClearAll()
         {

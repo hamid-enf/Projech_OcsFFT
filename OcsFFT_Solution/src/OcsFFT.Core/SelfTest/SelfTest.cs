@@ -85,6 +85,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Advanced triggers", AdvancedTriggerTests.Run);
             RunCase("Digital triggers", DigitalTriggerTests.Run);
             RunCase("Cursor math", CursorMathTests.Run);
+            RunCase("Display modes", DisplayModeTests.Run);
 
             var result = new SelfTestResult
             {

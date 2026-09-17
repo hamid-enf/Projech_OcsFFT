@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · 4.1–4.3 ✅ · **4.4 cursors delivered (R46, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (**539/0** without the DLL incl. the SKIPPED line, **551/0** with; console **561/573** — first line `build R47 · 2026-09-17 · stage 4.4`) → rolling-mode cursor re-test (A/B must now ride the live edge and stay visible; drag must feel natural) → the rest of the 4.4 walkthrough → report. Then 4.5 XY/persistence, 4.6 measurements/deep memory/serial tap/export, 5.6–5.7 — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · 4.1–4.4 ✅ · **4.5 display modes delivered (R48, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **556/0** without the DLL incl. the SKIPPED line, **568/0** with; console: **578/590** — first line `build R48 · 2026-09-17 · stage 4.5`) → display-mode walkthrough (X-Y Lissajous · persistence phosphor · decay settings · cursors disabled outside Y-T) → report. Then 4.6 measurements/deep memory/serial tap/export, 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1205,6 +1205,23 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF: pull → rebuild → rolling Run + Cursors A/B: the lines must now stay ON SCREEN and slide with the stream; drag one and drop it — after ~1 s it rides from the new spot; Δt/1/Δt and V@A/V@B read live values. Then the rest of the 4.4 walkthrough (C/D ΔV, triggered/file readouts).
 2. Arena: stage 4.5 — XY mode + persistence heat (SimpleHeatmapChart exists from 5.4).
+
+## Session 3.45 — 2026-09-17 — "R48: stage 4.5 — persistence (phosphor heat) + X-Y display"
+
+**ENF:** "خب اکییه / ادامه" — R47 accepted (rolling cursors ride the live edge), go-ahead.
+
+**Done — stage 4.5**
+1. `Core/Signals/PersistenceMap` — phosphor histogram: x bin = i·xBins/len (in-window position), y bin on the inclusive [yMin,yMax] range (top edge inclusive — WindowTrigger band rule); out-of-range samples hit NOTHING (counted, never clamped); Decay per acquisition (factor^k weight; 1.0 = infinite); Max/Clear/counters.
+2. `Core/Signals/XyFrame` — lockstep decimation: same stride indices from BOTH arrays; pairs preserved exactly.
+3. Façade: `SetParametricData` (line chart, X-Y), `SetAxisTitles` (heatmap generic — time/voltage for persistence).
+4. Oscilloscope Display row: Y-T · X-Y (channel pickers, live last-window buffers + triggered windows, auto-range) · Persistence (decay short ×0.80 / long ×0.94 / infinite ×1.0; heatmap swaps in: 256×200 bins, window × ±4 div, colour 0..max hit; rolling completes window-aligned acquisitions with one decay each and every enabled channel painting; triggered decays once per capture). Cursors Y-T-only (disabled + cleared elsewhere). Display changes are LIVE (view transform — no acquisition restart).
+5. `DisplayModeTests` +17. The mirror discipline caught TWO author mapping errors BEFORE any code shipped: (a) the top-edge value shares the last y-bin with the value just under it (inclusive rule — my first assertion said 1 hit, actual 2), (b) dropped samples still occupied x bins in my mental map — they hit nothing. The mirror's ACTUAL output is what the tests quote.
+
+**Suite after R48:** static 567 → in-app **556/0** without the DLL (SKIPPED line included), **568/0** with; console **578/590**.
+
+**Next session should**
+1. ENF hands-on: self-test (556/0 expected, first line `build R48 · 2026-09-17 · stage 4.5`); walkthrough — (a) X-Y: CH1 sine 1 kHz + CH2 sine 2 kHz enabled, Display X-Y, CH1→CH2: Lissajous figure-eight; run rolling and trigger; (b) Persistence: Display Persistence on CH1 sine + noise, run rolling: phosphor heat builds, most-hit path runs hot; switch decay short/long/infinite and watch the afterglow change; (c) back to Y-T: cursors re-enable, trace restarts cleanly.
+2. Arena: stage 4.6 — rise/fall time + DeepMeasure per-cycle stats (Core measurements first), then the remaining 4.x items (deep memory, serial tap, export, reference overlay).
 
 ---
 

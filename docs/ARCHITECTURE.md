@@ -530,6 +530,35 @@ real samples shown.
   they never touch the data pipeline; `ClearMarkers` (stage 3.8
   markers) and cursor annotations are independent sets.
 
+### 11.4 Display modes — persistence (phosphor) + X-Y (stage 4.5, Session 3.45)
+
+* `Core/Signals/PersistenceMap` — the phosphor histogram, self-tested:
+  grid[y, x] over the window (x = in-window position, x bin =
+  i·xBins/len) × the displayed value (y bin on the INCLUSIVE
+  [yMin, yMax] range — the WindowTrigger band rule; out-of-range
+  samples hit nothing and are counted in DroppedSamples).
+  `Decay(factor)` multiplies every cell; one decay per completed
+  acquisition gives a hit from k acquisitions ago the weight
+  factor^k (factor 1 = infinite persistence). `Max()` drives the
+  colour range.
+* `Core/Signals/XyFrame` — lockstep decimation of a parametric
+  (X-Y) pair: the same stride indices are taken from BOTH arrays, so
+  (x, y) pairs are preserved exactly. Identity when the pair fits;
+  empty in → empty out.
+* Charting façade: `SimpleLineChart.SetParametricData` (one line as
+  explicit (x, y) pairs — X-Y mode; decimation is XyFrame's job) and
+  `SimpleHeatmapChart.SetAxisTitles` (the heatmap façade is generic:
+  spectrograms time/frequency, persistence time/voltage).
+* Oscilloscope UI — Display row: Y-T (normal), X-Y (channel pickers;
+  live last-window buffers, auto-ranged axes; works on triggered
+  windows too), Persistence (decay picker: short/long/infinite; the
+  line chart swaps for the heatmap — 256×200 bins over the window ×
+  the ±4-division graticule, colour range 0..max hit). Rolling mode
+  completes window-aligned acquisitions (one decay each; every
+  enabled channel paints the shared map); triggered mode decays once
+  per capture. Cursors are a Y-T concept: the checkboxes disable and
+  the readout clears in the other modes.
+
 ## 12. Spectrum engine (Phase 5, Session 3.15)
 
 **Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS

@@ -146,6 +146,30 @@
                 <TextBlock x:Name="CursorReadoutText" Margin="0,4,0,0" FontFamily="Consolas" FontSize="11.5"
                            TextWrapping="Wrap" />
 
+                <!-- Stage 4.5: display mode (Y-T · X-Y · Persistence) -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="Display:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
+                    <ComboBox x:Name="DisplayCombo" MinWidth="112" SelectedIndex="0" SelectionChanged="OnDisplayModeChanged">
+                        <ComboBoxItem Content="Y-T (normal)" />
+                        <ComboBoxItem Content="X-Y" />
+                        <ComboBoxItem Content="Persistence" />
+                    </ComboBox>
+                    <ComboBox x:Name="XyXCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
+                        <ComboBoxItem Content="CH1 →" /><ComboBoxItem Content="CH2 →" /><ComboBoxItem Content="CH3 →" /><ComboBoxItem Content="CH4 →" />
+                    </ComboBox>
+                    <ComboBox x:Name="XyYCombo" MinWidth="60" Margin="4,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
+                        <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" /><ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
+                    </ComboBox>
+                    <ComboBox x:Name="PersistDecayCombo" MinWidth="110" Margin="8,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
+                        <ComboBoxItem Content="Decay: short" />
+                        <ComboBoxItem Content="Decay: long" />
+                        <ComboBoxItem Content="Infinite" />
+                    </ComboBox>
+                    <TextBlock x:Name="DisplayHint" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
+                               Text="X-Y plots the Y channel against the X channel (Lissajous). Persistence paints hit counts, phosphor-style."
+                               TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+
                 <TextBlock x:Name="ConfigHint" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
@@ -534,7 +558,12 @@
         </ScrollViewer>
 
         <!-- ======================= Chart (fills remaining space) ======================= -->
-        <charting:SimpleLineChart x:Name="ScopeChart" />
+        <Grid>
+            <!-- Stage 4.5: Y-T/X-Y use the line chart; Persistence swaps in
+                 the heatmap (phosphor-style hit histogram). -->
+            <charting:SimpleLineChart x:Name="ScopeChart" />
+            <charting:SimpleHeatmapChart x:Name="ScopeHeatmap" Visibility="Collapsed" />
+        </Grid>
 
     </DockPanel>
 </Window>

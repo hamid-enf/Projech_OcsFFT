@@ -21,6 +21,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
@@ -124,6 +125,14 @@ namespace Enf.OcsFFT.App.Views
         // off-screen within seconds (the R46 hands-on finding). A/B now
         // ride the live edge at a fixed offset; user drags suspend the
         // slide briefly and re-anchor the offsets on release.
+        // Stage 4.5: display modes (X-Y · persistence).
+        private const int PersistXBins = 256;
+        private const int PersistYBins = 200;
+        private readonly List<double>[] _xyBuffers = CreateBuffers();
+        private readonly List<double>[] _persistCarry = CreateBuffers();
+        private PersistenceMap _persistenceMap;
+        private int _displayWindowSamples = 2000;
+
         private bool _cursorOffsetsValid;
         private double _cursorOffsetA;
         private double _cursorOffsetB;
@@ -253,6 +262,13 @@ namespace Enf.OcsFFT.App.Views
             return result;
         }
 
+        private static double[] TrimTo(double[] source, int count)
+        {
+            double[] result = new double[count];
+            Array.Copy(source, result, count);
+            return result;
+        }
+
         private bool AutoScaleY
         {
             get { return AutoScaleCheck.IsChecked == true; }
@@ -315,6 +331,8 @@ namespace Enf.OcsFFT.App.Views
             _pointsPerTick = Math.Max(1000, Math.Min(100000,
                 _profile.ScopeMaxPointsPerRender / 10 / Math.Max(1, _enabledCount)));
             ScopeChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
+            PrepareDisplayForRun();
+            if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);
             ApplyGraticule();
 
             _fps.Reset();
@@ -335,6 +353,8 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = error;
                 return;
             }
+
+            PrepareDisplayForRun();   // stage 4.5: fresh X-Y buffers / phosphor map
 
             _trigChannel = Math.Max(0, TrigChannelCombo.SelectedIndex);
             if (_sources[_trigChannel] == null)
@@ -488,8 +508,13 @@ namespace Enf.OcsFFT.App.Views
 
             _captureCount++;
             ApplyGraticule();
+            int display = DisplayMode;
+            if (display == 1) ScopeChart.SetAxisAutoRange(true, true);
 
             int maxWindowLength = 1;
+            var persistWindows = new List<double[]>();
+            double[] xyX = null, xyY = null;
+            int xch = SelectedXyXChannel(), ych = SelectedXyYChannel();
             for (int ch = 0; ch < result.Windows.Length && ch < _sources.Length; ch++)
             {
                 double[] window = result.Windows[ch];
@@ -499,10 +524,23 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (window.Length > maxWindowLength) maxWindowLength = window.Length;
 
-                int pre = result.Triggered ? result.TriggerIndexInWindow : 0;
-                double t0 = -pre / _activeSampleRate;
-                ScopeChart.SetLineData(ch, Transform(ch, window), _activeSampleRate, t0,
-                    _profile.ScopeMaxPointsPerRender);
+                double[] view = Transform(ch, window);
+                if (display == 0)
+                {
+                    int pre = result.Triggered ? result.TriggerIndexInWindow : 0;
+                    double t0 = -pre / _activeSampleRate;
+                    ScopeChart.SetLineData(ch, view, _activeSampleRate, t0,
+                        _profile.ScopeMaxPointsPerRender);
+                }
+                else if (display == 1)
+                {
+                    if (ch == xch) xyX = view;
+                    if (ch == ych) xyY = view;
+                }
+                else if (display == 2)
+                {
+                    persistWindows.Add(view);
+                }
 
                 _measurements[ch].Reset();
                 _measurements[ch].Add(window);
@@ -510,7 +548,28 @@ namespace Enf.OcsFFT.App.Views
 
             int preForRange = result.Triggered ? result.TriggerIndexInWindow : 0;
             double rangeStart = -preForRange / _activeSampleRate;
-            ScopeChart.SetXRange(rangeStart, rangeStart + maxWindowLength / _activeSampleRate);
+            if (display == 0)
+            {
+                ScopeChart.SetXRange(rangeStart, rangeStart + maxWindowLength / _activeSampleRate);
+            }
+            else if (display == 1 && xyX != null && xyY != null)
+            {
+                int n = Math.Min(xyX.Length, xyY.Length);
+                double[] px, py;
+                XyFrame.Build(TrimTo(xyX, n), TrimTo(xyY, n),
+                    _profile.ScopeMaxPointsPerRender, out px, out py);
+                ScopeChart.SetParametricData(0, px, py);
+            }
+            else if (display == 2 && persistWindows.Count > 0)
+            {
+                PersistenceMap map = EnsurePersistence();
+                map.Decay(DecayFactorFromCombo());   // one decay per acquisition
+                for (int i = 0; i < persistWindows.Count; i++)
+                {
+                    map.AddWindow(persistWindows[i]);
+                }
+                RenderPersistenceHeatmap(rangeStart, maxWindowLength / _activeSampleRate);
+            }
 
             _lastTriggerStatus = result.Triggered
                 ? "TRIGGERED (T at " + result.TriggerIndexInWindow + " of "
@@ -633,10 +692,28 @@ namespace Enf.OcsFFT.App.Views
                 double[] chunk = source.Generate(_pointsPerTick);
                 if (chunk.Length == 0) continue;
 
-                ScopeChart.AppendStream(ch, Transform(ch, chunk), _activeSampleRate);
+                double[] view = Transform(ch, chunk);
+                if (DisplayMode == 0)
+                {
+                    ScopeChart.AppendStream(ch, view, _activeSampleRate);
+                }
+                else if (DisplayMode == 1)
+                {
+                    if (ch == SelectedXyXChannel() || ch == SelectedXyYChannel())
+                    {
+                        AppendXyBuffer(ch, view);
+                    }
+                }
+                else if (DisplayMode == 2)
+                {
+                    _persistCarry[ch].AddRange(view);   // all enabled channels paint the phosphor
+                }
                 _measurements[ch].Add(chunk);
                 _fps.AddPoints(chunk.Length);
             }
+
+            if (DisplayMode == 1) RenderXy();
+            if (DisplayMode == 2) RenderPersistenceRolling();
 
             SlideRollingCursors();   // R47: A/B ride the live edge
             UpdateCursorReadout();   // stage 4.4: values track the live stream
@@ -860,6 +937,187 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
+        // Stage 4.5: display modes (Y-T · X-Y · persistence)
+        // ==================================================================
+        private int DisplayMode
+        {
+            get { return DisplayCombo == null ? 0 : Math.Max(0, DisplayCombo.SelectedIndex); }
+        }
+
+        private int SelectedXyXChannel()
+        {
+            return XyXCombo == null ? 0 : Math.Max(0, XyXCombo.SelectedIndex);
+        }
+
+        private int SelectedXyYChannel()
+        {
+            return XyYCombo == null ? 1 : Math.Max(0, Math.Min(3, XyYCombo.SelectedIndex));
+        }
+
+        private double DecayFactorFromCombo()
+        {
+            switch (PersistDecayCombo == null ? 1 : PersistDecayCombo.SelectedIndex)
+            {
+                case 0: return 0.80;   // short
+                case 2: return 1.0;    // infinite
+                default: return 0.94;  // long
+            }
+        }
+
+        private static List<double>[] CreateBuffers()
+        {
+            return new[]
+            {
+                new List<double>(), new List<double>(), new List<double>(), new List<double>()
+            };
+        }
+
+        private void OnDisplayModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (ScopeChart == null || ScopeHeatmap == null || DisplayCombo == null) return; // during InitializeComponent
+
+            int mode = DisplayMode;
+            bool xy = mode == 1;
+            bool persist = mode == 2;
+            XyXCombo.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
+            XyYCombo.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
+            PersistDecayCombo.Visibility = persist ? Visibility.Visible : Visibility.Collapsed;
+            ScopeChart.Visibility = persist ? Visibility.Collapsed : Visibility.Visible;
+            ScopeHeatmap.Visibility = persist ? Visibility.Visible : Visibility.Collapsed;
+
+            // Cursors are a Y-T concept (there the X axis is time).
+            CursorsVerticalCheck.IsEnabled = mode == 0;
+            CursorsHorizontalCheck.IsEnabled = mode == 0;
+            if (mode == 0)
+            {
+                if (CursorsVerticalCheck.IsChecked == true || CursorsHorizontalCheck.IsChecked == true)
+                {
+                    ApplyCursors();
+                }
+            }
+            else
+            {
+                ScopeChart.SetCursors(false, false, 0, 0, 0, 0);
+                _cursorOffsetsValid = false;
+                if (CursorReadoutText != null) CursorReadoutText.Text = "";
+            }
+
+            for (int i = 0; i < _xyBuffers.Length; i++) _xyBuffers[i].Clear();
+
+            if (xy)
+            {
+                ScopeChart.SetAxisAutoRange(true, true);
+            }
+            if (persist)
+            {
+                ScopeHeatmap.SetAxisTitles("time (s)", "voltage (div)");
+                ResetDisplayBuffers();
+                _displayWindowSamples = (int)WindowSamples(_activeSampleRate);
+            }
+            if (mode == 0 && _running && !_triggerMode)
+            {
+                // Returning to Y-T mid-run: restart the rolling trace cleanly.
+                ScopeChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
+                ApplyGraticule();
+            }
+        }
+
+        private PersistenceMap EnsurePersistence()
+        {
+            if (_persistenceMap == null)
+            {
+                _persistenceMap = new PersistenceMap(PersistXBins, PersistYBins,
+                    -GraticuleHalfDivisions, GraticuleHalfDivisions);
+            }
+            return _persistenceMap;
+        }
+
+        private void ResetDisplayBuffers()
+        {
+            for (int i = 0; i < _xyBuffers.Length; i++) _xyBuffers[i].Clear();
+            for (int i = 0; i < _persistCarry.Length; i++) _persistCarry[i].Clear();
+            _persistenceMap = null;
+            ScopeHeatmap.ClearAll();
+        }
+
+        private void PrepareDisplayForRun()
+        {
+            _displayWindowSamples = (int)WindowSamples(_activeSampleRate);
+            ResetDisplayBuffers();
+        }
+
+        private void AppendXyBuffer(int ch, double[] view)
+        {
+            List<double> buffer = _xyBuffers[ch];
+            buffer.AddRange(view);
+            if (_displayWindowSamples > 0 && buffer.Count > _displayWindowSamples)
+            {
+                buffer.RemoveRange(0, buffer.Count - _displayWindowSamples);
+            }
+        }
+
+        private void RenderXy()
+        {
+            List<double> bx = _xyBuffers[SelectedXyXChannel()];
+            List<double> by = _xyBuffers[SelectedXyYChannel()];
+            if (bx.Count < 2 || by.Count < 2) return;
+            int n = Math.Min(bx.Count, by.Count);
+            double[] xs = new double[n];
+            bx.CopyTo(bx.Count - n, xs, 0, n);
+            double[] ys = new double[n];
+            by.CopyTo(by.Count - n, ys, 0, n);
+            double[] px, py;
+            XyFrame.Build(xs, ys, _profile.ScopeMaxPointsPerRender, out px, out py);
+            ScopeChart.SetParametricData(0, px, py);
+        }
+
+        private void RenderPersistenceHeatmap(double xStart, double spanSeconds)
+        {
+            if (spanSeconds <= 0 || _persistenceMap == null) return;
+            ScopeHeatmap.SetData(_persistenceMap.Grid, xStart, spanSeconds / _persistenceMap.XBins,
+                -GraticuleHalfDivisions, 2.0 * GraticuleHalfDivisions / _persistenceMap.YBins);
+            ScopeHeatmap.SetColorRange(0.0, Math.Max(1.0, _persistenceMap.Max()));
+            ScopeHeatmap.SetAxisRanges(xStart, xStart + spanSeconds,
+                -GraticuleHalfDivisions, GraticuleHalfDivisions);
+        }
+
+        private void RenderPersistenceRolling()
+        {
+            int firstEnabled = -1;
+            long minCarry = long.MaxValue;
+            for (int ch = 0; ch < _persistCarry.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                if (firstEnabled < 0) firstEnabled = ch;
+                if (_persistCarry[ch].Count < minCarry) minCarry = _persistCarry[ch].Count;
+            }
+            if (firstEnabled < 0 || _displayWindowSamples <= 0) return;
+
+            PersistenceMap map = EnsurePersistence();
+            while (minCarry >= _displayWindowSamples)
+            {
+                // One decay per completed acquisition, then every enabled
+                // channel paints its window into the shared phosphor map.
+                map.Decay(DecayFactorFromCombo());
+                for (int ch = 0; ch < _persistCarry.Length; ch++)
+                {
+                    if (_sources[ch] == null) continue;
+                    double[] window = new double[_displayWindowSamples];
+                    _persistCarry[ch].CopyTo(0, window, 0, _displayWindowSamples);
+                    _persistCarry[ch].RemoveRange(0, _displayWindowSamples);
+                    map.AddWindow(window);
+                }
+                minCarry = long.MaxValue;
+                for (int ch = 0; ch < _persistCarry.Length; ch++)
+                {
+                    if (_sources[ch] == null) continue;
+                    if (_persistCarry[ch].Count < minCarry) minCarry = _persistCarry[ch].Count;
+                }
+            }
+            RenderPersistenceHeatmap(0.0, _displayWindowSamples / _activeSampleRate);
+        }
+
+        // ==================================================================
         // Stage 4.4: cursors (A/B time · C/D voltage)
         // ==================================================================
         private void OnCursorsChanged(object sender, RoutedEventArgs e)
@@ -926,6 +1184,11 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateCursorReadout()
         {
             if (CursorReadoutText == null) return;
+            if (DisplayMode != 0)
+            {
+                CursorReadoutText.Text = "";   // cursors are a Y-T concept
+                return;
+            }
             bool vertical = CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true;
             bool horizontal = CursorsHorizontalCheck != null && CursorsHorizontalCheck.IsChecked == true;
             if (!vertical && !horizontal)
@@ -1138,6 +1401,7 @@ namespace Enf.OcsFFT.App.Views
         {
             Stop(null);
             ScopeChart.ClearAll();
+            ResetDisplayBuffers();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();

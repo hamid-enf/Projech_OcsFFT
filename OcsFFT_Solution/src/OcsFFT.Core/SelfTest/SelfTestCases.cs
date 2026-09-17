@@ -3495,4 +3495,98 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Display modes (stage 4.5): persistence histogram + X-Y lockstep
+    // decimation. Expectations verified by the Python mirror BEFORE these
+    // tests were written — the mirror's ACTUAL output is quoted (it caught
+    // two author mapping errors: the inclusive-top-edge shared bin, and
+    // dropped samples hitting nothing).
+    // ====================================================================
+    internal static class DisplayModeTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Display modes (persistence · X-Y)");
+
+            // --------------------------------------------------------------
+            // PersistenceMap.
+            // --------------------------------------------------------------
+            var map = new PersistenceMap(2, 4, -1.0, 1.0);
+            map.AddWindow(new double[] { 0.0, -0.5, 0.5, 1.0 });
+            SelfTest.Check(map.Grid[2, 0] == 1.0 && map.Grid[1, 0] == 1.0
+                && map.Grid[3, 1] == 2.0 && map.TotalHits == 4 && map.DroppedSamples == 0,
+                "window {0,-0.5,0.5,1.0} on 2x4 map: xbins 0,0,1,1; 0.5 AND the top edge 1.0 share the last y-bin (inclusive)",
+                "g[3,1]=" + map.Grid[3, 1]);
+
+            var map2 = new PersistenceMap(4, 4, -1.0, 1.0);
+            map2.AddWindow(new double[] { 2.0, -2.0, 0.0, 0.0, 0.1 });
+            SelfTest.Check(map2.TotalHits == 3 && map2.DroppedSamples == 2
+                && map2.Grid[2, 0] == 0.0 && map2.Grid[2, 1] == 1.0
+                && map2.Grid[2, 2] == 1.0 && map2.Grid[2, 3] == 1.0,
+                "out-of-range samples hit NOTHING (dropped=2); the kept samples land in xbins 1,2,3 (mirror actual)",
+                "g[2]=" + map2.Grid[2, 0] + "," + map2.Grid[2, 1] + "," + map2.Grid[2, 2] + "," + map2.Grid[2, 3]);
+
+            map2.Decay(0.5);
+            map2.AddWindow(new double[] { 0.0, 0.0 });
+            SelfTest.Check(map2.Grid[2, 0] == 1.0 && map2.Grid[2, 1] == 0.5
+                && map2.Grid[2, 2] == 1.5 && map2.Grid[2, 3] == 0.5
+                && Math.Abs(map2.Max() - 1.5) < 1e-12,
+                "decay x0.5 then a fresh 2-sample window (xbins 0 and 2): {1.0, 0.5, 1.5, 0.5}, max tracks",
+                "g[2]=" + map2.Grid[2, 0] + "," + map2.Grid[2, 1] + "," + map2.Grid[2, 2] + "," + map2.Grid[2, 3]);
+
+            var map3 = new PersistenceMap(8, 4, -1.0, 1.0);
+            map3.AddWindow(new double[] { 0.5 });
+            map3.AddWindow(new double[0]);
+            SelfTest.Check(map3.Grid[3, 0] == 1.0 && map3.TotalHits == 1,
+                "single-sample window -> xbin 0; an empty window is a no-op");
+            map3.Decay(1.0);
+            SelfTest.Check(map3.Grid[3, 0] == 1.0, "decay(1.0) = infinite persistence (no change)");
+            map3.Clear();
+            SelfTest.Check(map3.Max() == 0.0 && map3.TotalHits == 0 && map3.DroppedSamples == 0,
+                "Clear resets grid and both counters");
+
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new PersistenceMap(1, 4, -1.0, 1.0); }, "xBins < 2 rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new PersistenceMap(4, 1, -1.0, 1.0); }, "yBins < 2 rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new PersistenceMap(4, 4, 1.0, -1.0); }, "yMax <= yMin rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new PersistenceMap(4, 4, -1.0, 1.0).Decay(1.5); }, "decay factor > 1 rejected");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { new PersistenceMap(4, 4, -1.0, 1.0).AddWindow(null); }, "null window rejected");
+
+            // --------------------------------------------------------------
+            // XyFrame: lockstep decimation.
+            // --------------------------------------------------------------
+            double[] xs = new double[10];
+            double[] ys = new double[10];
+            for (int i = 0; i < 10; i++) { xs[i] = i; ys[i] = (double)i * i; }
+
+            double[] ox, oy;
+            XyFrame.Build(xs, ys, 100, out ox, out oy);
+            SelfTest.Check(ox.Length == 10 && oy.Length == 10 && ox[9] == 9.0 && oy[9] == 81.0,
+                "X-Y pair within maxPoints passes through identically");
+
+            XyFrame.Build(xs, ys, 4, out ox, out oy);
+            SelfTest.Check(ox.Length == 4 && oy.Length == 4
+                && ox[0] == 0.0 && ox[1] == 3.0 && ox[2] == 6.0 && ox[3] == 9.0
+                && oy[0] == 0.0 && oy[1] == 9.0 && oy[2] == 36.0 && oy[3] == 81.0,
+                "stride decimation keeps LOCKSTEP pairs: (0,0) (3,9) (6,36) (9,81) — never resampled independently");
+
+            XyFrame.Build(new double[] { 1.5 }, new double[] { 2.5 }, 4, out ox, out oy);
+            SelfTest.Check(ox.Length == 1 && ox[0] == 1.5 && oy[0] == 2.5,
+                "single-point pair passes through");
+            XyFrame.Build(new double[0], new double[0], 4, out ox, out oy);
+            SelfTest.Check(ox.Length == 0 && oy.Length == 0, "empty pair -> empty output");
+
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { double[] a, b; XyFrame.Build(new double[] { 1.0 }, new double[] { 1.0, 2.0 }, 4, out a, out b); },
+                "mismatched X-Y lengths rejected");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { double[] a, b; XyFrame.Build(xs, ys, 0, out a, out b); },
+                "maxPoints < 1 rejected");
+        }
+    }
+
 }
