@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | **0–5 ALL COMPLETE & ACCEPTED** (5.7 accepted on build R59d) · **Phase 6 UNLOCKED (next: Logic Analyzer + decoders)** · 7 transports designed-last · 8 licensing pending ENF decisions |
-| **What's next** | Phase 6 — Logic Analyzer + decoders (ROADMAP §6): digital capture from synthetic pattern sources → UART/I²C/SPI decoders (inline + tabular, Saleae pattern) → timing markers → pattern trigger + edge measurements → decoder plugin extension point. |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 delivered (R60, awaiting hands-on)** — remaining: UART (6.2), I²C, SPI, pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (first line `build R60 · 2026-09-18 · phase 6 · stage 6.1`; **664/0 without the DLL, 686/0 reference DLL, 687/0 CMSIS DLL** — console 686/708/709; new section "Logic analyzer core (6.1)" = 23 checks; workbench catalogue now 8) → Logic Analyzer walkthrough (Capture each source · drag A/B markers · lane stats table · Decode with Activity) → 6.1 acceptance. Then Arena: 6.2 UART decoder. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1494,6 +1494,21 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 - Deferred/recorded, NOT forgotten: ENF's end-of-project performance roadmap (live-tap FPS ~7 revisit); R21-deprioritized analysis extras (sub-bin interpolation, THD+N/SFDR/SNR, log axis, averaging); R32 diagonal-chirp visual.
 
 **Next session should** start Phase 6 per ROADMAP §6 (synthetic digital capture first — protocol-independent; then the UART/I²C/SPI decoders with the inline + tabular dual view).
+
+## Session 3.65 — 2026-09-18 — "R60: phase 6 opens — the logic-analyzer core + instrument (6.1)"
+
+**Phase 6 formally opened after the status refresh (3.64).** Stage 6.1 delivered in one round, mirror-first as always:
+
+1. **Core** (`LogicAnalyzer.cs`): LogicCapture + edge lists + per-lane statistics + snap-to-edge + seconds-between. Mirror61 verified every expectation first (and corrected one of its author's own — max pulse width 3, not 2).
+2. **Decoder extension point** (`Decoders/IDecoder.cs`): IDecoder/DecoderConfig (role-based pins, string options)/DecoderResult (rows + inline annotations, Error-not-throw for data problems). ActivityDecoder proves the path end-to-end. UART/I²C/SPI (6.2+) implement this interface with zero UI changes.
+3. **LogicAnalyzerWindow** — 8th instrument: finite captures from the four synthetic sources, A/B draggable edge-snapped markers with Δt + 1/Δt, lane statistics table, decoder tabular view. DigitalLaneChart gained the A/B time-marker API (the verified annotation pattern). Workbench catalogue 7→8 (test updated). Markers default ON via constructor (R59b lesson applied).
+4. `LogicAnalyzerTests` +23.
+
+**Suite expectations:** **664/0 no DLL (console 686) · 686/0 reference DLL (708) · 687/0 CMSIS DLL (709)**. Static sites 684. BuildInfo R60.
+
+**Next session should**
+1. ENF hands-on: self-test; Logic Analyzer window — Capture (try all 4 sources, depths), drag A/B markers on D1 of the counter (readout snaps to edges: 2/6/10…µs, Δt = 4 µs, 1/Δt = 250 kHz), lane statistics table sanity, Decode → Activity rows.
+2. Arena: 6.2 — UART decoder over IDecoder (baud config, start/stop/data bits, inline + tabular dual view).
 
 ---
 

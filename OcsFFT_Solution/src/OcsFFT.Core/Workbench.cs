@@ -34,6 +34,7 @@ namespace Enf.OcsFFT.Core
         public const string DigitalScope = "digital-scope";
         public const string FftAnalyzer = "fft-analyzer";
         public const string Spectrogram = "spectrogram";
+        public const string LogicAnalyzer = "logic-analyzer";
 
         /// <summary>One rail entry.</summary>
         public sealed class Instrument
@@ -58,6 +59,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(DigitalScope, "Digital Inputs D0..D9"),
             new Instrument(FftAnalyzer, "FFT Analyzer"),
             new Instrument(Spectrogram, "STFT Spectrogram"),
+            new Instrument(LogicAnalyzer, "Logic Analyzer"),
         };
 
         public static bool IsKnown(string id)

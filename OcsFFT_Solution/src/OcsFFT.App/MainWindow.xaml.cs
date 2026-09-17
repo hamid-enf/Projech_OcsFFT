@@ -889,6 +889,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.FftAnalyzerWindow(profile);
                 case WorkbenchInstruments.Spectrogram:
                     return new Enf.OcsFFT.App.Views.SpectrogramWindow(profile);
+                case WorkbenchInstruments.LogicAnalyzer:
+                    return new Enf.OcsFFT.App.Views.LogicAnalyzerWindow(profile);
                 default:
                     return null;   // the console lives in this window
             }

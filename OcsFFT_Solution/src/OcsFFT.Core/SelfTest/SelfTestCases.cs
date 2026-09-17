@@ -3071,7 +3071,7 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Instrument catalogue.
             // --------------------------------------------------------------
-            SelfTest.CheckEqual(7, WorkbenchInstruments.All.Length, "instrument catalogue has 7 entries");
+            SelfTest.CheckEqual(8, WorkbenchInstruments.All.Length, "instrument catalogue has 8 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -4415,6 +4415,150 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(tone != null && tone.Value > -4.6 && tone.Value < -4.3,
                 "CellDb: the 20-bin tone reads 20*log10(0.6) = -4.44 dB at its cell (Hann, exact bin, A=0.6 — ENF's run confirmed the engine; the old expectation forgot the 0.6 amplitude)",
                 tone == null ? "null" : tone.Value.ToString("F3", CultureInfo.InvariantCulture));
+        }
+    }
+
+    // ====================================================================
+    // Logic analyzer core (stage 6.1): captures, edge lists, per-lane
+    // timing statistics, snap-to-edge and the decoder extension point.
+    // Expectations verified by the independent Python mirror (mirror61)
+    // BEFORE these tests were written.
+    // ====================================================================
+    internal static class LogicAnalyzerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Logic analyzer core (6.1)");
+
+            // Crafted 16-sample stream, lane 0: 0×4, 1×2, 0×6, 1×3, 0×1.
+            var words = new uint[16];
+            for (int i = 4; i < 6; i++) words[i] = 1;
+            for (int i = 12; i < 15; i++) words[i] = 1;
+            const double Fs = 1000000.0;
+            var capture = new LogicCapture(words, Fs, 10);
+
+            // --------------------------------------------------------------
+            // Edge list (mirror V1/V2).
+            // --------------------------------------------------------------
+            EdgeList edges = LogicAnalyzer.Edges(capture, 0);
+            bool edgeOk = edges.Count == 4
+                && edges.Indices[0] == 4 && edges.Rising[0]
+                && edges.Indices[1] == 6 && !edges.Rising[1]
+                && edges.Indices[2] == 12 && edges.Rising[2]
+                && edges.Indices[3] == 15 && !edges.Rising[3];
+            SelfTest.Check(edgeOk,
+                "edge list: transitions at the FIRST sample of the new level, directions correct (mirror-exact 4/6/12/15)",
+                "count " + edges.Count);
+
+            EdgeList quiet = LogicAnalyzer.Edges(new LogicCapture(new uint[] { 1, 1, 1, 1 }, Fs, 10), 0);
+            SelfTest.Check(quiet.Count == 0,
+                "a constant lane never toggles; the capture's first sample is never an edge");
+            EdgeList tiny = LogicAnalyzer.Edges(new LogicCapture(new uint[] { 0, 1, 1, 0, 0 }, Fs, 10), 0);
+            SelfTest.Check(tiny.Count == 2 && tiny.Indices[0] == 1 && tiny.Rising[0]
+                && tiny.Indices[1] == 3 && !tiny.Rising[1],
+                "first sample excluded, later transitions exact (rising@1, falling@3)");
+
+            // --------------------------------------------------------------
+            // Per-lane statistics (mirror V3, all fields exact).
+            // --------------------------------------------------------------
+            LaneStats stats = LogicAnalyzer.Statistics(capture, 0);
+            SelfTest.Check(stats.EdgeCount == 4 && stats.RisingCount == 2 && stats.FallingCount == 2
+                && stats.HighFraction == 5.0 / 16.0
+                && stats.MinHighSamples == 2 && stats.MaxHighSamples == 3
+                && stats.MinLowSamples == 6 && stats.MaxLowSamples == 6
+                && stats.MinPeriodSamples == 8 && stats.MaxPeriodSamples == 8
+                && stats.FrequencyHz == 125000.0
+                && stats.FirstEdgeSample == 4 && stats.LastEdgeSample == 15,
+                "lane statistics: counts, high fraction 5/16, complete-pulse widths 2..3 high / 6 low, period 8, f = 125 kHz exactly (mirror-exact)",
+                "f " + stats.FrequencyHz.ToString("F0", CultureInfo.InvariantCulture) + " Hz");
+
+            LaneStats dc = LogicAnalyzer.Statistics(new LogicCapture(new uint[16], Fs, 10), 0);
+            SelfTest.Check(dc.EdgeCount == 0 && dc.FrequencyHz == 0.0 && dc.MinHighSamples == null
+                && dc.FirstEdgeSample == -1 && dc.HighFraction == 0.0,
+                "a lane that never toggles: zero edges, zero frequency, null widths — nothing invented");
+            var one = new uint[16];
+            for (int i = 8; i < 16; i++) one[i] = 1;
+            LaneStats single = LogicAnalyzer.Statistics(new LogicCapture(one, Fs, 10), 0);
+            SelfTest.Check(single.RisingCount == 1 && single.FrequencyHz == 0.0
+                && single.MinPeriodSamples == null && single.MinHighSamples == null,
+                "a single rising edge: frequency 0 (needs a rising PAIR), widths null");
+
+            // --------------------------------------------------------------
+            // Snap-to-edge (mirror V6: nearest, ties -> the EARLIER edge).
+            // --------------------------------------------------------------
+            SelfTest.Check(LogicAnalyzer.SnapToEdge(edges, 0) == 4
+                && LogicAnalyzer.SnapToEdge(edges, 5) == 4
+                && LogicAnalyzer.SnapToEdge(edges, 7) == 6
+                && LogicAnalyzer.SnapToEdge(edges, 13) == 12,
+                "snap-to-edge: nearest edge wins");
+            SelfTest.Check(LogicAnalyzer.SnapToEdge(new EdgeList(new long[] { 10, 20 }, new bool[] { true, false }), 15) == 10,
+                "snap-to-edge tie resolves to the EARLIER edge (deterministic)");
+            SelfTest.Check(LogicAnalyzer.SnapToEdge(quiet, 5) == -1,
+                "snap-to-edge on an edgeless lane -> -1 (honest)");
+            SelfTest.Check(LogicAnalyzer.SecondsBetween(capture, 6, 4) == 2e-6,
+                "seconds between samples: |b-a|/fs exact");
+
+            // --------------------------------------------------------------
+            // Capture validation + Level accessor.
+            // --------------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new LogicCapture(new uint[0], Fs, 10); },
+                "capture rejects empty words");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { new LogicCapture(words, 0.0, 10); },
+                "capture rejects fs <= 0");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { new LogicCapture(words, Fs, 11); },
+                "capture rejects lane counts above the 10-line catalogue");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { LogicAnalyzer.Edges(capture, 10); },
+                "edges rejects a lane outside the capture");
+            SelfTest.Check(capture.SampleCount == 16 && capture.Level(0, 4) == 1 && capture.Level(0, 3) == 0
+                && capture.Level(1, 4) == 0,
+                "Level accessor: bit k = lane k");
+
+            // --------------------------------------------------------------
+            // Decoder extension point + the Activity decoder.
+            // --------------------------------------------------------------
+            var activity = new Enf.OcsFFT.Core.Signals.Decoders.ActivityDecoder();
+            SelfTest.Check(activity.Name == "Activity" && activity.Pins.Length == 1
+                && activity.Pins[0].Role == "focus" && !activity.Pins[0].Required,
+                "ActivityDecoder: one OPTIONAL focus pin (role-based mapping)");
+
+            Enf.OcsFFT.Core.Signals.Decoders.DecoderResult result = activity.Decode(capture, null);
+            SelfTest.Check(result.Error == null && result.Rows.Count == 10,
+                "decode with no config: one activity row per lane (10), no error",
+                "rows " + result.Rows.Count);
+            bool lane0Ok = result.Rows[0].Kind == "activity"
+                && result.Rows[0].Text.Contains("4 edges")
+                && result.Rows[0].Text.Contains("125000 Hz")
+                && result.Annotations.Count > 0
+                && result.Annotations[0].Lane == 0
+                && result.Annotations[0].StartSeconds == 4e-6
+                && result.Annotations[0].EndSeconds == 15e-6;
+            SelfTest.Check(lane0Ok,
+                "activity row D0: 4 edges + f = 125000 Hz; annotation spans first..last edge (mirror-exact 4..15 us)",
+                result.Rows[0].Text);
+
+            var focused = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            focused.MapPin("focus", 0);
+            SelfTest.Check(activity.Decode(capture, focused).Rows.Count == 1,
+                "focus pin mapped -> a single lane decoded");
+
+            var badFocus = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            badFocus.MapPin("focus", 9);
+            SelfTest.Check(activity.Decode(capture, badFocus).Error != null,
+                "focus lane outside the capture -> DecoderResult.Error (decoders never throw for data)");
+
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { config.MapPin("x", 10); },
+                "config rejects lane 10");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { config.SetOption(" ", "v"); },
+                "config rejects a blank option key");
+            SelfTest.Check(config.LaneOf("unmapped") == null && config.Option("baud", "9600") == "9600",
+                "unmapped pin -> null; unset option -> the default");
         }
     }
 

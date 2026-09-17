@@ -1,0 +1,233 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / LogicAnalyzer.cs
+// ---------------------------------------------------------------------------
+// Stage 6.1: the LOGIC ANALYZER core — a finite digital capture plus the
+// edge/transition layer that timing measurements and the protocol decoders
+// are built on (phase 6). Semantics verified by the independent Python
+// mirror (mirror61) BEFORE this file was written:
+//
+//   * a capture is words[sample] (uint, bit k = lane k level) + fs;
+//   * an EDGE at index i = the FIRST SAMPLE of the NEW level (the same
+//     rule the digital lane triggers use — "lane D1 rising fires at 2"),
+//     i.e. level[i] != level[i-1]; the capture's first sample is never
+//     an edge;
+//   * pulse widths only between OPPOSITE, COMPLETE edge pairs (the first
+//     level before the first edge and any trailing incomplete pulse are
+//     not invented);
+//   * frequency = (risingCount - 1) / (lastRising - firstRising) / fs —
+//     measured between rising edges, 0.0 when fewer than two;
+//   * snap-to-edge: the NEAREST edge, ties resolved to the EARLIER edge
+//     (deterministic), -1 when the lane has no edges.
+// =====================================================================
+
+using System;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>A finite digital capture: one uint per sample, bit k = lane k.</summary>
+    public sealed class LogicCapture
+    {
+        /// <summary>Maximum lanes (the channel catalogue's 10 digital lines).</summary>
+        public const int MaxLanes = 10;
+
+        /// <summary>Bus words, one per sample step.</summary>
+        public readonly uint[] Words;
+        /// <summary>Sample rate in Hz.</summary>
+        public readonly double SampleRateHz;
+        /// <summary>Active lane count (bit 0..LaneCount-1).</summary>
+        public readonly int LaneCount;
+
+        public LogicCapture(uint[] words, double sampleRateHz, int laneCount)
+        {
+            if (words == null || words.Length == 0)
+            {
+                throw new ArgumentException("A logic capture needs at least one sample.");
+            }
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (laneCount < 1 || laneCount > MaxLanes)
+            {
+                throw new ArgumentOutOfRangeException("laneCount", "Lane count must be 1..10.");
+            }
+            Words = words;
+            SampleRateHz = sampleRateHz;
+            LaneCount = laneCount;
+        }
+
+        /// <summary>Number of samples.</summary>
+        public int SampleCount { get { return Words.Length; } }
+
+        /// <summary>Level (0/1) of a lane at a sample.</summary>
+        public int Level(int lane, int sample)
+        {
+            if (lane < 0 || lane >= LaneCount) throw new ArgumentOutOfRangeException("lane");
+            if (sample < 0 || sample >= Words.Length) throw new ArgumentOutOfRangeException("sample");
+            return (int)((Words[sample] >> lane) & 1u);
+        }
+    }
+
+    /// <summary>The transition list of one lane (indices into the capture).</summary>
+    public sealed class EdgeList
+    {
+        /// <summary>Sample index of each edge (the first sample of the new level).</summary>
+        public readonly long[] Indices;
+        /// <summary>true = rising, per edge.</summary>
+        public readonly bool[] Rising;
+        public EdgeList(long[] indices, bool[] rising)
+        {
+            Indices = indices;
+            Rising = rising;
+        }
+        /// <summary>Edge count.</summary>
+        public int Count { get { return Indices.Length; } }
+    }
+
+    /// <summary>Per-lane timing statistics (null = not measurable, never invented).</summary>
+    public sealed class LaneStats
+    {
+        public int EdgeCount;
+        public int RisingCount;
+        public int FallingCount;
+        /// <summary>High samples / total samples over the whole capture.</summary>
+        public double HighFraction;
+        /// <summary>Measured between the first and last RISING edge; 0.0 when fewer than two.</summary>
+        public double FrequencyHz;
+        /// <summary>Shortest COMPLETE high pulse in samples; null when none.</summary>
+        public int? MinHighSamples;
+        public int? MaxHighSamples;
+        /// <summary>Shortest COMPLETE low pulse in samples; null when none.</summary>
+        public int? MinLowSamples;
+        public int? MaxLowSamples;
+        /// <summary>Shortest rising-to-rising period in samples; null when none.</summary>
+        public int? MinPeriodSamples;
+        public int? MaxPeriodSamples;
+        /// <summary>First edge sample, -1 when the lane never toggles.</summary>
+        public long FirstEdgeSample;
+        /// <summary>Last edge sample, -1 when the lane never toggles.</summary>
+        public long LastEdgeSample;
+    }
+
+    public static class LogicAnalyzer
+    {
+        /// <summary>
+        /// The transition list of a lane: index i is an edge when
+        /// level[i] != level[i-1] (the first sample is never an edge).
+        /// </summary>
+        public static EdgeList Edges(LogicCapture capture, int lane)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            if (lane < 0 || lane >= capture.LaneCount) throw new ArgumentOutOfRangeException("lane");
+            uint[] words = capture.Words;
+            uint mask = 1u << lane;
+            var indices = new System.Collections.Generic.List<long>();
+            var rising = new System.Collections.Generic.List<bool>();
+            bool prev = (words[0] & mask) != 0u;
+            for (int i = 1; i < words.Length; i++)
+            {
+                bool level = (words[i] & mask) != 0u;
+                if (level != prev)
+                {
+                    indices.Add(i);
+                    rising.Add(level);
+                    prev = level;
+                }
+            }
+            return new EdgeList(indices.ToArray(), rising.ToArray());
+        }
+
+        /// <summary>Per-lane statistics (see LaneStats; nulls = not measurable).</summary>
+        public static LaneStats Statistics(LogicCapture capture, int lane)
+        {
+            EdgeList edges = Edges(capture, lane);
+            int risingCount = 0;
+            foreach (bool r in edges.Rising) { if (r) risingCount++; }
+            var stats = new LaneStats
+            {
+                EdgeCount = edges.Count,
+                RisingCount = risingCount,
+                FallingCount = edges.Count - risingCount,
+                FirstEdgeSample = edges.Count > 0 ? edges.Indices[0] : -1,
+                LastEdgeSample = edges.Count > 0 ? edges.Indices[edges.Count - 1] : -1
+            };
+
+            uint[] words = capture.Words;
+            uint mask = 1u << lane;
+            long highs = 0;
+            for (int i = 0; i < words.Length; i++)
+            {
+                if ((words[i] & mask) != 0u) highs++;
+            }
+            stats.HighFraction = (double)highs / words.Length;
+
+            // Complete opposite-edge pulse widths + rising-to-rising periods.
+            int? minHigh = null, maxHigh = null, minLow = null, maxLow = null;
+            for (int e = 0; e + 1 < edges.Count; e++)
+            {
+                long width = edges.Indices[e + 1] - edges.Indices[e];
+                if (edges.Rising[e])   // rising -> falling = high pulse
+                {
+                    if (minHigh == null || width < minHigh.Value) minHigh = (int)width;
+                    if (maxHigh == null || width > maxHigh.Value) maxHigh = (int)width;
+                }
+                else                   // falling -> rising = low pulse
+                {
+                    if (minLow == null || width < minLow.Value) minLow = (int)width;
+                    if (maxLow == null || width > maxLow.Value) maxLow = (int)width;
+                }
+            }
+            stats.MinHighSamples = minHigh;
+            stats.MaxHighSamples = maxHigh;
+            stats.MinLowSamples = minLow;
+            stats.MaxLowSamples = maxLow;
+
+            long firstRising = -1, lastRising = -1;
+            int? minPeriod = null, maxPeriod = null;
+            for (int e = 0; e < edges.Count; e++)
+            {
+                if (!edges.Rising[e]) continue;
+                if (firstRising < 0) firstRising = edges.Indices[e];
+                if (lastRising >= 0)
+                {
+                    long period = edges.Indices[e] - lastRising;
+                    if (minPeriod == null || period < minPeriod.Value) minPeriod = (int)period;
+                    if (maxPeriod == null || period > maxPeriod.Value) maxPeriod = (int)period;
+                }
+                lastRising = edges.Indices[e];
+            }
+            stats.MinPeriodSamples = minPeriod;
+            stats.MaxPeriodSamples = maxPeriod;
+            stats.FrequencyHz = risingCount >= 2 && lastRising > firstRising
+                ? (risingCount - 1) / ((double)(lastRising - firstRising) / capture.SampleRateHz)
+                : 0.0;
+            return stats;
+        }
+
+        /// <summary>
+        /// The edge NEAREST to a sample (ties resolve to the EARLIER edge);
+        /// -1 when the lane has no edges.
+        /// </summary>
+        public static long SnapToEdge(EdgeList edges, long sample)
+        {
+            if (edges == null) throw new ArgumentNullException("edges");
+            if (edges.Count == 0) return -1;
+            long best = edges.Indices[0];
+            long bestDistance = Math.Abs(best - sample);
+            for (int i = 1; i < edges.Count; i++)
+            {
+                long distance = Math.Abs(edges.Indices[i] - sample);
+                if (distance < bestDistance)
+                {
+                    best = edges.Indices[i];
+                    bestDistance = distance;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>|b - a| in seconds.</summary>
+        public static double SecondsBetween(LogicCapture capture, long a, long b)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            return Math.Abs(b - a) / capture.SampleRateHz;
+        }
+    }
+}

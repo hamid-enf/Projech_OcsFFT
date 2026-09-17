@@ -195,12 +195,16 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 **Acceptance:** known synthetic signals produce analytically correct spectra (test vectors: single tone at bin centre → exact amplitude; twin tones → resolvable per window choice); edited spectrum round-trips through IFFT with documented error bounds; user performs a notch-filter edit end-to-end.
 
-## Phase 6 — Logic Analyzer + decoders 🟨 NEXT — the R34 hold is LIFTED (2026-09-17): every Phase 3–5 item is delivered and accepted
+## Phase 6 — Logic Analyzer + decoders 🟨 in progress — the R34 hold is LIFTED (2026-09-17): every Phase 3–5 item is delivered and accepted
 
-- [ ] Digital channel capture (from synthetic pattern sources first — protocol-independent)
-- [ ] UART/I²C/SPI decoders (inline + tabular dual view — Saleae pattern); timing markers
-- [ ] Pattern trigger; measurements between edges
-- [ ] Extension point design for future decoder plugins (Saleae HLA model as reference)
+- [x] **Stage 6.1 delivered (2026-09-18, R60): the logic-analyzer core + instrument — capture, edges, timing markers, lane statistics, decoder extension point.**
+  - `Core/Signals/LogicAnalyzer.cs` — `LogicCapture` (finite words+fs snapshot, 1..10 lanes), `LogicAnalyzer.Edges` (transition list; an edge = the FIRST sample of the new level — the same rule as the digital lane triggers; the capture's first sample is never an edge), `Statistics` (per-lane: edge/rising/falling counts, high fraction, COMPLETE-pulse min/max high/low widths, min/max rising-to-rising period, measured frequency = (rising−1)/span — nothing invented for incomplete pulses; 0.0/null when unmeasurable), `SnapToEdge` (nearest edge, ties → the EARLIER edge, −1 when edgeless), `SecondsBetween`. All expectations verified by the Python mirror (mirror61) before the C# existed — the mirror even caught a wrong max-pulse expectation of its own author.
+  - `Core/Signals/Decoders/IDecoder.cs` — the EXTENSION POINT (Saleae HLA model): `IDecoder` = pure function (LogicCapture, DecoderConfig) → DecoderResult {rows, inline annotations}; role-based pin mapping (`MapPin("rx", 3)`), free string options; decoders NEVER throw for data reasons — errors go to `DecoderResult.Error`. First built-in decoder: **ActivityDecoder** (per-lane edge counts, measured frequency, active span, optional focus pin) — proves the whole path end-to-end.
+  - **LogicAnalyzerWindow** — the 8th workbench instrument: finite captures (1k/10k/100k words @ 1 MS/s) from Counter / Walking-one / seeded Random / per-line PWM (the same Core generators as the digital scope), edge-preserving lane rendering (DigitalLaneChart), **draggable A/B time markers** (amber/cyan, the verified annotation pattern) snapped to the selected lane's edges with a live Δt + 1/Δt readout, a per-lane statistics table (edges/↑/↓/f/min-max widths/high %), and the decoder tabular view (inline overlays arrive with the protocol decoders). The markers default ON is set in the constructor — never `IsChecked="True"` in XAML (the R59b lesson).
+  - `LogicAnalyzerTests` +23 (mirror-exact edge lists/statistics/snap, degenerate lanes, validation, decoder framework + Activity + focus pin + config errors); workbench catalogue test 7 → 8 instruments. Suite expectations: **in-app 664/0 without the DLL (console 686), 686/0 reference DLL (708), 687/0 CMSIS DLL (709)**. BuildInfo R60.
+- [ ] Stage 6.2+: UART decoder (inline + tabular dual view — Saleae pattern); then I²C, SPI
+- [ ] Pattern trigger; measurements between edges (edge-snapped A/B delivered in 6.1; the trigger integration is 6.x)
+- [x] Extension point design for future decoder plugins (Saleae HLA model as reference) — delivered in 6.1 (IDecoder/DecoderConfig/DecoderResult + ActivityDecoder)
 
 ## Phase 7 — Hardware transports (serial framing → Ethernet) 🔲 **DESIGNED LAST — by explicit ENF decision**
 

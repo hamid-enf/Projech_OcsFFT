@@ -91,6 +91,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Deep memory", DeepMemoryTests.Run);
             RunCase("Serial tap", SerialTapTests.Run);
             RunCase("Scope export", ScopeExportTests.Run);
+            RunCase("Logic analyzer", LogicAnalyzerTests.Run);
 
             var result = new SelfTestResult
             {

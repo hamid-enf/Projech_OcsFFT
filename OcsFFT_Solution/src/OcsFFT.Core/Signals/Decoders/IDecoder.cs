@@ -1,0 +1,196 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / Decoders / IDecoder.cs
+// ---------------------------------------------------------------------------
+// Stage 6.1: the protocol-decoder EXTENSION POINT (the Saleae HLA model as
+// reference). A decoder is a pure function of (LogicCapture, DecoderConfig)
+// -> DecoderResult: tabular rows (start/end/kind/text) + inline lane
+// annotations (start/end/lane/label). The first built-in decoder
+// (ActivityDecoder) proves the whole path end-to-end; UART / I2C / SPI
+// (stages 6.2+) implement this same interface — no UI changes needed per
+// protocol, which is exactly the extension-point requirement.
+//
+// Design rules:
+//   * decoders NEVER throw for data reasons — a bad config or an
+//     undecodable capture returns DecoderResult with Error set (the
+//     honest-error rule of the whole app);
+//   * argument-null still throws (programmer error);
+//   * pin mapping is BY ROLE ("rx", "scl"...) through DecoderConfig, so
+//     the same decoder serves any lane assignment.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Core.Signals.Decoders
+{
+    /// <summary>A named decoder input pin (role on the bus, not a lane number).</summary>
+    public sealed class DecoderPin
+    {
+        /// <summary>Role name, e.g. "rx", "scl", "mosi".</summary>
+        public readonly string Role;
+        /// <summary>Must the pin be mapped before decoding?</summary>
+        public readonly bool Required;
+        public DecoderPin(string role, bool required)
+        {
+            if (string.IsNullOrWhiteSpace(role)) throw new ArgumentException("Pin role must not be blank.");
+            Role = role;
+            Required = required;
+        }
+    }
+
+    /// <summary>Decoder configuration: role -> lane mapping + free string options.</summary>
+    public sealed class DecoderConfig
+    {
+        private readonly Dictionary<string, int> _pinLane = new Dictionary<string, int>();
+        private readonly Dictionary<string, string> _options = new Dictionary<string, string>();
+
+        /// <summary>Number of pins mapped.</summary>
+        public int PinCount { get { return _pinLane.Count; } }
+
+        /// <summary>Map a role to a lane (0..9).</summary>
+        public void MapPin(string role, int lane)
+        {
+            if (string.IsNullOrWhiteSpace(role)) throw new ArgumentException("Pin role must not be blank.");
+            if (lane < 0 || lane > LogicCapture.MaxLanes - 1)
+            {
+                throw new ArgumentOutOfRangeException("lane", "Lane must be 0..9.");
+            }
+            _pinLane[role] = lane;
+        }
+
+        /// <summary>The mapped lane of a role; null when unmapped.</summary>
+        public int? LaneOf(string role)
+        {
+            int lane;
+            return _pinLane.TryGetValue(role, out lane) ? lane : (int?)null;
+        }
+
+        /// <summary>Set a free-form option (e.g. "baud" = "115200").</summary>
+        public void SetOption(string key, string value)
+        {
+            if (string.IsNullOrWhiteSpace(key)) throw new ArgumentException("Option key must not be blank.");
+            _options[key] = value ?? "";
+        }
+
+        /// <summary>An option value, or the default when unset.</summary>
+        public string Option(string key, string fallback)
+        {
+            string value;
+            return _options.TryGetValue(key, out value) ? value : fallback;
+        }
+    }
+
+    /// <summary>One decoded row for the tabular view.</summary>
+    public sealed class DecoderRow
+    {
+        public readonly double StartSeconds;
+        public readonly double EndSeconds;
+        /// <summary>Row kind, e.g. "activity", "byte", "start".</summary>
+        public readonly string Kind;
+        public readonly string Text;
+        public DecoderRow(double startSeconds, double endSeconds, string kind, string text)
+        {
+            StartSeconds = startSeconds;
+            EndSeconds = endSeconds;
+            Kind = kind ?? "";
+            Text = text ?? "";
+        }
+    }
+
+    /// <summary>One inline overlay on a lane.</summary>
+    public sealed class DecoderAnnotation
+    {
+        public readonly double StartSeconds;
+        public readonly double EndSeconds;
+        public readonly int Lane;
+        public readonly string Label;
+        public DecoderAnnotation(double startSeconds, double endSeconds, int lane, string label)
+        {
+            StartSeconds = startSeconds;
+            EndSeconds = endSeconds;
+            Lane = lane;
+            Label = label ?? "";
+        }
+    }
+
+    /// <summary>Decode output: rows for the table, annotations for the lanes.</summary>
+    public sealed class DecoderResult
+    {
+        public readonly List<DecoderRow> Rows = new List<DecoderRow>();
+        public readonly List<DecoderAnnotation> Annotations = new List<DecoderAnnotation>();
+        /// <summary>Null when the decode succeeded; a human-readable reason otherwise.</summary>
+        public string Error;
+    }
+
+    /// <summary>A protocol decoder over a logic capture (the phase-6 extension point).</summary>
+    public interface IDecoder
+    {
+        /// <summary>Display name, e.g. "UART".</summary>
+        string Name { get; }
+        /// <summary>One-line description for the UI.</summary>
+        string Description { get; }
+        /// <summary>The pins this decoder wants (roles).</summary>
+        DecoderPin[] Pins { get; }
+        /// <summary>Decode a capture. Data errors go to DecoderResult.Error — never thrown.</summary>
+        DecoderResult Decode(LogicCapture capture, DecoderConfig config);
+    }
+
+    /// <summary>
+    /// The first built-in decoder: per-lane ACTIVITY — edge counts, measured
+    /// frequency and first/last activity, one row per lane plus an annotation
+    /// spanning each lane's active region. Protocol-independent; proves the
+    /// extension point end-to-end (stage 6.1).
+    /// </summary>
+    public sealed class ActivityDecoder : IDecoder
+    {
+        /// <summary>Optional pin: when "focus" is mapped, decode that lane only.</summary>
+        public const string FocusPin = "focus";
+
+        public string Name { get { return "Activity"; } }
+        public string Description
+        {
+            get { return "Per-lane activity: edge count, measured frequency, active span. Protocol-independent."; }
+        }
+        public DecoderPin[] Pins
+        {
+            get { return new[] { new DecoderPin(FocusPin, false) }; }
+        }
+
+        public DecoderResult Decode(LogicCapture capture, DecoderConfig config)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            var result = new DecoderResult();
+            if (config == null) config = new DecoderConfig();
+
+            int? focus = config.LaneOf(FocusPin);
+            if (focus != null && (focus.Value < 0 || focus.Value >= capture.LaneCount))
+            {
+                result.Error = "Focus lane " + focus.Value + " is outside this capture's 0.."
+                    + (capture.LaneCount - 1) + " lanes.";
+                return result;
+            }
+
+            double fs = capture.SampleRateHz;
+            for (int lane = 0; lane < capture.LaneCount; lane++)
+            {
+                if (focus != null && lane != focus.Value) continue;
+                EdgeList edges = LogicAnalyzer.Edges(capture, lane);
+                LaneStats stats = LogicAnalyzer.Statistics(capture, lane);
+                double first = stats.FirstEdgeSample >= 0 ? stats.FirstEdgeSample / fs : 0.0;
+                double last = stats.LastEdgeSample >= 0 ? stats.LastEdgeSample / fs : (capture.SampleCount - 1) / fs;
+                string frequency = stats.FrequencyHz > 0
+                    ? stats.FrequencyHz.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " Hz"
+                    : "—";
+                result.Rows.Add(new DecoderRow(first, last, "activity",
+                    "D" + lane + ": " + stats.EdgeCount + " edges · " + stats.RisingCount + "↑ " + stats.FallingCount
+                    + "↓ · f ≈ " + frequency));
+                if (stats.EdgeCount > 0)
+                {
+                    result.Annotations.Add(new DecoderAnnotation(first, last, lane,
+                        stats.EdgeCount + " edges"));
+                }
+            }
+            return result;
+        }
+    }
+}

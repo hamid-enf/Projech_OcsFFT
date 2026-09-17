@@ -15,6 +15,7 @@
 using System;
 using System.Windows.Controls;
 using SciChart.Charting.Model.DataSeries;
+using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
 using SciChart.Charting.Visuals.RenderableSeries;
 using SciChart.Data.Model;
@@ -33,6 +34,11 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly double[][] _scratchX = new double[LaneCount][];
         private readonly double[][] _scratchY = new double[LaneCount][];
         private long _position;
+
+        // Stage 6.1: draggable A/B time markers (amber/cyan) — the same
+        // verified annotation pattern as SimpleHeatmapChart (IsEditable +
+        // XyDirection.XDirection + typed DragDelta/DragEnded handlers).
+        private readonly VerticalLineAnnotation[] _timeMarkers = new VerticalLineAnnotation[2];
 
         public DigitalLaneChart()
         {
@@ -134,6 +140,72 @@ namespace Enf.OcsFFT.Charting.Views
             _position += words.Length;
         }
 
+        /// <summary>Raised while/after a time marker is dragged (slot, seconds).</summary>
+        public event Action<int, double> TimeMarkerMoved;
+
+        /// <summary>
+        /// Add draggable time marker slot 0 (A, amber) or 1 (B, cyan) at the
+        /// given seconds; replaces any existing marker in that slot.
+        /// </summary>
+        public void AddTimeMarker(int slot, double seconds)
+        {
+            if (slot < 0 || slot > 1) throw new ArgumentOutOfRangeException("slot");
+            if (seconds < 0) throw new ArgumentOutOfRangeException("seconds");
+            RemoveTimeMarker(slot);
+            byte r = slot == 0 ? (byte)0xFF : (byte)0x4D;
+            byte g = slot == 0 ? (byte)0xB8 : (byte)0xC3;
+            byte b = slot == 0 ? (byte)0x3D : (byte)0xFF;
+            var marker = new VerticalLineAnnotation
+            {
+                X1 = seconds,
+                IsEditable = true,
+                DragDirections = SciChart.Charting.XyDirection.XDirection,
+                Stroke = new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromRgb(r, g, b)),
+                StrokeThickness = 1
+            };
+            marker.DragDelta += delegate { OnTimeMarkerMoved(slot); };
+            marker.DragEnded += delegate { OnTimeMarkerMoved(slot); };
+            _timeMarkers[slot] = marker;
+            Chart.Annotations.Add(marker);
+        }
+
+        /// <summary>The marker's current position (seconds); null when absent.</summary>
+        public double? TimeMarkerPosition(int slot)
+        {
+            if (slot < 0 || slot > 1) throw new ArgumentOutOfRangeException("slot");
+            if (_timeMarkers[slot] == null) return null;
+            try { return Convert.ToDouble(_timeMarkers[slot].X1); }
+            catch (Exception) { return null; }
+        }
+
+        public void RemoveTimeMarker(int slot)
+        {
+            if (slot < 0 || slot > 1) throw new ArgumentOutOfRangeException("slot");
+            if (_timeMarkers[slot] != null)
+            {
+                Chart.Annotations.Remove(_timeMarkers[slot]);
+                _timeMarkers[slot] = null;
+            }
+        }
+
+        /// <summary>Remove both time markers.</summary>
+        public void RemoveTimeMarkers()
+        {
+            RemoveTimeMarker(0);
+            RemoveTimeMarker(1);
+        }
+
+        private void OnTimeMarkerMoved(int slot)
+        {
+            double? t = TimeMarkerPosition(slot);
+            if (t != null)
+            {
+                var h = TimeMarkerMoved;
+                if (h != null) h(slot, t.Value);
+            }
+        }
+
         /// <summary>Detach all lane data (chart goes blank; nothing retained).</summary>
         public void ClearAll()
         {
@@ -143,6 +215,7 @@ namespace Enf.OcsFFT.Charting.Views
                 _hasLastLevel[i] = false;
             }
             _position = 0;
+            RemoveTimeMarkers();
         }
 
         private static int LevelOf(uint word, int lane)
