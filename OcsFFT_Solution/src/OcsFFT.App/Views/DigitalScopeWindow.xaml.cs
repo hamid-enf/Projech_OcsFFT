@@ -172,6 +172,7 @@ namespace Enf.OcsFFT.App.Views
             HintText.Text = "";
             _streamTimer.Start();
             UpdateStatus();
+            ReportWorkbenchBusy();
         }
 
         private bool TryBuildGenerator(out string error)
@@ -243,6 +244,14 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = reason;
             }
             UpdateStatus();
+            ReportWorkbenchBusy();
+        }
+
+        /// <summary>Stage 3.9: report the running state to the workbench rail.</summary>
+        private void ReportWorkbenchBusy()
+        {
+            Workbench.Current.SetBusy(WorkbenchInstruments.DigitalScope, _running,
+                _running ? "acquiring" : null);
         }
 
         // ==================================================================
@@ -377,6 +386,7 @@ namespace Enf.OcsFFT.App.Views
             _streamTimer.Stop();
             _statusTimer.Stop();
             CompositionTarget.Rendering -= OnCompositionFrame;
+            ReportWorkbenchBusy();
         }
 
         // ==================================================================

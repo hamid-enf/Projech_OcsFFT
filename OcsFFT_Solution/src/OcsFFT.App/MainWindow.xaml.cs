@@ -15,6 +15,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Core;
@@ -41,6 +42,12 @@ namespace Enf.OcsFFT.App
         private string _lastActiveProfileId = "";
         private HardwareCapabilities _hardware;
 
+        // Stage 3.9 workbench shell: single-instance instrument windows +
+        // live busy states on the rail. Keyed by WorkbenchInstruments ids.
+        private readonly Dictionary<string, Window> _instrumentWindows = new Dictionary<string, Window>();
+        private readonly Dictionary<string, TextBlock> _railStatus = new Dictionary<string, TextBlock>();
+        private readonly Dictionary<string, Ellipse> _railDots = new Dictionary<string, Ellipse>();
+
         public MainWindow()
         {
             var app = (App)Application.Current;
@@ -48,6 +55,10 @@ namespace Enf.OcsFFT.App
             _store = app.Store;
 
             InitializeComponent();
+
+            // ---- workbench rail (stage 3.9): instruments + live busy dots ----
+            BuildInstrumentRail();
+            Workbench.Current.BusyChanged += OnWorkbenchBusyChanged;
 
             // ---- send history (owned by the active profile) ----
             _history = new SendHistory(_config.Commands.HistoryLimit);
@@ -760,76 +771,199 @@ namespace Enf.OcsFFT.App
             demo.Show();
         }
 
+        // ==================================================================
+        // Workbench shell (stage 3.9): rail + single-instance instruments +
+        // live busy states (WaveForms pattern).
+        // ==================================================================
+        private void BuildInstrumentRail()
+        {
+            foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
+            {
+                var dot = new Ellipse
+                {
+                    Width = 9,
+                    Height = 9,
+                    Fill = RailBrush("Brush.Accent", Brushes.Orange),
+                    Opacity = 0.25,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var title = new TextBlock
+                {
+                    Text = instrument.Label,
+                    Foreground = RailBrush("Brush.Text", Brushes.White)
+                };
+                var status = new TextBlock
+                {
+                    Text = instrument.Id == WorkbenchInstruments.Console ? "this window" : "idle",
+                    FontSize = 10.5,
+                    Foreground = RailBrush("Brush.TextDim", Brushes.Gray)
+                };
+                var text = new StackPanel { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                text.Children.Add(title);
+                text.Children.Add(status);
+
+                var row = new DockPanel();
+                dot.SetValue(DockPanel.DockProperty, Dock.Left);
+                row.Children.Add(dot);
+                row.Children.Add(text);
+
+                var button = new Button
+                {
+                    Tag = instrument.Id,
+                    Content = row,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Margin = new Thickness(0, 1, 0, 1),
+                    Padding = new Thickness(6, 5, 6, 5),
+                    ToolTip = instrument.Id == WorkbenchInstruments.Console
+                        ? "The serial console (this window)"
+                        : "Open / focus " + instrument.Label
+                };
+                button.Click += OnInstrumentRailClick;
+                InstrumentRail.Children.Add(button);
+                _railStatus[instrument.Id] = status;
+                _railDots[instrument.Id] = dot;
+            }
+        }
+
+        private System.Windows.Media.Brush RailBrush(string key, System.Windows.Media.Brush fallback)
+        {
+            object found = TryFindResource(key);
+            return found as System.Windows.Media.Brush ?? fallback;
+        }
+
+        private void OnInstrumentRailClick(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            string id = button != null ? button.Tag as string : null;
+            if (string.IsNullOrEmpty(id)) return;
+            if (id == WorkbenchInstruments.Console)
+            {
+                Activate();
+                return;
+            }
+            ShowInstrument(id);
+        }
+
+        /// <summary>Single-instance semantics: focus an open window, or create it once.</summary>
+        private void ShowInstrument(string id)
+        {
+            Window existing;
+            if (_instrumentWindows.TryGetValue(id, out existing) && existing.IsLoaded)
+            {
+                existing.Activate();
+                existing.Focus();
+                UpdateRail();
+                return;
+            }
+
+            Window window = CreateInstrumentWindow(id);
+            if (window == null) return;
+            window.Owner = this;
+            window.Closed += delegate
+            {
+                _instrumentWindows.Remove(id);
+                UpdateRail();
+            };
+            _instrumentWindows[id] = window;
+            window.Show();
+            UpdateRail();
+        }
+
+        private Window CreateInstrumentWindow(string id)
+        {
+            var profile = PerformanceProfile.For(_config.Performance.Tier, _hardware);
+            switch (id)
+            {
+                case WorkbenchInstruments.SignalLab:
+                    return new Enf.OcsFFT.App.Views.SignalLabWindow(profile);
+                case WorkbenchInstruments.ArbEditor:
+                    return new Enf.OcsFFT.App.Views.ArbWaveEditorWindow(profile);
+                case WorkbenchInstruments.Oscilloscope:
+                    return new Enf.OcsFFT.App.Views.OscilloscopeWindow(profile);
+                case WorkbenchInstruments.DigitalScope:
+                    return new Enf.OcsFFT.App.Views.DigitalScopeWindow(profile);
+                case WorkbenchInstruments.FftAnalyzer:
+                    return new Enf.OcsFFT.App.Views.FftAnalyzerWindow(profile);
+                case WorkbenchInstruments.Spectrogram:
+                    return new Enf.OcsFFT.App.Views.SpectrogramWindow(profile);
+                default:
+                    return null;   // the console lives in this window
+            }
+        }
+
+        private void OnWorkbenchBusyChanged(object sender, BusyChangedEventArgs e)
+        {
+            if (Dispatcher.CheckAccess()) UpdateRail();
+            else Dispatcher.BeginInvoke(new Action(UpdateRail));
+        }
+
+        /// <summary>Refresh every rail row: dot (busy), status text (idle/open/busy · reason).</summary>
+        private void UpdateRail()
+        {
+            foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
+            {
+                TextBlock status;
+                Ellipse dot;
+                if (!_railStatus.TryGetValue(instrument.Id, out status)
+                    || !_railDots.TryGetValue(instrument.Id, out dot)) continue;
+
+                if (instrument.Id == WorkbenchInstruments.Console)
+                {
+                    status.Text = "this window";
+                    continue;
+                }
+
+                bool busy = Workbench.Current.IsBusy(instrument.Id);
+                string reason = Workbench.Current.BusyReason(instrument.Id);
+                Window open;
+                bool isOpen = _instrumentWindows.TryGetValue(instrument.Id, out open) && open.IsLoaded;
+                dot.Opacity = busy ? 1.0 : 0.25;
+                status.Text = busy
+                    ? "busy · " + reason
+                    : (isOpen ? "open" : "idle");
+            }
+        }
+
         private void OnOscilloscope(object sender, RoutedEventArgs e)
         {
             // Phase 4 analog instrument: CH1..CH4 rolling scope with live
             // measurements (synthetic test sources until Phase 7).
-            var window = new Enf.OcsFFT.App.Views.OscilloscopeWindow(
-                PerformanceProfile.For(_config.Performance.Tier, _hardware))
-            {
-                Owner = this
-            };
-            window.Show();
+            ShowInstrument(WorkbenchInstruments.Oscilloscope);
         }
 
         private void OnDigitalScope(object sender, RoutedEventArgs e)
         {
             // Phase 4 digital instrument: D0..D9 logic lanes from a
             // synthetic bus source (per-line PWM / test patterns).
-            var window = new Enf.OcsFFT.App.Views.DigitalScopeWindow(
-                PerformanceProfile.For(_config.Performance.Tier, _hardware))
-            {
-                Owner = this
-            };
-            window.Show();
+            ShowInstrument(WorkbenchInstruments.DigitalScope);
         }
 
         private void OnFftAnalyzer(object sender, RoutedEventArgs e)
         {
             // Phase 5 flagship instrument: spectrum analysis (stage 5.1)
             // over the FFTA-aligned host engine; editor + STFT follow.
-            var window = new Enf.OcsFFT.App.Views.FftAnalyzerWindow(
-                PerformanceProfile.For(_config.Performance.Tier, _hardware))
-            {
-                Owner = this
-            };
-            window.Show();
+            ShowInstrument(WorkbenchInstruments.FftAnalyzer);
         }
 
         private void OnSpectrogram(object sender, RoutedEventArgs e)
         {
             // Phase 5 stage 5.4: STFT spectrogram (time-frequency heatmap)
             // over the FFTA-aligned host engine.
-            var window = new Enf.OcsFFT.App.Views.SpectrogramWindow(
-                PerformanceProfile.For(_config.Performance.Tier, _hardware))
-            {
-                Owner = this
-            };
-            window.Show();
+            ShowInstrument(WorkbenchInstruments.Spectrogram);
         }
 
         private void OnSignalLab(object sender, RoutedEventArgs e)
         {
             // Create-Signal workbench: standardized recipes + preview +
             // record to .enfcap + replay (Phase 3 UI).
-            var lab = new Enf.OcsFFT.App.Views.SignalLabWindow(
-                PerformanceProfile.For(_config.Performance.Tier, _hardware))
-            {
-                Owner = this
-            };
-            lab.Show();
+            ShowInstrument(WorkbenchInstruments.SignalLab);
         }
 
         private void OnArbWaveEditor(object sender, RoutedEventArgs e)
         {
             // Phase 3 stage 3.7: the arbitrary-waveform editor — points /
             // safe math expression / WAV+CSV import -> Signal Lab recipe.
-            var window = new Enf.OcsFFT.App.Views.ArbWaveEditorWindow(
-                PerformanceProfile.For(_config.Performance.Tier, _hardware))
-            {
-                Owner = this
-            };
-            window.Show();
+            ShowInstrument(WorkbenchInstruments.ArbEditor);
         }
 
         private void OnSelfTest(object sender, RoutedEventArgs e)

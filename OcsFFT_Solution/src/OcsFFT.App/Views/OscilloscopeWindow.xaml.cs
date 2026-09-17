@@ -294,6 +294,7 @@ namespace Enf.OcsFFT.App.Views
             ConfigHint.Text = "";
             _streamTimer.Start();
             UpdateStatus();
+            ReportWorkbenchBusy();
         }
 
         private void StartTriggered(bool single)
@@ -341,6 +342,7 @@ namespace Enf.OcsFFT.App.Views
             int generation = ++_triggerGeneration;
             _triggerTask = Task.Run(delegate { TriggerLoop(generation); });
             UpdateStatus();
+            ReportWorkbenchBusy();
         }
 
         private long WindowSamples(double sampleRateHz)
@@ -398,6 +400,7 @@ namespace Enf.OcsFFT.App.Views
                 _running = false;
                 RunButton.Content = "Run";
                 UpdateStatus();
+                ReportWorkbenchBusy();
             }));
         }
 
@@ -795,6 +798,13 @@ namespace Enf.OcsFFT.App.Views
             UpdateStatus();
         }
 
+        /// <summary>Stage 3.9: report the running state to the workbench rail.</summary>
+        private void ReportWorkbenchBusy()
+        {
+            Workbench.Current.SetBusy(WorkbenchInstruments.Oscilloscope, _running,
+                _running ? "acquiring" : null);
+        }
+
         private void OnWindowClosed(object sender, EventArgs e)
         {
             _running = false;
@@ -802,6 +812,7 @@ namespace Enf.OcsFFT.App.Views
             _streamTimer.Stop();
             _statusTimer.Stop();
             CompositionTarget.Rendering -= OnCompositionFrame;
+            ReportWorkbenchBusy();
         }
 
         // ==================================================================

@@ -536,6 +536,22 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            // Stage 3.9: one capture recording at a time (workbench arbitration).
+            string recordOwner;
+            if (!Workbench.Current.TryClaim(WorkbenchResources.CaptureRecording,
+                WorkbenchInstruments.SignalLab, out recordOwner))
+            {
+                MessageBox.Show(this,
+                    "Another capture recording is already running ("
+                    + (WorkbenchInstruments.LabelOf(recordOwner) ?? recordOwner)
+                    + ") — stop it first.", "Recording",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                RecordButton.IsEnabled = true;
+                RecordStatus.Text = "";
+                return;
+            }
+            Workbench.Current.SetBusy(WorkbenchInstruments.SignalLab, true, "recording");
+
             var buffer = new CaptureBuffer((int)Math.Min(int.MaxValue, sampleCount),
                 CaptureOverflowPolicy.StopWhenFull,
                 recipe.SampleRateHz,
@@ -564,6 +580,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        Workbench.Current.Release(WorkbenchResources.CaptureRecording,
+                            WorkbenchInstruments.SignalLab);
+                        Workbench.Current.SetBusy(WorkbenchInstruments.SignalLab, false, null);
                         RecordStatus.Text = "Recording failed: " + ex.Message;
                         RecordButton.IsEnabled = true;
                     }));
@@ -573,6 +592,9 @@ namespace Enf.OcsFFT.App.Views
                 long finalRecorded = recorded;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    Workbench.Current.Release(WorkbenchResources.CaptureRecording,
+                        WorkbenchInstruments.SignalLab);
+                    Workbench.Current.SetBusy(WorkbenchInstruments.SignalLab, false, null);
                     CaptureSnapshot snap = buffer.Snapshot();
                     _recordedSnapshot = snap;
                     RecordStatus.Text = "Recorded " + Format.Points((int)Math.Min(int.MaxValue, snap.TotalAppended)) +

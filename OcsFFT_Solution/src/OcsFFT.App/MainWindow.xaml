@@ -114,6 +114,19 @@
             </StatusBarItem>
         </StatusBar>
 
+        <!-- ======================= Instrument rail (stage 3.9) ======================= -->
+        <Border DockPanel.Dock="Left" Width="204"
+                Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="INSTRUMENTS" FontSize="10.5" Margin="10,8,8,4"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="InstrumentRail" Margin="6,2,6,6" />
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
         <!-- ======================= Body ======================= -->
         <Grid>
             <Grid.ColumnDefinitions>

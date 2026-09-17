@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–4.2 ✅ · 5.1–5.5 ✅ · 3.7–3.8 ✅ (3.8 hands-on R36: 461/1 → R37 fix) — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **463/0** without the DLL incl. the SKIPPED line, **475/0** with; console: **485/497** — first line `build R37 · 2026-09-17 · stage 3.8`) → annotation VISUAL check (record → markers appear LIVE on the fresh capture; Save → Open → Show in preview → markers return) → report. Then stage 3.9 (workbench shell + Busy arbitration), 4.3–4.6 (scope completion), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
+| **Phase** | 0–4.2 ✅ · 5.1–5.5 ✅ · 3.7–3.8 ✅ (R37 accepted) · **3.9 workbench shell delivered (R38, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **487/0** without the DLL incl. the SKIPPED line, **499/0** with; console: **509/521** — first line `build R38 · 2026-09-17 · stage 3.9`) → workbench walkthrough (rail · single-instance · busy dots · recording refusal) → report. Then 4.3–4.6 (scope completion: pulse-width/window/runt triggers, cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1045,6 +1045,26 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF: pull → rebuild → self-test (463/0 expected, first line `build R37 · 2026-09-17 · stage 3.8`) → VISUAL check: Record 1 s → add a point + region → dashed markers + labels appear on the fresh capture immediately; Save .enfcap → Open → Show in preview → markers return.
 2. Arena: stage 3.9 — the workbench shell: instrument rail in MainWindow, busy-state reporting, Busy arbitration rules.
+
+## Session 3.35 — 2026-09-17 — "R38: stage 3.9 — the workbench shell (rail · single-instance · Busy arbitration)"
+
+**ENF:** "خب اکییه / بریم ادامه" — R37 accepted (annotation markers verified live), go-ahead.
+
+**Done — stage 3.9, the last open Phase 3 item**
+1. `Core/Workbench.cs` — instrument registry (7 stable ids, console first), `WorkbenchHub`: busy states with CHANGE-ONLY events (a reason update while busy fires too — live "recording %" text), strict validation (unknown id / busy-without-reason throw), exclusive owner-tracked claims (`TryClaim/TryRelease/ClaimOwner`; same owner re-claims idempotently; wrong-owner release is a no-op). `Workbench.Current` for the UI; tests build isolated hubs.
+2. MainWindow INSTRUMENTS rail (left column): every instrument with a status dot + idle/open/busy·reason text; SINGLE-INSTANCE windows — rail click or View menu focuses the open window instead of spawning a duplicate (`ShowInstrument` + the `_instrumentWindows` map, auto-removed on Closed).
+3. Real arbitration today: ONE capture recording at a time — Signal Lab claims `capture-recording` on Record (refusal names the owner instrument), releases on completion AND failure (completion runs on the shared app dispatcher, so it fires even if the window closed mid-recording). Oscilloscope + Digital Inputs report acquiring/idle at every start/stop/close path. FFT Analyzer / Spectrogram / Arb Editor honestly never go busy (synchronous analysis).
+4. `WorkbenchTests` (+24). Suite: **in-app 487/0 without DLL, 499/0 with; console 509/521**.
+
+**Phase 3 note:** with 3.7 + 3.8 + 3.9 delivered, every Phase 3 item is now complete except the two blocked-by-design ones (capture v1→v2 scaffold = "when v2 exists"; DAC output routing = Phase 7). Next per the standard order: Phase 4 completion, stages 4.3–4.6.
+
+**Risks / known gaps**
+- The rail is built in code (dynamic brushes via TryFindResource with fallbacks) — the XAML-converter color rule does not apply to code-built controls; frozen-color equivalents documented.
+- `BusyChangedEventArgs` uses public fields (the codebase convention for event args / result classes — no property ceremony).
+
+**Next session should**
+1. ENF hands-on: self-test (487/0 expected, first line `build R38 · 2026-09-17 · stage 3.9`); rail walkthrough: open Signal Lab from the rail, click its rail row again (focus, not a duplicate); open Oscilloscope → Run (dot brightens, "busy · acquiring"); Signal Lab Record while another Signal Lab recording runs — refusal names the owner; View menu items focus existing windows.
+2. Arena: stage 4.3 — trigger modes beyond the edge (pulse-width/window/runt) + digital-side triggering.
 
 ---
 

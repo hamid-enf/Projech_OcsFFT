@@ -337,6 +337,43 @@ round-trippable):
   product computes on the hardware (R21 directive); nothing pretends
   to output before the transport exists.
 
+
+### 10.3 Workbench shell — instrument rail + Busy arbitration (stage 3.9, Session 3.35)
+
+* `Core/Workbench` — `WorkbenchInstruments` (stable ids + rail order,
+  console first), `WorkbenchResources` (shared resources), `WorkbenchHub`
+  (busy states + claims), `Workbench.Current` (the app instance; tests
+  build their own hub — no shared state in the suite).
+* Busy semantics — `SetBusy(id, busy, reason)` fires `BusyChanged` only
+  on a real change; a reason update while staying busy IS a change
+  (live "recording 45 %" text). Busy requires a reason; unknown
+  instrument ids throw (silent typos must not exist). UI-thread
+  contract: reporters call from the UI thread (recording completion
+  arrives via Dispatcher; scope timers are UI timers).
+* Claims — exclusive, owner-tracked: first claim wins, another
+  instrument is refused WITH the owner's id, the same owner may
+  re-claim (idempotent start), only the owner may release (a
+  wrong-owner release is a silent no-op). Today's real resource:
+  `capture-recording` (one background recorder at a time — the 200 M
+  sample ceiling makes concurrent recorders a genuine hazard). Phase 7
+  hardware channels claim through the same hub.
+* MainWindow rail — left INSTRUMENTS column: one row per instrument
+  with a status dot (bright = busy) and idle/open/busy·reason text.
+  Rail clicks and the View menu share `ShowInstrument`: an open
+  window is FOCUSED (single-instance semantics — no duplicate
+  instruments), a closed one is created once and tracked until its
+  Closed event.
+* Who reports — Signal Lab: recording claim + busy (released on
+  completion AND failure, including after the window closes — the
+  completion runs on the shared app dispatcher). Oscilloscope +
+  Digital Inputs: acquiring/idle on run/stop/close. FFT Analyzer,
+  Spectrogram, Arb Editor: never busy — their analysis is synchronous
+  and sub-second; pretending otherwise would be dishonest.
+* `WorkbenchTests` (+24): catalogue shape, change-only events, reason
+  updates, validation throws, claim exclusivity/refusal/owner release,
+  and the full record-lifecycle event sequence (start → live update →
+  stop = exactly three events).
+
 ## 11. Instrument views — scope (Phase 4, Session 3.10)
 
 **Analog oscilloscope** (`App/Views/OscilloscopeWindow`, chart façade

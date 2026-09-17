@@ -2894,4 +2894,121 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Workbench shell (stage 3.9): instrument registry, busy states with
+    // change-only events, exclusive resource claims (owner-tracked).
+    // ====================================================================
+    internal static class WorkbenchTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Workbench shell (rail · busy · arbitration)");
+
+            // --------------------------------------------------------------
+            // Instrument catalogue.
+            // --------------------------------------------------------------
+            SelfTest.CheckEqual(7, WorkbenchInstruments.All.Length, "instrument catalogue has 7 entries");
+            var ids = new HashSet<string>();
+            bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
+            foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
+            {
+                if (!ids.Add(instrument.Id)) unique = false;
+                if (string.IsNullOrWhiteSpace(instrument.Label)) labeled = false;
+            }
+            SelfTest.Check(unique && labeled && consoleFirst,
+                "instrument ids unique, labels non-blank, console first");
+            SelfTest.Check(WorkbenchInstruments.IsKnown(WorkbenchInstruments.SignalLab)
+                && !WorkbenchInstruments.IsKnown("nonexistent"),
+                "IsKnown accepts registered ids only");
+            SelfTest.Check(WorkbenchInstruments.LabelOf(WorkbenchInstruments.Oscilloscope) == "Oscilloscope CH1..CH4"
+                && WorkbenchInstruments.LabelOf("nonexistent") == null,
+                "LabelOf resolves labels, null on unknown");
+
+            // --------------------------------------------------------------
+            // Busy states: change-only events, reason updates, validation.
+            // --------------------------------------------------------------
+            var hub = new WorkbenchHub();
+            var events = new List<BusyChangedEventArgs>();
+            hub.BusyChanged += delegate(object sender, BusyChangedEventArgs args) { events.Add(args); };
+
+            SelfTest.Check(!hub.IsBusy(WorkbenchInstruments.SignalLab)
+                && hub.BusyReason(WorkbenchInstruments.SignalLab) == null,
+                "instruments start idle with no reason");
+            SelfTest.Check(!hub.SetBusy(WorkbenchInstruments.SignalLab, false, null) && events.Count == 0,
+                "idle -> idle reports no change, fires no event");
+
+            SelfTest.Check(hub.SetBusy(WorkbenchInstruments.SignalLab, true, "recording"),
+                "busy report returns changed=true");
+            SelfTest.Check(events.Count == 1 && events[0].InstrumentId == WorkbenchInstruments.SignalLab
+                && events[0].Busy && events[0].Reason == "recording",
+                "busy event carries instrument, state and reason");
+
+            SelfTest.Check(!hub.SetBusy(WorkbenchInstruments.SignalLab, true, "recording") && events.Count == 1,
+                "identical re-report changes nothing (no event)");
+            SelfTest.Check(hub.SetBusy(WorkbenchInstruments.SignalLab, true, "recording 45 %") && events.Count == 2
+                && events[1].Reason == "recording 45 %",
+                "live reason update while busy fires with the new reason");
+
+            SelfTest.Check(hub.SetBusy(WorkbenchInstruments.SignalLab, false, null) && events.Count == 3
+                && !events[2].Busy && events[2].Reason == null
+                && hub.BusyReason(WorkbenchInstruments.SignalLab) == null,
+                "idle report clears the reason and fires once");
+
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { hub.SetBusy("nonexistent", true, "x"); },
+                "unknown instrument id rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { hub.SetBusy(WorkbenchInstruments.SignalLab, true, "   "); },
+                "busy without a reason rejected");
+
+            // --------------------------------------------------------------
+            // Resource claims: exclusive, owner-tracked, idempotent re-claim.
+            // --------------------------------------------------------------
+            string owner;
+            SelfTest.Check(hub.ClaimOwner(WorkbenchResources.CaptureRecording) == null,
+                "a resource starts unclaimed");
+            SelfTest.Check(hub.TryClaim(WorkbenchResources.CaptureRecording, WorkbenchInstruments.SignalLab, out owner)
+                && owner == null,
+                "first claim succeeds");
+            string ownerFromRefusal = null;
+            bool refused = !hub.TryClaim(WorkbenchResources.CaptureRecording, WorkbenchInstruments.Oscilloscope, out owner);
+            ownerFromRefusal = owner;
+            SelfTest.Check(refused && ownerFromRefusal == WorkbenchInstruments.SignalLab,
+                "second claim by another instrument refused with the owner",
+                "currentOwner=" + ownerFromRefusal);
+            SelfTest.Check(hub.TryClaim(WorkbenchResources.CaptureRecording, WorkbenchInstruments.SignalLab, out owner),
+                "same owner re-claims (idempotent start)");
+            SelfTest.Check(hub.ClaimOwner(WorkbenchResources.CaptureRecording) == WorkbenchInstruments.SignalLab,
+                "ClaimOwner reports the holder");
+
+            SelfTest.Check(!hub.Release(WorkbenchResources.CaptureRecording, WorkbenchInstruments.Oscilloscope),
+                "wrong owner cannot release");
+            SelfTest.Check(hub.Release(WorkbenchResources.CaptureRecording, WorkbenchInstruments.SignalLab),
+                "owner releases");
+            SelfTest.Check(hub.ClaimOwner(WorkbenchResources.CaptureRecording) == null
+                && !hub.Release(WorkbenchResources.CaptureRecording, WorkbenchInstruments.SignalLab),
+                "released resource is free; double release is a no-op");
+            SelfTest.Check(hub.TryClaim(WorkbenchResources.CaptureRecording, WorkbenchInstruments.Oscilloscope, out owner),
+                "after release another instrument may claim");
+
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { string o; hub.TryClaim(WorkbenchResources.CaptureRecording, "nonexistent", out o); },
+                "unknown owner instrument rejected");
+
+            // Scenario: the full record lifecycle as the Signal Lab drives it.
+            events.Clear();
+            hub.TryClaim(WorkbenchResources.CaptureRecording, WorkbenchInstruments.SignalLab, out owner);
+            hub.SetBusy(WorkbenchInstruments.SignalLab, true, "recording");
+            hub.SetBusy(WorkbenchInstruments.SignalLab, true, "recording");
+            hub.SetBusy(WorkbenchInstruments.SignalLab, true, "recording 90 %");
+            hub.Release(WorkbenchResources.CaptureRecording, WorkbenchInstruments.SignalLab);
+            hub.SetBusy(WorkbenchInstruments.SignalLab, false, null);
+            SelfTest.Check(events.Count == 3
+                && events[0].Reason == "recording"
+                && events[1].Reason == "recording 90 %"
+                && !events[2].Busy,
+                "record lifecycle emits exactly three events (start, live update, stop)");
+        }
+    }
+
 }

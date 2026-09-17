@@ -1,0 +1,228 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Workbench.cs
+// ---------------------------------------------------------------------------
+// Stage 3.9: the workbench shell — instrument registry, live BUSY states
+// and resource arbitration (the WaveForms pattern: an instrument that owns
+// a resource is visibly busy; conflicting starts are refused with the
+// owner's name, never silently queued).
+//
+// Design rules (all test-verified):
+//   * The hub is NOT thread-safe by design — callers report from the UI
+//     thread (recording completion arrives via Dispatcher, scope timers
+//     are UI timers). Documented contract, like the rest of the app.
+//   * SetBusy fires BusyChanged ONLY on a real change (a reason update
+//     while staying busy counts as a change — live "recording 45 %" text).
+//   * Claims are exclusive: one owner per resource; the SAME owner may
+//     re-claim (idempotent start); only the owner may release.
+//   * Today's real resource: CAPTURE RECORDING (one background recorder
+//     at a time — 200 M-sample ceiling, honest refusal otherwise). The
+//     Phase 7 transport claims hardware channels through the same hub.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Core
+{
+    /// <summary>Stable instrument ids for the workbench rail.</summary>
+    public static class WorkbenchInstruments
+    {
+        public const string Console = "console";
+        public const string SignalLab = "signal-lab";
+        public const string ArbEditor = "arb-editor";
+        public const string Oscilloscope = "oscilloscope";
+        public const string DigitalScope = "digital-scope";
+        public const string FftAnalyzer = "fft-analyzer";
+        public const string Spectrogram = "spectrogram";
+
+        /// <summary>One rail entry.</summary>
+        public sealed class Instrument
+        {
+            public string Id;
+            public string Label;
+
+            public Instrument(string id, string label)
+            {
+                Id = id;
+                Label = label;
+            }
+        }
+
+        /// <summary>The rail order: console first, then instruments.</summary>
+        public static readonly Instrument[] All =
+        {
+            new Instrument(Console, "Serial Console"),
+            new Instrument(SignalLab, "Signal Lab"),
+            new Instrument(ArbEditor, "Arb Waveform Editor"),
+            new Instrument(Oscilloscope, "Oscilloscope CH1..CH4"),
+            new Instrument(DigitalScope, "Digital Inputs D0..D9"),
+            new Instrument(FftAnalyzer, "FFT Analyzer"),
+            new Instrument(Spectrogram, "STFT Spectrogram"),
+        };
+
+        public static bool IsKnown(string id)
+        {
+            return Find(id) != null;
+        }
+
+        public static string LabelOf(string id)
+        {
+            Instrument found = Find(id);
+            return found == null ? null : found.Label;
+        }
+
+        private static Instrument Find(string id)
+        {
+            foreach (Instrument instrument in All)
+            {
+                if (instrument.Id == id) return instrument;
+            }
+            return null;
+        }
+    }
+
+    /// <summary>Shared resources that arbitration protects.</summary>
+    public static class WorkbenchResources
+    {
+        /// <summary>One capture recording at a time (background recorder).</summary>
+        public const string CaptureRecording = "capture-recording";
+    }
+
+    /// <summary>Busy-state change notification (always fired on change only).</summary>
+    public sealed class BusyChangedEventArgs : EventArgs
+    {
+        public string InstrumentId;
+        public bool Busy;
+        public string Reason;
+    }
+
+    /// <summary>
+    /// The workbench hub: live busy states + exclusive resource claims.
+    /// UI-thread contract (see file header). Tests construct their own
+    /// instance — no shared state.
+    /// </summary>
+    public sealed class WorkbenchHub
+    {
+        private readonly Dictionary<string, bool> _busy = new Dictionary<string, bool>();
+        private readonly Dictionary<string, string> _reason = new Dictionary<string, string>();
+        private readonly Dictionary<string, string> _claims = new Dictionary<string, string>();
+
+        /// <summary>Fired only when an instrument's busy state or reason really changes.</summary>
+        public event EventHandler<BusyChangedEventArgs> BusyChanged;
+
+        public bool IsBusy(string instrumentId)
+        {
+            bool busy;
+            return _busy.TryGetValue(instrumentId, out busy) && busy;
+        }
+
+        /// <summary>The live reason text (null when idle).</summary>
+        public string BusyReason(string instrumentId)
+        {
+            string reason;
+            return IsBusy(instrumentId) && _reason.TryGetValue(instrumentId, out reason) ? reason : null;
+        }
+
+        /// <summary>
+        /// Report a busy state. Returns true when anything changed (state or
+        /// reason); the event fires only then. Throws on unknown instruments
+        /// and on busy-without-reason — silent typos must not exist.
+        /// </summary>
+        public bool SetBusy(string instrumentId, bool busy, string reason)
+        {
+            if (!WorkbenchInstruments.IsKnown(instrumentId))
+            {
+                throw new ArgumentException("Unknown instrument id '" + instrumentId + "'.");
+            }
+            if (busy && string.IsNullOrWhiteSpace(reason))
+            {
+                throw new ArgumentException("A busy instrument needs a reason ('" + instrumentId + "').");
+            }
+
+            bool wasBusy = IsBusy(instrumentId);
+            string wasReason = BusyReason(instrumentId);
+            string newReason = busy ? reason : null;
+
+            if (wasBusy == busy && wasReason == newReason)
+            {
+                return false;   // idempotent report — no event
+            }
+
+            _busy[instrumentId] = busy;
+            if (busy) _reason[instrumentId] = reason;
+            else _reason[instrumentId] = null;
+
+            EventHandler<BusyChangedEventArgs> handler = BusyChanged;
+            if (handler != null)
+            {
+                handler(this, new BusyChangedEventArgs
+                {
+                    InstrumentId = instrumentId,
+                    Busy = busy,
+                    Reason = newReason
+                });
+            }
+            return true;
+        }
+
+        // ------------------------------------------------------------------
+        // Resource claims (exclusive, owner-tracked)
+        // ------------------------------------------------------------------
+        /// <summary>Who currently holds the resource (null when free).</summary>
+        public string ClaimOwner(string resource)
+        {
+            if (resource == null) throw new ArgumentNullException("resource");
+            string owner;
+            return _claims.TryGetValue(resource, out owner) ? owner : null;
+        }
+
+        /// <summary>
+        /// Try to take the resource. False + the current owner's id when
+        /// someone else holds it. The SAME owner may re-claim (idempotent
+        /// start). Unknown owner instruments throw.
+        /// </summary>
+        public bool TryClaim(string resource, string ownerInstrumentId, out string currentOwner)
+        {
+            if (resource == null) throw new ArgumentNullException("resource");
+            if (!WorkbenchInstruments.IsKnown(ownerInstrumentId))
+            {
+                throw new ArgumentException("Unknown owner instrument '" + ownerInstrumentId + "'.");
+            }
+
+            string held;
+            if (_claims.TryGetValue(resource, out held) && held != ownerInstrumentId)
+            {
+                currentOwner = held;
+                return false;
+            }
+            _claims[resource] = ownerInstrumentId;
+            currentOwner = null;
+            return true;
+        }
+
+        /// <summary>
+        /// Release the resource. Only the owner may release (a wrong-owner
+        /// release returns false and changes nothing — defensive, no throw).
+        /// </summary>
+        public bool Release(string resource, string ownerInstrumentId)
+        {
+            if (resource == null) throw new ArgumentNullException("resource");
+            string held;
+            if (!_claims.TryGetValue(resource, out held) || held != ownerInstrumentId)
+            {
+                return false;
+            }
+            _claims.Remove(resource);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The application-wide hub instance. UI code reports through this;
+    /// tests build their own WorkbenchHub (no shared state in the suite).
+    /// </summary>
+    public static class Workbench
+    {
+        public static readonly WorkbenchHub Current = new WorkbenchHub();
+    }
+}
