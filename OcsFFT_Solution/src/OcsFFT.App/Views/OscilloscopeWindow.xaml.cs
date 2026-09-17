@@ -152,6 +152,13 @@ namespace Enf.OcsFFT.App.Views
         private string _loadedBigPath;
         private long _loadedBigCount;
 
+        // Stage 4.9: export + reference overlay.
+        private int _exportGeneration;
+        private double _lastWindowT0;
+        private double[] _refSamples;
+        private double _refFs;
+        private string _refName;
+
         private bool _cursorOffsetsValid;
         private double _cursorOffsetA;
         private double _cursorOffsetB;
@@ -353,6 +360,11 @@ namespace Enf.OcsFFT.App.Views
             PrepareDisplayForRun();
             if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);
             ApplyGraticule();
+            if (_refSamples != null)
+            {
+                ConfigHint.Text = "Reference " + _refName
+                    + " is hidden while Rolling runs (an absolute-time axis cannot align a second capture) — stop to compare.";
+            }
 
             _fps.Reset();
             _running = true;
@@ -569,6 +581,7 @@ namespace Enf.OcsFFT.App.Views
 
             int preForRange = result.Triggered ? result.TriggerIndexInWindow : 0;
             double rangeStart = -preForRange / _activeSampleRate;
+            _lastWindowT0 = rangeStart;   // stage 4.9: export/DeepMeasure window origin
             if (display == 0)
             {
                 ScopeChart.SetXRange(rangeStart, rangeStart + maxWindowLength / _activeSampleRate);
@@ -598,6 +611,7 @@ namespace Enf.OcsFFT.App.Views
                 : "NO TRIGGER — tail shown (source exhausted or stopped)";
             UpdateStatus();
             UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
+            if (display == 0) DrawReference();   // stage 4.9: overlay on the triggered grid
         }
 
         private bool TryBuildSources(out string error)
@@ -909,8 +923,10 @@ namespace Enf.OcsFFT.App.Views
             ApplyGraticule();
             ScopeChart.ClearAll();
             double t0 = -pre / fs;
+            _lastWindowT0 = t0;   // stage 4.9
             ScopeChart.SetXRange(t0, t0 + view.Length / fs);
             ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawReference();
 
             _deepWindow[0] = view;   // stage 4.6/4.7: DeepMeasure analyses the shown window
             for (int ch = 0; ch < _measurements.Length; ch++)
@@ -1030,6 +1046,7 @@ namespace Enf.OcsFFT.App.Views
             if (aligned)
             {
                 double t0 = -pre / fs;
+                _lastWindowT0 = t0;   // stage 4.9
                 ScopeChart.SetXRange(t0, t0 + view.Length / fs);
                 ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
             }
@@ -1061,6 +1078,7 @@ namespace Enf.OcsFFT.App.Views
             _lastTriggerStatus = aligned ? "FILE (deep) TRIGGER-ALIGNED" : "FILE (deep) decimated view";
             UpdateStatus();
             UpdateCursorReadout();
+            DrawReference();   // stage 4.9
         }
 
         /// <summary>Stage 4.7: jump to a sample index — loads just that window.</summary>
@@ -1096,8 +1114,10 @@ namespace Enf.OcsFFT.App.Views
             ApplyGraticule();
             ScopeChart.ClearAll();
             double t0 = -start / fs;   // the requested sample sits at t = 0
+            _lastWindowT0 = t0;   // stage 4.9
             ScopeChart.SetXRange(t0, t0 + view.Length / fs);
             ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawReference();
 
             _deepWindow[0] = view;
             for (int ch = 0; ch < _measurements.Length; ch++)
@@ -1591,6 +1611,256 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
+        // Stage 4.9: data export (CSV/JSON) + reference overlay
+        // ==================================================================
+        /// <summary>The freshest RAW data per channel (pre-transform volts).</summary>
+        private double[][] CollectExportChannels(out string[] names, out double fs,
+            out double t0, out string source)
+        {
+            fs = _activeSampleRate;
+            t0 = 0.0;
+            source = "";
+            if (_loadedCapture != null && _loadedCapture.Samples != null && _loadedCapture.Samples.Length > 0)
+            {
+                names = new[] { "CH1" };
+                fs = _loadedCapture.SampleRateHz;
+                source = "file " + _loadedFileName;
+                return new double[][] { _loadedCapture.Samples };
+            }
+            if (IsLazyFileCapture)
+            {
+                names = new[] { "CH1" };
+                fs = _loadedCapture.SampleRateHz;
+                t0 = _lastWindowT0;
+                source = "file (deep) shown window " + _loadedFileName;
+                return new double[][] { _deepWindow[0] };
+            }
+            var channels = new List<double[]>();
+            var labels = new List<string>();
+            bool anyWindow = false;
+            for (int ch = 0; ch < _deepWindow.Length; ch++)
+            {
+                if (_deepWindow[ch] != null && _deepWindow[ch].Length > 0) anyWindow = true;
+            }
+            if (anyWindow && _triggerMode)
+            {
+                // Last triggered window (all channels that produced one).
+                for (int ch = 0; ch < _deepWindow.Length; ch++)
+                {
+                    if (_deepWindow[ch] == null || _deepWindow[ch].Length == 0) continue;
+                    channels.Add(_deepWindow[ch]);
+                    labels.Add("CH" + (ch + 1));
+                }
+                t0 = _lastWindowT0;
+                source = "last triggered window";
+            }
+            else
+            {
+                for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                {
+                    if (_deepBuffer[ch].Count == 0) continue;
+                    channels.Add(_deepBuffer[ch].ToArray());
+                    labels.Add("CH" + (ch + 1));
+                }
+                source = "rolling buffer (since Run)";
+            }
+            names = labels.ToArray();
+            return channels.ToArray();
+        }
+
+        private void OnExportData(object sender, RoutedEventArgs e)
+        {
+            string[] names;
+            double fs, t0;
+            string source;
+            double[][] channels = CollectExportChannels(out names, out fs, out t0, out source);
+            if (channels.Length == 0)
+            {
+                ConfigHint.Text = "Export: no data yet — Run, trigger, or open a .enfcap first.";
+                return;
+            }
+
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "CSV table (*.csv)|*.csv|JSON document (*.json)|*.json|All files|*.*",
+                FileName = "scope-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            bool json = dialog.FilterIndex == 2;
+
+            // Snapshot copies (the buffers keep moving) + a worker: a full
+            // rolling buffer is up to 4 M values — never build the text on
+            // the UI thread (generation-guarded, the R53 pattern).
+            int generation = ++_exportGeneration;
+            var snapshot = new double[channels.Length][];
+            for (int c = 0; c < channels.Length; c++)
+            {
+                double[] copy = new double[channels[c].Length];
+                Array.Copy(channels[c], copy, channels[c].Length);
+                snapshot[c] = copy;
+            }
+            var namesCopy = (string[])names.Clone();
+            string path = dialog.FileName;
+            double rate = fs, origin = t0;
+            string src = source;
+            ConfigHint.Text = "Exporting " + snapshot.Length + " channel(s)…";
+
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                string text;
+                int rows;
+                try
+                {
+                    text = json
+                        ? ScopeExport.ToJson(snapshot, namesCopy, rate, origin, src)
+                        : ScopeExport.ToCsv(snapshot, namesCopy, rate, origin);
+                    rows = ScopeExport.RowCount(snapshot);
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (generation != _exportGeneration) return;
+                        ConfigHint.Text = "Export failed: " + ex.Message;
+                    }));
+                    return;
+                }
+                try
+                {
+                    System.IO.File.WriteAllText(path, text, new System.Text.UTF8Encoding(false));
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (generation != _exportGeneration) return;
+                        ConfigHint.Text = "Export failed: " + ex.Message;
+                    }));
+                    return;
+                }
+                int rowCount = rows;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (generation != _exportGeneration) return;
+                    ConfigHint.Text = "Exported " + rowCount.ToString("N0", CultureInfo.InvariantCulture)
+                        + " rows x " + snapshot.Length + " channel(s) (" + src + ") -> " + System.IO.Path.GetFileName(path);
+                }));
+            });
+        }
+
+        /// <summary>
+        /// Reference overlay: a saved .enfcap drawn as the gray dashed line
+        /// 4. In Triggered/file views the reference is trigger-ALIGNED (its
+        /// own first trigger found with the current trigger settings, t=0 at
+        /// the trigger) — honest compare-two-captures semantics; otherwise
+        /// the full (decimated) reference is drawn from t=0. Rolling mode
+        /// hides it (an absolute-time axis cannot align a second capture).
+        /// </summary>
+        private void OnReferenceFile(object sender, RoutedEventArgs e)
+        {
+            if (_refSamples != null)
+            {
+                _refSamples = null;
+                _refFs = 0;
+                _refName = null;
+                RefButton.Content = "Ref…";
+                ScopeChart.ClearLine(4);
+                ConfigHint.Text = "Reference removed.";
+                return;
+            }
+
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            try
+            {
+                CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(dialog.FileName);
+                if (header.SampleCount > BigFileLazySamples)
+                {
+                    int stride;
+                    _refSamples = CaptureFile.LoadDecimated(dialog.FileName,
+                        _profile.ScopeMaxPointsPerRender, out stride);
+                }
+                else
+                {
+                    CaptureData loaded = CaptureFile.Load(dialog.FileName);
+                    _refSamples = loaded.Samples;
+                }
+                _refFs = header.SampleRateHz;
+                _refName = System.IO.Path.GetFileName(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                _refSamples = null;
+                ConfigHint.Text = "Could not load reference: " + ex.Message;
+                return;
+            }
+
+            RefButton.Content = "Ref ×";
+            ConfigHint.Text = "Reference: " + _refName
+                + (_triggerMode ? "" : " (drawn from t=0; switch to Triggered for trigger alignment)")
+                + (_running && !_triggerMode ? " — hidden while Rolling runs" : "");
+            if (_triggerMode || !_running)
+            {
+                DrawReference();
+            }
+        }
+
+        /// <summary>Draw the reference on line 4 for the current static view.</summary>
+        private void DrawReference()
+        {
+            if (_refSamples == null || _refSamples.Length == 0)
+            {
+                ScopeChart.ClearLine(4);
+                return;
+            }
+
+            double[] view = _refSamples;
+            double t0 = 0.0;
+            if (ModeCombo.SelectedIndex == 1 && _refSamples.Length > 1)
+            {
+                string parseError = null;
+                IStreamTrigger trigger = BuildFileTrigger(_refFs, ref parseError);
+                long t = -1;
+                if (trigger != null && parseError == null)
+                {
+                    for (int i = 0; i < _refSamples.Length && t < 0; i++)
+                    {
+                        if (trigger.Feed(i, _refSamples[i]) >= 0) t = i;
+                    }
+                }
+                if (t >= 0)
+                {
+                    long window = WindowSamples(_refFs);
+                    long wPre = window / 2;
+                    long start = Math.Max(0, t - wPre);
+                    long length = Math.Min(_refSamples.Length - start, window);
+                    if (length >= 2)
+                    {
+                        var slice = new double[length];
+                        Array.Copy(_refSamples, start, slice, 0, length);
+                        view = slice;
+                        t0 = -(t - start) / _refFs;
+                    }
+                }
+            }
+
+            // The reference is patched through CH1's current V/div + Position
+            // (a DSO reference behaves like a signal patched into the input).
+            double vdiv = VdivOf(0);
+            double position = PositionOf(0);
+            var transformed = new double[view.Length];
+            for (int i = 0; i < view.Length; i++)
+            {
+                transformed[i] = (view[i] - position) / vdiv;
+            }
+            ScopeChart.SetLineData(4, transformed, _refFs, t0, _profile.ScopeMaxPointsPerRender);
+        }
+
+        // ==================================================================
         // R56: Auto-set — fit V/div + Position to the live values (the DSO
         // AutoScale button). Without it, raw-value sources (serial tap hex
         // ~100..4300) sit thousands of divisions off the ±4 graticule and
@@ -1944,6 +2214,10 @@ namespace Enf.OcsFFT.App.Views
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            _refSamples = null;
+            _refFs = 0;
+            _refName = null;
+            if (RefButton != null) RefButton.Content = "Ref…";
             ShowGoControls(false);
             _lastTriggerStatus = "";
             ConfigHint.Text = "";

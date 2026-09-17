@@ -31,12 +31,16 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly long[] _streamPosition;
         private bool _streaming;
 
-        public const int LineCount = 4;
+        /// <summary>
+        /// Lines 0..3 = the analog channels (CH1..CH4); line 4 = the
+        /// reference waveform overlay (stage 4.9).
+        /// </summary>
+        public const int LineCount = 5;
 
         public SimpleLineChart()
         {
             InitializeComponent();
-            _lines = new[] { Line0, Line1, Line2, Line3 };
+            _lines = new[] { Line0, Line1, Line2, Line3, Line4 };
             _streamPosition = new long[LineCount];
         }
 

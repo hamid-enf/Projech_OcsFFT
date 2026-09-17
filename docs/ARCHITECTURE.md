@@ -631,6 +631,26 @@ real samples shown.
   measurements, cursors, persistence and DeepMeasure all operate on
   the live values.
 
+### 11.8 Scope export + reference overlay (stage 4.9, Session 3.54)
+
+* `Core/Signals/ScopeExport` — CSV/JSON of scope channel data, the FFT
+  export conventions (invariant culture, R formatting, CRLF, strings
+  only). Multi-channel honesty: channels are END-aligned (the last
+  row is the newest sample of every channel) with the MINIMUM row
+  count — rolling buffers may hold different counts (tap channels);
+  JSON carries per-channel full_count.
+* Oscilloscope Export…: data priority (opened capture → lazy shown
+  window → last triggered window with t0 = −pre/fs → rolling
+  buffers), SaveFileDialog, worker-built (generation-guarded
+  snapshots), UTF-8 without BOM.
+* Reference overlay: the chart façade's fifth line (gray, dashed).
+  A .enfcap loaded via Ref… is drawn through CH1's V/div + Position
+  (DSO reference semantics); in Triggered/file views it is
+  TRIGGER-ALIGNED via the same BuildFileTrigger (its own first
+  trigger at t=0 — compare-two-captures); in Rolling mode it is
+  hidden (an absolute-time axis cannot align a second capture).
+  Large references load decimated.
+
 ## 12. Spectrum engine (Phase 5, Session 3.15)
 
 **Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS

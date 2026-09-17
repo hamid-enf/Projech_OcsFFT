@@ -24,6 +24,10 @@
             <s:FastLineRenderableSeries x:Name="Line1" Stroke="#FF00C8D8" StrokeThickness="1" />
             <s:FastLineRenderableSeries x:Name="Line2" Stroke="#FF7AC820" StrokeThickness="1" />
             <s:FastLineRenderableSeries x:Name="Line3" Stroke="#FFFF3DA8" StrokeThickness="1" />
+            <!-- Stage 4.9: line 4 = the reference waveform overlay (gray,
+                 dashed — visually distinct from the live CH1..CH4 colours). -->
+            <s:FastLineRenderableSeries x:Name="Line4" Stroke="#FF9AA0AE" StrokeThickness="1"
+                                        StrokeDashArray="2 3" />
         </s:SciChartSurface.RenderableSeries>
         <s:SciChartSurface.ChartModifier>
             <s:ModifierGroup>

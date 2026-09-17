@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · 4.1–4.7 ✅ · **4.8 serial tap delivered (R55, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (**611/0** without the DLL incl. the SKIPPED line, **623/0** with; console **633/645** — first line `build R56 · 2026-09-17 · stage 4.8`) → ESP32 re-test: hex mode + **Auto-set** (trace must appear), both-mode FPS must stay normal over a long run with cursors on → 4.8 acceptance. Then the LAST 4.x item: scope CSV/JSON export + reference overlay; then 5.6–5.7 — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · **PHASE 4 COMPLETE (4.1–4.9; 4.9 awaiting hands-on)** · 5.1–5.5 ✅ · remaining: 5.6–5.7 — Phase 6 HELD until they are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **620/0** without the DLL incl. the SKIPPED line, **632/0** with; console: **642/654** — first line `build R57 · 2026-09-17 · stage 4.9`) → export/reference walkthrough → 4.9 acceptance = PHASE 4 CLOSED. Then Arena: 5.6 (FFTA Q15/Q31 verification + CMSIS-DSP backend + profiler + use-native toggle), 5.7 (STFT live waterfall + draggable markers + colormap legend) — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1342,6 +1342,24 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF: pull → rebuild → ESP32 re-test: (a) hex mode + **Auto-set** → the trace must appear (~100..4300 fitted); (b) both-mode (`b`) with cursors on for a few minutes → FPS must stay normal; (c) Auto-set on text mode (fits ±1 V sine) — sanity.
 2. Arena: the LAST 4.x item — scope CSV/JSON export + reference-waveform overlay; then 5.6/5.7 — THEN Phase 6.
+
+## Session 3.54 — 2026-09-17 — "R57: stage 4.9 — export + reference overlay; PHASE 4 COMPLETE"
+
+**ENF:** re-cloned the repo from scratch — BOTH R56 symptoms vanished (hex renders, both-mode works): the earlier failures were a stale nested copy running old builds. Live-tap FPS ~7 on his machine: DEFERRED by ENF ("آخر سر من یک رودمپ مخصوصی برای اینجا مسائل می‌چینم") — recorded in ROADMAP as an ENF-scheduled performance revisit.
+
+**Done — stage 4.9**
+1. `Core/Signals/ScopeExport` — CSV/JSON with the FFT-export conventions; END-aligned multi-channel export (min rows, full_count honesty in JSON).
+2. Oscilloscope Export… — DeepMeasure-style data priority, worker-built (generation guard), UTF-8 no BOM.
+3. Reference overlay — 5th chart line (gray dashed); Ref… loads a .enfcap, trigger-aligned in Triggered/file views (BuildFileTrigger on the reference's own samples), drawn through CH1's V/div+Position, hidden in Rolling (with an explanatory hint), decimated for big files. Clear/reset wired.
+4. `ScopeExportTests` +9 (mirror-exact strings; JSON round-trip via the app's own Json).
+
+**Suite after R57:** static 631 → in-app **620/0** without the DLL (SKIPPED line included), **632/0** with; console **642/654**.
+
+**PHASE 4 IS NOW FEATURE-COMPLETE** (4.1 rolling · 4.2 edge trigger · 4.3a advanced analog triggers · 4.3b digital triggers · 4.4 cursors · 4.5 XY/persistence · 4.6 DeepMeasure · 4.7 deep memory · 4.8 serial tap · 4.9 export + reference). Remaining before Phase 6: 5.6, 5.7.
+
+**Next session should**
+1. ENF hands-on: self-test (620/0 expected, first line `build R57 · 2026-09-17 · stage 4.9`); walkthrough — (a) Run rolling with 2 channels → Export… CSV → check the table (time_s + CH columns, END-aligned); Export… JSON → check metadata; (b) Triggered mode → Export… (trigger-centred negative t0); (c) save a .enfcap, change the signal, open the file view → Ref… on the old capture → gray dashed overlay, trigger-aligned; (d) Rolling with a ref loaded → hidden + hint.
+2. Arena: 5.6 — FFTA Q15/Q31 verification + CMSIS-DSP native backend + profiler + the use-native toggle; then 5.7 — THEN Phase 6.
 
 ---
 

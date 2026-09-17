@@ -146,6 +146,13 @@
 
                     <Button Content="Open .enfcap…" MinWidth="104" Margin="20,0,0,0" Click="OnOpenCapture" />
 
+                    <!-- Stage 4.9: data export (CSV/JSON) + reference-waveform
+                         overlay (a .enfcap drawn as the gray dashed line 4). -->
+                    <Button x:Name="ExportButton" Content="Export…" MinWidth="78" Margin="12,0,0,0" Click="OnExportData"
+                            ToolTip="Export the current data (rolling buffers / last triggered window / opened capture) as CSV or JSON." />
+                    <Button x:Name="RefButton" Content="Ref…" MinWidth="60" Margin="6,0,0,0" Click="OnReferenceFile"
+                            ToolTip="Overlay a saved .enfcap as the gray dashed reference trace. Click again to remove it." />
+
                     <!-- Stage 4.7: big-capture navigation — jump to a sample
                          index and load just that window from disk. -->
                     <TextBlock x:Name="GoSampleLabel" Text="Go to sample:" VerticalAlignment="Center"

@@ -4015,4 +4015,109 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Scope export (stage 4.9): CSV + JSON of the scope's channel data
+    // (rolling buffers / triggered window / opened capture). Expectations
+    // verified by the Python mirror BEFORE these tests were written
+    // (formats quoted in full from the mirror's actual output).
+    // ====================================================================
+    internal static class ScopeExportTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Scope export (CSV · JSON)");
+
+            // --------------------------------------------------------------
+            // CSV.
+            // --------------------------------------------------------------
+            string csv = ScopeExport.ToCsv(
+                new double[][] { new double[] { 0.5, -1.0, 0.25 } },
+                new[] { "CH1" }, 1000.0, 0.0);
+            SelfTest.Check(csv ==
+                "time_s,CH1_V\r\n" +
+                "0,0.5\r\n" +
+                "0.001,-1\r\n" +
+                "0.002,0.25\r\n",
+                "CSV single channel: header + one row per sample, R-formatted, CRLF (mirror exact)",
+                csv.Replace("\r", "\\r").Replace("\n", "\\n"));
+
+            string multi = ScopeExport.ToCsv(
+                new double[][] { new double[] { 1.0, 2.0, 3.0, 4.0 }, new double[] { 10.0, 20.0 } },
+                new[] { "CH1", "CH2" }, 1000.0, 0.0);
+            SelfTest.Check(multi ==
+                "time_s,CH1_V,CH2_V\r\n" +
+                "0,3,10\r\n" +
+                "0.001,4,20\r\n",
+                "CSV multi-channel with different lengths: END-aligned (newest last), row count = MINIMUM — nothing padded",
+                multi.Replace("\r", "\\r").Replace("\n", "\\n"));
+
+            string centred = ScopeExport.ToCsv(
+                new double[][] { new double[] { 1.0, 2.0 } },
+                new[] { "CH1" }, 1000.0, -0.001);
+            SelfTest.Check(centred ==
+                "time_s,CH1_V\r\n" +
+                "-0.001,1\r\n" +
+                "0,2\r\n",
+                "CSV trigger-centred window: t0 = -pre/fs (rows -0.001, 0)");
+
+            // --------------------------------------------------------------
+            // JSON (round-trip through the app's own Json).
+            // --------------------------------------------------------------
+            string json = ScopeExport.ToJson(
+                new double[][] { new double[] { 1.0, 2.0, 3.0, 4.0 }, new double[] { 10.0, 20.0 } },
+                new[] { "CH1", "CH2" }, 2500.0, -0.0004, "rolling buffer (since Run)");
+            object parsed = Json.Read(json);
+            var doc = parsed as IDictionary<string, object>;
+            bool ok = doc != null
+                && Dicts.AsString(doc, "schema", "") == "enf-scope-export"
+                && Dicts.AsInt(doc, "version", 0) == 1
+                && Dicts.AsDouble(doc, "sample_rate", 0) == 2500.0
+                && Dicts.AsDouble(doc, "t0_s", 0) == -0.0004
+                && Dicts.AsString(doc, "source", "") == "rolling buffer (since Run)";
+            var channelList = doc != null ? Dicts.Get(doc, "channels") as IList<object> : null;
+            if (ok && channelList != null && channelList.Count == 2)
+            {
+                var c1 = channelList[0] as IDictionary<string, object>;
+                var c2 = channelList[1] as IDictionary<string, object>;
+                var s1 = c1 != null ? Dicts.Get(c1, "samples") as IList<object> : null;
+                var s2 = c2 != null ? Dicts.Get(c2, "samples") as IList<object> : null;
+                ok = c1 != null && c2 != null
+                    && Dicts.AsString(c1, "name", "") == "CH1"
+                    && Dicts.AsLong(c1, "full_count", 0) == 4
+                    && Dicts.AsLong(c2, "full_count", 0) == 2
+                    && s1 != null && s1.Count == 2
+                    && Convert.ToDouble(s1[0]) == 3.0 && Convert.ToDouble(s1[1]) == 4.0
+                    && s2 != null && s2.Count == 2
+                    && Convert.ToDouble(s2[0]) == 10.0 && Convert.ToDouble(s2[1]) == 20.0;
+            }
+            else
+            {
+                ok = false;
+            }
+            SelfTest.Check(ok,
+                "JSON round-trip: schema/version/fs/t0/source + per-channel name, full_count (alignment honesty), END-aligned samples",
+                "channels=" + (channelList == null ? "none" : channelList.Count.ToString()));
+
+            SelfTest.Check(ScopeExport.RowCount(
+                new double[][] { new double[7], new double[3], new double[9] }) == 3,
+                "RowCount = the minimum channel length");
+
+            // --------------------------------------------------------------
+            // Validation.
+            // --------------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { ScopeExport.ToCsv(new double[0][], new string[0], 1000.0, 0.0); },
+                "no channels rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { ScopeExport.ToCsv(new double[][] { new double[] { 1.0 } }, new[] { "CH1", "CH2" }, 1000.0, 0.0); },
+                "names/channels mismatch rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { ScopeExport.ToCsv(new double[][] { new double[0] }, new[] { "CH1" }, 1000.0, 0.0); },
+                "empty channel rejected");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { ScopeExport.ToCsv(new double[][] { new double[] { 1.0 } }, new[] { "CH1" }, 0.0, 0.0); },
+                "fs <= 0 rejected");
+        }
+    }
+
 }
