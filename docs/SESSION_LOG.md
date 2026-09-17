@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–3 ✅ · 4.1–4.2 ✅ · 5.1–5.5 ✅ · **4.3a advanced analog triggers delivered (R40, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **505/0** without the DLL incl. the SKIPPED line, **517/0** with; console: **527/539** — first line `build R40 · 2026-09-17 · stage 4.3`) → trigger walkthrough (pulse-width · window · runt, live + on a saved .enfcap) → report. Then 4.3b (digital-side triggering), 4.4+ (cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6–5.7 — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **506/0** without the DLL incl. the SKIPPED line, **518/0** with; console: **528/540** — first line `build R41 · 2026-09-17 · stage 4.3`) → finish the trigger walkthrough (pulse-width · window · runt, live + on a saved .enfcap) → report. Then 4.3b (digital-side triggering), 4.4+ (cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1088,6 +1088,20 @@ Verified readings (mirror = ENF, digit for digit):
 
 **Next session should**
 1. ENF hands-on: self-test (505/0 expected, first line `build R40 · 2026-09-17 · stage 4.3`); trigger walkthrough: CH1 sine 1 kHz — Pulse width on rising < 1 ms (fires on every edge), > 1.5 ms (never on a clean sine), window enter/exit on a band, runt on a 2-level signal; then save a .enfcap, reopen in Triggered mode with the same type — alignment identical to live.
+2. Arena: stage 4.3b — digital-side triggering (lane edge + bus pattern word/mask) in Core + the Digital Inputs UI.
+
+## Session 3.38 — 2026-09-17 — "R41: hands-on 504/1 — negative-runt TEST expectation wrong, code right"
+
+**ENF's run (R40 build):** in-app **504/1** (count formula exact: 504+1 = 505). The FAIL: "negative runt fires at the rise back above upper (index 8)" — detail showed the actual fire index was **5**.
+
+**Root cause — a test-expectation bug (the code is correct):** the vector `r3 = 1.0, 1.0, 0.5, 0.3, 0.4, 1.0, 1.0, -0.2, 0.4, 1.0, 1.0` (lower 0.1, upper 0.7) has its NEGATIVE RUNT at indices 2..4 (0.5/0.3/0.4: below upper, never below lower) — which fires when the signal rises back at index **5**. The dip at 7..9 (-0.2, below lower) is a FULL pulse and correctly never fires. The author (me) had mentally swapped which dip was the runt and wrote 8. The vector was the ONE runt expectation the Python mirror never verified: the mirror script died on an earlier assert (the ambiguous-start case) before reaching the negative-runt print — so the wrong expectation shipped. A clean-room re-mirror of the negative machine confirms [5] and only [5].
+
+**Fix (R41):** expectation corrected to 5 with an accurate comment; PLUS a new re-arm check (two shallow dips around one full dip → fires at 2 and 6) — the negative path now has the same coverage depth as the positive one. Suite after R41: **in-app 506/0 without DLL, 518/0 with; console 528/540.**
+
+**Process lesson (recorded):** a mirror script that crashes partway is NOT a mirror verification — every vector must run to completion, or the unverified tail ships untested. (This is the second self-test failure in a row that the SUITE caught exactly as designed — R37 a real model asymmetry, R41 a wrong expectation; zero product bugs in either.)
+
+**Next session should**
+1. ENF: pull → rebuild → self-test (506/0 expected, first line `build R41 · 2026-09-17 · stage 4.3`) → the trigger walkthrough (pulse-width < / > on a 1 kHz sine; window enter/exit; runt via Signal Lab recipe; .enfcap reopen alignment).
 2. Arena: stage 4.3b — digital-side triggering (lane edge + bus pattern word/mask) in Core + the Digital Inputs UI.
 
 ---

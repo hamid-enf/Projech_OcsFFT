@@ -3162,9 +3162,21 @@ namespace Enf.OcsFFT.Core
             {
                 if (runtNeg.Feed(i, r3[(int)i]) >= 0) negFires.Add(i);
             }
-            SelfTest.Check(negFires.Count == 1 && negFires[0] == 8,
-                "negative runt fires at the rise back above upper (index 8); the full dip at 7..9 does not",
+            SelfTest.Check(negFires.Count == 1 && negFires[0] == 5,
+                "negative runt: the shallow dip (below upper, never below lower) fires at the rise back (index 5); the full dip (below lower) does not",
                 string.Join(",", negFires));
+
+            // Two shallow dips around one full dip: fires at BOTH rise-backs.
+            double[] r5 = { 1.0, 0.4, 1.0, -0.2, 1.0, 0.4, 1.0 };
+            var runtMix = new RuntTrigger(0.1, 0.7, RuntDirection.Negative);
+            var mixFires = new List<long>();
+            for (long i = 0; i < r5.Length; i++)
+            {
+                if (runtMix.Feed(i, r5[(int)i]) >= 0) mixFires.Add(i);
+            }
+            SelfTest.Check(mixFires.Count == 2 && mixFires[0] == 2 && mixFires[1] == 6,
+                "negative runt re-arms: two shallow dips -> two fires (2 and 6), the full dip between them never fires",
+                string.Join(",", mixFires));
 
             // --------------------------------------------------------------
             // Edge trigger as a stream trigger: positions match EdgeTrigger.
