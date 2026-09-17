@@ -66,6 +66,14 @@
                               Margin="14,0,0,0" VerticalAlignment="Center"
                               Checked="OnAutoScaleChanged" Unchecked="OnAutoScaleChanged" />
 
+                    <!-- R56: DSO AutoScale — fit V/div + position to the live
+                         values (raw-value sources like the serial-tap hex
+                         stream are otherwise thousands of divisions off the
+                         graticule). -->
+                    <Button x:Name="AutoSetButton" Content="Auto-set" MinWidth="78" Margin="8,0,0,0"
+                            VerticalAlignment="Center" Click="OnAutoSet"
+                            ToolTip="Fit V/div + position of every enabled channel to its live values." />
+
                     <Button x:Name="RunButton" Content="Run" MinWidth="88" Margin="14,0,0,0" Click="OnRunStop" />
                     <Button x:Name="SingleButton" Content="Single" MinWidth="70" Margin="8,0,0,0" Click="OnSingle" />
                     <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
@@ -321,6 +329,15 @@
                                 <ComboBoxItem Content="1 V" />
                                 <ComboBoxItem Content="2 V" />
                                 <ComboBoxItem Content="5 V" />
+                                <ComboBoxItem Content="10 V" />
+                                <ComboBoxItem Content="20 V" />
+                                <ComboBoxItem Content="50 V" />
+                                <ComboBoxItem Content="100 V" />
+                                <ComboBoxItem Content="200 V" />
+                                <ComboBoxItem Content="500 V" />
+                                <ComboBoxItem Content="1000 V" />
+                                <ComboBoxItem Content="2000 V" />
+                                <ComboBoxItem Content="5000 V" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -414,6 +431,15 @@
                                 <ComboBoxItem Content="1 V" />
                                 <ComboBoxItem Content="2 V" />
                                 <ComboBoxItem Content="5 V" />
+                                <ComboBoxItem Content="10 V" />
+                                <ComboBoxItem Content="20 V" />
+                                <ComboBoxItem Content="50 V" />
+                                <ComboBoxItem Content="100 V" />
+                                <ComboBoxItem Content="200 V" />
+                                <ComboBoxItem Content="500 V" />
+                                <ComboBoxItem Content="1000 V" />
+                                <ComboBoxItem Content="2000 V" />
+                                <ComboBoxItem Content="5000 V" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -507,6 +533,15 @@
                                 <ComboBoxItem Content="1 V" />
                                 <ComboBoxItem Content="2 V" />
                                 <ComboBoxItem Content="5 V" />
+                                <ComboBoxItem Content="10 V" />
+                                <ComboBoxItem Content="20 V" />
+                                <ComboBoxItem Content="50 V" />
+                                <ComboBoxItem Content="100 V" />
+                                <ComboBoxItem Content="200 V" />
+                                <ComboBoxItem Content="500 V" />
+                                <ComboBoxItem Content="1000 V" />
+                                <ComboBoxItem Content="2000 V" />
+                                <ComboBoxItem Content="5000 V" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -600,6 +635,15 @@
                                 <ComboBoxItem Content="1 V" />
                                 <ComboBoxItem Content="2 V" />
                                 <ComboBoxItem Content="5 V" />
+                                <ComboBoxItem Content="10 V" />
+                                <ComboBoxItem Content="20 V" />
+                                <ComboBoxItem Content="50 V" />
+                                <ComboBoxItem Content="100 V" />
+                                <ComboBoxItem Content="200 V" />
+                                <ComboBoxItem Content="500 V" />
+                                <ComboBoxItem Content="1000 V" />
+                                <ComboBoxItem Content="2000 V" />
+                                <ComboBoxItem Content="5000 V" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">

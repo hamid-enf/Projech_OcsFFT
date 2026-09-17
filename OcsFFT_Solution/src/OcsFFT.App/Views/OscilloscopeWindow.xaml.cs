@@ -52,7 +52,8 @@ namespace Enf.OcsFFT.App.Views
 
         private static readonly double[] VdivValues =
         {
-            0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5
+            0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5,
+            10, 20, 50, 100, 200, 500, 1000, 2000, 5000
         };
 
         private static readonly double[] SdivValues =
@@ -1590,6 +1591,73 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
+        // R56: Auto-set — fit V/div + Position to the live values (the DSO
+        // AutoScale button). Without it, raw-value sources (serial tap hex
+        // ~100..4300) sit thousands of divisions off the ±4 graticule and
+        // the trace is invisible while the data flows.
+        // ==================================================================
+        private void OnAutoSet(object sender, RoutedEventArgs e)
+        {
+            bool any = false;
+            for (int ch = 0; ch < _enable.Length; ch++)
+            {
+                if (_enable[ch].IsChecked != true) continue;
+
+                // Freshest RAW data (pre-transform domain = the V/div + Position
+                // domain): the last window if one exists, else the rolling tail.
+                double min = double.MaxValue, max = double.MinValue;
+                int scanned = 0;
+                double[] window = _deepWindow[ch];
+                if (window != null && window.Length > 0)
+                {
+                    int start = Math.Max(0, window.Length - 4096);
+                    for (int i = start; i < window.Length; i++)
+                    {
+                        double v = window[i];
+                        if (v < min) min = v;
+                        if (v > max) max = v;
+                        scanned++;
+                    }
+                }
+                else if (_deepBuffer[ch].Count > 0)
+                {
+                    List<double> buffer = _deepBuffer[ch];
+                    int start = Math.Max(0, buffer.Count - 4096);
+                    for (int i = start; i < buffer.Count; i++)
+                    {
+                        double v = buffer[i];
+                        if (v < min) min = v;
+                        if (v > max) max = v;
+                        scanned++;
+                    }
+                }
+                if (scanned < 2) continue;
+
+                double want = Math.Max((max - min) / 6.0, 1e-9);
+                int best = VdivValues.Length - 1;
+                for (int i = 0; i < VdivValues.Length; i++)
+                {
+                    if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
+                }
+                _vdiv[ch].SelectedIndex = best;
+                _position[ch].Text = (0.5 * (max + min)).ToString("R", CultureInfo.InvariantCulture);
+                any = true;
+            }
+
+            if (any && !_triggerMode && _running)
+            {
+                // Rolling: the FIFO holds OLD-scaled points — restart the
+                // trace so everything draws with the new scaling (the raw
+                // buffers are untouched; only the view resets).
+                ScopeChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
+            }
+            ConfigHint.Text = any
+                ? "Auto-set: V/div + position fitted to the live values"
+                  + (!_triggerMode && _running ? " (rolling trace restarted)" : "")
+                : "Auto-set: no channel data yet — Run first.";
+        }
+
+        // ==================================================================
         // Stage 4.4: cursors (A/B time · C/D voltage)
         // ==================================================================
         private void OnCursorsChanged(object sender, RoutedEventArgs e)
@@ -1679,15 +1747,12 @@ namespace Enf.OcsFFT.App.Views
                 for (int ch = 0; ch < _enable.Length; ch++)
                 {
                     if (_enable[ch].IsChecked != true) continue;
-                    double x0, dx;
-                    double[] ys;
-                    double? atA = ScopeChart.TryGetDrawnPoints(ch, out x0, out dx, out ys)
-                        ? CursorMath.ValueAt(x0, dx, ys, _cursorTimeA) : (double?)null;
-                    double? atB = ScopeChart.TryGetDrawnPoints(ch, out x0, out dx, out ys)
-                        ? CursorMath.ValueAt(x0, dx, ys, _cursorTimeB) : (double?)null;
+                    double atAValue, atBValue;
+                    bool hasA = ScopeChart.TryGetDrawnValueAt(ch, _cursorTimeA, out atAValue);
+                    bool hasB = ScopeChart.TryGetDrawnValueAt(ch, _cursorTimeB, out atBValue);
                     builder.Append("  ·  CH").Append(ch + 1)
-                           .Append(" A ").Append(FormatCursorVolts(atA))
-                           .Append(" B ").Append(FormatCursorVolts(atB));
+                           .Append(" A ").Append(FormatCursorVolts(hasA ? (double?)atAValue : null))
+                           .Append(" B ").Append(FormatCursorVolts(hasB ? (double?)atBValue : null));
                 }
             }
             if (horizontal)
@@ -1719,16 +1784,13 @@ namespace Enf.OcsFFT.App.Views
             for (int ch = 0; ch < _enable.Length; ch++)
             {
                 if (_enable[ch].IsChecked != true) continue;
-                double x0, dx;
-                double[] ys;
-                if (!ScopeChart.TryGetDrawnPoints(ch, out x0, out dx, out ys)
-                    || ys == null || ys.Length < 2)
+                double latest, spanSeconds;
+                if (!ScopeChart.TryGetDrawnWindow(ch, out latest, out spanSeconds) || spanSeconds <= 0)
                 {
                     continue;
                 }
-                double span = (ys.Length - 1) * dx;
+                double span = spanSeconds;
                 if (span <= 0) return;
-                double latest = x0 + span;
 
                 if (!_cursorOffsetsValid)
                 {

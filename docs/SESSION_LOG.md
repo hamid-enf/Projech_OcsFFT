@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–3 ✅ · 4.1–4.7 ✅ · **4.8 serial tap delivered (R55, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **611/0** without the DLL incl. the SKIPPED line, **623/0** with; console: **633/645** — first line `build R55 · 2026-09-17 · stage 4.8`) → serial-tap walkthrough (loopback/plug in a numbers-talking device · text + hex · persistence/DeepMeasure on live data) → report. Then the LAST 4.x item: scope CSV/JSON export + reference overlay; then 5.6–5.7 — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (**611/0** without the DLL incl. the SKIPPED line, **623/0** with; console **633/645** — first line `build R56 · 2026-09-17 · stage 4.8`) → ESP32 re-test: hex mode + **Auto-set** (trace must appear), both-mode FPS must stay normal over a long run with cursors on → 4.8 acceptance. Then the LAST 4.x item: scope CSV/JSON export + reference overlay; then 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1328,6 +1328,20 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test (611/0 expected, first line `build R55 · 2026-09-17 · stage 4.8`); flash the sketch to the ESP32, connect the console at 115200, Oscilloscope CH1 = "Serial tap (text)" → Run: the live sine; then `h` / `b` commands; persistence + cursors + DeepMeasure on the live channel.
 2. Arena: the LAST 4.x item — scope CSV/JSON export + reference-waveform overlay; then 5.6 (FFTA Q15/Q31 verification) and 5.7 (STFT live waterfall) — THEN Phase 6.
+
+## Session 3.53 — 2026-09-17 — "R56: ESP32 hands-on — hex trace invisible + the FPS=5 GC storm"
+
+**ENF's run (R55 build + the ESP32 transmitter):** text mode perfect. Hex mode: the scope REACTED to data but drew no trace. And with the serial stream running (worst in both-mode) the scope FPS dropped to ~5 and the app lagged — "نمی‌دونم مختص این تسته یا کلاً این‌طوریه". (Sandbox recycled at session start; recorded recovery restored `311fd96` cleanly.)
+
+**Finding 1 — hex invisible (product gap):** raw hex values ~100..4300 are displayed as (v − position)/Vdiv — at the default 1 V/div that is +100..+4300 DIVISIONS against a ±4-division graticule (measurements still react — exactly ENF's symptoms). And the V/div ladder stopped at 5 V, so raw-value sources could NEVER fit. Fix: ladder extended to 5000 V (all four channels) + a DSO-style **Auto-set** button: fits every enabled channel's V/div + Position to its live raw values (last window or rolling tail; round-UP ladder step so it always fits); in rolling mode the trace restarts so old-scaled FIFO points don't linger.
+
+**Finding 2 — FPS 5 (a GENERAL R46 bug, not tap-specific):** the cursor readout called TryGetDrawnPoints, which ENUMERATED the entire drawn FIFO (up to 100k points) into two fresh Lists — per channel, per cursor, per tick: a GC storm once the buffer filled (any long rolling run with cursors on; the slow tap stream just made the FIFO live long enough to fill). Fix: the façade now maintains its own O(1) drawn-data mirror — grid metadata (x0/dx/total/fifo-cap) plus a bounded 131072-sample y-ring updated at append time; NO SciChart readback, NO enumeration, NO allocation per lookup. New APIs: TryGetDrawnValueAt (interpolated; honest "—" outside the visible span or older than the mirror) and TryGetDrawnWindow (newest X + visible span for the rolling cursor slide). CursorMath.ValueAt stays in Core (still self-tested — the mirror uses the same interpolation rule).
+
+**Suite unchanged (UI/Charting only, no Core surface):** in-app **611/0** without the DLL, **623/0** with; console **633/645**. BuildInfo R56.
+
+**Next session should**
+1. ENF: pull → rebuild → ESP32 re-test: (a) hex mode + **Auto-set** → the trace must appear (~100..4300 fitted); (b) both-mode (`b`) with cursors on for a few minutes → FPS must stay normal; (c) Auto-set on text mode (fits ±1 V sine) — sanity.
+2. Arena: the LAST 4.x item — scope CSV/JSON export + reference-waveform overlay; then 5.6/5.7 — THEN Phase 6.
 
 ---
 

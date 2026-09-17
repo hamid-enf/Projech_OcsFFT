@@ -77,6 +77,7 @@ namespace Enf.OcsFFT.Charting.Views
             }
             series.Append(x, y);
             _lines[line].DataSeries = series;
+            MirrorStatic(line, y, t0Seconds, stride / sampleRateHz);
         }
 
         // ------------------------------------------------------------------
@@ -114,6 +115,7 @@ namespace Enf.OcsFFT.Charting.Views
             }
             _lines[line].DataSeries = series;
             _streaming = false;
+            InvalidateMirror(line);   // parametric: no uniform grid — cursor lookups read "—"
             _streamPosition[line] = 0;
         }
 
@@ -135,6 +137,13 @@ namespace Enf.OcsFFT.Charting.Views
                     FifoCapacity = fifoCapacity
                 };
                 _lines[i].DataSeries = series;
+                _gridUniform[i] = false;   // grid starts at the first AppendStream
+                _gridLinear[i] = false;
+                _gridTotal[i] = 0;
+                _gridFifoCap[i] = fifoCapacity;
+                _mirrorCount[i] = 0;
+                _mirrorHead[i] = 0;
+                _mirrorStart[i] = 0;
             }
             _streaming = true;
         }
@@ -162,6 +171,7 @@ namespace Enf.OcsFFT.Charting.Views
             }
             series.Append(x, samples);
             _streamPosition[line] += samples.Length;
+            MirrorAppend(line, samples, x[0], 1.0 / sampleRateHz);
         }
 
         /// <summary>Leave stream mode (lines keep their last data until replaced/cleared).</summary>
@@ -181,6 +191,7 @@ namespace Enf.OcsFFT.Charting.Views
         {
             CheckLine(line);
             _lines[line].DataSeries = null;
+            InvalidateMirror(line);
         }
 
         /// <summary>Detach all data (chart goes blank; nothing is retained).</summary>
@@ -190,6 +201,7 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _lines[i].DataSeries = null;
                 _streamPosition[i] = 0;
+                InvalidateMirror(i);
             }
             _streaming = false;
         }
@@ -563,41 +575,164 @@ namespace Enf.OcsFFT.Charting.Views
             _cursorLabelA = _cursorLabelB = _cursorLabelC = _cursorLabelD = null;
         }
 
-        /// <summary>
-        /// The drawn points of one line as a uniform grid (x0, dx, ys) —
-        /// exactly what the cursor readout should interpolate over.
-        /// Static views are the decimated trace; streams are the FIFO
-        /// contents. Defensive by design: any readback surprise returns
-        /// false (the readout shows "—"), never a crash mid-drag.
-        /// dx = 0 means a single point (exact-match reads only).
-        /// </summary>
-        public bool TryGetDrawnPoints(int line, out double x0, out double dx, out double[] ys)
+        // ------------------------------------------------------------------
+        // Drawn-data mirror (R56): O(1) cursor lookups. The façade BUILDS
+        // every series, so it tracks the uniform grid metadata itself
+        // (x0, dx, total) plus a bounded mirror of the y values — no
+        // SciChart readback, no enumeration, no allocation per lookup.
+        // The R46 version enumerated the whole FIFO (up to 100k points,
+        // two Lists per call, several calls per tick) — a GC storm that
+        // dragged the scope to ~5 FPS once the buffer filled (found in
+        // the ESP32 tap hands-on; a GENERAL rolling bug, not tap-specific).
+        // ------------------------------------------------------------------
+        private const int MirrorCapacity = 131072;
+        private readonly bool[] _gridUniform = new bool[LineCount];
+        private readonly bool[] _gridLinear = new bool[LineCount];       // static: array mirror; stream: ring
+        private readonly double[] _gridX0 = new double[LineCount];
+        private readonly double[] _gridDx = new double[LineCount];
+        private readonly long[] _gridTotal = new long[LineCount];
+        private readonly int[] _gridFifoCap = new int[LineCount];        // stream: visible = newest min(total, cap)
+        private readonly double[][] _mirrorY = new double[LineCount][];
+        private readonly int[] _mirrorHead = new int[LineCount];
+        private readonly int[] _mirrorCount = new int[LineCount];
+        private readonly long[] _mirrorStart = new long[LineCount];      // global index of head slot
+
+        private void InvalidateMirror(int line)
         {
-            x0 = 0.0;
-            dx = 0.0;
-            ys = null;
+            _gridUniform[line] = false;
+            _gridLinear[line] = false;
+            _gridTotal[line] = 0;
+            _mirrorCount[line] = 0;
+            _mirrorHead[line] = 0;
+            _mirrorStart[line] = 0;
+        }
+
+        private void MirrorStatic(int line, double[] ys, double x0, double dx)
+        {
+            _gridUniform[line] = true;
+            _gridLinear[line] = true;
+            _gridX0[line] = x0;
+            _gridDx[line] = dx;
+            _gridTotal[line] = ys.Length;
+            _gridFifoCap[line] = 0;
+            _mirrorY[line] = ys;
+            _mirrorStart[line] = 0;
+            _mirrorCount[line] = ys.Length;
+            _mirrorHead[line] = 0;
+        }
+
+        private void MirrorAppend(int line, double[] ys, double x0, double dx)
+        {
+            if (!_gridUniform[line] || _gridLinear[line])
+            {
+                // (re)start the ring for this line
+                _gridUniform[line] = true;
+                _gridLinear[line] = false;
+                _gridX0[line] = x0;
+                _gridDx[line] = dx;
+                _gridTotal[line] = 0;
+                _mirrorCount[line] = 0;
+                _mirrorHead[line] = 0;
+                _mirrorStart[line] = 0;
+                _mirrorY[line] = new double[MirrorCapacity];
+            }
+            _gridDx[line] = dx;
+            double[] ring = _mirrorY[line];
+            for (int i = 0; i < ys.Length; i++)
+            {
+                if (_mirrorCount[line] == ring.Length)
+                {
+                    ring[_mirrorHead[line]] = ys[i];
+                    _mirrorHead[line] = (_mirrorHead[line] + 1) % ring.Length;
+                    _mirrorStart[line]++;
+                }
+                else
+                {
+                    ring[(_mirrorHead[line] + _mirrorCount[line]) % ring.Length] = ys[i];
+                    _mirrorCount[line]++;
+                }
+            }
+            _gridTotal[line] += ys.Length;
+        }
+
+        private bool TryGetSample(int line, long globalIndex, out double value)
+        {
+            value = 0.0;
+            long start = _mirrorStart[line];
+            if (globalIndex < start || globalIndex >= start + _mirrorCount[line])
+            {
+                return false;   // older than the mirror window — honest miss
+            }
+            if (_gridLinear[line])
+            {
+                value = _mirrorY[line][globalIndex - start];
+                return true;
+            }
+            int slot = (int)((_mirrorHead[line] + (globalIndex - start)) % _mirrorY[line].Length);
+            value = _mirrorY[line][slot];
+            return true;
+        }
+
+        /// <summary>
+        /// Interpolated value of the drawn trace at time t (O(1); stream =
+        /// the FIFO contents, static = the decimated trace). False when the
+        /// line is not a uniform grid (X-Y mode), t is outside the visible
+        /// span, or older than the mirror window — the readout shows "—".
+        /// </summary>
+        public bool TryGetDrawnValueAt(int line, double t, out double value)
+        {
+            value = 0.0;
             CheckLine(line);
-            try
-            {
-                var series = _lines[line].DataSeries as XyDataSeries<double, double>;
-                if (series == null || series.Count == 0) return false;
+            if (!_gridUniform[line]) return false;
+            long total = _gridTotal[line];
+            if (total == 0) return false;
+            double dx = _gridDx[line];
+            if (dx <= 0) return false;
 
-                var xs = new List<double>();
-                var yv = new List<double>();
-                foreach (object value in (System.Collections.IEnumerable)series.XValues) xs.Add((double)value);
-                foreach (object value in (System.Collections.IEnumerable)series.YValues) yv.Add((double)value);
-                if (xs.Count == 0 || xs.Count != yv.Count) return false;
+            long visibleLo = _gridFifoCap[line] > 0
+                ? total - Math.Min(total, _gridFifoCap[line])
+                : 0;
+            double pos = (t - _gridX0[line]) / dx;
+            if (pos < visibleLo || pos > total - 1) return false;
 
-                ys = yv.ToArray();
-                x0 = xs[0];
-                if (xs.Count == 1) return true;
-                dx = xs[1] - xs[0];
-                return dx > 0;
-            }
-            catch (Exception)
+            double clamped = pos;
+            if (clamped < visibleLo) clamped = visibleLo;
+            if (clamped > total - 1) clamped = total - 1;
+            long i0 = (long)Math.Floor(clamped);
+            long i1 = Math.Min(i0 + 1, total - 1);
+            double frac = clamped - i0;
+
+            double y0, y1;
+            if (!TryGetSample(line, i0, out y0)) return false;
+            if (i1 == i0 || frac <= 0)
             {
-                return false;   // readback must never break a cursor drag
+                value = y0;
+                return true;
             }
+            if (!TryGetSample(line, i1, out y1)) return false;
+            value = y0 * (1.0 - frac) + y1 * frac;
+            return true;
+        }
+
+        /// <summary>
+        /// The drawn window of one line (O(1)): the X of the newest sample
+        /// and the visible span in seconds (stream = the FIFO span,
+        /// static = the whole trace). Used by the rolling cursor slide.
+        /// </summary>
+        public bool TryGetDrawnWindow(int line, out double latestX, out double visibleSpanSeconds)
+        {
+            latestX = 0.0;
+            visibleSpanSeconds = 0.0;
+            CheckLine(line);
+            if (!_gridUniform[line]) return false;
+            long total = _gridTotal[line];
+            if (total < 2) return false;
+            long visible = _gridFifoCap[line] > 0 ? Math.Min(total, _gridFifoCap[line]) : total;
+            double dx = _gridDx[line];
+            if (dx <= 0) return false;
+            latestX = _gridX0[line] + (total - 1) * dx;
+            visibleSpanSeconds = (visible - 1) * dx;
+            return visibleSpanSeconds > 0;
         }
 
         private void CheckLine(int line)
