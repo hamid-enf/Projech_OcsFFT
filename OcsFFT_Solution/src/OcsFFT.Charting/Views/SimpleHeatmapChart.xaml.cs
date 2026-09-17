@@ -39,9 +39,16 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Raised while/after the frequency marker is dragged (its Y1 in Hz).</summary>
         public event Action<double> FreqMarkerMoved;
 
+        // Stage 5.7: the palette lives in Resources (shared with the legend);
+        // resolved once so SetColorRange can still reach it. (The type is
+        // SciChart.Charting.Visuals.RenderableSeries.HeatmapColorPalette —
+        // short name: the file already imports that namespace.)
+        private readonly HeatmapColorPalette _palette;
+
         public SimpleHeatmapChart()
         {
             InitializeComponent();
+            _palette = (HeatmapColorPalette)FindResource("SpectroPalette");
         }
 
         /// <summary>
@@ -61,8 +68,8 @@ namespace Enf.OcsFFT.Charting.Views
         public void SetColorRange(double minimum, double maximum)
         {
             if (maximum <= minimum) throw new ArgumentOutOfRangeException("maximum");
-            Palette.Minimum = minimum;
-            Palette.Maximum = maximum;
+            _palette.Minimum = minimum;
+            _palette.Maximum = maximum;
             Legend.Minimum = minimum;   // stage 5.7: the legend shares the palette
             Legend.Maximum = maximum;
         }
@@ -175,10 +182,11 @@ namespace Enf.OcsFFT.Charting.Views
                 X1 = timeSeconds,
                 IsEditable = true,
                 DragDirections = SciChart.Charting.XyDirection.XDirection,
-                Stroke = System.Windows.Media.Color.FromRgb(0xFF, 0xB8, 0x3D),
+                Stroke = new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromRgb(0xFF, 0xB8, 0x3D)),
                 StrokeThickness = 1
             };
-            WireMarker(_timeMarker, delegate { OnTimeMarkerMoved(); });
+            WireMarker(_timeMarker, OnTimeMarkerMoved);
             Chart.Annotations.Add(_timeMarker);
         }
 
@@ -195,10 +203,11 @@ namespace Enf.OcsFFT.Charting.Views
                 Y1 = frequencyHz,
                 IsEditable = true,
                 DragDirections = SciChart.Charting.XyDirection.YDirection,
-                Stroke = System.Windows.Media.Color.FromRgb(0x4D, 0xC3, 0xFF),
+                Stroke = new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromRgb(0x4D, 0xC3, 0xFF)),
                 StrokeThickness = 1
             };
-            WireMarker(_freqMarker, delegate { OnFreqMarkerMoved(); });
+            WireMarker(_freqMarker, OnFreqMarkerMoved);
             Chart.Annotations.Add(_freqMarker);
         }
 
@@ -249,11 +258,13 @@ namespace Enf.OcsFFT.Charting.Views
             RemoveFreqMarker();
         }
 
-        private static void WireMarker(AnnotationBase marker, EventHandler handler)
+        private static void WireMarker(AnnotationBase marker, System.Action onChanged)
         {
             // Live preview while dragging + the final position on release.
-            marker.DragDelta += handler;
-            marker.DragEnded += handler;
+            // Anonymous methods adapt to SciChart's typed EventHandler<T>
+            // signatures (DragDelta: AnnotationDragDeltaEventArgs).
+            marker.DragDelta += delegate { onChanged(); };
+            marker.DragEnded += delegate { onChanged(); };
         }
 
         private void OnTimeMarkerMoved()

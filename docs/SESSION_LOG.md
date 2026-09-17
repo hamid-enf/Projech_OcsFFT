@@ -1443,6 +1443,8 @@ Verified readings (mirror = ENF, digit for digit):
 
 **Suite expectations:** in-app **637/0** without the DLL (console 659), **656/0** reference DLL (678), **659/0** CMSIS DLL (681). Static sites 661. BuildInfo R59.
 
+**R59a (same day, ENF's build):** three compile errors in the façade, all the sandbox's no-.NET-compiler blind spot — (1) SciChart ANNOTATION `Stroke` is a **Brush** (unlike RenderableSeries.Stroke which is a Color) → SolidColorBrush; (2) `DragDelta`/`DragEnded` are typed `EventHandler<T>` → anonymous-method subscriptions (method-group EventHandler doesn't convert); (3) moving the palette to Resources removed its `x:Name` → resolved once via FindResource (type `RenderableSeries.HeatmapColorPalette` — the namespace verified against the shipped XML before this fix could become error #4). The six "tag does not exist" errors in the App windows were the cascade of the Charting assembly not building. Lesson recorded.
+
 **PHASE 5 IS NOW ITEM-COMPLETE** (5.1 engine · 5.2 editor · 5.3 native bridge · 5.4 STFT · 5.5 export · 5.6 fixed-point/CMSIS/profiler/toggle · 5.7 live/markers/legend). On ENF's 5.7 acceptance the R34 Phase-6 gate clears.
 
 **Next session should**
