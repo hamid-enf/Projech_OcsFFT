@@ -51,6 +51,17 @@
                     <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Margin="14,0,0,0" Click="OnAnalyze" />
                     <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
                             IsEnabled="False" Click="OnExport" />
+
+                    <!-- Stage 5.7: live waterfall + draggable markers. -->
+                    <Button x:Name="LiveButton" Content="Run live demo" MinWidth="104" Margin="14,0,0,0" Click="OnLiveToggle" />
+                    <CheckBox x:Name="MarkerCheck" Content="markers" VerticalAlignment="Center" Margin="12,0,0,0"
+                              IsChecked="True" Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
+                              ToolTip="Draggable time (amber) and frequency (cyan) markers with a live dB readout at their intersection." />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="live demo: a tone sweeping 200…4200 Hz and back every 10 s + noise, generated in simulated real time — Phase 7 replaces this with hardware input."
+                               FontSize="11" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
                 <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
@@ -59,8 +70,13 @@
 
         <!-- ======================= Readout ======================= -->
         <GroupBox DockPanel.Dock="Bottom" Header="SPECTROGRAM" Margin="0,10,0,0">
-            <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"
-                       Text="pick a source, then Analyze" />
+            <StackPanel>
+                <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"
+                           Text="pick a source, then Analyze" />
+                <TextBlock x:Name="MarkerText" FontFamily="Consolas" FontSize="11.5" Margin="0,4,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="markers: t = — · f = — · level = —" />
+            </StackPanel>
         </GroupBox>
 
         <!-- ======================= Heatmap (fills remaining space) ======================= -->

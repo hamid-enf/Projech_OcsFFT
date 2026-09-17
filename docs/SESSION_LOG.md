@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · 4 ✅ (4.1–4.9) · 5.1–5.5 ✅ · **5.6 delivered (R58, awaiting hands-on)** · remaining: 5.7 — Phase 6 HELD until it is done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test with the CMSIS DLL (**642/0**, console 664; reference DLL 640/0 unchanged) → FFT Analyzer: Block N **4096** (or smaller) + tick Native → Analyze → hint "engine: FFTA native (CMSIS-DSP) — window … µs · FFT … µs". Then 5.7 (STFT live waterfall + markers + legend) — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · 4 ✅ · 5.1–5.6 ✅ (5.6 ACCEPTED R59-turn: native/CMSIS walkthrough clean) · **5.7 delivered (R59, awaiting hands-on) — the last Phase-5 item** · Phase 6 unlocks on 5.7 acceptance (R34 gate) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (first line `build R59 · 2026-09-17 · stage 5.7`; new section **"FFT / STFT streaming + readout" = 17 checks**; totals: **637/0 without the DLL, 656/0 reference DLL, 659/0 CMSIS DLL** — console 659/678/681) → Spectrogram walkthrough (live demo, drag both markers, legend) → 5.7 acceptance = **PHASE 5 CLOSED → Phase 6 begins**. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1430,6 +1430,24 @@ Verified readings (mirror = ENF, digit for digit):
 3. New self-test: a 65536 session must REFUSE NativeFast honestly (CMSIS build only).
 
 **Suite expectations:** no DLL **620/0** (console 642) · reference DLL **640/0** (662) · **CMSIS DLL 642/0 (console 664)**. BuildInfo R58d.
+
+## Session 3.60 — 2026-09-17 — "R59: stage 5.7 — live waterfall + draggable markers + legend; THE LAST PHASE-5 ITEM"
+
+**Context:** 5.6 accepted by ENF (native/CMSIS walkthrough: spectra agree at N=4096, the >4096 ceiling accepted as natural, BH honest refusal noted).
+
+**Done — stage 5.7:**
+1. `Core/Fft/StftStreamer` — streaming STFT, bit-identical to batch (asserted by exact-equality tests across 6 chunkings; the Python mirror verified the scheduler over 200 randomized trials and corrected two of its own initial expectations — the N+hop emission boundary and the uniform-cell span in the readout).
+2. Façade streaming mode — one preallocated bins×frames array, in-place column shifts, series rebind; draggable time/frequency markers (SciChart annotation drag API verified against the shipped XML); HeatmapColorMap legend sharing the palette instance.
+3. Spectrogram window: "Run live demo" (phase-continuous 200…4200 Hz sweep + noise, simulated real time, 100 ms ticks), controls locked while live, Stop freezes; permanent marker-intersection dB readout (CellDb uniform-cell semantics; the live ring is cleared by a static Render — a stale-image readout bug caught in self-review).
+4. `StftStreamerTests` +17.
+
+**Suite expectations:** in-app **637/0** without the DLL (console 659), **656/0** reference DLL (678), **659/0** CMSIS DLL (681). Static sites 661. BuildInfo R59.
+
+**PHASE 5 IS NOW ITEM-COMPLETE** (5.1 engine · 5.2 editor · 5.3 native bridge · 5.4 STFT · 5.5 export · 5.6 fixed-point/CMSIS/profiler/toggle · 5.7 live/markers/legend). On ENF's 5.7 acceptance the R34 Phase-6 gate clears.
+
+**Next session should**
+1. ENF hands-on: self-test (637/0 etc., first line `build R59 · 2026-09-17 · stage 5.7`); Spectrogram: (a) Run live demo → the waterfall scrolls with the sweeping tone; (b) drag the amber time marker + cyan frequency marker → the readout line follows live; (c) uncheck/check "markers"; (d) Stop live → image freezes, Analyze returns the static view with markers re-added; (e) note the colormap legend (right edge) and the floor box driving colors.
+2. Arena: on acceptance — PHASE 6 (see ROADMAP; R34 directive satisfied).
 
 ---
 

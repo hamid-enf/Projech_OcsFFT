@@ -78,6 +78,7 @@ namespace Enf.OcsFFT.Core
             RunCase("FFT editor", FftEditorTests.Run);
             RunCase("FFTA native", FftaNativeTests.Run);
             RunCase("STFT", FftStftTests.Run);
+            RunCase("STFT streaming", StftStreamerTests.Run);
             RunCase("FFT export", FftExportTests.Run);
             RunCase("Arb editor", ArbWaveTests.Run);
             RunCase("Signal Lab v2", SignalLabV2Tests.Run);

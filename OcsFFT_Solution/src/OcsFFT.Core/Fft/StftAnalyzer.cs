@@ -135,5 +135,31 @@ namespace Enf.OcsFFT.Core.Fft
             }
             return result;
         }
+
+        /// <summary>
+        /// Stage 5.7: the cell readout under a (time, frequency) point, for
+        /// the draggable spectrogram markers. Uniform-grid semantics (the
+        /// heatmap's own mapping): frame k covers [k·hop, (k+1)·hop) in
+        /// time, bin j covers [j·fs/N, (j+1)·fs/N) in frequency — the
+        /// Nyquist bin is the LAST cell and stays readable. Returns null
+        /// anywhere outside the grid (honest "—"), including negative time
+        /// or frequency.
+        /// </summary>
+        public static double? CellDb(StftResult result, double timeSeconds, double frequencyHz)
+        {
+            if (result == null || result.Db == null || result.FrameCount == 0 || result.Bins == 0)
+            {
+                return null;
+            }
+            if (double.IsNaN(timeSeconds) || double.IsNaN(frequencyHz)) return null;
+            if (timeSeconds < 0 || frequencyHz < 0) return null;
+            int frame = (int)Math.Floor(timeSeconds * result.SampleRateHz / result.Hop);
+            int bin = (int)Math.Floor(frequencyHz / result.BinWidthHz);
+            if (frame < 0 || frame >= result.FrameCount || bin < 0 || bin >= result.Bins)
+            {
+                return null;
+            }
+            return result.Db[frame][bin];
+        }
     }
 }

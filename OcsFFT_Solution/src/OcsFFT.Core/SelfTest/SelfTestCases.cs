@@ -4284,4 +4284,132 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // STFT streaming (stage 5.7): the live waterfall core — bit-identical
+    // to the batch analyzer, whatever the chunking. Scheduling and readout
+    // expectations verified by the independent Python mirror (mirror57)
+    // BEFORE these tests were written (two of the mirror's own initial
+    // expectations were corrected by it — the uniform-cell span and the
+    // N+hop emission boundary).
+    // ====================================================================
+    internal static class StftStreamerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("FFT / STFT streaming + readout");
+
+            // Deterministic two-tone block (exact bins).
+            const int N = 256;
+            const int Hop = 64;
+            const double Fs = 1000;
+            var block = new double[1200];
+            for (int i = 0; i < block.Length; i++)
+            {
+                block[i] = 0.6 * Math.Sin(2.0 * Math.PI * 20 * i / N)
+                         + 0.25 * Math.Sin(2.0 * Math.PI * 60 * i / N + 0.3);
+            }
+            StftResult batch = StftAnalyzer.Analyze(block, Fs, WindowKind.Hann, N, Hop);
+
+            // --------------------------------------------------------------
+            // Bit-exact equivalence, several chunkings (incl. 1-sample and
+            // larger-than-N chunks).
+            // --------------------------------------------------------------
+            int[] chunkSizes = { 1200, 1, 7, 64, 256, 400 };
+            foreach (int chunk in chunkSizes)
+            {
+                var streamer = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
+                var allRows = new System.Collections.Generic.List<double[]>();
+                for (int off = 0; off < block.Length; off += chunk)
+                {
+                    int count = Math.Min(chunk, block.Length - off);
+                    allRows.AddRange(streamer.Feed(block, off, count));
+                }
+                bool identical = allRows.Count == batch.FrameCount;
+                if (identical)
+                {
+                    for (int f = 0; f < batch.FrameCount && identical; f++)
+                    {
+                        for (int k = 0; k < batch.Bins; k++)
+                        {
+                            if (allRows[f][k] != batch.Db[f][k]) { identical = false; break; }
+                        }
+                    }
+                }
+                SelfTest.Check(identical,
+                    "streamed spectrogram is BIT-IDENTICAL to the batch one (chunk=" + chunk + ", " + batch.FrameCount + " frames)",
+                    identical ? "" : ("rows " + allRows.Count + " vs " + batch.FrameCount));
+            }
+
+            // --------------------------------------------------------------
+            // Emission timing + global frame indices (mirror-verified).
+            // --------------------------------------------------------------
+            var s1 = new StftStreamer(8, 4, WindowKind.Rect, 100);
+            SelfTest.Check(s1.Feed(new double[7], 0, 7).Count == 0
+                && s1.FramesEmitted == 0 && s1.SamplesConsumed == 7,
+                "emission: < N samples staged -> no frame (honest pause), samples still consumed");
+            SelfTest.Check(s1.Feed(new double[1], 0, 1).Count == 1
+                && s1.FramesEmitted == 1,
+                "emission: the 8th sample completes the frame (N reached)");
+            SelfTest.Check(s1.Feed(new double[3], 0, 3).Count == 0
+                && s1.Feed(new double[1], 0, 1).Count == 1,
+                "emission: N + hop - 1 -> 1 frame, the hop-th sample releases the second");
+            var s2 = new StftStreamer(8, 4, WindowKind.Rect, 100);
+            SelfTest.Check(s2.Feed(new double[12], 0, 12).Count == 2,
+                "emission: N + hop samples at once -> 2 frames (mirror-corrected expectation)");
+
+            // Global frame index of each returned row: FramesEmitted - Count + i.
+            var s3 = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
+            System.Collections.Generic.List<double[]> first = s3.Feed(block, 0, 800);
+            SelfTest.Check(first.Count == 10 && s3.FramesEmitted == 10,
+                "800 samples at N=256 hop=64 -> 10 frames (1 + (800-256)/64)");
+            System.Collections.Generic.List<double[]> second = s3.Feed(block, 800, 400);
+            SelfTest.Check(second.Count == 6 && s3.FramesEmitted == 16,
+                "400 more -> 6 more frames; row i of a Feed is global frame FramesEmitted - Count + i",
+                "second batch first row == batch frame 10: " + (second[0] == batch.Db[10]));
+
+            // Reset.
+            s3.Reset();
+            SelfTest.Check(s3.FramesEmitted == 0 && s3.SamplesConsumed == 0
+                && s3.Feed(new double[8], 0, 8).Count == 0,
+                "Reset clears counters and staged samples (8 < N=256 -> no frame)");
+
+            // Validation mirrors the batch analyzer.
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new StftStreamer(1000, 64, WindowKind.Hann, Fs); },
+                "streamer rejects a non-power-of-two window");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new StftStreamer(256, 0, WindowKind.Hann, Fs); },
+                "streamer rejects hop = 0");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { new StftStreamer(256, 64, WindowKind.Hann, 0); },
+                "streamer rejects fs <= 0");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { new StftStreamer(256, 64, WindowKind.Hann, Fs).Feed(null, 0, 1); },
+                "streamer rejects a null chunk");
+
+            // --------------------------------------------------------------
+            // CellDb — the marker readout mapping (mirror-verified semantics:
+            // uniform cells [k*hop, (k+1)*hop) x [j*bw, (j+1)*bw); the
+            // Nyquist bin is the last cell and stays readable).
+            // --------------------------------------------------------------
+            SelfTest.Check(StftAnalyzer.CellDb(batch, 0.0, 0.0) == batch.Db[0][0]
+                && StftAnalyzer.CellDb(batch, 0.064, 0.0) == batch.Db[1][0],
+                "CellDb: origin -> frame 0; t exactly at k*hop/fs -> frame k (cell boundary)");
+            SelfTest.Check(StftAnalyzer.CellDb(batch, 0.0, 3.90625) == batch.Db[0][1],
+                "CellDb: f exactly at a bin edge -> the NEXT bin (uniform-cell span)");
+            SelfTest.Check(StftAnalyzer.CellDb(batch, 0.0, Fs / 2) == batch.Db[0][batch.Bins - 1]
+                && StftAnalyzer.CellDb(batch, 0.0, batch.Bins * (Fs / N)) == null,
+                "CellDb: the Nyquist bin stays readable; above the grid -> null");
+            SelfTest.Check(StftAnalyzer.CellDb(batch, -0.001, 0.0) == null
+                && StftAnalyzer.CellDb(batch, 0.0, -1.0) == null
+                && StftAnalyzer.CellDb(batch, batch.FrameCount * batch.HopSeconds, 0.0) == null
+                && StftAnalyzer.CellDb(batch, 0.0, double.NaN) == null,
+                "CellDb: negative time/frequency, past the grid and NaN -> honest null");
+            double? tone = StftAnalyzer.CellDb(batch, 0.5, 20 * (Fs / N));
+            SelfTest.Check(tone != null && tone.Value > -1.0,
+                "CellDb: the 20-bin tone reads ~0 dB at its cell (Hann, exact bin)",
+                tone == null ? "null" : tone.Value.ToString("F3", CultureInfo.InvariantCulture));
+        }
+    }
+
 }

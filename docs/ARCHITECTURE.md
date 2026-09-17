@@ -676,6 +676,27 @@ real samples shown.
   Blackman only). `FftaNative.BuildInfo` ("FFTA 2.4.0 | CMSIS:... |
   PROFILING:...") identifies the DLL contents (stale-DLL trap).
 
+### 11.10 STFT streaming, markers, legend (stage 5.7)
+
+* `Core/Fft/StftStreamer`: stateful feed with the FFTA scheduler
+  (fill-to-N staging, emit, drop hop). Streamed spectrograms are
+  bit-identical to batch StftAnalyzer output; rows carry global frame
+  indices (FramesEmitted - Count + i) for exact live row times.
+* SimpleHeatmapChart streaming mode: BeginStream/PushStreamFrames/
+  EndStream over ONE preallocated bins x frames array (columns shift
+  in place; the series rebinds around the same array - no per-frame
+  allocations). Draggable markers: AddTimeMarker (vertical, X-only) /
+  AddFreqMarker (horizontal, Y-only) with TimeMarkerMoved/
+  FreqMarkerMoved events (SciChart annotations, drag-verified API).
+  The colormap legend (HeatmapColorMap) lives inside the façade and
+  shares the palette instance with the heatmap.
+* Spectrogram window: "Run live demo" (simulated real-time sweep,
+  100 ms ticks), controls locked while live, Stop freezes the image;
+  marker readout = StftAnalyzer.CellDb (uniform cells, Nyquist bin
+  readable, null outside the grid) over the live ring or the batch
+  result (the ring is cleared by a static Render so the readout never
+  reads a stale image).
+
 ## 12. Spectrum engine (Phase 5, Session 3.15)
 
 **Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS

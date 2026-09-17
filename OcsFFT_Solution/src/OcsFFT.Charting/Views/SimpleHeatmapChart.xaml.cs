@@ -12,7 +12,9 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Windows.Controls;
+using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
 using SciChart.Charting.Visuals.RenderableSeries;
 
@@ -20,6 +22,23 @@ namespace Enf.OcsFFT.Charting.Views
 {
     public partial class SimpleHeatmapChart : UserControl
     {
+        // Stage 5.7: live-waterfall state. The stream owns ONE preallocated
+        // array (bin rows x frame columns) — pushing frames shifts columns
+        // inside it and rebinds the series around the SAME array; no
+        // per-frame allocations (the R46 lesson).
+        private double[,] _streamZ;
+        private int _streamBins;
+        private int _streamFrames;
+        private double _streamXStep;   // hop seconds
+        private double _streamYStep;   // bin width Hz
+        private VerticalLineAnnotation _timeMarker;
+        private HorizontalLineAnnotation _freqMarker;
+
+        /// <summary>Raised while/after the time marker is dragged (its X1 in seconds).</summary>
+        public event Action<double> TimeMarkerMoved;
+        /// <summary>Raised while/after the frequency marker is dragged (its Y1 in Hz).</summary>
+        public event Action<double> FreqMarkerMoved;
+
         public SimpleHeatmapChart()
         {
             InitializeComponent();
@@ -38,12 +57,227 @@ namespace Enf.OcsFFT.Charting.Views
             Heatmap.DataSeries = series;
         }
 
-        /// <summary>Color scale range (dB for spectrograms).</summary>
+        /// <summary>Color scale range (dB for spectrograms) — palette AND legend stay in sync (one instance).</summary>
         public void SetColorRange(double minimum, double maximum)
         {
             if (maximum <= minimum) throw new ArgumentOutOfRangeException("maximum");
             Palette.Minimum = minimum;
             Palette.Maximum = maximum;
+            Legend.Minimum = minimum;   // stage 5.7: the legend shares the palette
+            Legend.Maximum = maximum;
+        }
+
+        /// <summary>Show/hide the colormap legend (stage 5.7).</summary>
+        public void ShowLegend(bool visible)
+        {
+            Legend.Visibility = visible ? System.Windows.Visibility.Visible
+                                        : System.Windows.Visibility.Collapsed;
+        }
+
+        // ------------------------------------------------------------------
+        // Stage 5.7: live waterfall (streaming rows) + draggable markers.
+        // ------------------------------------------------------------------
+        /// <summary>
+        /// Start the live waterfall: capacity frames x bins cells, X = frame
+        /// start time with the given step (hop seconds), Y = frequency with
+        /// the given step (bin width Hz). The chart starts blank; feed frames
+        /// with <see cref="PushStreamFrames"/>.
+        /// </summary>
+        public void BeginStream(int frameCapacity, int bins,
+            double xStepSeconds, double yStepHz)
+        {
+            if (frameCapacity < 1) throw new ArgumentOutOfRangeException("frameCapacity");
+            if (bins < 1) throw new ArgumentOutOfRangeException("bins");
+            if (xStepSeconds <= 0) throw new ArgumentOutOfRangeException("xStepSeconds");
+            if (yStepHz <= 0) throw new ArgumentOutOfRangeException("yStepHz");
+            _streamZ = new double[bins, frameCapacity];
+            _streamBins = bins;
+            _streamFrames = 0;   // frames currently valid in the array
+            _streamXStep = xStepSeconds;
+            _streamYStep = yStepHz;
+            Heatmap.DataSeries = null;
+        }
+
+        /// <summary>
+        /// Append frames (oldest first). The array keeps the newest
+        /// frameCapacity frames; the series is rebound with X starting at
+        /// <paramref name="firstFrameTimeSeconds"/> (the time of the OLDEST
+        /// frame now shown). No per-frame allocations after the initial
+        /// BeginStream — the same preallocated array is shifted in place.
+        /// </summary>
+        public void PushStreamFrames(List<double[]> framesOldestFirst, double firstFrameTimeSeconds)
+        {
+            if (_streamZ == null) throw new InvalidOperationException("Call BeginStream first.");
+            if (framesOldestFirst == null) throw new ArgumentNullException("framesOldestFirst");
+            if (framesOldestFirst.Count == 0) return;   // honest no-op
+            int capacity = _streamZ.GetLength(1);
+            int add = Math.Min(framesOldestFirst.Count, capacity);
+
+            // Shift left by `add` columns (older frames fall off the left).
+            if (_streamFrames > 0)
+            {
+                int shift = Math.Min(add, _streamFrames);
+                int keep = _streamFrames - shift;
+                if (keep > 0)
+                {
+                    for (int b = 0; b < _streamBins; b++)
+                    {
+                        Array.Copy(_streamZ, b * capacity + shift, _streamZ, b * capacity, keep);
+                    }
+                }
+                _streamFrames = keep + add;
+            }
+            else
+            {
+                _streamFrames = add;
+            }
+
+            // Copy the newest `add` frames into the right-most columns.
+            int firstNew = _streamFrames - add;
+            for (int i = 0; i < add; i++)
+            {
+                double[] row = framesOldestFirst[framesOldestFirst.Count - add + i];
+                if (row == null || row.Length < _streamBins)
+                {
+                    throw new ArgumentException("Frame " + i + " carries fewer than " + _streamBins + " bins.");
+                }
+                int col = firstNew + i;
+                for (int b = 0; b < _streamBins; b++)
+                {
+                    _streamZ[b, col] = row[b];
+                }
+            }
+
+            var series = new SciChart.Charting.Model.DataSeries.Heatmap2DArrayDataSeries
+                .UniformHeatmapDataSeries<double, double, double>(
+                    _streamZ, firstFrameTimeSeconds, _streamXStep, 0.0, _streamYStep, null);
+            Heatmap.DataSeries = series;
+        }
+
+        /// <summary>Leave live mode (the chart goes blank).</summary>
+        public void EndStream()
+        {
+            _streamZ = null;
+            _streamFrames = 0;
+            Heatmap.DataSeries = null;
+        }
+
+        /// <summary>
+        /// Add a DRAGGABLE time marker (vertical line on the X/time axis,
+        /// X-only dragging). Live position via <see cref="TimeMarkerMoved"/>.
+        /// Replaces any existing one.
+        /// </summary>
+        public void AddTimeMarker(double timeSeconds)
+        {
+            RemoveTimeMarker();
+            _timeMarker = new VerticalLineAnnotation
+            {
+                X1 = timeSeconds,
+                IsEditable = true,
+                DragDirections = SciChart.Charting.XyDirection.XDirection,
+                Stroke = System.Windows.Media.Color.FromRgb(0xFF, 0xB8, 0x3D),
+                StrokeThickness = 1
+            };
+            WireMarker(_timeMarker, delegate { OnTimeMarkerMoved(); });
+            Chart.Annotations.Add(_timeMarker);
+        }
+
+        /// <summary>
+        /// Add a DRAGGABLE frequency marker (horizontal line on the Y/frequency
+        /// axis, Y-only dragging). Live position via <see cref="FreqMarkerMoved"/>.
+        /// Replaces any existing one.
+        /// </summary>
+        public void AddFreqMarker(double frequencyHz)
+        {
+            RemoveFreqMarker();
+            _freqMarker = new HorizontalLineAnnotation
+            {
+                Y1 = frequencyHz,
+                IsEditable = true,
+                DragDirections = SciChart.Charting.XyDirection.YDirection,
+                Stroke = System.Windows.Media.Color.FromRgb(0x4D, 0xC3, 0xFF),
+                StrokeThickness = 1
+            };
+            WireMarker(_freqMarker, delegate { OnFreqMarkerMoved(); });
+            Chart.Annotations.Add(_freqMarker);
+        }
+
+        /// <summary>The time marker's current position (seconds), null when absent.</summary>
+        public double? TimeMarkerPosition
+        {
+            get
+            {
+                if (_timeMarker == null) return null;
+                try { return Convert.ToDouble(_timeMarker.X1); }
+                catch (Exception) { return null; }
+            }
+        }
+
+        /// <summary>The frequency marker's current position (Hz), null when absent.</summary>
+        public double? FreqMarkerPosition
+        {
+            get
+            {
+                if (_freqMarker == null) return null;
+                try { return Convert.ToDouble(_freqMarker.Y1); }
+                catch (Exception) { return null; }
+            }
+        }
+
+        public void RemoveTimeMarker()
+        {
+            if (_timeMarker != null)
+            {
+                Chart.Annotations.Remove(_timeMarker);
+                _timeMarker = null;
+            }
+        }
+
+        public void RemoveFreqMarker()
+        {
+            if (_freqMarker != null)
+            {
+                Chart.Annotations.Remove(_freqMarker);
+                _freqMarker = null;
+            }
+        }
+
+        /// <summary>Remove both markers.</summary>
+        public void RemoveMarkers()
+        {
+            RemoveTimeMarker();
+            RemoveFreqMarker();
+        }
+
+        private static void WireMarker(AnnotationBase marker, EventHandler handler)
+        {
+            // Live preview while dragging + the final position on release.
+            marker.DragDelta += handler;
+            marker.DragEnded += handler;
+        }
+
+        private void OnTimeMarkerMoved()
+        {
+            if (_timeMarker != null)
+            {
+                double t;
+                try { t = Convert.ToDouble(_timeMarker.X1); }
+                catch (Exception) { return; }
+                var h = TimeMarkerMoved;
+                if (h != null) h(t);
+            }
+        }
+
+        private void OnFreqMarkerMoved()
+        {
+            if (_freqMarker != null)
+            {
+                double f;
+                try { f = Convert.ToDouble(_freqMarker.Y1); }
+                catch (Exception) { return; }
+                var h = FreqMarkerMoved;
+                if (h != null) h(f);
+            }
         }
 
         /// <summary>Pin both axes to fixed ranges.</summary>
@@ -68,9 +302,11 @@ namespace Enf.OcsFFT.Charting.Views
             ((NumericAxis)Chart.YAxis).AxisTitle = yAxis;
         }
 
-        /// <summary>Detach the data (chart goes blank).</summary>
+        /// <summary>Detach the data (chart goes blank); also ends live mode and removes the markers.</summary>
         public void ClearAll()
         {
+            EndStream();
+            RemoveMarkers();
             Heatmap.DataSeries = null;
         }
     }

@@ -31,6 +31,18 @@ namespace Enf.OcsFFT.App.Views
         private string _lastSourceKind;
         private string _lastSourceName;
 
+        // Stage 5.7: live waterfall + markers.
+        private System.Windows.Threading.DispatcherTimer _liveTimer;
+        private StftStreamer _liveStreamer;
+        private double _liveFs;
+        private double _livePhase;
+        private Random _liveRandom;
+        private readonly System.Collections.Generic.List<double[]> _liveRows =
+            new System.Collections.Generic.List<double[]>();
+        private long _liveFirstFrame;
+        private bool _liveRunning;
+        private const int LiveCapacityFrames = 300;
+
         public SpectrogramWindow(PerformanceProfile profile)
         {
             InitializeComponent();
@@ -39,6 +51,11 @@ namespace Enf.OcsFFT.App.Views
             // the data series is one cell per frame×bin).
             HintText.Text = "build " + BuildInfo.Tag
                 + " — pick a source: Demo chirp or Open .enfcap…, then Analyze.";
+
+            // Stage 5.7: draggable-marker readouts (the markers themselves are
+            // added per render / live start when the checkbox is on).
+            SpectrogramChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); };
+            SpectrogramChart.FreqMarkerMoved += delegate { UpdateMarkerReadout(); };
         }
 
         // ==================================================================
@@ -175,6 +192,198 @@ namespace Enf.OcsFFT.App.Views
             MeasureText.Text = sb.ToString();
             _lastResult = r;
             ExportButton.IsEnabled = true;
+            _liveRows.Clear();   // the static view replaces any frozen live image (readout follows _lastResult)
+
+            // Stage 5.7: colormap legend + draggable markers with a readout.
+            SpectrogramChart.ShowLegend(true);
+            if (MarkerCheck.IsChecked == true)
+            {
+                SpectrogramChart.AddTimeMarker(r.FrameCount * r.HopSeconds / 2.0);
+                SpectrogramChart.AddFreqMarker(fs / 4.0);
+            }
+            UpdateMarkerReadout();
+        }
+
+        // ==================================================================
+        // Stage 5.7: live waterfall (simulated real-time stream) + markers.
+        // ==================================================================
+        private void OnLiveToggle(object sender, RoutedEventArgs e)
+        {
+            if (_liveRunning)
+            {
+                StopLive();
+                return;
+            }
+
+            double floor;
+            if (!double.TryParse(FloorBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out floor)
+                && !double.TryParse(FloorBox.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out floor))
+            {
+                HintText.Text = "Floor must be a number (dB), e.g. -110.";
+                return;
+            }
+
+            _liveFs = 48000;
+            int n = SelectedSize();
+            int hop = SelectedHop(n);
+            _liveStreamer = new StftStreamer(n, hop, SelectedWindow(), _liveFs);
+            _liveRows.Clear();
+            _liveFirstFrame = 0;
+            _livePhase = 0;
+            _liveRandom = new Random(20260917);
+
+            SpectrogramChart.BeginStream(LiveCapacityFrames, n / 2 + 1,
+                hop / _liveFs, _liveFs / n);
+            SpectrogramChart.SetColorRange(floor, 0.0);   // stable ceiling: no color flicker
+            SpectrogramChart.SetAxisRanges(0.0, LiveCapacityFrames * hop / _liveFs, 0.0, _liveFs / 2);
+            SpectrogramChart.ShowLegend(true);
+            if (MarkerCheck.IsChecked == true)
+            {
+                SpectrogramChart.AddTimeMarker(LiveCapacityFrames * hop / _liveFs / 2.0);
+                SpectrogramChart.AddFreqMarker(_liveFs / 8.0);
+            }
+
+            // The analysis controls would invalidate the stream mid-run.
+            AnalyzeButton.IsEnabled = false;
+            ExportButton.IsEnabled = false;
+            WindowCombo.IsEnabled = false;
+            SizeCombo.IsEnabled = false;
+            HopCombo.IsEnabled = false;
+            FloorBox.IsEnabled = false;
+            LiveButton.Content = "Stop live";
+
+            _liveTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(100)
+            };
+            _liveTimer.Tick += OnLiveTick;
+            _liveRunning = true;
+            _liveTimer.Start();
+            HintText.Text = "Live waterfall running — simulated real time (100 ms ticks, 48 kS/s). "
+                + "Drag the amber time marker and the cyan frequency marker; the readout follows. Phase 7 replaces the demo source with hardware.";
+            UpdateMarkerReadout();
+        }
+
+        private void OnLiveTick(object sender, EventArgs e)
+        {
+            // One tick = 100 ms of simulated signal time.
+            const int samplesPerTick = 4800;
+            var block = new double[samplesPerTick];
+            double t0 = (double)_liveStreamer.SamplesConsumed / _liveFs;
+            for (int i = 0; i < samplesPerTick; i++)
+            {
+                double t = t0 + i / _liveFs;
+                double f = 2200.0 - 2000.0 * Math.Cos(2.0 * Math.PI * t / 10.0);   // 200..4200 Hz and back
+                double v = 0.8 * Math.Sin(_livePhase) + 0.02 * (_liveRandom.NextDouble() * 2.0 - 1.0);
+                _livePhase += 2.0 * Math.PI * f / _liveFs;
+                block[i] = v;
+            }
+
+            System.Collections.Generic.List<double[]> rows = _liveStreamer.Feed(block, 0, block.Length);
+            if (rows.Count > 0)
+            {
+                _liveRows.AddRange(rows);
+                int hop = _liveStreamer.Hop;
+                while (_liveRows.Count > LiveCapacityFrames)
+                {
+                    _liveRows.RemoveAt(0);   // ring semantics: the newest stay
+                }
+                _liveFirstFrame = _liveStreamer.FramesEmitted - _liveRows.Count;
+
+                double firstTime = _liveFirstFrame * hop / _liveFs;
+                SpectrogramChart.PushStreamFrames(rows, firstTime);
+                SpectrogramChart.SetAxisRanges(firstTime,
+                    (_liveFirstFrame + _liveRows.Count) * hop / _liveFs, 0.0, _liveFs / 2);
+                UpdateMarkerReadout();
+            }
+        }
+
+        private void StopLive()
+        {
+            _liveTimer.Stop();
+            _liveRunning = false;
+            LiveButton.Content = "Run live demo";
+            AnalyzeButton.IsEnabled = true;
+            WindowCombo.IsEnabled = true;
+            SizeCombo.IsEnabled = true;
+            HopCombo.IsEnabled = true;
+            FloorBox.IsEnabled = true;
+            HintText.Text = "Live stopped — the last " + _liveRows.Count.ToString("N0", CultureInfo.InvariantCulture)
+                + " frames stay on screen (Analyze returns to the static view).";
+        }
+
+        private void OnMarkersChanged(object sender, RoutedEventArgs e)
+        {
+            if (MarkerCheck.IsChecked == true)
+            {
+                if (_liveRunning)
+                {
+                    SpectrogramChart.AddTimeMarker((_liveFirstFrame + _liveRows.Count / 2.0) * _liveStreamer.Hop / _liveFs);
+                    SpectrogramChart.AddFreqMarker(_liveFs / 8.0);
+                }
+                else if (_lastResult != null)
+                {
+                    SpectrogramChart.AddTimeMarker(_lastResult.FrameCount * _lastResult.HopSeconds / 2.0);
+                    SpectrogramChart.AddFreqMarker(_lastResult.SampleRateHz / 4.0);
+                }
+            }
+            else
+            {
+                SpectrogramChart.RemoveMarkers();
+            }
+            UpdateMarkerReadout();
+        }
+
+        /// <summary>
+        /// The marker-intersection readout: dB at (time marker, frequency
+        /// marker). Static view: the batch result via StftAnalyzer.CellDb;
+        /// live view: the rolling row ring. "—" anywhere outside the grid.
+        /// </summary>
+        private void UpdateMarkerReadout()
+        {
+            double? t = SpectrogramChart.TimeMarkerPosition;
+            double? f = SpectrogramChart.FreqMarkerPosition;
+            string levelText = "—";
+            if (t != null && f != null)
+            {
+                double? db = null;
+                if (_liveRows.Count > 0)
+                {
+                    db = LiveCellDb(t.Value, f.Value);
+                }
+                else if (_lastResult != null)
+                {
+                    db = StftAnalyzer.CellDb(_lastResult, t.Value, f.Value);
+                }
+                if (db != null)
+                {
+                    levelText = db.Value.ToString("F1", CultureInfo.InvariantCulture) + " dB";
+                }
+            }
+            MarkerText.Text = "markers: t = " + (t == null ? "—" : t.Value.ToString("F3", CultureInfo.InvariantCulture) + " s")
+                + " · f = " + (f == null ? "—" : FormatFreq(f.Value))
+                + " · level = " + levelText;
+        }
+
+        private double? LiveCellDb(double t, double f)
+        {
+            int hop = _liveStreamer.Hop;
+            int n = _liveStreamer.FftSize;
+            int frame = (int)Math.Floor(t * _liveFs / hop);
+            int bin = (int)Math.Floor(f / (_liveFs / n));
+            int index = frame - (int)_liveFirstFrame;
+            if (index < 0 || index >= _liveRows.Count || bin < 0 || bin >= _liveStreamer.Bins)
+            {
+                return null;
+            }
+            return _liveRows[index][bin];
+        }
+
+        private static string FormatFreq(double hz)
+        {
+            if (hz >= 1e6) return (hz / 1e6).ToString("F3", CultureInfo.InvariantCulture) + " MHz";
+            if (hz >= 1e3) return (hz / 1e3).ToString("F3", CultureInfo.InvariantCulture) + " kHz";
+            return hz.ToString("F1", CultureInfo.InvariantCulture) + " Hz";
         }
 
         // ==================================================================
