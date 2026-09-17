@@ -442,6 +442,41 @@ loads a capture into the scope: trigger-aligned window in Triggered
 mode, full decimated view otherwise; measurements always come from the
 real samples shown.
 
+
+### 11.1 Advanced triggers — pulse-width · window · runt (stage 4.3a, Session 3.37)
+
+* `Core/Signals/AdvancedTrigger` — the modes beyond the edge as STATEFUL
+  stream triggers: `IStreamTrigger.Feed(absoluteIndex, sample)` returns
+  the trigger's absolute position when a sample COMPLETES the condition,
+  else -1. Statefulness is what makes them chunk-invariant by
+  construction — the decision depends only on the already-seen stream,
+  so the chunk size is irrelevant (self-tested at chunk 1 vs 8192,
+  bit-identical windows).
+* **PulseWidthTrigger** — fires on a qualifying edge (EdgeTrigger
+  crossing rule) when the JUST-ENDED half-pulse (this edge minus the
+  previous edge of either direction, in seconds) meets the condition:
+  LessThan / GreaterThan threshold, InRange / OutOfRange [min, max].
+  An edge with no previous edge (unknown width) never fires.
+* **WindowTrigger** — the inclusive [lower, upper] band: Enter =
+  previous outside + current inside; Exit = the mirror.
+* **RuntTrigger** — positive runt: rose above lower, never above upper,
+  fell back to/below lower → fires at that fall. Negative runt: the
+  mirror (fires at the rise). A pulse that crossed the far threshold is
+  never a runt; a fast full edge (below → above in one sample) is not a
+  runt; a runt whose ENTRY was not observed (tracking started inside
+  the band) never fires — the NEXT runt after a clean low state does.
+  All rules mirror-verified.
+* `TriggeredAcquisition.CaptureMultiAdvanced` — the proven CaptureMulti
+  structure (lockstep channels, bounded pre-rings, honest tails and
+  short posts) driving any IStreamTrigger; `trigger.Reset()` at capture
+  start = honest re-arm. The classic Edge path keeps the 4.2 code
+  untouched.
+* Oscilloscope UI — Trigger type combo + per-type controls (pulse
+  condition/min/max; window lower/upper + enter/exit; runt
+  lower/upper + polarity); the live Triggered mode and the .enfcap
+  alignment path replay through the same trigger classes, so file and
+  live semantics can never drift.
+
 ## 12. Spectrum engine (Phase 5, Session 3.15)
 
 **Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS

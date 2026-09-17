@@ -96,6 +96,15 @@ namespace Enf.OcsFFT.App.Views
         private int _trigChannel;
         private double _trigLevel;
         private TriggerEdge _trigEdge;
+        // Stage 4.3: advanced trigger configuration (type 0 = classic edge).
+        private int _trigType;
+        private PulseCondition _pulseCondition;
+        private double _pulseMin;
+        private double _pulseMax;
+        private WindowEvent _windowEvent;
+        private RuntDirection _runtDirection;
+        private double _trigLower;
+        private double _trigUpper;
         private int _preSamples;
         private int _postSamples;
         private string _lastTriggerStatus = "";
@@ -324,6 +333,39 @@ namespace Enf.OcsFFT.App.Views
             int edgeIndex = TrigEdgeCombo.SelectedIndex;
             _trigEdge = edgeIndex == 1 ? TriggerEdge.Falling : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
 
+            // Stage 4.3: advanced trigger settings.
+            _trigType = Math.Max(0, TrigTypeCombo.SelectedIndex);
+            error = null;
+            _pulseMin = Parse(PulseMinBox.Text, 0.0001, ref error, "pulse width");
+            _pulseMax = Parse(PulseMaxBox.Text, 0.001, ref error, "pulse width max");
+            _trigLower = Parse(TrigLowerBox.Text, 0.1, ref error, "trigger lower level");
+            _trigUpper = Parse(TrigUpperBox.Text, 0.7, ref error, "trigger upper level");
+            if (error != null)
+            {
+                ConfigHint.Text = error;
+                return;
+            }
+            switch (PulseCondCombo.SelectedIndex)
+            {
+                case 1: _pulseCondition = PulseCondition.GreaterThan; break;
+                case 2: _pulseCondition = PulseCondition.InRange; break;
+                case 3: _pulseCondition = PulseCondition.OutOfRange; break;
+                default: _pulseCondition = PulseCondition.LessThan; break;
+            }
+            _windowEvent = WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter;
+            _runtDirection = RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive;
+            if ((_trigType == 2 || _trigType == 3) && _trigLower > _trigUpper)
+            {
+                ConfigHint.Text = "Trigger lower level must not exceed the upper level.";
+                return;
+            }
+            if (_trigType == 1
+                && (_pulseMin < 0 || (PulseCondCombo.SelectedIndex >= 2 && _pulseMax < _pulseMin)))
+            {
+                ConfigHint.Text = "Pulse width: min must be >= 0 and max >= min.";
+                return;
+            }
+
             _activeSampleRate = SelectedSampleRate();
             long window = WindowSamples(_activeSampleRate);
             _postSamples = (int)(window / 2);
@@ -362,10 +404,22 @@ namespace Enf.OcsFFT.App.Views
                 TriggeredCaptureResult result = null;
                 try
                 {
-                    result = TriggeredAcquisition.CaptureMulti(
-                        _sources, _trigChannel, _trigLevel, _trigEdge,
-                        _preSamples, _postSamples, 4096,
-                        delegate { return _stopTriggered; });
+                    if (_trigType == 0)
+                    {
+                        result = TriggeredAcquisition.CaptureMulti(
+                            _sources, _trigChannel, _trigLevel, _trigEdge,
+                            _preSamples, _postSamples, 4096,
+                            delegate { return _stopTriggered; });
+                    }
+                    else
+                    {
+                        IStreamTrigger advanced = BuildAdvancedTrigger(
+                            _sources[_trigChannel].SampleRateHz);
+                        result = TriggeredAcquisition.CaptureMultiAdvanced(
+                            _sources, _trigChannel, advanced,
+                            _preSamples, _postSamples, 4096,
+                            delegate { return _stopTriggered; });
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -624,7 +678,48 @@ namespace Enf.OcsFFT.App.Views
                 int edgeIndex = TrigEdgeCombo.SelectedIndex;
                 TriggerEdge edge = edgeIndex == 1 ? TriggerEdge.Falling
                     : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
-                int t = EdgeTrigger.Find(samples, 1, level, edge);
+                int t = -1;
+                int advancedType = Math.Max(0, TrigTypeCombo.SelectedIndex);
+                if (advancedType != 0 && samples.Length > 1)
+                {
+                    // Replay the file through the stateful trigger (settings
+                    // parsed from the boxes; identical semantics to the live path).
+                    double lower = Parse(TrigLowerBox.Text, 0.1, ref parseError, "trigger lower level");
+                    double upper = Parse(TrigUpperBox.Text, 0.7, ref parseError, "trigger upper level");
+                    double pmin = Parse(PulseMinBox.Text, 0.0001, ref parseError, "pulse width");
+                    double pmax = Parse(PulseMaxBox.Text, 0.001, ref parseError, "pulse width max");
+                    IStreamTrigger fileTrigger = null;
+                    switch (advancedType)
+                    {
+                        case 1:
+                            fileTrigger = new PulseWidthTrigger(level, edge,
+                                PulseCondCombo.SelectedIndex == 1 ? PulseCondition.GreaterThan
+                                : PulseCondCombo.SelectedIndex == 2 ? PulseCondition.InRange
+                                : PulseCondCombo.SelectedIndex == 3 ? PulseCondition.OutOfRange
+                                : PulseCondition.LessThan,
+                                pmin, pmin, pmax, fs);
+                            break;
+                        case 2:
+                            fileTrigger = new WindowTrigger(lower, upper,
+                                WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter);
+                            break;
+                        case 3:
+                            fileTrigger = new RuntTrigger(lower, upper,
+                                RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive);
+                            break;
+                    }
+                    if (fileTrigger != null && parseError == null)
+                    {
+                        for (int i = 0; i < samples.Length && t < 0; i++)
+                        {
+                            if (fileTrigger.Feed(i, samples[i]) >= 0) t = i;
+                        }
+                    }
+                }
+                else
+                {
+                    t = EdgeTrigger.Find(samples, 1, level, edge);
+                }
                 if (t >= 0)
                 {
                     long window = WindowSamples(fs);
@@ -760,6 +855,53 @@ namespace Enf.OcsFFT.App.Views
         private void OnAcquisitionConfigChanged(object sender, RoutedEventArgs e)
         {
             ConfigChanged();
+        }
+
+        // ------------------------------------------------------------------
+        // Stage 4.3: trigger-type UI + advanced trigger factory.
+        // ------------------------------------------------------------------
+        private void OnTrigTypeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (PulseTrigPanel == null) return; // during InitializeComponent
+            UpdateTriggerControls();
+            ConfigChanged();
+        }
+
+        private void OnPulseCondChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (PulseTrigPanel == null) return;
+            UpdateTriggerControls();
+        }
+
+        /// <summary>Show/hide the per-type trigger controls.</summary>
+        private void UpdateTriggerControls()
+        {
+            int type = Math.Max(0, TrigTypeCombo.SelectedIndex);
+            PulseTrigPanel.Visibility = type == 1 ? Visibility.Visible : Visibility.Collapsed;
+            BandTrigPanel.Visibility = (type == 2 || type == 3) ? Visibility.Visible : Visibility.Collapsed;
+            bool ranged = PulseCondCombo.SelectedIndex == 2 || PulseCondCombo.SelectedIndex == 3;
+            PulseMaxLabel.Visibility = ranged ? Visibility.Visible : Visibility.Collapsed;
+            PulseMaxBox.Visibility = ranged ? Visibility.Visible : Visibility.Collapsed;
+            WindowEventLabel.Visibility = type == 2 ? Visibility.Visible : Visibility.Collapsed;
+            WindowEventCombo.Visibility = type == 2 ? Visibility.Visible : Visibility.Collapsed;
+            RuntDirCombo.Visibility = type == 3 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>Build the stateful trigger for the current settings (non-edge types).</summary>
+        private IStreamTrigger BuildAdvancedTrigger(double sampleRateHz)
+        {
+            switch (_trigType)
+            {
+                case 1:
+                    return new PulseWidthTrigger(_trigLevel, _trigEdge, _pulseCondition,
+                        _pulseMin, _pulseMin, _pulseMax, sampleRateHz);
+                case 2:
+                    return new WindowTrigger(_trigLower, _trigUpper, _windowEvent);
+                case 3:
+                    return new RuntTrigger(_trigLower, _trigUpper, _runtDirection);
+                default:
+                    return null;
+            }
         }
 
         private void ConfigChanged()

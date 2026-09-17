@@ -82,6 +82,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Arb editor", ArbWaveTests.Run);
             RunCase("Signal Lab v2", SignalLabV2Tests.Run);
             RunCase("Workbench shell", WorkbenchTests.Run);
+            RunCase("Advanced triggers", AdvancedTriggerTests.Run);
 
             var result = new SelfTestResult
             {

@@ -28,7 +28,7 @@
                     <TextBlock Text="Mode:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="ModeCombo" MinWidth="150" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="Rolling (free run)" />
-                        <ComboBoxItem Content="Triggered (edge)" />
+                        <ComboBoxItem Content="Triggered" />
                     </ComboBox>
 
                     <TextBlock Text="Timebase:" VerticalAlignment="Center" Margin="14,0,6,0" />
@@ -73,7 +73,13 @@
 
                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                     <TextBlock Text="Trigger:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
-                    <ComboBox x:Name="TrigChannelCombo" MinWidth="64" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                    <ComboBox x:Name="TrigTypeCombo" MinWidth="96" SelectedIndex="0" SelectionChanged="OnTrigTypeChanged">
+                        <ComboBoxItem Content="Edge" />
+                        <ComboBoxItem Content="Pulse width" />
+                        <ComboBoxItem Content="Window" />
+                        <ComboBoxItem Content="Runt" />
+                    </ComboBox>
+                    <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="CH1" />
                         <ComboBoxItem Content="CH2" />
                         <ComboBoxItem Content="CH3" />
@@ -87,6 +93,38 @@
                     <TextBlock Text="Level:" VerticalAlignment="Center" Margin="10,0,6,0" />
                     <TextBox x:Name="TrigLevelBox" Width="72" Text="0" TextChanged="OnAcquisitionConfigChanged" />
                     <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
+                </StackPanel>
+
+                <!-- Stage 4.3: per-type trigger controls (visibility set in code) -->
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <StackPanel x:Name="PulseTrigPanel" Orientation="Horizontal" Visibility="Collapsed">
+                        <TextBlock Text="Pulse:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <ComboBox x:Name="PulseCondCombo" MinWidth="88" SelectedIndex="0">
+                            <ComboBoxItem Content="&lt;" />
+                            <ComboBoxItem Content="&gt;" />
+                            <ComboBoxItem Content="in range" />
+                            <ComboBoxItem Content="out of range" />
+                        </ComboBox>
+                        <TextBox x:Name="PulseMinBox" Width="60" Margin="6,0,0,0" Text="0.0001" />
+                        <TextBlock x:Name="PulseMaxLabel" Text=".." VerticalAlignment="Center" Margin="4,0,4,0" Visibility="Collapsed" />
+                        <TextBox x:Name="PulseMaxBox" Width="60" Text="0.001" Visibility="Collapsed" />
+                        <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
+                    </StackPanel>
+                    <StackPanel x:Name="BandTrigPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="12,0,0,0">
+                        <TextBlock Text="Lower:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBox x:Name="TrigLowerBox" Width="60" Text="0.1" />
+                        <TextBlock Text="Upper:" VerticalAlignment="Center" Margin="8,0,6,0" />
+                        <TextBox x:Name="TrigUpperBox" Width="60" Text="0.7" />
+                        <TextBlock x:Name="WindowEventLabel" Text="on:" VerticalAlignment="Center" Margin="10,0,6,0" Visibility="Collapsed" />
+                        <ComboBox x:Name="WindowEventCombo" MinWidth="76" SelectedIndex="0" Visibility="Collapsed">
+                            <ComboBoxItem Content="Enter" />
+                            <ComboBoxItem Content="Exit" />
+                        </ComboBox>
+                        <ComboBox x:Name="RuntDirCombo" MinWidth="88" SelectedIndex="0" Visibility="Collapsed">
+                            <ComboBoxItem Content="Positive" />
+                            <ComboBoxItem Content="Negative" />
+                        </ComboBox>
+                    </StackPanel>
 
                     <Button Content="Open .enfcap…" MinWidth="104" Margin="20,0,0,0" Click="OnOpenCapture" />
 

@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–4.2 ✅ · 5.1–5.5 ✅ · 3.7–3.8 ✅ (R37 accepted) · **3.9 workbench shell delivered (R38, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **487/0** without the DLL incl. the SKIPPED line, **499/0** with; console: **509/521** — first line `build R39 · 2026-09-17 · stage 3.9`) → workbench walkthrough (rail · single-instance · busy dots · recording refusal) → report. Then 4.3–4.6 (scope completion: pulse-width/window/runt triggers, cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · 4.1–4.2 ✅ · 5.1–5.5 ✅ · **4.3a advanced analog triggers delivered (R40, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **505/0** without the DLL incl. the SKIPPED line, **517/0** with; console: **527/539** — first line `build R40 · 2026-09-17 · stage 4.3`) → trigger walkthrough (pulse-width · window · runt, live + on a saved .enfcap) → report. Then 4.3b (digital-side triggering), 4.4+ (cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1073,6 +1073,22 @@ Verified readings (mirror = ENF, digit for digit):
 **Fix:** no using — a type alias for the ONE type the rail needs: `using Ellipse = System.Windows.Shapes.Ellipse;` (the file's own established pattern for ambiguities: LicenseManager, ValidationError). BuildInfo bumped to R39 so the fixed build is verifiable from the self-test's first line. No behaviour change; suite expectations unchanged (in-app 487/0 without the DLL, 499/0 with; console 509/521).
 
 **Rule for the ledger:** never add `using System.Windows.Shapes` to a file that has `using System.IO` — alias the needed type.
+
+## Session 3.37 — 2026-09-17 — "R40: stage 4.3a — advanced analog triggers (pulse-width · window · runt)"
+
+**ENF:** "خب اکییه بریم ادامه" — R39 accepted, go-ahead.
+
+**Done — stage 4.3a (analog half of the ROADMAP trigger item; digital 4.3b next round)**
+1. `Core/Signals/AdvancedTrigger.cs` — `IStreamTrigger` (stateful: Feed(index, sample) → fire position or -1) + `PulseWidthTrigger` (edge + </>/in/out-of-range on the JUST-ENDED half-pulse, seconds at fs; unknown width never fires), `WindowTrigger` (inclusive band, enter/exit), `RuntTrigger` (positive/negative; full-height, fast-edge and unobserved-entry cases all honest — the next runt after a clean low state fires), `EdgeStreamTrigger` (edge semantics for the shared path).
+2. `TriggeredAcquisition.CaptureMultiAdvanced` — the proven CaptureMulti structure driving any IStreamTrigger; Reset() at start = honest re-arm; classic Edge path untouched (zero risk to 4.2).
+3. Oscilloscope UI: Trigger type combo + per-type controls; live Triggered mode AND the .enfcap alignment path replay through the same classes (file/live semantics cannot drift).
+4. `AdvancedTriggerTests` (+18): every expectation Python-mirror-verified FIRST — the mirror caught two author errors before shipping (the runt unknown→below transition; the square-vector fire count 9-not-10 with last at 1801). Also caught in self-review: a placeholder Check whose constructor would have THROWN inside the test (ArgumentException escaping to the section guard) — removed. Chunk invariance proven bit-identical at chunk 1 vs 8192; lockstep second channel; honest no-trigger tail.
+
+**Suite after R40:** static 516 → in-app **505/0** without the DLL (SKIPPED line included), **517/0** with; console **527/539**.
+
+**Next session should**
+1. ENF hands-on: self-test (505/0 expected, first line `build R40 · 2026-09-17 · stage 4.3`); trigger walkthrough: CH1 sine 1 kHz — Pulse width on rising < 1 ms (fires on every edge), > 1.5 ms (never on a clean sine), window enter/exit on a band, runt on a 2-level signal; then save a .enfcap, reopen in Triggered mode with the same type — alignment identical to live.
+2. Arena: stage 4.3b — digital-side triggering (lane edge + bus pattern word/mask) in Core + the Digital Inputs UI.
 
 ---
 

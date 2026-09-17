@@ -3011,4 +3011,214 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Advanced triggers (stage 4.3): pulse-width, window, runt — stateful
+    // stream triggers. Every expectation verified by the Python mirror
+    // BEFORE these tests were written (including the ambiguous-start runt
+    // case, where the mirror corrected the author's expectation).
+    // ====================================================================
+    internal static class AdvancedTriggerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Advanced triggers (pulse-width · window · runt)");
+
+            // --------------------------------------------------------------
+            // Shared vectors (identical to the mirror's).
+            // --------------------------------------------------------------
+            var square = new List<double>();
+            square.Add(0.0);
+            for (int k = 0; k < 10; k++)
+            {
+                for (int i = 0; i < 100; i++) square.Add(1.0);
+                for (int i = 0; i < 100; i++) square.Add(-1.0);
+            }
+            double[] sq = square.ToArray();   // rising edges at 201, 401, ... low time 0.1 s @ 1 kHz
+
+            // --------------------------------------------------------------
+            // Pulse-width trigger.
+            // --------------------------------------------------------------
+            var lt = new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.LessThan,
+                0.15, 0, 0, 1000.0);
+            var ltFires = new List<long>();
+            for (long i = 0; i < sq.Length; i++)
+            {
+                long fire = lt.Feed(i, sq[(int)i]);
+                if (fire >= 0) ltFires.Add(fire);
+            }
+            SelfTest.Check(ltFires.Count == 9
+                && ltFires[0] == 201 && ltFires[1] == 401 && ltFires[8] == 1801,
+                "pulse < 0.15 s fires on every rising edge (width = 0.1 s)",
+                ltFires.Count + " fires, first " + ltFires[0]);
+
+            var gt = new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.GreaterThan,
+                0.15, 0, 0, 1000.0);
+            int gtFires = 0;
+            for (long i = 0; i < sq.Length; i++)
+            {
+                if (gt.Feed(i, sq[(int)i]) >= 0) gtFires++;
+            }
+            SelfTest.Check(gtFires == 0, "pulse > 0.15 s never fires on the clean square");
+
+            var longLow = new List<double>();
+            for (int i = 0; i < 100; i++) longLow.Add(1.0);
+            for (int i = 0; i < 300; i++) longLow.Add(-1.0);   // 0.3 s low
+            for (int i = 0; i < 100; i++) longLow.Add(1.0);
+            for (int i = 0; i < 100; i++) longLow.Add(-1.0);
+            for (int i = 0; i < 100; i++) longLow.Add(1.0);
+            double[] sq2 = longLow.ToArray();                  // rising edges at 400 (w 0.3) and 600 (w 0.1)
+
+            var gt2 = new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.GreaterThan,
+                0.15, 0, 0, 1000.0);
+            var inRange = new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.InRange,
+                0, 0.05, 0.15, 1000.0);
+            long gt2Fire = -1, inRangeFire = -1;
+            for (long i = 0; i < sq2.Length; i++)
+            {
+                if (gt2Fire < 0) gt2Fire = gt2.Feed(i, sq2[(int)i]);
+                if (inRangeFire < 0) inRangeFire = inRange.Feed(i, sq2[(int)i]);
+            }
+            SelfTest.Check(gt2Fire == 400, "pulse > threshold fires only after the long low (index 400)",
+                "fire=" + gt2Fire);
+            SelfTest.Check(inRangeFire == 600, "pulse in [0.05, 0.15] s skips the 0.3 s pulse, fires at 600",
+                "fire=" + inRangeFire);
+
+            var first = new PulseWidthTrigger(0.0, TriggerEdge.Rising, PulseCondition.LessThan,
+                0.15, 0, 0, 1000.0);
+            SelfTest.Check(first.Feed(0, -1.0) < 0 && first.Feed(1, 1.0) < 0,
+                "an edge with no previous edge (unknown width) never fires");
+
+            // --------------------------------------------------------------
+            // Window trigger.
+            // --------------------------------------------------------------
+            double[] w = { 0.0, 0.2, 0.8, 1.0, 0.9, 0.3, -0.5, 0.0, 0.65, 0.7, 0.71, 0.1 };
+            var enter = new WindowTrigger(0.1, 0.7, WindowEvent.Enter);
+            var exit = new WindowTrigger(0.1, 0.7, WindowEvent.Exit);
+            var enters = new List<long>();
+            var exits = new List<long>();
+            for (long i = 0; i < w.Length; i++)
+            {
+                if (enter.Feed(i, w[(int)i]) >= 0) enters.Add(i);
+                if (exit.Feed(i, w[(int)i]) >= 0) exits.Add(i);
+            }
+            SelfTest.Check(enters.Count == 4
+                && enters[0] == 1 && enters[1] == 5 && enters[2] == 8 && enters[3] == 11,
+                "window Enter fires at 1, 5, 8, 11 (mirror)",
+                string.Join(",", enters));
+            SelfTest.Check(exits.Count == 3 && exits[0] == 2 && exits[1] == 6 && exits[2] == 10,
+                "window Exit fires at 2, 6, 10 (mirror)",
+                string.Join(",", exits));
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new WindowTrigger(0.7, 0.1, WindowEvent.Enter); },
+                "window rejects lower > upper");
+
+            // --------------------------------------------------------------
+            // Runt trigger (positive + negative).
+            // --------------------------------------------------------------
+            double[] r1 = { 0.0, 0.0, 0.3, 0.5, 0.4, 0.0, 0.0, 1.2, 0.4, 0.0, 0.0 };
+            var runt = new RuntTrigger(0.1, 0.7, RuntDirection.Positive);
+            var runtFires = new List<long>();
+            for (long i = 0; i < r1.Length; i++)
+            {
+                if (runt.Feed(i, r1[(int)i]) >= 0) runtFires.Add(i);
+            }
+            SelfTest.Check(runtFires.Count == 1 && runtFires[0] == 5,
+                "positive runt fires at the fall back below lower (index 5); the full pulse at 7..9 does not",
+                string.Join(",", runtFires));
+
+            double[] r2 = { 0.0, 0.3, 1.2, 0.4, 0.0 };
+            var runt2 = new RuntTrigger(0.1, 0.7, RuntDirection.Positive);
+            int r2Fires = 0;
+            for (long i = 0; i < r2.Length; i++)
+            {
+                if (runt2.Feed(i, r2[(int)i]) >= 0) r2Fires++;
+            }
+            SelfTest.Check(r2Fires == 0, "a pulse that crossed upper is never a runt");
+
+            double[] rFast = { 0.0, 1.2, 0.0 };
+            var runtFast = new RuntTrigger(0.1, 0.7, RuntDirection.Positive);
+            int fastFires = 0;
+            for (long i = 0; i < rFast.Length; i++)
+            {
+                if (runtFast.Feed(i, rFast[(int)i]) >= 0) fastFires++;
+            }
+            SelfTest.Check(fastFires == 0, "a fast full edge (below -> above in one sample) is not a runt");
+
+            double[] rAmbig = { 0.4, 0.0, 0.4, 0.0 };
+            var runtAmbig = new RuntTrigger(0.1, 0.7, RuntDirection.Positive);
+            var ambigFires = new List<long>();
+            for (long i = 0; i < rAmbig.Length; i++)
+            {
+                if (runtAmbig.Feed(i, rAmbig[(int)i]) >= 0) ambigFires.Add(i);
+            }
+            SelfTest.Check(ambigFires.Count == 1 && ambigFires[0] == 3,
+                "unobserved first dip never fires; the SECOND dip (seen from below) does (index 3)",
+                string.Join(",", ambigFires));
+
+            double[] r3 = { 1.0, 1.0, 0.5, 0.3, 0.4, 1.0, 1.0, -0.2, 0.4, 1.0, 1.0 };
+            var runtNeg = new RuntTrigger(0.1, 0.7, RuntDirection.Negative);
+            var negFires = new List<long>();
+            for (long i = 0; i < r3.Length; i++)
+            {
+                if (runtNeg.Feed(i, r3[(int)i]) >= 0) negFires.Add(i);
+            }
+            SelfTest.Check(negFires.Count == 1 && negFires[0] == 8,
+                "negative runt fires at the rise back above upper (index 8); the full dip at 7..9 does not",
+                string.Join(",", negFires));
+
+            // --------------------------------------------------------------
+            // Edge trigger as a stream trigger: positions match EdgeTrigger.
+            // --------------------------------------------------------------
+            var streamEdge = new EdgeStreamTrigger(0.0, TriggerEdge.Rising);
+            long streamFirst = -1;
+            for (long i = 0; i < sq.Length; i++)
+            {
+                if (streamEdge.Feed(i, sq[(int)i]) >= 0) { streamFirst = i; break; }
+            }
+            SelfTest.Check(streamFirst == EdgeTrigger.Find(sq, 1, 0.0, TriggerEdge.Rising),
+                "EdgeStreamTrigger fires where EdgeTrigger.Find does");
+
+            // --------------------------------------------------------------
+            // Advanced acquisition: window cut + chunk invariance.
+            // --------------------------------------------------------------
+            // Trigger channel: padding, then the runt at absolute 25..31.
+            var table = new List<double>();
+            for (int i = 0; i < 25; i++) table.Add(0.0);
+            table.AddRange(new[] { 0.0, 0.3, 0.5, 0.4, 0.0, 0.0, 1.2, 0.4, 0.0 });  // runt falls at 30
+            for (int i = 0; i < 40; i++) table.Add(0.0);
+            double[] trigTable = table.ToArray();
+            var refTable = new double[trigTable.Length];
+            for (int i = 0; i < refTable.Length; i++) refTable[i] = trigTable[i] + 100.0;
+
+            TriggeredCaptureResult fast = TriggeredAcquisition.CaptureMultiAdvanced(
+                new ISampleSource[] { new ArbitrarySignal(trigTable, 1000.0, false), new ArbitrarySignal(refTable, 1000.0, false) },
+                0, new RuntTrigger(0.1, 0.7, RuntDirection.Positive), 10, 20, 8192, null);
+            TriggeredCaptureResult slow = TriggeredAcquisition.CaptureMultiAdvanced(
+                new ISampleSource[] { new ArbitrarySignal(trigTable, 1000.0, false), new ArbitrarySignal(refTable, 1000.0, false) },
+                0, new RuntTrigger(0.1, 0.7, RuntDirection.Positive), 10, 20, 1, null);
+
+            SelfTest.Check(fast.Triggered && fast.TriggerIndexInWindow == 10
+                && fast.Windows[0].Length == 30
+                && fast.Windows[0][10] == 0.0 && fast.Windows[0][9] == 0.4,
+                "advanced acquisition centres the window on the runt fall (pre 10 / post 20)");
+            bool identical = fast.Windows[0].Length == slow.Windows[0].Length
+                && fast.Windows[1].Length == slow.Windows[1].Length;
+            for (int i = 0; identical && i < fast.Windows[0].Length; i++)
+            {
+                if (fast.Windows[0][i] != slow.Windows[0][i]) identical = false;
+            }
+            SelfTest.Check(identical,
+                "advanced acquisition is chunk-invariant (chunk 1 vs 8192 bit-identical)");
+            SelfTest.Check(fast.Windows[1][10] == fast.Windows[0][10] + 100.0,
+                "second channel stays in lockstep with the trigger channel");
+
+            TriggeredCaptureResult none = TriggeredAcquisition.CaptureMultiAdvanced(
+                new ISampleSource[] { new ArbitrarySignal(trigTable, 1000.0, false) },
+                0, new WindowTrigger(50.0, 60.0, WindowEvent.Enter), 10, 20, 4096, null);
+            SelfTest.Check(!none.Triggered && none.TriggerIndexInWindow == -1
+                && none.Windows[0].Length == 30,
+                "no-trigger returns the honest tail (last pre+post samples), Triggered = false");
+        }
+    }
+
 }
