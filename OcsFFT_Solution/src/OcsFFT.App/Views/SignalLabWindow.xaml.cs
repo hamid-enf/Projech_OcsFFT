@@ -581,6 +581,18 @@ namespace Enf.OcsFFT.App.Views
                     RecordButton.IsEnabled = true;
                     SaveButton.IsEnabled = snap.Samples.Length > 0;
                     UpdateStatus("recorded: " + snap.Samples.Length + " retained samples");
+
+                    // R37: show the fresh capture immediately — annotations
+                    // become visible as they are added, instead of only
+                    // after save + reopen.
+                    if (snap.Samples.Length > 0)
+                    {
+                        _previewShows = "recorded";
+                        PreviewChart.SetLineData(0, snap.Samples, recipe.SampleRateHz,
+                            _profile.ScopeMaxPointsPerRender);
+                        RefreshAnnMarkers();
+                        PreviewStatus.Text = "recorded capture (annotations draw on it)";
+                    }
                 }));
             });
         }

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+﻿﻿// =====================================================================
 // ENF OcsFFT — Core / Capture / CaptureAnnotations.cs
 // ---------------------------------------------------------------------------
 // Stage 3.8: capture annotations — user marks on a RECORDED/LOADED
@@ -111,6 +111,21 @@ namespace Enf.OcsFFT.Core.Capture
         // ------------------------------------------------------------------
         // JSON round-trip (header "annotations" key)
         // ------------------------------------------------------------------
+        /// <summary>
+        /// Entry containers arrive as object[] from the Json stack
+        /// (JavaScriptSerializer) but as List&lt;object&gt; from our own
+        /// <see cref="ToDict"/> — both are accepted (R37: the asymmetry
+        /// made direct ToDict->FromDict round-trips read nothing).
+        /// </summary>
+        private static IEnumerable<object> AsEntries(object raw)
+        {
+            var array = raw as object[];
+            if (array != null) return array;
+            var list = raw as List<object>;
+            if (list != null) return list;
+            return null;
+        }
+
         public Dictionary<string, object> ToDict()
         {
             var points = new List<object>();
@@ -153,7 +168,7 @@ namespace Enf.OcsFFT.Core.Capture
             object rawPoints;
             if (dict.TryGetValue("points", out rawPoints))
             {
-                var points = rawPoints as object[];
+                IEnumerable<object> points = AsEntries(rawPoints);
                 if (points != null)
                 {
                     foreach (object entry in points)
@@ -171,7 +186,7 @@ namespace Enf.OcsFFT.Core.Capture
             object rawRegions;
             if (dict.TryGetValue("regions", out rawRegions))
             {
-                var regions = rawRegions as object[];
+                IEnumerable<object> regions = AsEntries(rawRegions);
                 if (regions != null)
                 {
                     foreach (object entry in regions)

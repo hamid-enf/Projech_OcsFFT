@@ -309,9 +309,12 @@ round-trippable):
 * `Core/Capture/CaptureAnnotations` — the annotation model: points
   (t, label) + regions (start, end, label). `Validate(duration)`
   enforces inside-the-capture times, ordered regions, non-blank
-  labels; `ToDict/FromDict` round-trip through the app Json stack;
-  malformed ENTRIES are skipped on load (metadata never bricks the
-  waveform — the corrupt-button-entry precedent).
+  labels; `ToDict/FromDict` round-trip through the app Json stack AND
+  directly (entry containers arrive as object[] from the Json stack
+  but List<object> from ToDict — FromDict accepts both; the R36
+  hands-on caught the asymmetry, R37 fixed it); malformed ENTRIES are
+  skipped on load (metadata never bricks the waveform — the
+  corrupt-button-entry precedent).
 * `.enfcap` persistence — the OPTIONAL `annotations` header key:
   written only when non-empty; `CaptureFile.Save` REFUSES annotations
   outside the real capture span (data-integrity rule); pre-3.8 files
@@ -326,7 +329,9 @@ round-trippable):
   table, carrier/modulator, PWM); ANNOTATIONS panel with list and
   remove/clear; markers drawn only while the preview shows THAT
   capture; the annotation set is bound to its own capture (recorded
-  or loaded) and never leaks between them.
+  or loaded) and never leaks between them. A finished RECORD is shown
+  in the preview immediately (R37) — so annotation markers appear live
+  as they are added, not only after save + reopen.
 * OUTPUT ROUTING — a null sink today, honestly: "Device output —
   arrives with the Phase 7 transport" is visible but disabled. The
   product computes on the hardware (R21 directive); nothing pretends

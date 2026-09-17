@@ -2823,6 +2823,11 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(repaired != null && repaired.Count == 1
                 && repaired.Points[0].Label == "ok",
                 "corrupt annotation entries are skipped, valid ones survive");
+            CaptureAnnotations direct = CaptureAnnotations.FromDict(ann.ToDict());
+            SelfTest.Check(direct != null && direct.Count == 2
+                && direct.Points[0].Label == "click"
+                && direct.Regions[0].EndSeconds == 0.2,
+                "ToDict -> FromDict round-trips directly (no Json in between; R37 asymmetry)");
             var badRegion = new Dictionary<string, object>
             {
                 { "regions", new List<object>

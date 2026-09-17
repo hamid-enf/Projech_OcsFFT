@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–4.2 ✅ · 5.1–5.5 ✅ · 3.7 ✅ (R35 CSV fix accepted) · **3.8 Signal Lab v2 delivered (R36, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **462/0** without the DLL incl. the SKIPPED line, **474/0** with; console: **484/496** — first line `build R36 · 2026-09-17 · stage 3.8`) → Signal Lab v2 walkthrough (preset library · annotations + markers · Save/Open .enfcap with annotations) → report. Then stage 3.9 (workbench shell + Busy arbitration), 4.3–4.6 (scope completion), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
+| **Phase** | 0–4.2 ✅ · 5.1–5.5 ✅ · 3.7–3.8 ✅ (3.8 hands-on R36: 461/1 → R37 fix) — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **463/0** without the DLL incl. the SKIPPED line, **475/0** with; console: **485/497** — first line `build R37 · 2026-09-17 · stage 3.8`) → annotation VISUAL check (record → markers appear LIVE on the fresh capture; Save → Open → Show in preview → markers return) → report. Then stage 3.9 (workbench shell + Busy arbitration), 4.3–4.6 (scope completion), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1028,6 +1028,23 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test (462/0 expected, first line `build R36 · 2026-09-17 · stage 3.8`); preset walkthrough (load Two-tone / DTMF / Damped → Preview each); record 1 s → add a point + region annotation → Save .enfcap → Open it back → annotations + markers return.
 2. Arena: stage 3.9 — the workbench shell: instrument rail in MainWindow, busy-state reporting (Signal Lab recording, scope running), Busy arbitration rules.
+
+## Session 3.34 — 2026-09-17 — "R37: hands-on 461/1 — a REAL ToDict/FromDict asymmetry + recorded-capture live preview"
+
+**ENF's run (R36 build):** in-app **461/1** (count formula exact again: 461+1 = 462). The single FAIL: "corrupt annotation entries are skipped, valid ones survive". Walkthrough otherwise clean ("چیز خاصی مشاهده نکردم" — no issues observed in the annotation flow).
+
+**Root cause — a real model asymmetry (the Json path masked it):** `CaptureAnnotations.ToDict` builds `List<object>` entry containers, but `FromDict` cast only `object[]`. Through a real file this never shows (JavaScriptSerializer parses JSON arrays as object[] — the Json round-trip test PASSED), but any DIRECT `FromDict(ToDict(...))` read NOTHING. The corrupt-entries test built its fixture with `List<object>` (the shape ToDict itself produces) and exposed it.
+
+**Fixes (R37)**
+1. `FromDict` accepts both container shapes (`AsEntries`: object[] from the Json stack, List<object> from ToDict). Mirror-verified against the exact failing fixture + the direct-symmetry case.
+2. New check: `ToDict -> FromDict round-trips directly (no Json in between)` — the regression test for the asymmetry.
+3. UX gap closed: a finished RECORD now shows in the preview immediately (`_previewShows = "recorded"` + SetLineData + RefreshAnnMarkers in the completion block), so annotation markers appear LIVE when added — previously they only appeared after Save → Open → Show in preview (likely why the walkthrough felt uneventful: after Record the chart still showed the old content).
+
+**Suite after R37:** static 474 → in-app **463/0** without the DLL (SKIPPED line included), **475/0** with; console **485/497**.
+
+**Next session should**
+1. ENF: pull → rebuild → self-test (463/0 expected, first line `build R37 · 2026-09-17 · stage 3.8`) → VISUAL check: Record 1 s → add a point + region → dashed markers + labels appear on the fresh capture immediately; Save .enfcap → Open → Show in preview → markers return.
+2. Arena: stage 3.9 — the workbench shell: instrument rail in MainWindow, busy-state reporting, Busy arbitration rules.
 
 ---
 
