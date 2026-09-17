@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · 4.1–4.5 ✅ · **4.6 DeepMeasure delivered (R50, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (**578/0** without the DLL incl. the SKIPPED line, **590/0** with; console **600/612** — first line `build R53 · 2026-09-17 · stage 4.6`) → DeepMeasure table must now show VALUES (freq/period/duty/rise/fall/Vpp/mean per row) with no hang on big files → 4.6 acceptance. Then the remaining 4.x items (deep memory, serial tap, export, reference overlay), 5.6–5.7 — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · 4.1–4.6 ✅ · **4.7 deep memory delivered (R54, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **593/0** without the DLL incl. the SKIPPED line, **605/0** with; console: **615/627** — first line `build R54 · 2026-09-17 · stage 4.7`) → deep-memory walkthrough (Record… rolling → reopen · big capture lazy view · Go to sample · trigger scan on big file) → report. Then serial tap + export/reference overlay, 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1295,6 +1295,22 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF: pull → rebuild → re-run DeepMeasure (rolling square; a big .enfcap): rows must show values, no hang, "showing first 1000 of N" on huge captures → 4.6 acceptance.
 2. Arena: remaining 4.x items — deep-memory disk streaming, serial console tap, scope CSV/JSON export, reference overlay.
+
+## Session 3.51 — 2026-09-17 — "R54: stage 4.7 — deep memory (disk streaming + range loading)"
+
+**ENF:** "درست شد / بریم ادامه" — R53 accepted (DeepMeasure table shows values, no hang), go-ahead.
+
+**Done — stage 4.7**
+1. `Core/Capture/DeepRecorder` — constant-memory .enfcap writer: reserved 1024-byte header slot (valid placeholder + space padding), streaming Append with incremental FNV-1a, Close rewrites the slot in place (final count + checksum) — finalized recordings open with the normal CaptureFile.Load (the round-trip test proves checksum compat). Interrupted = honest checksum failure; Cancel deletes; 50 M ceiling enforced mid-recording.
+2. `CaptureFile.ReadHeader` / `LoadRange` / `LoadDecimated` — header-only open, visible-range slices, decimated overviews (chart stride math; slice/stride semantics mirror-verified).
+3. Oscilloscope UI: Rec channel + Record… button (rolling; raw pre-transform samples; live MB in status; finalize on Stop/rec-stop/window close; failure = finalize + hint). Captures > 4 M samples open header-only: decimated full view (parametric disk-strided plot), chunked stateful-trigger scan for Triggered mode (1 M-sample chunks, all four trigger types), Go-to-sample window loading; DeepMeasure analyses the shown window. The in-memory and lazy file paths now share one `BuildFileTrigger` (edge via EdgeStreamTrigger — self-test-proven equal to EdgeTrigger.Find).
+4. `DeepMemoryTests` +14 (recorder round-trip incl. 1 M-sample scale, counters, disposed/cancel/validation, ReadHeader fields, LoadRange middle/clamp/full/beyond/negative, LoadDecimated stride/identity, junk-file rejection).
+
+**Suite after R54:** static 604 → in-app **593/0** without the DLL (SKIPPED line included), **605/0** with; console **615/627**.
+
+**Next session should**
+1. ENF hands-on: self-test (593/0 expected, first line `build R54 · 2026-09-17 · stage 4.7`); walkthrough — (a) Rolling CH1 sine 1 kHz @ 2.5 MS/s → Record… → 10 s → Stop rec → hint shows samples+MB → Open .enfcap on the file (≈25 M samples → header-only "File (deep)" view, decimated); (b) Go to sample 1000000 → window loads from disk; (c) with the file open switch mode to Triggered + Edge → the chunked scan aligns a window; (d) DeepMeasure Analyze on the shown window.
+2. Arena: remaining 4.x — serial console tap as a live source; scope CSV/JSON export + reference-waveform overlay; then 5.6/5.7; then Phase 6.
 
 ---
 

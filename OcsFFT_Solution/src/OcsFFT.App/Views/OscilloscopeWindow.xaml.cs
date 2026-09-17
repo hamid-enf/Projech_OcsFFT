@@ -143,6 +143,13 @@ namespace Enf.OcsFFT.App.Views
         private readonly double[][] _deepWindow = new double[4][];
         private int _deepGeneration;   // guards async DeepMeasure results
 
+        // Stage 4.7: deep memory — streaming disk recording + big-file lazy open.
+        private DeepRecorder _recorder;
+        private int _recChannel;
+        private const long BigFileLazySamples = 4000000;   // > 4 M samples: header-only open
+        private string _loadedBigPath;
+        private long _loadedBigCount;
+
         private bool _cursorOffsetsValid;
         private double _cursorOffsetA;
         private double _cursorOffsetB;
@@ -686,6 +693,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 ConfigHint.Text = reason;
             }
+            FinalizeRecording();   // stage 4.7: keep the data, close the file
             UpdateStatus();
         }
 
@@ -703,6 +711,19 @@ namespace Enf.OcsFFT.App.Views
 
                 double[] chunk = source.Generate(_pointsPerTick);
                 if (chunk.Length == 0) continue;
+
+                if (_recorder != null && ch == _recChannel)
+                {
+                    try
+                    {
+                        _recorder.Append(chunk);   // stage 4.7: raw volts, pre-transform
+                    }
+                    catch (Exception recEx)
+                    {
+                        FinalizeRecording();      // ceiling/disk full: keep what we have
+                        ConfigHint.Text = "Recording stopped: " + recEx.Message;
+                    }
+                }
 
                 double[] view = Transform(ch, chunk);
                 if (DisplayMode == 0)
@@ -752,6 +773,39 @@ namespace Enf.OcsFFT.App.Views
             };
             if (dialog.ShowDialog(this) != true) return;
 
+            if (_running)
+            {
+                Stop(null);
+            }
+
+            try
+            {
+                CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(dialog.FileName);
+                if (header.SampleCount > BigFileLazySamples)
+                {
+                    // Deep memory: header-only open — the payload is NEVER
+                    // fully loaded; views read slices straight from disk.
+                    _loadedCapture = new CaptureData
+                    {
+                        SampleRateHz = header.SampleRateHz,
+                        Samples = null,
+                        SourceType = header.SourceType,
+                        SourceParams = new Dictionary<string, object>(),
+                        SchemaVersion = 1
+                    };
+                    _loadedBigPath = dialog.FileName;
+                    _loadedBigCount = header.SampleCount;
+                    _loadedFileName = Path.GetFileName(dialog.FileName);
+                    DisplayLoadedCapture();
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Could not open capture: " + ex.Message;
+                return;
+            }
+
             CaptureData loaded;
             try
             {
@@ -763,23 +817,40 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            if (_running)
-            {
-                Stop(null);
-            }
-
             _loadedCapture = loaded;
+            _loadedBigPath = null;
+            _loadedBigCount = 0;
             _loadedFileName = Path.GetFileName(dialog.FileName);
             DisplayLoadedCapture();
         }
 
+        private bool IsLazyFileCapture
+        {
+            get { return _loadedBigPath != null && _loadedCapture != null && _loadedCapture.Samples == null; }
+        }
+
+        private void ShowGoControls(bool visible)
+        {
+            Visibility v = visible ? Visibility.Visible : Visibility.Collapsed;
+            GoSampleLabel.Visibility = v;
+            GoSampleBox.Visibility = v;
+            GoSampleButton.Visibility = v;
+        }
+
         private void DisplayLoadedCapture()
         {
-            if (_loadedCapture == null || _loadedCapture.Samples == null
-                || _loadedCapture.Samples.Length == 0)
+            if (_loadedCapture == null) return;
+            if (IsLazyFileCapture)
+            {
+                ShowGoControls(true);
+                DisplayLazyCapture();
+                return;
+            }
+            if (_loadedCapture.Samples == null || _loadedCapture.Samples.Length == 0)
             {
                 return;
             }
+            ShowGoControls(true);
 
             double[] samples = _loadedCapture.Samples;
             double fs = _loadedCapture.SampleRateHz;
@@ -792,52 +863,19 @@ namespace Enf.OcsFFT.App.Views
             bool aligned = false;
             if (ModeCombo.SelectedIndex == 1 && samples.Length > 1)
             {
+                // Replay the file through the stateful trigger (settings
+                // parsed from the boxes; identical semantics to the live
+                // path — edge uses EdgeStreamTrigger, proven equal to
+                // EdgeTrigger.Find by the self-test).
                 string parseError = null;
-                double level = Parse(TrigLevelBox.Text, 0, ref parseError, "trigger level");
-                int edgeIndex = TrigEdgeCombo.SelectedIndex;
-                TriggerEdge edge = edgeIndex == 1 ? TriggerEdge.Falling
-                    : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
                 int t = -1;
-                int advancedType = Math.Max(0, TrigTypeCombo.SelectedIndex);
-                if (advancedType != 0 && samples.Length > 1)
+                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
+                if (fileTrigger != null && parseError == null)
                 {
-                    // Replay the file through the stateful trigger (settings
-                    // parsed from the boxes; identical semantics to the live path).
-                    double lower = Parse(TrigLowerBox.Text, 0.1, ref parseError, "trigger lower level");
-                    double upper = Parse(TrigUpperBox.Text, 0.7, ref parseError, "trigger upper level");
-                    double pmin = Parse(PulseMinBox.Text, 0.0001, ref parseError, "pulse width");
-                    double pmax = Parse(PulseMaxBox.Text, 0.001, ref parseError, "pulse width max");
-                    IStreamTrigger fileTrigger = null;
-                    switch (advancedType)
+                    for (int i = 0; i < samples.Length && t < 0; i++)
                     {
-                        case 1:
-                            fileTrigger = new PulseWidthTrigger(level, edge,
-                                PulseCondCombo.SelectedIndex == 1 ? PulseCondition.GreaterThan
-                                : PulseCondCombo.SelectedIndex == 2 ? PulseCondition.InRange
-                                : PulseCondCombo.SelectedIndex == 3 ? PulseCondition.OutOfRange
-                                : PulseCondition.LessThan,
-                                pmin, pmin, pmax, fs);
-                            break;
-                        case 2:
-                            fileTrigger = new WindowTrigger(lower, upper,
-                                WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter);
-                            break;
-                        case 3:
-                            fileTrigger = new RuntTrigger(lower, upper,
-                                RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive);
-                            break;
+                        if (fileTrigger.Feed(i, samples[i]) >= 0) t = i;
                     }
-                    if (fileTrigger != null && parseError == null)
-                    {
-                        for (int i = 0; i < samples.Length && t < 0; i++)
-                        {
-                            if (fileTrigger.Feed(i, samples[i]) >= 0) t = i;
-                        }
-                    }
-                }
-                else
-                {
-                    t = EdgeTrigger.Find(samples, 1, level, edge);
                 }
                 if (t >= 0)
                 {
@@ -862,6 +900,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.SetXRange(t0, t0 + view.Length / fs);
             ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
 
+            _deepWindow[0] = view;   // stage 4.6/4.7: DeepMeasure analyses the shown window
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
@@ -883,6 +922,253 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnStatusTick(object sender, EventArgs e)
         {
+            UpdateStatus();
+        }
+
+        /// <summary>
+        /// Build the file-replay trigger from the trigger boxes (shared by
+        /// the in-memory path and the big-file chunked scan).
+        /// </summary>
+        private IStreamTrigger BuildFileTrigger(double fs, ref string parseError)
+        {
+            double level = Parse(TrigLevelBox.Text, 0, ref parseError, "trigger level");
+            int edgeIndex = TrigEdgeCombo.SelectedIndex;
+            TriggerEdge edge = edgeIndex == 1 ? TriggerEdge.Falling
+                : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
+            double lower = Parse(TrigLowerBox.Text, 0.1, ref parseError, "trigger lower level");
+            double upper = Parse(TrigUpperBox.Text, 0.7, ref parseError, "trigger upper level");
+            double pmin = Parse(PulseMinBox.Text, 0.0001, ref parseError, "pulse width");
+            double pmax = Parse(PulseMaxBox.Text, 0.001, ref parseError, "pulse width max");
+            switch (Math.Max(0, TrigTypeCombo.SelectedIndex))
+            {
+                case 1:
+                    return new PulseWidthTrigger(level, edge,
+                        PulseCondCombo.SelectedIndex == 1 ? PulseCondition.GreaterThan
+                        : PulseCondCombo.SelectedIndex == 2 ? PulseCondition.InRange
+                        : PulseCondCombo.SelectedIndex == 3 ? PulseCondition.OutOfRange
+                        : PulseCondition.LessThan,
+                        pmin, pmin, pmax, fs);
+                case 2:
+                    return new WindowTrigger(lower, upper,
+                        WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter);
+                case 3:
+                    return new RuntTrigger(lower, upper,
+                        RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive);
+                default:
+                    return new EdgeStreamTrigger(level, edge);
+            }
+        }
+
+        /// <summary>
+        /// Stage 4.7: big capture (header-only open). Triggered mode scans
+        /// the payload in disk chunks through the stateful trigger; the
+        /// window and the decimated full view are loaded as slices — the
+        /// payload is never fully in RAM.
+        /// </summary>
+        private void DisplayLazyCapture()
+        {
+            double fs = _loadedCapture.SampleRateHz;
+            _activeSampleRate = fs;
+            long count = _loadedBigCount;
+
+            double[] view = null;
+            int pre = 0;
+            bool aligned = false;
+            if (ModeCombo.SelectedIndex == 1 && count > 1)
+            {
+                string parseError = null;
+                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
+                long t = -1;
+                if (fileTrigger != null && parseError == null)
+                {
+                    const long Chunk = 1 << 20;   // 1 M samples per disk chunk
+                    for (long start = 0; start < count && t < 0; start += Chunk)
+                    {
+                        double[] segment = CaptureFile.LoadRange(_loadedBigPath, start,
+                            Math.Min(Chunk, count - start));
+                        for (int i = 0; i < segment.Length; i++)
+                        {
+                            if (fileTrigger.Feed(start + i, segment[i]) >= 0)
+                            {
+                                t = start + i;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (t >= 0)
+                {
+                    long window = WindowSamples(fs);
+                    long wPre = window / 2;
+                    long start = Math.Max(0, t - wPre);
+                    long length = Math.Min(count - start, window);
+                    if (length >= 2)
+                    {
+                        view = CaptureFile.LoadRange(_loadedBigPath, start, length);
+                        pre = (int)(t - start);
+                        aligned = true;
+                    }
+                }
+            }
+
+            _triggerMode = true; // static view semantics (fixed X window)
+            ApplyGraticule();
+            ScopeChart.ClearAll();
+            int stride = 1;
+            if (aligned)
+            {
+                double t0 = -pre / fs;
+                ScopeChart.SetXRange(t0, t0 + view.Length / fs);
+                ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            }
+            else
+            {
+                double[] decimated = CaptureFile.LoadDecimated(_loadedBigPath,
+                    _profile.ScopeMaxPointsPerRender, out stride);
+                // Drawn samples sit stride apart in time — parametric X grid.
+                double[] xs = new double[decimated.Length];
+                for (int i = 0; i < decimated.Length; i++) xs[i] = (double)(i * stride) / fs;
+                ScopeChart.SetXRange(0, (double)count / fs);
+                ScopeChart.SetParametricData(0, xs, Transform(0, decimated));
+                view = decimated;
+            }
+
+            _deepWindow[0] = view;
+            for (int ch = 0; ch < _measurements.Length; ch++)
+            {
+                _measurements[ch].Reset();
+            }
+            _measurements[0].Add(view);
+
+            ConfigHint.Text = "File (deep): " + _loadedFileName
+                + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatRate(fs) + "S/s"
+                + "  ·  " + _loadedCapture.SourceType
+                + (aligned ? "  ·  trigger-aligned window (loaded from disk)"
+                           : "  ·  decimated full view (1 of every " + stride + ", read from disk)");
+            _lastTriggerStatus = aligned ? "FILE (deep) TRIGGER-ALIGNED" : "FILE (deep) decimated view";
+            UpdateStatus();
+            UpdateCursorReadout();
+        }
+
+        /// <summary>Stage 4.7: jump to a sample index — loads just that window.</summary>
+        private void OnGoSample(object sender, RoutedEventArgs e)
+        {
+            if (_loadedCapture == null) return;
+            double fs = _loadedCapture.SampleRateHz;
+            long count = IsLazyFileCapture ? _loadedBigCount : _loadedCapture.Samples.Length;
+            if (count < 2) return;
+
+            long start;
+            if (!long.TryParse((GoSampleBox.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out start))
+            {
+                ConfigHint.Text = "Go to sample: enter an index 0.." + (count - 1).ToString("N0", CultureInfo.InvariantCulture) + ".";
+                return;
+            }
+            start = Math.Max(0, Math.Min(count - 2, start));
+            long window = Math.Min(WindowSamples(fs), count - start);
+            if (window < 2) return;
+
+            double[] view;
+            if (IsLazyFileCapture)
+            {
+                view = CaptureFile.LoadRange(_loadedBigPath, start, window);
+            }
+            else
+            {
+                view = new double[window];
+                Array.Copy(_loadedCapture.Samples, start, view, 0, window);
+            }
+
+            _triggerMode = true;
+            ApplyGraticule();
+            ScopeChart.ClearAll();
+            double t0 = -start / fs;   // the requested sample sits at t = 0
+            ScopeChart.SetXRange(t0, t0 + view.Length / fs);
+            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+
+            _deepWindow[0] = view;
+            for (int ch = 0; ch < _measurements.Length; ch++)
+            {
+                _measurements[ch].Reset();
+            }
+            _measurements[0].Add(view);
+
+            ConfigHint.Text = "Go: samples [" + start.ToString("N0", CultureInfo.InvariantCulture)
+                + " .. " + (start + view.Length).ToString("N0", CultureInfo.InvariantCulture)
+                + ") of " + count.ToString("N0", CultureInfo.InvariantCulture)
+                + (IsLazyFileCapture ? " (loaded from disk)" : "");
+            _lastTriggerStatus = "FILE window @" + start.ToString("N0", CultureInfo.InvariantCulture);
+            UpdateStatus();
+            UpdateCursorReadout();
+        }
+
+        // ==================================================================
+        // Stage 4.7: streaming disk recording (deep memory)
+        // ==================================================================
+        private void OnRecordDisk(object sender, RoutedEventArgs e)
+        {
+            if (_recorder != null)
+            {
+                FinalizeRecording();
+                return;
+            }
+            if (ModeCombo.SelectedIndex != 0)
+            {
+                ConfigHint.Text = "Disk recording runs in Rolling mode — switch the mode first.";
+                return;
+            }
+
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*",
+                FileName = "recording-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".enfcap"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            if (!_running)
+            {
+                StartRolling();
+                if (!_running) return;   // start failed — hint already shown
+            }
+
+            _recChannel = Math.Max(0, Math.Min(3, RecChannelCombo.SelectedIndex));
+            try
+            {
+                _recorder = new DeepRecorder(dialog.FileName, _activeSampleRate,
+                    "scope-record/CH" + (_recChannel + 1));
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Could not start recording: " + ex.Message;
+                return;
+            }
+            RecordButton.Content = "Stop rec";
+            ConfigHint.Text = "Recording CH" + (_recChannel + 1) + " raw samples to disk (streaming)…";
+            UpdateStatus();
+        }
+
+        private void FinalizeRecording()
+        {
+            if (_recorder == null) return;
+            long samples = _recorder.SamplesWritten;
+            string fileName = Path.GetFileName(_recorder.Path);
+            try
+            {
+                _recorder.Close();
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Recording finalize failed: " + ex.Message;
+            }
+            _recorder = null;
+            RecordButton.Content = "Record…";
+            string note = "recorded " + samples.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples (" + (samples * 8 / 1048576.0).ToString("F1", CultureInfo.InvariantCulture)
+                + " MB) → " + fileName + " — reopen with Open .enfcap…";
+            ConfigHint.Text = ConfigHint.Text != null && ConfigHint.Text.Length > 0
+                ? ConfigHint.Text + "  ·  " + note
+                : note;
             UpdateStatus();
         }
 
@@ -908,7 +1194,11 @@ namespace Enf.OcsFFT.App.Views
                     "  |  fs " + FormatRate(_activeSampleRate) + "S/s" +
                     "  |  achieved " + FormatRate(achievedPerChannel) + "S/s per channel" +
                     "  |  " + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture) + " FPS"
-                    + ((_lastTriggerStatus.Length > 0 && !_running) ? "  |  " + _lastTriggerStatus : "");
+                    + ((_lastTriggerStatus.Length > 0 && !_running) ? "  |  " + _lastTriggerStatus : "")
+                    + (_recorder != null
+                        ? "  |  rec CH" + (_recChannel + 1) + " "
+                          + (_recorder.BytesWritten / 1048576.0).ToString("F1", CultureInfo.InvariantCulture) + " MB"
+                        : "");
             }
 
             for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
@@ -1579,6 +1869,9 @@ namespace Enf.OcsFFT.App.Views
             }
             _loadedCapture = null;
             _loadedFileName = null;
+            _loadedBigPath = null;
+            _loadedBigCount = 0;
+            ShowGoControls(false);
             _lastTriggerStatus = "";
             ConfigHint.Text = "";
             UpdateStatus();
@@ -1593,6 +1886,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            FinalizeRecording();   // stage 4.7: never lose a recording on close
             _running = false;
             _stopTriggered = true;
             _streamTimer.Stop();

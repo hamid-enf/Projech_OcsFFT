@@ -69,6 +69,16 @@
                     <Button x:Name="RunButton" Content="Run" MinWidth="88" Margin="14,0,0,0" Click="OnRunStop" />
                     <Button x:Name="SingleButton" Content="Single" MinWidth="70" Margin="8,0,0,0" Click="OnSingle" />
                     <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
+
+                    <!-- Stage 4.7: deep memory — streaming disk recording of
+                         one raw channel while Rolling runs. -->
+                    <TextBlock Text="Rec:" VerticalAlignment="Center" Margin="14,0,6,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="RecChannelCombo" MinWidth="60" SelectedIndex="0">
+                        <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
+                        <ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
+                    </ComboBox>
+                    <Button x:Name="RecordButton" Content="Record…" MinWidth="84" Margin="6,0,0,0" Click="OnRecordDisk" />
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
@@ -127,6 +137,14 @@
                     </StackPanel>
 
                     <Button Content="Open .enfcap…" MinWidth="104" Margin="20,0,0,0" Click="OnOpenCapture" />
+
+                    <!-- Stage 4.7: big-capture navigation — jump to a sample
+                         index and load just that window from disk. -->
+                    <TextBlock x:Name="GoSampleLabel" Text="Go to sample:" VerticalAlignment="Center"
+                               Margin="12,0,6,0" Visibility="Collapsed" />
+                    <TextBox x:Name="GoSampleBox" Width="96" Visibility="Collapsed" Text="0" />
+                    <Button x:Name="GoSampleButton" Content="Go" MinWidth="48" Margin="6,0,0,0"
+                            Visibility="Collapsed" Click="OnGoSample" />
 
                     <TextBlock Text="Window = 10 × timebase; grid = 8 × 10 divisions; trigger centred."
                                VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"

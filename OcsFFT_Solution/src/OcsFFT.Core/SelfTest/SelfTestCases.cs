@@ -3742,4 +3742,137 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Deep memory (stage 4.7): streaming disk recorder + range/decimated
+    // loading. Expectations verified by the Python mirror (slice/stride
+    // semantics + chunk flatten) BEFORE these tests were written.
+    // ====================================================================
+    internal static class DeepMemoryTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Deep memory (disk recorder · range loading)");
+
+            string dir = Path.Combine(Path.GetTempPath(), "ocsfft-deep-"
+                + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                // ----------------------------------------------------------
+                // Streaming recorder: chunked appends -> valid .enfcap.
+                // ----------------------------------------------------------
+                string path = Path.Combine(dir, "rec.enfcap");
+                var recorder = new DeepRecorder(path, 2500.0, "scope-record");
+                recorder.Append(new double[] { 1.0, 2.0, 3.0 });
+                recorder.Append(new double[0]);              // empty = no-op
+                recorder.Append(new double[] { 4.0, 5.0, 6.0, 7.0 });
+                recorder.Append(new double[] { 8.0, 9.0, 10.0 });
+                SelfTest.Check(recorder.SamplesWritten == 10 && recorder.BytesWritten == 80
+                    && recorder.Path == path,
+                    "recorder counters: 10 samples / 80 payload bytes across 3 chunks + one empty",
+                    "samples=" + recorder.SamplesWritten + " bytes=" + recorder.BytesWritten);
+                recorder.Close();
+
+                CaptureData loaded = CaptureFile.Load(path);
+                bool exact = loaded.Samples.Length == 10
+                    && loaded.SampleRateHz == 2500.0
+                    && loaded.SourceType == "scope-record";
+                for (int i = 0; exact && i < 10; i++)
+                {
+                    if (loaded.Samples[i] != i + 1.0) exact = false;
+                }
+                SelfTest.Check(exact,
+                    "finalized recording is a VALID .enfcap: Load verifies the checksum and returns the samples bit-exact (1..10)",
+                    "len=" + loaded.Samples.Length + " fs=" + loaded.SampleRateHz);
+
+                SelfTest.CheckThrows<ObjectDisposedException>(
+                    delegate { recorder.Append(new double[] { 11.0 }); },
+                    "append after Close rejected");
+
+                // ----------------------------------------------------------
+                // Scale: 1 M samples in 10 chunks (8 MB on disk).
+                // ----------------------------------------------------------
+                string big = Path.Combine(dir, "big.enfcap");
+                var bigRec = new DeepRecorder(big, 1000000.0, "scope-record");
+                var chunk = new double[100000];
+                for (int c = 0; c < 10; c++)
+                {
+                    for (int i = 0; i < chunk.Length; i++) chunk[i] = c * 100000 + i;
+                    bigRec.Append(chunk);
+                }
+                bigRec.Close();
+                CaptureData bigLoaded = CaptureFile.Load(big);
+                SelfTest.Check(bigLoaded.Samples.Length == 1000000
+                    && bigLoaded.Samples[0] == 0.0
+                    && bigLoaded.Samples[500000] == 500000.0
+                    && bigLoaded.Samples[999999] == 999999.0,
+                    "1 M-sample recording round-trips: count + first/middle/last bit-exact",
+                    "len=" + bigLoaded.Samples.Length);
+
+                // ----------------------------------------------------------
+                // Header-only open (no payload read).
+                // ----------------------------------------------------------
+                CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(big);
+                SelfTest.Check(header.SampleCount == 1000000 && header.SampleRateHz == 1000000.0
+                    && header.SourceType == "scope-record" && header.PayloadOffset >= 11,
+                    "ReadHeader: count/fs/source type without reading the payload",
+                    "count=" + header.SampleCount + " offset=" + header.PayloadOffset);
+
+                // ----------------------------------------------------------
+                // Range loading (values 1..10 in path).
+                // ----------------------------------------------------------
+                double[] mid = CaptureFile.LoadRange(path, 5, 3);
+                SelfTest.Check(mid.Length == 3 && mid[0] == 6.0 && mid[1] == 7.0 && mid[2] == 8.0,
+                    "LoadRange middle slice [5..8) reads 6, 7, 8");
+                double[] tail = CaptureFile.LoadRange(path, 8, 5);
+                SelfTest.Check(tail.Length == 2 && tail[0] == 9.0 && tail[1] == 10.0,
+                    "LoadRange clamps the count to what is available (8,5 -> 2 samples)");
+                double[] beyond = CaptureFile.LoadRange(path, 10, 4);
+                SelfTest.Check(beyond.Length == 0, "LoadRange start beyond the capture -> empty (honest)");
+                double[] full = CaptureFile.LoadRange(path, 0, 10);
+                SelfTest.Check(full.Length == 10 && full[9] == 10.0, "LoadRange full read");
+                SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                    delegate { CaptureFile.LoadRange(path, -1, 4); },
+                    "negative start rejected");
+
+                // ----------------------------------------------------------
+                // Decimated whole-file view (same stride math as the chart).
+                // ----------------------------------------------------------
+                int stride;
+                double[] d4 = CaptureFile.LoadDecimated(path, 4, out stride);
+                SelfTest.Check(stride == 3 && d4.Length == 4
+                    && d4[0] == 1.0 && d4[1] == 4.0 && d4[2] == 7.0 && d4[3] == 10.0,
+                    "LoadDecimated(10 samples, max 4): stride 3 -> indices 0,3,6,9 = values 1,4,7,10 (mirror)",
+                    "stride=" + stride + " len=" + d4.Length);
+                double[] dAll = CaptureFile.LoadDecimated(path, 10, out stride);
+                SelfTest.Check(stride == 1 && dAll.Length == 10,
+                    "LoadDecimated within maxPoints: stride 1, everything returned");
+
+                // ----------------------------------------------------------
+                // Cancel + validation.
+                // ----------------------------------------------------------
+                string cancelled = Path.Combine(dir, "cancelled.enfcap");
+                var cancelRec = new DeepRecorder(cancelled, 1000.0, "scope-record");
+                cancelRec.Append(new double[] { 1.0, 2.0, 3.0 });
+                cancelRec.Cancel();
+                SelfTest.Check(!File.Exists(cancelled), "Cancel deletes the partial file");
+
+                SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                    delegate { new DeepRecorder(Path.Combine(dir, "bad.enfcap"), 0.0, "x"); },
+                    "non-positive sample rate rejected");
+
+                string junk = Path.Combine(dir, "junk.enfcap");
+                File.WriteAllBytes(junk, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 });
+                SelfTest.CheckThrows<InvalidDataException>(
+                    delegate { CaptureFile.ReadHeader(junk); },
+                    "ReadHeader rejects a non-enfcap file");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); }
+                catch (IOException) { }   // best-effort temp cleanup
+            }
+        }
+    }
+
 }

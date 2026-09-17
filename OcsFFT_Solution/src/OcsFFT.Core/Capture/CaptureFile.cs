@@ -54,7 +54,7 @@ namespace Enf.OcsFFT.Core.Capture
 
     public static class CaptureFile
     {
-        private const string Magic = "ENFCAP1";
+        public const string Magic = "ENFCAP1";   // public: DeepRecorder writes the same magic
         public const int SchemaVersion = 1;
         public const long MaxSamples = 50 * 1000 * 1000; // 400 MB payload ceiling
 
@@ -184,6 +184,154 @@ namespace Enf.OcsFFT.Core.Capture
                 Annotations = CaptureAnnotations.FromDict(Dicts.Get(header, "annotations")),
                 SchemaVersion = version
             };
+        }
+
+        // ------------------------------------------------------------------
+        // Stage 4.7: deep-memory readers — header-only open, visible-range
+        // loading and decimated loading for captures too big to hold in RAM.
+        // NOTE: these do NOT verify the payload checksum (that requires
+        // reading every byte — Load's job); they validate structure only.
+        // ------------------------------------------------------------------
+
+        /// <summary>Header fields without touching the payload.</summary>
+        public sealed class CaptureHeaderInfo
+        {
+            public double SampleRateHz;
+            public long SampleCount;
+            public string SourceType;
+            public long PayloadOffset;
+        }
+
+        /// <summary>
+        /// Read and structurally validate the header (magic, lengths,
+        /// schema, sample_count vs file size, sample_rate). The payload is
+        /// never read — cheap even for multi-gigabyte files.
+        /// </summary>
+        public static CaptureHeaderInfo ReadHeader(string path)
+        {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
+            {
+                var probe = new byte[1024 * 1024];
+                int got = ReadFill(stream, probe, 0, Math.Min(probe.Length, (int)Math.Min(stream.Length, int.MaxValue)));
+                if (got < Magic.Length + 4) throw Corrupt("file too small for header");
+                for (int i = 0; i < Magic.Length; i++)
+                {
+                    if (probe[i] != (byte)Magic[i]) throw Corrupt("bad magic");
+                }
+                int headerLength = BitConverter.ToInt32(probe, Magic.Length);
+                if (headerLength <= 0 || headerLength > 1024 * 1024)
+                    throw Corrupt("implausible header length: " + headerLength);
+
+                long payloadOffset = Magic.Length + 4 + headerLength;
+                long payloadLength = stream.Length - payloadOffset;
+                if (payloadLength < 0 || payloadLength % 8 != 0)
+                    throw Corrupt("payload length is not a multiple of 8");
+                long sampleCount = payloadLength / 8;
+                if (sampleCount > MaxSamples) throw Corrupt("sample count exceeds ceiling");
+
+                string headerJson = new UTF8Encoding(false).GetString(probe, Magic.Length + 4,
+                    Math.Min(headerLength, got - Magic.Length - 4));
+                if (headerLength > got - Magic.Length - 4)
+                {
+                    // header larger than the probe (huge annotations): read it fully
+                    var rest = new byte[headerLength];
+                    ReadFill(stream, rest, 0, headerLength);
+                    headerJson = new UTF8Encoding(false).GetString(rest, 0, headerLength);
+                }
+                object parsed = Json.Read(headerJson);
+                var header = parsed as IDictionary<string, object>;
+                if (header == null) throw Corrupt("header is not a JSON object");
+
+                int version = Dicts.AsInt(header, "schema_version", 0);
+                if (version != SchemaVersion)
+                    throw new InvalidDataException("Unsupported .enfcap schema version: " + version + ".");
+
+                long storedCount = Dicts.AsLong(header, "sample_count", -1);
+                if (storedCount != sampleCount)
+                    throw Corrupt("sample_count mismatch: header says " + storedCount + ", file holds " + sampleCount);
+
+                double sampleRate = Dicts.AsDouble(header, "sample_rate", 0);
+                if (sampleRate <= 0) throw Corrupt("missing or invalid sample_rate");
+
+                return new CaptureHeaderInfo
+                {
+                    SampleRateHz = sampleRate,
+                    SampleCount = sampleCount,
+                    SourceType = Dicts.AsString(header, "source_type", ""),
+                    PayloadOffset = payloadOffset
+                };
+            }
+        }
+
+        /// <summary>
+        /// Read a contiguous slice of samples straight from disk (visible-
+        /// range loading). start beyond the capture returns an empty array;
+        /// count is clamped to what is available.
+        /// </summary>
+        public static double[] LoadRange(string path, long start, long count)
+        {
+            if (start < 0) throw new ArgumentOutOfRangeException("start");
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            CaptureHeaderInfo info = ReadHeader(path);
+            if (start >= info.SampleCount || count == 0) return new double[0];
+            if (count > info.SampleCount - start) count = info.SampleCount - start;
+
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
+            {
+                stream.Seek(info.PayloadOffset + start * 8, SeekOrigin.Begin);
+                var payload = new byte[count * 8];
+                ReadFill(stream, payload, 0, payload.Length);
+                return FromLittleEndianBytes(payload, (int)count);
+            }
+        }
+
+        /// <summary>
+        /// Strided subset for whole-capture overviews: indices 0, stride,
+        /// 2*stride, … with stride = ceil(count / maxPoints) — the same
+        /// math as the chart decimation. stride == 1 returns everything.
+        /// </summary>
+        public static double[] LoadDecimated(string path, int maxPoints, out int stride)
+        {
+            if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
+            CaptureHeaderInfo info = ReadHeader(path);
+            long count = info.SampleCount;
+            if (count == 0)
+            {
+                stride = 1;
+                return new double[0];
+            }
+            long s = (count + maxPoints - 1) / maxPoints;
+            if (s < 1) s = 1;
+            stride = (int)Math.Min(int.MaxValue, s);
+
+            if (stride == 1) return LoadRange(path, 0, count);
+
+            long drawn = (count + stride - 1) / stride;
+            var result = new double[drawn];
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
+            {
+                var eight = new byte[8];
+                for (long i = 0; i < drawn; i++)
+                {
+                    stream.Seek(info.PayloadOffset + i * stride * 8, SeekOrigin.Begin);
+                    ReadFill(stream, eight, 0, 8);
+                    result[i] = FromLittleEndianBytes(eight, 1)[0];
+                }
+            }
+            return result;
+        }
+
+        private static int ReadFill(FileStream stream, byte[] buffer, int offset, int count)
+        {
+            int total = 0;
+            while (total < count)
+            {
+                int read = stream.Read(buffer, offset + total, count - total);
+                if (read <= 0) break;
+                total += read;
+            }
+            return total;
         }
 
         // ------------------------------------------------------------------

@@ -581,6 +581,33 @@ real samples shown.
   rolling = bounded raw buffer since Run (1 M samples/channel cap),
   triggered = the last raw window, file = the full capture.
 
+### 11.6 Deep memory — disk recorder + range loading (stage 4.7, Session 3.51)
+
+* `Core/Capture/DeepRecorder` — constant-memory streaming .enfcap
+  writer. The header slot (1024 bytes) is reserved at creation with a
+  valid placeholder padded with trailing spaces; `Append` streams
+  little-endian doubles while folding them into the running FNV-1a
+  checksum; `Close` rewrites the slot in place with the final
+  sample_count and checksum (the payload is never moved). A finalized
+  recording is a plain v1 .enfcap — `CaptureFile.Load` verifies and
+  opens it. Honesty rules: an interrupted recording fails Load
+  (checksum mismatch), `Cancel` deletes the partial file, append after
+  Close throws, and the 50 M-sample format ceiling is enforced
+  mid-recording.
+* `CaptureFile` deep readers: `ReadHeader` (structure-validated
+  header-only open, payload untouched), `LoadRange(start, count)`
+  (contiguous slice straight from disk — visible-range loading),
+  `LoadDecimated(maxPoints, out stride)` (whole-capture overview with
+  the chart's stride math). They do NOT verify the payload checksum
+  (that requires reading every byte — Load's job).
+* Oscilloscope UI: Rec channel + Record… (Rolling mode; raw
+  pre-transform samples; live MB in the status line; finalize on
+  Stop/Stop-rec/window close). Captures > 4 M samples open
+  HEADER-ONLY: full view = disk-decimated parametric plot, Triggered =
+  chunked stateful-trigger scan (1 M-sample chunks — all four trigger
+  types), Go-to-sample loads just that window; DeepMeasure analyses
+  the shown window.
+
 ## 12. Spectrum engine (Phase 5, Session 3.15)
 
 **Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS

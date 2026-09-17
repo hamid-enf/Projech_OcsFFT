@@ -87,6 +87,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Cursor math", CursorMathTests.Run);
             RunCase("Display modes", DisplayModeTests.Run);
             RunCase("DeepMeasure", DeepMeasureTests.Run);
+            RunCase("Deep memory", DeepMemoryTests.Run);
 
             var result = new SelfTestResult
             {
