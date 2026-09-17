@@ -138,7 +138,9 @@ namespace Enf.OcsFFT.App.Views
         // file mode analyses the full capture directly.
         private const int DeepBufferCap = 1000000;
         private readonly List<double>[] _deepBuffer = CreateBuffers();
-        private readonly double[][] _deepWindow = new double[4];
+        // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
+        // would be a double[4] (four doubles!), not four double[] slots.
+        private readonly double[][] _deepWindow = new double[4][];
 
         private bool _cursorOffsetsValid;
         private double _cursorOffsetA;

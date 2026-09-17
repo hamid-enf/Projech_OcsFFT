@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–3 ✅ · 4.1–4.5 ✅ · **4.6 DeepMeasure delivered (R50, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **578/0** without the DLL incl. the SKIPPED line, **590/0** with; console: **600/612** — first line `build R50 · 2026-09-17 · stage 4.6`) → DeepMeasure walkthrough (square/triangle/sine rolling; triggered window; .enfcap full capture; small-cycle null rise) → report. Then the remaining 4.x items (deep memory, serial tap, export, reference overlay), 5.6–5.7 — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **578/0** without the DLL incl. the SKIPPED line, **590/0** with; console: **600/612** — first line `build R51 · 2026-09-17 · stage 4.6`) → the DeepMeasure walkthrough (square/triangle rolling · triggered window · .enfcap full capture · no-cycle case) → report. Then the remaining 4.x items (deep memory, serial tap, export, reference overlay), 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1251,6 +1251,20 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test (578/0 expected, first line `build R50 · 2026-09-17 · stage 4.6`); walkthrough — (a) rolling CH1 square 1 kHz + a little noise → Analyze: ~1000 Hz cycles, duty ~0.5, sub-ms rise/fall; (b) triangle recipe → duty 0.51, rise=fall; (c) triggered mode → last window analysis; (d) open a saved .enfcap → full-capture analysis (most cycles); (e) a small-into-big waveform if handy → "—" rise/fall on the small cycles.
 2. Arena: next 4.x items — deep-memory disk streaming, serial console tap as a live source, scope CSV/JSON export, reference-waveform overlay (then 5.6/5.7, then Phase 6).
+
+## Session 3.48 — 2026-09-17 — "R51: R50 build break — jagged array initialized as 'new double[4]'"
+
+**ENF's run (R50 build):** compile error — "Cannot implicitly convert type 'double[]' to 'double[][]'".
+
+**Root cause:** the DeepMeasure window field was declared `double[][] _deepWindow` but initialized `= new double[4];` — which creates a `double[4]` (an array of FOUR DOUBLES), not four `double[]` slots. A jagged array needs the explicit rank specifiers: `new double[4][]`. Pure C# type-rule slip; every logic test was green but the file never compiled on ENF's machine (the sandbox has no .NET compiler — this class of error is invisible to static_checks.py, only a real build catches it).
+
+**Fix (R51):** `= new double[4][]` with a comment stating the rule at the site. Scanner confirmed it was the ONLY jagged-init mistake in the solution (DigitalLaneChart and SpectrumEditor all do it correctly).
+
+**Suite unchanged:** in-app **578/0** without the DLL, **590/0** with; console **600/612**. BuildInfo R51.
+
+**Next session should**
+1. ENF: pull → rebuild (must compile now) → self-test (578/0 expected, first line `build R51 · 2026-09-17 · stage 4.6`) → the DeepMeasure walkthrough from 3.47.
+2. Arena: next 4.x items — deep-memory disk streaming, serial console tap as a live source, scope CSV/JSON export, reference-waveform overlay.
 
 ---
 
