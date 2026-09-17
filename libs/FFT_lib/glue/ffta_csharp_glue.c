@@ -22,6 +22,17 @@
 #include "ffta_fft_fixed.h"
 #include "ffta_backend_cmsis.h"
 
+/* Stage 5.6 fix (R58c): MSVC's cl /LD does NOT auto-export symbols.
+ * Without these __declspec(dllexport) markers the DLL builds "clean"
+ * but carries an EMPTY export table - every P/Invoke dies with
+ * EntryPointNotFoundException. (First exercised on a real MSVC build;
+ * the gcc sandbox always linked the glue statically.) */
+#if defined(_WIN32)
+  #define FFTA_GLUE_API __declspec(dllexport)
+#else
+  #define FFTA_GLUE_API
+#endif
+
 typedef struct {
     FFTA_Context ctx;
     FFTA_Result result;
@@ -33,12 +44,12 @@ typedef struct {
     uint32_t fftSize;
 } FftaCsHandle;
 
-int FftaCs_Probe(void)
+FFTA_GLUE_API int FftaCs_Probe(void)
 {
     return 0x41465446; /* "AFFT" */
 }
 
-void* FftaCs_Create(uint32_t fftSize, float samplingFrequency, int windowType)
+FFTA_GLUE_API void* FftaCs_Create(uint32_t fftSize, float samplingFrequency, int windowType)
 {
     if (fftSize < 2u || (fftSize & (fftSize - 1u)) != 0u) return NULL;
 
@@ -104,7 +115,7 @@ void* FftaCs_Create(uint32_t fftSize, float samplingFrequency, int windowType)
     return h;
 }
 
-void FftaCs_Destroy(void* handle)
+FFTA_GLUE_API void FftaCs_Destroy(void* handle)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     if (!h) return;
@@ -114,7 +125,7 @@ void FftaCs_Destroy(void* handle)
     free(h);
 }
 
-int FftaCs_Process(void* handle, const float* input, uint32_t length)
+FFTA_GLUE_API int FftaCs_Process(void* handle, const float* input, uint32_t length)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     if (!h || !input) return -1;
@@ -127,14 +138,14 @@ int FftaCs_Process(void* handle, const float* input, uint32_t length)
     return rc;
 }
 
-int FftaCs_Bins(void* handle)
+FFTA_GLUE_API int FftaCs_Bins(void* handle)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     if (!h) return -1;
     return (int)(h->fftSize / 2u + 1u);
 }
 
-int FftaCs_GetSpectrum(void* handle, float* re, float* im, int capacity)
+FFTA_GLUE_API int FftaCs_GetSpectrum(void* handle, float* re, float* im, int capacity)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     if (!h || !re || !im) return -1;
@@ -148,7 +159,7 @@ int FftaCs_GetSpectrum(void* handle, float* re, float* im, int capacity)
     return (int)bins;
 }
 
-int FftaCs_GetMagnitude(void* handle, float* magnitude, int capacity)
+FFTA_GLUE_API int FftaCs_GetMagnitude(void* handle, float* magnitude, int capacity)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     if (!h || !magnitude) return -1;
@@ -159,31 +170,31 @@ int FftaCs_GetMagnitude(void* handle, float* magnitude, int capacity)
     return (int)bins;
 }
 
-float FftaCs_FundamentalHz(void* handle)
+FFTA_GLUE_API float FftaCs_FundamentalHz(void* handle)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     return h ? h->result.FundamentalFrequency : 0.0f;
 }
 
-float FftaCs_FundamentalAmplitude(void* handle)
+FFTA_GLUE_API float FftaCs_FundamentalAmplitude(void* handle)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     return h ? h->result.FundamentalAmplitude : 0.0f;
 }
 
-float FftaCs_ThdPercent(void* handle)
+FFTA_GLUE_API float FftaCs_ThdPercent(void* handle)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     return h ? h->result.THDPercent : 0.0f;
 }
 
-float FftaCs_CoherentGain(void* handle)
+FFTA_GLUE_API float FftaCs_CoherentGain(void* handle)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     return h ? h->ctx.coherentGain : 0.0f;
 }
 
-int FftaCs_Inverse(void* handle, const float* re, const float* im, int bins,
+FFTA_GLUE_API int FftaCs_Inverse(void* handle, const float* re, const float* im, int bins,
                    float* timeOutput, int outputLength)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
@@ -203,7 +214,7 @@ int FftaCs_Inverse(void* handle, const float* re, const float* im, int bins,
     return (int)st;
 }
 
-int FftaCs_ApplyMask(float* re, float* im, const float* mask, int bins)
+FFTA_GLUE_API int FftaCs_ApplyMask(float* re, float* im, const float* mask, int bins)
 {
     if (!re || !im || !mask || bins < 1) return -1;
     FFTA_Complex32* tmp = (FFTA_Complex32*)malloc((size_t)bins * sizeof(FFTA_Complex32));
@@ -230,7 +241,7 @@ int FftaCs_ApplyMask(float* re, float* im, const float* mask, int bins)
  * compiled into this DLL?" - the stale-build trap).
  * ===================================================================== */
 
-int FftaCs_HasCmsisBackend(void)
+FFTA_GLUE_API int FftaCs_HasCmsisBackend(void)
 {
 #ifdef FFTA_USE_CMSIS_DSP
     return 1;
@@ -239,7 +250,7 @@ int FftaCs_HasCmsisBackend(void)
 #endif
 }
 
-int FftaCs_HasProfiling(void)
+FFTA_GLUE_API int FftaCs_HasProfiling(void)
 {
 #if FFTA_ENABLE_STAGE_PROFILING
     return 1;
@@ -248,7 +259,7 @@ int FftaCs_HasProfiling(void)
 #endif
 }
 
-int FftaCs_BuildInfo(char* buffer, int capacity)
+FFTA_GLUE_API int FftaCs_BuildInfo(char* buffer, int capacity)
 {
     if (!buffer || capacity < 1) return -1;
 #ifdef FFTA_USE_CMSIS_DSP
@@ -274,7 +285,7 @@ int FftaCs_BuildInfo(char* buffer, int capacity)
  * (the library itself would silently fall back to the reference - the
  * glue refuses to, so the caller always knows which engine ran);
  * -4 when fftSize < 32 (arm_rfft_fast minimum); -5 re-init failed. */
-int FftaCs_SetBackend(void* handle, int backend)
+FFTA_GLUE_API int FftaCs_SetBackend(void* handle, int backend)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     if (!h) return -1;
@@ -302,7 +313,7 @@ int FftaCs_SetBackend(void* handle, int backend)
  * one-sided bin count, or negative on error. Outputs are the UNSCALED
  * spectrum estimate: the kernel's block-scaled 1/N bins, de-quantized
  * and multiplied back by N (the documented fixed-point contract). */
-int FftaCs_Q15Spectrum(const float* input, uint32_t length,
+FFTA_GLUE_API int FftaCs_Q15Spectrum(const float* input, uint32_t length,
                        float* outRe, float* outIm, int capacity)
 {
     if (!input || !outRe || !outIm) return -1;
@@ -331,7 +342,7 @@ int FftaCs_Q15Spectrum(const float* input, uint32_t length,
 }
 
 /* Q31 variant - same contract, ~20 dB tighter quantization. */
-int FftaCs_Q31Spectrum(const float* input, uint32_t length,
+FFTA_GLUE_API int FftaCs_Q31Spectrum(const float* input, uint32_t length,
                        float* outRe, float* outIm, int capacity)
 {
     if (!input || !outRe || !outIm) return -1;
@@ -362,7 +373,7 @@ int FftaCs_Q31Spectrum(const float* input, uint32_t length,
 /* Last FFTA_ProcessF32 stage profile, 14 uint64 slots (ns on host).
  * Returns 14 when profiling is compiled in, 0 when it is OFF (honest -
  * the caller shows "profiling off"), negative on argument errors. */
-int FftaCs_GetStageProfile(void* handle, uint64_t* slots, int capacity)
+FFTA_GLUE_API int FftaCs_GetStageProfile(void* handle, uint64_t* slots, int capacity)
 {
     FftaCsHandle* h = (FftaCsHandle*)handle;
     if (!h || !slots) return -1;

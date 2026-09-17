@@ -1407,6 +1407,19 @@ Verified readings (mirror = ENF, digit for digit):
 1. ENF: `git pull` → re-run **build-ffta-dll-cmsis.bat** (to restore the CMSIS DLL) → Rebuild → restart the app → FFT Analyzer: the checkbox should now be tickable; tick → Demo → Analyze → hint "engine: FFTA native (CMSIS-DSP) — window … µs · FFT … µs". If still grey, the tooltip NOW shows the reason — send it.
 2. Then the 5.6 acceptance walkthrough and 5.7.
 
+## Session 3.58 — 2026-09-17 — "R58c: the R26 latent bug — cl /LD never exported the glue"
+
+**The R58b tooltip did its job:** ENF's on-screen reason was `EntryPointNotFoundException` — the DLL LOADED but `FftaCs_Probe` wasn't in it. Root cause (latent since R26/5.3, first exercised on a real MSVC build): **the glue has no `__declspec(dllexport)` markers and MSVC's `cl /LD` does not auto-export symbols** — every bat build so far produced a "clean" DLL with an EMPTY export table. Nobody ever loaded it on Windows before (ENF's self-tests always ran DLL-less; the sandbox gcc builds linked the glue statically).
+
+**Fix (R58c):**
+1. `FFTA_GLUE_API` (`__declspec(dllexport)` on `_WIN32`, empty elsewhere) on ALL 20 FftaCs_* glue functions.
+2. Both build bats now VERIFY the export table after linking (`dumpbin /exports | findstr FftaCs_Probe` → hard FAIL with a clear message if missing) — this failure class is now caught at build time forever.
+3. gcc regression re-run both configs (object + full harness: Q15 0.79 / Q31 0.016 / CMSIS 0.0162 agreement — unchanged).
+
+**For ENF:** `git pull` → re-run `build-ffta-dll-cmsis.bat` (must print "Export check OK - FftaCs_Probe present") → restart the app (no C# change needing a rebuild — but a Rebuild is harmless) → the native toggle should now be TICKABLE.
+
+**Suite expectations unchanged.** BuildInfo R58c.
+
 ---
 
 <!-- Template for future sessions:
