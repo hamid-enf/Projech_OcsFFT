@@ -16,7 +16,10 @@
     <DockPanel Margin="10">
 
         <!-- ======================= Bus source ======================= -->
-        <GroupBox DockPanel.Dock="Top" Header="BUS SOURCE">
+        <GroupBox DockPanel.Dock="Top" Header="BUS SOURCE &amp; TRIGGER">
+          <!-- GroupBox is a ContentControl: exactly ONE child -> a vertical
+               panel that stacks the source row and the trigger row. -->
+          <StackPanel>
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="Pattern:" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <ComboBox x:Name="PatternCombo" MinWidth="190" SelectedIndex="0" SelectionChanged="OnSourceSelectionChanged">
@@ -71,6 +74,7 @@
                            VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
+          </StackPanel>
         </GroupBox>
 
         <!-- ======================= Status ======================= -->

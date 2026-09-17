@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–3 ✅ · 4.1–4.2 ✅ · 4.3a ✅ (R41 accepted) · **4.3b digital triggers delivered (R42, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **523/0** without the DLL incl. the SKIPPED line, **535/0** with; console: **545/557** — first line `build R42 · 2026-09-17 · stage 4.3`) → digital-trigger walkthrough (lane edge on counter/walking-one · bus pattern value/mask · no-trigger tail) → report. Then 4.4+ (cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6–5.7 — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **523/0** without the DLL incl. the SKIPPED line, **535/0** with; console: **545/557** — first line `build R43 · 2026-09-17 · stage 4.3`) → reopen Digital Inputs (the R42 crash is fixed) → digital-trigger walkthrough (lane edge on counter/walking-one · bus pattern value/mask · no-trigger tail) → report. Then 4.4+ (cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1119,6 +1119,22 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test (523/0 expected, first line `build R42 · 2026-09-17 · stage 4.3`); digital walkthrough: Digital Inputs → pattern Counter → Trigger = Lane edge D1 Rising → Run (window centred on each D1 rise, trigger word readout); Bus pattern Value 0x004 Mask 0x3FF on Walking-one; a value that never matches → honest tail message.
 2. Arena: stage 4.4 — cursors/rulers on the scope (horizontal/vertical/tracking/delta) — the Charting façade gains cursor primitives first (SciChart VerticalSliceModifier/annotation API verified from the shipped XML docs).
+
+## Session 3.40 — 2026-09-17 — "R43: R42 hands-on crashed the Digital window — GroupBox single-child XAML bug"
+
+**ENF's run (R42 build):** opening Digital Inputs threw at XAML load: “The object 'GroupBox' already has a child and cannot add 'StackPanel'. 'GroupBox' can accept only one child. Line 46 Position 67.”
+
+**Root cause — my R42 XAML structure mistake:** I put the new trigger row as a SECOND `StackPanel` directly inside the BUS SOURCE `GroupBox`. GroupBox derives from ContentControl and accepts exactly ONE child. (The self-test suite compiles Core and runs logic tests — it never instantiates the Digital window's XAML, so only hands-on could catch it.)
+
+**Fix (R43):** both rows now wrapped in one vertical `StackPanel` (header renamed “BUS SOURCE & TRIGGER”); a code comment states the one-child rule at the site. Verified with a scanner: this was the ONLY violation in the entire codebase (the R40 Oscilloscope trigger row lives inside an existing row-panel, clean).
+
+**Process fix — permanent:** `tools/static_checks.py` gained check #17 “XAML single-child content controls” (every GroupBox/ContentControl in every .xaml must have ≤ 1 element child). The error class is now machine-rejected before shipping. 17 checks, all passing.
+
+**Suite unchanged (no logic touched):** in-app **523/0** without the DLL, **535/0** with; console **545/557**. BuildInfo R43.
+
+**Next session should**
+1. ENF: pull → rebuild → self-test (523/0 expected, first line `build R43 · 2026-09-17 · stage 4.3`) → reopen Digital Inputs (must open now) → the 4.3b walkthrough: Counter + Lane edge D1 Rising; Walking-one + Bus pattern 0x004/0x3FF; never-matching pattern → honest tail.
+2. Arena: stage 4.4 — cursors/rulers on the scope (Charting façade cursor primitives first, SciChart API verified from the shipped XML docs).
 
 ---
 

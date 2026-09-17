@@ -195,6 +195,27 @@ def check_xaml_wellformed():
 
 
 # ---------------------------------------------------------------------------
+# 4b. single-child content controls (the R42 GroupBox crash class)
+# ---------------------------------------------------------------------------
+def check_xaml_single_child():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        try:
+            tree = ET.parse(path)
+        except ET.ParseError:
+            continue  # reported by the well-formed check
+        for el in tree.iter():
+            tag = el.tag.split("}")[-1] if isinstance(el.tag, str) else ""
+            if tag in ("GroupBox", "ContentControl"):
+                kids = [k for k in el if isinstance(k.tag, str)]
+                if len(kids) > 1:
+                    problems.append("%s has %d element children (GroupBox/ContentControl accept ONE): %s"
+                                    % (os.path.relpath(path, ROOT), len(kids),
+                                       ", ".join(k.tag.split("}")[-1] for k in kids)))
+    return problems
+
+
+# ---------------------------------------------------------------------------
 # 5. clr-namespace assembly rule (MC3074 trap)
 # ---------------------------------------------------------------------------
 def check_clr_namespace():
@@ -485,6 +506,7 @@ CHECKS = [
     ("brace balance (comment/string aware)", check_braces),
     ("XAML contains no '--'", check_xaml_text),
     ("XAML well-formed", check_xaml_wellformed),
+  ("XAML single-child content controls", check_xaml_single_child),
     ("clr-namespace assembly rule", check_clr_namespace),
     ("SciChart xmlns + integer StrokeThickness", check_scichart_xaml),
     ("Window roots themed", check_window_style),
