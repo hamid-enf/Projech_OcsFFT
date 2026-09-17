@@ -221,9 +221,12 @@ namespace Enf.OcsFFT.Core.Signals
 
                 string[] cols = line.Split(new[] { ',', ';', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
 
-                // Tolerate exactly one header line at the top (first cell not a number).
+                // Tolerate exactly one header line at the top (first cell not a
+                // NUMBER — a fractional value like 0.5 is DATA, never a header;
+                // R35 fix: this used to test IsInteger and ate the first
+                // fractional sample of a header-less file).
                 if (cols.Length > 0 && values.Count == 0 && !sawHeader
-                    && !IsInteger(cols[0]))
+                    && !IsNumber(cols[0]))
                 {
                     sawHeader = true;
                     continue;
@@ -279,10 +282,10 @@ namespace Enf.OcsFFT.Core.Signals
             return values.ToArray();
         }
 
-        private static bool IsInteger(string text)
+        private static bool IsNumber(string text)
         {
-            int dummy;
-            return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out dummy);
+            double dummy;
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out dummy);
         }
 
         /// <summary>Format a table as one value per line (invariant "R").</summary>

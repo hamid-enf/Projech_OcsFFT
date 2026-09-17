@@ -283,7 +283,9 @@ round-trippable):
   count; full-scale normalization −2^(b−1)..2^(b−1) → −1..+1; every
   chunk size, block-align and frame multiple validated) and CSV
   (value-per-line or 0-based contiguous "index,value"; invariant; the
-  comma is a COLUMN separator — `"0,5"` is the pair 0→5, never 0.5).
+  comma is a COLUMN separator — `"0,5"` is the pair 0→5, never 0.5;
+  the tolerated header line is first-cell-not-a-NUMBER — a fractional
+  first value is DATA; found by the R34 hands-on, fixed in R35).
 * `App/Views/ArbWaveEditorWindow` — numeric-entry UI (the established
   convention; chart dragging stays a later façade extension): fs /
   length / interpolation, point list, expression box, Import WAV…/CSV…,

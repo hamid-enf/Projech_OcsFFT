@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–4.2 ✅ · 5.1–5.5 ✅ (5.5 accepted R34) · **3.7 arb-waveform editor delivered (R34, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **439/0** without the DLL incl. the SKIPPED line, **451/0** with; console: **461/473** — first line `build R34 · 2026-09-17 · stage 3.7`) → arb-editor walkthrough (expression · points · WAV/CSV import · Send to Signal Lab) → report. Then stage 3.8 (Signal Lab v2 + workbench shell), 4.3–4.6 (scope completion), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **439/0** without the DLL incl. the SKIPPED line, **451/0** with; console: **461/473** — first line `build R35 · 2026-09-17 · stage 3.7`) → self-test re-run (the R35 CSV fix: 439/0 expected) → arb-editor walkthrough (expression · points · WAV/CSV import · Send to Signal Lab) → report. Then stage 3.8 (Signal Lab v2 + workbench shell), 4.3–4.6 (scope completion), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -993,6 +993,22 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test tail (439/451 in-app, 461/473 console), arb-editor walkthrough (expression `sin(2*pi*1000*t)*exp(-3*t)` · points+interpolation modes · import a real WAV · Send to Signal Lab → Play/Record).
 2. Arena: stage 3.8 — Signal Lab v2 completion (multitone preset library, annotations, null-output routing documented) + the workbench shell (instrument tabs, Busy arbitration).
+
+## Session 3.32 — 2026-09-17 — "R35: hands-on 437/2 — one REAL CSV bug, the count formula exact"
+
+**ENF's run (R34 build):** in-app self-test **437 passed / 2 failed**. Both FAILs in the new "Arb waveform editor" section, both CSV: "value-per-line CSV: comments/blanks skipped, one header tolerated" and "ToCsv -> FromCsv round-trips exactly". Every other new check passed (expression semantics, points/interpolation, WAV scales, rejections).
+
+**Root cause — one real bug in the shipped parser (the best kind of failure):** `WaveImport.FromCsv`'s header tolerance tested `IsInteger(cols[0])` — "first cell not an INTEGER" — so a header-less file whose FIRST value was fractional (`0.5`) had that value silently eaten as a "header". The doc comment said "non-numeric header line" (correct); the code said "non-integer" (wrong). Both failing tests start with 0.5 as the first line.
+
+**Fix (R35, at the root):** the header heuristic now tests `IsNumber` (double.TryParse, invariant) — "first cell not a NUMBER". A fractional first value is DATA, never a header. Verified by a faithful Python mirror of the fixed control flow across all 9 CSV test scenarios (including the 5 rejection paths) — 439/0 expected on re-run. No test changes: the two failing checks ARE the regression tests.
+
+**Worth recording:** the suite-count formula proved itself on a real run — predicted total 439, observed 437 + 2 = 439 exactly. And the failure was a genuine data-eating bug (silent loss of the first sample of every header-less fractional CSV), not a test artifact — exactly what an industrial self-test suite exists to catch.
+
+**Sandbox:** recycled mid-round (the known signature: fresh clone at adb46fd, archives only) — standard recovery `git fetch origin arena/01a0aa09-projech-ocsfft && git reset --hard FETCH_HEAD` restored a4f65d0 cleanly before the fix.
+
+**Next session should**
+1. ENF: pull → rebuild → self-test re-run (439/0 expected, first line `build R35 · 2026-09-17 · stage 3.7`) → finish the 3.7 walkthrough (expression, points + interpolation modes, WAV/CSV import, Send to Signal Lab → Play/Record).
+2. Arena: stage 3.8 — Signal Lab v2 (multitone preset library, annotations, null-output routing) + the workbench shell (instrument tabs, Busy arbitration).
 
 ---
 
