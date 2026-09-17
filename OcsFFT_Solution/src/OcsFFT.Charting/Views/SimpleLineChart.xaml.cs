@@ -12,8 +12,12 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Controls;
+using SciChart.Charting;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
@@ -297,6 +301,230 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (max <= min) throw new ArgumentOutOfRangeException("max");
             ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
+        }
+
+        // ------------------------------------------------------------------
+        // Cursors (stage 4.4): draggable A/B vertical (time) and C/D
+        // horizontal (voltage) lines. API verified against the shipped v8
+        // XML docs: HorizontalLineAnnotation, AnnotationBase.IsEditable,
+        // DragDirections + XyDirection.X/YDirection, X1Property/Y1Property
+        // as DependencyProperties (move detection via
+        // DependencyPropertyDescriptor.AddValueChanged), and
+        // AnnotationCoordinateMode.RelativeX (labels pinned at the left
+        // edge regardless of X range). A/B labels are pinned at the top
+        // like the stage-3.8 markers and follow their lines.
+        // ------------------------------------------------------------------
+        private static readonly SolidColorBrush CursorTimeBrush = CreateFrozen(0xFF, 0xC8, 0x20);  // amber
+        private static readonly SolidColorBrush CursorVoltBrush = CreateFrozen(0xB4, 0x8C, 0xFF); // violet
+
+        private VerticalLineAnnotation _cursorLineA, _cursorLineB;
+        private HorizontalLineAnnotation _cursorLineC, _cursorLineD;
+        private TextAnnotation _cursorLabelA, _cursorLabelB, _cursorLabelC, _cursorLabelD;
+        private readonly List<DependencyPropertyDescriptor> _cursorWatchers = new List<DependencyPropertyDescriptor>();
+        private readonly List<AnnotationBase> _cursorWatched = new List<AnnotationBase>();
+
+        /// <summary>Raised whenever a cursor line moves (drag or code).</summary>
+        public event EventHandler CursorMoved;
+
+        /// <summary>
+        /// Show/hide the cursor pairs. Vertical lines sit at timeA/timeB
+        /// (X axis = data seconds); horizontal lines at voltageC/voltageD.
+        /// Calling with both flags false removes every cursor annotation.
+        /// </summary>
+        public void SetCursors(bool vertical, bool horizontal,
+            double timeA, double timeB, double voltageC, double voltageD)
+        {
+            RemoveCursors();
+            if (vertical)
+            {
+                _cursorLineA = new VerticalLineAnnotation
+                {
+                    X1 = timeA,
+                    Stroke = CursorTimeBrush,
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 6, 3 },
+                    IsEditable = true,
+                    DragDirections = XyDirection.XDirection
+                };
+                Chart.Annotations.Add(_cursorLineA);
+                WatchCursor(_cursorLineA, AnnotationBase.X1Property);
+                _cursorLabelA = new TextAnnotation
+                {
+                    CoordinateMode = AnnotationCoordinateMode.RelativeY,
+                    X1 = timeA,
+                    Y1 = 0.02,
+                    Text = "A",
+                    Foreground = CursorTimeBrush,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Top
+                };
+                Chart.Annotations.Add(_cursorLabelA);
+
+                _cursorLineB = new VerticalLineAnnotation
+                {
+                    X1 = timeB,
+                    Stroke = CursorTimeBrush,
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 6, 3 },
+                    IsEditable = true,
+                    DragDirections = XyDirection.XDirection
+                };
+                Chart.Annotations.Add(_cursorLineB);
+                WatchCursor(_cursorLineB, AnnotationBase.X1Property);
+                _cursorLabelB = new TextAnnotation
+                {
+                    CoordinateMode = AnnotationCoordinateMode.RelativeY,
+                    X1 = timeB,
+                    Y1 = 0.06,
+                    Text = "B",
+                    Foreground = CursorTimeBrush,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Top
+                };
+                Chart.Annotations.Add(_cursorLabelB);
+            }
+            if (horizontal)
+            {
+                _cursorLineC = new HorizontalLineAnnotation
+                {
+                    Y1 = voltageC,
+                    Stroke = CursorVoltBrush,
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 6, 3 },
+                    IsEditable = true,
+                    DragDirections = XyDirection.YDirection
+                };
+                Chart.Annotations.Add(_cursorLineC);
+                WatchCursor(_cursorLineC, AnnotationBase.Y1Property);
+                _cursorLabelC = new TextAnnotation
+                {
+                    CoordinateMode = AnnotationCoordinateMode.RelativeX,
+                    X1 = 0.005,
+                    Y1 = voltageC,
+                    Text = "C",
+                    Foreground = CursorVoltBrush,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Left,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Center
+                };
+                Chart.Annotations.Add(_cursorLabelC);
+
+                _cursorLineD = new HorizontalLineAnnotation
+                {
+                    Y1 = voltageD,
+                    Stroke = CursorVoltBrush,
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 6, 3 },
+                    IsEditable = true,
+                    DragDirections = XyDirection.YDirection
+                };
+                Chart.Annotations.Add(_cursorLineD);
+                WatchCursor(_cursorLineD, AnnotationBase.Y1Property);
+                _cursorLabelD = new TextAnnotation
+                {
+                    CoordinateMode = AnnotationCoordinateMode.RelativeX,
+                    X1 = 0.005,
+                    Y1 = voltageD,
+                    Text = "D",
+                    Foreground = CursorVoltBrush,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Left,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Center
+                };
+                Chart.Annotations.Add(_cursorLabelD);
+            }
+        }
+
+        /// <summary>Current cursor positions (0 for pairs that are not shown).</summary>
+        public void GetCursorPositions(out double timeA, out double timeB,
+            out double voltageC, out double voltageD)
+        {
+            timeA = AsDouble(_cursorLineA == null ? null : _cursorLineA.X1);
+            timeB = AsDouble(_cursorLineB == null ? null : _cursorLineB.X1);
+            voltageC = AsDouble(_cursorLineC == null ? null : _cursorLineC.Y1);
+            voltageD = AsDouble(_cursorLineD == null ? null : _cursorLineD.Y1);
+        }
+
+        private static double AsDouble(IComparable value)
+        {
+            return value is double ? (double)value : 0.0;
+        }
+
+        private void WatchCursor(AnnotationBase annotation, DependencyProperty property)
+        {
+            DependencyPropertyDescriptor descriptor =
+                DependencyPropertyDescriptor.FromProperty(property, annotation.GetType());
+            descriptor.AddValueChanged(annotation, OnCursorDependencyChanged);
+            _cursorWatchers.Add(descriptor);
+            _cursorWatched.Add(annotation);
+        }
+
+        private void OnCursorDependencyChanged(object sender, EventArgs e)
+        {
+            // Keep the pinned labels glued to their lines.
+            if (sender == _cursorLineA && _cursorLabelA != null) _cursorLabelA.X1 = _cursorLineA.X1;
+            if (sender == _cursorLineB && _cursorLabelB != null) _cursorLabelB.X1 = _cursorLineB.X1;
+            if (sender == _cursorLineC && _cursorLabelC != null) _cursorLabelC.Y1 = _cursorLineC.Y1;
+            if (sender == _cursorLineD && _cursorLabelD != null) _cursorLabelD.Y1 = _cursorLineD.Y1;
+
+            EventHandler handler = CursorMoved;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        private void RemoveCursors()
+        {
+            for (int i = 0; i < _cursorWatchers.Count; i++)
+            {
+                _cursorWatchers[i].RemoveValueChanged(_cursorWatched[i], OnCursorDependencyChanged);
+            }
+            _cursorWatchers.Clear();
+            _cursorWatched.Clear();
+            if (_cursorLineA != null) Chart.Annotations.Remove(_cursorLineA);
+            if (_cursorLineB != null) Chart.Annotations.Remove(_cursorLineB);
+            if (_cursorLineC != null) Chart.Annotations.Remove(_cursorLineC);
+            if (_cursorLineD != null) Chart.Annotations.Remove(_cursorLineD);
+            if (_cursorLabelA != null) Chart.Annotations.Remove(_cursorLabelA);
+            if (_cursorLabelB != null) Chart.Annotations.Remove(_cursorLabelB);
+            if (_cursorLabelC != null) Chart.Annotations.Remove(_cursorLabelC);
+            if (_cursorLabelD != null) Chart.Annotations.Remove(_cursorLabelD);
+            _cursorLineA = _cursorLineB = null;
+            _cursorLineC = _cursorLineD = null;
+            _cursorLabelA = _cursorLabelB = _cursorLabelC = _cursorLabelD = null;
+        }
+
+        /// <summary>
+        /// The drawn points of one line as a uniform grid (x0, dx, ys) —
+        /// exactly what the cursor readout should interpolate over.
+        /// Static views are the decimated trace; streams are the FIFO
+        /// contents. Defensive by design: any readback surprise returns
+        /// false (the readout shows "—"), never a crash mid-drag.
+        /// dx = 0 means a single point (exact-match reads only).
+        /// </summary>
+        public bool TryGetDrawnPoints(int line, out double x0, out double dx, out double[] ys)
+        {
+            x0 = 0.0;
+            dx = 0.0;
+            ys = null;
+            CheckLine(line);
+            try
+            {
+                var series = _lines[line].DataSeries as XyDataSeries<double, double>;
+                if (series == null || series.Count == 0) return false;
+
+                var xs = new List<double>();
+                var yv = new List<double>();
+                foreach (object value in (System.Collections.IEnumerable)series.XValues) xs.Add((double)value);
+                foreach (object value in (System.Collections.IEnumerable)series.YValues) yv.Add((double)value);
+                if (xs.Count == 0 || xs.Count != yv.Count) return false;
+
+                ys = yv.ToArray();
+                x0 = xs[0];
+                if (xs.Count == 1) return true;
+                dx = xs[1] - xs[0];
+                return dx > 0;
+            }
+            catch (Exception)
+            {
+                return false;   // readback must never break a cursor drag
+            }
         }
 
         private void CheckLine(int line)

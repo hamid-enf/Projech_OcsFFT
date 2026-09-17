@@ -133,6 +133,19 @@
                                Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
 
+                <!-- Stage 4.4: cursors (A/B time · C/D voltage) -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <CheckBox x:Name="CursorsVerticalCheck" Content="Cursors A/B (time)"
+                              Checked="OnCursorsChanged" Unchecked="OnCursorsChanged" />
+                    <CheckBox x:Name="CursorsHorizontalCheck" Content="Cursors C/D (voltage)" Margin="14,0,0,0"
+                              Checked="OnCursorsChanged" Unchecked="OnCursorsChanged" />
+                    <TextBlock Text="Drag the dashed lines directly in the chart."
+                               VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <TextBlock x:Name="CursorReadoutText" Margin="0,4,0,0" FontFamily="Consolas" FontSize="11.5"
+                           TextWrapping="Wrap" />
+
                 <TextBlock x:Name="ConfigHint" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>

@@ -84,6 +84,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Workbench shell", WorkbenchTests.Run);
             RunCase("Advanced triggers", AdvancedTriggerTests.Run);
             RunCase("Digital triggers", DigitalTriggerTests.Run);
+            RunCase("Cursor math", CursorMathTests.Run);
 
             var result = new SelfTestResult
             {

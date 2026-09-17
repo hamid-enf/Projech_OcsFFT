@@ -3425,4 +3425,74 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Cursor math (stage 4.4): A/B time cursors, C/D voltage cursors,
+    // DSO-style tracking readout on uniform grids. Expectations verified
+    // by the Python mirror BEFORE these tests were written (every vector
+    // ran to completion, output quoted in full).
+    // ====================================================================
+    internal static class CursorMathTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Cursor math (A/B time · C/D voltage)");
+
+            // Grid: x0 = 0, dx = 0.001 (1 kHz sample grid), ys = 0,1,2,4,8.
+            double[] ys = { 0.0, 1.0, 2.0, 4.0, 8.0 };
+
+            SelfTest.Check(CursorMath.ValueAt(0.0, 0.001, ys, 0.0).Value == 0.0
+                && CursorMath.ValueAt(0.0, 0.001, ys, 0.001).Value == 1.0
+                && CursorMath.ValueAt(0.0, 0.001, ys, 0.002).Value == 2.0
+                && CursorMath.ValueAt(0.0, 0.001, ys, 0.003).Value == 4.0,
+                "exact grid points return their samples (0, 1, 2, 4 at t = 0..3 ms)");
+
+            SelfTest.Check(CursorMath.ValueAt(0.0, 0.001, ys, 0.0025).Value == 3.0,
+                "midpoint between samples 2 and 4 interpolates to 3.0 (exact, mirror)");
+
+            SelfTest.Check(CursorMath.ValueAt(0.0, 0.001, ys, 0.00025).Value == 0.25,
+                "quarter point between 0 and 1 interpolates to 0.25 (exact, mirror)");
+
+            SelfTest.Check(Math.Abs(CursorMath.ValueAt(0.0, 0.001, ys, 0.003999).Value - 7.996) < 1e-9,
+                "near-last interpolation: t = 3.999 ms -> 7.996 (mirror 7.995999999999999)",
+                CursorMath.ValueAt(0.0, 0.001, ys, 0.003999).Value.ToString("R"));
+
+            SelfTest.Check(CursorMath.ValueAt(0.0, 0.001, ys, 0.004).Value == 8.0,
+                "AT the last grid point the exact last sample is returned (no out-of-range lerp)");
+
+            SelfTest.Check(!CursorMath.ValueAt(0.0, 0.001, ys, -0.0001).HasValue,
+                "before the first sample -> null (honest no-data readout)");
+            SelfTest.Check(!CursorMath.ValueAt(0.0, 0.001, ys, 0.0041).HasValue,
+                "after the last sample -> null (honest no-data readout)");
+            SelfTest.Check(!CursorMath.ValueAt(0.0, 0.001, new double[0], 0.0).HasValue,
+                "empty window -> null");
+
+            SelfTest.Check(CursorMath.ValueAt(0.25, 0.001, new[] { 3.5 }, 0.25).Value == 3.5
+                && !CursorMath.ValueAt(0.25, 0.001, new[] { 3.5 }, 0.251).HasValue,
+                "single-sample window: exact position reads, anything else is null");
+
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { CursorMath.ValueAt(0.0, 0.0, new[] { 1.0, 2.0 }, 0.0); },
+                "non-positive grid spacing rejected (2+ samples)");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { CursorMath.ValueAt(0.0, 0.001, null, 0.0); },
+                "null samples rejected");
+
+            SelfTest.Check(Math.Abs(CursorMath.DeltaSeconds(0.001, 0.004) - 0.003) < 1e-12
+                && Math.Abs(CursorMath.DeltaSeconds(0.004, 0.001) - 0.003) < 1e-12,
+                "Δt = |B - A|, order-independent (0.003 both ways, mirror)");
+
+            double expectedFreq = 1.0 / Math.Abs(0.004 - 0.001);
+            SelfTest.Check(Math.Abs(CursorMath.DeltaFrequencyHz(0.001, 0.004).Value - expectedFreq) < 1e-9,
+                "1/Δt computed on the same expression as the mirror (333.333... Hz)",
+                CursorMath.DeltaFrequencyHz(0.001, 0.004).Value.ToString("R"));
+
+            SelfTest.Check(!CursorMath.DeltaFrequencyHz(0.002, 0.002).HasValue,
+                "coincident cursors (Δt = 0) -> null frequency");
+
+            SelfTest.Check(Math.Abs(CursorMath.DeltaVolts(0.5, -0.25) - 0.75) < 1e-12
+                && Math.Abs(CursorMath.DeltaVolts(-0.25, 0.5) - 0.75) < 1e-12,
+                "ΔV = |D - C|, order-independent (0.75 both ways, mirror)");
+        }
+    }
+
 }

@@ -113,10 +113,17 @@ namespace Enf.OcsFFT.App.Views
         private CaptureData _loadedCapture;
         private string _loadedFileName;
 
+        // Stage 4.4: cursor positions (seconds / volts); updated by drags.
+        private double _cursorTimeA = -0.001;
+        private double _cursorTimeB = 0.001;
+        private double _cursorVoltC = -0.5;
+        private double _cursorVoltD = 0.5;
+
         public OscilloscopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
+            ScopeChart.CursorMoved += OnChartCursorMoved;
 
             _enable = new[] { Ch1Enable, Ch2Enable, Ch3Enable, Ch4Enable };
             _shape = new[] { Ch1Shape, Ch2Shape, Ch3Shape, Ch4Shape };
@@ -496,6 +503,7 @@ namespace Enf.OcsFFT.App.Views
                   + maxWindowLength + ", examined " + result.Examined + " samples)"
                 : "NO TRIGGER — tail shown (source exhausted or stopped)";
             UpdateStatus();
+            UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
         }
 
         private bool TryBuildSources(out string error)
@@ -615,6 +623,8 @@ namespace Enf.OcsFFT.App.Views
                 _measurements[ch].Add(chunk);
                 _fps.AddPoints(chunk.Length);
             }
+
+            UpdateCursorReadout();   // stage 4.4: values track the live stream
         }
 
         private void OnCompositionFrame(object sender, EventArgs e)
@@ -756,6 +766,7 @@ namespace Enf.OcsFFT.App.Views
                 + (aligned ? "  ·  trigger-aligned view" : "  ·  full capture (decimated)");
             _lastTriggerStatus = aligned ? "FILE TRIGGER-ALIGNED" : "FILE full view";
             UpdateStatus();
+            UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
         }
 
         // ==================================================================
@@ -831,6 +842,92 @@ namespace Enf.OcsFFT.App.Views
             if (value >= 1e6) return (value / 1e6).ToString("F2", CultureInfo.InvariantCulture) + " M";
             if (value >= 1e3) return (value / 1e3).ToString("F1", CultureInfo.InvariantCulture) + " k";
             return value.ToString("F0", CultureInfo.InvariantCulture) + " ";
+        }
+
+        // ==================================================================
+        // Stage 4.4: cursors (A/B time · C/D voltage)
+        // ==================================================================
+        private void OnCursorsChanged(object sender, RoutedEventArgs e)
+        {
+            if (CursorReadoutText == null) return; // during InitializeComponent
+            ApplyCursors();
+        }
+
+        private void ApplyCursors()
+        {
+            bool vertical = CursorsVerticalCheck.IsChecked == true;
+            bool horizontal = CursorsHorizontalCheck.IsChecked == true;
+            ScopeChart.SetCursors(vertical, horizontal,
+                _cursorTimeA, _cursorTimeB, _cursorVoltC, _cursorVoltD);
+            UpdateCursorReadout();
+        }
+
+        private void OnChartCursorMoved(object sender, EventArgs e)
+        {
+            double a, b, c, d;
+            ScopeChart.GetCursorPositions(out a, out b, out c, out d);
+            _cursorTimeA = a;
+            _cursorTimeB = b;
+            _cursorVoltC = c;
+            _cursorVoltD = d;
+            UpdateCursorReadout();
+        }
+
+        private void UpdateCursorReadout()
+        {
+            if (CursorReadoutText == null) return;
+            bool vertical = CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true;
+            bool horizontal = CursorsHorizontalCheck != null && CursorsHorizontalCheck.IsChecked == true;
+            if (!vertical && !horizontal)
+            {
+                CursorReadoutText.Text = "";
+                return;
+            }
+
+            var builder = new System.Text.StringBuilder();
+            if (vertical)
+            {
+                double dt = CursorMath.DeltaSeconds(_cursorTimeA, _cursorTimeB);
+                double? freq = CursorMath.DeltaFrequencyHz(_cursorTimeA, _cursorTimeB);
+                builder.Append("Δt ").Append(FormatCursorSeconds(dt))
+                       .Append("  ·  1/Δt ").Append(freq.HasValue ? FormatFrequency(freq.Value) : "—");
+                for (int ch = 0; ch < _enable.Length; ch++)
+                {
+                    if (_enable[ch].IsChecked != true) continue;
+                    double x0, dx;
+                    double[] ys;
+                    double? atA = ScopeChart.TryGetDrawnPoints(ch, out x0, out dx, out ys)
+                        ? CursorMath.ValueAt(x0, dx, ys, _cursorTimeA) : (double?)null;
+                    double? atB = ScopeChart.TryGetDrawnPoints(ch, out x0, out dx, out ys)
+                        ? CursorMath.ValueAt(x0, dx, ys, _cursorTimeB) : (double?)null;
+                    builder.Append("  ·  CH").Append(ch + 1)
+                           .Append(" A ").Append(FormatCursorVolts(atA))
+                           .Append(" B ").Append(FormatCursorVolts(atB));
+                }
+            }
+            if (horizontal)
+            {
+                if (builder.Length > 0) builder.Append("  ·  ");
+                builder.Append("ΔV ").Append(FormatCursorVolts(CursorMath.DeltaVolts(_cursorVoltC, _cursorVoltD)))
+                       .Append("  ·  C ").Append(FormatCursorVolts(_cursorVoltC))
+                       .Append("  ·  D ").Append(FormatCursorVolts(_cursorVoltD));
+            }
+            CursorReadoutText.Text = builder.ToString();
+        }
+
+        private static string FormatCursorVolts(double? volts)
+        {
+            return volts.HasValue
+                ? volts.Value.ToString("F3", CultureInfo.InvariantCulture) + " V"
+                : "—";
+        }
+
+        private static string FormatCursorSeconds(double seconds)
+        {
+            if (seconds >= 1.0) return seconds.ToString("F3", CultureInfo.InvariantCulture) + " s";
+            if (seconds >= 1e-3) return (seconds * 1e3).ToString("F3", CultureInfo.InvariantCulture) + " ms";
+            if (seconds >= 1e-6) return (seconds * 1e6).ToString("F3", CultureInfo.InvariantCulture) + " µs";
+            return (seconds * 1e9).ToString("F1", CultureInfo.InvariantCulture) + " ns";
         }
 
         // ==================================================================

@@ -503,6 +503,33 @@ real samples shown.
   binary; trigger settings are parsed ONCE on the UI thread and the
   loop builds triggers from plain fields (no WPF access off-thread).
 
+### 11.3 Cursors — A/B time · C/D voltage (stage 4.4, Session 3.43)
+
+* `Core/Signals/CursorMath` — pure readout math, self-tested:
+  `ValueAt(x0, dx, ys, t)` is O(1) linear interpolation over the uniform
+  drawn grid (x0 + i·dx): inclusive at both endpoints, honest `null`
+  outside the window / on empty input, and a single-sample window reads
+  only at its exact position. `DeltaSeconds` = |B−A| (order-
+  independent), `DeltaFrequencyHz` = 1/Δt (`null` when the cursors
+  coincide), `DeltaVolts` = |D−C|.
+* Charting façade (`SimpleLineChart`): `SetCursors` draws the dashed
+  A/B vertical (amber) and C/D horizontal (violet) lines — `IsEditable`
+  with `DragDirections` locked to X-only / Y-only — with labels pinned
+  at the top (A/B) and left edge (C/D, `RelativeX` mode) that follow
+  their lines. Moves are detected through
+  `DependencyPropertyDescriptor` on `X1Property`/`Y1Property` and raise
+  `CursorMoved`. `TryGetDrawnPoints` reads back the actually-drawn
+  trace (decimated static view or rolling FIFO) as a uniform grid —
+  fully defensive: any readback surprise returns false ("—" readout),
+  never a crash mid-drag.
+* Oscilloscope UI: two checkboxes (Cursors A/B, Cursors C/D) and a
+  Consolas readout line — Δt · 1/Δt · V@A / V@B per enabled channel ·
+  ΔV with C/D positions. The readout refreshes on drag, on every
+  rolling stream tick, and on every triggered/file window refresh.
+* Boundary rule kept: cursors are annotations on the chart façade —
+  they never touch the data pipeline; `ClearMarkers` (stage 3.8
+  markers) and cursor annotations are independent sets.
+
 ## 12. Spectrum engine (Phase 5, Session 3.15)
 
 **Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS

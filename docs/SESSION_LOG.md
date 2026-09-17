@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · 4.1–4.2 ✅ · **4.3a+4.3b ✅ (R45 — trigger engine complete, Digital Inputs walkthrough passed)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **524/0** without the DLL incl. the SKIPPED line, **536/0** with; console: **546/558** — first line `build R45 · 2026-09-17 · stage 4.3`; the run must now reach the totals line) → report. Then Arena: 4.4 cursors/rulers, 4.5 XY/persistence, 4.6 measurements/deep memory/serial tap/export, 5.6–5.7 — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · 4.1–4.3 ✅ · **4.4 cursors delivered (R46, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **539/0** without the DLL incl. the SKIPPED line, **551/0** with; console: **561/573** — first line `build R46 · 2026-09-17 · stage 4.4`) → cursor walkthrough (A/B Δt+1/Δt+V@A/B on a sine, C/D ΔV, drag, rolling + triggered + file) → report. Then 4.5 XY/persistence, 4.6 measurements/deep memory/serial tap/export, 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1169,6 +1169,22 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF: pull → rebuild → self-test (524/0 expected, first line `build R45 · 2026-09-17 · stage 4.3`) — the run must reach the final totals line this time.
 2. Arena: stage 4.4 — cursors/rulers on the scope (Charting façade cursor primitives first; horizontal/vertical/tracking/delta; SciChart modifier/annotation API verified from the shipped XML docs).
+
+## Session 3.43 — 2026-09-17 — "R46: stage 4.4 — cursors (A/B time · C/D voltage)"
+
+**ENF:** "خب حل شد بریم ادامه" — R45 accepted (self-test reached the totals line), go-ahead.
+
+**Done — stage 4.4**
+1. `Core/Signals/CursorMath` — pure readout math: `ValueAt` (O(1) linear interpolation on the uniform grid x0+i·dx, inclusive endpoints, honest null outside/empty/single-miss), `DeltaSeconds` (|B−A|), `DeltaFrequencyHz` (1/Δt, null when coincident), `DeltaVolts` (|D−C|). Every expectation mirror-verified FIRST — the full-script, full-output discipline (R41/R44 rules).
+2. Charting façade: `SetCursors` (dashed amber A/B vertical + violet C/D horizontal; `IsEditable`, `DragDirections` X-only/Y-only; A/B labels pinned top, C/D pinned left via `RelativeX`; labels follow their lines), `GetCursorPositions`, `CursorMoved` (DP watchers on X1/Y1), `TryGetDrawnPoints` (drawn-trace readback, defensive try/catch — a surprise reads "—", never crashes a drag). All SciChart API verified against the shipped v8 XML docs (HorizontalLineAnnotation, XyDirection, AnnotationBase.X1Property/Y1Property, IsEditable, DragDirections, RelativeX).
+3. Oscilloscope UI: Cursors A/B + Cursors C/D checkboxes + Consolas readout line: `Δt … · 1/Δt … · CH1 A … V B … V · ΔV … · C … · D …`; refreshes on drag, on every rolling tick, and on each triggered/file window. Waveform annotations (point/region) were already stage 3.8.
+4. Hygiene: an unused CursorReadout DTO was removed before commit (no dead code ships).
+
+**Suite after R46:** static 550 → in-app **539/0** without the DLL (SKIPPED line included), **551/0** with; console **561/573**.
+
+**Next session should**
+1. ENF hands-on: self-test (539/0 expected, first line `build R46 · 2026-09-17 · stage 4.4`); walkthrough — CH1 sine 1 kHz, enable Cursors A/B: drag A/B onto two adjacent peaks, read Δt ≈ 1.000 ms and 1/Δt ≈ 1.000 kHz, V@A/V@B ≈ peak values; enable C/D around a peak: ΔV ≈ Vpp; check rolling mode (values track the stream), triggered mode (readout refreshes per window), drag a cursor outside the data (honest "—"), uncheck both (readout clears).
+2. Arena: stage 4.5 — XY mode + persistence heat (Charting façade first; SimpleHeatmapChart exists from 5.4).
 
 ---
 
