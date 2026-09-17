@@ -314,6 +314,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnMarkersChanged(object sender, RoutedEventArgs e)
         {
+            // IsChecked="True" in the XAML fires Checked DURING
+            // InitializeComponent — before the chart field (the LAST element)
+            // exists. Guard: the initial checked state needs no action here;
+            // Render/live-start add the markers when there is something to
+            // mark (same event-timing class as the R58b tooltip bug).
+            if (SpectrogramChart == null) return;
             if (MarkerCheck.IsChecked == true)
             {
                 if (_liveRunning)

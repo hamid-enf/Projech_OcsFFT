@@ -4360,12 +4360,14 @@ namespace Enf.OcsFFT.Core
             // Global frame index of each returned row: FramesEmitted - Count + i.
             var s3 = new StftStreamer(N, Hop, WindowKind.Hann, Fs);
             System.Collections.Generic.List<double[]> first = s3.Feed(block, 0, 800);
-            SelfTest.Check(first.Count == 10 && s3.FramesEmitted == 10,
-                "800 samples at N=256 hop=64 -> 10 frames (1 + (800-256)/64)");
+            SelfTest.Check(first.Count == 9 && s3.FramesEmitted == 9,
+                "800 samples at N=256 hop=64 -> 9 frames (1 + floor(544/64) = 9; ENF's run caught this test's own arithmetic)",
+                "count " + first.Count);
             System.Collections.Generic.List<double[]> second = s3.Feed(block, 800, 400);
-            SelfTest.Check(second.Count == 6 && s3.FramesEmitted == 16,
-                "400 more -> 6 more frames; row i of a Feed is global frame FramesEmitted - Count + i",
-                "second batch first row == batch frame 10: " + (second[0] == batch.Db[10]));
+            SelfTest.Check(second.Count == 6 && s3.FramesEmitted == 15
+                && second[0] == batch.Db[9],
+                "400 more -> 6 more frames (15 total); row i of a Feed is global frame FramesEmitted - Count + i (first new row = batch frame 9)",
+                "count " + second.Count + ", emitted " + s3.FramesEmitted);
 
             // Reset.
             s3.Reset();
@@ -4406,8 +4408,8 @@ namespace Enf.OcsFFT.Core
                 && StftAnalyzer.CellDb(batch, 0.0, double.NaN) == null,
                 "CellDb: negative time/frequency, past the grid and NaN -> honest null");
             double? tone = StftAnalyzer.CellDb(batch, 0.5, 20 * (Fs / N));
-            SelfTest.Check(tone != null && tone.Value > -1.0,
-                "CellDb: the 20-bin tone reads ~0 dB at its cell (Hann, exact bin)",
+            SelfTest.Check(tone != null && tone.Value > -4.6 && tone.Value < -4.3,
+                "CellDb: the 20-bin tone reads 20*log10(0.6) = -4.44 dB at its cell (Hann, exact bin, A=0.6 — ENF's run confirmed the engine; the old expectation forgot the 0.6 amplitude)",
                 tone == null ? "null" : tone.Value.ToString("F3", CultureInfo.InvariantCulture));
         }
     }

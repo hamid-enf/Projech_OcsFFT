@@ -1441,7 +1441,7 @@ Verified readings (mirror = ENF, digit for digit):
 3. Spectrogram window: "Run live demo" (phase-continuous 200…4200 Hz sweep + noise, simulated real time, 100 ms ticks), controls locked while live, Stop freezes; permanent marker-intersection dB readout (CellDb uniform-cell semantics; the live ring is cleared by a static Render — a stale-image readout bug caught in self-review).
 4. `StftStreamerTests` +17.
 
-**Suite expectations:** in-app **637/0** without the DLL (console 659), **656/0** reference DLL (678), **659/0** CMSIS DLL (681). Static sites 661. BuildInfo R59.
+**Suite expectations (corrected in R59b after ENF's calibration run):** in-app **641/0** without the DLL (console 663), **663/0** reference DLL (685), **664/0** CMSIS DLL (686). BuildInfo R59.
 
 **R59a (same day, ENF's build):** three compile errors in the façade, all the sandbox's no-.NET-compiler blind spot — (1) SciChart ANNOTATION `Stroke` is a **Brush** (unlike RenderableSeries.Stroke which is a Color) → SolidColorBrush; (2) `DragDelta`/`DragEnded` are typed `EventHandler<T>` → anonymous-method subscriptions (method-group EventHandler doesn't convert); (3) moving the palette to Resources removed its `x:Name` → resolved once via FindResource (type `RenderableSeries.HeatmapColorPalette` — the namespace verified against the shipped XML before this fix could become error #4). The six "tag does not exist" errors in the App windows were the cascade of the Charting assembly not building. Lesson recorded.
 
@@ -1450,6 +1450,20 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test (637/0 etc., first line `build R59 · 2026-09-17 · stage 5.7`); Spectrogram: (a) Run live demo → the waterfall scrolls with the sweeping tone; (b) drag the amber time marker + cyan frequency marker → the readout line follows live; (c) uncheck/check "markers"; (d) Stop live → image freezes, Analyze returns the static view with markers re-added; (e) note the colormap legend (right edge) and the floor box driving colors.
 2. Arena: on acceptance — PHASE 6 (see ROADMAP; R34 directive satisfied).
+
+## Session 3.61 — 2026-09-17 — "R59b: ENF's run cleared the engine and convicted my test expectations"
+
+**ENF's R59a run: 661 pass / 3 fail with the CMSIS DLL + a NullReferenceException opening the Spectrogram window.** All four were Arena-side bugs, none in the engines:
+
+1. `800 samples -> 10 frames` — the TEST's arithmetic: 1 + floor(544/64) = **9**. The engine was right (all six bit-identical checks passed).
+2. `400 more -> 16` — 9 + 6 = **15**; the first new row is global frame **9**.
+3. `tone ~0 dB` — the tone amplitude in the test is **0.6**: 20·log10(0.6) = **−4.437 dB**, which is EXACTLY what CellDb returned. The expectation forgot the amplitude.
+4. The NRE: `IsChecked="True"` on the markers checkbox fires `Checked` DURING InitializeComponent — before the `SpectrogramChart` field (the last XAML element) exists. Guard added (the initial checked state needs no action; Render/live-start add the markers). Same event-timing class as the R58b invisible tooltip.
+
+Suite numbers recalibrated from the real run: **641/0 no DLL (console 663) · 663/0 reference DLL (685) · 664/0 CMSIS DLL (686)**; the section is 22 checks (the R59 note said 17 — a miscount). BuildInfo R59b.
+
+**Next session should**
+1. ENF: `git pull` → Rebuild → self-test (**664/0** with the CMSIS DLL; first line `build R59b · 2026-09-17 · stage 5.7`) → the 5.7 walkthrough that the crash interrupted: Run live demo → drag both markers → readout follows → markers checkbox → Stop live → Analyze (static view + markers) → legend + floor colors. Acceptance = **PHASE 5 CLOSED → Phase 6**.
 
 ---
 
