@@ -301,6 +301,7 @@ namespace Enf.OcsFFT.App
         private void OnChunksAppended(IList<TerminalChunk> chunks)
         {
             Terminal.AppendChunks(chunks);
+            SerialTapHub.FeedRx(chunks);   // stage 4.8: live RX -> scope channels
         }
 
         // ==================================================================

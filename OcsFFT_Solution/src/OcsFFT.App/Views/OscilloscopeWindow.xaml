@@ -258,6 +258,8 @@
                                 <ComboBoxItem Content="Sawtooth" />
                                 <ComboBoxItem Content="Noise" />
                                 <ComboBoxItem Content="DC" />
+                                <ComboBoxItem Content="Serial tap (text)" />
+                                <ComboBoxItem Content="Serial tap (hex)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -349,6 +351,8 @@
                                 <ComboBoxItem Content="Sawtooth" />
                                 <ComboBoxItem Content="Noise" />
                                 <ComboBoxItem Content="DC" />
+                                <ComboBoxItem Content="Serial tap (text)" />
+                                <ComboBoxItem Content="Serial tap (hex)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -440,6 +444,8 @@
                                 <ComboBoxItem Content="Sawtooth" />
                                 <ComboBoxItem Content="Noise" />
                                 <ComboBoxItem Content="DC" />
+                                <ComboBoxItem Content="Serial tap (text)" />
+                                <ComboBoxItem Content="Serial tap (hex)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -531,6 +537,8 @@
                                 <ComboBoxItem Content="Sawtooth" />
                                 <ComboBoxItem Content="Noise" />
                                 <ComboBoxItem Content="DC" />
+                                <ComboBoxItem Content="Serial tap (text)" />
+                                <ComboBoxItem Content="Serial tap (hex)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">

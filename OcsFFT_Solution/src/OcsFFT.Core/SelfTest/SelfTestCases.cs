@@ -3875,4 +3875,144 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Serial tap (stage 4.8): the console RX stream as a live numeric
+    // source. Expectations verified by the Python mirror BEFORE these
+    // tests were written (full battery to completion; the port caught one
+    // Python-vs-C# divergence — int(x,16) accepts signs while
+    // ulong.TryParse(HexNumber) does not — the C# rule is the reference:
+    // hex is UNSIGNED digits only).
+    // ====================================================================
+    internal static class SerialTapTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Serial tap (live RX -> channel)");
+
+            // --------------------------------------------------------------
+            // Text mode: chunked CRLF/LF, scientific notation, negatives.
+            // --------------------------------------------------------------
+            var text = new SerialLineTap(SerialTapMode.TextLine, 100);
+            text.Feed(new byte[] { 49, 50, 46, 53, 13 });          // "12.5\r"
+            text.Feed(new byte[] { 10, 45, 51, 10, 49, 101, 45, 51 }); // "\n-3\n1e-3"
+            text.Feed(new byte[] { 10 });                            // "\n"
+            double[] t1 = text.Drain(100);
+            SelfTest.Check(t1.Length == 3 && t1[0] == 12.5 && t1[1] == -3.0 && t1[2] == 0.001
+                && text.LinesParsed == 3 && text.LinesSkipped == 0,
+                "text: chunked '12.5\\r' + '\\n-3\\n1e-3' + '\\n' -> [12.5, -3, 0.001], the \\r\\n pair is ONE terminator",
+                "len=" + t1.Length + " parsed=" + text.LinesParsed);
+
+            var partial = new SerialLineTap(SerialTapMode.TextLine, 100);
+            partial.Feed(new byte[] { 49 });                        // "1"
+            partial.Feed(new byte[] { 50, 46, 53, 10 });            // "2.5\n"
+            double[] t2 = partial.Drain(10);
+            SelfTest.Check(t2.Length == 1 && t2[0] == 12.5 && partial.LinesParsed == 1,
+                "partial line held across chunks ('1' then '2.5\\n' -> 12.5)",
+                "len=" + t2.Length + " value=" + (t2.Length > 0 ? t2[0].ToString("R") : "none"));
+
+            var junk = new SerialLineTap(SerialTapMode.TextLine, 100);
+            junk.Feed(System.Text.Encoding.ASCII.GetBytes("abc\n\n  \n7\n"));
+            double[] t3 = junk.Drain(100);
+            SelfTest.Check(t3.Length == 1 && t3[0] == 7.0 && junk.LinesSkipped == 3,
+                "invalid ('abc'), empty and whitespace-only lines are SKIPPED and counted; the valid one survives",
+                "skipped=" + junk.LinesSkipped);
+
+            var mixed = new SerialLineTap(SerialTapMode.TextLine, 100);
+            mixed.Feed(System.Text.Encoding.ASCII.GetBytes("7\r8\r"));
+            mixed.Feed(System.Text.Encoding.ASCII.GetBytes("9\r\n10\n"));
+            double[] t4 = mixed.Drain(100);
+            SelfTest.Check(t4.Length == 4 && t4[0] == 7.0 && t4[1] == 8.0 && t4[2] == 9.0 && t4[3] == 10.0,
+                "terminators: lone CR, lone LF and CR-LF all end lines (7, 8, 9, 10)");
+
+            var split = new SerialLineTap(SerialTapMode.TextLine, 100);
+            split.Feed(System.Text.Encoding.ASCII.GetBytes("9\r"));
+            split.Feed(System.Text.Encoding.ASCII.GetBytes("\n11\n"));
+            double[] t5 = split.Drain(100);
+            SelfTest.Check(t5.Length == 2 && t5[0] == 9.0 && t5[1] == 11.0,
+                "a \\r\\n pair split ACROSS chunks is still one terminator (9, 11 — no phantom empty line)");
+
+            var nonAscii = new SerialLineTap(SerialTapMode.TextLine, 100);
+            nonAscii.Feed(new byte[] { 49, 255, 50, 10 });          // "1<FF>2\n"
+            nonAscii.Feed(System.Text.Encoding.ASCII.GetBytes("5\n"));
+            double[] t6 = nonAscii.Drain(100);
+            SelfTest.Check(t6.Length == 1 && t6[0] == 5.0 && nonAscii.LinesSkipped == 1,
+                "a line containing a non-ASCII byte is invalid (skipped, counted)");
+
+            var specials = new SerialLineTap(SerialTapMode.TextLine, 100);
+            specials.Feed(System.Text.Encoding.ASCII.GetBytes("NaN\nInfinity\n4\n"));
+            double[] t7 = specials.Drain(100);
+            SelfTest.Check(t7.Length == 1 && t7[0] == 4.0 && specials.LinesSkipped == 2,
+                "NaN/Infinity lines are REJECTED — a scope channel of NaN would only hide a parse failure",
+                "skipped=" + specials.LinesSkipped);
+
+            // --------------------------------------------------------------
+            // Hex mode.
+            // --------------------------------------------------------------
+            var hex = new SerialLineTap(SerialTapMode.HexLine, 100);
+            hex.Feed(System.Text.Encoding.ASCII.GetBytes("0x1A\nFF\n1a\nGG\n0x\n"));
+            double[] h1 = hex.Drain(100);
+            SelfTest.Check(h1.Length == 3 && h1[0] == 26.0 && h1[1] == 255.0 && h1[2] == 26.0
+                && hex.LinesSkipped == 2,
+                "hex: 0x1A/FF/1a parse (26, 255, 26); 'GG' and a bare '0x' are skipped",
+                "len=" + h1.Length + " skipped=" + hex.LinesSkipped);
+
+            var hexSign = new SerialLineTap(SerialTapMode.HexLine, 100);
+            hexSign.Feed(System.Text.Encoding.ASCII.GetBytes("-1A\n"));
+            SelfTest.Check(hexSign.Drain(100).Length == 0 && hexSign.LinesSkipped == 1,
+                "hex is UNSIGNED digits only (ulong.TryParse HexNumber semantics — '-1A' rejected)");
+
+            // --------------------------------------------------------------
+            // Bounded buffer: drop-oldest, drain order.
+            // --------------------------------------------------------------
+            var small = new SerialLineTap(SerialTapMode.TextLine, 4);
+            small.Feed(System.Text.Encoding.ASCII.GetBytes("1\n2\n3\n4\n5\n6\n"));
+            double[] newest = small.Drain(100);
+            SelfTest.Check(newest.Length == 4 && newest[0] == 3.0 && newest[3] == 6.0
+                && small.ValuesDropped == 2,
+                "bounded buffer keeps the NEWEST 4 of 6 (drop-oldest, dropped=2)",
+                "dropped=" + small.ValuesDropped);
+
+            var order = new SerialLineTap(SerialTapMode.TextLine, 100);
+            order.Feed(System.Text.Encoding.ASCII.GetBytes("42\n43\n44\n"));
+            double[] first = order.Drain(2);
+            double[] rest = order.Drain(10);
+            double[] none = order.Drain(5);
+            SelfTest.Check(first.Length == 2 && first[0] == 42.0 && first[1] == 43.0
+                && rest.Length == 1 && rest[0] == 44.0 && none.Length == 0 && order.Pending == 0,
+                "drain removes oldest-first and is honest when empty (shorter/empty results)");
+
+            small.Clear();
+            SelfTest.Check(small.Pending == 0 && small.LinesParsed == 0 && small.LinesSkipped == 0
+                && small.ValuesDropped == 0 && small.BytesFed == 0,
+                "Clear resets the buffer, line state and every counter");
+
+            // --------------------------------------------------------------
+            // Source adapter.
+            // --------------------------------------------------------------
+            var tap = new SerialLineTap(SerialTapMode.TextLine, 100);
+            ISampleSource source = new SerialTapSource(tap, 2500.0);
+            SelfTest.Check(source.SampleRateHz == 2500.0 && source.Generate(10).Length == 0,
+                "idle tap generates an EMPTY chunk (the trace pauses — nothing is fabricated)");
+            tap.Feed(System.Text.Encoding.ASCII.GetBytes("42\n43\n"));
+            double[] a = source.Generate(1);
+            double[] b = source.Generate(5);
+            SelfTest.Check(a.Length == 1 && a[0] == 42.0 && b.Length == 1 && b[0] == 43.0
+                && source.SamplesEmitted == 2,
+                "SerialTapSource drains up to count and counts SamplesEmitted (polymorphic via ISampleSource)");
+            source.Reset();
+            SelfTest.Check(tap.Pending == 0,
+                "Reset() is a documented no-op on the live stream (it must not eat queued data)");
+
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new SerialLineTap(SerialTapMode.TextLine, 0); },
+                "capacity < 1 rejected");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { new SerialLineTap(SerialTapMode.TextLine, 10).Feed(null); },
+                "null chunk rejected");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { new SerialTapSource(null, 1000.0); },
+                "null tap rejected");
+        }
+    }
+
 }

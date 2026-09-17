@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · 4.1–4.6 ✅ · **4.7 deep memory delivered (R54, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **593/0** without the DLL incl. the SKIPPED line, **605/0** with; console: **615/627** — first line `build R54 · 2026-09-17 · stage 4.7`) → deep-memory walkthrough (Record… rolling → reopen · big capture lazy view · Go to sample · trigger scan on big file) → report. Then serial tap + export/reference overlay, 5.6–5.7 — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · 4.1–4.7 ✅ · **4.8 serial tap delivered (R55, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **611/0** without the DLL incl. the SKIPPED line, **623/0** with; console: **633/645** — first line `build R55 · 2026-09-17 · stage 4.8`) → serial-tap walkthrough (loopback/plug in a numbers-talking device · text + hex · persistence/DeepMeasure on live data) → report. Then the LAST 4.x item: scope CSV/JSON export + reference overlay; then 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1311,6 +1311,21 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test (593/0 expected, first line `build R54 · 2026-09-17 · stage 4.7`); walkthrough — (a) Rolling CH1 sine 1 kHz @ 2.5 MS/s → Record… → 10 s → Stop rec → hint shows samples+MB → Open .enfcap on the file (≈25 M samples → header-only "File (deep)" view, decimated); (b) Go to sample 1000000 → window loads from disk; (c) with the file open switch mode to Triggered + Edge → the chunked scan aligns a window; (d) DeepMeasure Analyze on the shown window.
 2. Arena: remaining 4.x — serial console tap as a live source; scope CSV/JSON export + reference-waveform overlay; then 5.6/5.7; then Phase 6.
+
+## Session 3.52 — 2026-09-17 — "R55: stage 4.8 — serial console tap as a live source"
+
+**ENF:** "خب اکییه بریم ادامه" (R54 accepted) then "ادامه" mid-stage. Sandbox was RECYCLED at stage start (working tree = archives only) — the recorded recovery (fetch + reset --hard FETCH_HEAD) restored `ccbf498` cleanly.
+
+**Done — stage 4.8**
+1. `Core/SerialTap` — `SerialLineTap` (line parser over RX bytes: \n/\r terminators, \r\n pair = one, chunk-continuous partial lines; TextLine decimal mode with NaN/Infinity rejected; HexLine unsigned-digits mode) + `SerialTapSource` (ISampleSource adapter; empty Generate = honest pause; Reset = documented no-op).
+2. App: `SerialTapHub` (static text+hex taps fed from MainWindow's ChunksAppended, RX-only) + Oscilloscope waveform combos "Serial tap (text)/(hex)" on all four channels.
+3. `SerialTapTests` +18. The mirror caught one REAL port divergence pre-ship: Python `int(x,16)` accepts "-1A" while C# `ulong.TryParse(HexNumber)` does not — C# is the reference (hex is unsigned digits only). Self-review caught one author test bug (side-effecting Drain inside a check condition — the R40 class) before commit.
+
+**Suite after R55:** static 622 → in-app **611/0** without the DLL (SKIPPED line included), **623/0** with; console **633/645**.
+
+**Next session should**
+1. ENF hands-on: self-test (611/0 expected, first line `build R55 · 2026-09-17 · stage 4.8`); walkthrough — connect a port (or a loopback plug), open the console + type/send lines like "12.5\n" (or a real numbers-talking device / the Serial App), Oscilloscope CH1 waveform = "Serial tap (text)", Run: the trace draws the live values (pauses when nothing arrives); try hex mode; persistence + cursors + DeepMeasure on the live channel.
+2. Arena: the LAST 4.x item — scope CSV/JSON export + reference-waveform overlay; then 5.6 (FFTA Q15/Q31 verification) and 5.7 (STFT live waterfall) — THEN Phase 6.
 
 ---
 

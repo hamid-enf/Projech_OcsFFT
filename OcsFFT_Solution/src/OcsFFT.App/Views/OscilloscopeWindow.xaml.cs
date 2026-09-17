@@ -32,6 +32,7 @@ using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Channels;
+using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting;
 
@@ -644,6 +645,16 @@ namespace Enf.OcsFFT.App.Views
                 {
                     // Noise: the amplitude field is the RMS of the noise.
                     _sources[ch] = new SignalGenerator(fs, null, amp, off, 0x454E46 + ch);
+                }
+                else if (shape == 6 || shape == 7)
+                {
+                    // Stage 4.8: serial console tap — the channel plots the
+                    // LIVE RX stream (one numeric line per sample). freq/
+                    // amp/duty/noise do not apply; X = sample index at the
+                    // selected nominal fs (the status line shows the real
+                    // achieved rate). V/div + Position still scale the view.
+                    _sources[ch] = new SerialTapSource(
+                        shape == 6 ? SerialTapHub.Text : SerialTapHub.Hex, fs);
                 }
                 else
                 {

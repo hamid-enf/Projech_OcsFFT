@@ -608,6 +608,29 @@ real samples shown.
   types), Go-to-sample loads just that window; DeepMeasure analyses
   the shown window.
 
+### 11.7 Serial tap — the console RX stream as a live source (stage 4.8, Session 3.52)
+
+* `Core/SerialTap` — `SerialLineTap`: a stateful line parser over the
+  RX byte stream. '\n' or '\r' each end a line; a \r\n / \n\r pair
+  is ONE terminator (even split across chunks); partial lines are held
+  across Feed calls. TextLine mode takes one decimal number per line
+  (InvariantCulture; NaN/Infinity rejected); HexLine mode takes one
+  UNSIGNED hex value per line (optional 0x prefix, digits only —
+  ulong.TryParse(HexNumber) semantics). Invalid/empty/non-ASCII lines
+  are skipped and counted. Bounded newest-first buffer (drop-oldest),
+  thread-safe; Drain returns oldest→newest, possibly short (honest).
+* `SerialTapSource` — the ISampleSource adapter: Generate drains up to
+  count live values; an empty result is honest (the line has not
+  arrived yet — the rolling trace pauses, it never fabricates
+  samples). Reset is a documented no-op.
+* App wiring: `SerialTapHub` (static) holds one text tap + one hex
+  tap, fed from MainWindow's ChunksAppended (RX chunks only — never
+  TX or local text). The console keeps running while the scope plots:
+  a tap, never a detour. The Oscilloscope channel waveform combos
+  gained "Serial tap (text)" and "Serial tap (hex)" on every channel;
+  measurements, cursors, persistence and DeepMeasure all operate on
+  the live values.
+
 ## 12. Spectrum engine (Phase 5, Session 3.15)
 
 **Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS

@@ -88,6 +88,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Display modes", DisplayModeTests.Run);
             RunCase("DeepMeasure", DeepMeasureTests.Run);
             RunCase("Deep memory", DeepMemoryTests.Run);
+            RunCase("Serial tap", SerialTapTests.Run);
 
             var result = new SelfTestResult
             {
