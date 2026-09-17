@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–3 ✅ · 4.1–4.5 ✅ · **4.6 DeepMeasure delivered (R50, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **578/0** without the DLL incl. the SKIPPED line, **590/0** with; console: **600/612** — first line `build R51 · 2026-09-17 · stage 4.6`) → the DeepMeasure walkthrough (square/triangle rolling · triggered window · .enfcap full capture · no-cycle case) → report. Then the remaining 4.x items (deep memory, serial tap, export, reference overlay), 5.6–5.7 — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (**578/0** without the DLL incl. the SKIPPED line, **590/0** with; console **600/612** — first line `build R52 · 2026-09-17 · stage 4.6`) → re-check the DeepMeasure table colours (dark surface, light text, themed header row) → 4.6 acceptance. Then the remaining 4.x items (deep memory, serial tap, export, reference overlay), 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1264,6 +1264,20 @@ Verified readings (mirror = ENF, digit for digit):
 
 **Next session should**
 1. ENF: pull → rebuild (must compile now) → self-test (578/0 expected, first line `build R51 · 2026-09-17 · stage 4.6`) → the DeepMeasure walkthrough from 3.47.
+2. Arena: next 4.x items — deep-memory disk streaming, serial console tap as a live source, scope CSV/JSON export, reference-waveform overlay.
+
+## Session 3.49 — 2026-09-17 — "R52: DeepMeasure table was white-on-white — ListView had no theme styles"
+
+**ENF's run (R51 build):** "خب کار کرد ولی رنگ بندیش درست نیست — سفید توی سفید شده" — DeepMeasure WORKS, but the per-cycle table is unreadable: white on white.
+
+**Root cause:** the app themes (Dark.xaml/Light.xaml) style ListBox/ListBoxItem (that's why Signal Lab's annotation list looks right), but there were NO ListView/ListViewItem/GridViewColumnHeader styles — and the R50 DeepMeasure table was the app's FIRST ListView. The system chrome painted a white surface while the implicit TextBlock style painted near-white text (#FFE6E7EB on white in the dark theme).
+
+**Fix (R52):** implicit styles added to BOTH theme files (the app's established pattern — same XAML, per-theme brushes): ListView = themed input background + border + light text; ListViewItem = custom template with hover (SurfaceHover) and selection (AccentSoft) triggers; GridViewColumnHeader = SurfaceAlt + TextDim + border separators, replacing the system gradient chrome. Any future table in the app inherits them automatically.
+
+**Suite unchanged:** in-app **578/0** without the DLL, **590/0** with; console **600/612**. BuildInfo R52.
+
+**Next session should**
+1. ENF: pull → rebuild → re-check the DeepMeasure table (dark surface, light text, themed header) → 4.6 acceptance → the rest of the walkthrough if desired.
 2. Arena: next 4.x items — deep-memory disk streaming, serial console tap as a live source, scope CSV/JSON export, reference-waveform overlay.
 
 ---
