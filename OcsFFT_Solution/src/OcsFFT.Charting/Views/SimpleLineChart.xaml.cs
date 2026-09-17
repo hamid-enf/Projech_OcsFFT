@@ -98,7 +98,16 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 throw new ArgumentException("X-Y arrays must have equal length.");
             }
-            var series = new XyDataSeries<double, double>();
+            var series = new XyDataSeries<double, double>
+            {
+                // X-Y (Lissajous) pairs are inherently UNSORTED in X — the
+                // x value oscillates with the X channel. Without this flag
+                // SciChart rejects the append outright (the R48 hands-on
+                // error). Verified API: DataSeries.AcceptsUnsortedData
+                // (shipped v8 XML docs). Point counts here are decimated
+                // (XyFrame), so the unsorted penalty is bounded.
+                AcceptsUnsortedData = true
+            };
             if (xs.Length > 0)
             {
                 series.Append(xs, ys);

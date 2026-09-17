@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–3 ✅ · 4.1–4.4 ✅ · **4.5 display modes delivered (R48, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **556/0** without the DLL incl. the SKIPPED line, **568/0** with; console: **578/590** — first line `build R48 · 2026-09-17 · stage 4.5`) → display-mode walkthrough (X-Y Lissajous · persistence phosphor · decay settings · cursors disabled outside Y-T) → report. Then 4.6 measurements/deep memory/serial tap/export, 5.6–5.7 — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (**556/0** without the DLL incl. the SKIPPED line, **568/0** with; console **578/590** — first line `build R49 · 2026-09-17 · stage 4.5`) → X-Y re-test (Lissajous must render now, no error dialog) → the rest of the 4.5 walkthrough → report. Then 4.6 measurements/deep memory/serial tap/export, 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1222,6 +1222,20 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test (556/0 expected, first line `build R48 · 2026-09-17 · stage 4.5`); walkthrough — (a) X-Y: CH1 sine 1 kHz + CH2 sine 2 kHz enabled, Display X-Y, CH1→CH2: Lissajous figure-eight; run rolling and trigger; (b) Persistence: Display Persistence on CH1 sine + noise, run rolling: phosphor heat builds, most-hit path runs hot; switch decay short/long/infinite and watch the afterglow change; (c) back to Y-T: cursors re-enable, trace restarts cleanly.
 2. Arena: stage 4.6 — rise/fall time + DeepMeasure per-cycle stats (Core measurements first), then the remaining 4.x items (deep memory, serial tap, export, reference overlay).
+
+## Session 3.46 — 2026-09-17 — "R49: X-Y threw SciChart's unsorted-X error — AcceptsUnsortedData"
+
+**ENF's run (R48 build):** X-Y mode popped the app's error dialog — SciChart: "Data has been Appended to a DataSeries which is unsorted in the X-Direction… set DataSeries.AcceptsUnsortedData = true". Persistence mode confirmed WORKING.
+
+**Root cause:** X-Y (Lissajous) pairs are inherently UNSORTED in X — the x value oscillates with the X channel. `XyDataSeries` rejects unsorted appends by default (a SciChart performance guard). My `SetParametricData` didn't set the flag; the append threw and the global handler caught it.
+
+**Fix (R49):** `SetParametricData` sets `AcceptsUnsortedData = true` on the series (the property named in the message itself; verified against the shipped v8 XML docs: `DataSeries`2.AcceptsUnsortedData`). The X-Y path is decimated by XyFrame (bounded point count), so the unsorted penalty is acceptable. The other append paths (`SetLineData`, `AppendStream`) append monotonic time — sorted, untouched.
+
+**Suite unchanged (façade-only fix):** in-app **556/0** without the DLL, **568/0** with; console **578/590**. BuildInfo R49.
+
+**Next session should**
+1. ENF: pull → rebuild → X-Y re-test: CH1 sine 1 kHz + CH2 sine 2 kHz, Display X-Y, CH1→CH2 — the Lissajous figure-eight must render with NO error dialog (rolling + triggered). Then the rest of the 4.5 walkthrough.
+2. Arena: stage 4.6 — rise/fall time + DeepMeasure per-cycle stats (Core measurements first), then the remaining 4.x items.
 
 ---
 
