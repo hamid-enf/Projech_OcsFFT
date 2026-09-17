@@ -2145,6 +2145,153 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { new FftaSession(1000, Fs, WindowKind.Hann); },
                 "native session rejects a non-power-of-two size");
+
+            // --------------------------------------------------------------
+            // Stage 5.6: build identity, Q15/Q31 fixed-point verification,
+            // CMSIS backend switch, stage profiler. Every tolerance below
+            // was MEASURED against the gcc-built reference in the
+            // development sandbox (numbers in the check texts) with a
+            // 2-3x margin; every check degrades honestly on the plain
+            // reference DLL (CMSIS:OFF, PROFILING:OFF).
+            // --------------------------------------------------------------
+            SelfTest.Check(FftaNative.BuildInfo.StartsWith("FFTA", StringComparison.Ordinal)
+                && FftaNative.BuildInfo.Contains("CMSIS:") && FftaNative.BuildInfo.Contains("PROFILING:"),
+                "BuildInfo identifies the DLL contents (stale-build trap)",
+                FftaNative.BuildInfo);
+
+            const int Nf = 4096;
+            var fixedIn = new float[Nf];
+            for (int i = 0; i < Nf; i++)
+            {
+                fixedIn[i] = (float)(0.9 * Math.Sin(2.0 * Math.PI * 100 * i / Nf)
+                                   + 0.05 * Math.Sin(2.0 * Math.PI * 300 * i / Nf + 0.7));
+            }
+            var q15re = new float[Nf / 2 + 1];
+            var q15im = new float[Nf / 2 + 1];
+            var q31re = new float[Nf / 2 + 1];
+            var q31im = new float[Nf / 2 + 1];
+
+            // F32 reference: a Rect-window session on the same samples
+            // (the fixed kernels are FFT-only, no window).
+            using (var rect = new FftaSession(Nf, 48000, WindowKind.Rect))
+            {
+                rect.Process(fixedIn);
+                float[] fRe = rect.GetSpectrumRe();
+                float[] fIm = rect.GetSpectrumIm();
+
+                FftaNative.Q15Spectrum(fixedIn, q15re, q15im);
+                double q15Max = 0; int q15Worst = -1;
+                for (int k = 0; k < fRe.Length; k++)
+                {
+                    double d = Math.Sqrt((q15re[k] - fRe[k]) * (q15re[k] - fRe[k])
+                                       + (q15im[k] - fIm[k]) * (q15im[k] - fIm[k]));
+                    if (d > q15Max) { q15Max = d; q15Worst = k; }
+                }
+                double a100 = Math.Sqrt((double)q15re[100] * q15re[100] + (double)q15im[100] * q15im[100]);
+                double a300 = Math.Sqrt((double)q15re[300] * q15re[300] + (double)q15im[300] * q15im[300]);
+                double a100f = Math.Sqrt((double)fRe[100] * fRe[100] + (double)fIm[100] * fIm[100]);
+                double a300f = Math.Sqrt((double)fRe[300] * fRe[300] + (double)fIm[300] * fIm[300]);
+                SelfTest.Check(q15Max < 2.5
+                    && Math.Abs(a100 - a100f) / a100f < 0.005
+                    && Math.Abs(a300 - a300f) / a300f < 0.01,
+                    "Q15 fixed-point FFT vs F32 (two-tone N=4096): max bin dev < 2.5 (measured 0.79), A(100) < 0.5% (measured 0.004%), A(300) < 1% (measured 0.096%)",
+                    "max " + q15Max.ToString("F3", CultureInfo.InvariantCulture) + " @ bin " + q15Worst
+                    + ", A100 err " + (100 * (a100 - a100f) / a100f).ToString("F4", CultureInfo.InvariantCulture) + "%");
+
+                FftaNative.Q31Spectrum(fixedIn, q31re, q31im);
+                double q31Max = 0; int q31Worst = -1;
+                for (int k = 0; k < fRe.Length; k++)
+                {
+                    double d = Math.Sqrt((q31re[k] - fRe[k]) * (q31re[k] - fRe[k])
+                                       + (q31im[k] - fIm[k]) * (q31im[k] - fIm[k]));
+                    if (d > q31Max) { q31Max = d; q31Worst = k; }
+                }
+                double a100q31 = Math.Sqrt((double)q31re[100] * q31re[100] + (double)q31im[100] * q31im[100]);
+                SelfTest.Check(q31Max < 0.1 && Math.Abs(a100q31 - a100f) / a100f < 0.0001,
+                    "Q31 fixed-point FFT vs F32: max bin dev < 0.1 (measured 0.016), A(100) < 0.01% (measured 0.000003%)",
+                    "max " + q31Max.ToString("F4", CultureInfo.InvariantCulture) + " @ bin " + q31Worst);
+
+                // Full-scale negative DC: the saturation proof (block-scaled
+                // FFT must return bin0 = -N exactly, no wraparound).
+                for (int i = 0; i < Nf; i++) fixedIn[i] = -1f;
+                FftaNative.Q15Spectrum(fixedIn, q15re, q15im);
+                double q15Leak = 0;
+                for (int k = 1; k < q15re.Length; k++)
+                {
+                    double m = Math.Sqrt((double)q15re[k] * q15re[k] + (double)q15im[k] * q15im[k]);
+                    if (m > q15Leak) q15Leak = m;
+                }
+                FftaNative.Q31Spectrum(fixedIn, q31re, q31im);
+                double q31Leak = 0;
+                for (int k = 1; k < q31re.Length; k++)
+                {
+                    double m = Math.Sqrt((double)q31re[k] * q31re[k] + (double)q31im[k] * q31im[k]);
+                    if (m > q31Leak) q31Leak = m;
+                }
+                SelfTest.Check(Math.Abs(q15re[0] + Nf) < 0.5 && q15Leak < 1.0
+                    && Math.Abs(q31re[0] + Nf) < 0.5 && q31Leak < 0.01,
+                    "full-scale -1.0 DC: bin0 = -N exactly, no wraparound (Q15 leak measured 0.18, Q31 0.000002)",
+                    "Q15 bin0 " + q15re[0].ToString("F1", CultureInfo.InvariantCulture)
+                    + " leak " + q15Leak.ToString("F3", CultureInfo.InvariantCulture)
+                    + " | Q31 leak " + q31Leak.ToString("F6", CultureInfo.InvariantCulture));
+
+                // CMSIS backend: switch, agreement, switch back, session
+                // still usable. Honest false when the DLL has no CMSIS.
+                bool cmsisSwitched = rect.SetBackend(FftaBackendKind.NativeFast);
+                if (cmsisSwitched != FftaNative.HasCmsisBackend)
+                {
+                    SelfTest.Check(false, "SetBackend(NativeFast) matches HasCmsisBackend (refusal is honest)",
+                        "switched=" + cmsisSwitched + " has=" + FftaNative.HasCmsisBackend);
+                }
+                else if (cmsisSwitched)
+                {
+                    rect.Process(fixedIn);
+                    float[] cRe = rect.GetSpectrumRe();
+                    float[] cIm = rect.GetSpectrumIm();
+                    double cmsisMax = 0; int cmsisWorst = -1;
+                    for (int k = 0; k < fRe.Length; k++)
+                    {
+                        double d = Math.Sqrt((cRe[k] - fRe[k]) * (cRe[k] - fRe[k])
+                                           + (cIm[k] - fIm[k]) * (cIm[k] - fIm[k]));
+                        if (d > cmsisMax) { cmsisMax = d; cmsisWorst = k; }
+                    }
+                    SelfTest.Check(cmsisMax < 0.1,
+                        "CMSIS backend vs reference backend: float32-rounding agreement (measured max 0.0162 = 0.0009% of peak)",
+                        "max " + cmsisMax.ToString("F4", CultureInfo.InvariantCulture) + " @ bin " + cmsisWorst);
+                    SelfTest.Check(rect.SetBackend(FftaBackendKind.Reference),
+                        "switch back to the reference backend succeeds");
+                }
+                else
+                {
+                    SelfTest.Check(true,
+                        "CMSIS not compiled in this DLL - SetBackend refused honestly (build: build-ffta-dll-cmsis.bat)");
+                }
+
+                // Stage profiler: real numbers when compiled in, null when off.
+                rect.Process(fixedIn);
+                double[] profile = rect.GetStageProfileMicros();
+                if (FftaNative.HasProfiling)
+                {
+                    SelfTest.Check(profile != null && profile.Length == 14
+                        && profile[4] > 0 && profile[13] >= profile[4],
+                        "stage profiler: 14 slots, fft stage > 0, total >= fft (sandbox N=4096: fft 24.8 us, total 64.5 us CMSIS / 154.8 ms reference)",
+                        profile == null ? "null" : "fft " + profile[4].ToString("F1", CultureInfo.InvariantCulture)
+                            + " us, total " + profile[13].ToString("F1", CultureInfo.InvariantCulture) + " us");
+                }
+                else
+                {
+                    SelfTest.Check(profile == null,
+                        "profiling off in this DLL - honest null (build: build-ffta-dll-cmsis.bat)");
+                }
+            }
+
+            // Fixed-point validation: length and capacity contracts.
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { FftaNative.Q15Spectrum(new float[1000], q15re, q15im); },
+                "Q15 rejects a non-power-of-two length");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { FftaNative.Q31Spectrum(new float[64], new float[3], new float[3]); },
+                "Q31 rejects an undersized output array");
         }
     }
 

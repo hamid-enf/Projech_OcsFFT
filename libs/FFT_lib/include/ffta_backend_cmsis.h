@@ -12,7 +12,11 @@ extern "C" {
 
 typedef struct {
     arm_rfft_fast_instance_f32 instance;
-    float* packed;       /* length >= N, supplied by application/workMemory */
+    /* Scratch supplied by the application/workMemory. The forward path
+     * needs 2*fftSize floats: [ input copy ][ packed output ] (the CMSIS
+     * CFFT is in-place AND its in/out pointers must not alias). The
+     * inverse path uses the first fftSize floats as the packed input. */
+    float* packed;
     uint32_t packedLength;
     uint32_t fftSize;
 } FFTA_CmsisRfftF32State;

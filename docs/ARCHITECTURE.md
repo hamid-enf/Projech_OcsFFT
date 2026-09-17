@@ -651,6 +651,31 @@ real samples shown.
   hidden (an absolute-time axis cannot align a second capture).
   Large references load decimated.
 
+### 11.9 FFTA native, stage 5.6: fixed point, CMSIS-DSP, profiler, toggle
+
+* Q15/Q31 fixed-point FFT kernels in FFTA (`ffta_fft_fixed.h`):
+  block-scaled 1/N radix-2 (overflow-free by construction for |x| <= 1,
+  saturating adds, truncating shifts, twiddles from the same double
+  source as the reference), one-sided N/2+1 output, caller-owned 3*N
+  workspace. Glue `FftaCs_Q15Spectrum`/`Q31Spectrum` return the
+  de-quantized x-N UNSCALED spectrum estimate (values clamped to +-1 by
+  the quantizer).
+* CMSIS-DSP backend: `build-ffta-dll-cmsis.bat` (drop-in Enf.Ffta.dll
+  with CMSIS + profiling). The backend needs a 2N scratch —
+  arm_rfft_fast's internal CFFT is in-place AND its in/out pointers
+  must not alias (both were real bugs, caught by sandbox verification).
+  Runtime switching via `FftaSession.SetBackend`; the glue refuses
+  honestly (-3) when the DLL has no CMSIS compiled (the library itself
+  would silently fall back to the reference). CMSIS needs fftSize >= 32.
+* Stage profiler: `FftaSession.GetStageProfileMicros()` — 14 slots
+  (host ns -> us), snapshotted at Process end because a re-init wipes
+  the context. Null = profiling not compiled in.
+* Analyzer "Native FFTA engine" toggle: native windowed FFT + magnitude,
+  then the shared MeasureFromSpectrum — one measurement path for both
+  engines. Blackman-Harris refused on the native path (FFTA = 3-term
+  Blackman only). `FftaNative.BuildInfo` ("FFTA 2.4.0 | CMSIS:... |
+  PROFILING:...") identifies the DLL contents (stale-DLL trap).
+
 ## 12. Spectrum engine (Phase 5, Session 3.15)
 
 **Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS

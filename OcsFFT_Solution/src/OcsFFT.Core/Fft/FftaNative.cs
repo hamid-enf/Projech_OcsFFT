@@ -25,6 +25,15 @@ using System.Runtime.InteropServices;
 
 namespace Enf.OcsFFT.Core.Fft
 {
+    /// <summary>FFT engine backend inside Enf.Ffta.dll (stage 5.6).</summary>
+    public enum FftaBackendKind
+    {
+        /// <summary>The portable reference backend (always available).</summary>
+        Reference = 0,
+        /// <summary>The CMSIS-DSP native-fast backend (arm_rfft_fast_f32; needs the CMSIS DLL build and fftSize >= 32).</summary>
+        NativeFast = 1
+    }
+
     /// <summary>Native FFTA bridge (P/Invoke). Check <see cref="IsAvailable"/> first.</summary>
     public static class FftaNative
     {
@@ -57,6 +66,91 @@ namespace Enf.OcsFFT.Core.Fft
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         private static extern int FftaCs_Probe();
+
+        // Stage 5.6 additions (all degrade honestly on the reference DLL).
+        /// <summary>True when this DLL was built with the CMSIS-DSP backend (build-ffta-dll-cmsis.bat).</summary>
+        public static bool HasCmsisBackend
+        {
+            get { return IsAvailable && FftaCs_HasCmsisBackend() != 0; }
+        }
+
+        /// <summary>True when this DLL was built with stage profiling on.</summary>
+        public static bool HasProfiling
+        {
+            get { return IsAvailable && FftaCs_HasProfiling() != 0; }
+        }
+
+        /// <summary>
+        /// Short build identity, e.g. "FFTA 2.4.0 | CMSIS:ON | PROFILING:ON" —
+        /// the honest answer to "is the expected code really in this DLL?"
+        /// (the stale-build trap). Empty when the DLL is absent.
+        /// </summary>
+        public static string BuildInfo
+        {
+            get
+            {
+                if (!IsAvailable) return "";
+                var buffer = new byte[128];
+                int n = FftaCs_BuildInfo(buffer, buffer.Length);
+                if (n <= 0) return "";
+                if (n >= buffer.Length) n = buffer.Length - 1;
+                return System.Text.Encoding.ASCII.GetString(buffer, 0, n);
+            }
+        }
+
+        /// <summary>Q15 fixed-point FFT of a real block (no window; values clamped to ±1 by the quantizer). Returns the UNSCALED one-sided spectrum (block-scaled 1/N bins × N, de-quantized).</summary>
+        public static void Q15Spectrum(float[] input, float[] outRe, float[] outIm)
+        {
+            FixedSpectrum(FftaCs_Q15Spectrum, input, outRe, outIm, "Q15");
+        }
+
+        /// <summary>Q31 fixed-point FFT — same contract as <see cref="Q15Spectrum"/>, ~20 dB tighter quantization.</summary>
+        public static void Q31Spectrum(float[] input, float[] outRe, float[] outIm)
+        {
+            FixedSpectrum(FftaCs_Q31Spectrum, input, outRe, outIm, "Q31");
+        }
+
+        private static void FixedSpectrum(FixedFftDelegate fft, float[] input,
+            float[] outRe, float[] outIm, string name)
+        {
+            if (input == null || outRe == null || outIm == null) throw new ArgumentNullException();
+            if (outRe.Length != outIm.Length) throw new ArgumentException("re/im must have equal length.");
+            if (!FftEngine.IsPowerOfTwo(input.Length) || input.Length < 2)
+            {
+                throw new ArgumentException(name + " FFT length must be a power of two >= 2.");
+            }
+            int bins = input.Length / 2 + 1;
+            if (outRe.Length < bins)
+            {
+                throw new ArgumentException("Output arrays must hold N/2+1 = " + bins + " bins.");
+            }
+            int rc = fft(input, (uint)input.Length, outRe, outIm, outRe.Length);
+            if (rc < 0)
+            {
+                throw new InvalidOperationException(name + " fixed-point FFT failed: " + rc);
+            }
+        }
+
+        private delegate int FixedFftDelegate(float[] input, uint length,
+            float[] outRe, float[] outIm, int capacity);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int FftaCs_HasCmsisBackend();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int FftaCs_HasProfiling();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int FftaCs_BuildInfo(byte[] buffer, int capacity);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int FftaCs_SetBackend(IntPtr handle, int backend);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int FftaCs_Q15Spectrum(float[] input, uint length,
+            float[] outRe, float[] outIm, int capacity);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int FftaCs_Q31Spectrum(float[] input, uint length,
+            float[] outRe, float[] outIm, int capacity);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int FftaCs_GetStageProfile(IntPtr handle,
+            [MarshalAs(UnmanagedType.LPArray)] ulong[] slots, int capacity);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr FftaCs_Create(uint fftSize, float samplingFrequency, int windowType);
@@ -129,6 +223,16 @@ namespace Enf.OcsFFT.Core.Fft
         internal static IntPtr Create(uint fftSize, float fs, int windowType)
         {
             return FftaCs_Create(fftSize, fs, windowType);
+        }
+
+        internal static int SetBackend(IntPtr handle, int backend)
+        {
+            return FftaCs_SetBackend(handle, backend);
+        }
+
+        internal static int GetStageProfile(IntPtr handle, ulong[] slots, int capacity)
+        {
+            return FftaCs_GetStageProfile(handle, slots, capacity);
         }
 
         internal static void Destroy(IntPtr handle)
@@ -264,6 +368,39 @@ namespace Enf.OcsFFT.Core.Fft
 
         /// <summary>THD in percent (harmonics 2..8, exact bins — like the C# engine).</summary>
         public double ThdPercent { get { return FftaNative.ThdPercent(_handle); } }
+
+        /// <summary>
+        /// Switch the FFT backend of this session. Returns false (and keeps the
+        /// previous engine) when the DLL has no CMSIS backend, when the FFT size
+        /// is below the arm_rfft_fast minimum (32), or when the re-init fails —
+        /// the caller always knows which engine really ran.
+        /// </summary>
+        public bool SetBackend(FftaBackendKind backend)
+        {
+            int rc = FftaNative.SetBackend(_handle, (int)backend);
+            return rc == 0;
+        }
+
+        /// <summary>
+        /// The last Process run's per-stage timings in MICROSECONDS, 14 slots in
+        /// pipeline order (copy, dcRemoval, detrend, window, fft, magnitude,
+        /// phase, normalize, noiseFloor, peakDetect, peakInterp, harmonic,
+        /// metrics, total). Null when this DLL was built without profiling —
+        /// honest, not an error.
+        /// </summary>
+        public double[] GetStageProfileMicros()
+        {
+            var slots = new ulong[14];
+            int n = FftaNative.GetStageProfile(_handle, slots, slots.Length);
+            if (n == 0) return null;
+            if (n < 0) throw new InvalidOperationException("GetStageProfile failed: " + n);
+            var micros = new double[14];
+            for (int i = 0; i < 14; i++)
+            {
+                micros[i] = slots[i] / 1000.0;   // host profiler counts nanoseconds
+            }
+            return micros;
+        }
 
         /// <summary>One-sided-real IFFT round-trip with enforcement (FFTA_InverseF32 semantics).</summary>
         public float[] Inverse(float[] re, float[] im)

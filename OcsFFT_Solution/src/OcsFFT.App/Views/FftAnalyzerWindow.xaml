@@ -43,6 +43,13 @@
                     </ComboBox>
 
                     <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Margin="14,0,0,0" Click="OnAnalyze" />
+
+                    <!-- Stage 5.6: run the FFT core through the native FFTA
+                         DLL instead of the C# mirror (CMSIS-DSP backend when
+                         the DLL has it). Disabled with an explanation when
+                         Enf.Ffta.dll is absent. -->
+                    <CheckBox x:Name="NativeCheck" Content="Native FFTA engine" VerticalAlignment="Center"
+                              Margin="10,0,0,0" ToolTip="Compute the spectrum with the native FFTA DLL (CMSIS-DSP backend when available) instead of the C# mirror engine." />
                     <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
                             IsEnabled="False" Click="OnExport" />
                 </StackPanel>

@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · **PHASE 4 COMPLETE (4.1–4.9; 4.9 awaiting hands-on)** · 5.1–5.5 ✅ · remaining: 5.6–5.7 — Phase 6 HELD until they are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **620/0** without the DLL incl. the SKIPPED line, **632/0** with; console: **642/654** — first line `build R57 · 2026-09-17 · stage 4.9`) → export/reference walkthrough → 4.9 acceptance = PHASE 4 CLOSED. Then Arena: 5.6 (FFTA Q15/Q31 verification + CMSIS-DSP backend + profiler + use-native toggle), 5.7 (STFT live waterfall + draggable markers + colormap legend) — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · 4 ✅ (4.1–4.9) · 5.1–5.5 ✅ · **5.6 delivered (R58, awaiting hands-on)** · remaining: 5.7 — Phase 6 HELD until it is done (ENF directive) |
+| **What's next** | ENF: `git pull` → **build the full DLL: `libs/FFT_lib/build-ffta-dll-cmsis.bat`** (x64 Native Tools Command Prompt — replaces the old Enf.Ffta.dll; adds CMSIS-DSP + profiler) → Rebuild solution → self-test (first line `build R58 · 2026-09-17 · stage 5.6`; **620/0 without the DLL, 640/0 with the reference DLL, 641/0 with the CMSIS DLL** — console 642/662/663; the "FFTA native bridge" section grows by 8–9 checks incl. Q15/Q31/CMSIS/profiler) → walk the native toggle in the FFT Analyzer → 5.6 acceptance. Then Arena: 5.7 (STFT live waterfall + draggable markers + colormap legend) — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1360,6 +1360,23 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test (620/0 expected, first line `build R57 · 2026-09-17 · stage 4.9`); walkthrough — (a) Run rolling with 2 channels → Export… CSV → check the table (time_s + CH columns, END-aligned); Export… JSON → check metadata; (b) Triggered mode → Export… (trigger-centred negative t0); (c) save a .enfcap, change the signal, open the file view → Ref… on the old capture → gray dashed overlay, trigger-aligned; (d) Rolling with a ref loaded → hidden + hint.
 2. Arena: 5.6 — FFTA Q15/Q31 verification + CMSIS-DSP native backend + profiler + the use-native toggle; then 5.7 — THEN Phase 6.
+
+## Session 3.55 — 2026-09-17 — "R58: stage 5.6 — Q15/Q31 kernels, CMSIS-DSP backend, profiler, native toggle"
+
+**Context:** 4.9 accepted after a fresh-clone fixed the missing-Export symptom (stale nested build copy — second occurrence; standing advice to ENF: close the app + Rebuild Solution after every pull, delete bin/obj if in doubt).
+
+**Done — stage 5.6 (the heaviest single stage so far: real C-library development, all verified with gcc in the sandbox before any C# was written):**
+1. **Q15/Q31 fixed-point FFT kernels** (`ffta_fft_fixed.h/.c`): radix-2 DIT, 3·N caller workspace, block-scaled 1/N (overflow-free by construction, saturating adds, truncating shifts, twiddles from the shared double source). Verified vs F32: Q15 max dev 0.79 on a 1843 peak, Q31 0.016; full-scale −1.0 DC no-wraparound proof (bin0 = −N exactly).
+2. **CMSIS-DSP backend build** (`build-ffta-dll-cmsis.bat`): the CMSIS host-compile recipe (include set + arm_acle.h avoidance via the MSVC branch / __GNUC_PYTHON__ on gcc) was discovered empirically; the exact 13-file CMSIS-DSP subset is in the bat and was gcc-verified. **Two real backend bugs caught by sandbox verification:** in-place input destruction (arm_rfft_fast's internal CFFT) and in/out aliasing corruption (57% on mirror bins) — fixed with a 2N scratch + A→B flow; the work-buffer contract updated in `ffta_backend_cmsis.h` + `fft_analyzer.c`. FFT stage 154.8 ms → 24.8 µs at N=4096 (2,400× end-to-end; 200-run averages).
+3. **Profiler** through the glue: 14-slot snapshot at Process end (a SetBackend re-init wipes ctx — caught by the harness), honest 0 when off; µs readout in the analyzer hint.
+4. **Native toggle** in the analyzer + `FftaCs_BuildInfo` stale-DLL guard; Blackman-Harris honestly refused on the native path.
+5. Self-tests +12 DLL-gated sites (8 run on the reference DLL, 9 on the CMSIS DLL).
+
+**Suite after R58 (expectations):** without DLL **620/0** (console 642) unchanged; reference DLL **640/0** (console 662); CMSIS DLL **641/0** (console 663). Static sites 643.
+
+**Next session should**
+1. ENF: build `build-ffta-dll-cmsis.bat` in the x64 Native Tools prompt → rebuild solution → self-test (expect the BuildInfo line change + the native section growth) → in the FFT Analyzer tick "Native FFTA engine" → Analyze → hint shows "engine: FFTA native (CMSIS-DSP) — window … µs · FFT … µs"; compare the spectrum against the C# engine (same numbers); try Blackman-Harris (honest refusal message).
+2. Arena: 5.7 — STFT live waterfall + draggable window markers + colormap legend — THEN Phase 6 (R34 directive).
 
 ---
 

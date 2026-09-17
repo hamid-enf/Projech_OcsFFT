@@ -12,16 +12,24 @@
  *   - PEAK amplitude unit, coherent-gain corrected, single sided.
  * ===================================================================== */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include "fft_analyzer.h"
 #include "ffta_memory.h"
+#include "ffta_fixed_point.h"
+#include "ffta_fft_fixed.h"
+#include "ffta_backend_cmsis.h"
 
 typedef struct {
     FFTA_Context ctx;
     FFTA_Result result;
     FFTA_WorkBuffersF32 work;
+    FFTA_StageProfile lastProfile; /* stage 5.6: snapshot at Process end (re-init wipes ctx) */
+    FFTA_Config cfg;        /* stage 5.6: kept for backend switching */
+    float* backendScratch;  /* stage 5.6: CMSIS packed scratch (2N) */
+    void* backendState;     /* stage 5.6: FFTA_CmsisRfftF32State */
     uint32_t fftSize;
 } FftaCsHandle;
 
@@ -57,6 +65,23 @@ void* FftaCs_Create(uint32_t fftSize, float samplingFrequency, int windowType)
     h->work.magnitudeLength = fftSize / 2u + 1u;
     h->work.phaseLength = fftSize / 2u + 1u;
 
+    /* Stage 5.6: CMSIS backend memory, allocated in EVERY build so the
+     * backend can be switched at runtime when the DLL has CMSIS compiled
+     * in. The reference backend ignores these fields. The forward path
+     * needs 2*fftSize floats (in-place CFFT + non-aliasing in/out). */
+    h->backendScratch = (float*)malloc(2u * fftSize * sizeof(float));
+    h->backendState = calloc(1, FFTA_CMSIS_RFFT_F32_STATE_BYTES);
+    if (!h->backendScratch || !h->backendState) {
+        free(h->work.time); free(h->work.window); free(h->work.spectrum);
+        free(h->work.magnitude); free(h->work.phase);
+        free(h->backendScratch); free(h->backendState); free(h);
+        return NULL;
+    }
+    h->work.backendScratch = h->backendScratch;
+    h->work.backendScratchLength = 2u * fftSize;
+    h->work.backendState = h->backendState;
+    h->work.backendStateBytes = FFTA_CMSIS_RFFT_F32_STATE_BYTES;
+
     FFTA_Config cfg = FFTA_DefaultConfig(fftSize, samplingFrequency);
     cfg.window.type = (FFTA_WindowType)windowType;
     cfg.enableDcRemoval = 0;
@@ -70,9 +95,11 @@ void* FftaCs_Create(uint32_t fftSize, float samplingFrequency, int windowType)
 
     if (FFTA_InitF32(&h->ctx, &cfg, &h->work) != FFTA_OK) {
         free(h->work.time); free(h->work.window); free(h->work.spectrum);
-        free(h->work.magnitude); free(h->work.phase); free(h);
+        free(h->work.magnitude); free(h->work.phase);
+        free(h->backendScratch); free(h->backendState); free(h);
         return NULL;
     }
+    h->cfg = cfg;
     h->fftSize = fftSize;
     return h;
 }
@@ -83,6 +110,7 @@ void FftaCs_Destroy(void* handle)
     if (!h) return;
     free(h->work.time); free(h->work.window); free(h->work.spectrum);
     free(h->work.magnitude); free(h->work.phase);
+    free(h->backendScratch); free(h->backendState);
     free(h);
 }
 
@@ -91,7 +119,12 @@ int FftaCs_Process(void* handle, const float* input, uint32_t length)
     FftaCsHandle* h = (FftaCsHandle*)handle;
     if (!h || !input) return -1;
     if (length != h->fftSize) return -2;
-    return (int)FFTA_ProcessF32(&h->ctx, input, length, &h->result);
+    int rc = (int)FFTA_ProcessF32(&h->ctx, input, length, &h->result);
+    /* Snapshot the stage profile: a later SetBackend re-initializes the
+     * context (wiping ctx.stageProfile), and the caller reads the profile
+     * AFTER Process - the last run's numbers must survive that. */
+    h->lastProfile = h->ctx.stageProfile;
+    return rc;
 }
 
 int FftaCs_Bins(void* handle)
@@ -188,4 +221,160 @@ int FftaCs_ApplyMask(float* re, float* im, const float* mask, int bins)
     }
     free(tmp);
     return (int)st;
+}
+
+/* =====================================================================
+ * Stage 5.6 additions: capability probes, backend switching, the
+ * fixed-point (Q15/Q31) verification paths, the stage profiler, and a
+ * build-info string (the honest answer to "is the expected code really
+ * compiled into this DLL?" - the stale-build trap).
+ * ===================================================================== */
+
+int FftaCs_HasCmsisBackend(void)
+{
+#ifdef FFTA_USE_CMSIS_DSP
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+int FftaCs_HasProfiling(void)
+{
+#if FFTA_ENABLE_STAGE_PROFILING
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+int FftaCs_BuildInfo(char* buffer, int capacity)
+{
+    if (!buffer || capacity < 1) return -1;
+#ifdef FFTA_USE_CMSIS_DSP
+    const int cmsis = 1;
+#else
+    const int cmsis = 0;
+#endif
+#if FFTA_ENABLE_STAGE_PROFILING
+    const int profiling = 1;
+#else
+    const int profiling = 0;
+#endif
+    int n = snprintf(buffer, (size_t)capacity,
+                     "FFTA %s | CMSIS:%s | PROFILING:%s",
+                     FFTA_LIB_VERSION,
+                     cmsis ? "ON" : "OFF",
+                     profiling ? "ON" : "OFF");
+    return n;
+}
+
+/* backend: 0 = portable reference, 1 = CMSIS-DSP native fast.
+ * Returns 0 on success; -3 when CMSIS is not compiled into this DLL
+ * (the library itself would silently fall back to the reference - the
+ * glue refuses to, so the caller always knows which engine ran);
+ * -4 when fftSize < 32 (arm_rfft_fast minimum); -5 re-init failed. */
+int FftaCs_SetBackend(void* handle, int backend)
+{
+    FftaCsHandle* h = (FftaCsHandle*)handle;
+    if (!h) return -1;
+    if (backend != 0 && backend != 1) return -2;
+#ifdef FFTA_USE_CMSIS_DSP
+    if (backend == 1 && h->fftSize < 32u) return -4;
+#else
+    if (backend == 1) return -3;
+#endif
+    FFTA_Config cfg = h->cfg;
+    cfg.backend = backend == 0 ? FFTA_BACKEND_PORTABLE_REFERENCE
+                               : FFTA_BACKEND_NATIVE_FAST;
+    if (FFTA_InitF32(&h->ctx, &cfg, &h->work) != FFTA_OK) {
+        /* restore the previous (working) configuration */
+        FFTA_Config previous = h->cfg;
+        FFTA_InitF32(&h->ctx, &previous, &h->work);
+        return -5;
+    }
+    h->cfg = cfg;
+    return 0;
+}
+
+/* Q15 fixed-point FFT of a real block (length = power of two, >= 2).
+ * Values outside +-1.0 are clamped by the Q15 quantizer. Returns the
+ * one-sided bin count, or negative on error. Outputs are the UNSCALED
+ * spectrum estimate: the kernel's block-scaled 1/N bins, de-quantized
+ * and multiplied back by N (the documented fixed-point contract). */
+int FftaCs_Q15Spectrum(const float* input, uint32_t length,
+                       float* outRe, float* outIm, int capacity)
+{
+    if (!input || !outRe || !outIm) return -1;
+    if (length < 2u || (length & (length - 1u)) != 0u) return -3;
+    const uint32_t bins = length / 2u + 1u;
+    if ((uint32_t)capacity < bins) return -2;
+
+    int16_t* qin = (int16_t*)malloc(length * sizeof(int16_t));
+    int16_t* ws = (int16_t*)malloc(3u * length * sizeof(int16_t));
+    int16_t* qre = (int16_t*)malloc(bins * sizeof(int16_t));
+    int16_t* qim = (int16_t*)malloc(bins * sizeof(int16_t));
+    if (!qin || !ws || !qre || !qim) {
+        free(qin); free(ws); free(qre); free(qim);
+        return -4;
+    }
+    FFTA_F32ArrayToQ15(input, qin, length);
+    FFTA_Status st = FFTA_FixedFftQ15(qin, length, qre, qim, ws, 3u * length);
+    if (st == FFTA_OK) {
+        for (uint32_t k = 0; k < bins; ++k) {
+            outRe[k] = FFTA_Q15ToF32(qre[k]) * (float)length;
+            outIm[k] = FFTA_Q15ToF32(qim[k]) * (float)length;
+        }
+    }
+    free(qin); free(ws); free(qre); free(qim);
+    return st == FFTA_OK ? (int)bins : -(10 + (int)st);
+}
+
+/* Q31 variant - same contract, ~20 dB tighter quantization. */
+int FftaCs_Q31Spectrum(const float* input, uint32_t length,
+                       float* outRe, float* outIm, int capacity)
+{
+    if (!input || !outRe || !outIm) return -1;
+    if (length < 2u || (length & (length - 1u)) != 0u) return -3;
+    const uint32_t bins = length / 2u + 1u;
+    if ((uint32_t)capacity < bins) return -2;
+
+    int32_t* qin = (int32_t*)malloc(length * sizeof(int32_t));
+    int32_t* ws = (int32_t*)malloc(3u * length * sizeof(int32_t));
+    int32_t* qre = (int32_t*)malloc(bins * sizeof(int32_t));
+    int32_t* qim = (int32_t*)malloc(bins * sizeof(int32_t));
+    if (!qin || !ws || !qre || !qim) {
+        free(qin); free(ws); free(qre); free(qim);
+        return -4;
+    }
+    FFTA_F32ArrayToQ31(input, qin, length);
+    FFTA_Status st = FFTA_FixedFftQ31(qin, length, qre, qim, ws, 3u * length);
+    if (st == FFTA_OK) {
+        for (uint32_t k = 0; k < bins; ++k) {
+            outRe[k] = FFTA_Q31ToF32(qre[k]) * (float)length;
+            outIm[k] = FFTA_Q31ToF32(qim[k]) * (float)length;
+        }
+    }
+    free(qin); free(ws); free(qre); free(qim);
+    return st == FFTA_OK ? (int)bins : -(10 + (int)st);
+}
+
+/* Last FFTA_ProcessF32 stage profile, 14 uint64 slots (ns on host).
+ * Returns 14 when profiling is compiled in, 0 when it is OFF (honest -
+ * the caller shows "profiling off"), negative on argument errors. */
+int FftaCs_GetStageProfile(void* handle, uint64_t* slots, int capacity)
+{
+    FftaCsHandle* h = (FftaCsHandle*)handle;
+    if (!h || !slots) return -1;
+#if FFTA_ENABLE_STAGE_PROFILING
+    if (capacity < 14) return -2;
+    {
+        const uint64_t* p = &h->lastProfile.copyTicks;
+        for (int i = 0; i < 14; ++i) slots[i] = p[i];
+    }
+    return 14;
+#else
+    (void)capacity;
+    return 0;
+#endif
 }

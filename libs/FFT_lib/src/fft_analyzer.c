@@ -99,7 +99,7 @@ FFTA_Status FFTA_InitF32(FFTA_Context* ctx,
     if (ctx->config.backend == FFTA_BACKEND_NATIVE_FAST) {
 #ifdef FFTA_USE_CMSIS_DSP
         if (!ctx->work.backendScratch || !ctx->work.backendState) return FFTA_ERR_NO_MEMORY;
-        if (ctx->work.backendScratchLength < ctx->config.fftSize) return FFTA_ERR_SIZE;
+        if (ctx->work.backendScratchLength < 2u * ctx->config.fftSize) return FFTA_ERR_SIZE;   /* stage 5.6: CMSIS fwd needs 2N (in-place + non-aliasing) */
         if (ctx->work.backendStateBytes < FFTA_CMSIS_RFFT_F32_STATE_BYTES) return FFTA_ERR_SIZE;
         st = FFTA_BackendCmsisRfftF32_InitWithState(&ctx->backend,
                                                     &ctx->config,

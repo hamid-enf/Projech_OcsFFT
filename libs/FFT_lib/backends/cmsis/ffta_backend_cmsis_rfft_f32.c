@@ -58,8 +58,22 @@ static FFTA_Status cmsis_forward_real(FFTA_FftBackendF32* backend,
     if (!backend || !backend->state || !timeInput || !spectrumOut) return FFTA_ERR_NULL;
     FFTA_CmsisRfftF32State* s = (FFTA_CmsisRfftF32State*)backend->state;
     if (length != s->fftSize || spectrumLength < FFTA_OneSidedLength(length)) return FFTA_ERR_SIZE;
-    arm_rfft_fast_f32(&s->instance, (float32_t*)timeInput, s->packed, 0);
-    cmsis_packed_to_standard(s->packed, spectrumOut, length);
+    if (s->packedLength < 2u * length) return FFTA_ERR_SIZE;
+    /* Stage-5.6 sandbox catches, two CMSIS in-place rules:
+     *   1) the internal CFFT runs IN PLACE on the input buffer, so the
+     *      caller's memory must never be passed directly (the pipeline's
+     *      work.time is re-read after the FFT);
+     *   2) the forward's input and output pointers must NOT alias (the
+     *      merge stage writes the packed output while still reading the
+     *      complex spectrum -> 57% mirror-bin corruption when they do).
+     * Scratch layout: [ A: N floats input copy ][ B: N floats packed out ]. */
+    float* a = s->packed;
+    float* b = s->packed + length;
+    for (uint32_t i = 0u; i < length; ++i) {
+        a[i] = timeInput[i];
+    }
+    arm_rfft_fast_f32(&s->instance, a, b, 0);
+    cmsis_packed_to_standard(b, spectrumOut, length);
     return FFTA_OK;
 }
 
@@ -74,7 +88,7 @@ static FFTA_Status cmsis_inverse_real(FFTA_FftBackendF32* backend,
     if (length != s->fftSize || spectrumLength < FFTA_OneSidedLength(length)) return FFTA_ERR_SIZE;
     standard_to_cmsis_packed(spectrumInput, s->packed, length);
     arm_rfft_fast_f32(&s->instance, s->packed, timeOutput, 1);
-    return FFTA_OK;
+    return FFTA_OK;   /* inverse includes the 1/N scale (ref contract) */
 }
 
 FFTA_Status FFTA_BackendCmsisRfftF32_InitWithState(FFTA_FftBackendF32* backend,

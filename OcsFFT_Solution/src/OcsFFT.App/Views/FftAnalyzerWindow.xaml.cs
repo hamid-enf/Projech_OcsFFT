@@ -61,6 +61,19 @@ namespace Enf.OcsFFT.App.Views
                 HardwareCapabilities.Detect());
             HintText.Text = "build " + BuildInfo.Tag
                 + " — pick a source: Demo signal or Open .enfcap…, then Analyze.";
+
+            // Stage 5.6: the native toggle needs the DLL. Blackman-Harris
+            // has no FFTA counterpart (4-term vs 3-term) — switch the window
+            // selection back to a supported one while the native engine is on.
+            NativeCheck.IsEnabled = FftaNative.IsAvailable;
+            if (!FftaNative.IsAvailable)
+            {
+                NativeCheck.ToolTip = "Enf.Ffta.dll is not present — build it with libs/FFT_lib/build-ffta-dll-cmsis.bat (full: CMSIS-DSP + profiler) or build-ffta-dll.bat (reference only).";
+            }
+            else
+            {
+                NativeCheck.ToolTip = "Native engine: " + FftaNative.BuildInfo;
+            }
         }
 
         // ==================================================================
@@ -146,9 +159,29 @@ namespace Enf.OcsFFT.App.Views
             }
 
             SpectrumResult result;
+            string engineNote = "";
+            if (NativeCheck.IsChecked == true && SelectedWindow() == WindowKind.BlackmanHarris)
+            {
+                // FFTA exposes a 3-term Blackman; the C# engine's 4-term
+                // Blackman-Harris has no native counterpart. Honest refusal
+                // beats a silently different window shape.
+                HintText.Text = "Blackman-Harris has no FFTA counterpart — pick Rect/Hann/Hamming/FlatTop, or untick the native engine.";
+                return;
+            }
             try
             {
-                result = SpectrumAnalyzer.Analyze(samples, fs, SelectedWindow(), 8);
+                if (NativeCheck.IsChecked == true)
+                {
+                    // Stage 5.6 native path: the FFTA DLL computes windowed
+                    // FFT + magnitude (float32); every measurement downstream
+                    // (peaks/THD/floor/display/editor/export) re-measures the
+                    // native spectrum through the shared MeasureFromSpectrum.
+                    result = AnalyzeNative(samples, fs, SelectedWindow(), out engineNote);
+                }
+                else
+                {
+                    result = SpectrumAnalyzer.Analyze(samples, fs, SelectedWindow(), 8);
+                }
             }
             catch (Exception ex)
             {
@@ -160,6 +193,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = "Capture shorter than the selected block — analyzed the first "
                     + result.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
+            }
+            if (engineNote.Length > 0)
+            {
+                HintText.Text = (HintText.Text.Length > 0 ? HintText.Text + " " : "") + engineNote;
             }
 
             // Stage 5.2: every analysis opens a fresh editor over the same
@@ -183,6 +220,52 @@ namespace Enf.OcsFFT.App.Views
             _originalFrame = _editor.OriginalWaveform();
 
             RenderEdited();
+        }
+
+        /// <summary>
+        /// Stage 5.6: the native FFTA path. A session over the exact block
+        /// (SelectBlock guarantees a power of two), the CMSIS-DSP backend
+        /// when the DLL has it (falling back to the DLL's portable
+        /// reference), then the shared measurement over the native
+        /// spectrum — the analyzer's numbers stay one code path.
+        /// </summary>
+        private SpectrumResult AnalyzeNative(double[] samples, double fs,
+            WindowKind window, out string engineNote)
+        {
+            engineNote = "";
+            int n = samples.Length;
+            var input = new float[n];
+            for (int i = 0; i < n; i++) input[i] = (float)samples[i];
+
+            using (var session = new FftaSession(n, fs, window))
+            {
+                bool cmsis = FftaNative.HasCmsisBackend && n >= 32
+                    ? session.SetBackend(FftaBackendKind.NativeFast)
+                    : false;
+                session.Process(input);
+                float[] re = session.GetSpectrumRe();
+                float[] im = session.GetSpectrumIm();
+
+                var dRe = new double[re.Length];
+                var dIm = new double[im.Length];
+                for (int k = 0; k < re.Length; k++)
+                {
+                    dRe[k] = re[k];
+                    dIm[k] = im[k];
+                }
+                SpectrumResult result = SpectrumAnalyzer.MeasureFromSpectrum(
+                    dRe, dIm, samples, fs, window, 8);
+
+                engineNote = "engine: FFTA native (" + (cmsis ? "CMSIS-DSP" : "portable reference") + ")";
+                double[] profile = session.GetStageProfileMicros();
+                if (profile != null)
+                {
+                    engineNote += " — window " + profile[3].ToString("F1", CultureInfo.InvariantCulture)
+                        + " µs · FFT " + profile[4].ToString("F1", CultureInfo.InvariantCulture)
+                        + " µs · total " + profile[13].ToString("F1", CultureInfo.InvariantCulture) + " µs";
+                }
+                return result;
+            }
         }
 
         private double[] SelectBlock(double[] available)
