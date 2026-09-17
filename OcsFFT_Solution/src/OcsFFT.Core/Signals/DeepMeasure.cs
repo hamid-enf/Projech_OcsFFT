@@ -1,0 +1,243 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / DeepMeasure.cs
+// ---------------------------------------------------------------------------
+// Stage 4.6: per-cycle statistics over a whole block (PicoScore DeepMeasure
+// pattern). One pass finds the cycle structure; every cycle reports its own
+// frequency/period/duty/Vpp/mean/RMS plus rise and fall times.
+//
+// Semantics (documented + mirror-verified, see DeepMeasureTests):
+//   * Mid level = (Vmin + Vmax)/2 over the ANALYZED block; crossings use
+//     the EdgeTrigger rule (the level sample belongs to the HIGH side:
+//     rising at i when s[i-1] < mid <= s[i], falling when s[i-1] >= mid >
+//     s[i]). A sample exactly AT mid is high — so a symmetric triangle
+//     measures duty 0.51, an honest half-sample asymmetry.
+//   * Cycles = COMPLETE periods: consecutive rising crossings r_k..r_{k+1}
+//     (the last rising crossing has no next one and forms no cycle).
+//   * Duty = (first falling in the cycle - r_k) / (r_{k+1} - r_k),
+//     integer-sample crossing indices (frequency-counter convention).
+//   * Rise/fall time = 10%..90% of the GLOBAL block amplitude, with linear
+//     interpolation between the bracketing samples (the CursorMath rule).
+//     The 10%/90% searches are BOUNDED: rise scans [previous falling, r]
+//     back and [r, this falling] forward; fall mirrors. A cycle that never
+//     reaches the global 10%/90% (e.g. a small cycle in a large-Vpp block)
+//     reports NULL — honest, never a borrowed crossing from far away.
+//   * Per-cycle Vmin/Vmax/Vpp/Mean/RMS are over [r_k, r_{k+1}).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>Statistics of one complete cycle.</summary>
+    public sealed class DeepCycle
+    {
+        /// <summary>Index of the cycle's rising mid-crossing.</summary>
+        public int StartIndex;
+
+        /// <summary>(r_{k+1} - r_k) / fs.</summary>
+        public double PeriodSeconds;
+
+        /// <summary>fs / (r_{k+1} - r_k).</summary>
+        public double FrequencyHz;
+
+        /// <summary>High-time fraction; null when no falling crossing exists inside the cycle.</summary>
+        public double? Duty;
+
+        /// <summary>10%..90% rise time; null when the global 10%/90% was not reached (bounded search).</summary>
+        public double? RiseSeconds;
+
+        /// <summary>90%..10% fall time; null likewise.</summary>
+        public double? FallSeconds;
+
+        /// <summary>Minimum over the cycle window.</summary>
+        public double Vmin;
+
+        /// <summary>Maximum over the cycle window.</summary>
+        public double Vmax;
+
+        /// <summary>Vmax - Vmin over the cycle window.</summary>
+        public double Vpp;
+
+        /// <summary>Mean over the cycle window.</summary>
+        public double Mean;
+
+        /// <summary>RMS over the cycle window.</summary>
+        public double Rms;
+    }
+
+    /// <summary>DeepMeasure result: global block stats + the per-cycle list.</summary>
+    public sealed class DeepMeasureResult
+    {
+        /// <summary>Number of COMPLETE cycles found.</summary>
+        public int CycleCount;
+
+        /// <summary>Global minimum over the analyzed block.</summary>
+        public double Vmin;
+
+        /// <summary>Global maximum over the analyzed block.</summary>
+        public double Vmax;
+
+        /// <summary>Global Vpp.</summary>
+        public double Vpp;
+
+        /// <summary>Global mean.</summary>
+        public double Mean;
+
+        /// <summary>Global RMS.</summary>
+        public double Rms;
+
+        /// <summary>Per-cycle statistics (in time order).</summary>
+        public List<DeepCycle> Cycles;
+    }
+
+    /// <summary>
+    /// Per-cycle statistics over a whole block (DeepMeasure pattern).
+    /// Pure function: no state, no callbacks.
+    /// </summary>
+    public static class DeepMeasure
+    {
+        /// <summary>Analyze a block of samples (volts) captured at sampleRateHz.</summary>
+        public static DeepMeasureResult Analyze(double[] samples, double sampleRateHz)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+
+            var result = new DeepMeasureResult { Cycles = new List<DeepCycle>() };
+            int n = samples.Length;
+            if (n == 0) return result;
+
+            // ---- global stats + mid/10%/90% levels --------------------------
+            double vmin = samples[0], vmax = samples[0];
+            double sum = 0, sumSquares = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double v = samples[i];
+                if (v < vmin) vmin = v;
+                if (v > vmax) vmax = v;
+                sum += v;
+                sumSquares += v * v;
+            }
+            result.Vmin = vmin;
+            result.Vmax = vmax;
+            result.Vpp = vmax - vmin;
+            result.Mean = sum / n;
+            result.Rms = Math.Sqrt(sumSquares / n);
+
+            double mid = (vmin + vmax) / 2.0;
+            double low10 = vmin + 0.1 * result.Vpp;
+            double high90 = vmin + 0.9 * result.Vpp;
+
+            // ---- mid-level crossings (EdgeTrigger rule) ---------------------
+            var rising = new List<int>();
+            var falling = new List<int>();
+            for (int i = 1; i < n; i++)
+            {
+                if (samples[i - 1] < mid && samples[i] >= mid) rising.Add(i);
+                else if (samples[i - 1] >= mid && samples[i] < mid) falling.Add(i);
+            }
+            result.CycleCount = Math.Max(0, rising.Count - 1);
+            if (rising.Count < 2) return result;
+
+            for (int k = 0; k + 1 < rising.Count; k++)
+            {
+                int r = rising[k];
+                int rnext = rising[k + 1];
+
+                // First falling crossing inside the cycle (guaranteed to exist
+                // for a complete period, but kept honest: null duty if absent).
+                int f = -1;
+                for (int fi = 0; fi < falling.Count; fi++)
+                {
+                    if (falling[fi] > r)
+                    {
+                        if (falling[fi] < rnext) f = falling[fi];
+                        break;
+                    }
+                }
+
+                // Per-cycle stats over [r, rnext).
+                double cmin = samples[r], cmax = samples[r];
+                double csum = 0, csumSquares = 0;
+                for (int i = r; i < rnext; i++)
+                {
+                    double v = samples[i];
+                    if (v < cmin) cmin = v;
+                    if (v > cmax) cmax = v;
+                    csum += v;
+                    csumSquares += v * v;
+                }
+                int count = rnext - r;
+
+                var cycle = new DeepCycle
+                {
+                    StartIndex = r,
+                    PeriodSeconds = count / sampleRateHz,
+                    FrequencyHz = sampleRateHz / count,
+                    Duty = f >= 0 ? (double)(f - r) / count : (double?)null,
+                    Vmin = cmin,
+                    Vmax = cmax,
+                    Vpp = cmax - cmin,
+                    Mean = csum / count,
+                    Rms = Math.Sqrt(csumSquares / count)
+                };
+
+                // ---- rise time: last <= low10 in [prevFalling, r], first
+                //      >= high90 in [r, f] (or [r, rnext) when no falling) —
+                //      linear interpolation on both brackets.
+                int prevFalling = 0;
+                for (int fi = 0; fi < falling.Count; fi++)
+                {
+                    if (falling[fi] < r) prevFalling = falling[fi];
+                    else break;
+                }
+                int iLow = -1;
+                for (int i = r; i >= prevFalling; i--)
+                {
+                    if (samples[i] <= low10) { iLow = i; break; }
+                }
+                int forwardBound = f >= 0 ? f : rnext;
+                int iHigh = -1;
+                for (int i = r; i <= forwardBound && i < n; i++)
+                {
+                    if (samples[i] >= high90) { iHigh = i; break; }
+                }
+                if (iLow >= 0 && iHigh >= 0 && iLow + 1 <= rnext && iHigh > 0)
+                {
+                    double tLow = iLow + (low10 - samples[iLow]) / (samples[iLow + 1] - samples[iLow]);
+                    double tHigh = (iHigh - 1)
+                        + (high90 - samples[iHigh - 1]) / (samples[iHigh] - samples[iHigh - 1]);
+                    if (tHigh > tLow) cycle.RiseSeconds = (tHigh - tLow) / sampleRateHz;
+                }
+
+                // ---- fall time: last >= high90 in [r, f], first <= low10 in
+                //      [f, rnext] — mirrored interpolation.
+                if (f >= 0)
+                {
+                    int iHighF = -1;
+                    for (int i = f; i >= r; i--)
+                    {
+                        if (samples[i] >= high90) { iHighF = i; break; }
+                    }
+                    int iLowF = -1;
+                    for (int i = f; i <= rnext && i < n; i++)
+                    {
+                        if (samples[i] <= low10) { iLowF = i; break; }
+                    }
+                    if (iHighF >= 0 && iLowF >= 0 && iHighF + 1 < n && iLowF > 0)
+                    {
+                        double tHighF = iHighF
+                            + (high90 - samples[iHighF]) / (samples[iHighF + 1] - samples[iHighF]);
+                        double tLowF = (iLowF - 1)
+                            + (low10 - samples[iLowF - 1]) / (samples[iLowF] - samples[iLowF - 1]);
+                        if (tLowF > tHighF) cycle.FallSeconds = (tLowF - tHighF) / sampleRateHz;
+                    }
+                }
+
+                result.Cycles.Add(cycle);
+            }
+
+            return result;
+        }
+    }
+}

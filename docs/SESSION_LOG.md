@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · 4.1–4.4 ✅ · **4.5 display modes delivered (R48, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (**556/0** without the DLL incl. the SKIPPED line, **568/0** with; console **578/590** — first line `build R49 · 2026-09-17 · stage 4.5`) → X-Y re-test (Lissajous must render now, no error dialog) → the rest of the 4.5 walkthrough → report. Then 4.6 measurements/deep memory/serial tap/export, 5.6–5.7 — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · 4.1–4.5 ✅ · **4.6 DeepMeasure delivered (R50, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **578/0** without the DLL incl. the SKIPPED line, **590/0** with; console: **600/612** — first line `build R50 · 2026-09-17 · stage 4.6`) → DeepMeasure walkthrough (square/triangle/sine rolling; triggered window; .enfcap full capture; small-cycle null rise) → report. Then the remaining 4.x items (deep memory, serial tap, export, reference overlay), 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1236,6 +1236,21 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF: pull → rebuild → X-Y re-test: CH1 sine 1 kHz + CH2 sine 2 kHz, Display X-Y, CH1→CH2 — the Lissajous figure-eight must render with NO error dialog (rolling + triggered). Then the rest of the 4.5 walkthrough.
 2. Arena: stage 4.6 — rise/fall time + DeepMeasure per-cycle stats (Core measurements first), then the remaining 4.x items.
+
+## Session 3.47 — 2026-09-17 — "R50: stage 4.6 — DeepMeasure (per-cycle stats + rise/fall)"
+
+**ENF:** "خب اکییه / بریم ادامه" — R49 accepted (X-Y renders), go-ahead.
+
+**Done — stage 4.6**
+1. `Core/Signals/DeepMeasure` — pure Analyze: block mid level, EdgeTrigger crossing rule (level sample = high side → symmetric triangle duty 0.51, honest half-sample asymmetry), cycles = complete periods; per cycle: freq/period (integer crossing distance), duty, Vmin/Vmax/Vpp/Mean/RMS, rise/fall = interpolated 10→90% of the GLOBAL amplitude with bounded searches (null when the cycle never reaches the global levels — small cycles in a large-Vpp block never borrow crossings).
+2. Oscilloscope MEASUREMENTS panel: DeepMeasure row (channel picker + Analyze + summary: cycles · f mean/min/max · duty · rise · fall · Vpp) + per-cycle virtualized table. Inputs by mode: rolling = bounded raw buffer since Run (1 M/channel), triggered = last raw window, file = FULL capture.
+3. `DeepMeasureTests` +22. The mirror caught THREE author errors pre-ship: (a) sine zero-crossings are ULP-fragile between Python and C# (crossing index 275 vs 276!) — replaced the exact-equality sine vector with an exact-rational triangle (sine kept as a range-check vector); (b) my hand-expectation "triangle duty 0.5" — actual 0.51 by the level-sample-is-high rule; (c) mixed-transition cycle Vpp is 6.0, not 10.0.
+
+**Suite after R50:** static 589 → in-app **578/0** without the DLL (SKIPPED line included), **590/0** with; console **600/612**.
+
+**Next session should**
+1. ENF hands-on: self-test (578/0 expected, first line `build R50 · 2026-09-17 · stage 4.6`); walkthrough — (a) rolling CH1 square 1 kHz + a little noise → Analyze: ~1000 Hz cycles, duty ~0.5, sub-ms rise/fall; (b) triangle recipe → duty 0.51, rise=fall; (c) triggered mode → last window analysis; (d) open a saved .enfcap → full-capture analysis (most cycles); (e) a small-into-big waveform if handy → "—" rise/fall on the small cycles.
+2. Arena: next 4.x items — deep-memory disk streaming, serial console tap as a live source, scope CSV/JSON export, reference-waveform overlay (then 5.6/5.7, then Phase 6).
 
 ---
 

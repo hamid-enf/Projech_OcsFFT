@@ -133,6 +133,13 @@ namespace Enf.OcsFFT.App.Views
         private PersistenceMap _persistenceMap;
         private int _displayWindowSamples = 2000;
 
+        // Stage 4.6: DeepMeasure inputs. Rolling keeps a bounded raw buffer
+        // per channel (volts, newest kept); triggered keeps the last window;
+        // file mode analyses the full capture directly.
+        private const int DeepBufferCap = 1000000;
+        private readonly List<double>[] _deepBuffer = CreateBuffers();
+        private readonly double[][] _deepWindow = new double[4];
+
         private bool _cursorOffsetsValid;
         private double _cursorOffsetA;
         private double _cursorOffsetB;
@@ -524,6 +531,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (window.Length > maxWindowLength) maxWindowLength = window.Length;
 
+                _deepWindow[ch] = window;   // stage 4.6: raw window for DeepMeasure
+
                 double[] view = Transform(ch, window);
                 if (display == 0)
                 {
@@ -709,6 +718,11 @@ namespace Enf.OcsFFT.App.Views
                     _persistCarry[ch].AddRange(view);   // all enabled channels paint the phosphor
                 }
                 _measurements[ch].Add(chunk);
+                _deepBuffer[ch].AddRange(chunk);   // stage 4.6: DeepMeasure input
+                if (_deepBuffer[ch].Count > DeepBufferCap)
+                {
+                    _deepBuffer[ch].RemoveRange(0, _deepBuffer[ch].Count - DeepBufferCap);
+                }
                 _fps.AddPoints(chunk.Length);
             }
 
@@ -1036,6 +1050,8 @@ namespace Enf.OcsFFT.App.Views
         {
             for (int i = 0; i < _xyBuffers.Length; i++) _xyBuffers[i].Clear();
             for (int i = 0; i < _persistCarry.Length; i++) _persistCarry[i].Clear();
+            for (int i = 0; i < _deepBuffer.Length; i++) _deepBuffer[i].Clear();
+            for (int i = 0; i < _deepWindow.Length; i++) _deepWindow[i] = null;
             _persistenceMap = null;
             ScopeHeatmap.ClearAll();
         }
@@ -1115,6 +1131,111 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             RenderPersistenceHeatmap(0.0, _displayWindowSamples / _activeSampleRate);
+        }
+
+        // ==================================================================
+        // Stage 4.6: DeepMeasure (per-cycle statistics)
+        // ==================================================================
+        private sealed class DeepRow
+        {
+            public string N { get; private set; }
+            public string Freq { get; private set; }
+            public string Period { get; private set; }
+            public string Duty { get; private set; }
+            public string Rise { get; private set; }
+            public string Fall { get; private set; }
+            public string Vpp { get; private set; }
+            public string Mean { get; private set; }
+
+            public DeepRow(int n, DeepCycle c)
+            {
+                N = n.ToString(CultureInfo.InvariantCulture);
+                Freq = FormatFrequency(c.FrequencyHz);
+                Period = FormatCursorSeconds(c.PeriodSeconds);
+                Duty = c.Duty.HasValue ? (100.0 * c.Duty.Value).ToString("F1", CultureInfo.InvariantCulture) + "%" : "—";
+                Rise = c.RiseSeconds.HasValue ? FormatCursorSeconds(c.RiseSeconds.Value) : "—";
+                Fall = c.FallSeconds.HasValue ? FormatCursorSeconds(c.FallSeconds.Value) : "—";
+                Vpp = c.Vpp.ToString("F3", CultureInfo.InvariantCulture) + " V";
+                Mean = c.Mean.ToString("F3", CultureInfo.InvariantCulture) + " V";
+            }
+        }
+
+        private void OnDeepMeasure(object sender, RoutedEventArgs e)
+        {
+            int ch = Math.Max(0, Math.Min(3, DeepChannelCombo.SelectedIndex));
+
+            double[] data;
+            double fs = _activeSampleRate;
+            string source;
+            if (_loadedCapture != null && _loadedCapture.Samples != null && _loadedCapture.Samples.Length > 0)
+            {
+                data = _loadedCapture.Samples;
+                fs = _loadedCapture.SampleRateHz;
+                source = "file (CH1)";
+            }
+            else if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 0)
+            {
+                data = _deepWindow[ch];
+                source = "last triggered window";
+            }
+            else if (_deepBuffer[ch].Count > 1)
+            {
+                data = _deepBuffer[ch].ToArray();
+                source = "rolling buffer (since Run)";
+            }
+            else
+            {
+                DeepMeasureSummary.Text = "no data — Run, trigger, or open a .enfcap first";
+                DeepMeasureList.ItemsSource = null;
+                return;
+            }
+
+            try
+            {
+                DeepMeasureResult result = DeepMeasure.Analyze(data, fs);
+                if (result.CycleCount == 0)
+                {
+                    DeepMeasureSummary.Text = "CH" + (ch + 1) + " · " + source
+                        + " · " + data.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples — no complete cycles (needs a repetitive waveform)";
+                    DeepMeasureList.ItemsSource = null;
+                    return;
+                }
+
+                double fMin = double.MaxValue, fMax = double.MinValue, fSum = 0;
+                double dutySum = 0; int dutyCount = 0;
+                double riseSum = 0; int riseCount = 0;
+                double fallSum = 0; int fallCount = 0;
+                double vppSum = 0;
+                for (int i = 0; i < result.Cycles.Count; i++)
+                {
+                    DeepCycle c = result.Cycles[i];
+                    if (c.FrequencyHz < fMin) fMin = c.FrequencyHz;
+                    if (c.FrequencyHz > fMax) fMax = c.FrequencyHz;
+                    fSum += c.FrequencyHz;
+                    vppSum += c.Vpp;
+                    if (c.Duty.HasValue) { dutySum += c.Duty.Value; dutyCount++; }
+                    if (c.RiseSeconds.HasValue) { riseSum += c.RiseSeconds.Value; riseCount++; }
+                    if (c.FallSeconds.HasValue) { fallSum += c.FallSeconds.Value; fallCount++; }
+                }
+                int nCycles = result.Cycles.Count;
+                DeepMeasureSummary.Text = "CH" + (ch + 1) + " · " + source
+                    + " · " + nCycles + " cycles · f " + FormatFrequency(fSum / nCycles)
+                    + " (min " + FormatFrequency(fMin) + " / max " + FormatFrequency(fMax) + ")"
+                    + " · duty " + (dutyCount > 0 ? (100.0 * dutySum / dutyCount).ToString("F1", CultureInfo.InvariantCulture) + "%" : "—")
+                    + " · rise " + (riseCount > 0 ? FormatCursorSeconds(riseSum / riseCount) : "—")
+                    + " · fall " + (fallCount > 0 ? FormatCursorSeconds(fallSum / fallCount) : "—")
+                    + " · Vpp " + (vppSum / nCycles).ToString("F3", CultureInfo.InvariantCulture) + " V";
+
+                var rows = new List<DeepRow>(nCycles);
+                for (int i = 0; i < nCycles; i++) rows.Add(new DeepRow(i + 1, result.Cycles[i]));
+                DeepMeasureList.ItemsSource = rows;
+            }
+            catch (Exception ex)
+            {
+                DeepMeasureSummary.Text = "DeepMeasure failed: " + ex.Message;
+                DeepMeasureList.ItemsSource = null;
+            }
         }
 
         // ==================================================================

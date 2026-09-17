@@ -180,6 +180,37 @@
             <StackPanel>
                 <TextBlock x:Name="StatusText" FontFamily="Consolas" FontSize="11.5" />
                 <Grid x:Name="MeasurementGrid" Margin="0,6,0,0" />
+
+                <!-- Stage 4.6: DeepMeasure — per-cycle statistics over the
+                     whole data (rolling buffer since Run / last triggered
+                     window / full opened capture). -->
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <TextBlock Text="DeepMeasure:" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <ComboBox x:Name="DeepChannelCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0">
+                        <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
+                        <ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
+                    </ComboBox>
+                    <Button Content="Analyze" MinWidth="80" Margin="8,0,0,0" Click="OnDeepMeasure" />
+                    <TextBlock x:Name="DeepMeasureSummary" VerticalAlignment="Center" Margin="12,0,0,0"
+                               FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
+                </StackPanel>
+                <ListView x:Name="DeepMeasureList" MaxHeight="140" Margin="0,6,0,0"
+                          FontFamily="Consolas" FontSize="11"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="#" Width="46" DisplayMemberBinding="{Binding N}" />
+                            <GridViewColumn Header="frequency" Width="92" DisplayMemberBinding="{Binding Freq}" />
+                            <GridViewColumn Header="period" Width="82" DisplayMemberBinding="{Binding Period}" />
+                            <GridViewColumn Header="duty" Width="62" DisplayMemberBinding="{Binding Duty}" />
+                            <GridViewColumn Header="rise" Width="82" DisplayMemberBinding="{Binding Rise}" />
+                            <GridViewColumn Header="fall" Width="82" DisplayMemberBinding="{Binding Fall}" />
+                            <GridViewColumn Header="Vpp" Width="72" DisplayMemberBinding="{Binding Vpp}" />
+                            <GridViewColumn Header="mean" Width="72" DisplayMemberBinding="{Binding Mean}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+
                 <TextBlock Text="Rolling: measured on the live stream since Run. Triggered/file: measured on the shown window. Frequency/duty use the running mid-level; the first cycle carries a small startup error. No smoothing, no invented points."
                            TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
                            Foreground="{DynamicResource Brush.TextDim}" />

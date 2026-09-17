@@ -3589,4 +3589,157 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // DeepMeasure (stage 4.6): per-cycle statistics over a whole block —
+    // frequency/period/duty/Vpp/mean/RMS per cycle + interpolated 10%-90%
+    // rise/fall times. Expectations verified by the Python mirror BEFORE
+    // these tests were written; every value below quotes the mirror's
+    // ACTUAL output (the mirror caught three author errors: the ULP-fragile
+    // sine zero-crossings [replaced by exact-rational triangle], the
+    // level-sample-is-high duty asymmetry [triangle duty = 0.51], and the
+    // mixed-cycle Vpp [6.0, not 10.0]).
+    // ====================================================================
+    internal static class DeepMeasureTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("DeepMeasure (per-cycle statistics)");
+
+            // --------------------------------------------------------------
+            // Ideal square 0/1, period 10, 100 samples, fs 1 kHz.
+            // --------------------------------------------------------------
+            var square = new double[100];
+            for (int i = 0; i < 100; i++) square[i] = (i % 10) < 5 ? 0.0 : 1.0;
+            DeepMeasureResult r = DeepMeasure.Analyze(square, 1000.0);
+
+            SelfTest.Check(r.CycleCount == 9 && r.Cycles.Count == 9,
+                "square: 10 rising crossings -> 9 COMPLETE cycles (the last has no next)", "count=" + r.CycleCount);
+            DeepCycle c0 = r.Cycles[0];
+            SelfTest.Check(c0.StartIndex == 5 && Math.Abs(c0.FrequencyHz - 100.0) < 1e-9
+                && Math.Abs(c0.Duty.Value - 0.5) < 1e-12,
+                "square cycle 0: rises at 5, 100 Hz exactly, duty 0.5 (jump crossings, no mid sample)");
+            SelfTest.Check(Math.Abs(c0.RiseSeconds.Value - 0.0008) < 1e-12
+                && Math.Abs(c0.FallSeconds.Value - 0.0008) < 1e-12,
+                "square: 1-sample edge -> interpolated rise = fall = 0.8 ms (mirror)",
+                "rise=" + c0.RiseSeconds.Value.ToString("R"));
+            SelfTest.Check(Math.Abs(c0.Vpp - 1.0) < 1e-12 && Math.Abs(c0.Mean - 0.5) < 1e-12
+                && Math.Abs(c0.Rms - Math.Sqrt(0.5)) < 1e-12,
+                "square cycle stats: Vpp 1.0, mean 0.5, RMS sqrt(0.5)");
+            SelfTest.Check(Math.Abs(r.Mean - 0.5) < 1e-12 && Math.Abs(r.Rms - Math.Sqrt(0.5)) < 1e-12
+                && Math.Abs(r.Vpp - 1.0) < 1e-12,
+                "square global stats: mean 0.5, RMS sqrt(0.5), Vpp 1.0");
+            bool all100 = true;
+            for (int i = 0; i < r.Cycles.Count; i++)
+            {
+                if (Math.Abs(r.Cycles[i].FrequencyHz - 100.0) > 1e-9) all100 = false;
+            }
+            SelfTest.Check(all100, "square: every cycle reads exactly 100 Hz");
+
+            // --------------------------------------------------------------
+            // Triangle, period 100 (exact rational values), 400 samples,
+            // fs 100 kHz.
+            // --------------------------------------------------------------
+            var tri = new double[400];
+            for (int i = 0; i < 400; i++)
+            {
+                int m = i % 100;
+                tri[i] = m <= 50 ? -1.0 + 4.0 * m / 100.0 : 3.0 - 4.0 * m / 100.0;
+            }
+            DeepMeasureResult t = DeepMeasure.Analyze(tri, 100000.0);
+            SelfTest.Check(t.CycleCount == 3 && t.Cycles[0].StartIndex == 25
+                && t.Cycles[1].StartIndex == 125 && t.Cycles[2].StartIndex == 225,
+                "triangle: rising crossings at 25, 125, 225 -> 3 cycles");
+            SelfTest.Check(Math.Abs(t.Cycles[0].FrequencyHz - 1000.0) < 1e-9
+                && Math.Abs(t.Cycles[0].PeriodSeconds - 0.001) < 1e-12,
+                "triangle: 1000 Hz exactly, period 1 ms");
+            SelfTest.Check(Math.Abs(t.Cycles[0].Duty.Value - 0.51) < 1e-12,
+                "triangle duty = 0.51 — the sample exactly AT mid belongs to the HIGH side (EdgeTrigger rule), an honest half-sample asymmetry",
+                "duty=" + t.Cycles[0].Duty.Value.ToString("R"));
+            SelfTest.Check(Math.Abs(t.Cycles[0].RiseSeconds.Value - 0.0004) < 1e-12
+                && Math.Abs(t.Cycles[0].FallSeconds.Value - 0.0004) < 1e-12,
+                "triangle: linear ramps -> rise = fall = 0.4 ms exactly (10%-90% of a 2 Vpp ramp over half a period)",
+                "rise=" + t.Cycles[0].RiseSeconds.Value.ToString("R"));
+
+            // --------------------------------------------------------------
+            // 30% duty square: duty exactly 0.3 on all 8 complete cycles.
+            // --------------------------------------------------------------
+            var duty3 = new double[100];
+            for (int i = 0; i < 100; i++) duty3[i] = (i % 10) < 3 ? 1.0 : 0.0;
+            DeepMeasureResult d = DeepMeasure.Analyze(duty3, 1000.0);
+            bool allDuty3 = d.CycleCount == 8;
+            for (int i = 0; i < d.Cycles.Count; i++)
+            {
+                if (Math.Abs(d.Cycles[i].Duty.Value - 0.3) > 1e-12) allDuty3 = false;
+            }
+            SelfTest.Check(allDuty3, "30%-duty square: 8 complete cycles, duty exactly 0.3 on every one",
+                "count=" + d.CycleCount);
+
+            // --------------------------------------------------------------
+            // Big square (0..10) then small square (4..6): small cycles
+            // never reach the GLOBAL 10%/90% -> rise/fall null.
+            // --------------------------------------------------------------
+            var mixed = new double[40];
+            for (int i = 0; i < 20; i++) mixed[i] = (i % 10) < 5 ? 0.0 : 10.0;
+            for (int i = 20; i < 40; i++) mixed[i] = (i % 10) < 5 ? 4.0 : 6.0;
+            DeepMeasureResult mx = DeepMeasure.Analyze(mixed, 1000.0);
+            SelfTest.Check(mx.CycleCount == 3,
+                "mixed block: 3 complete cycles (big, transition, small)");
+            SelfTest.Check(Math.Abs(mx.Cycles[0].Vpp - 10.0) < 1e-12
+                && Math.Abs(mx.Cycles[0].RiseSeconds.Value - 0.0008) < 1e-12
+                && Math.Abs(mx.Cycles[0].FallSeconds.Value - 0.0008) < 1e-12,
+                "mixed cycle 0 (big): Vpp 10, rise/fall 0.8 ms");
+            SelfTest.Check(Math.Abs(mx.Cycles[1].Vpp - 6.0) < 1e-12
+                && Math.Abs(mx.Cycles[1].RiseSeconds.Value - 0.0008) < 1e-12
+                && !mx.Cycles[1].FallSeconds.HasValue,
+                "mixed cycle 1 (transition): Vpp 6.0, rise OK, fall NULL (the small low plateau at 4 never reaches the global low10 = 1)");
+            SelfTest.Check(Math.Abs(mx.Cycles[2].Vpp - 2.0) < 1e-12
+                && !mx.Cycles[2].RiseSeconds.HasValue && !mx.Cycles[2].FallSeconds.HasValue
+                && Math.Abs(mx.Cycles[2].Duty.Value - 0.5) < 1e-12,
+                "mixed cycle 2 (small): Vpp 2, rise AND fall NULL (never reach global 10%/90%), duty still measured");
+
+            // --------------------------------------------------------------
+            // No complete cycles: DC, monotonic ramp, single cycle block.
+            // --------------------------------------------------------------
+            SelfTest.Check(DeepMeasure.Analyze(new double[100], 1000.0).CycleCount == 0
+                && DeepMeasure.Analyze(new double[100], 1000.0).Cycles.Count == 0,
+                "DC block -> 0 cycles, empty cycle list");
+            var ramp = new double[100];
+            for (int i = 0; i < 100; i++) ramp[i] = i;
+            SelfTest.Check(DeepMeasure.Analyze(ramp, 1000.0).CycleCount == 0,
+                "monotonic ramp -> 0 cycles (1 rising crossing, no next)");
+            var one = new double[25];
+            for (int i = 0; i < 25; i++) one[i] = (i % 10) < 5 ? 0.0 : 1.0;
+            SelfTest.Check(DeepMeasure.Analyze(one, 1000.0).CycleCount == 1,
+                "exactly two rising crossings -> exactly 1 complete cycle");
+
+            // --------------------------------------------------------------
+            // Sine sanity (zero crossings are ULP-fragile -> range checks).
+            // --------------------------------------------------------------
+            var sine = new double[400];
+            for (int i = 0; i < 400; i++) sine[i] = Math.Sin(2.0 * Math.PI * i / 100.0);
+            DeepMeasureResult sn = DeepMeasure.Analyze(sine, 100000.0);
+            bool freqOk = sn.CycleCount >= 2, dutyOk = true, riseOk = true;
+            for (int i = 0; i < sn.Cycles.Count; i++)
+            {
+                if (sn.Cycles[i].FrequencyHz < 990.0 || sn.Cycles[i].FrequencyHz > 1010.0) freqOk = false;
+                if (Math.Abs(sn.Cycles[i].Duty.Value - 0.5) > 0.02) dutyOk = false;
+                if (!sn.Cycles[i].RiseSeconds.HasValue
+                    || sn.Cycles[i].RiseSeconds.Value < 0.00028 || sn.Cycles[i].RiseSeconds.Value > 0.00031) riseOk = false;
+            }
+            SelfTest.Check(freqOk && dutyOk && riseOk,
+                "sine 1 kHz @ 100 kS/s: cycles >= 2, every cycle 1000 Hz +/- 1%, duty 0.5 +/- 0.02, rise ~0.2954*T (0.29-0.31 ms)",
+                "cycles=" + sn.CycleCount);
+
+            // --------------------------------------------------------------
+            // Validation.
+            // --------------------------------------------------------------
+            SelfTest.Check(DeepMeasure.Analyze(new double[0], 1000.0).CycleCount == 0,
+                "empty block -> 0 cycles (no throw)");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { DeepMeasure.Analyze(null, 1000.0); }, "null samples rejected");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { DeepMeasure.Analyze(new double[10], 0.0); }, "fs <= 0 rejected");
+        }
+    }
+
 }

@@ -559,6 +559,28 @@ real samples shown.
   per capture. Cursors are a Y-T concept: the checkboxes disable and
   the readout clears in the other modes.
 
+### 11.5 DeepMeasure — per-cycle statistics (stage 4.6, Session 3.47)
+
+* `Core/Signals/DeepMeasure` — pure `Analyze(samples, fs)`, no state:
+  the mid level is the analyzed block's (Vmin+Vmax)/2, crossings use
+  the EdgeTrigger rule (level sample = high side; a symmetric triangle
+  reads duty 0.51 — an honest half-sample asymmetry). Cycles are
+  COMPLETE periods (consecutive rising crossings; the last crossing
+  forms no cycle).
+* Per cycle: frequency/period (integer crossing distance — the
+  frequency-counter convention), duty (first falling inside the
+  cycle), Vmin/Vmax/Vpp/Mean/RMS over the cycle window, and rise/fall
+  times = interpolated 10%→90% of the GLOBAL block amplitude
+  (CursorMath-style linear interpolation). The 10%/90% searches are
+  BOUNDED around each transition — a cycle that never reaches the
+  global levels reports null (a small cycle inside a large-Vpp block),
+  never a crossing borrowed from far away.
+* Oscilloscope MEASUREMENTS panel: channel picker + Analyze + a
+  Consolas summary (cycles · f mean/min/max · duty · rise · fall ·
+  Vpp) and the per-cycle table (virtualized ListView). Inputs by mode:
+  rolling = bounded raw buffer since Run (1 M samples/channel cap),
+  triggered = the last raw window, file = the full capture.
+
 ## 12. Spectrum engine (Phase 5, Session 3.15)
 
 **Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS
