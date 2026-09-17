@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · 4 ✅ · 5.1–5.6 ✅ (5.6 ACCEPTED R59-turn: native/CMSIS walkthrough clean) · **5.7 delivered (R59, awaiting hands-on) — the last Phase-5 item** · Phase 6 unlocks on 5.7 acceptance (R34 gate) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (first line `build R59 · 2026-09-17 · stage 5.7`; new section **"FFT / STFT streaming + readout" = 17 checks**; totals: **637/0 without the DLL, 656/0 reference DLL, 659/0 CMSIS DLL** — console 659/678/681) → Spectrogram walkthrough (live demo, drag both markers, legend) → 5.7 acceptance = **PHASE 5 CLOSED → Phase 6 begins**. |
+| **Phase** | **0–5 ALL COMPLETE & ACCEPTED** (5.7 accepted on build R59d) · **Phase 6 UNLOCKED (next: Logic Analyzer + decoders)** · 7 transports designed-last · 8 licensing pending ENF decisions |
+| **What's next** | Phase 6 — Logic Analyzer + decoders (ROADMAP §6): digital capture from synthetic pattern sources → UART/I²C/SPI decoders (inline + tabular, Saleae pattern) → timing markers → pattern trigger + edge measurements → decoder plugin extension point. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1482,6 +1482,18 @@ Suite expectations UNCHANGED after the fix: **641/0 no DLL (console 663) · 663/
 ENF's R59c build: `Cannot convert Brush to HeatmapColorPalette` + the Charting cascade. The R59c "one palette, two logical parents" theory was WRONG: the real type of **HeatmapColorMap.ColorMap is a Brush (LinearGradientBrush)** — confirmed by SciChart's own example XAML (their examples define a LinearGradientBrush resource and assign it to ColorMap). That single fact explains BOTH earlier failures: the R59 runtime XamlParseException AND the R59c compile error (a HeatmapColorPalette was being pushed into a Brush-typed property both times).
 
 Fix: the legend's ColorMap is now a vertical LinearGradientBrush mirroring the series palette's gradient (bottom = Minimum); SetColorRange syncs the series palette + the legend's Minimum/Maximum labels (its ColorMap is a static brush — nothing to sync there). BuildInfo R59d; suite expectations unchanged (641/0 · 663/0 · 664/0, console 663/685/686).
+
+## Session 3.64 — 2026-09-17 — "5.7 ACCEPTED — PHASE 5 CLOSED; roadmap status refreshed; Phase 6 unlocked"
+
+**ENF accepted stage 5.7 on build R59d** (live waterfall, draggable markers, legend all working on his machine). With that: **every Phase 3, 4 and 5 item is delivered and accepted — the R34 hold on Phase 6 is LIFTED.**
+
+Status-refresh commit (docs only): the ROADMAP summary table and phase headers were stale since Phase 2 — all updated to complete; Phase 6 marked NEXT/unlocked; the two Phase-3 blocked-by-design items restated (capture-v2 scaffold waits for v2; DAC output = Phase 7).
+
+**Where the project stands (~664 self-test checks passing on ENF's machine, 60 rounds):**
+- Phases 0–5 complete: serial console · charting foundation · Signal Lab + .enfcap capture pipeline · full oscilloscope (9 stages) · the FFT flagship (7 stages incl. the native FFTA/CMSIS-DSP DLL path).
+- Deferred/recorded, NOT forgotten: ENF's end-of-project performance roadmap (live-tap FPS ~7 revisit); R21-deprioritized analysis extras (sub-bin interpolation, THD+N/SFDR/SNR, log axis, averaging); R32 diagonal-chirp visual.
+
+**Next session should** start Phase 6 per ROADMAP §6 (synthetic digital capture first — protocol-independent; then the UART/I²C/SPI decoders with the inline + tabular dual view).
 
 ---
 

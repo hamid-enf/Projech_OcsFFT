@@ -53,11 +53,11 @@ Fixed in code: `OcsFFT.Core/Channels/ChannelCatalog.cs` (single source of truth 
 | 0 | Foundations & repo hygiene | — | ✅ |
 | 1 | Serial Console (C# port) | 0 | ✅ accepted on user machine (3 build-fix rounds) |
 | 1.x | UI polish rounds (themes, templates) | 1 | 🔶 S1.1–1.4 done · **S1.5 in working tree** |
-| 2 | Charting foundation + performance profiles + research | 1 | 🔶 profiles+scan done · SciChart next |
-| 3 | Signal Lab (synthetic sources, capture pipeline, files) | 2 | 🔲 |
-| 4 | Oscilloscope (time domain) | 3 | 🔲 |
-| 5 | FFT / Spectrum Editor / STFT (FFTA integration) | 4 | 🔲 |
-| 6 | Logic Analyzer + decoders | 5 | 🔲 |
+| 2 | Charting foundation + performance profiles + research | 1 | ✅ complete (SciChart v8 Pro integrated, licensed to 2030) |
+| 3 | Signal Lab (synthetic sources, capture pipeline, files) | 2 | ✅ complete (two items blocked-by-design: capture-v2 scaffold waits for v2; DAC output = Phase 7) |
+| 4 | Oscilloscope (time domain) | 3 | ✅ complete — 4.1–4.9 all accepted (rolling · triggers · cursors · XY/persistence · DeepMeasure · deep memory · serial tap · export + reference) |
+| 5 | FFT / Spectrum Editor / STFT (FFTA integration) | 4 | ✅ complete — 5.1–5.7 all accepted (engine · editor · native bridge · STFT · export · Q15/Q31 + CMSIS + profiler + native toggle · live waterfall + markers + legend) |
+| 6 | Logic Analyzer + decoders | 5 | 🟨 **NEXT — unlocked 2026-09-17 (the R34 gate cleared: every Phase 3–5 item delivered and accepted)** |
 | 7 | Hardware transports (serial binary framing → Ethernet ≥1 MS/s) — **DESIGNED LAST** | 3–6 verified | 🔲 |
 | 8 | Licensing activation & productization | all | 🔲 decisions pending |
 
@@ -87,7 +87,7 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 - [x] S1.6: **dialog-window theming root fix** — implicit `Style TargetType="Window"` never applied to `x:Class` windows (WPF exact-type rule); every window now references keyed `WindowStyle` via `{DynamicResource}` (theme-swap safe). Root cause of "white dialogs" (Settings/Profile): windows were stock-white behind dark-themed content.
 - [ ] Drag-drop reordering of command buttons; `--demo`/`--config` flags; CI on `windows-latest`
 
-## Phase 2 — Charting foundation, performance profiles, research 🔶 in progress
+## Phase 2 — Charting foundation, performance profiles, research ✅ complete
 
 **Goal:** lock SciChart v8 integration + performance architecture before any scope UI; know exactly what "industrial best" means.
 
@@ -104,7 +104,7 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 **Acceptance:** ENF opens Scope demo → Start → smooth scrolling trace at profile FPS target, benchmark line shows measured numbers; 1 MHz preset shows the declared 1 V / 0.707 V RMS sine.
 
-## Phase 3 — Signal Lab (synthetic sources & capture pipeline) 🔶 in progress — data spine done
+## Phase 3 — Signal Lab (synthetic sources & capture pipeline) ✅ complete — data spine done
 
 **Goal:** create, observe, modify signals with **zero hardware** — this replaces "protocol design" as the data source for all later phases. *Per ENF direction: no real data exists yet; everything runs on self-generated test data until Phase 7.*
 
@@ -125,7 +125,7 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 **Acceptance:** user builds a 3-tone + noise signal, previews it, captures 10 s, replays a region — all offline, no device.
 
-## Phase 4 — Oscilloscope (time domain) 🟨 — analog + digital instruments
+## Phase 4 — Oscilloscope (time domain) ✅ complete (4.1–4.9 accepted) — analog + digital instruments
 
 Two instruments over one capture spine (channel counts fixed in §1a / ChannelCatalog):
 
@@ -158,7 +158,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 **Acceptance:** 1 MHz synthetic sine displays correctly with measurements ✅ (stage 1 — default CH1); 10 M-point capture scrolls smoothly on Balanced tier (stage 4.2 with deep memory); benchmarks recorded.
 
-## Phase 5 — FFT / Spectrum Editor / STFT (FFTA integration) 🟨 — the flagship
+## Phase 5 — FFT / Spectrum Editor / STFT (FFTA integration) ✅ complete (5.1–5.7 accepted) — the flagship
 
 **Goal:** the flagship — analysis *and* editing. Capabilities are bounded by the FFTA library's API surface (see `libs/FFT_lib` docs).
 
@@ -188,13 +188,14 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
   - **Live waterfall in the Spectrogram window**: "Run live demo" — a phase-continuous tone sweeping 200…4200 Hz and back every 10 s (+ noise) generated in simulated real time (100 ms ticks @ 48 kS/s), fed through the streamer into the façade's new streaming mode: ONE preallocated bins×frames array, frames shift columns in place (no per-frame allocations — the R46 lesson), the series rebinds around the same array, the time axis follows the rolling window (300 frames). Analysis controls are locked while live (they would invalidate the stream); Stop freezes the last image. Phase 7 replaces the demo source with hardware.
   - **Draggable markers (the REW pattern)**: an amber TIME marker (vertical, X-only drag) and a cyan FREQUENCY marker (horizontal, Y-only drag) via SciChart annotations (IsEditable + DragDirections + DragDelta — all verified against the shipped v8 XML); a permanent readout line shows the dB at their intersection, live while dragging. `StftAnalyzer.CellDb` implements the uniform-cell mapping (frame k spans [k·hop,(k+1)·hop), bin j spans [j·fs/N,(j+1)·fs/N), Nyquist bin readable, honest null outside the grid).
   - **Colormap legend**: a `HeatmapColorMap` inside the façade sharing the SAME palette instance as the heatmap (moved to UserControl.Resources — range changes stay in sync by construction); shown for both static and live views.
+  - **ACCEPTED 2026-09-17 (ENF, build R59d): live waterfall + markers + legend verified on the real machine.**
   - `StftStreamerTests` +22 (bit-exact equivalence ×6 chunkings, emission timing incl. the mirror-corrected N+hop boundary, global indices, Reset, 4 validation throws, CellDb boundaries/Nyquist/NaN/tone-cell). Suite expectations **calibrated by ENF's R59a run (661 pass / 3 fail — all three were the TEST's own expectation bugs, the engine was right: the six bit-identical checks passed)**: **in-app 641/0 without the DLL (console 663), 663/0 reference DLL (685), 664/0 CMSIS DLL (686)**. BuildInfo R59 → R59b (three test-expectation fixes + the Spectrogram-window NRE: IsChecked="True" fired Checked during InitializeComponent before the chart field existed).
 - [x] **Stage 5.5 delivered (2026-09-17, R33): export — CSV + JSON, culture-invariant, round-trippable.** `Core/Fft/SpectrumExport` (strings-only, no IO): spectrum CSV `bin,frequency_hz,amplitude,db` (N/2+1 rows, the CG-compensated PEAK numbers the UI shows); spectrum JSON `enf-fft-spectrum` v1 (source kind/name, analysis settings, measurements f0/A1/THD/floor/DC/RMS, harmonics H2..H8, notes, parallel frequency/amplitude/dB arrays); spectrogram CSV matrix (`time_s` + bin-frequency columns, one dB row per frame); spectrogram JSON `enf-fft-stft` v1 (settings + shape + strongest cell; the matrix belongs in the companion CSV). All numbers use the invariant round-trippable "R" format; JSON strings escaped; CRLF; UTC timestamp. Export buttons in FFT Analyzer (exports the CURRENT spectrum — edited state included) and STFT Spectrogram. `FftExportTests` (+18): CSV shape/header/bin-100 row, JSON metadata/measurements/arrays/harmonics round-trip via the app's own `Json` stack (boxed-int `Convert` discipline), edited-spectrum export after a notch (A1 < 0.1), STFT CSV matrix shape + cell exactness, STFT JSON metadata. Suite: 396 in-app checks without the DLL (incl. the native SKIPPED line), 408 with (console runner: 418/430 incl. the 22 licensing/loopback integration checks). Annotated project files (full editor state) remain a later increment.
 - [ ] DEPRIORITIZED per the R21 directive (revisit when computed from device data, or on ENF request): sub-bin peak interpolation; THD+N/SFDR/SNR; log-freq axis + linear scaling; averaging modes (REW taxonomy); DC/detrend/normalize pre-processing — the hardware computes, the app displays
 
 **Acceptance:** known synthetic signals produce analytically correct spectra (test vectors: single tone at bin centre → exact amplitude; twin tones → resolvable per window choice); edited spectrum round-trips through IFFT with documented error bounds; user performs a notch-filter edit end-to-end.
 
-## Phase 6 — Logic Analyzer + decoders 🔲 — HELD: starts only after every remaining Phase 3–5 item is complete (ENF directive, R34)
+## Phase 6 — Logic Analyzer + decoders 🟨 NEXT — the R34 hold is LIFTED (2026-09-17): every Phase 3–5 item is delivered and accepted
 
 - [ ] Digital channel capture (from synthetic pattern sources first — protocol-independent)
 - [ ] UART/I²C/SPI decoders (inline + tabular dual view — Saleae pattern); timing markers
