@@ -1378,6 +1378,20 @@ Verified readings (mirror = ENF, digit for digit):
 1. ENF: build `build-ffta-dll-cmsis.bat` in the x64 Native Tools prompt → rebuild solution → self-test (expect the BuildInfo line change + the native section growth) → in the FFT Analyzer tick "Native FFTA engine" → Analyze → hint shows "engine: FFTA native (CMSIS-DSP) — window … µs · FFT … µs"; compare the spectrum against the C# engine (same numbers); try Blackman-Harris (honest refusal message).
 2. Arena: 5.7 — STFT live waterfall + draggable window markers + colormap legend — THEN Phase 6 (R34 directive).
 
+## Session 3.56 — 2026-09-17 — "R58a: the DLL built clean on ENF's machine; the native toggle refused to enable"
+
+**ENF's first-ever DLL build succeeded** (build-ffta-dll-cmsis.bat in a VS 2022 x64-initialized prompt — all 38 files compiled, deployed to both output dirs). But the "Native FFTA engine" checkbox stayed grey = `FftaNative.IsAvailable` false = the DLL did not LOAD in the app. Leading hypotheses (unresolved at session end — awaiting the on-screen reason): the app he runs is from a different clone (three exist: git/git2/git3; the DLL only landed next to git3's exe), or a 32/64-bit mismatch (SDK-style csproj defaults say the app is 64-bit, matching his x64 DLL — so this is less likely).
+
+**Done — R58a (diagnostics, no behaviour change):**
+1. `FftaNative.UnavailableReason` — the probe exception's type + message, cached beside IsAvailable (DllNotFound vs BadImageFormat vs EntryPointNotFound distinguish the three failure classes).
+2. The analyzer's disabled-toggle tooltip now SHOWS the reason (was the misleading "not present" while the DLL sat there).
+3. The self-test "FFTA native bridge" SKIP line carries the reason too.
+4. Suite counts unchanged (620/0 without the DLL; 640//641 with). BuildInfo R58a.
+
+**Next session should**
+1. ENF: `git pull` → Rebuild → run the app → hover the grey "Native FFTA engine" checkbox (or run the self-test and read the native section) → the printed reason decides: DllNotFound → run the app from the clone the DLL was copied into (or re-run the bat there); BadImageFormat → rebuild the DLL from the "x86 Native Tools Command Prompt" (32-bit app). Also quick checks without rebuilding: Task Manager → Details → is Enf.OcsFFT.App marked "32 bit"? And `dir` the Enf.Ffta.dll next to the exe actually being run.
+2. Then the 5.6 hands-on walkthrough (native toggle → same spectrum as C#, CMSIS µs in the hint, BH refusal) and 5.7.
+
 ---
 
 <!-- Template for future sessions:

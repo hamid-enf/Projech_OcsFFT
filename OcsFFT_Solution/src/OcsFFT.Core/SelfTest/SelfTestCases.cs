@@ -1932,7 +1932,9 @@ namespace Enf.OcsFFT.Core
 
             if (!FftaNative.IsAvailable)
             {
-                SelfTest.Check(true, "Enf.Ffta.dll not present — section SKIPPED (build: libs/FFT_lib/build-ffta-dll.bat)");
+                SelfTest.Check(true, "Enf.Ffta.dll not loadable — section SKIPPED. Reason: "
+                    + (FftaNative.UnavailableReason.Length > 0 ? FftaNative.UnavailableReason : "unknown")
+                    + " (build: libs/FFT_lib/build-ffta-dll-cmsis.bat)");
                 return;
             }
 

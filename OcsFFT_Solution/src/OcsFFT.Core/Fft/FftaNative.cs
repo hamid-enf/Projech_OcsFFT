@@ -41,6 +41,26 @@ namespace Enf.OcsFFT.Core.Fft
         private const int ProbeMagic = 0x41465446; // "AFFT"
 
         private static bool? _available;
+        private static string _unavailableReason = "";
+
+        /// <summary>
+        /// WHY the DLL is not available (stage 5.6a diagnostics): the probe
+        /// exception's type + message — "" when the DLL is fine. This turns
+        /// "the checkbox is grey" into an on-screen answer:
+        ///   DllNotFoundException    -> no Enf.Ffta.dll next to THIS exe
+        ///                               (running a different clone's build?)
+        ///   BadImageFormatException -> 32/64-bit mismatch between the app
+        ///                               process and the DLL build
+        ///   EntryPointNotFoundException -> stale DLL (old exports).
+        /// </summary>
+        public static string UnavailableReason
+        {
+            get
+            {
+                if (_available == null) { bool unused = IsAvailable; }
+                return _unavailableReason;
+            }
+        }
 
         /// <summary>True when Enf.Ffta.dll is loadable and answers the probe.</summary>
         public static bool IsAvailable
@@ -52,12 +72,18 @@ namespace Enf.OcsFFT.Core.Fft
                     try
                     {
                         _available = FftaCs_Probe() == ProbeMagic;
+                        if (!_available.Value)
+                        {
+                            _unavailableReason = "probe answered wrong magic (stale DLL?)";
+                        }
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
-                        // DllNotFound (not built), BadImageFormat (wrong bitness),
-                        // EntryPointNotFound (stale DLL) — all mean: not available.
+                        // DllNotFound (not built / different output folder),
+                        // BadImageFormat (wrong bitness), EntryPointNotFound
+                        // (stale DLL) — all mean: not available. Remember WHY.
                         _available = false;
+                        _unavailableReason = ex.GetType().Name + ": " + ex.Message;
                     }
                 }
                 return _available.Value;

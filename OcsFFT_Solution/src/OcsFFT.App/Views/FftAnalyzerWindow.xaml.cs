@@ -68,7 +68,9 @@ namespace Enf.OcsFFT.App.Views
             NativeCheck.IsEnabled = FftaNative.IsAvailable;
             if (!FftaNative.IsAvailable)
             {
-                NativeCheck.ToolTip = "Enf.Ffta.dll is not present — build it with libs/FFT_lib/build-ffta-dll-cmsis.bat (full: CMSIS-DSP + profiler) or build-ffta-dll.bat (reference only).";
+                NativeCheck.ToolTip = "Enf.Ffta.dll not loadable: "
+                    + (FftaNative.UnavailableReason.Length > 0 ? FftaNative.UnavailableReason : "unknown reason")
+                    + " — build it with libs/FFT_lib/build-ffta-dll-cmsis.bat (x64 prompt for a 64-bit app, x86 prompt for a 32-bit app) and make sure the app you run is the one it was copied next to.";
             }
             else
             {
