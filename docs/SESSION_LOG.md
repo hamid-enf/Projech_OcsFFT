@@ -1323,8 +1323,10 @@ Verified readings (mirror = ENF, digit for digit):
 
 **Suite after R55:** static 622 → in-app **611/0** without the DLL (SKIPPED line included), **623/0** with; console **633/645**.
 
+**Addendum (same session):** ENF asked for a real-hardware test transmitter for his ESP32 (Biram-32) — no analogRead, simple, Arduino-testable. Delivered `firmware/esp32-tap-test/esp32-tap-test.ino`: a code-generated 1 Hz sine (+5% 7th harmonic) streamed as one numeric line per tick (100 lines/s, 115200 baud), command-switchable from the app's console — `t` = text lines ("0.4321"), `h` = unsigned-hex lines ("0x0AF0"), `b` = BOTH per tick (CH1 = tap text, CH2 = tap hex — proves the taps' isolation). Info lines are '#' prefixed (skipped+counted by the taps). Suggested scope settings in the header comment. No app code touched — suite unchanged (in-app 611/0 / 623/0; console 633/645).
+
 **Next session should**
-1. ENF hands-on: self-test (611/0 expected, first line `build R55 · 2026-09-17 · stage 4.8`); walkthrough — connect a port (or a loopback plug), open the console + type/send lines like "12.5\n" (or a real numbers-talking device / the Serial App), Oscilloscope CH1 waveform = "Serial tap (text)", Run: the trace draws the live values (pauses when nothing arrives); try hex mode; persistence + cursors + DeepMeasure on the live channel.
+1. ENF hands-on: self-test (611/0 expected, first line `build R55 · 2026-09-17 · stage 4.8`); flash the sketch to the ESP32, connect the console at 115200, Oscilloscope CH1 = "Serial tap (text)" → Run: the live sine; then `h` / `b` commands; persistence + cursors + DeepMeasure on the live channel.
 2. Arena: the LAST 4.x item — scope CSV/JSON export + reference-waveform overlay; then 5.6 (FFTA Q15/Q31 verification) and 5.7 (STFT live waterfall) — THEN Phase 6.
 
 ---
