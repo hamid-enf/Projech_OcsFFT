@@ -80,6 +80,7 @@ namespace Enf.OcsFFT.Core
             RunCase("STFT", FftStftTests.Run);
             RunCase("FFT export", FftExportTests.Run);
             RunCase("Arb editor", ArbWaveTests.Run);
+            RunCase("Signal Lab v2", SignalLabV2Tests.Run);
 
             var result = new SelfTestResult
             {

@@ -63,6 +63,14 @@ namespace Enf.OcsFFT.App.Views
         private CaptureData _loadedCapture;
         private bool _playing;
 
+        // Stage 3.8: annotations of the CURRENT capture (recorded or loaded)
+        // + which context they belong to. They never leak from one capture
+        // into another: the target flips on record/open.
+        private CaptureAnnotations _annotations = new CaptureAnnotations();
+        private string _annotationsTarget;               // "recorded" | "loaded" | null
+        private readonly List<string> _annDisplay = new List<string>();
+        private string _previewShows;                    // "recipe" | "recorded" | "loaded" | null
+
         public SignalLabWindow(PerformanceProfile profile)
         {
             InitializeComponent();
@@ -70,6 +78,12 @@ namespace Enf.OcsFFT.App.Views
 
             _tones.Add(new ToneRow());
             ToneList.ItemsSource = _tones;
+
+            foreach (SignalPreset preset in SignalPresets.All)
+            {
+                PresetCombo.Items.Add(preset.Name);
+            }
+            PresetCombo.SelectedIndex = 0;
 
             _playTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
@@ -101,6 +115,124 @@ namespace Enf.OcsFFT.App.Views
             KindCombo.SelectedIndex = 2;   // Arbitrary
             SampleRateBox.Text = sampleRateHz.ToString("0.###", CultureInfo.InvariantCulture);
 
+            ArbTableBox.Text = FormatTable(table);
+            UpdateValidation();
+            UpdateArbCount();
+        }
+
+        // ==================================================================
+        // Preset library (stage 3.8)
+        // ==================================================================
+        private void OnPresetSelected(object sender, SelectionChangedEventArgs e)
+        {
+            int index = PresetCombo.SelectedIndex;
+            if (index < 0 || index >= SignalPresets.All.Length) return;
+            PresetDescription.Text = SignalPresets.All[index].Description;
+        }
+
+        private void OnLoadPreset(object sender, RoutedEventArgs e)
+        {
+            int index = PresetCombo.SelectedIndex;
+            if (index < 0 || index >= SignalPresets.All.Length) return;
+            SignalPreset preset = SignalPresets.All[index];
+            ApplyRecipeToForm(preset.Recipe);
+            UpdateStatus("preset loaded: " + preset.Name);
+        }
+
+        /// <summary>Load a recipe into every editor field (the inverse of BuildRecipe).</summary>
+        private void ApplyRecipeToForm(SignalRecipe recipe)
+        {
+            KindCombo.SelectedIndex = KindToIndex(recipe.Kind);
+            SampleRateBox.Text = Num(recipe.SampleRateHz);
+
+            switch (recipe.Kind)
+            {
+                case SignalRecipeKind.Sweep:
+                    SweepStartBox.Text = Num(recipe.SweepStartHz);
+                    SweepEndBox.Text = Num(recipe.SweepEndHz);
+                    SweepPeriodBox.Text = Num(recipe.SweepPeriodSec);
+                    SweepModeCombo.SelectedIndex = recipe.SweepMode == SweepMode.Exponential ? 1 : 0;
+                    break;
+
+                case SignalRecipeKind.Arbitrary:
+                    ArbTableBox.Text = FormatTable(recipe.Table);
+                    break;
+
+                case SignalRecipeKind.Am:
+                case SignalRecipeKind.Fm:
+                    CarrierBox.Text = Num(recipe.CarrierHz);
+                    CarrierAmpBox.Text = Num(recipe.CarrierAmplitude);
+                    DepthBox.Text = Num(recipe.Depth);
+                    DeviationBox.Text = Num(recipe.DeviationHz);
+                    if (recipe.Modulator != null && recipe.Modulator.Tones.Count > 0)
+                    {
+                        ModFreqBox.Text = Num(recipe.Modulator.Tones[0].FrequencyHz);
+                        ModAmpBox.Text = Num(recipe.Modulator.Tones[0].Amplitude);
+                    }
+                    break;
+
+                case SignalRecipeKind.Pwm:
+                    PwmFreqBox.Text = Num(recipe.PwmFrequencyHz);
+                    PwmDutyBox.Text = Num(recipe.PwmDuty);
+                    break;
+
+                default: // Tones
+                    DcBox.Text = Num(recipe.DcOffset);
+                    NoiseBox.Text = Num(recipe.NoiseRms);
+                    SeedBox.Text = recipe.Seed.ToString(CultureInfo.InvariantCulture);
+                    _tones.Clear();
+                    foreach (ToneRecipe tone in recipe.Tones)
+                    {
+                        _tones.Add(new ToneRow
+                        {
+                            FrequencyText = Num(tone.FrequencyHz),
+                            AmplitudeText = Num(tone.Amplitude),
+                            PhaseText = Num(tone.PhaseDeg),
+                            DutyText = Num(tone.Duty),
+                            ShapeIndex = IndexFromShape(tone.Shape)
+                        });
+                    }
+                    if (_tones.Count == 0) _tones.Add(new ToneRow());
+                    break;
+            }
+
+            UpdateValidation();
+            UpdateArbCount();
+        }
+
+        private static int KindToIndex(SignalRecipeKind kind)
+        {
+            switch (kind)
+            {
+                case SignalRecipeKind.Sweep: return 1;
+                case SignalRecipeKind.Arbitrary: return 2;
+                case SignalRecipeKind.Am: return 3;
+                case SignalRecipeKind.Fm: return 4;
+                case SignalRecipeKind.Pwm: return 5;
+                default: return 0;
+            }
+        }
+
+        private static int IndexFromShape(WaveShape shape)
+        {
+            switch (shape)
+            {
+                case WaveShape.Square: return 1;
+                case WaveShape.Triangle: return 2;
+                case WaveShape.Sawtooth: return 3;
+                default: return 0;
+            }
+        }
+
+        private static string Num(double value)
+        {
+            return value.ToString("0.######", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Table text: round-trippable "R" numbers, 16 per line.</summary>
+        private static string FormatTable(double[] table)
+        {
+            if (table == null || table.Length == 0) return "";
             var sb = new StringBuilder(table.Length * 14);
             for (int i = 0; i < table.Length; i++)
             {
@@ -110,9 +242,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 sb.Append(table[i].ToString("R", CultureInfo.InvariantCulture));
             }
-            ArbTableBox.Text = sb.ToString();
-            UpdateValidation();
-            UpdateArbCount();
+            return sb.ToString();
         }
 
         // ==================================================================
@@ -281,6 +411,8 @@ namespace Enf.OcsFFT.App.Views
             }
 
             StopPlay();
+            _previewShows = "recipe";
+            PreviewChart.ClearMarkers();
             try
             {
                 ISampleSource source = SignalFactory.Create(recipe);
@@ -317,6 +449,8 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 _playSource = SignalFactory.Create(recipe);
+                _previewShows = null;
+                PreviewChart.ClearMarkers();
                 PreviewChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
                 _playTimer.Start();
                 _playing = true;
@@ -354,6 +488,8 @@ namespace Enf.OcsFFT.App.Views
         {
             StopPlay();
             PreviewChart.ClearAll();
+            PreviewChart.ClearMarkers();
+            _previewShows = null;
             PreviewStatus.Text = "";
             UpdateStatus("cleared");
         }
@@ -380,6 +516,11 @@ namespace Enf.OcsFFT.App.Views
             }
 
             StopPlay();
+            _previewShows = null;
+            PreviewChart.ClearMarkers();
+            _annotations = new CaptureAnnotations();
+            _annotationsTarget = "recorded";
+            RefreshAnnUi();
             RecordButton.IsEnabled = false;
             SaveButton.IsEnabled = false;
             RecordStatus.Text = "Recording…";
@@ -464,7 +605,10 @@ namespace Enf.OcsFFT.App.Views
                     Samples = _recordedSnapshot.Samples,
                     CreatedUtc = DateTime.UtcNow,
                     SourceType = "recipe/" + _recordedRecipe.Kind.ConfigValue(),
-                    SourceParams = _recordedRecipe.ToDict()
+                    SourceParams = _recordedRecipe.ToDict(),
+                    // Annotations travel with their own capture only — a set
+                    // built on a different (loaded) capture never leaks in.
+                    Annotations = _annotationsTarget == "recorded" ? _annotations : null
                 };
                 CaptureFile.Save(dialog.FileName, data);
                 RecordStatus.Text = "Saved " + dialog.FileName;
@@ -491,6 +635,9 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 _loadedCapture = CaptureFile.Load(dialog.FileName);
+                _annotations = _loadedCapture.Annotations ?? new CaptureAnnotations();
+                _annotationsTarget = "loaded";
+                RefreshAnnUi();
                 LoadedInfo.Text = dialog.FileName + "\n" +
                                   _loadedCapture.Samples.Length + " samples @ " +
                                   _loadedCapture.SampleRateHz.ToString("0.##") + " Hz · " +
@@ -513,12 +660,191 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_loadedCapture == null) return;
             StopPlay();
+            _previewShows = "loaded";
             PreviewChart.SetLineData(0, _loadedCapture.Samples, _loadedCapture.SampleRateHz,
                 _profile.ScopeMaxPointsPerRender);
+            RefreshAnnMarkers();
             PreviewStatus.Text = "capture: " + _loadedCapture.SourceType;
             UpdateStatus("showing " + Format.Points((int)Math.Min(int.MaxValue, _loadedCapture.Samples.Length)) +
                          " loaded samples (display-decimated to " +
                          Format.Points(_profile.ScopeMaxPointsPerRender) + ")");
+        }
+
+        // ==================================================================
+        // Capture annotations (stage 3.8): points + regions on the current
+        // capture, drawn as chart markers, persisted in the .enfcap header.
+        // ==================================================================
+        private double AnnDurationSeconds()
+        {
+            if (_annotationsTarget == "loaded" && _loadedCapture != null)
+            {
+                return _loadedCapture.Samples.Length / _loadedCapture.SampleRateHz;
+            }
+            if (_annotationsTarget == "recorded" && _recordedSnapshot != null && _recordedRecipe != null)
+            {
+                return _recordedSnapshot.Samples.Length / _recordedRecipe.SampleRateHz;
+            }
+            return -1;
+        }
+
+        private void OnAddPointAnn(object sender, RoutedEventArgs e)
+        {
+            double duration = AnnDurationSeconds();
+            if (duration < 0)
+            {
+                AnnHint.Text = "Record or open a capture first — annotations belong to a capture.";
+                return;
+            }
+            double t;
+            if (!double.TryParse((AnnPointBox.Text ?? "").Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out t))
+            {
+                AnnHint.Text = "Point time must be a number (seconds).";
+                return;
+            }
+            string label = (AnnLabelBox.Text ?? "").Trim();
+            if (label.Length == 0)
+            {
+                AnnHint.Text = "Annotations need a label.";
+                return;
+            }
+
+            var candidate = CloneAnnotations();
+            candidate.AddPoint(t, label);
+            string error = candidate.Validate(duration);
+            if (error != null)
+            {
+                AnnHint.Text = error;
+                return;
+            }
+            _annotations = candidate;
+            AnnLabelBox.Text = "";
+            RefreshAnnUi();
+        }
+
+        private void OnAddRegionAnn(object sender, RoutedEventArgs e)
+        {
+            double duration = AnnDurationSeconds();
+            if (duration < 0)
+            {
+                AnnHint.Text = "Record or open a capture first — annotations belong to a capture.";
+                return;
+            }
+            double start, end;
+            if (!double.TryParse((AnnStartBox.Text ?? "").Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out start)
+                || !double.TryParse((AnnEndBox.Text ?? "").Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out end))
+            {
+                AnnHint.Text = "Region start/end must be numbers (seconds).";
+                return;
+            }
+            string label = (AnnLabelBox.Text ?? "").Trim();
+            if (label.Length == 0)
+            {
+                AnnHint.Text = "Annotations need a label.";
+                return;
+            }
+
+            var candidate = CloneAnnotations();
+            candidate.AddRegion(start, end, label);
+            string error = candidate.Validate(duration);
+            if (error != null)
+            {
+                AnnHint.Text = error;
+                return;
+            }
+            _annotations = candidate;
+            AnnLabelBox.Text = "";
+            RefreshAnnUi();
+        }
+
+        private void OnRemoveAnn(object sender, RoutedEventArgs e)
+        {
+            int index = AnnList.SelectedIndex;
+            if (index < 0 || index >= _annDisplay.Count) return;
+            if (index < _annotations.Points.Count)
+            {
+                _annotations.Points.RemoveAt(index);
+            }
+            else
+            {
+                _annotations.Regions.RemoveAt(index - _annotations.Points.Count);
+            }
+            RefreshAnnUi();
+        }
+
+        private void OnClearAnn(object sender, RoutedEventArgs e)
+        {
+            _annotations = new CaptureAnnotations();
+            RefreshAnnUi();
+        }
+
+        private CaptureAnnotations CloneAnnotations()
+        {
+            var clone = new CaptureAnnotations();
+            clone.Points.AddRange(_annotations.Points);
+            clone.Regions.AddRange(_annotations.Regions);
+            return clone;
+        }
+
+        /// <summary>Rebuild the annotation list + markers to match the model.</summary>
+        private void RefreshAnnUi()
+        {
+            _annDisplay.Clear();
+            foreach (CaptureAnnotation point in _annotations.Points)
+            {
+                _annDisplay.Add("Point  " + point.TimeSeconds.ToString("0.####", CultureInfo.InvariantCulture)
+                    + " s — " + point.Label);
+            }
+            foreach (CaptureRegion region in _annotations.Regions)
+            {
+                _annDisplay.Add("Region " + region.StartSeconds.ToString("0.####", CultureInfo.InvariantCulture)
+                    + "–" + region.EndSeconds.ToString("0.####", CultureInfo.InvariantCulture)
+                    + " s — " + region.Label);
+            }
+            AnnList.ItemsSource = null;
+            AnnList.ItemsSource = _annDisplay.ToArray();
+            AnnHint.Text = _annotationsTarget == null
+                ? "record or open a capture first — annotations belong to a capture"
+                : _annotations.Count + " annotation" + (_annotations.Count == 1 ? "" : "s")
+                  + " on the " + (_annotationsTarget == "loaded" ? "loaded" : "recorded") + " capture"
+                  + (_annotations.Count > 0 ? " — saved with Save .enfcap…" : "");
+            RefreshAnnMarkers();
+        }
+
+        /// <summary>Draw markers only when the chart is showing THIS capture.</summary>
+        private void RefreshAnnMarkers()
+        {
+            if (_previewShows == null || _previewShows != _annotationsTarget)
+            {
+                return;
+            }
+            PreviewChart.ClearMarkers();
+            if (_annotations.Points.Count > 0)
+            {
+                var times = new double[_annotations.Points.Count];
+                var labels = new string[_annotations.Points.Count];
+                for (int i = 0; i < times.Length; i++)
+                {
+                    times[i] = _annotations.Points[i].TimeSeconds;
+                    labels[i] = _annotations.Points[i].Label;
+                }
+                PreviewChart.SetPointMarkers(times, labels);
+            }
+            if (_annotations.Regions.Count > 0)
+            {
+                var starts = new double[_annotations.Regions.Count];
+                var ends = new double[_annotations.Regions.Count];
+                var labels = new string[_annotations.Regions.Count];
+                for (int i = 0; i < starts.Length; i++)
+                {
+                    starts[i] = _annotations.Regions[i].StartSeconds;
+                    ends[i] = _annotations.Regions[i].EndSeconds;
+                    labels[i] = _annotations.Regions[i].Label;
+                }
+                PreviewChart.SetRegionMarkers(starts, ends, labels);
+            }
         }
 
         // ==================================================================

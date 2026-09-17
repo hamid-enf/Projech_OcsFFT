@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–4.2 ✅ · 5.1–5.5 ✅ (5.5 accepted R34) · **3.7 arb-waveform editor delivered (R34, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **439/0** without the DLL incl. the SKIPPED line, **451/0** with; console: **461/473** — first line `build R35 · 2026-09-17 · stage 3.7`) → self-test re-run (the R35 CSV fix: 439/0 expected) → arb-editor walkthrough (expression · points · WAV/CSV import · Send to Signal Lab) → report. Then stage 3.8 (Signal Lab v2 + workbench shell), 4.3–4.6 (scope completion), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
+| **Phase** | 0–4.2 ✅ · 5.1–5.5 ✅ · 3.7 ✅ (R35 CSV fix accepted) · **3.8 Signal Lab v2 delivered (R36, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **462/0** without the DLL incl. the SKIPPED line, **474/0** with; console: **484/496** — first line `build R36 · 2026-09-17 · stage 3.8`) → Signal Lab v2 walkthrough (preset library · annotations + markers · Save/Open .enfcap with annotations) → report. Then stage 3.9 (workbench shell + Busy arbitration), 4.3–4.6 (scope completion), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1009,6 +1009,25 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF: pull → rebuild → self-test re-run (439/0 expected, first line `build R35 · 2026-09-17 · stage 3.7`) → finish the 3.7 walkthrough (expression, points + interpolation modes, WAV/CSV import, Send to Signal Lab → Play/Record).
 2. Arena: stage 3.8 — Signal Lab v2 (multitone preset library, annotations, null-output routing) + the workbench shell (instrument tabs, Busy arbitration).
+
+## Session 3.33 — 2026-09-17 — "R36: stage 3.8 — Signal Lab v2 (presets · annotations · honest output routing)"
+
+**ENF:** "خب اکییه بریم ادامه" — R35 accepted (CSV fix), go-ahead for the next item.
+
+**Done — stage 3.8**
+1. `Core/Signals/SignalPresets` — 14 presets covering every recipe kind, incl. the FFT-demo twin (provenance: same tones + noise seed 0x454E46 as the analyzer demo, recordable end-to-end) and a damped-sine ARBITRARY table built at startup by the 3.7 expression composer (`sin(2*pi*1000*t)*exp(-3*t)`, 48k samples; mirror-verified at n=0/16/47999).
+2. `Core/Capture/CaptureAnnotations` — points + regions, JSON round-trip, defensive entry-skipping, duration validation. Persisted in .enfcap under the OPTIONAL `annotations` header key: pre-3.8 files load as null; `Save` REFUSES marks outside the real span (data-integrity rule — found while writing the test: my first test file had 0.5 s marks on a 0.008 s capture).
+3. Façade markers — `SimpleLineChart.SetPointMarkers/SetRegionMarkers/ClearMarkers`. SciChart v8 annotation API verified from the shipped XML docs before writing (VerticalLineAnnotation/TextAnnotation, AnnotationBase.X1/Y1/CoordinateMode, LineAnnotationBase.Stroke/StrokeDashArray, AnchorPoint anchors, ISciChartSurface.Annotations; `CoordinateMode.RelativeY` = X in data seconds + Y a viewport fraction — labels pinned near the top regardless of Y range). Brushes frozen.
+4. Signal Lab UI: PRESET LIBRARY (combo + description + Load preset; `ApplyRecipeToForm` is the complete inverse of `BuildRecipe` — verified field-by-field), ANNOTATIONS panel (add point/region with labels, list, remove/clear; markers drawn when the preview shows THAT capture; the annotation set is bound to its capture — a loaded capture's marks can never be saved into a recorded one), OUTPUT ROUTING (null sink; device output disabled until Phase 7 — R21 honesty).
+5. `SignalLabV2Tests` (+23): preset count/uniqueness/Find, every-preset validation + 256-sample build + determinism, DTMF/demo/damped spot values, annotation counts/validation/Json round-trip/corrupt-entry skipping, .enfcap with/without/empty annotations, save-rejection outside span. Suite: **in-app 462/0 without DLL, 474/0 with; console 484/496**.
+
+**Risks / known gaps**
+- `TextAnnotation.Foreground` is a WPF-inherited property (not in the assembly XML docs) — accepted risk, isolated to two lines in the façade; if the build objects, delete the two Foreground assignments.
+- The workbench shell (instrument tabs + Busy arbitration) deliberately moved to its own stage 3.9 — it touches MainWindow and deserves a clean round.
+
+**Next session should**
+1. ENF hands-on: self-test (462/0 expected, first line `build R36 · 2026-09-17 · stage 3.8`); preset walkthrough (load Two-tone / DTMF / Damped → Preview each); record 1 s → add a point + region annotation → Save .enfcap → Open it back → annotations + markers return.
+2. Arena: stage 3.9 — the workbench shell: instrument rail in MainWindow, busy-state reporting (Signal Lab recording, scope running), Busy arbitration rules.
 
 ---
 

@@ -12,8 +12,10 @@
 // =====================================================================
 
 using System;
+using System.Windows.Media;
 using System.Windows.Controls;
 using SciChart.Charting.Model.DataSeries;
+using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
 using SciChart.Charting.Visuals.RenderableSeries;
 
@@ -148,6 +150,106 @@ namespace Enf.OcsFFT.Charting.Views
                 _streamPosition[i] = 0;
             }
             _streaming = false;
+        }
+
+        // ------------------------------------------------------------------
+        // Annotations (stage 3.8): point + region markers. API verified
+        // against the shipped v8 XML docs: VerticalLineAnnotation /
+        // TextAnnotation, AnnotationBase.X1/Y1/CoordinateMode,
+        // LineAnnotationBase.Stroke/StrokeThickness/StrokeDashArray,
+        // AnchorPointAnnotation anchors, ISciChartSurface.Annotations.
+        // CoordinateMode.RelativeY = X in data seconds, Y a 0..1 viewport
+        // fraction (labels pinned near the top regardless of Y range).
+        // ------------------------------------------------------------------
+        private static readonly SolidColorBrush MarkerLineBrush = CreateFrozen(0xD8, 0xD8, 0xDC);
+        private static readonly SolidColorBrush MarkerRegionBrush = CreateFrozen(0xFF, 0x7A, 0x00);
+        private static readonly SolidColorBrush MarkerTextBrush = CreateFrozen(0xE8, 0xE8, 0xEC);
+
+        private static SolidColorBrush CreateFrozen(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>
+        /// Draw point markers: one dashed vertical line per time position
+        /// with its label pinned near the top of the viewport. ADDITIVE —
+        /// call <see cref="ClearMarkers"/> first for a clean slate.
+        /// </summary>
+        public void SetPointMarkers(double[] times, string[] labels)
+        {
+            if (times == null || labels == null) throw new ArgumentNullException("times");
+            if (times.Length != labels.Length)
+            {
+                throw new ArgumentException("times/labels must have equal length.");
+            }
+            for (int i = 0; i < times.Length; i++)
+            {
+                Chart.Annotations.Add(new VerticalLineAnnotation
+                {
+                    X1 = times[i],
+                    Stroke = MarkerLineBrush,
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 4, 3 }
+                });
+                Chart.Annotations.Add(new TextAnnotation
+                {
+                    CoordinateMode = AnnotationCoordinateMode.RelativeY,
+                    X1 = times[i],
+                    Y1 = 0.02,
+                    Text = labels[i] ?? "",
+                    Foreground = MarkerTextBrush,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Top
+                });
+            }
+        }
+
+        /// <summary>
+        /// Draw region markers: dashed orange lines at start/end plus the
+        /// label centred above the middle of the region.
+        /// </summary>
+        public void SetRegionMarkers(double[] starts, double[] ends, string[] labels)
+        {
+            if (starts == null || ends == null || labels == null) throw new ArgumentNullException("starts");
+            if (starts.Length != ends.Length || starts.Length != labels.Length)
+            {
+                throw new ArgumentException("starts/ends/labels must have equal length.");
+            }
+            for (int i = 0; i < starts.Length; i++)
+            {
+                Chart.Annotations.Add(new VerticalLineAnnotation
+                {
+                    X1 = starts[i],
+                    Stroke = MarkerRegionBrush,
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 2, 3 }
+                });
+                Chart.Annotations.Add(new VerticalLineAnnotation
+                {
+                    X1 = ends[i],
+                    Stroke = MarkerRegionBrush,
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 2, 3 }
+                });
+                Chart.Annotations.Add(new TextAnnotation
+                {
+                    CoordinateMode = AnnotationCoordinateMode.RelativeY,
+                    X1 = 0.5 * (starts[i] + ends[i]),
+                    Y1 = 0.02,
+                    Text = labels[i] ?? "",
+                    Foreground = MarkerRegionBrush,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Top
+                });
+            }
+        }
+
+        /// <summary>Remove every annotation from the chart.</summary>
+        public void ClearMarkers()
+        {
+            Chart.Annotations.Clear();
         }
 
         /// <summary>

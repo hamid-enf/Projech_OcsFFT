@@ -2703,4 +2703,190 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Signal Lab v2 (stage 3.8): preset library + capture annotations.
+    // Preset table values verified by the Python mirror; annotation
+    // round-trips go through the app's own Json stack.
+    // ====================================================================
+    internal static class SignalLabV2Tests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Signal Lab v2 (presets + annotations)");
+
+            // --------------------------------------------------------------
+            // Preset library.
+            // --------------------------------------------------------------
+            SelfTest.CheckEqual(14, SignalPresets.All.Length, "preset library has 14 entries");
+            var names = new HashSet<string>();
+            bool unique = true;
+            foreach (SignalPreset preset in SignalPresets.All)
+            {
+                if (!names.Add(preset.Name)) unique = false;
+            }
+            SelfTest.Check(unique, "preset names are unique");
+            SelfTest.Check(SignalPresets.Find("Two-tone 1k + 3k") != null
+                && SignalPresets.Find("no such preset") == null,
+                "Find resolves exact names, null on unknown");
+
+            bool allValid = true, allBuild = true, allDeterministic = true;
+            string firstProblem = null;
+            foreach (SignalPreset preset in SignalPresets.All)
+            {
+                if (preset.Recipe.Validate() != null)
+                {
+                    allValid = false;
+                    firstProblem = preset.Name + ": " + preset.Recipe.Validate();
+                    break;
+                }
+                ISampleSource source = SignalFactory.Create(preset.Recipe);
+                double[] a = source.Generate(256);
+                double[] b = SignalFactory.Create(preset.Recipe).Generate(256);
+                if (a.Length != 256) { allBuild = false; firstProblem = preset.Name + ": short Generate"; break; }
+                for (int i = 0; i < 256; i++)
+                {
+                    if (a[i] != b[i]) { allDeterministic = false; firstProblem = preset.Name; break; }
+                }
+                if (!allBuild || !allDeterministic) break;
+            }
+            SelfTest.Check(allValid, "every preset passes recipe validation", firstProblem);
+            SelfTest.Check(allBuild, "every preset factory-builds and generates 256 samples", firstProblem);
+            SelfTest.Check(allDeterministic, "every preset is deterministic across rebuilds", firstProblem);
+
+            SignalPreset dtmf = SignalPresets.Find("DTMF digit 1");
+            SelfTest.Check(dtmf.Recipe.Tones.Count == 2
+                && dtmf.Recipe.Tones[0].FrequencyHz == 697
+                && dtmf.Recipe.Tones[1].FrequencyHz == 1209,
+                "DTMF preset carries the 697 + 1209 Hz pair");
+            SignalPreset demo = SignalPresets.Find("FFT demo twin");
+            SelfTest.Check(demo.Recipe.Tones.Count == 3
+                && demo.Recipe.NoiseRms == 0.001 && demo.Recipe.Seed == 0x454E46,
+                "FFT demo twin reproduces the analyzer demo (1k + 2% H2 + 5% H3 + noise seed)");
+            SignalPreset damped = SignalPresets.Find("Damped 1 kHz (arb)");
+            SelfTest.Check(damped.Recipe.Kind == SignalRecipeKind.Arbitrary
+                && damped.Recipe.Table.Length == 48000
+                && damped.Recipe.Table[0] == 0.0
+                && Math.Abs(damped.Recipe.Table[16] - 0.865159811249055) < 1e-12
+                && Math.Abs(damped.Recipe.Table[47999] - (-0.006498922625864)) < 1e-12,
+                "damped preset table matches the expression mirror (n=0/16/47999)");
+
+            // --------------------------------------------------------------
+            // Capture annotations: model + validation.
+            // --------------------------------------------------------------
+            var ann = new CaptureAnnotations();
+            ann.AddPoint(0.5, "click");
+            ann.AddRegion(0.1, 0.2, "burst");
+            SelfTest.Check(ann.Count == 2 && ann.Points.Count == 1 && ann.Regions.Count == 1,
+                "annotation set counts points + regions");
+            SelfTest.Check(ann.Validate(1.0) == null, "valid annotation set passes (duration 1 s)");
+            SelfTest.Check(new CaptureAnnotations().Validate(0) != null,
+                "validation rejects a non-positive duration");
+
+            var outOfRange = new CaptureAnnotations();
+            outOfRange.AddPoint(1.5, "late");
+            SelfTest.Check(outOfRange.Validate(1.0) != null, "point outside the capture rejected");
+            var reversed = new CaptureAnnotations();
+            reversed.AddRegion(0.8, 0.2, "backwards");
+            SelfTest.Check(reversed.Validate(1.0) != null, "region with start > end rejected");
+            var blank = new CaptureAnnotations();
+            blank.AddPoint(0.5, "   ");
+            SelfTest.Check(blank.Validate(1.0) != null, "blank label rejected");
+
+            // --------------------------------------------------------------
+            // JSON round-trip through the app's own stack.
+            // --------------------------------------------------------------
+            string json = Json.Write(ann.ToDict());
+            CaptureAnnotations back = CaptureAnnotations.FromDict(Json.Read(json));
+            SelfTest.Check(back != null && back.Count == 2
+                && back.Points[0].TimeSeconds == 0.5 && back.Points[0].Label == "click"
+                && back.Regions[0].StartSeconds == 0.1 && back.Regions[0].EndSeconds == 0.2
+                && back.Regions[0].Label == "burst",
+                "annotations round-trip through Json (boxed-number safe)");
+            SelfTest.Check(CaptureAnnotations.FromDict(null) == null
+                && CaptureAnnotations.FromDict("not a dict") == null,
+                "FromDict is null-safe on non-dict input");
+
+            var corrupt = new Dictionary<string, object>
+            {
+                { "points", new List<object>
+                    {
+                        new Dictionary<string, object> { { "t", 0.25 }, { "label", "ok" } },
+                        "not-a-dict",
+                        new Dictionary<string, object> { { "t", -5 }, { "label", "bad time" } },
+                        new Dictionary<string, object> { { "t", 0.5 }, { "label", "" } }
+                    }
+                },
+                { "regions", new List<object>()
+                    }
+            };
+            CaptureAnnotations repaired = CaptureAnnotations.FromDict(corrupt);
+            SelfTest.Check(repaired != null && repaired.Count == 1
+                && repaired.Points[0].Label == "ok",
+                "corrupt annotation entries are skipped, valid ones survive");
+            var badRegion = new Dictionary<string, object>
+            {
+                { "regions", new List<object>
+                    {
+                        new Dictionary<string, object> { { "start", 0.9 }, { "end", 0.1 }, { "label", "reversed" } }
+                    }
+                }
+            };
+            SelfTest.Check(CaptureAnnotations.FromDict(badRegion).Count == 0,
+                "reversed region entry skipped on load");
+
+            // --------------------------------------------------------------
+            // .enfcap persistence: with, without, and round-trip.
+            // --------------------------------------------------------------
+            string path = Path.Combine(Path.GetTempPath(), "enf-ann-" + Guid.NewGuid().ToString("N") + ".enfcap");
+            try
+            {
+                // 8 samples @ 1 kHz -> a 0.008 s capture; annotations INSIDE.
+                var fileAnn = new CaptureAnnotations();
+                fileAnn.AddPoint(0.005, "click");
+                fileAnn.AddRegion(0.001, 0.003, "burst");
+                var data = new CaptureData
+                {
+                    SampleRateHz = 1000,
+                    Samples = new double[] { 0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5 },
+                    CreatedUtc = DateTime.UtcNow,
+                    SourceType = "synthetic/test",
+                    Annotations = fileAnn
+                };
+                CaptureFile.Save(path, data);
+                CaptureData loaded = CaptureFile.Load(path);
+                SelfTest.Check(loaded.Annotations != null && loaded.Annotations.Count == 2
+                    && loaded.Annotations.Points[0].Label == "click"
+                    && loaded.Annotations.Points[0].TimeSeconds == 0.005
+                    && loaded.Annotations.Regions[0].StartSeconds == 0.001,
+                    ".enfcap round-trips annotations in the header");
+
+                // Marks pointing outside the real span are refused at save.
+                var beyond = new CaptureAnnotations();
+                beyond.AddPoint(5.0, "nowhere");
+                data.Annotations = beyond;
+                SelfTest.CheckThrows<ArgumentException>(
+                    delegate { CaptureFile.Save(path, data); },
+                    "save refuses annotations outside the capture span");
+
+                // Pre-3.8 file (no annotations) loads with null — compat.
+                data.Annotations = null;
+                CaptureFile.Save(path, data);
+                CaptureData plain = CaptureFile.Load(path);
+                SelfTest.Check(plain.Annotations == null && plain.Samples.Length == 8,
+                    "annotation-less .enfcap loads with null annotations (v1 compat)");
+
+                // Empty annotation set is NOT written (header stays lean).
+                data.Annotations = new CaptureAnnotations();
+                CaptureFile.Save(path, data);
+                CaptureData empty = CaptureFile.Load(path);
+                SelfTest.Check(empty.Annotations == null,
+                    "empty annotation set is not written to the header");
+            }
+            finally
+            {
+                try { File.Delete(path); } catch (IOException) { }
+            }
+        }
+    }
+
 }

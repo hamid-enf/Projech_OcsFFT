@@ -297,6 +297,41 @@ round-trippable):
   three interpolations, boundary fill, WAV scales for every bit depth,
   stereo-first-channel, all rejection paths, CSV rules + round-trip.
 
+
+### 10.2 Signal Lab v2 — presets, annotations, output routing (stage 3.8, Session 3.33)
+
+* `Core/Signals/SignalPresets` — 14 named test-signal presets, each a
+  plain editable `SignalRecipe` (two-tone linearity, DTMF, chord,
+  sweeps, AM/FM, PWM, seeded noise, the FFT-demo twin, and a damped
+  sine whose table is built by the 3.7 expression composer).
+  Self-test: every preset validates, factory-builds, generates 256
+  samples and is deterministic across rebuilds.
+* `Core/Capture/CaptureAnnotations` — the annotation model: points
+  (t, label) + regions (start, end, label). `Validate(duration)`
+  enforces inside-the-capture times, ordered regions, non-blank
+  labels; `ToDict/FromDict` round-trip through the app Json stack;
+  malformed ENTRIES are skipped on load (metadata never bricks the
+  waveform — the corrupt-button-entry precedent).
+* `.enfcap` persistence — the OPTIONAL `annotations` header key:
+  written only when non-empty; `CaptureFile.Save` REFUSES annotations
+  outside the real capture span (data-integrity rule); pre-3.8 files
+  load with `Annotations = null`; older builds simply ignore the key.
+* Chart façade markers — `SimpleLineChart.SetPointMarkers /
+  SetRegionMarkers / ClearMarkers` (VerticalLineAnnotation +
+  TextAnnotation; `CoordinateMode.RelativeY` pins labels near the top
+  of the viewport regardless of the Y range; frozen brushes; API
+  verified against the shipped v8 XML documentation).
+* Signal Lab UI — preset combo + "Load preset" (ApplyRecipeToForm is
+  the full inverse of BuildRecipe: kind, rate, tone rows, sweep,
+  table, carrier/modulator, PWM); ANNOTATIONS panel with list and
+  remove/clear; markers drawn only while the preview shows THAT
+  capture; the annotation set is bound to its own capture (recorded
+  or loaded) and never leaks between them.
+* OUTPUT ROUTING — a null sink today, honestly: "Device output —
+  arrives with the Phase 7 transport" is visible but disabled. The
+  product computes on the hardware (R21 directive); nothing pretends
+  to output before the transport exists.
+
 ## 11. Instrument views — scope (Phase 4, Session 3.10)
 
 **Analog oscilloscope** (`App/Views/OscilloscopeWindow`, chart façade

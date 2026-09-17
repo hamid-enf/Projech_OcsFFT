@@ -44,6 +44,12 @@ namespace Enf.OcsFFT.Core.Capture
         public string SourceType;
         public Dictionary<string, object> SourceParams;
         public int SchemaVersion;
+
+        /// <summary>
+        /// Stage 3.8: optional annotations (points + regions). Written to the
+        /// header only when non-empty; absent on load for pre-3.8 files.
+        /// </summary>
+        public CaptureAnnotations Annotations;
     }
 
     public static class CaptureFile
@@ -77,6 +83,20 @@ namespace Enf.OcsFFT.Core.Capture
                 { "checksum_fn", "fnv1a64" },
                 { "payload_checksum", checksum }
             };
+            if (data.Annotations != null && data.Annotations.Count > 0)
+            {
+                // Data-integrity rule: annotations must lie inside the real
+                // capture span — refuse to write marks that point nowhere.
+                string annError = data.Annotations.Validate(
+                    (double)data.Samples.Length / data.SampleRateHz);
+                if (annError != null)
+                {
+                    throw new ArgumentException("Capture annotations invalid: " + annError);
+                }
+                // Optional key: pre-3.8 builds ignore it; files without it
+                // load with Annotations = null (backward + forward compatible).
+                header["annotations"] = data.Annotations.ToDict();
+            }
             byte[] headerBytes = new UTF8Encoding(false).GetBytes(Json.Write(header));
 
             using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write))
@@ -161,6 +181,7 @@ namespace Enf.OcsFFT.Core.Capture
                 SourceType = Dicts.AsString(header, "source_type", ""),
                 SourceParams = Dicts.Get(header, "source_params") as Dictionary<string, object>
                                ?? new Dictionary<string, object>(),
+                Annotations = CaptureAnnotations.FromDict(Dicts.Get(header, "annotations")),
                 SchemaVersion = version
             };
         }
