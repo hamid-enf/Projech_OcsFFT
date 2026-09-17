@@ -1392,6 +1392,21 @@ Verified readings (mirror = ENF, digit for digit):
 1. ENF: `git pull` → Rebuild → run the app → hover the grey "Native FFTA engine" checkbox (or run the self-test and read the native section) → the printed reason decides: DllNotFound → run the app from the clone the DLL was copied into (or re-run the bat there); BadImageFormat → rebuild the DLL from the "x86 Native Tools Command Prompt" (32-bit app). Also quick checks without rebuilding: Task Manager → Details → is Enf.OcsFFT.App marked "32 bit"? And `dir` the Enf.Ffta.dll next to the exe actually being run.
 2. Then the 5.6 hands-on walkthrough (native toggle → same spectrum as C#, CMSIS µs in the hint, BH refusal) and 5.7.
 
+## Session 3.57 — 2026-09-17 — "R58b: invisible tooltip + cached failure + the bat-ordering trap"
+
+**ENF state:** old clones deleted (git3 only now); his first-ever DLL builds all compiled clean (CMSIS twice, then — the trap — the OLD reference bat LAST, overwriting the full CMSIS DLL). App runs R58a; the toggle stayed grey and hovering showed nothing.
+
+**Root causes (two real bugs, both fixed in R58b):**
+1. WPF never shows a ToolTip on a DISABLED control without `ToolTipService.ShowOnDisabled` — the R58a diagnostic was invisible exactly where it was needed. Set on the checkbox.
+2. `FftaNative.IsAvailable` cached the FAILURE forever per process: an app started before the DLL existed never picked the DLL up. Now only success is cached; failures re-probe (cheap) so reopening the window after building the DLL is enough.
+3. Ordering rule for ENF (behavioural, no code): when both scripts exist, **build-ffta-dll-cmsis.bat must run LAST** (or alone) — the plain bat writes the same Enf.Ffta.dll without CMSIS/profiler.
+
+**Suite expectations unchanged** (620/0 no DLL, 640/0 reference DLL, 641/0 CMSIS DLL). BuildInfo R58b.
+
+**Next session should**
+1. ENF: `git pull` → re-run **build-ffta-dll-cmsis.bat** (to restore the CMSIS DLL) → Rebuild → restart the app → FFT Analyzer: the checkbox should now be tickable; tick → Demo → Analyze → hint "engine: FFTA native (CMSIS-DSP) — window … µs · FFT … µs". If still grey, the tooltip NOW shows the reason — send it.
+2. Then the 5.6 acceptance walkthrough and 5.7.
+
 ---
 
 <!-- Template for future sessions:

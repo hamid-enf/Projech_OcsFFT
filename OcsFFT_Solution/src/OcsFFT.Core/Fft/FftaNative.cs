@@ -57,33 +57,44 @@ namespace Enf.OcsFFT.Core.Fft
         {
             get
             {
-                if (_available == null) { bool unused = IsAvailable; }
+                if (_available != true) { bool unused = IsAvailable; }
                 return _unavailableReason;
             }
         }
 
-        /// <summary>True when Enf.Ffta.dll is loadable and answers the probe.</summary>
+        /// <summary>
+        /// True when Enf.Ffta.dll is loadable and answers the probe. Only
+        /// SUCCESS is cached: a failure re-probes on the next access, so
+        /// building the DLL and reopening the window picks it up without an
+        /// app restart (a failed probe is cheap — one DllNotFoundException).
+        /// </summary>
         public static bool IsAvailable
         {
             get
             {
-                if (_available == null)
+                if (_available != true)
                 {
                     try
                     {
-                        _available = FftaCs_Probe() == ProbeMagic;
-                        if (!_available.Value)
+                        if (FftaCs_Probe() == ProbeMagic)
+                        {
+                            _available = true;
+                            _unavailableReason = "";
+                        }
+                        else
                         {
                             _unavailableReason = "probe answered wrong magic (stale DLL?)";
+                            return false;
                         }
                     }
                     catch (Exception ex)
                     {
                         // DllNotFound (not built / different output folder),
                         // BadImageFormat (wrong bitness), EntryPointNotFound
-                        // (stale DLL) — all mean: not available. Remember WHY.
-                        _available = false;
+                        // (stale DLL) — all mean: not available. Remember WHY
+                        // and retry next time (never cache the failure).
                         _unavailableReason = ex.GetType().Name + ": " + ex.Message;
+                        return false;
                     }
                 }
                 return _available.Value;

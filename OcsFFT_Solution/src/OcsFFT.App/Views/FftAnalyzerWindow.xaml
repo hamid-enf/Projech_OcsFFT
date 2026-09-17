@@ -49,7 +49,8 @@
                          the DLL has it). Disabled with an explanation when
                          Enf.Ffta.dll is absent. -->
                     <CheckBox x:Name="NativeCheck" Content="Native FFTA engine" VerticalAlignment="Center"
-                              Margin="10,0,0,0" ToolTip="Compute the spectrum with the native FFTA DLL (CMSIS-DSP backend when available) instead of the C# mirror engine." />
+                              Margin="10,0,0,0" ToolTip="Compute the spectrum with the native FFTA DLL (CMSIS-DSP backend when available) instead of the C# mirror engine."
+                              ToolTipService.ShowOnDisabled="True" />
                     <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
                             IsEnabled="False" Click="OnExport" />
                 </StackPanel>
