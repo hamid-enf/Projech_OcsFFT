@@ -448,6 +448,41 @@ namespace Enf.OcsFFT.Charting.Views
             return value is double ? (double)value : 0.0;
         }
 
+        /// <summary>
+        /// Move existing cursor lines (absent pairs are untouched). The
+        /// pinned labels follow via the DP watchers and CursorMoved fires.
+        /// </summary>
+        public void MoveCursors(double timeA, double timeB, double voltageC, double voltageD)
+        {
+            if (_cursorLineA != null) _cursorLineA.X1 = timeA;
+            if (_cursorLineB != null) _cursorLineB.X1 = timeB;
+            if (_cursorLineC != null) _cursorLineC.Y1 = voltageC;
+            if (_cursorLineD != null) _cursorLineD.Y1 = voltageD;
+        }
+
+        /// <summary>
+        /// The current visible X range in data seconds; false when no
+        /// range is available yet. Defensive: readback surprises return
+        /// false instead of throwing.
+        /// </summary>
+        public bool TryGetVisibleXRange(out double min, out double max)
+        {
+            min = 0.0;
+            max = 0.0;
+            try
+            {
+                var axis = Chart.XAxis;
+                if (axis == null || axis.VisibleRange == null) return false;
+                min = Convert.ToDouble(axis.VisibleRange.Min);
+                max = Convert.ToDouble(axis.VisibleRange.Max);
+                return max > min;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         private void WatchCursor(AnnotationBase annotation, DependencyProperty property)
         {
             DependencyPropertyDescriptor descriptor =

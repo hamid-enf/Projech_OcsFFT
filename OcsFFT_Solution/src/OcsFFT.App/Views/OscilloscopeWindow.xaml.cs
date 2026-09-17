@@ -119,6 +119,19 @@ namespace Enf.OcsFFT.App.Views
         private double _cursorVoltC = -0.5;
         private double _cursorVoltD = 0.5;
 
+        // R47 — rolling-mode cursor slide: in rolling mode the X axis is
+        // ABSOLUTE time since Run, so fixed-position A/B cursors drift
+        // off-screen within seconds (the R46 hands-on finding). A/B now
+        // ride the live edge at a fixed offset; user drags suspend the
+        // slide briefly and re-anchor the offsets on release.
+        private bool _cursorOffsetsValid;
+        private double _cursorOffsetA;
+        private double _cursorOffsetB;
+        private int _cursorLastUserMove;
+        private bool _slidingCursors;
+        private bool _verticalWasOn;
+        private const int CursorDragHoldMs = 800;
+
         public OscilloscopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
@@ -306,6 +319,7 @@ namespace Enf.OcsFFT.App.Views
 
             _fps.Reset();
             _running = true;
+            _cursorOffsetsValid = false;   // R47: re-adopt cursor offsets for the new run
             RunButton.Content = "Stop";
             ConfigHint.Text = "";
             _streamTimer.Start();
@@ -624,6 +638,7 @@ namespace Enf.OcsFFT.App.Views
                 _fps.AddPoints(chunk.Length);
             }
 
+            SlideRollingCursors();   // R47: A/B ride the live edge
             UpdateCursorReadout();   // stage 4.4: values track the live stream
         }
 
@@ -850,7 +865,32 @@ namespace Enf.OcsFFT.App.Views
         private void OnCursorsChanged(object sender, RoutedEventArgs e)
         {
             if (CursorReadoutText == null) return; // during InitializeComponent
+
+            bool verticalOn = CursorsVerticalCheck.IsChecked == true;
+            if (verticalOn && !_verticalWasOn)
+            {
+                PlaceCursorsInDefaultPositions();
+            }
+            _verticalWasOn = verticalOn;
             ApplyCursors();
+        }
+
+        /// <summary>
+        /// Drop A/B inside the current view (40% / 60% of the visible X
+        /// span) so they are always born ON SCREEN — in rolling mode the
+        /// absolute-time axis has usually left the old positions far
+        /// behind. Offsets are re-adopted on the next stream tick.
+        /// </summary>
+        private void PlaceCursorsInDefaultPositions()
+        {
+            double min, max;
+            if (ScopeChart.TryGetVisibleXRange(out min, out max))
+            {
+                double span = max - min;
+                _cursorTimeA = min + 0.4 * span;
+                _cursorTimeB = min + 0.6 * span;
+            }
+            _cursorOffsetsValid = false;
         }
 
         private void ApplyCursors()
@@ -866,10 +906,20 @@ namespace Enf.OcsFFT.App.Views
         {
             double a, b, c, d;
             ScopeChart.GetCursorPositions(out a, out b, out c, out d);
+            bool userMove = !_slidingCursors
+                && (a != _cursorTimeA || b != _cursorTimeB
+                    || c != _cursorVoltC || d != _cursorVoltD);
             _cursorTimeA = a;
             _cursorTimeB = b;
             _cursorVoltC = c;
             _cursorVoltD = d;
+            if (userMove)
+            {
+                // A user drag (or its release): pause the rolling slide,
+                // re-anchor the offsets from wherever the cursor now rests.
+                _cursorLastUserMove = Environment.TickCount;
+                _cursorOffsetsValid = false;
+            }
             UpdateCursorReadout();
         }
 
@@ -913,6 +963,68 @@ namespace Enf.OcsFFT.App.Views
                        .Append("  ·  D ").Append(FormatCursorVolts(_cursorVoltD));
             }
             CursorReadoutText.Text = builder.ToString();
+        }
+
+        /// <summary>
+        /// Rolling mode (R47): keep A/B at a FIXED OFFSET behind the newest
+        /// sample so they ride along with the stream (DSO rolling-cursor
+        /// behaviour). Offsets are adopted from the current cursor position
+        /// whenever they are invalid — after enable, after a drag, after
+        /// Run — and clamped into the drawn window, so a cursor left
+        /// off-screen (the R46 bug) snaps back into view. Sliding pauses
+        /// for CursorDragHoldMs after every user move so a drag never
+        /// fights the slide.
+        /// </summary>
+        private void SlideRollingCursors()
+        {
+            if (!_running || _triggerMode) return;
+            if (CursorsVerticalCheck == null || CursorsVerticalCheck.IsChecked != true) return;
+            if (Environment.TickCount - _cursorLastUserMove < CursorDragHoldMs) return;
+
+            for (int ch = 0; ch < _enable.Length; ch++)
+            {
+                if (_enable[ch].IsChecked != true) continue;
+                double x0, dx;
+                double[] ys;
+                if (!ScopeChart.TryGetDrawnPoints(ch, out x0, out dx, out ys)
+                    || ys == null || ys.Length < 2)
+                {
+                    continue;
+                }
+                double span = (ys.Length - 1) * dx;
+                if (span <= 0) return;
+                double latest = x0 + span;
+
+                if (!_cursorOffsetsValid)
+                {
+                    _cursorOffsetA = latest - _cursorTimeA;
+                    _cursorOffsetB = latest - _cursorTimeB;
+                    double limit = 0.9 * span;
+                    if (_cursorOffsetA < 0) _cursorOffsetA = 0;
+                    if (_cursorOffsetA > limit) _cursorOffsetA = limit;
+                    if (_cursorOffsetB < 0) _cursorOffsetB = 0;
+                    if (_cursorOffsetB > limit) _cursorOffsetB = limit;
+                    if (Math.Abs(_cursorOffsetA - _cursorOffsetB) < 1e-15)
+                    {
+                        // both clamped to the same spot -> spread them apart
+                        _cursorOffsetA = 0.6 * span;
+                        _cursorOffsetB = 0.3 * span;
+                    }
+                    _cursorOffsetsValid = true;
+                }
+
+                double targetA = latest - _cursorOffsetA;
+                double targetB = latest - _cursorOffsetB;
+                if (targetA != _cursorTimeA || targetB != _cursorTimeB)
+                {
+                    _slidingCursors = true;
+                    ScopeChart.MoveCursors(targetA, targetB, _cursorVoltC, _cursorVoltD);
+                    _slidingCursors = false;
+                    _cursorTimeA = targetA;
+                    _cursorTimeB = targetB;
+                }
+                return; // one line with data is enough
+            }
         }
 
         private static string FormatCursorVolts(double? volts)
