@@ -1477,6 +1477,12 @@ Suite expectations UNCHANGED after the fix: **641/0 no DLL (console 663) · 663/
 **Next session should**
 1. ENF: `git pull` → Rebuild → self-test (**664/0** with the CMSIS DLL; first line `build R59c · 2026-09-17 · stage 5.7`) → the 5.7 walkthrough: Run live demo → drag both markers → readout follows → markers checkbox → Stop live → Analyze → legend + floor. Acceptance = **PHASE 5 CLOSED → Phase 6**.
 
+## Session 3.63 — 2026-09-17 — "R59d: HeatmapColorMap.ColorMap is a BRUSH — the 3.62 diagnosis was wrong"
+
+ENF's R59c build: `Cannot convert Brush to HeatmapColorPalette` + the Charting cascade. The R59c "one palette, two logical parents" theory was WRONG: the real type of **HeatmapColorMap.ColorMap is a Brush (LinearGradientBrush)** — confirmed by SciChart's own example XAML (their examples define a LinearGradientBrush resource and assign it to ColorMap). That single fact explains BOTH earlier failures: the R59 runtime XamlParseException AND the R59c compile error (a HeatmapColorPalette was being pushed into a Brush-typed property both times).
+
+Fix: the legend's ColorMap is now a vertical LinearGradientBrush mirroring the series palette's gradient (bottom = Minimum); SetColorRange syncs the series palette + the legend's Minimum/Maximum labels (its ColorMap is a static brush — nothing to sync there). BuildInfo R59d; suite expectations unchanged (641/0 · 663/0 · 664/0, console 663/685/686).
+
 ---
 
 <!-- Template for future sessions:

@@ -54,13 +54,13 @@
         </s:SciChartSurface>
 
         <!-- Colormap legend (stage 5.7): vertical gradient + numeric dB
-             labels. The legend carries its OWN palette instance: one
-             HeatmapColorPalette cannot be the logical child of both the
-             heatmap series and the legend (SetValue throws, the R59c
-             XamlParseException). The gradient is a design constant; the
-             RANGE stays in sync because SetColorRange updates the series
-             palette AND the legend (its Minimum/Maximum and its own
-             palette's range). -->
+             labels. HeatmapColorMap.ColorMap is a BRUSH (LinearGradientBrush,
+             per SciChart's own example XAML) — NOT a HeatmapColorPalette;
+             assigning the palette to it was both the R59 runtime crash and
+             the R59c compile error. The gradient mirrors the series palette
+             (a design constant); the RANGE stays in sync because
+             SetColorRange updates the series palette AND the legend's
+             Minimum/Maximum. -->
         <s:HeatmapColorMap x:Name="Legend"
                            Grid.Column="1"
                            Margin="8,24,8,8"
@@ -68,16 +68,14 @@
                            TextFormatting="0.0"
                            Visibility="Collapsed">
             <s:HeatmapColorMap.ColorMap>
-                <s:HeatmapColorPalette Minimum="-120" Maximum="0">
-                    <s:HeatmapColorPalette.GradientStops>
-                        <GradientStop Offset="0" Color="#FF131326" />
-                        <GradientStop Offset="0.2" Color="#FF1B3A6B" />
-                        <GradientStop Offset="0.45" Color="#FF1F7A8C" />
-                        <GradientStop Offset="0.7" Color="#FF3FA34D" />
-                        <GradientStop Offset="0.85" Color="#FFE8C516" />
-                        <GradientStop Offset="1" Color="#FFFF7A00" />
-                    </s:HeatmapColorPalette.GradientStops>
-                </s:HeatmapColorPalette>
+                <LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
+                    <GradientStop Offset="0" Color="#FF131326" />
+                    <GradientStop Offset="0.2" Color="#FF1B3A6B" />
+                    <GradientStop Offset="0.45" Color="#FF1F7A8C" />
+                    <GradientStop Offset="0.7" Color="#FF3FA34D" />
+                    <GradientStop Offset="0.85" Color="#FFE8C516" />
+                    <GradientStop Offset="1" Color="#FFFF7A00" />
+                </LinearGradientBrush>
             </s:HeatmapColorMap.ColorMap>
         </s:HeatmapColorMap>
     </Grid>

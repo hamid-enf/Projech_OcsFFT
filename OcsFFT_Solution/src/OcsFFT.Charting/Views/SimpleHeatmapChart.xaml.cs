@@ -70,14 +70,8 @@ namespace Enf.OcsFFT.Charting.Views
             if (maximum <= minimum) throw new ArgumentOutOfRangeException("maximum");
             _palette.Minimum = minimum;
             _palette.Maximum = maximum;
-            Legend.Minimum = minimum;   // stage 5.7: the legend's own range
-            Legend.Maximum = maximum;
-            var legendPalette = Legend.ColorMap as HeatmapColorPalette;
-            if (legendPalette != null)
-            {
-                legendPalette.Minimum = minimum;   // its own instance (R59c)
-                legendPalette.Maximum = maximum;
-            }
+            Legend.Minimum = minimum;   // stage 5.7: the legend's label range
+            Legend.Maximum = maximum;   // (its ColorMap is a static Brush)
         }
 
         /// <summary>Show/hide the colormap legend (stage 5.7).</summary>
