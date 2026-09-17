@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–3 ✅ · 4.1–4.2 ✅ · 4.3a ✅ (R41 accepted) · **4.3b digital triggers delivered (R42, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **523/0** without the DLL incl. the SKIPPED line, **535/0** with; console: **545/557** — first line `build R43 · 2026-09-17 · stage 4.3`) → reopen Digital Inputs (the R42 crash is fixed) → digital-trigger walkthrough (lane edge on counter/walking-one · bus pattern value/mask · no-trigger tail) → report. Then 4.4+ (cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6–5.7 — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **524/0** without the DLL incl. the SKIPPED line, **536/0** with; console: **546/558** — first line `build R44 · 2026-09-17 · stage 4.3`) → Digital Inputs triggered mode must now stay responsive (Counter + Lane edge D1 Rising) → the rest of the 4.3b walkthrough → report. Then 4.4+ (cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1134,6 +1134,22 @@ Verified readings (mirror = ENF, digit for digit):
 
 **Next session should**
 1. ENF: pull → rebuild → self-test (523/0 expected, first line `build R43 · 2026-09-17 · stage 4.3`) → reopen Digital Inputs (must open now) → the 4.3b walkthrough: Counter + Lane edge D1 Rising; Walking-one + Bus pattern 0x004/0x3FF; never-matching pattern → honest tail.
+2. Arena: stage 4.4 — cursors/rulers on the scope (Charting façade cursor primitives first, SciChart API verified from the shipped XML docs).
+
+## Session 3.41 — 2026-09-17 — "R44: two count-only test bugs + the missing 40 ms (digital trigger freeze)"
+
+**ENF's run (R43 build):** self-test **521/2** (both in "Digital triggers": the pattern-equal count check and the first-sample-match count check) — and the Digital Inputs window in triggered mode (Counter + Lane edge D1 Rising) FROZE.
+
+**1) The two FAILs — count-only test bugs, the code was exactly right.** Detail strings proved perfect behaviour: fires at 2, 6, …, 38 (every word ≡ 2 mod 4) and 4, 8, …, 36. Root cause: the author copied TRUNCATED mirror prints (`[:6]` and `[:3]`) as TOTAL COUNT expectations (6 and 3 instead of 10 and 9). The old first test's description was also factually wrong — word 3 (0b11) does not even match 0b10/0b11; real consecutive-match coverage lives in the NotEqual test (words 1, 2, 3 all match → single fire at 1). R44: counts corrected (10 / 9), descriptions fixed, and a NEW explicit consecutive-match check added (hand-fed {0, 2, 3, 2, 2, 1, 2} → fires at 1, 3, 6; index 4 does not re-fire).
+
+**2) The freeze — a ported loop that lost its pacing.** The analog scope's TriggerLoop sleeps 40 ms between re-arms ("re-arm pacing"). The digital TriggerLoop ported the structure but NOT the sleep → tight spin → a BeginInvoke (full 1024-word chart render) queued every few microseconds → UI thread drowning → unresponsive window. R44: `Thread.Sleep(40)` re-arm added with a comment naming the R42 freeze. Porting lesson recorded: when porting a proven loop, port its PACING too — the structure was never the only thing making it safe.
+
+**Process rule (extends R41's):** a truncated mirror print is not a count expectation — assert counts from the mirror's len(), never from a [:n] head. (R41: run every vector to completion; R44: quote it in full when it feeds an assertion.)
+
+**Suite after R44:** static 535 → in-app **524/0** without the DLL (SKIPPED line included), **536/0** with; console **546/558**. BuildInfo R44.
+
+**Next session should**
+1. ENF: pull → rebuild → self-test (524/0 expected, first line `build R44 · 2026-09-17 · stage 4.3`) → Digital Inputs: Counter + Lane edge D1 Rising must now stay responsive (~25 windows/s); Walking-one + Bus pattern 0x004/0x3FF; never-matching pattern → honest tail; config change while running → stop + restart prompt.
 2. Arena: stage 4.4 — cursors/rulers on the scope (Charting façade cursor primitives first, SciChart API verified from the shipped XML docs).
 
 ---

@@ -329,6 +329,12 @@ namespace Enf.OcsFFT.App.Views
                         : "no trigger — honest tail shown (last " + (result.Window == null ? 0 : result.Window.Length) + " words)";
                     UpdateStatus();
                 }));
+
+                // Re-arm pacing — the analog scope's TriggerLoop sleeps 40 ms
+                // between windows; without it this loop spins as fast as the
+                // thread pool allows and floods the UI thread with renders
+                // (the R42 freeze). Same constant as the analog loop.
+                System.Threading.Thread.Sleep(40);
             }
         }
 

@@ -3308,10 +3308,10 @@ namespace Enf.OcsFFT.Core
             {
                 if (eq.Feed(i, words[(int)i]) >= 0) eqFires.Add(i);
             }
-            SelfTest.Check(eqFires.Count == 6
-                && eqFires[0] == 2 && eqFires[1] == 6 && eqFires[5] == 22,
-                "pattern == 0b10/0b11 fires at 2, 6, 10, 14, 18, 22; the matching word 3 in between does NOT re-fire",
-                string.Join(",", eqFires));
+            SelfTest.Check(eqFires.Count == 10
+                && eqFires[0] == 2 && eqFires[1] == 6 && eqFires[5] == 22 && eqFires[9] == 38,
+                "pattern == 0b10/0b11 fires at every word == 2 (mod 4): 2, 6, .. 38 = 10 fires over 40 words (mirror count)",
+                "count=" + eqFires.Count + " fires=" + string.Join(",", eqFires));
 
             var neq = new BusPatternTrigger(0, 0b11, BusPatternMode.NotEqual);
             var neqFires = new List<long>();
@@ -3330,9 +3330,23 @@ namespace Enf.OcsFFT.Core
             {
                 if (firstMatch.Feed(i, words[(int)i + 2]) >= 0) fmFires.Add(i);
             }
-            SelfTest.Check(fmFires.Count == 3 && fmFires[0] == 4 && fmFires[1] == 8 && fmFires[2] == 12,
-                "a match already true on the FIRST sample never fires; the next entry does (4, 8, 12)",
-                string.Join(",", fmFires));
+            SelfTest.Check(fmFires.Count == 9 && fmFires[0] == 4 && fmFires[1] == 8 && fmFires[8] == 36,
+                "a match already true on the FIRST sample never fires; the next entries do (4, 8, .. 36 = 9 fires over 38 words)",
+                "count=" + fmFires.Count + " fires=" + string.Join(",", fmFires));
+
+            // Consecutive matching words fire ONCE (becomes-true), explicit
+            // hand-fed vector: matches at 1, 3, 4 (consecutive!), 6 -> fires 1, 3, 6.
+            uint[] consec = { 0, 2, 3, 2, 2, 1, 2 };
+            var consecTrig = new BusPatternTrigger(0b10, 0b11, BusPatternMode.Equal);
+            var consecFires = new List<long>();
+            for (long i = 0; i < consec.Length; i++)
+            {
+                if (consecTrig.Feed(i, consec[(int)i]) >= 0) consecFires.Add(i);
+            }
+            SelfTest.Check(consecFires.Count == 3
+                && consecFires[0] == 1 && consecFires[1] == 3 && consecFires[2] == 6,
+                "consecutive matching words fire once: {0,2,3,2,2,1,2} == 0b10/0b11 fires at 1, 3, 6 (index 4 does not re-fire)",
+                string.Join(",", consecFires));
 
             var walkMatch = new BusPatternTrigger(4, 0x3FF, BusPatternMode.Equal);
             var wmFires = new List<long>();
