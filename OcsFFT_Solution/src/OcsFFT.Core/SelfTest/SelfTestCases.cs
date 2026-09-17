@@ -3233,4 +3233,167 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Digital triggers (stage 4.3b): lane edges + bus-pattern matches over
+    // the 10-bit word stream. Expectations verified by the Python mirror
+    // BEFORE these tests were written (every vector ran to completion).
+    // ====================================================================
+    internal static class DigitalTriggerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Digital triggers (lane edge · bus pattern)");
+
+            var counter = new DigitalBusGenerator(1000, DigitalBusPattern.Counter);
+            uint[] words = counter.Generate(600);
+
+            // --------------------------------------------------------------
+            // Lane edges.
+            // --------------------------------------------------------------
+            var rising1 = new DigitalEdgeTrigger(1, TriggerEdge.Rising);
+            var fires = new List<long>();
+            for (long i = 0; i < words.Length; i++)
+            {
+                if (rising1.Feed(i, words[(int)i]) >= 0) fires.Add(i);
+            }
+            SelfTest.Check(fires.Count >= 4
+                && fires[0] == 2 && fires[1] == 6 && fires[2] == 10 && fires[3] == 14,
+                "counter: lane D1 rising fires at 2, 6, 10, 14 (mirror)",
+                string.Join(",", fires.GetRange(0, 4)));
+
+            var falling1 = new DigitalEdgeTrigger(1, TriggerEdge.Falling);
+            var fFires = new List<long>();
+            for (long i = 0; i < words.Length; i++)
+            {
+                if (falling1.Feed(i, words[(int)i]) >= 0) fFires.Add(i);
+            }
+            SelfTest.Check(fFires[0] == 4 && fFires[1] == 8 && fFires[2] == 12,
+                "counter: lane D1 falling fires at 4, 8, 12 (mirror)");
+
+            var rising2 = new DigitalEdgeTrigger(2, TriggerEdge.Rising);
+            var r2Fires = new List<long>();
+            for (long i = 0; i < words.Length; i++)
+            {
+                if (rising2.Feed(i, words[(int)i]) >= 0) r2Fires.Add(i);
+            }
+            SelfTest.Check(r2Fires[0] == 4 && r2Fires[1] == 12 && r2Fires[2] == 20,
+                "counter: lane D2 rising fires at 4, 12, 20 (mirror)");
+
+            var rising9 = new DigitalEdgeTrigger(9, TriggerEdge.Rising);
+            long lane9 = -1;
+            for (long i = 0; i < words.Length && lane9 < 0; i++)
+            {
+                if (rising9.Feed(i, words[(int)i]) >= 0) lane9 = i;
+            }
+            SelfTest.Check(lane9 == 512, "counter: lane D9 first rises at word 512 (bit 9)",
+                "fire=" + lane9);
+
+            var walking = new DigitalBusGenerator(1000, DigitalBusPattern.WalkingOne);
+            uint[] walk = walking.Generate(30);
+            var rising3 = new DigitalEdgeTrigger(3, TriggerEdge.Rising);
+            var wFires = new List<long>();
+            for (long i = 0; i < walk.Length; i++)
+            {
+                if (rising3.Feed(i, walk[(int)i]) >= 0) wFires.Add(i);
+            }
+            SelfTest.Check(wFires.Count == 3 && wFires[0] == 3 && wFires[1] == 13 && wFires[2] == 23,
+                "walking-one: lane D3 rising fires at 3, 13, 23 (mirror)");
+
+            // --------------------------------------------------------------
+            // Bus pattern (masked compare, becomes-true).
+            // --------------------------------------------------------------
+            var eq = new BusPatternTrigger(0b10, 0b11, BusPatternMode.Equal);
+            var eqFires = new List<long>();
+            for (long i = 0; i < 40; i++)
+            {
+                if (eq.Feed(i, words[(int)i]) >= 0) eqFires.Add(i);
+            }
+            SelfTest.Check(eqFires.Count == 6
+                && eqFires[0] == 2 && eqFires[1] == 6 && eqFires[5] == 22,
+                "pattern == 0b10/0b11 fires at 2, 6, 10, 14, 18, 22; the matching word 3 in between does NOT re-fire",
+                string.Join(",", eqFires));
+
+            var neq = new BusPatternTrigger(0, 0b11, BusPatternMode.NotEqual);
+            var neqFires = new List<long>();
+            for (long i = 0; i < 40; i++)
+            {
+                if (neq.Feed(i, words[(int)i]) >= 0) neqFires.Add(i);
+            }
+            SelfTest.Check(neqFires.Count >= 4
+                && neqFires[0] == 1 && neqFires[1] == 5 && neqFires[2] == 9 && neqFires[3] == 13,
+                "pattern != 0b00/0b11 fires at 1, 5, 9, 13 (mirror)",
+                string.Join(",", neqFires.GetRange(0, 4)));
+
+            var firstMatch = new BusPatternTrigger(0b10, 0b11, BusPatternMode.Equal);
+            var fmFires = new List<long>();
+            for (long i = 0; i + 2 < 40; i++)
+            {
+                if (firstMatch.Feed(i, words[(int)i + 2]) >= 0) fmFires.Add(i);
+            }
+            SelfTest.Check(fmFires.Count == 3 && fmFires[0] == 4 && fmFires[1] == 8 && fmFires[2] == 12,
+                "a match already true on the FIRST sample never fires; the next entry does (4, 8, 12)",
+                string.Join(",", fmFires));
+
+            var walkMatch = new BusPatternTrigger(4, 0x3FF, BusPatternMode.Equal);
+            var wmFires = new List<long>();
+            for (long i = 0; i < walk.Length; i++)
+            {
+                if (walkMatch.Feed(i, walk[(int)i]) >= 0) wmFires.Add(i);
+            }
+            SelfTest.Check(wmFires.Count == 3 && wmFires[0] == 2 && wmFires[1] == 12 && wmFires[2] == 22,
+                "walking-one: full-bus == 0x004 fires at 2, 12, 22 (mirror)");
+
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new DigitalEdgeTrigger(-1, TriggerEdge.Rising); },
+                "lane -1 rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new DigitalEdgeTrigger(10, TriggerEdge.Rising); },
+                "lane 10 rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new BusPatternTrigger(0x400, 0x3FF, BusPatternMode.Equal); },
+                "pattern value above the 10-bit bus rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new BusPatternTrigger(0, 0x400, BusPatternMode.Equal); },
+                "pattern mask above the 10-bit bus rejected");
+
+            // --------------------------------------------------------------
+            // Triggered word acquisition.
+            // --------------------------------------------------------------
+            TriggeredWordResult fast = TriggeredWordAcquisition.Capture(
+                new DigitalBusGenerator(1000, DigitalBusPattern.Counter),
+                new DigitalEdgeTrigger(2, TriggerEdge.Rising), 4, 8, 8192, null);
+            TriggeredWordResult slow = TriggeredWordAcquisition.Capture(
+                new DigitalBusGenerator(1000, DigitalBusPattern.Counter),
+                new DigitalEdgeTrigger(2, TriggerEdge.Rising), 4, 8, 1, null);
+
+            SelfTest.Check(fast.Triggered && fast.TriggerIndexInWindow == 4
+                && fast.Window.Length == 12
+                && fast.Window[3] == 3 && fast.Window[4] == 4 && fast.Window[11] == 11,
+                "word acquisition centres the window on the D2 rising edge (word 4, pre 4 / post 8)");
+            bool identical = fast.Window.Length == slow.Window.Length;
+            for (int i = 0; identical && i < fast.Window.Length; i++)
+            {
+                if (fast.Window[i] != slow.Window[i]) identical = false;
+            }
+            SelfTest.Check(identical, "word acquisition is chunk-invariant (chunk 1 vs 8192)");
+
+            TriggeredWordResult pattern = TriggeredWordAcquisition.Capture(
+                new DigitalBusGenerator(1000, DigitalBusPattern.WalkingOne),
+                new BusPatternTrigger(4, 0x3FF, BusPatternMode.Equal), 3, 8, 4096, null);
+            SelfTest.Check(pattern.Triggered && pattern.TriggerIndexInWindow == 2
+                && pattern.Window.Length == 11 && pattern.Window[2] == 4,
+                "pattern acquisition: honest short pre (only 2 words exist before the fire)",
+                "trigIdx=" + pattern.TriggerIndexInWindow + " len=" + pattern.Window.Length);
+
+            var quiet = new DigitalBusGenerator(1000, DigitalBusPattern.PerLinePwm);
+            for (int lane = 0; lane < 10; lane++) quiet.SetLine(lane, false, 1000, 0.5);
+            TriggeredWordResult none = TriggeredWordAcquisition.Capture(
+                quiet, new DigitalEdgeTrigger(0, TriggerEdge.Rising), 4, 8, 4096, null);
+            SelfTest.Check(!none.Triggered && none.TriggerIndexInWindow == -1
+                && none.Window.Length == 12,
+                "no-trigger returns the honest tail (last pre+post words), Triggered = false",
+                "len=" + none.Window.Length);
+        }
+    }
+
 }

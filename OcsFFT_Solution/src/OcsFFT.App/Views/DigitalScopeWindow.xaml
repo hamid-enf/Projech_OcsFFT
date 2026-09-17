@@ -40,6 +40,37 @@
                            FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
+
+            <!-- Stage 4.3b: digital trigger (None = rolling, Lane edge / Bus
+                 pattern = triggered window around the fire) -->
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <TextBlock Text="Trigger:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
+                <ComboBox x:Name="TrigModeCombo" MinWidth="104" SelectedIndex="0" SelectionChanged="OnTriggerConfigChanged">
+                    <ComboBoxItem Content="None (rolling)" />
+                    <ComboBoxItem Content="Lane edge" />
+                    <ComboBoxItem Content="Bus pattern" />
+                </ComboBox>
+                <ComboBox x:Name="TrigLaneCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnTriggerConfigChanged">
+                    <ComboBoxItem Content="D0" /><ComboBoxItem Content="D1" /><ComboBoxItem Content="D2" /><ComboBoxItem Content="D3" /><ComboBoxItem Content="D4" />
+                    <ComboBoxItem Content="D5" /><ComboBoxItem Content="D6" /><ComboBoxItem Content="D7" /><ComboBoxItem Content="D8" /><ComboBoxItem Content="D9" />
+                </ComboBox>
+                <ComboBox x:Name="TrigEdgeCombo" MinWidth="84" Margin="6,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnTriggerConfigChanged">
+                    <ComboBoxItem Content="Rising" />
+                    <ComboBoxItem Content="Falling" />
+                    <ComboBoxItem Content="Both" />
+                </ComboBox>
+                <TextBlock x:Name="PatternValueLabel" Text="Value:" VerticalAlignment="Center" Margin="6,0,6,0" Visibility="Collapsed" />
+                <TextBox x:Name="PatternValueBox" Width="64" Text="0x004" Visibility="Collapsed" TextChanged="OnTriggerConfigChanged" />
+                <TextBlock x:Name="PatternMaskLabel" Text="Mask:" VerticalAlignment="Center" Margin="6,0,6,0" Visibility="Collapsed" />
+                <TextBox x:Name="PatternMaskBox" Width="64" Text="0x3FF" Visibility="Collapsed" TextChanged="OnTriggerConfigChanged" />
+                <ComboBox x:Name="PatternModeCombo" MinWidth="80" Margin="6,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnTriggerConfigChanged">
+                    <ComboBoxItem Content="=" />
+                    <ComboBoxItem Content="!=" />
+                </ComboBox>
+                <TextBlock Text="hex (10-bit bus); triggered mode shows the window around the fire"
+                           VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+            </StackPanel>
         </GroupBox>
 
         <!-- ======================= Status ======================= -->

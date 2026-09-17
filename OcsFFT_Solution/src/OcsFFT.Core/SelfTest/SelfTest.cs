@@ -83,6 +83,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Signal Lab v2", SignalLabV2Tests.Run);
             RunCase("Workbench shell", WorkbenchTests.Run);
             RunCase("Advanced triggers", AdvancedTriggerTests.Run);
+            RunCase("Digital triggers", DigitalTriggerTests.Run);
 
             var result = new SelfTestResult
             {

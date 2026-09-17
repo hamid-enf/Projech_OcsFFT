@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–3 ✅ · 4.1–4.2 ✅ · 5.1–5.5 ✅ · **4.3a advanced analog triggers delivered (R40, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **506/0** without the DLL incl. the SKIPPED line, **518/0** with; console: **528/540** — first line `build R41 · 2026-09-17 · stage 4.3`) → finish the trigger walkthrough (pulse-width · window · runt, live + on a saved .enfcap) → report. Then 4.3b (digital-side triggering), 4.4+ (cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6–5.7 — THEN Phase 6. |
+| **Phase** | 0–3 ✅ · 4.1–4.2 ✅ · 4.3a ✅ (R41 accepted) · **4.3b digital triggers delivered (R42, awaiting hands-on)** · 5.1–5.5 ✅ — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **523/0** without the DLL incl. the SKIPPED line, **535/0** with; console: **545/557** — first line `build R42 · 2026-09-17 · stage 4.3`) → digital-trigger walkthrough (lane edge on counter/walking-one · bus pattern value/mask · no-trigger tail) → report. Then 4.4+ (cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6–5.7 — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1103,6 +1103,22 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF: pull → rebuild → self-test (506/0 expected, first line `build R41 · 2026-09-17 · stage 4.3`) → the trigger walkthrough (pulse-width < / > on a 1 kHz sine; window enter/exit; runt via Signal Lab recipe; .enfcap reopen alignment).
 2. Arena: stage 4.3b — digital-side triggering (lane edge + bus pattern word/mask) in Core + the Digital Inputs UI.
+
+## Session 3.39 — 2026-09-17 — "R42: stage 4.3b — digital triggers (lane edge · bus pattern)"
+
+**ENF:** "خب اکییه / بریم ادامه" — R41 accepted, go-ahead. Stage 4.3a is now complete (analog + digital trigger engine).
+
+**Done — stage 4.3b**
+1. `Core/Signals/DigitalTrigger.cs` — `IWordStreamTrigger` (stateful, chunk-invariant, typed for the 10-bit word stream): `DigitalEdgeTrigger` (lane bit rising/falling/both; no previous → no fire), `BusPatternTrigger` (masked Equal/NotEqual; fires when the comparison BECOMES true; first-sample match never fires — the runt honesty rule; value/mask limited to 0x3FF with plain-language errors), `TriggeredWordAcquisition.Capture` (the proven window structure: bounded pre-ring, honest tail, short post, Reset = honest re-arm).
+2. Digital Inputs UI: Trigger row (None/Lane edge/Bus pattern) with per-mode controls (D0..D9 + direction; hex value/mask + =/!=); triggered mode = background re-arm loop, window around each fire, trigger word shown in binary; None keeps the 4.1 rolling behaviour untouched. Config edits stop acquisition (the established rule).
+3. `DigitalTriggerTests` (+17): every vector mirror-verified TO COMPLETION (the R41 lesson — a script that dies partway is not a verification): counter/walking-one lane edges at exact indices (D1 rising 2/6/10/14, D9 at 512, walking D3 at 3/13/23), pattern fires (0b10/0b11 at 2,6,10,14,18,22; NotEqual at 1,5,9,13), consecutive-match single fire, first-sample-match rule, Reset, 4 validation throws, window centring (word 4, pre 4/post 8), chunk invariance 1 vs 8192, honest short pre (pattern at 2), no-trigger tail.
+4. Threading fix caught in self-review: the first draft built triggers from UI boxes inside the background loop (WPF off-thread access). Now: parse once on the UI thread, loop builds from plain fields.
+
+**Suite after R42:** static 534 → in-app **523/0** without the DLL (SKIPPED line included), **535/0** with; console **545/557**.
+
+**Next session should**
+1. ENF hands-on: self-test (523/0 expected, first line `build R42 · 2026-09-17 · stage 4.3`); digital walkthrough: Digital Inputs → pattern Counter → Trigger = Lane edge D1 Rising → Run (window centred on each D1 rise, trigger word readout); Bus pattern Value 0x004 Mask 0x3FF on Walking-one; a value that never matches → honest tail message.
+2. Arena: stage 4.4 — cursors/rulers on the scope (horizontal/vertical/tracking/delta) — the Charting façade gains cursor primitives first (SciChart VerticalSliceModifier/annotation API verified from the shipped XML docs).
 
 ---
 

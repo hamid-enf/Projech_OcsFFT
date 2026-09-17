@@ -39,6 +39,18 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock[] _laneLevel = new TextBlock[ChannelCatalog.DigitalInputCount];
 
         private DigitalBusGenerator _generator;
+        // Stage 4.3b: triggered mode. UI values are parsed ONCE on the UI
+        // thread (StartTriggered); the background loop builds triggers from
+        // these FIELDS only — never touching WPF controls off-thread.
+        private bool _stopTriggered;
+        private int _triggerGeneration;
+        private System.Threading.Tasks.Task _triggerTask;
+        private int _trigModeParsed;
+        private int _trigLaneParsed;
+        private TriggerEdge _trigEdgeParsed;
+        private uint _patternValueParsed;
+        private uint _patternMaskParsed;
+        private bool _patternNotEqualParsed;
         private RateCounter _edgeRate = new RateCounter();
         private bool _running;
         private int _wordsPerTick;
@@ -163,16 +175,161 @@ namespace Enf.OcsFFT.App.Views
 
             _lastWordValid = false;
             _edgeRate = new RateCounter();
+            _fps.Reset();
+
+            if (SelectedTriggerMode() != 0)
+            {
+                StartTriggered();
+                return;
+            }
+
             _wordsPerTick = Math.Max(500, Math.Min(50000, _profile.ScopeMaxPointsPerRender / 10));
             LaneChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
 
-            _fps.Reset();
             _running = true;
             RunButton.Content = "Stop";
             HintText.Text = "";
             _streamTimer.Start();
             UpdateStatus();
             ReportWorkbenchBusy();
+        }
+
+        // ==================================================================
+        // Stage 4.3b: triggered acquisition (lane edge / bus pattern)
+        // ==================================================================
+        private int SelectedTriggerMode()
+        {
+            return TrigModeCombo == null ? 0 : Math.Max(0, TrigModeCombo.SelectedIndex);
+        }
+
+        private void OnTriggerConfigChanged(object sender, RoutedEventArgs e)
+        {
+            if (LanePanel == null || TrigModeCombo == null) return; // during InitializeComponent
+            int mode = SelectedTriggerMode();
+            bool laneEdge = mode == 1;
+            bool pattern = mode == 2;
+            TrigLaneCombo.Visibility = laneEdge ? Visibility.Visible : Visibility.Collapsed;
+            TrigEdgeCombo.Visibility = laneEdge ? Visibility.Visible : Visibility.Collapsed;
+            PatternValueLabel.Visibility = pattern ? Visibility.Visible : Visibility.Collapsed;
+            PatternValueBox.Visibility = pattern ? Visibility.Visible : Visibility.Collapsed;
+            PatternMaskLabel.Visibility = pattern ? Visibility.Visible : Visibility.Collapsed;
+            PatternMaskBox.Visibility = pattern ? Visibility.Visible : Visibility.Collapsed;
+            PatternModeCombo.Visibility = pattern ? Visibility.Visible : Visibility.Collapsed;
+            ConfigChanged();   // same rule as every config edit: restart
+        }
+
+        private static bool TryParseHex(string text, out uint value)
+        {
+            string trimmed = (text ?? "").Trim();
+            if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("0X"))
+            {
+                trimmed = trimmed.Substring(2);
+            }
+            return uint.TryParse(trimmed, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
+        }
+
+        /// <summary>UI-thread: parse the trigger boxes into the _parsed fields.</summary>
+        private bool TryParseTriggerFromUi(out string error)
+        {
+            error = null;
+            _trigModeParsed = SelectedTriggerMode();
+            _trigLaneParsed = Math.Max(0, TrigLaneCombo.SelectedIndex);
+            _trigEdgeParsed = TrigEdgeCombo.SelectedIndex == 1 ? TriggerEdge.Falling
+                : TrigEdgeCombo.SelectedIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
+            if (_trigModeParsed == 2)
+            {
+                if (!TryParseHex(PatternValueBox.Text, out _patternValueParsed)
+                    || !TryParseHex(PatternMaskBox.Text, out _patternMaskParsed))
+                {
+                    error = "Pattern value/mask must be hex (e.g. 0x004 / 0x3FF).";
+                    return false;
+                }
+                _patternNotEqualParsed = PatternModeCombo.SelectedIndex == 1;
+            }
+            return true;
+        }
+
+        /// <summary>Thread-safe: build a trigger from the parsed fields (no UI access).</summary>
+        private IWordStreamTrigger BuildWordTrigger()
+        {
+            switch (_trigModeParsed)
+            {
+                case 1:
+                    return new DigitalEdgeTrigger(_trigLaneParsed, _trigEdgeParsed);
+                case 2:
+                    return new BusPatternTrigger(_patternValueParsed, _patternMaskParsed,
+                        _patternNotEqualParsed ? BusPatternMode.NotEqual : BusPatternMode.Equal);
+                default:
+                    return null;
+            }
+        }
+
+        private void StartTriggered()
+        {
+            string error;
+            if (!TryParseTriggerFromUi(out error))
+            {
+                HintText.Text = error;
+                return;
+            }
+            if (BuildWordTrigger() == null)
+            {
+                HintText.Text = "Invalid trigger configuration.";
+                return;
+            }
+
+            _stopTriggered = false;
+            _running = true;
+            RunButton.Content = "Stop";
+            HintText.Text = "triggered mode — waiting for the first fire…";
+            UpdateStatus();
+            ReportWorkbenchBusy();
+            int generation = ++_triggerGeneration;
+            _triggerTask = System.Threading.Tasks.Task.Run(delegate { TriggerLoop(generation); });
+        }
+
+        private void TriggerLoop(int generation)
+        {
+            while (!_stopTriggered && _running)
+            {
+                TriggeredWordResult result = null;
+                try
+                {
+                    result = TriggeredWordAcquisition.Capture(
+                        _generator, BuildWordTrigger(),
+                        512, 512, 4096,
+                        delegate { return _stopTriggered; });
+                }
+                catch (Exception ex)
+                {
+                    string message = ex.Message;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (generation != _triggerGeneration) return;
+                        HintText.Text = "Triggered acquisition failed: " + message;
+                        Stop(null);
+                    }));
+                    return;
+                }
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (generation != _triggerGeneration || !_running) return;
+                    if (result.Window != null && result.Window.Length > 0)
+                    {
+                        LaneChart.BeginStream(Math.Max(result.Window.Length, 1024));
+                        LaneChart.AppendStream(result.Window, _activeSampleRate);
+                        _fps.AddPoints(result.Window.Length);
+                        _lastWord = result.Window[result.Window.Length - 1];
+                        _lastWordValid = true;
+                    }
+                    HintText.Text = result.Triggered
+                        ? "TRIGGERED at word " + ToBinary10(result.Window[Math.Max(0, Math.Min(result.Window.Length - 1, result.TriggerIndexInWindow))])
+                          + " (window " + result.Window.Length + " words, fire at +" + result.TriggerIndexInWindow + ")"
+                        : "no trigger — honest tail shown (last " + (result.Window == null ? 0 : result.Window.Length) + " words)";
+                    UpdateStatus();
+                }));
+            }
         }
 
         private bool TryBuildGenerator(out string error)
@@ -236,6 +393,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void Stop(string reason)
         {
+            _stopTriggered = true;
+            _triggerGeneration++;
             _streamTimer.Stop();
             _running = false;
             RunButton.Content = "Run";
@@ -383,6 +542,8 @@ namespace Enf.OcsFFT.App.Views
         private void OnWindowClosed(object sender, EventArgs e)
         {
             _running = false;
+            _stopTriggered = true;
+            _triggerGeneration++;
             _streamTimer.Stop();
             _statusTimer.Stop();
             CompositionTarget.Rendering -= OnCompositionFrame;

@@ -477,6 +477,32 @@ real samples shown.
   alignment path replay through the same trigger classes, so file and
   live semantics can never drift.
 
+
+### 11.2 Digital triggers — lane edge + bus pattern (stage 4.3b, Session 3.39)
+
+* `Core/Signals/DigitalTrigger` — the digital half of the trigger
+  engine, typed for the word stream (one uint per sample step, bits =
+  D0..D9). `IWordStreamTrigger.Feed(index, word)` — the same stateful,
+  chunk-invariant contract as the analog side.
+* `DigitalEdgeTrigger` — the lane bit's transitions (Rising / Falling
+  / Both); the first sample has no previous, so it never fires.
+* `BusPatternTrigger` — masked comparison (word & mask) vs
+  (value & mask), Equal or NotEqual. Fires when the comparison
+  BECOMES true: consecutive matching words fire once, and a match
+  already true on the first sample never fires (unobserved entry —
+  the RuntTrigger honesty rule). Value and mask are restricted to the
+  10-bit bus (0x3FF).
+* `TriggeredWordAcquisition.Capture` — the proven window-cut structure
+  typed for words: bounded pre-ring, honest no-trigger tail, honest
+  short post on exhaustion, chunk invariance by construction
+  (self-tested at chunk 1 vs 8192, bit-identical).
+* Digital Inputs UI — Trigger row: None (rolling, unchanged 4.1
+  behaviour), Lane edge (D0..D9 + direction), Bus pattern (hex value +
+  mask + =/!=). Triggered mode runs a background re-arm loop that
+  shows the window around each fire and reports the trigger word in
+  binary; trigger settings are parsed ONCE on the UI thread and the
+  loop builds triggers from plain fields (no WPF access off-thread).
+
 ## 12. Spectrum engine (Phase 5, Session 3.15)
 
 **Role split (ROADMAP Phase-5 decision gate):** FFTA (the C/CMSIS
