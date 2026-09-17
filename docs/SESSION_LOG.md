@@ -1465,6 +1465,18 @@ Suite numbers recalibrated from the real run: **641/0 no DLL (console 663) · 66
 **Next session should**
 1. ENF: `git pull` → Rebuild → self-test (**664/0** with the CMSIS DLL; first line `build R59b · 2026-09-17 · stage 5.7`) → the 5.7 walkthrough that the crash interrupted: Run live demo → drag both markers → readout follows → markers checkbox → Stop live → Analyze (static view + markers) → legend + floor colors. Acceptance = **PHASE 5 CLOSED → Phase 6**.
 
+## Session 3.62 — 2026-09-17 — "R59c: array == compares references; one palette cannot have two parents"
+
+**ENF's R59b run: 663/1 + XamlParseException opening the Spectrogram window.** Again both Arena-side:
+
+1. The FAIL printed "count 6, emitted 15" — both correct! The failing clause was `second[0] == batch.Db[9]`: `==` on `double[]` compares REFERENCES, never contents. The rows were identical all along (the six bit-identical checks proved it). Fixed with an element-wise comparison — the classic C# array trap, recorded.
+2. `Set property HeatmapColorMap.ColorMap threw an exception` — the R59 design shared ONE HeatmapColorPalette instance between the heatmap series and the legend via StaticResource; a palette cannot be the logical child of two controls. The legend now carries its OWN instance (the gradient is a design constant); SetColorRange syncs the series palette + the legend's Minimum/Maximum + the legend palette's range. Also hardened TextFormatting to a valid numeric format ("0.0", was "0 dB").
+
+Suite expectations UNCHANGED after the fix: **641/0 no DLL (console 663) · 663/0 reference DLL (685) · 664/0 CMSIS DLL (686)**. BuildInfo R59c.
+
+**Next session should**
+1. ENF: `git pull` → Rebuild → self-test (**664/0** with the CMSIS DLL; first line `build R59c · 2026-09-17 · stage 5.7`) → the 5.7 walkthrough: Run live demo → drag both markers → readout follows → markers checkbox → Stop live → Analyze → legend + floor. Acceptance = **PHASE 5 CLOSED → Phase 6**.
+
 ---
 
 <!-- Template for future sessions:

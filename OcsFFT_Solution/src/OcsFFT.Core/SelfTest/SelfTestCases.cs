@@ -4364,10 +4364,14 @@ namespace Enf.OcsFFT.Core
                 "800 samples at N=256 hop=64 -> 9 frames (1 + floor(544/64) = 9; ENF's run caught this test's own arithmetic)",
                 "count " + first.Count);
             System.Collections.Generic.List<double[]> second = s3.Feed(block, 800, 400);
-            SelfTest.Check(second.Count == 6 && s3.FramesEmitted == 15
-                && second[0] == batch.Db[9],
-                "400 more -> 6 more frames (15 total); row i of a Feed is global frame FramesEmitted - Count + i (first new row = batch frame 9)",
-                "count " + second.Count + ", emitted " + s3.FramesEmitted);
+            bool firstRowMatches = second.Count > 0 && second[0].Length == batch.Db[9].Length;
+            for (int k = 0; k < second[0].Length && firstRowMatches; k++)
+            {
+                if (second[0][k] != batch.Db[9][k]) firstRowMatches = false;
+            }
+            SelfTest.Check(second.Count == 6 && s3.FramesEmitted == 15 && firstRowMatches,
+                "400 more -> 6 more frames (15 total); the first new row equals batch frame 9 ELEMENT-WISE (== on double[] compares references — the R59c fix)",
+                "count " + second.Count + ", emitted " + s3.FramesEmitted + ", first row matches: " + firstRowMatches);
 
             // Reset.
             s3.Reset();

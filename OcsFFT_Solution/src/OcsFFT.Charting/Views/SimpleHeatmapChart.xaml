@@ -8,10 +8,11 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:s="http://schemas.abtsoftware.co.uk/scichart">
-    <!-- Stage 5.7: the palette moved to Resources so the chart series AND the
-         HeatmapColorMap legend share ONE instance (range changes stay in
-         sync by construction). The legend is part of the façade: consumers
-         never touch SciChart. -->
+    <!-- Stage 5.7: the series palette lives in Resources (reached once by
+         the code-behind); the legend carries its OWN instance (a palette
+         cannot be the logical child of two controls). SetColorRange keeps
+         both in sync. The legend is part of the façade: consumers never
+         touch SciChart. -->
     <UserControl.Resources>
         <s:HeatmapColorPalette x:Key="SpectroPalette" Minimum="-120" Maximum="0">
             <s:HeatmapColorPalette.GradientStops>
@@ -52,14 +53,32 @@
             </s:SciChartSurface.ChartModifier>
         </s:SciChartSurface>
 
-        <!-- Colormap legend (stage 5.7): vertical gradient + dB labels,
-             bound to the same palette instance as the heatmap. -->
+        <!-- Colormap legend (stage 5.7): vertical gradient + numeric dB
+             labels. The legend carries its OWN palette instance: one
+             HeatmapColorPalette cannot be the logical child of both the
+             heatmap series and the legend (SetValue throws, the R59c
+             XamlParseException). The gradient is a design constant; the
+             RANGE stays in sync because SetColorRange updates the series
+             palette AND the legend (its Minimum/Maximum and its own
+             palette's range). -->
         <s:HeatmapColorMap x:Name="Legend"
                            Grid.Column="1"
                            Margin="8,24,8,8"
-                           ColorMap="{StaticResource SpectroPalette}"
                            Orientation="Vertical"
-                           TextFormatting="0 dB"
-                           Visibility="Collapsed" />
+                           TextFormatting="0.0"
+                           Visibility="Collapsed">
+            <s:HeatmapColorMap.ColorMap>
+                <s:HeatmapColorPalette Minimum="-120" Maximum="0">
+                    <s:HeatmapColorPalette.GradientStops>
+                        <GradientStop Offset="0" Color="#FF131326" />
+                        <GradientStop Offset="0.2" Color="#FF1B3A6B" />
+                        <GradientStop Offset="0.45" Color="#FF1F7A8C" />
+                        <GradientStop Offset="0.7" Color="#FF3FA34D" />
+                        <GradientStop Offset="0.85" Color="#FFE8C516" />
+                        <GradientStop Offset="1" Color="#FFFF7A00" />
+                    </s:HeatmapColorPalette.GradientStops>
+                </s:HeatmapColorPalette>
+            </s:HeatmapColorMap.ColorMap>
+        </s:HeatmapColorMap>
     </Grid>
 </UserControl>
