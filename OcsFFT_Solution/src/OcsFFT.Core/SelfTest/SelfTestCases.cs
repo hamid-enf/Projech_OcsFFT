@@ -2214,7 +2214,12 @@ namespace Enf.OcsFFT.Core
                     "max " + q31Max.ToString("F4", CultureInfo.InvariantCulture) + " @ bin " + q31Worst);
 
                 // Full-scale negative DC: the saturation proof (block-scaled
-                // FFT must return bin0 = -N exactly, no wraparound).
+                // FFT must return bin0 = -N exactly, no wraparound). Keep a
+                // pristine copy — the CMSIS agreement check below must compare
+                // BOTH backends over the SAME two-tone block (the R58d fix:
+                // comparing CMSIS(all -1) vs reference(two-tone) produced a
+                // phantom "max 4096 @ bin 0" failure).
+                float[] twoTone = (float[])fixedIn.Clone();
                 for (int i = 0; i < Nf; i++) fixedIn[i] = -1f;
                 FftaNative.Q15Spectrum(fixedIn, q15re, q15im);
                 double q15Leak = 0;
@@ -2236,6 +2241,7 @@ namespace Enf.OcsFFT.Core
                     "Q15 bin0 " + q15re[0].ToString("F1", CultureInfo.InvariantCulture)
                     + " leak " + q15Leak.ToString("F3", CultureInfo.InvariantCulture)
                     + " | Q31 leak " + q31Leak.ToString("F6", CultureInfo.InvariantCulture));
+                Array.Copy(twoTone, fixedIn, Nf);   // restore the two-tone block
 
                 // CMSIS backend: switch, agreement, switch back, session
                 // still usable. Honest false when the DLL has no CMSIS.
@@ -2262,6 +2268,15 @@ namespace Enf.OcsFFT.Core
                         "max " + cmsisMax.ToString("F4", CultureInfo.InvariantCulture) + " @ bin " + cmsisWorst);
                     SelfTest.Check(rect.SetBackend(FftaBackendKind.Reference),
                         "switch back to the reference backend succeeds");
+
+                    // arm_rfft_fast_f32 supports 32..4096 (CMSIS-DSP docs):
+                    // a bigger size must refuse honestly, never silently run
+                    // the O(N^2) portable reference (the R58d analyzer freeze).
+                    using (var big = new FftaSession(65536, 48000, WindowKind.Hann))
+                    {
+                        SelfTest.Check(!big.SetBackend(FftaBackendKind.NativeFast),
+                            "CMSIS refuses N=65536 honestly (arm_rfft_fast supports 32..4096)");
+                    }
                 }
                 else
                 {

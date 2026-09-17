@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–3 ✅ · 4 ✅ (4.1–4.9) · 5.1–5.5 ✅ · **5.6 delivered (R58, awaiting hands-on)** · remaining: 5.7 — Phase 6 HELD until it is done (ENF directive) |
-| **What's next** | ENF: `git pull` → **build the full DLL: `libs/FFT_lib/build-ffta-dll-cmsis.bat`** (x64 Native Tools Command Prompt — replaces the old Enf.Ffta.dll; adds CMSIS-DSP + profiler) → Rebuild solution → self-test (first line `build R58 · 2026-09-17 · stage 5.6`; **620/0 without the DLL, 640/0 with the reference DLL, 641/0 with the CMSIS DLL** — console 642/662/663; the "FFTA native bridge" section grows by 8–9 checks incl. Q15/Q31/CMSIS/profiler) → walk the native toggle in the FFT Analyzer → 5.6 acceptance. Then Arena: 5.7 (STFT live waterfall + draggable markers + colormap legend) — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test with the CMSIS DLL (**642/0**, console 664; reference DLL 640/0 unchanged) → FFT Analyzer: Block N **4096** (or smaller) + tick Native → Analyze → hint "engine: FFTA native (CMSIS-DSP) — window … µs · FFT … µs". Then 5.7 (STFT live waterfall + markers + legend) — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1419,6 +1419,17 @@ Verified readings (mirror = ENF, digit for digit):
 **For ENF:** `git pull` → re-run `build-ffta-dll-cmsis.bat` (must print "Export check OK - FftaCs_Probe present") → restart the app (no C# change needing a rebuild — but a Rebuild is harmless) → the native toggle should now be TICKABLE.
 
 **Suite expectations unchanged.** BuildInfo R58c.
+
+## Session 3.59 — 2026-09-17 — "R58d: the export fix worked; the 1 FAIL was my test bug, the freeze was the CMSIS 4096 ceiling"
+
+**ENF's run:** the R58c DLL exports fine (cl even emitted Enf.Ffta.lib/.exp); the native toggle is tickable at last. Self-test with the CMSIS DLL: **640 pass / 1 FAIL**, and Analyze with the native tick FREEZES at Block N=65536.
+
+**Root causes (both found from ENF's output alone):**
+1. `[FAIL] CMSIS … max 4096.0000 @ bin 0` — diff exactly N: the test's CMSIS-agreement check ran AFTER the full-scale −1.0 DC mutation of the shared input, comparing CMSIS(all −1) vs reference(two-tone). TEST bug (R58), engines agree. Fixed: pristine two-tone clone restored before the comparison.
+2. The freeze: **arm_rfft_fast_f32 supports N = 32..4096** (CMSIS-DSP docs, confirmed in the vendored source). At N=65536 SetBackend refuses (-5), and AnalyzeNative silently kept the session on the DLL's portable-reference backend — an EDUCATIONAL O(N²) kernel: 65536² ≈ 40+ s of UI freeze. Fixed: honest limits — CMSIS only attempted for 32..4096; without CMSIS the reference path is refused above N=8192 (≈0.6 s) with a clear message telling the user to pick ≤4096 or untick native (the managed C# engine handles any N instantly).
+3. New self-test: a 65536 session must REFUSE NativeFast honestly (CMSIS build only).
+
+**Suite expectations:** no DLL **620/0** (console 642) · reference DLL **640/0** (662) · **CMSIS DLL 642/0 (console 664)**. BuildInfo R58d.
 
 ---
 

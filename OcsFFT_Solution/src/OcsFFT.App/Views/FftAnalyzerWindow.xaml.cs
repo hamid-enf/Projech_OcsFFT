@@ -231,6 +231,13 @@ namespace Enf.OcsFFT.App.Views
         /// reference), then the shared measurement over the native
         /// spectrum — the analyzer's numbers stay one code path.
         /// </summary>
+        // arm_rfft_fast_f32 supports N = 32..4096 (CMSIS-DSP documentation);
+        // above that SetBackend refuses and the session would silently run the
+        // DLL's portable-reference FFT — an EDUCATIONAL O(N^2) kernel
+        // (N=4096 ≈ 155 ms, N=65536 ≈ 40+ s = the R58d UI freeze).
+        private const int NativeCmsisMaxFft = 4096;
+        private const int NativeReferenceMaxFft = 8192;   // ≈ 0.6 s worst case
+
         private SpectrumResult AnalyzeNative(double[] samples, double fs,
             WindowKind window, out string engineNote)
         {
@@ -241,9 +248,19 @@ namespace Enf.OcsFFT.App.Views
 
             using (var session = new FftaSession(n, fs, window))
             {
-                bool cmsis = FftaNative.HasCmsisBackend && n >= 32
+                bool cmsis = FftaNative.HasCmsisBackend && n >= 32 && n <= NativeCmsisMaxFft
                     ? session.SetBackend(FftaBackendKind.NativeFast)
                     : false;
+                if (!cmsis && n > NativeReferenceMaxFft)
+                {
+                    // Honest refusal: never let the analyzer fall through to
+                    // the O(N^2) reference kernel at large N (minutes of UI
+                    // freeze). The managed C# engine handles any size.
+                    throw new InvalidOperationException(
+                        "Native FFTA at N=" + n.ToString("N0", CultureInfo.InvariantCulture)
+                        + " would run the DLL's portable-reference FFT (O(N^2)) — the CMSIS-DSP backend supports N = 32..4096. "
+                        + "Pick a block of 4096 or smaller, or untick the native engine.");
+                }
                 session.Process(input);
                 float[] re = session.GetSpectrumRe();
                 float[] im = session.GetSpectrumIm();
