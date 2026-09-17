@@ -15,7 +15,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Shapes;
+// Shapes' Path clashes with System.IO.Path — alias the ONE type we need
+// (the established pattern in this file: LicenseManager, ValidationError).
+using Ellipse = System.Windows.Shapes.Ellipse;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Core;

@@ -12,7 +12,7 @@
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
 | **Phase** | 0–4.2 ✅ · 5.1–5.5 ✅ · 3.7–3.8 ✅ (R37 accepted) · **3.9 workbench shell delivered (R38, awaiting hands-on)** — Phase 6 HELD until all remaining Phase 3–5 items are done (ENF directive) |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **487/0** without the DLL incl. the SKIPPED line, **499/0** with; console: **509/521** — first line `build R38 · 2026-09-17 · stage 3.9`) → workbench walkthrough (rail · single-instance · busy dots · recording refusal) → report. Then 4.3–4.6 (scope completion: pulse-width/window/runt triggers, cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
+| **What's next** | ENF: `git pull` → Rebuild → self-test (in-app: **487/0** without the DLL incl. the SKIPPED line, **499/0** with; console: **509/521** — first line `build R39 · 2026-09-17 · stage 3.9`) → workbench walkthrough (rail · single-instance · busy dots · recording refusal) → report. Then 4.3–4.6 (scope completion: pulse-width/window/runt triggers, cursors, XY/persistence, rise/fall + DeepMeasure, deep memory, serial tap, scope export), 5.6 (FFTA native completion), 5.7 (STFT extras) — THEN Phase 6. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1065,6 +1065,14 @@ Verified readings (mirror = ENF, digit for digit):
 **Next session should**
 1. ENF hands-on: self-test (487/0 expected, first line `build R38 · 2026-09-17 · stage 3.9`); rail walkthrough: open Signal Lab from the rail, click its rail row again (focus, not a duplicate); open Oscilloscope → Run (dot brightens, "busy · acquiring"); Signal Lab Record while another Signal Lab recording runs — refusal names the owner; View menu items focus existing windows.
 2. Arena: stage 4.3 — trigger modes beyond the edge (pulse-width/window/runt) + digital-side triggering.
+
+## Session 3.36 — 2026-09-17 — "R39: build fix — System.Windows.Shapes vs System.IO.Path ambiguity"
+
+**ENF's build:** `'Path' is an ambiguous reference between 'System.Windows.Shapes.Path' and 'System.IO.Path'` — the stage-3.9 rail added `using System.Windows.Shapes` to MainWindow.xaml.cs, which already carries `using System.IO`; `Path` (used for the logs/config folder menu items) became two types at once.
+
+**Fix:** no using — a type alias for the ONE type the rail needs: `using Ellipse = System.Windows.Shapes.Ellipse;` (the file's own established pattern for ambiguities: LicenseManager, ValidationError). BuildInfo bumped to R39 so the fixed build is verifiable from the self-test's first line. No behaviour change; suite expectations unchanged (in-app 487/0 without the DLL, 499/0 with; console 509/521).
+
+**Rule for the ledger:** never add `using System.Windows.Shapes` to a file that has `using System.IO` — alias the needed type.
 
 ---
 
