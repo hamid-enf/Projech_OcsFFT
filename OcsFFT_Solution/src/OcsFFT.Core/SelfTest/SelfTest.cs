@@ -93,6 +93,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Scope export", ScopeExportTests.Run);
             RunCase("Logic analyzer", LogicAnalyzerTests.Run);
             RunCase("UART decoder", UartTests.Run);
+            RunCase("I2C decoder", I2cTests.Run);
 
             var result = new SelfTestResult
             {

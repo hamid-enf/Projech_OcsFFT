@@ -32,7 +32,8 @@ namespace Enf.OcsFFT.App.Views
         private const double Fs = 1000000.0;   // synthetic capture rate (1 MS/s)
 
         private LogicCapture _capture;
-        private readonly IDecoder[] _decoders = { new ActivityDecoder(), new UartDecoder() };
+        private readonly IDecoder[] _decoders =
+            { new ActivityDecoder(), new UartDecoder(), new I2cDecoder() };
 
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
@@ -99,6 +100,15 @@ namespace Enf.OcsFFT.App.Views
                     sourceName = "UART demo — 'ENF' on D0 · 'OCS' on D1, 100 kbaud 8N1";
                     DecoderCombo.SelectedIndex = 1;
                     BaudBox.Text = "100000";
+                    break;
+                case 5:
+                    // Stage 6.3 demo: a REAL I2C bus — write 0x01+'B' to 0x50,
+                    // then read 0x7F back (NACK on the last byte). SCL on D0,
+                    // SDA on D1, 100 kHz (10 samples per clock at 1 MS/s).
+                    words = BuildI2cDemo(depth);
+                    sourceName = "I²C demo — write to 0x50 then read back, 100 kHz";
+                    DecoderCombo.SelectedIndex = 2;
+                    LaneCombo.SelectedIndex = 0;   // SCL = D0, SDA = D1
                     break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
@@ -284,6 +294,17 @@ namespace Enf.OcsFFT.App.Views
                     config.SetOption(UartDecoder.ParityOption,
                         parities[Math.Max(0, ParityCombo.SelectedIndex)]);
                 }
+                I2cDecoder i2c = decoder as I2cDecoder;
+                if (i2c != null)
+                {
+                    // SCL = the selected lane, SDA = the next one (D9 has no
+                    // next lane -> the decoder's own Error explains it).
+                    config.MapPin(I2cDecoder.SclPin, lane);
+                    if (lane < ChannelCatalog.DigitalInputCount - 1)
+                    {
+                        config.MapPin(I2cDecoder.SdaPin, lane + 1);
+                    }
+                }
                 result = decoder.Decode(_capture, config);
             }
             catch (Exception ex)
@@ -406,6 +427,50 @@ namespace Enf.OcsFFT.App.Views
                 if (bit < bits.Count && bits[bit] == 1) words[s] = 1u << lane;
             }
             return words;
+        }
+
+        /// <summary>
+        /// The I²C demo bus (100 kHz at 1 MS/s = 10 samples per clock,
+        /// 5 low + 5 high): idle, WRITE 0x01 and 'B' to address 0x50, idle,
+        /// READ one byte 0x7F back from 0x50 (NACK on the last byte), idle.
+        /// SCL on lane 0, SDA on lane 1 — the same shape the self-test
+        /// builder produces (mirror63-verified timings).
+        /// </summary>
+        private static uint[] BuildI2cDemo(int depth)
+        {
+            var seq = new List<uint>();
+            int Idle(int samples)
+            {
+                for (int i = 0; i < samples; i++) seq.Add((1u << 0) | (1u << 1));
+                return seq.Count;
+            }
+            void Start() { seq.Add(1u << 0); }                     // SDA falls, SCL high
+            void Stop() { seq.Add((1u << 0) | (1u << 1)); }        // SDA rises, SCL high
+            void Bit(int b)
+            {
+                for (int i = 0; i < 5; i++) seq.Add(b == 0 ? 0u : 1u << 1);
+                uint high = (1u << 0) | (b == 0 ? 0u : 1u << 1);
+                for (int i = 0; i < 5; i++) seq.Add(high);
+            }
+            void Byte(int value)
+            {
+                for (int k = 7; k >= 0; k--) Bit((value >> k) & 1);
+            }
+
+            Idle(10);
+            Start();
+            Byte(0xA0); Bit(0);          // 0x50 W, ACK
+            Byte(0x01); Bit(0);          // register, ACK
+            Byte(0x42); Bit(0);          // 'B', ACK
+            Stop();
+            Idle(10);
+            Start();
+            Byte(0xA1); Bit(0);          // 0x50 R, ACK
+            Byte(0x7F); Bit(1);          // read back, NACK (last byte)
+            Stop();
+            Idle(10);
+            while (seq.Count < depth) seq.Add((1u << 0) | (1u << 1));
+            return seq.ToArray();
         }
 
         private int SelectedDepth()

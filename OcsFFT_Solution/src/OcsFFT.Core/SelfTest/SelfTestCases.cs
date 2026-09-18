@@ -4804,4 +4804,198 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // =====================================================================
+    // I2C decoder (stage 6.3) — every expectation below was verified by
+    // the Python mirror (mirror63) BEFORE the C# decoder existed. The
+    // vector builder is the mirror's builder: 100 kHz at 1 MS/s -> 10
+    // samples per clock (5 low + 5 high), SCL/SDA pair per sample.
+    // =====================================================================
+    internal static class I2cTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("I2C decoder (6.3)");
+
+            const double Fs = 1000000.0;
+            var i2c = new Enf.OcsFFT.Core.Signals.Decoders.I2cDecoder();
+
+            SelfTest.Check(i2c.Name == "I2C" && i2c.Pins.Length == 2
+                && i2c.Pins[0].Role == "scl" && i2c.Pins[0].Required
+                && i2c.Pins[1].Role == "sda" && i2c.Pins[1].Required,
+                "I2C pins: scl + sda, both required (role-based)");
+
+            // ---- two transactions: write to 0x50, then read back ----------
+            uint[] bus = TwoTransactions(0, 1, true);
+            var capture = new LogicCapture(bus, Fs, 10);
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            config.MapPin("scl", 0);
+            config.MapPin("sda", 1);
+            Enf.OcsFFT.Core.Signals.Decoders.DecoderResult r = i2c.Decode(capture, config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 5,
+                "write + read transactions -> 5 rows (addr + 2 data + addr + data)",
+                r.Error ?? ("rows " + r.Rows.Count));
+            SelfTest.Check(r.Error == null && r.Rows[0].Text == "0x50 W · ACK"
+                && r.Rows[0].Kind == "i2c-addr" && r.Rows[3].Text == "0x50 R · ACK"
+                && r.Rows[3].Kind == "i2c-addr",
+                "address rows: 7-bit address + R/W (0x50 W / 0x50 R)",
+                r.Error ?? r.Rows[0].Text);
+            SelfTest.Check(r.Error == null && r.Rows[1].Text == "0x01 · ACK"
+                && r.Rows[2].Text == "0x42 'B' · ACK" && r.Rows[4].Text == "0x7F · NACK"
+                && r.Rows[1].Kind == "i2c-data",
+                "data rows: hex (+printable char) with ACK/NACK, MSB-first",
+                r.Error ?? r.Rows[2].Text);
+            SelfTest.Check(r.Error == null && r.Rows[0].StartSeconds == 16e-6
+                && r.Rows[0].EndSeconds == 97e-6,
+                "address row timing mirror-exact: first clock rise .. ack rise + 1 (16..97 us)",
+                r.Error ?? (r.Rows.Count > 0
+                    ? r.Rows[0].StartSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                        + ".." + r.Rows[0].EndSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                    : "no rows"));
+            SelfTest.Check(r.Error == null && r.Annotations.Count == 5
+                && r.Annotations[0].Lane == 1 && r.Annotations[0].Label == "0x50 W"
+                && r.Annotations[2].Label == "0x42 'B'" && r.Annotations[4].Label == "0x7F"
+                && r.Annotations[0].StartSeconds == r.Rows[0].StartSeconds
+                && r.Annotations[4].EndSeconds == r.Rows[4].EndSeconds,
+                "annotations: one per byte on the SDA lane, labels without the ack suffix",
+                r.Error ?? ("count " + r.Annotations.Count));
+
+            // ---- RESTART: W addr -> R addr without a stop -------------------
+            uint[] restarted = RestartTransaction(0, 1);
+            r = i2c.Decode(new LogicCapture(restarted, Fs, 10), config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 3
+                && r.Rows[0].Text == "0x50 W · ACK"
+                && r.Rows[1].Text == "0x50 R · ACK" && r.Rows[1].Kind == "i2c-addr"
+                && r.Rows[2].Text == "0x7F · NACK",
+                "RESTART mid-transaction: a second address phase without a stop",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- incomplete tail byte ---------------------------------------
+            var chopped = new uint[231];   // 40 samples into the 0x42 byte's bits
+            Array.Copy(bus, chopped, 231);
+            r = i2c.Decode(new LogicCapture(chopped, Fs, 10), config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 2 && r.Rows[1].Text == "0x01 · ACK",
+                "a byte with fewer than 9 clocks at the capture end is never invented",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- missing final STOP -------------------------------------------
+            uint[] noStop = TwoTransactions(0, 1, false);
+            r = i2c.Decode(new LogicCapture(noStop, Fs, 10), config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 5 && r.Rows[4].Text == "0x7F · NACK",
+                "no final STOP: the genuinely clocked bytes still decode",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- quiet bus ------------------------------------------------------
+            r = i2c.Decode(new LogicCapture(ThreeHigh(), Fs, 10), config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 0,
+                "a quiet idle bus -> zero rows, no error",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- pin problems (Error, never a throw) -----------------------------
+            var sameLane = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            sameLane.MapPin("scl", 0);
+            sameLane.MapPin("sda", 0);
+            r = i2c.Decode(capture, sameLane);
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "SCL and SDA on the same lane -> Error",
+                r.Error ?? "no error");
+
+            r = i2c.Decode(capture, new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig());
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "no pins mapped -> Error (config problem, not a throw)",
+                r.Error ?? "no error");
+
+            var narrow = new LogicCapture(bus, Fs, 2);   // lanes 0..1 only
+            var sdaOutside = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            sdaOutside.MapPin("scl", 0);
+            sdaOutside.MapPin("sda", 5);                 // catalogue-legal, outside THIS capture
+            r = i2c.Decode(narrow, sdaOutside);
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "a pin outside the capture's lanes -> Error (narrow capture, lane 5)",
+                r.Error ?? "no error");
+
+            // ---- non-adjacent lanes -------------------------------------------------
+            uint[] spread = TwoTransactions(0, 5, true);
+            var spreadConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            spreadConfig.MapPin("scl", 0);
+            spreadConfig.MapPin("sda", 5);
+            r = i2c.Decode(new LogicCapture(spread, Fs, 10), spreadConfig);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 5
+                && r.Rows[0].Text == "0x50 W · ACK" && r.Annotations[0].Lane == 5,
+                "SCL on D0 + SDA on D5 (non-adjacent lanes) decodes identically",
+                r.Error ?? ("rows " + r.Rows.Count));
+        }
+
+        private static uint[] ThreeHigh()
+        {
+            var words = new uint[40];
+            for (int i = 0; i < words.Length; i++) words[i] = 3u;   // both lines high
+            return words;
+        }
+
+        /// <summary>Write 0x01 + 'B' to 0x50, then read 0x7F back (NACK on the last byte).</summary>
+        private static uint[] TwoTransactions(int sclLane, int sdaLane, bool finalStop)
+        {
+            var seq = new List<uint>();
+            AppendIdle(seq, sclLane, sdaLane, 10);
+            seq.Add(Word(sclLane, 1, sdaLane, 0));                   // START
+            AppendByte(seq, sclLane, sdaLane, 0xA0);
+            AppendBit(seq, sclLane, sdaLane, 0);                     // ACK
+            AppendByte(seq, sclLane, sdaLane, 0x01);
+            AppendBit(seq, sclLane, sdaLane, 0);                     // ACK
+            AppendByte(seq, sclLane, sdaLane, 0x42);                 // 'B'
+            AppendBit(seq, sclLane, sdaLane, 0);                     // ACK
+            seq.Add(Word(sclLane, 1, sdaLane, 1));                   // STOP
+            AppendIdle(seq, sclLane, sdaLane, 10);
+            seq.Add(Word(sclLane, 1, sdaLane, 0));                   // START
+            AppendByte(seq, sclLane, sdaLane, 0xA1);
+            AppendBit(seq, sclLane, sdaLane, 0);                     // ACK
+            AppendByte(seq, sclLane, sdaLane, 0x7F);
+            AppendBit(seq, sclLane, sdaLane, 1);                     // NACK
+            if (finalStop) seq.Add(Word(sclLane, 1, sdaLane, 1));    // STOP
+            AppendIdle(seq, sclLane, sdaLane, 10);
+            return seq.ToArray();
+        }
+
+        /// <summary>START, 0xA0 W ACK, RESTART, 0xA1 R ACK, 0x7F NACK, STOP.</summary>
+        private static uint[] RestartTransaction(int sclLane, int sdaLane)
+        {
+            var seq = new List<uint>();
+            AppendIdle(seq, sclLane, sdaLane, 10);
+            seq.Add(Word(sclLane, 1, sdaLane, 0));                   // START
+            AppendByte(seq, sclLane, sdaLane, 0xA0);
+            AppendBit(seq, sclLane, sdaLane, 0);                     // ACK
+            for (int i = 0; i < 5; i++) seq.Add(Word(sclLane, 0, sdaLane, 0));  // SCL low
+            for (int i = 0; i < 2; i++) seq.Add(Word(sclLane, 1, sdaLane, 1));  // SDA released
+            seq.Add(Word(sclLane, 1, sdaLane, 0));                   // RESTART (SDA falls)
+            AppendByte(seq, sclLane, sdaLane, 0xA1);
+            AppendBit(seq, sclLane, sdaLane, 0);                     // ACK
+            AppendByte(seq, sclLane, sdaLane, 0x7F);
+            AppendBit(seq, sclLane, sdaLane, 1);                     // NACK
+            seq.Add(Word(sclLane, 1, sdaLane, 1));                   // STOP
+            AppendIdle(seq, sclLane, sdaLane, 10);
+            return seq.ToArray();
+        }
+
+        private static void AppendIdle(List<uint> seq, int sclLane, int sdaLane, int samples)
+        {
+            for (int i = 0; i < samples; i++) seq.Add(Word(sclLane, 1, sdaLane, 1));
+        }
+
+        private static void AppendBit(List<uint> seq, int sclLane, int sdaLane, int bit)
+        {
+            for (int i = 0; i < 5; i++) seq.Add(Word(sclLane, 0, sdaLane, bit));
+            for (int i = 0; i < 5; i++) seq.Add(Word(sclLane, 1, sdaLane, bit));
+        }
+
+        private static void AppendByte(List<uint> seq, int sclLane, int sdaLane, int value)
+        {
+            for (int k = 7; k >= 0; k--) AppendBit(seq, sclLane, sdaLane, (value >> k) & 1);
+        }
+
+        private static uint Word(int sclLane, int scl, int sdaLane, int sda)
+        {
+            return (scl == 1 ? 1u << sclLane : 0u) | (sda == 1 ? 1u << sdaLane : 0u);
+        }
+    }
+
 }

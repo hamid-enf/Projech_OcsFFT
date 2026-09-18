@@ -25,6 +25,7 @@
                         <ComboBoxItem Content="Random (seeded)" />
                         <ComboBoxItem Content="Per-line PWM" />
                         <ComboBoxItem Content="UART demo ('ENF' D0 / 'OCS' D1)" />
+                        <ComboBoxItem Content="I²C demo (0x50 W/R, SCL D0 · SDA D1)" />
                     </ComboBox>
 
                     <TextBlock Text="Depth:" VerticalAlignment="Center" Margin="14,0,6,0" />
@@ -65,7 +66,7 @@
                             IsEnabled="False" />
                     <TextBlock x:Name="DecodeHint" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}"
-                               Text="Activity = per-lane stats · UART = async serial frames (options below)" />
+                               Text="Activity = per-lane stats · UART = async serial · I²C = SCL on the selected lane + SDA on the next" />
                 </StackPanel>
                 <!-- UART options (stage 6.2) — visible only when UART is selected.
                      SelectedIndex is set here for the option combos only: they

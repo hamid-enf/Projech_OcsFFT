@@ -1,4 +1,4 @@
-# ENF OcsFFT — Session Log (continuity file)
+﻿# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 ✅ · 6.2 ✅ ACCEPTED (2026-09-19, R61 clean)** — next: 6.3 I²C · SPI · pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | Arena: stage 6.3 — the I²C decoder over IDecoder (SCL/SDA pins, START/RESTART/STOP conditions, ACK/NACK, 7-bit address + R/W, dual view). Then ENF: `git pull` → Rebuild → self-test + I²C demo walkthrough. |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 ✅ · 6.2 ✅ · 6.3 I²C delivered (R62, awaiting hands-on)** — remaining: SPI (6.4), pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | ENF: `git pull` (R62) → Rebuild → self-test (first line `build R62 · 2026-09-19 · phase 6 · stage 6.3`; **694/0 no DLL · 716/0 reference DLL · 717/0 CMSIS DLL in-app, console 716/738/739**; new section "I2C decoder (6.3)" = 14 checks) → Logic Analyzer I²C walkthrough (source **I²C demo** → Capture → Decode → 5 bands on D1). Then Arena: 6.4 SPI decoder. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1578,6 +1578,20 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 
 **Next session should**
 1. Arena: 6.3 — the I²C decoder over IDecoder.
+
+---
+
+## Session 3.71 — 2026-09-19 — "R62: stage 6.3 — the I²C decoder"
+
+**Delivered in one round, mirror-first as always.**
+
+1. **Core** (`Decoders/I2cDecoder.cs`): two-wire model — START = SDA falls while SCL high, STOP = SDA rises while SCL high, RESTART = START mid-transaction; bits = SDA at SCL rising edges; byte = 8 MSB-first + 9th ACK clock (0=ACK, 1=NACK); first byte after START = 7-bit address + R/W. Pins scl+sda, both required, DIFFERENT lanes. Honesty: partial tail bytes never invented; missing STOP keeps clocked bytes; NACK in row text; pin problems → Error before decoding. No options (the bus carries its own clock).
+2. **Window:** SCL = selected lane, SDA = next; sixth capture source — I²C demo (write 0x01+'B' to 0x50, read 0x7F back, NACK, 100 kHz) — pre-sets decoder + lane; bands land on the SDA lane.
+3. **Verification:** mirror63 (10 checks) green BEFORE the C# — including the RESTART subtlety (the setup SCL rise samples a spurious bit, harmlessly reset by the START that follows) and the exact 16..97 µs address-row timing; a second pass re-ran the expectations against the SHIPPED C# text with exact float equality. `I2cTests` +14; suite expectations **694/0 · 716/0 · 717/0 in-app (console 716/738/739)**. BuildInfo R62; static_checks 18/18.
+
+**Next session should**
+1. ENF: pull (R62) → Rebuild → self-test → the I²C walkthrough: source **I²C demo** → Capture (decoder + lane pre-set) → **Decode** → five amber bands on D1: `0x50 W · 0x01 · 0x42 'B' · 0x50 R · 0x7F` + the same rows in the table (the NACK is visible in the last row's text). Sanity: switch lane to D2+ → SCL/SDA no longer on the mapped lanes → nothing decodes; back to D0 → decodes again.
+2. Arena: 6.4 — SPI decoder (SCLK/MOSI/MISO/CS pins, CPOL/CPHA options, MSB/LSB first).
 
 ---
 
