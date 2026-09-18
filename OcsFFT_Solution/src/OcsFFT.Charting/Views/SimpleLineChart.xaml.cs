@@ -620,6 +620,11 @@ namespace Enf.OcsFFT.Charting.Views
         private double _pushedXMax = double.NaN;
         private bool _navWired;
         private DateTime _lastEnvelopeRedraw;
+        // R68 FPS: the overview only redraws when the DATA actually changed
+        // (R66/R67 repainted every 200 ms even while stopped — that forced
+        // ~5 renders/s and showed as "5 FPS when idle").
+        private long _overviewSignature = long.MinValue;
+        private bool _overviewDirty = true;
         private readonly DispatcherTimer _overviewTimer = new DispatcherTimer();
         private Rectangle _viewportRect;
 
@@ -826,12 +831,23 @@ namespace Enf.OcsFFT.Charting.Views
             }
             if (lo == double.PositiveInfinity || hi <= lo) _navX.SetRegion(0.0, 0.0);
             else _navX.SetRegion(lo, hi - lo);
+            long sig = 17;
+            sig = sig * 31 + BitConverter.DoubleToInt64Bits(_navX.Base);
+            sig = sig * 31 + BitConverter.DoubleToInt64Bits(_navX.Span);
+            for (int i = 0; i < LineCount; i++) sig = sig * 31 + _gridTotal[i];
+            if (sig != _overviewSignature)
+            {
+                _overviewSignature = sig;
+                _overviewDirty = true;   // new data / new region -> one repaint
+            }
         }
 
         private void OnOverviewTimer(object sender, EventArgs e)
         {
             UpdateNavRegion();
+            if (!_overviewDirty) return;   // R68: nothing changed -> ZERO invalidation (true idle)
             RedrawOverview();
+            _overviewDirty = false;
         }
 
         // ------------------------------------------------------------------
@@ -840,6 +856,7 @@ namespace Enf.OcsFFT.Charting.Views
         private void RedrawOverview()
         {
             if (!_overviewVisible || OverviewCanvas == null) return;
+            _overviewDirty = false;   // explicit redraws consume the dirty flag
             DateTime now = DateTime.UtcNow;
             if ((now - _lastEnvelopeRedraw).TotalMilliseconds >= 200)
             {
@@ -890,12 +907,16 @@ namespace Enf.OcsFFT.Charting.Views
                 long first = Math.Max(visibleLo, _mirrorStart[line]);
                 long last = total - 1;
                 if (last < first) continue;
+                // R68 FPS: sample the mirror with a stride (<= ~8k reads per
+                // line). The overview is a NAVIGATION aid, not a measurement
+                // — a sampled envelope at 68 px is visually identical.
+                long stride = Math.Max(1, (last - first) / 8192);
 
                 // pass 1: per-line vertical extent (each channel normalizes
                 // into its own thumbnail scale, like a per-channel monitor)
                 double lineMin = double.PositiveInfinity;
                 double lineMax = double.NegativeInfinity;
-                for (long g = first; g <= last; g++)
+                for (long g = first; g <= last; g += stride)
                 {
                     double v;
                     if (!TryGetSample(line, g, out v)) continue;
@@ -909,9 +930,9 @@ namespace Enf.OcsFFT.Charting.Views
                     lineMax += 0.5;
                 }
 
-                // pass 2: per-column min/max envelope
+                // pass 2: per-column min/max envelope (same stride)
                 for (int c = 0; c < columns; c++) colHas[c] = false;
-                for (long g = first; g <= last; g++)
+                for (long g = first; g <= last; g += stride)
                 {
                     double v;
                     if (!TryGetSample(line, g, out v)) continue;

@@ -70,8 +70,10 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox[] _offset;
         private readonly TextBox[] _duty;
         private readonly TextBox[] _noise;
-        private readonly ComboBox[] _vdiv;
-        private readonly TextBox[] _position;
+        private readonly Slider[] _vdiv;       // R68: V/div = stepped slider over the 1-2-5 ladder
+        private readonly Slider[] _position;   // R68: position = +/-5 V slider
+        private readonly TextBlock[] _vdivReadouts;
+        private readonly TextBlock[] _positionReadouts;
 
         private readonly ISampleSource[] _sources = new ISampleSource[ChannelCatalog.AnalogInputCount];
         private readonly RunningMeasurements[] _measurements = new RunningMeasurements[ChannelCatalog.AnalogInputCount];
@@ -218,6 +220,12 @@ namespace Enf.OcsFFT.App.Views
             };
             UpdateViewBadge();
 
+            // R68: the options panel opens docked RIGHT with the MEASURE tab
+            // (ENF: metrics must be visible in the freed space, not buried).
+            SetOptionsDock(OptionsDockSide.Right);
+            SetOptionsPanelOpen(true);
+            SelectOptionsTab(2);
+
             _enable = new[] { Ch1Enable, Ch2Enable, Ch3Enable, Ch4Enable };
             _shape = new[] { Ch1Shape, Ch2Shape, Ch3Shape, Ch4Shape };
             _freq = new[] { Ch1Freq, Ch2Freq, Ch3Freq, Ch4Freq };
@@ -227,6 +235,23 @@ namespace Enf.OcsFFT.App.Views
             _noise = new[] { Ch1Noise, Ch2Noise, Ch3Noise, Ch4Noise };
             _vdiv = new[] { Ch1Vdiv, Ch2Vdiv, Ch3Vdiv, Ch4Vdiv };
             _position = new[] { Ch1Position, Ch2Position, Ch3Position, Ch4Position };
+            _vdivReadouts = new[] { Ch1VdivReadout, Ch2VdivReadout, Ch3VdivReadout, Ch4VdivReadout };
+            _positionReadouts = new[] { Ch1PositionReadout, Ch2PositionReadout, Ch3PositionReadout, Ch4PositionReadout };
+            for (int ch = 0; ch < 4; ch++)
+            {
+                int captured = ch;
+                _vdiv[captured].ValueChanged += delegate
+                {
+                    UpdateVerticalReadouts();
+                    RefreshVerticalIfIdle();
+                };
+                _position[captured].ValueChanged += delegate
+                {
+                    UpdateVerticalReadouts();
+                    RefreshVerticalIfIdle();
+                };
+            }
+            UpdateVerticalReadouts();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch] = new RunningMeasurements();
@@ -305,19 +330,48 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private double VdivOf(int ch)
         {
-            int index = _vdiv[ch].SelectedIndex;
+            // R68: the slider works in LADDER INDICES (0..20 -> 1 mV..5 kV);
+            // snap-to-tick guarantees an integer value.
+            int index = (int)Math.Round(_vdiv[ch].Value);
             return (index >= 0 && index < VdivValues.Length) ? VdivValues[index] : 0.5;
         }
 
         private double PositionOf(int ch)
         {
-            double value;
-            if (!double.TryParse((_position[ch].Text ?? "").Trim(), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out value))
+            return _position[ch].Value;   // R68: slider (always finite, clamped to +/-5 V)
+        }
+
+        /// <summary>R68: refresh the V/div + position readouts next to the sliders.</summary>
+        private void UpdateVerticalReadouts()
+        {
+            if (_vdiv == null || _vdiv.Length < 4 || _vdiv[0] == null) return;   // during InitializeComponent
+            for (int ch = 0; ch < 4; ch++)
             {
-                value = 0;
+                int index = (int)Math.Round(_vdiv[ch].Value);
+                double vdiv = (index >= 0 && index < VdivValues.Length) ? VdivValues[index] : 0.5;
+                SetReadout(_vdivReadouts[ch], KnobFormat.Engineering(vdiv, "V"));
+                SetReadout(_positionReadouts[ch],
+                    _position[ch].Value.ToString("F2", CultureInfo.InvariantCulture) + " V");
             }
-            return value;
+        }
+
+        private static void SetReadout(TextBlock block, string text)
+        {
+            if (block != null) block.Text = text;
+        }
+
+        /// <summary>
+        /// R68: V/div / position sliders apply LIVE while running (the next
+        /// tick re-transforms); when a capture is open while stopped, re-render
+        /// it so the sliders are live there too.
+        /// </summary>
+        private void RefreshVerticalIfIdle()
+        {
+            if (_running) return;
+            if (_loadedCapture != null || _loadedBigCount > 0)
+            {
+                DisplayLoadedCapture();
+            }
         }
 
         /// <summary>Raw volts -> graticule divisions: (raw - position) / Vdiv.</summary>
@@ -427,11 +481,119 @@ namespace Enf.OcsFFT.App.Views
         private void OnToggleOptionsPanel(object sender, RoutedEventArgs e)
         {
             if (OptionsPanel == null) return;   // during InitializeComponent
-            bool open = OptionsPanel.Visibility != Visibility.Visible;
+            SetOptionsPanelOpen(OptionsPanel.Visibility != Visibility.Visible);
+        }
+
+        // ------------------------------------------------------------------
+        // R68: the options panel docks to ANY of the four sides (ENF: "resize
+        // from all four directions; metrics in the freed space"). The 5x5
+        // grid keeps the chart in the centre cell; the panel + splitter are
+        // re-positioned here. Dragging the splitter resizes the panel; the
+        // size is remembered when switching sides.
+        // ------------------------------------------------------------------
+        private enum OptionsDockSide { Left, Right, Top, Bottom }
+
+        private OptionsDockSide _optionsDock = OptionsDockSide.Right;
+        private GridLength _optionsPanelSize = new GridLength(300);
+
+        /// <summary>Open/close the options panel at its current dock.</summary>
+        private void SetOptionsPanelOpen(bool open)
+        {
+            if (OptionsPanel == null || OptionsSplitter == null) return;
             OptionsPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             OptionsSplitter.Visibility = OptionsPanel.Visibility;
-            OptionsColumn.Width = open ? new GridLength(330) : new GridLength(0);
+            ApplyOptionsDock();
             OptionsPanelToggle.Content = open ? "\u2715 Options" : "\u2630 Options";
+        }
+
+        private void OnDockPanelLeft(object sender, RoutedEventArgs e) { SetOptionsDock(OptionsDockSide.Left); }
+        private void OnDockPanelRight(object sender, RoutedEventArgs e) { SetOptionsDock(OptionsDockSide.Right); }
+        private void OnDockPanelTop(object sender, RoutedEventArgs e) { SetOptionsDock(OptionsDockSide.Top); }
+        private void OnDockPanelBottom(object sender, RoutedEventArgs e) { SetOptionsDock(OptionsDockSide.Bottom); }
+
+        /// <summary>Remember the user's splitter size before moving the panel.</summary>
+        private void CaptureOptionsPanelSize()
+        {
+            if (OptionsPanel == null || OptionsPanel.Visibility != Visibility.Visible) return;
+            switch (_optionsDock)
+            {
+                case OptionsDockSide.Left:
+                    if (DockLeftCol.ActualWidth > 10) _optionsPanelSize = new GridLength(DockLeftCol.ActualWidth);
+                    break;
+                case OptionsDockSide.Right:
+                    if (DockRightCol.ActualWidth > 10) _optionsPanelSize = new GridLength(DockRightCol.ActualWidth);
+                    break;
+                case OptionsDockSide.Top:
+                    if (DockTopRow.ActualHeight > 10) _optionsPanelSize = new GridLength(DockTopRow.ActualHeight);
+                    break;
+                case OptionsDockSide.Bottom:
+                    if (DockBottomRow.ActualHeight > 10) _optionsPanelSize = new GridLength(DockBottomRow.ActualHeight);
+                    break;
+            }
+        }
+
+        private void SetOptionsDock(OptionsDockSide side)
+        {
+            if (OptionsPanel == null) return;
+            CaptureOptionsPanelSize();
+            _optionsDock = side;
+            ApplyOptionsDock();
+            DockLeftButton.FontWeight = side == OptionsDockSide.Left ? FontWeights.Bold : FontWeights.Normal;
+            DockRightButton.FontWeight = side == OptionsDockSide.Right ? FontWeights.Bold : FontWeights.Normal;
+            DockTopButton.FontWeight = side == OptionsDockSide.Top ? FontWeights.Bold : FontWeights.Normal;
+            DockBottomButton.FontWeight = side == OptionsDockSide.Bottom ? FontWeights.Bold : FontWeights.Normal;
+        }
+
+        /// <summary>Place the panel + splitter + grid definitions for the current dock.</summary>
+        private void ApplyOptionsDock()
+        {
+            if (OptionsPanel == null || OptionsSplitter == null) return;
+            bool open = OptionsPanel.Visibility == Visibility.Visible;
+            var zero = new GridLength(0);
+            var auto = new GridLength(1, GridUnitType.Auto);
+            var size = _optionsPanelSize;
+
+            // collapse every dock slot first
+            DockLeftCol.Width = zero; DockLeftSplitCol.Width = zero;
+            DockRightCol.Width = zero; DockRightSplitCol.Width = zero;
+            DockTopRow.Height = zero; DockTopSplitRow.Height = zero;
+            DockBottomRow.Height = zero; DockBottomSplitRow.Height = zero;
+
+            // vertical splitter for side docks, horizontal for top/bottom
+            bool vertical = _optionsDock == OptionsDockSide.Left || _optionsDock == OptionsDockSide.Right;
+            OptionsSplitter.Width = vertical ? 4 : double.NaN;
+            OptionsSplitter.Height = vertical ? double.NaN : 4;
+            OptionsSplitter.HorizontalAlignment = vertical ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            OptionsSplitter.VerticalAlignment = vertical ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+            OptionsSplitter.Margin = vertical ? new Thickness(2, 10, 2, 0) : new Thickness(0, 6, 0, 6);
+
+            switch (_optionsDock)
+            {
+                case OptionsDockSide.Left:
+                    Grid.SetRow(OptionsPanel, 2); Grid.SetColumn(OptionsPanel, 0);
+                    Grid.SetRow(OptionsSplitter, 2); Grid.SetColumn(OptionsSplitter, 1);
+                    if (open) { DockLeftCol.Width = size; DockLeftSplitCol.Width = auto; }
+                    OptionsPanel.Margin = new Thickness(0, 10, 0, 0);
+                    break;
+                case OptionsDockSide.Right:
+                    Grid.SetRow(OptionsPanel, 2); Grid.SetColumn(OptionsPanel, 4);
+                    Grid.SetRow(OptionsSplitter, 2); Grid.SetColumn(OptionsSplitter, 3);
+                    if (open) { DockRightCol.Width = size; DockRightSplitCol.Width = auto; }
+                    OptionsPanel.Margin = new Thickness(0, 10, 0, 0);
+                    break;
+                case OptionsDockSide.Top:
+                    Grid.SetRow(OptionsPanel, 0); Grid.SetColumn(OptionsPanel, 2);
+                    Grid.SetRow(OptionsSplitter, 1); Grid.SetColumn(OptionsSplitter, 2);
+                    if (open) { DockTopRow.Height = size; DockTopSplitRow.Height = auto; }
+                    OptionsPanel.Margin = new Thickness(0, 0, 0, 0);
+                    break;
+                case OptionsDockSide.Bottom:
+                    Grid.SetRow(OptionsPanel, 4); Grid.SetColumn(OptionsPanel, 2);
+                    Grid.SetRow(OptionsSplitter, 3); Grid.SetColumn(OptionsSplitter, 2);
+                    if (open) { DockBottomRow.Height = size; DockBottomSplitRow.Height = auto; }
+                    OptionsPanel.Margin = new Thickness(0, 10, 0, 0);
+                    break;
+            }
         }
 
         private void OnToggleAcqPanel(object sender, RoutedEventArgs e)
@@ -1406,7 +1568,12 @@ namespace Enf.OcsFFT.App.Views
                     "profile " + tier +
                     "  |  fs " + FormatRate(_activeSampleRate) + "S/s" +
                     "  |  achieved " + FormatRate(achievedPerChannel) + "S/s per channel" +
-                    "  |  " + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture) + " FPS"
+                    // R68: an idle scope does not render - show that instead of
+                    // a misleading frame count (the R66/R67 overview repainted
+                    // ~5x/s while stopped and read as "5 FPS"; now it is gated).
+                    "  |  " + (_running
+                        ? _fps.Fps.ToString("F0", CultureInfo.InvariantCulture) + " FPS"
+                        : "idle")
                     + ((_lastTriggerStatus.Length > 0 && !_running) ? "  |  " + _lastTriggerStatus : "")
                     + (_recorder != null
                         ? "  |  rec CH" + (_recChannel + 1) + " "
@@ -2090,8 +2257,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
                 }
-                _vdiv[ch].SelectedIndex = best;
-                _position[ch].Text = (0.5 * (max + min)).ToString("R", CultureInfo.InvariantCulture);
+                _vdiv[ch].Value = best;
+                _position[ch].Value = 0.5 * (max + min);   // the slider clamps to +/-5 V
                 any = true;
             }
 

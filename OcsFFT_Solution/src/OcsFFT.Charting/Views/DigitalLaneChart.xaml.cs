@@ -367,6 +367,11 @@ namespace Enf.OcsFFT.Charting.Views
         private double _pushedXMax = double.NaN;
         private bool _navWired;
         private DateTime _lastEnvelopeRedraw;
+        // R68 FPS: the overview only redraws when the DATA actually changed
+        // (R66/R67 repainted every 200 ms even while stopped — that forced
+        // ~5 renders/s and showed as "5 FPS when idle").
+        private long _overviewSignature = long.MinValue;
+        private bool _overviewDirty = true;
         private readonly DispatcherTimer _overviewTimer = new DispatcherTimer();
         private Rectangle _viewportRect;
 
@@ -579,12 +584,23 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _navX.SetRegion(lo, hi - lo);
             }
+            long sig = 17;
+            sig = sig * 31 + BitConverter.DoubleToInt64Bits(_navX.Base);
+            sig = sig * 31 + BitConverter.DoubleToInt64Bits(_navX.Span);
+            sig = sig * 31 + _position;
+            if (sig != _overviewSignature)
+            {
+                _overviewSignature = sig;
+                _overviewDirty = true;   // new data / new region -> one repaint
+            }
         }
 
         private void OnOverviewTimer(object sender, EventArgs e)
         {
             UpdateNavRegion();
+            if (!_overviewDirty) return;   // R68: nothing changed -> ZERO invalidation (true idle)
             RedrawOverview();
+            _overviewDirty = false;
         }
 
         // ------------------------------------------------------------------
@@ -593,6 +609,7 @@ namespace Enf.OcsFFT.Charting.Views
         private void RedrawOverview()
         {
             if (!_overviewVisible || OverviewCanvas == null) return;
+            _overviewDirty = false;   // explicit redraws consume the dirty flag
             DateTime now = DateTime.UtcNow;
             if ((now - _lastEnvelopeRedraw).TotalMilliseconds >= 200)
             {
@@ -649,13 +666,17 @@ namespace Enf.OcsFFT.Charting.Views
 
                 for (int c = 0; c < columns; c++) high[c] = false;
                 // walk the edge points: segment [xs[k], xs[k+1]) carries
-                // the level of point k
-                for (int k = 0; k + 1 < xs.Count; k++)
+                // the level of point k. R68 FPS: stride the walk (<= ~8k
+                // steps/line) — the overview is a navigation aid, the exact
+                // edges live in the main chart.
+                int stride = Math.Max(1, xs.Count / 8192);
+                for (int k = 0; k + 1 < xs.Count; k += stride)
                 {
                     int level = (int)Math.Round(ys[k] - baseY);
                     if (level != 1) continue;
+                    int next = Math.Min(k + stride, xs.Count - 1);
                     int c0 = ColOf(xs[k], columns);
-                    int c1 = ColOf(xs[k + 1], columns);
+                    int c1 = ColOf(xs[next], columns);
                     for (int c = c0; c <= c1; c++) high[c] = true;
                 }
                 int lastLevel = (int)Math.Round(ys[ys.Count - 1] - baseY);

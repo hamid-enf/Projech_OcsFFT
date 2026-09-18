@@ -579,6 +579,42 @@ def check_tick_handlers():
     return problems
 
 
+def check_grid_mixed_positioning():
+    """R68: in a Grid with >1 column (row) definitions, children may be all
+    implicit or all explicit — MIXED positioning is a bug smell. The R67
+    scope shipped the chart without Grid.Column next to explicitly-placed
+    panel/splitter: it fell into the panel's column and overlapped it."""
+    import xml.etree.ElementTree as ET
+    WPF = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+    X = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        try:
+            tree = ET.parse(path)
+        except Exception:
+            continue   # well-formedness is a separate check
+        stack = [tree.getroot()]
+        while stack:
+            el = stack.pop()
+            for child in el:
+                stack.append(child)
+            if el.tag != WPF + "Grid":
+                continue
+            cols = el.findall(WPF + "Grid.ColumnDefinitions/" + WPF + "ColumnDefinition")
+            rows = el.findall(WPF + "Grid.RowDefinitions/" + WPF + "RowDefinition")
+            kids = [c for c in el
+                    if c.tag.split("}")[-1] not in ("Grid.ColumnDefinitions", "Grid.RowDefinitions")]
+            if len(cols) > 1:
+                explicit = [c for c in kids if (X + "Column") in c.attrib]
+                if explicit and len(explicit) != len(kids):
+                    problems.append("%s: grid mixes explicit/implicit Grid.Column" % path)
+            if len(rows) > 1:
+                explicit = [c for c in kids if (X + "Row") in c.attrib]
+                if explicit and len(explicit) != len(kids):
+                    problems.append("%s: grid mixes explicit/implicit Grid.Row" % path)
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -599,6 +635,7 @@ CHECKS = [
     ("App charting: tags resolve in Charting", check_charting_tags_resolve),
     ("type uses carry their using", check_type_usings),
     ("DispatcherTimer.Tick handlers are EventHandler", check_tick_handlers),
+    ("no mixed explicit/implicit grid positioning", check_grid_mixed_positioning),
 ]
 
 

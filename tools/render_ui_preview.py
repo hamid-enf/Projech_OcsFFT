@@ -136,31 +136,33 @@ def square(y_lo, y_hi, x0, x1, period, phase=0.0, duty=0.5):
 
 
 # =====================================================================
-# 1) THE SCOPE WINDOW (OscilloscopeWindow, R67: command strip + collapsible
-#    acquisition deck with the knob + tabbed options panel + status bar)
+# 1) THE SCOPE WINDOW (OscilloscopeWindow, R68: dockable options panel
+#    (4 sides) + the chart ALWAYS centred + V/div & position sliders)
 # =====================================================================
 def render_scope():
     W, H = 1380, 860
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img, "RGBA")
+    BTN = 'Background="{DynamicResource Brush.Surface}"'
 
-    # ---- R67 command strip (always visible) ----
+    # ---- R67 command strip + R68 dock buttons ----
     y = 16
     button(d, (10, y, 126, y + 34), "\u2630 Options", FONTB(11))
     button(d, (134, y, 250, y + 34), "\u2699 Horizontal \u25BE", FONTB(11), highlight=True)
-    text(d, (262, y + 17), "panels open/close with one click — the chart owns the window",
-         FONT(10), fill=TEXT_DIM, anchor="lm")
+    text(d, (264, y + 17), "Dock:", FONT(11), fill=TEXT_DIM, anchor="lm")
+    bx = 302
+    for label, hot in [("\u25C0", False), ("\u25B6", True), ("\u25B2", False), ("\u25BC", False)]:
+        button(d, (bx, y, bx + 38, y + 34), label, FONTB(12), highlight=hot)
+        bx += 41
+    text(d, (bx + 10, y + 17), "panel docks to any side; splitter resizes it", FONT(10),
+         fill=TEXT_DIM, anchor="lm")
     y += 42
 
-    # ---- R67 acquisition deck (collapsible; knob docked LEFT) ----
-    deck = groupbox(d, (10, y, W - 10, y + 158), "HORIZONTAL / ACQUISITION")
+    # ---- acquisition deck (collapsible; knob docked LEFT, 72 px) ----
+    deck = groupbox(d, (10, y, W - 10, y + 150), "HORIZONTAL / ACQUISITION")
     dx0, dy0, dx1, dy1 = deck
-    # the knob panel (72 px dial) docked left
-    kx = dx0
-    draw_knob(d, kx + 10 + 36, dy0 + 44, 72, "s/div", "200 \u00b5s", -108)
-    # rows to the right of the knob
-    rx = kx + 118
-    ry = dy0 - 2
+    draw_knob(d, dx0 + 10 + 36, dy0 + 40, 72, "s/div", "200 \u00b5s", -108)
+    rx, ry = dx0 + 118, dy0 - 2
     text(d, (rx, ry + 10), "Mode:", FONT(11), fill=TEXT_DIM); rx += 44
     button(d, (rx, ry, rx + 140, ry + 26), "Rolling (free run)", FONT(10)); rx += 144
     text(d, (rx, ry + 10), "Rate:", FONT(11), fill=TEXT_DIM); rx += 36
@@ -169,87 +171,48 @@ def render_scope():
     button(d, (rx, ry, rx + 78, ry + 26), "Auto-set", FONT(10)); rx += 82
     button(d, (rx, ry, rx + 88, ry + 26), "Stop", FONTB(11), highlight=True); rx += 92
     button(d, (rx, ry, rx + 70, ry + 26), "Single", FONT(10)); rx += 74
-    button(d, (rx, ry, rx + 70, ry + 26), "Clear", FONT(10)); rx += 74
-    text(d, (rx, ry + 10), "Rec: CH1", FONT(11), fill=TEXT_DIM); rx += 62
-    button(d, (rx, ry, rx + 86, ry + 26), "Record\u2026", FONT(10))
+    button(d, (rx, ry, rx + 70, ry + 26), "Clear", FONT(10))
     ry += 34
-    button(d, (kx + 118, ry, kx + 118 + 108, ry + 26), "Open .enfcap\u2026", FONT(10))
-    button(d, (kx + 118 + 112, ry, kx + 118 + 112 + 82, ry + 26), "Export\u2026", FONT(10))
-    button(d, (kx + 118 + 112 + 86, ry, kx + 118 + 112 + 86 + 64, ry + 26), "Ref\u2026", FONT(10))
-    text(d, (kx + 118 + 112 + 86 + 74, ry + 13), "Cursors A/B \u00b7 C/D    Display: Y-T (normal)",
+    button(d, (dx0 + 118, ry, dx0 + 118 + 108, ry + 26), "Open .enfcap\u2026", FONT(10))
+    button(d, (dx0 + 118 + 112, ry, dx0 + 118 + 112 + 82, ry + 26), "Export\u2026", FONT(10))
+    button(d, (dx0 + 118 + 112 + 86, ry, dx0 + 118 + 112 + 86 + 64, ry + 26), "Ref\u2026", FONT(10))
+    text(d, (dx0 + 118 + 112 + 86 + 74, ry + 13), "Cursors A/B \u00b7 C/D    Display: Y-T",
          FONT(10), fill=TEXT_DIM, anchor="lm")
-    ry += 34
-    text(d, (kx + 118, ry + 8), "Window = 10 \u00d7 timebase; grid = 8 \u00d7 10 divisions; trigger centred.",
-         FONT(10), fill=TEXT_DIM)
     y = dy1 + 8
 
-    # ---- status bar ----
+    # ---- status bar (FPS honest: idle when idle) ----
     status_y = H - 10 - 16
-    text(d, (12, status_y), "1.2 MS/s   4 ch   60 fps   Rolling   \u25cf LIVE", MONO(11), fill=TEXT_DIM)
+    text(d, (12, status_y), "profile Balanced  |  fs 2.5 MS/S  |  achieved 1.2 MS/s per channel  |  idle",
+         MONO(11), fill=TEXT_DIM)
 
-    # ---- R67 fill: options panel (OPEN to show the design) + splitter + chart ----
-    fill_y0 = y
-    fill_y1 = status_y - 8
-    panel_w = 330
-    ox0, ox1 = 10, 10 + panel_w
-    rr(d, (ox0, fill_y0, ox1, fill_y1), 3, fill=(35, 35, 41), outline=BORDER)
-    # tabs
-    tab_w = (panel_w - 12 - 8) / 3.0
-    for i, label in enumerate(["CH 1-4", "TRIGGER", "MEASURE"]):
-        bx0 = ox0 + 6 + i * (tab_w + 4)
-        active = i == 0
-        button(d, (bx0, fill_y0 + 6, bx0 + tab_w, fill_y0 + 6 + 30), label, FONTB(10),
-               highlight=active)
-    # channel cards (CH tab active)
-    cy = fill_y0 + 44
-    for ch, color in enumerate([ACCENT, CYAN, GREEN, PINK]):
-        rr(d, (ox0 + 6, cy, ox1 - 6, cy + 44), 4, fill=SURFACE, outline=BORDER)
-        d.rectangle((ox0 + 14, cy + 8, ox0 + 26, cy + 20), fill=color)
-        text(d, (ox0 + 34, cy + 8), "CH%d" % (ch + 1), FONTB(11))
-        text(d, (ox0 + 84, cy + 8), "\u2611 Enabled", FONT(10), fill=TEXT_DIM)
-        text(d, (ox0 + 34, cy + 24), "V/div 200 mV    Pos 0.00 V    1.0 kHz", FONT(10), fill=TEXT_DIM)
-        cy += 50
-    text(d, (ox0 + 14, cy + 4), "trigger + measurements live in the", FONT(9), fill=(110, 110, 120))
-    text(d, (ox0 + 14, cy + 18), "other tabs; drag the splitter to resize", FONT(9), fill=(110, 110, 120))
-    text(d, (ox0 + 14, cy + 32), "(hidden by default \u2014 \u2630 Options)", FONT(9), fill=(110, 110, 120))
-
-    # splitter
-    d.rectangle((ox1 + 2, fill_y0, ox1 + 6, fill_y1), fill=BORDER)
-
-    # ---- chart (everything the window has left) ----
-    cx0, cy0, cx1 = ox1 + 10, fill_y0, W - 10
+    # ---- R68 fill: chart centre + options panel docked RIGHT (MEASURE) ----
+    fill_y0, fill_y1 = y, status_y - 8
+    panel_w = 300
+    cx0, cx1 = 10, W - 10 - panel_w - 8
     overview_h = 72
-    cy1 = fill_y1 - overview_h
-    d.rectangle((cx0, cy0, cx1, cy1 - overview_h - 4), fill=CHART_BG)
-    gx0, gy0, gx1, gy1 = cx0 + 40, cy0 + 8, cx1 - 8, cy1 - overview_h - 4 - 8
+    cy0, cy1 = fill_y0, fill_y1
+    d.rectangle((cx0, cy0, cx1, cy1 - overview_h), fill=CHART_BG)
+    gx0, gy0, gx1, gy1 = cx0 + 40, cy0 + 8, cx1 - 8, cy1 - overview_h - 8
     for i in range(11):
         x = gx0 + (gx1 - gx0) * i / 10
         d.line((x, gy0, x, gy1), fill=GRID, width=1)
     for i in range(9):
         yy = gy0 + (gy1 - gy0) * i / 8
         d.line((gx0, yy, gx1, yy), fill=GRID, width=1)
-    for i in range(6):
-        x = gx0 + (gx1 - gx0) * (i + 0.5) / 6
-        text(d, (x, gy1 + 3), "%.2f" % (2.0 - i * 0.8), FONT(9), fill=TEXT_DIM, anchor="ma")
     mid = (gy0 + gy1) / 2
     d.line(sine(mid, (gy1 - gy0) * 0.30, 0.0, gx0, gx1), fill=ACCENT, width=2)
     d.line(sine(mid - (gy1 - gy0) * 0.22, (gy1 - gy0) * 0.16, 1.7, gx0, gx1), fill=CYAN, width=2)
     d.line(sine(mid + (gy1 - gy0) * 0.26, (gy1 - gy0) * 0.10, 3.4, gx0, gx1), fill=GREEN, width=2)
     text(d, (gx0 + 6, gy0 + 4), "CH1 1.234 kHz   Vpp 1.62 V", MONO(10), fill=TEXT)
-
     draw_toolbar(d, cx1 - 480, cy0 + 8, vertical=True)
-    badge_w, badge_h = 220, 32
-    rr(d, (cx0 + 8, cy0 + 8, cx0 + 8 + badge_w, cy0 + 8 + badge_h), 4,
-       fill=SURFACE, outline=BORDER)
-    text(d, (cx0 + 16, cy0 + 8 + badge_h / 2), "\u25cf LIVE", FONTB(11), fill=OK_GREEN, anchor="lm")
-
-    # capture overview strip
+    rr(d, (cx0 + 8, cy0 + 8, cx0 + 8 + 140, cy0 + 8 + 32), 4, fill=SURFACE, outline=BORDER)
+    text(d, (cx0 + 16, cy0 + 24), "\u25cf LIVE", FONTB(11), fill=OK_GREEN, anchor="lm")
     oy0 = cy1 - overview_h + 4
     rr(d, (cx0, oy0, cx1, oy0 + 68), 3, fill=(35, 35, 41), outline=BORDER)
     text(d, (cx0 + 8, oy0 + 3), "CAPTURE OVERVIEW", FONTB(9), fill=(122, 122, 133))
     env_top, env_bottom = oy0 + 14, oy0 + 62
     pts_top, pts_bot = [], []
-    for x in range(int(ox1) + 14, int(cx1) - 4, 2):
+    for x in range(int(cx0) + 4, int(cx1) - 4, 2):
         k = (x - cx0) / (cx1 - cx0)
         env = 0.36 * math.sin(k * 40) * (0.6 + 0.4 * math.sin(k * 3))
         pts_top.append((x, (env_top + env_bottom) / 2 - env * (env_bottom - env_top) / 2))
@@ -262,8 +225,89 @@ def render_scope():
     for hx in (vw0, vw1):
         d.rectangle((hx - 3, oy0 + 10, hx + 3, oy0 + 66), fill=ACCENT)
 
-    img.save(os.path.join(OUT, "R67_scope.png"))
-    print("wrote R67_scope.png")
+    # splitter + the docked-right options panel with the MEASURE tab
+    d.rectangle((cx1 + 2, fill_y0, cx1 + 6, fill_y1), fill=BORDER)
+    ox0, ox1 = W - 10 - panel_w, W - 10
+    rr(d, (ox0, fill_y0, ox1, fill_y1), 3, fill=(35, 35, 41), outline=BORDER)
+    tab_w = (panel_w - 12 - 8) / 3.0
+    for i, label in enumerate(["CH 1-4", "TRIGGER", "MEASURE"]):
+        bx0 = ox0 + 6 + i * (tab_w + 4)
+        button(d, (bx0, fill_y0 + 6, bx0 + tab_w, fill_y0 + 6 + 30), label, FONTB(10),
+               highlight=(i == 2))
+    # measurement grid (per-channel metrics — back on screen)
+    cols = ["", "freq", "Vpp", "mean", "min", "max"]
+    colx = [ox0 + 8, ox0 + 54, ox0 + 116, ox0 + 176, ox0 + 232, ox0 + 268]
+    ty = fill_y0 + 46
+    for j, c in enumerate(cols):
+        text(d, (colx[j], ty), c, FONTB(9), fill=TEXT_DIM)
+    ty += 16
+    metrics = [("CH1", ACCENT, "1.234k", "1.62", "0.01", "-0.81", "0.81"),
+               ("CH2", CYAN, "50.00k", "0.88", "-0.02", "-0.45", "0.43"),
+               ("CH3", GREEN, "25.00k", "0.51", "0.00", "-0.26", "0.25"),
+               ("CH4", PINK, "\u2014", "\u2014", "\u2014", "\u2014", "\u2014")]
+    for name, color, freq, vpp, mean, mn, mx in metrics:
+        d.rectangle((colx[0], ty + 1, colx[0] + 8, ty + 9), fill=color)
+        text(d, (colx[0] + 14, ty), name, FONTB(10), fill=color)
+        text(d, (colx[1], ty), freq, MONO(10))
+        text(d, (colx[2], ty), vpp, MONO(10))
+        text(d, (colx[3], ty), mean, MONO(10))
+        text(d, (colx[4], ty), mn, MONO(10))
+        text(d, (colx[5], ty), mx, MONO(10))
+        ty += 15
+    ty += 6
+    text(d, (ox0 + 8, ty), "DeepMeasure: CH1 [Analyze]", FONT(10), fill=TEXT_DIM)
+    ty += 16
+    rr(d, (ox0 + 6, ty, ox1 - 6, ty + 60), 3, fill=WINDOW, outline=BORDER)
+    text(d, (ox0 + 12, ty + 6), "3 cycles: f 1.233k-1.235k  duty 50.1%", FONT(9), fill=TEXT_DIM)
+    text(d, (ox0 + 12, ty + 22), "rise 214 ns  fall 198 ns", FONT(9), fill=TEXT_DIM)
+    text(d, (ox0 + 12, ty + 38), "(tab scrolls for the full table)", FONT(9), fill=(110, 110, 120))
+
+    img.save(os.path.join(OUT, "R68_scope.png"))
+    print("wrote R68_scope.png")
+
+
+def render_scope_chtab():
+    """The CH 1-4 tab: the V/div + Position SLIDERS (R68)."""
+    W, H = 460, 560
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img, "RGBA")
+    rr(d, (10, 10, W - 10, H - 10), 3, fill=(35, 35, 41), outline=BORDER)
+    tab_w = (W - 20 - 12 - 8) / 3.0
+    for i, label in enumerate(["CH 1-4", "TRIGGER", "MEASURE"]):
+        bx0 = 16 + i * (tab_w + 4)
+        button(d, (bx0, 16, bx0 + tab_w, 46), label, FONTB(10), highlight=(i == 0))
+    y = 60
+    for ch, color in enumerate([ACCENT, CYAN, GREEN, PINK]):
+        rr(d, (16, y, W - 16, y + 118), 4, fill=SURFACE, outline=BORDER)
+        d.rectangle((24, y + 8, 36, y + 20), fill=color)
+        text(d, (44, y + 8), "CH%d" % (ch + 1), FONTB(12))
+        text(d, (110, y + 10), "\u2611 Enabled   1.0 kHz sine", FONT(10), fill=TEXT_DIM)
+        # V/div slider row
+        sy = y + 36
+        text(d, (24, sy + 4), "V/div", FONT(10), fill=TEXT_DIM)
+        sx0, sx1 = 100, W - 100
+        rr(d, (sx0, sy + 8, sx1, sy + 12), 2, fill=SURFACE_ALT)
+        for i in range(21):
+            x = sx0 + (sx1 - sx0) * i / 20
+            d.line((x, sy + 2, x, sy + 8), fill=TEXT_DIM, width=1)
+            d.line((x, sy + 12, x, sy + 18), fill=(90, 90, 100), width=1)
+        px = sx0 + (sx1 - sx0) * 8 / 20
+        d.ellipse((px - 7, sy + 3, px + 7, sy + 17), fill=ACCENT, outline=TEXT)
+        text(d, (W - 92, sy + 4), "500 mV", MONO(11))
+        # Position slider row
+        sy = y + 72
+        text(d, (24, sy + 4), "Position", FONT(10), fill=TEXT_DIM)
+        rr(d, (sx0, sy + 8, sx1, sy + 12), 2, fill=SURFACE_ALT)
+        for i in range(11):
+            x = sx0 + (sx1 - sx0) * i / 10
+            d.line((x, sy + 2, x, sy + 8), fill=TEXT_DIM, width=1)
+            d.line((x, sy + 12, x, sy + 18), fill=(90, 90, 100), width=1)
+        d.ellipse((sx0 + (sx1 - sx0) * 0.5 - 7, sy + 3, sx0 + (sx1 - sx0) * 0.5 + 7, sy + 17),
+                  fill=ACCENT, outline=TEXT)
+        text(d, (W - 92, sy + 4), "0.00 V", MONO(11))
+        y += 126
+    img.save(os.path.join(OUT, "R68_scope_chtab.png"))
+    print("wrote R68_scope_chtab.png")
 
 
 # =====================================================================
@@ -344,4 +388,5 @@ def render_digital():
 
 if __name__ == "__main__":
     render_scope()
+    render_scope_chtab()
     render_digital()

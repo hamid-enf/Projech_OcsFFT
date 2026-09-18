@@ -1780,6 +1780,35 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 ---
 
+## Session 3.83 — 2026-09-19 — "R68: the layout bug behind 'one-sided resize', the FPS bottleneck (5 FPS when STOPPED), dock-anywhere panel, V/div sliders"
+
+*(Note: the Arena sandbox was reset to the base commit before this round — the branch was fully recovered from origin (all 55+ commits intact; `git ls-remote` showed `03376bd`).)*
+
+**ENF feedback (verbatim intent):** errors gone ✓. But: the scope's metric capabilities are no longer shown — where did they go? (→ they were in the hidden MEASURE tab). Then, thinking aloud: turn the value selectors into SLIDERS (less space, lighter, proper ranges). "Idea was good, really" — keep building it. The scope resizes from ONE side only — make it FOUR; when the chart moves left the right side is free: show the METRICS there, per-channel options, tab bar — "don't delete them". And the big question: **why does FPS drop even while RUNNING, and stay ~5 even when STOPPED?** Is the system weak? (No — strong machine.) The goal is 1 GS/s; FPS must be right, find and remove the bottleneck NOW.
+
+**Root causes found**
+1. **The one-sided resize + empty right side = a real R67 layout bug:** the chart `<Grid>` never got `Grid.Column` after re-containering → it fell into the panel's column (col 0), overlapping the panel, with the star column EMPTY. ENF's description matched the bug exactly.
+2. **The 5-FPS-when-stopped = the R66/R67 overview timer:** both chart facades rebuilt the capture-overview canvas every 200–250 ms unconditionally — even with zero new data — forcing ~5 WPF render passes/s (the FPS counter read exactly that) and stealing UI-thread time while running (the envelope walk also ran over the full 131072-sample mirror per line).
+3. **Answer to "is my system weak?": no.** It was self-inflicted repaint traffic. (Framed honestly: the fix removes the UI-side bottleneck; the 1 GS/s data path remains a phase-9 architecture item — hardware-side aggregation per the R21 standing rule.)
+
+**Done**
+1. **5×5 dock grid:** the chart is ALWAYS the centre cell (bug fixed); the options panel + splitter re-position to LEFT/RIGHT/TOP/BOTTOM via four dock buttons; splitter resizes on every side; the user's size is remembered across dock switches. The panel **opens by default docked RIGHT on the MEASURE tab** — metrics on screen again.
+2. **V/div + Position sliders** (per channel, CH tab): V/div is index-mapped onto the 1-2-5 ladder (0..20 → 1 mV..5 kV, snap-to-tick) with a live engineering readout; Position is a ±5 V slider (50 mV small steps). `_vdiv`/`_position` became Slider[]; VdivOf/PositionOf/AutoSet adapted; sliders re-render an open capture while stopped (live while running was already true). The 21-item combos are gone.
+3. **FPS fixes (both facades):** the overview is **dirty-gated** — a signature (region base/span + per-line totals / lane sample count) is recomputed on every data change; the timer repaints ONLY when it changed, so a stopped scope does ZERO invalidation (true idle). The envelope walk is **strided** (≤ ~8192 samples per line; the overview is navigation, the exact data lives in the chart). The status bar shows **"idle"** instead of a misleading frame count when stopped.
+4. **Static check #20:** "no mixed explicit/implicit grid positioning" — in any multi-column/row Grid, children are either ALL explicit or ALL implicit (the R67 bug class; 261 implicit-only usages stay legal, the mixed pattern now fails the build gate). static_checks 20/20; verify71 green; BuildInfo → R68.
+5. Previews re-rendered (`docs/renders/R68_scope.png` — docked-right MEASURE tab with the metric grid; `R68_scope_chtab.png` — the sliders) and self-checked programmatically (all green).
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audited (handler/anchor matrices, XAML well-formedness, C# 7.3 syntax, ctor-order guards). The ENF run is the compile check.
+- The dock grid changes row/column structure — tab styling is still minimal (Bold = active); themed tabs belong to 7.1.
+- While RUNNING the per-tick work is: source generation + transform + FIFO append + one axis write (the live window) + (dirty) overview at ≤4 Hz with stride — the remaining FPS ceiling on ENF's machine should now be the render pipeline itself, measured next run.
+
+**Next session should**
+1. ENF: Rebuild + run R68. Watch the FPS readout while running (Rolling, 4 channels) and after Stop (must say "idle", CPU near zero). Try: dock buttons (panel to left/right/top/bottom + splitter each side), the MEASURE tab on screen by default, CH-tab sliders (V/div snapping over 1-2-5, position), knob still live, zoom-lock + minimap.
+2. Arena (after the verdict): 7.1 — themed tabs, drag-the-tab docking, quick-measure chips; then the phase-8 hardening where the FPS/latency budget gets measured properly.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

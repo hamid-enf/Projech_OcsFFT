@@ -30,6 +30,21 @@
             <Button x:Name="AcqPanelToggle" MinWidth="116" MinHeight="34" Margin="8,0,0,0" Click="OnToggleAcqPanel"
                     Content="&#9881; Horizontal &#9662;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
                     ToolTip="Show / hide the acquisition deck (timebase knob, run controls, display mode)." />
+            <!-- R68: dock the options panel to any of the four sides -->
+            <TextBlock Text="Dock:" VerticalAlignment="Center" Margin="14,0,4,0"
+                       Foreground="{DynamicResource Brush.TextDim}" />
+            <Button x:Name="DockLeftButton" MinWidth="38" MinHeight="34" Click="OnDockPanelLeft"
+                    Content="&#9664;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Dock the options panel LEFT" />
+            <Button x:Name="DockRightButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockPanelRight"
+                    Content="&#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Dock the options panel RIGHT" />
+            <Button x:Name="DockTopButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockPanelTop"
+                    Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Dock the options panel TOP" />
+            <Button x:Name="DockBottomButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockPanelBottom"
+                    Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Dock the options panel BOTTOM" />
         </StackPanel>
 
         <!-- ======================= Acquisition deck (collapsible; R67: the knob lives HERE, docked left) ======================= -->
@@ -152,18 +167,32 @@
         <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" FontFamily="Consolas" FontSize="11.5" Margin="0,8,0,0" />
 
         <!-- ======================= R67: fill = tabbed options panel + splitter + chart ======================= -->
+        <!-- R68: 5x5 dock grid [dockL][splitL][FILL][splitR][dockR] x
+             [dockT][splitT][FILL][splitB][dockB]. The chart ALWAYS lives in
+             the centre cell (the R67 bug: no Grid.Column -> it fell into the
+             panel's column and overlapped it). SetOptionsDock re-positions
+             the options panel + splitter to any of the four sides. -->
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="OptionsColumn" Width="0" />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="DockLeftCol" Width="0" />
+                <ColumnDefinition x:Name="DockLeftSplitCol" Width="0" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="DockRightSplitCol" Width="Auto" />
+                <ColumnDefinition x:Name="DockRightCol" Width="300" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="DockTopRow" Height="0" />
+                <RowDefinition x:Name="DockTopSplitRow" Height="0" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="DockBottomSplitRow" Height="0" />
+                <RowDefinition x:Name="DockBottomRow" Height="0" />
+            </Grid.RowDefinitions>
 
             <!-- Options panel: CH 1-4 / TRIGGER / MEASURE tabs, resizable via the
                  splitter, hidden by default (the chart owns the window). -->
-            <Border x:Name="OptionsPanel" Grid.Column="0" Margin="0,10,0,0"
+            <Border x:Name="OptionsPanel" Grid.Row="2" Grid.Column="4" Margin="0,10,0,0"
                     Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
-                    CornerRadius="3" Visibility="Collapsed">
+                    CornerRadius="3" Visibility="Visible">
                 <DockPanel>
                     <UniformGrid DockPanel.Dock="Top" Columns="3" Margin="6,6,6,4">
                         <Button x:Name="TabChannelsButton" MinHeight="30" Margin="0,0,4,0" Click="OnSelectTabChannels"
@@ -241,40 +270,33 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="104" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="76" />
                             </Grid.ColumnDefinitions>
                             <Label Content="V/div" />
-                            <ComboBox Grid.Column="1" x:Name="Ch1Vdiv" SelectedIndex="8">
-                                <ComboBoxItem Content="1 mV" />
-                                <ComboBoxItem Content="2 mV" />
-                                <ComboBoxItem Content="5 mV" />
-                                <ComboBoxItem Content="10 mV" />
-                                <ComboBoxItem Content="20 mV" />
-                                <ComboBoxItem Content="50 mV" />
-                                <ComboBoxItem Content="100 mV" />
-                                <ComboBoxItem Content="200 mV" />
-                                <ComboBoxItem Content="500 mV" />
-                                <ComboBoxItem Content="1 V" />
-                                <ComboBoxItem Content="2 V" />
-                                <ComboBoxItem Content="5 V" />
-                                <ComboBoxItem Content="10 V" />
-                                <ComboBoxItem Content="20 V" />
-                                <ComboBoxItem Content="50 V" />
-                                <ComboBoxItem Content="100 V" />
-                                <ComboBoxItem Content="200 V" />
-                                <ComboBoxItem Content="500 V" />
-                                <ComboBoxItem Content="1000 V" />
-                                <ComboBoxItem Content="2000 V" />
-                                <ComboBoxItem Content="5000 V" />
-                            </ComboBox>
-                        </Grid>
+                            <!-- R68: the V/div SLIDER - stepped over the 1-2-5 ladder
+                                 (index-mapped, snap-to-tick); live like every bench scope. -->
+                            <Slider Grid.Column="1" x:Name="Ch1Vdiv" Minimum="0" Maximum="20" Value="8"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" x:Name="Ch1VdivReadout" Text="500 mV"
+                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
+                                       TextAlignment="Right" Margin="6,0,0,0" />
+                            </Grid>
                         <Grid Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="104" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="76" />
                             </Grid.ColumnDefinitions>
                             <Label Content="Position (V)" />
-                            <TextBox Grid.Column="1" x:Name="Ch1Position" Text="0" />
-                        </Grid>
+                            <!-- R68: position as a SLIDER (plus/minus 5 V, 50 mV steps). -->
+                            <Slider Grid.Column="1" x:Name="Ch1Position" Minimum="-5" Maximum="5" Value="0"
+                                    TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" x:Name="Ch1PositionReadout" Text="0.00 V"
+                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
+                                       TextAlignment="Right" Margin="6,0,0,0" />
+                            </Grid>
                     </StackPanel>
                 </GroupBox>
 
@@ -343,40 +365,33 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="104" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="76" />
                             </Grid.ColumnDefinitions>
                             <Label Content="V/div" />
-                            <ComboBox Grid.Column="1" x:Name="Ch2Vdiv" SelectedIndex="8">
-                                <ComboBoxItem Content="1 mV" />
-                                <ComboBoxItem Content="2 mV" />
-                                <ComboBoxItem Content="5 mV" />
-                                <ComboBoxItem Content="10 mV" />
-                                <ComboBoxItem Content="20 mV" />
-                                <ComboBoxItem Content="50 mV" />
-                                <ComboBoxItem Content="100 mV" />
-                                <ComboBoxItem Content="200 mV" />
-                                <ComboBoxItem Content="500 mV" />
-                                <ComboBoxItem Content="1 V" />
-                                <ComboBoxItem Content="2 V" />
-                                <ComboBoxItem Content="5 V" />
-                                <ComboBoxItem Content="10 V" />
-                                <ComboBoxItem Content="20 V" />
-                                <ComboBoxItem Content="50 V" />
-                                <ComboBoxItem Content="100 V" />
-                                <ComboBoxItem Content="200 V" />
-                                <ComboBoxItem Content="500 V" />
-                                <ComboBoxItem Content="1000 V" />
-                                <ComboBoxItem Content="2000 V" />
-                                <ComboBoxItem Content="5000 V" />
-                            </ComboBox>
-                        </Grid>
+                            <!-- R68: the V/div SLIDER - stepped over the 1-2-5 ladder
+                                 (index-mapped, snap-to-tick); live like every bench scope. -->
+                            <Slider Grid.Column="1" x:Name="Ch2Vdiv" Minimum="0" Maximum="20" Value="8"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" x:Name="Ch2VdivReadout" Text="500 mV"
+                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
+                                       TextAlignment="Right" Margin="6,0,0,0" />
+                            </Grid>
                         <Grid Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="104" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="76" />
                             </Grid.ColumnDefinitions>
                             <Label Content="Position (V)" />
-                            <TextBox Grid.Column="1" x:Name="Ch2Position" Text="0" />
-                        </Grid>
+                            <!-- R68: position as a SLIDER (plus/minus 5 V, 50 mV steps). -->
+                            <Slider Grid.Column="1" x:Name="Ch2Position" Minimum="-5" Maximum="5" Value="0"
+                                    TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" x:Name="Ch2PositionReadout" Text="0.00 V"
+                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
+                                       TextAlignment="Right" Margin="6,0,0,0" />
+                            </Grid>
                     </StackPanel>
                 </GroupBox>
 
@@ -445,40 +460,33 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="104" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="76" />
                             </Grid.ColumnDefinitions>
                             <Label Content="V/div" />
-                            <ComboBox Grid.Column="1" x:Name="Ch3Vdiv" SelectedIndex="8">
-                                <ComboBoxItem Content="1 mV" />
-                                <ComboBoxItem Content="2 mV" />
-                                <ComboBoxItem Content="5 mV" />
-                                <ComboBoxItem Content="10 mV" />
-                                <ComboBoxItem Content="20 mV" />
-                                <ComboBoxItem Content="50 mV" />
-                                <ComboBoxItem Content="100 mV" />
-                                <ComboBoxItem Content="200 mV" />
-                                <ComboBoxItem Content="500 mV" />
-                                <ComboBoxItem Content="1 V" />
-                                <ComboBoxItem Content="2 V" />
-                                <ComboBoxItem Content="5 V" />
-                                <ComboBoxItem Content="10 V" />
-                                <ComboBoxItem Content="20 V" />
-                                <ComboBoxItem Content="50 V" />
-                                <ComboBoxItem Content="100 V" />
-                                <ComboBoxItem Content="200 V" />
-                                <ComboBoxItem Content="500 V" />
-                                <ComboBoxItem Content="1000 V" />
-                                <ComboBoxItem Content="2000 V" />
-                                <ComboBoxItem Content="5000 V" />
-                            </ComboBox>
-                        </Grid>
+                            <!-- R68: the V/div SLIDER - stepped over the 1-2-5 ladder
+                                 (index-mapped, snap-to-tick); live like every bench scope. -->
+                            <Slider Grid.Column="1" x:Name="Ch3Vdiv" Minimum="0" Maximum="20" Value="8"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" x:Name="Ch3VdivReadout" Text="500 mV"
+                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
+                                       TextAlignment="Right" Margin="6,0,0,0" />
+                            </Grid>
                         <Grid Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="104" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="76" />
                             </Grid.ColumnDefinitions>
                             <Label Content="Position (V)" />
-                            <TextBox Grid.Column="1" x:Name="Ch3Position" Text="0" />
-                        </Grid>
+                            <!-- R68: position as a SLIDER (plus/minus 5 V, 50 mV steps). -->
+                            <Slider Grid.Column="1" x:Name="Ch3Position" Minimum="-5" Maximum="5" Value="0"
+                                    TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" x:Name="Ch3PositionReadout" Text="0.00 V"
+                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
+                                       TextAlignment="Right" Margin="6,0,0,0" />
+                            </Grid>
                     </StackPanel>
                 </GroupBox>
 
@@ -547,40 +555,33 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="104" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="76" />
                             </Grid.ColumnDefinitions>
                             <Label Content="V/div" />
-                            <ComboBox Grid.Column="1" x:Name="Ch4Vdiv" SelectedIndex="8">
-                                <ComboBoxItem Content="1 mV" />
-                                <ComboBoxItem Content="2 mV" />
-                                <ComboBoxItem Content="5 mV" />
-                                <ComboBoxItem Content="10 mV" />
-                                <ComboBoxItem Content="20 mV" />
-                                <ComboBoxItem Content="50 mV" />
-                                <ComboBoxItem Content="100 mV" />
-                                <ComboBoxItem Content="200 mV" />
-                                <ComboBoxItem Content="500 mV" />
-                                <ComboBoxItem Content="1 V" />
-                                <ComboBoxItem Content="2 V" />
-                                <ComboBoxItem Content="5 V" />
-                                <ComboBoxItem Content="10 V" />
-                                <ComboBoxItem Content="20 V" />
-                                <ComboBoxItem Content="50 V" />
-                                <ComboBoxItem Content="100 V" />
-                                <ComboBoxItem Content="200 V" />
-                                <ComboBoxItem Content="500 V" />
-                                <ComboBoxItem Content="1000 V" />
-                                <ComboBoxItem Content="2000 V" />
-                                <ComboBoxItem Content="5000 V" />
-                            </ComboBox>
-                        </Grid>
+                            <!-- R68: the V/div SLIDER - stepped over the 1-2-5 ladder
+                                 (index-mapped, snap-to-tick); live like every bench scope. -->
+                            <Slider Grid.Column="1" x:Name="Ch4Vdiv" Minimum="0" Maximum="20" Value="8"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" x:Name="Ch4VdivReadout" Text="500 mV"
+                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
+                                       TextAlignment="Right" Margin="6,0,0,0" />
+                            </Grid>
                         <Grid Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="104" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="76" />
                             </Grid.ColumnDefinitions>
                             <Label Content="Position (V)" />
-                            <TextBox Grid.Column="1" x:Name="Ch4Position" Text="0" />
-                        </Grid>
+                            <!-- R68: position as a SLIDER (plus/minus 5 V, 50 mV steps). -->
+                            <Slider Grid.Column="1" x:Name="Ch4Position" Minimum="-5" Maximum="5" Value="0"
+                                    TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" x:Name="Ch4PositionReadout" Text="0.00 V"
+                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
+                                       TextAlignment="Right" Margin="6,0,0,0" />
+                            </Grid>
                     </StackPanel>
                 </GroupBox>
                             </StackPanel>
@@ -690,12 +691,12 @@
                 </DockPanel>
             </Border>
 
-            <GridSplitter x:Name="OptionsSplitter" Grid.Column="1" Width="4" Margin="2,10,2,0"
+            <GridSplitter x:Name="OptionsSplitter" Grid.Row="2" Grid.Column="3" Width="4" Margin="2,10,2,0"
                           HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                          Background="#FF3A3A42" Visibility="Collapsed" />
+                          Background="#FF3A3A42" Visibility="Visible" />
 
-            <!-- Chart (fills remaining space; R67: the knob is OUT of the chart) -->
-        <Grid>
+            <!-- Chart (always the CENTRE cell; R68 fixes the missing Grid.Column) -->
+            <Grid Grid.Row="2" Grid.Column="2">
             <!-- Stage 4.5: Y-T/X-Y use the line chart; Persistence swaps in
                  the heatmap (phosphor-style hit histogram). -->
             <charting:SimpleLineChart x:Name="ScopeChart" />
