@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Session Log (continuity file)
+# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1–6.3 ✅ · 6.4 SPI delivered (R63a hotfix applied, re-run pending)** — remaining: pattern trigger (6.5) · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | ENF: `git pull` (R63a) → Rebuild → self-test (first line `build R63a · 2026-09-19 · phase 6 · stage 6.4`; **0 FAIL expected** — 714/0 no DLL · 736/0 reference DLL · 737/0 CMSIS DLL in-app, console 736/758/759) → finish the SPI walkthrough from 3.73 if not already done (4 bands, CPHA toggle, lane D1 sanity). Then Arena: 6.5 pattern trigger. |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1–6.4 ✅ ACCEPTED (6.4 on 2026-09-19, R63a clean)** — last core item: 6.5 pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | Arena: stage 6.5 — the pattern trigger (per-lane qualifiers X/0/1/↑/↓, capture starts at the first match; the last core item of phase 6). Then ENF: `git pull` → Rebuild → self-test + trigger walkthrough. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1636,6 +1636,15 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 **Next session should**
 1. ENF: pull (R63a) → Rebuild → self-test — 0 FAIL expected — then finish the SPI walkthrough from 3.73 if not already done.
 2. Arena: 6.5 — pattern trigger, once 6.4 is accepted.
+
+---
+
+## Session 3.75 — 2026-09-19 — "6.4 ACCEPTED — the SPI decoder is in"
+
+**ENF confirmed R63a: self-test clean and the SPI walkthrough OK.** Stage 6.4 (SpiDecoder, all four CPOL/CPHA modes, dual view, demo source) is ACCEPTED. One core item remains in phase 6: the pattern trigger (6.5).
+
+**Next session should**
+1. Arena: 6.5 — the pattern trigger over LogicCapture (per-lane qualifiers, capture starts at the first match).
 
 ---
 
