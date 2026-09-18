@@ -5135,11 +5135,18 @@ namespace Enf.OcsFFT.Core
                 r.Error ?? ("rows " + r.Rows.Count));
 
             // ---- incomplete tail ---------------------------------------------------
+            // Full-duplex config (the same 4 pins as above): BOTH lanes'
+            // first bytes are complete at the chop, so two rows is the
+            // honest result. (R63a: the first version expected 1 row — it
+            // had drifted from the mirror's mosi-only scenario while using
+            // the full config; the engine was right all along.)
             uint[] tail = new uint[130];
             Array.Copy(wire, tail, 130);   // chop mid second byte
             r = spi.Decode(new LogicCapture(tail, Fs, 10), config);
-            SelfTest.Check(r.Error == null && r.Rows.Count == 1 && r.Rows[0].Text == "0x45 'E'",
-                "capture ends mid-byte: only complete bytes decode",
+            SelfTest.Check(r.Error == null && r.Rows.Count == 2
+                && r.Rows[0].Text == "0x45 'E'" && r.Rows[0].Kind == "spi-mosi"
+                && r.Rows[1].Text == "0x2A '*'" && r.Rows[1].Kind == "spi-miso",
+                "capture ends mid-byte: only complete bytes decode (per lane)",
                 r.Error ?? ("rows " + r.Rows.Count));
 
             // ---- pin problems (Error, never a throw) ---------------------------------

@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1–6.3 ✅ · 6.4 SPI delivered (R63, awaiting hands-on)** — remaining: pattern trigger (6.5) · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | ENF: `git pull` (R63) → Rebuild → self-test (first line `build R63 · 2026-09-19 · phase 6 · stage 6.4`; **714/0 no DLL · 736/0 reference DLL · 737/0 CMSIS DLL in-app, console 736/758/759**; new section "SPI decoder (6.4)" = 20 checks) → Logic Analyzer SPI walkthrough (source **SPI demo** → Capture → Decode → 4 bands: 'E'/'N' amber on D1, 0x2A/0x2B cyan on D2). Then Arena: 6.5 pattern trigger. |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1–6.3 ✅ · 6.4 SPI delivered (R63a hotfix applied, re-run pending)** — remaining: pattern trigger (6.5) · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | ENF: `git pull` (R63a) → Rebuild → self-test (first line `build R63a · 2026-09-19 · phase 6 · stage 6.4`; **0 FAIL expected** — 714/0 no DLL · 736/0 reference DLL · 737/0 CMSIS DLL in-app, console 736/758/759) → finish the SPI walkthrough from 3.73 if not already done (4 bands, CPHA toggle, lane D1 sanity). Then Arena: 6.5 pattern trigger. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1616,6 +1616,26 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 **Next session should**
 1. ENF: pull (R63) → Rebuild → self-test → the SPI walkthrough: source **SPI demo** → Capture (decoder + lane + mode pre-set) → **Decode** → four bands: `0x45 'E'`/`0x4E 'N'` amber above D1 and `0x2A '*'`/`0x2B '+'` cyan above D2 (15..85 µs, 95..165 µs) + the rows in the table. Then toggle CPHA → Decode → different/shifted data (wrong mode on the same wire — the honest result); toggle back. Switch lane to D1 → SCLK lands on MOSI → nothing decodes; back to D0 → decodes again.
 2. Arena: 6.5 — pattern trigger (the last core item of phase 6): trigger condition on a lane pattern, capture starts at the match.
+
+---
+
+## Session 3.74 — 2026-09-19 — "R63a: the tail check drifted from its mirror — full duplex means two first bytes"
+
+**ENF's R63 run: 736 passed / 1 failed (737 checks — exactly the predicted in-app CMSIS-DLL total).** 19/20 in "SPI decoder (6.4)"; the one FAIL:
+
+- `capture ends mid-byte: only complete bytes decode — rows 2`
+
+**Diagnosis (the R60b class, drift flavour):** the engine was right all along. The C# tail check decoded with the FULL-DUPLEX config (sclk+mosi+miso+cs) while its 1-row expectation came from the mirror's mosi-only scenario. At the 130-sample chop both lanes' FIRST bytes are complete — `0x45 'E'` (mosi) and `0x2A '*'` (miso) — so two rows is the honest result. The second verification pass (verify63) had transcribed the MIRROR's pins instead of the C# test's actual `config`, so the drift was invisible until ENF's run.
+
+**Fix (test-side only, no product change):** the check now asserts the stronger, scenario-true expectation — 2 rows, `0x45 'E'`/spi-mosi then `0x2A '*'`/spi-miso. The mirror was extended to the full-duplex chop FIRST (14 checks, both the full-duplex and mosi-only variants) and re-verified green before the C# edit.
+
+**Lesson (R60b, sharpened):** the second verification pass must transcribe the C# TEST as shipped — its exact configs, vectors and expectations — not re-run the mirror's design scenarios. A test that borrows an expectation from a DIFFERENT scenario than the one it constructs is a FAIL waiting for ENF's machine.
+
+**Counts:** unchanged — 20 checks in the section; **714/0 · 736/0 · 737/0 in-app (console 736/758/759)**, zero expected failures. BuildInfo R63a.
+
+**Next session should**
+1. ENF: pull (R63a) → Rebuild → self-test — 0 FAIL expected — then finish the SPI walkthrough from 3.73 if not already done.
+2. Arena: 6.5 — pattern trigger, once 6.4 is accepted.
 
 ---
 
