@@ -4545,10 +4545,18 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(activity.Decode(capture, focused).Rows.Count == 1,
                 "focus pin mapped -> a single lane decoded");
 
+            // The config accepts any CATALOGUE lane (0..9) — but a capture can
+            // be NARROWER. Lane 9 on this 2-lane capture is outside it. (R60b:
+            // the first version of this check mapped 9 against the full
+            // 10-lane capture — inside — so lane 9 decoded normally and no
+            // error came back: the engine was right, the scenario was not.)
+            var narrow = new LogicCapture(words, Fs, 2);
             var badFocus = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
             badFocus.MapPin("focus", 9);
-            SelfTest.Check(activity.Decode(capture, badFocus).Error != null,
-                "focus lane outside the capture -> DecoderResult.Error (decoders never throw for data)");
+            Enf.OcsFFT.Core.Signals.Decoders.DecoderResult bad = activity.Decode(narrow, badFocus);
+            SelfTest.Check(bad.Error != null,
+                "focus lane outside the capture -> DecoderResult.Error (decoders never throw for data)",
+                bad.Error == null ? "no error — rows " + bad.Rows.Count : bad.Error);
 
             var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(

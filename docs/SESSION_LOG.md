@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 delivered (R60a hotfix applied, awaiting hands-on)** — remaining: UART (6.2), I²C, SPI, pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | ENF: `git pull` → Rebuild (expect ZERO errors now — R60's three `ChannelCatalog` CS0103s were the missing using, fixed in R60a) → self-test (first line `build R60a · 2026-09-18 · phase 6 · stage 6.1`; **664/0 without the DLL, 686/0 reference DLL, 687/0 CMSIS DLL** — console 686/708/709; new section "Logic analyzer core (6.1)" = 23 checks; workbench catalogue now 8) → Logic Analyzer walkthrough (Capture each source · drag A/B markers · lane stats table · Decode with Activity) → 6.1 acceptance. Then Arena: 6.2 UART decoder. |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 delivered (R60a+R60b hotfixes; ENF self-test 22/23 → re-run pending) ** — remaining: UART (6.2), I²C, SPI, pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | ENF: `git pull` (R60b) → Rebuild → self-test (first line `build R60b · 2026-09-18 · phase 6 · stage 6.1`; **0 FAIL expected** — 664/0 no DLL · 686/0 reference DLL · 687/0 CMSIS DLL in-app, console 686/708/709) → Logic Analyzer window walkthrough (Capture each source · drag A/B markers · lane stats table · Decode with Activity) → 6.1 acceptance. Then Arena: 6.2 UART decoder. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1525,6 +1525,26 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 
 **Next session should**
 1. ENF: pull (R60a) → Rebuild (zero errors expected) → the full 6.1 walkthrough from 3.65, unchanged.
+2. Arena: 6.2 — UART decoder over IDecoder once 6.1 is accepted.
+
+---
+
+## Session 3.67 — 2026-09-18 — "R60b: engine right, scenario wrong — the focus test never left the capture"
+
+**ENF's R60a run: 686 passed / 1 failed — 687 checks, exactly the predicted in-app CMSIS-DLL total.** 22/23 in "Logic analyzer core (6.1)"; the one FAIL:
+
+- `focus lane outside the capture -> DecoderResult.Error (decoders never throw for data)`
+
+**Diagnosis (the R59b class, construction flavour):** ActivityDecoder was right all along — it validates `focus >= capture.LaneCount` and answers with `DecoderResult.Error`, never a throw. The TEST never built the scenario its name claims: it mapped `focus = 9` against the section's main capture, which has the FULL 10 lanes (the "one activity row per lane (10)" check passes on it) — lane 9 is inside 0..9, so the decoder dutifully decoded a quiet lane and returned rows with `Error == null`. The Python mirror (re-run for this hotfix) reproduces both sides: LaneCount=10/focus=9 → rows, no error; LaneCount=2/focus=9 → Error; focus=1 on 2 lanes → decodes.
+
+**Fix (test-side only, no product change):** the check now decodes against a NARROW 2-lane capture — lane 9 is catalogue-legal (`MapPin` accepts 0..9) but outside this capture. A detail string was added so a future failure says WHY (the error text, or "no error — rows N").
+
+**Lesson (mirror-first, sharpened):** the mirror must simulate the TEST SCENARIOS, not only the engine semantics — a test whose name claims a scenario can have a construction that never enters it (22 passing neighbours are no proof). When a check's label says "outside", assert the construction really is outside before shipping it.
+
+**Counts:** unchanged — 23 checks in the section; **664/0 · 686/0 · 687/0 in-app (console 686/708/709)**, now with zero expected failures. BuildInfo R60b.
+
+**Next session should**
+1. ENF: pull (R60b) → Rebuild → self-test — 0 FAIL expected — then the 6.1 window walkthrough (Capture each source · A/B markers on D1 · stats table · Decode), if not already done alongside the self-test.
 2. Arena: 6.2 — UART decoder over IDecoder once 6.1 is accepted.
 
 ---
