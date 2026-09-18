@@ -174,6 +174,18 @@ namespace Enf.OcsFFT.Charting.Views
             if (xStepSeconds <= 0) throw new ArgumentOutOfRangeException("xStepSeconds");
             if (yStepHz <= 0) throw new ArgumentOutOfRangeException("yStepHz");
             _streamZ = new double[bins, frameCapacity];
+            // R83: unwritten cells read as BELOW any display floor (-240 dB
+            // = SpectrumAnalyzer.DbFloor) so they render in the DARKEST
+            // color. The zero-initialized array painted every not-yet-written
+            // cell as 0 dB = the TOP of the palette (yellow/orange) whenever
+            // the view showed them (zoom-out; the pre-R83 ring bug).
+            for (int b = 0; b < bins; b++)
+            {
+                for (int c = 0; c < frameCapacity; c++)
+                {
+                    _streamZ[b, c] = -240.0;
+                }
+            }
             _streamBins = bins;
             _streamFrames = 0;   // frames currently valid in the array
             _streamXStep = xStepSeconds;
@@ -196,10 +208,17 @@ namespace Enf.OcsFFT.Charting.Views
             int capacity = _streamZ.GetLength(1);
             int add = Math.Min(framesOldestFirst.Count, capacity);
 
-            // Shift left by `add` columns (older frames fall off the left).
-            if (_streamFrames > 0)
+            // R83: CORRECT ring semantics — the valid count GROWS to capacity
+            // and only the OVERFLOW falls off the left. The 5.7 code shifted
+            // left by `add` on EVERY push, so the count never exceeded one
+            // batch: each tick erased the previous frames, the never-written
+            // cells stayed 0 dB (= the color CEILING) and ~94% of the window
+            // filled with yellow while the axis scrolled on (the "first
+            // moment fine, then it breaks" live-mode report).
+            int newCount = Math.Min(_streamFrames + add, capacity);
+            int shift = _streamFrames + add - newCount;
+            if (shift > 0 && _streamFrames > 0)
             {
-                int shift = Math.Min(add, _streamFrames);
                 int keep = _streamFrames - shift;
                 if (keep > 0)
                 {
@@ -208,12 +227,8 @@ namespace Enf.OcsFFT.Charting.Views
                         Array.Copy(_streamZ, b * capacity + shift, _streamZ, b * capacity, keep);
                     }
                 }
-                _streamFrames = keep + add;
             }
-            else
-            {
-                _streamFrames = add;
-            }
+            _streamFrames = newCount;
 
             // Copy the newest `add` frames into the right-most columns.
             int firstNew = _streamFrames - add;

@@ -2101,6 +2101,28 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.98 — 2026-09-19 — "R83: the live-spectrogram ring fix — the window that went yellow"
+
+**The ENF run on R82:** the build came up CLEAN (zero build errors — the readonly fix held) and reached the Spectrogram's live mode, which broke seconds in: "the first moment is fine, then it breaks — roughly ninety percent of it goes yellow", top chart (heatmap) and the bottom slice both. ENF pushed a screenshot to the branch (commits 8fdf872 + b7f1ab5 — merged into local; the sandbox has no image vision this session, but the code trace reproduces the symptoms exactly, which is stronger evidence anyway).
+
+**Root cause — `SimpleHeatmapChart.PushStreamFrames` ring math (5.7 vintage):** the live tick delivers ~18 frames per 100 ms (hop N/4). The old code shifted the array left by `add` (the whole batch) on EVERY push, so `_streamFrames` (the valid count) never exceeded ONE batch: 18. Every tick erased the previous 18 frames; the 282 never-written columns held the array's default 0 dB — and in live mode the color range is (floor, 0.0), so 0 dB = the CEILING = yellow/orange. 282/300 = 94% yellow, the real strip sat mislabeled at the left edge while the axis scrolled — "frozen" and "broken", and the slice's marker column mapped to garbage frames. The first tick was perfect because the else-branch (count == 0) is correct — "the first moment is fine".
+
+**Fixed in R83:**
+1. Ring semantics: `newCount = min(old + add, capacity)`; `shift = old + add − newCount` (only the OVERFLOW falls off the left). Warm-up: 18→36→…→300; steady state: 300 full, newest on the right, xStart = the caller's firstFrameTime (the window's own `_liveRows` ring caps at the same 300 — the two rings agree again).
+2. `BeginStream` pre-fills the array with −240 dB (below any display floor) so an unwritten cell renders in the DARKEST color — never the ceiling — wherever the view shows one (zoom-out included).
+3. Simulation proof (old vs new, capacity 300, batch 18, 40 ticks): old valid count stalls at 18 → 94% yellow; new fills to 300 and stays full. Checked in this session's log above.
+
+**Notes**
+- The slice was never mis-reading data (it reads the window's `_liveRows` ring, which was always correct) — it inherited the heatmap's confusion. With the ring fixed, the marker column maps to the right frame again.
+- In live mode the amber time marker stays at an absolute time while the window scrolls — once the window passes it, the readout honestly shows "—" and the slice clears; drag it back inside the window to continue (bench-cursor semantics; a follow-cursor mode is a phase-8 candidate).
+- The ring math lives in Charting (UI layer) where the Core self-test suite cannot reach it — the "fixed-length UI array" class stays on the phase-8 UI smoke-harness shortlist (this is its third incident: R73, R74, R83).
+
+**Next session should**
+1. ENF: Rebuild → Spectrogram → Run live demo: the waterfall must ACCUMULATE (left edge scrolling, ~3 s of history at hop N/4), NO yellow flood, the chirp band sweeping 200…4200 Hz; drag the time marker inside the window (the slice follows); zoom out (empty regions render dark, not yellow). Then the rest of the R81 pass if not done: colormap chips, zoom-linked axes. Self-test 821/0.
+2. Arena: 7.6 (touch + shell pass) or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
