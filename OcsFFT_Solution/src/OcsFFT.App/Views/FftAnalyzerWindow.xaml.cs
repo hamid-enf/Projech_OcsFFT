@@ -13,10 +13,13 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Fft;
@@ -68,6 +71,34 @@ namespace Enf.OcsFFT.App.Views
         /// window cannot be divided honestly; those samples show as 0).</summary>
         private const double DisplayWindowGuard = 0.25;
 
+        // R78 (stage 7.3): the window + block GRAPHICAL selectors — one-click
+        // chips with instant re-analysis (the R76 recipe-chip pattern). These
+        // arrays are the single source: SelectedWindow/SelectedBlock read them
+        // and the chips are BUILT from them, so the UI and the engine cannot
+        // drift apart.
+        private static readonly WindowKind[] WindowKinds =
+        {
+            WindowKind.Rect, WindowKind.Hann, WindowKind.Hamming,
+            WindowKind.BlackmanHarris, WindowKind.FlatTop
+        };
+        private static readonly string[] WindowChipText = { "Rect", "Hann", "Hamming", "B-H", "FlatTop" };
+        private static readonly string[] WindowChipTips =
+        {
+            "Rectangular — no window: best frequency resolution, worst spectral leakage",
+            "Hann — low leakage, the general-purpose default",
+            "Hamming — lower first sidelobe than Hann, slower rolloff",
+            "Blackman-Harris (4-term) — the leakage killer (no native FFTA counterpart)",
+            "Flat-Top — the amplitude-metrology window (flattest main lobe)"
+        };
+        private static readonly int[] BlockSizes = { 4096, 16384, 65536, 262144 };
+        private Border[] _windowChips;
+        private Border[] _blockChips;
+        private int _windowIndex = 1;      // Hann — the previous combo default
+        private int _blockIndex = 2;       // 65536 — the previous combo default
+        private bool _spectrumCursorSet;   // R78: the A/B cursor pair on the spectrum
+        private double _spectrumCursorA;
+        private double _spectrumCursorB;
+
         public FftAnalyzerWindow(PerformanceProfile profile)
         {
             InitializeComponent();
@@ -75,6 +106,12 @@ namespace Enf.OcsFFT.App.Views
             // Stage 7.0: zoom toolbar over the spectrum chart (the split
             // view keeps the waveform auto-ranged for now — 7.3 owns FFT).
             SpectrumZoomBar.Target = SpectrumChart;
+
+            // R78 (stage 7.3): the draggable A/B cursor pair + live readout on
+            // the spectrum, the waveform tear-off, and the selector chips.
+            SpectrumChart.CursorMoved += OnSpectrumCursorMoved;
+            WaveformHost.FloatingChanged += OnWaveformFloatingChanged;
+            BuildSelectorChips();
 
             // R70: the option decks dock RIGHT by default (the scope's panel
             // pattern); the charts own the window centre.
@@ -162,6 +199,16 @@ namespace Enf.OcsFFT.App.Views
         // Analysis
         // ==================================================================
         private void OnAnalyze(object sender, RoutedEventArgs e)
+        {
+            RunAnalysis();
+        }
+
+        /// <summary>
+        /// R78: the analysis body, callable from the selector chips (a chip
+        /// click = select + INSTANT re-analysis — the bench-knob feel) and the
+        /// Analyze button alike.
+        /// </summary>
+        private void RunAnalysis()
         {
             double[] samples;
             double fs;
@@ -367,25 +414,12 @@ namespace Enf.OcsFFT.App.Views
 
         private WindowKind SelectedWindow()
         {
-            switch (WindowCombo.SelectedIndex)
-            {
-                case 0: return WindowKind.Rect;
-                case 2: return WindowKind.Hamming;
-                case 3: return WindowKind.BlackmanHarris;
-                case 4: return WindowKind.FlatTop;
-                default: return WindowKind.Hann;
-            }
+            return WindowKinds[_windowIndex];
         }
 
         private int SelectedBlock()
         {
-            switch (BlockCombo.SelectedIndex)
-            {
-                case 0: return 4096;
-                case 1: return 16384;
-                case 3: return 262144;
-                default: return 65536;
-            }
+            return BlockSizes[_blockIndex];
         }
 
         // ==================================================================
@@ -448,6 +482,38 @@ namespace Enf.OcsFFT.App.Views
             {
                 SpectrumChart.ClearMarkers();
             }
+
+            // R78 (stage 7.3): the top spectral peaks as POINT MARKERS (the
+            // measurement-indicator pattern — local maxima, strongest five)
+            // and the A/B cursor pair re-applied — ClearMarkers above wipes
+            // it — with a first-time placement at 30% / 70% of the span.
+            List<int> maxima = new List<int>();
+            for (int k = 1; k < m.Db.Length - 1; k++)
+            {
+                if (m.Db[k] >= m.Db[k - 1] && m.Db[k] >= m.Db[k + 1]) maxima.Add(k);
+            }
+            maxima.Sort(delegate(int x, int y) { return m.Db[y].CompareTo(m.Db[x]); });
+            int peakCount = Math.Min(5, maxima.Count);
+            double[] peakXs = new double[peakCount];
+            string[] peakLabels = new string[peakCount];
+            for (int i = 0; i < peakCount; i++)
+            {
+                int k = maxima[i];
+                double hz = (double)k * _analysisFs / m.Length;
+                peakXs[i] = hz;
+                peakLabels[i] = FormatFreqHz(hz) + " "
+                    + m.Db[k].ToString("0.0", CultureInfo.InvariantCulture) + "dB";
+            }
+            SpectrumChart.SetPointMarkers(peakXs, peakLabels);
+            if (!_spectrumCursorSet)
+            {
+                _spectrumCursorA = 0.30 * _analysisFs / 2;
+                _spectrumCursorB = 0.70 * _analysisFs / 2;
+                _spectrumCursorSet = true;
+            }
+            SpectrumChart.SetCursors(true, false, _spectrumCursorA, _spectrumCursorB, 0, 0);
+            CursorReadout.Visibility = Visibility.Visible;
+            UpdateCursorReadout();
 
             // Waveform: cyan = the analyzed signal itself (scope view, full
             // height); orange = the edited reconstruction — the IFFT frame
@@ -915,6 +981,132 @@ namespace Enf.OcsFFT.App.Views
 
         private OptionsDockSide _optionsDock = OptionsDockSide.Right;
         private GridLength _optionsPanelSize = new GridLength(340);
+
+        // ==================================================================
+        // R78 (stage 7.3): graphical selectors, spectrum cursors, tear-off
+        // ==================================================================
+
+        private void BuildSelectorChips()
+        {
+            _windowChips = new Border[WindowKinds.Length];
+            for (int i = 0; i < WindowKinds.Length; i++)
+            {
+                _windowChips[i] = MakeSelectorChip(WindowChipText[i], WindowChipTips[i], i, true);
+                WindowChipPanel.Children.Add(_windowChips[i]);
+            }
+            _blockChips = new Border[BlockSizes.Length];
+            for (int i = 0; i < BlockSizes.Length; i++)
+            {
+                string points = BlockSizes[i].ToString("N0", CultureInfo.InvariantCulture);
+                _blockChips[i] = MakeSelectorChip(
+                    points,
+                    points + "-point block — frequency resolution fs / N (the capture is clipped to the largest fitting power of two)",
+                    i, false);
+                BlockChipPanel.Children.Add(_blockChips[i]);
+            }
+            HighlightSelectorChips();
+        }
+
+        private Border MakeSelectorChip(string text, string toolTip, int index, bool isWindow)
+        {
+            var label = new TextBlock
+            {
+                Text = text,
+                FontSize = 11,
+                Foreground = (Brush)FindResource("Brush.Text")
+            };
+            var chip = new Border
+            {
+                Child = label,
+                CornerRadius = new CornerRadius(3),
+                Background = (Brush)FindResource("Brush.Surface"),
+                BorderBrush = (Brush)FindResource("Brush.Border"),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(0, 0, 6, 6),
+                Cursor = Cursors.Hand,
+                ToolTip = toolTip
+            };
+            chip.MouseLeftButtonUp += delegate
+            {
+                if (isWindow) SelectWindowKind(index);
+                else SelectBlockSize(index);
+            };
+            return chip;
+        }
+
+        private void HighlightSelectorChips()
+        {
+            var accent = new SolidColorBrush(Color.FromRgb(255, 122, 0));
+            accent.Freeze();
+            for (int i = 0; i < _windowChips.Length; i++)
+            {
+                _windowChips[i].BorderBrush = i == _windowIndex ? accent : (Brush)FindResource("Brush.Border");
+                _windowChips[i].BorderThickness = new Thickness(i == _windowIndex ? 2 : 1);
+            }
+            for (int i = 0; i < _blockChips.Length; i++)
+            {
+                _blockChips[i].BorderBrush = i == _blockIndex ? accent : (Brush)FindResource("Brush.Border");
+                _blockChips[i].BorderThickness = new Thickness(i == _blockIndex ? 2 : 1);
+            }
+        }
+
+        private void SelectWindowKind(int index)
+        {
+            if (index < 0 || index >= WindowKinds.Length) return;
+            _windowIndex = index;
+            HighlightSelectorChips();
+            if (!_analyzing) RunAnalysis();   // instant re-analysis: the bench-knob feel
+        }
+
+        private void SelectBlockSize(int index)
+        {
+            if (index < 0 || index >= BlockSizes.Length) return;
+            _blockIndex = index;
+            HighlightSelectorChips();
+            if (!_analyzing) RunAnalysis();
+        }
+
+        private static string FormatFreqHz(double hz)
+        {
+            if (hz >= 1000.0)
+            {
+                return (hz / 1000.0).ToString("0.0#", CultureInfo.InvariantCulture) + "k";
+            }
+            return hz.ToString("0.#", CultureInfo.InvariantCulture);
+        }
+
+        private void OnSpectrumCursorMoved(object sender, EventArgs e)
+        {
+            UpdateCursorReadout();
+        }
+
+        private void UpdateCursorReadout()
+        {
+            if (!_spectrumCursorSet || _editor == null) return;
+            double a, b, c, d;
+            SpectrumChart.GetCursorPositions(out a, out b, out c, out d);
+            _spectrumCursorA = a;
+            _spectrumCursorB = b;
+            double dbA, dbB;
+            bool hasA = SpectrumChart.TryGetDrawnValueAt(0, a, out dbA);
+            bool hasB = SpectrumChart.TryGetDrawnValueAt(0, b, out dbB);
+            CursorReadoutText.Text =
+                "A " + FormatFreqHz(a) + (hasA ? "  " + dbA.ToString("0.0", CultureInfo.InvariantCulture) + "dB" : "")
+                + " · B " + FormatFreqHz(b) + (hasB ? "  " + dbB.ToString("0.0", CultureInfo.InvariantCulture) + "dB" : "")
+                + " · Δf " + FormatFreqHz(Math.Abs(b - a));
+        }
+
+        private void OnWaveformFloatingChanged(object sender, EventArgs e)
+        {
+            // R78: while the waveform floats in its own window the spectrum
+            // owns this one (the waveform row + splitter collapse; both come
+            // back on redock).
+            bool floating = WaveformHost.IsFloating;
+            WaveformRow.MinHeight = floating ? 0 : 150;
+            WaveformRow.Height = floating ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
+            WaveformSplitter.Visibility = floating ? Visibility.Collapsed : Visibility.Visible;
+        }
 
         private void OnToggleOptionsPanel(object sender, RoutedEventArgs e)
         {

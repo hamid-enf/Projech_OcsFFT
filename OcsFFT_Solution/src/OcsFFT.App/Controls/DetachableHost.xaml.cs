@@ -29,6 +29,9 @@ namespace Enf.OcsFFT.App.Controls
         private readonly DetachModel _state = new DetachModel();
         private Window _floating;
 
+        /// <summary>R78: raised after the floating state changes (detach or redock).</summary>
+        public event EventHandler FloatingChanged;
+
         public DetachableHost()
         {
             InitializeComponent();
@@ -83,6 +86,7 @@ namespace Enf.OcsFFT.App.Controls
             floating.Closing += OnFloatingClosing;
             _floating = floating;
             _state.Detach();
+            if (FloatingChanged != null) FloatingChanged(this, EventArgs.Empty);
             DetachButton.Visibility = Visibility.Collapsed;
             DetachedHint.Visibility = Visibility.Visible;
             floating.Show();
@@ -91,6 +95,7 @@ namespace Enf.OcsFFT.App.Controls
         private void OnFloatingClosing(object sender, CancelEventArgs e)
         {
             _state.Dock();
+            if (FloatingChanged != null) FloatingChanged(this, EventArgs.Empty);
             if (_floating != null)
             {
                 _floating.Content = null;         // release before re-parenting

@@ -2003,6 +2003,27 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.93 — 2026-09-19 — "R78: stage 7.3 closed — FFT chips, peak markers + Δf cursors, the first tear-off"
+
+**ENF's verdict on R77:** "خب اکییه — بریم ادامه" (approved; continue per the roadmap → stage 7.3).
+
+**Done**
+1. **Graphical window + block selectors:** the Window / Block N combos are gone — ONE-CLICK chips (the R76 recipe-chip pattern) built in code from the `WindowKinds`/`WindowChipText`/`BlockSizes` arrays, which are now the single source (`SelectedWindow`/`SelectedBlock` read the same arrays — the UI and the engine cannot drift). A chip click selects AND re-analyzes instantly via the worker-thread path (`OnAnalyze` body extracted to `RunAnalysis()`; `_analyzing`-guarded) — the bench-knob feel, no pick-combo-then-press-Analyze round-trip. Tooltips explain each window's metrology trade-off; active chips carry the orange accent.
+2. **Marker ergonomics on the spectrum:** the top-5 spectral peaks (local maxima, strongest first) are labelled POINT MARKERS — "1.0k −6.0dB" — recomputed on every render (mask edits move them); plus a draggable A/B cursor pair (the scope's cursor machinery: `SetCursors`/`CursorMoved`/`GetCursorPositions`) with a live bottom-left readout: f_A, level_A, f_B, level_B, Δf (`TryGetDrawnValueAt(0, …)` on the current spectrum). The pair is re-applied after every render (ClearMarkers wipes it) at its last dragged position; first placement 30%/70% of the span.
+3. **Tear-off — DetachableHost's first deployment:** the WAVEFORM chart detaches into its own themed window (⤢ overlay button; close = redock). New `FloatingChanged` event on DetachableHost (raised on detach + redock); the FFT window collapses the waveform row + splitter while floating so the SPECTRUM owns the window, and restores 2*/150 px on redock.
+4. Colormap ergonomics moved to 7.5 (the palette lives in the heatmap/spectrogram stack); noted in the roadmap.
+5. Removed: WindowCombo/BlockCombo + their index switches. static_checks 21/21 (the R77 guard passes — Media/Input/Collections.Generic usings added proactively this time); verify71 green; BuildInfo → R78.
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audited (the R77 lesson applied: every new short-form type's using was checked at write time).
+- Peak labels can overlap when two peaks sit close together at full zoom-out (5 markers max); the plateau rule counts a flat top once at its left edge.
+
+**Next session should**
+1. ENF: Rebuild → FFT Analyzer: with a source loaded click window/block chips (instant re-analysis, active chip accented, B-H + native engine still refuses honestly); drag the A/B cursors (readout bottom-left); check peak markers after Analyze and after a mask edit; ⤢ the waveform out (spectrum takes the window) then close the floating window (redock). Self-test 821/0.
+2. Arena: 7.4 (Digital Scope + LA: overview minimap, decode LOD, table↔chart sync) or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
