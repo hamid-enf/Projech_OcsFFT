@@ -1988,6 +1988,21 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.92 — 2026-09-19 — "R77: the media-using build fix — and the ENF tree was compiling R65 files"
+
+**The ENF build of R76 failed with 10 errors. Two different roots, one commit each:**
+
+1. **Six C# errors were ours (fixed in R77):** `Brush` ×4, `SolidColorBrush` ×1, `Color` ×1 — the R76 chip code in `SignalLabWindow.xaml.cs` (`(Brush)FindResource(...)` casts + `new SolidColorBrush(Color.FromRgb(255,122,0))`) used short-form WPF Media types with **no `using System.Windows.Media;`**. R76 added `using System.Windows.Input;` (for `Cursors.Hand`) but not Media; the file's older code used fully-qualified `System.Windows.Media.Brush` (the `FindBrush` helper), which is exactly why the file compiled before R76 and the sandbox saw nothing. **Fix:** the using is added. **Regression guard:** static_checks #21 "WPF Media/Input short-form types carry their using" — any short-form `Brush`/`(Brush)`/`as Brush`/`Brushes.`/`Colors.`/`Color.From*`/`new *Brush(`/`new Pen(`/`DrawingContext` requires the Media using (`Cursors.` requires Input); fully-qualified usage stays legal; checked on string/comment-stripped code so `"Brush.Border"` resource keys never count. A full-solution scan with the new check: SignalLab was the ONLY offender. (Why the existing checks missed it: `check_type_usings` maps only types DECLARED in project sources; `check_bcl_usings`'s `has_fq` logic would have waved the file through because the qualified namespace appears elsewhere in it.)
+2. **Four XAML errors were the ENF tree, not the branch:** "The tag 'ZoomToolbar' does not exist…" at lines 153 / 186 / 348 / 662. Line-number archaeology over all 118 commits of the branch: those four numbers match **exactly one commit — `fde0de1` = R65 (2026-09-18 12:22, 13 commits before HEAD)**, where FftAnalyzer:153 / LogicAnalyzer:186 / SignalLab:348 / Oscilloscope:662 were the only four `charting:ZoomToolbar` refs in the suite (DigitalScope and Arb had none — matching the absence of errors at those files' lines). In HEAD the refs sit at 282 / 193 / 409 / 740 (+ DigitalScope:156, Arb:89) — no current file can produce the reported lines. Combined with the C# errors proving the R76 `.cs` WAS present: the build machine compiled an R65-era `.xaml` set against R76-era code — a stale mixed tree, and its Charting resolution failed the same way R66a documented (assembly/Cache mismatch → every charting tag cascades). **Remedy issued:** close VS + the exe → `sync-workspace.bat` (fetch + reset --hard origin/arena… + `git clean -fdx` + `.vs` wipe) → reopen, confirm 6 projects, Rebuild. If anything still fails after that, send `git log --oneline -2` + `git status --short` + the folder in the VS title bar (multiple checkouts can fool the open-solution).
+
+**The recurring lesson (R66a said it first):** the sandbox has no compiler — presence checks are not compile checks. The ENF run IS that check. Each build-fix round now leaves a sharper static guard behind (R66a → Tick signatures; R77 → BCL short-form usings).
+
+**Next session should**
+1. ENF: sync-workspace.bat → Rebuild (expect 0 build errors; the six C# errors die with R77, the four XAML errors die with the clean tree) → then the full R75+R76 test pass: header-drag docking, quick-measure chips while Running, Space/S/A, preset chips + accent, the bigger preview, Arb splitter + zoom. Self-test 821/0.
+2. Arena: 7.3 (FFT Analyzer + Spectrum Editor UX pass) or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

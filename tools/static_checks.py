@@ -615,6 +615,51 @@ def check_grid_mixed_positioning():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# 21. R77: WPF Media/Input short-form types carry their using
+# ---------------------------------------------------------------------------
+def check_wpf_shortform_usings():
+    """R77: the R76 SignalLab chips shipped '(Brush)' casts and
+    'new SolidColorBrush(Color.FromRgb(...))' with no
+    'using System.Windows.Media;' — six CS errors on the ENF build (the
+    sandbox has no compiler; these checks are the only gate). Rule: any
+    SHORT-FORM use of a WPF Media/Input type requires the using;
+    fully-qualified 'System.Windows.Media.X' usage alone stays legal.
+    Runs on scan_csharp-stripped code, so strings ('Brush.Border' resource
+    keys) and comments never count."""
+    groups = (
+        ("System.Windows.Media", (
+            r"(?<![\w.])new\s+(?:SolidColorBrush|LinearGradientBrush|RadialGradientBrush|Pen)\s*\(",
+            r"(?<![\w.])Brushes\s*\.\s*[A-Za-z_]",
+            r"(?<![\w.])Colors\s*\.\s*[A-Za-z_]",
+            r"(?<![\w.])Color\s*\.\s*From(?:Rgb|Argb|ScRgb|Values)\s*\(",
+            r"(?<![\w.])\(Brush\s*\)",
+            r"(?<![\w.])(?:is|as)\s+Brush(?![\w.])",
+            r"(?<![\w.])Brush\s+[_A-Za-z]\w*\s*[=;()]",
+            r"(?<![\w.])DrawingContext\b",
+        )),
+        ("System.Windows.Input", (
+            r"(?<![\w.])Cursors\s*\.\s*[A-Za-z_]",
+        )),
+    )
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = "".join(c for _kind, c in scan_csharp(code))
+        for ns, patterns in groups:
+            if ("using %s;" % ns) in stripped:
+                continue
+            for pat in patterns:
+                hit = re.search(pat, stripped)
+                if hit:
+                    problems.append(
+                        "%s: short-form '%s' needs 'using %s;'"
+                        % (os.path.relpath(path, ROOT), hit.group(0).strip(), ns))
+                    break
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -636,6 +681,7 @@ CHECKS = [
     ("type uses carry their using", check_type_usings),
     ("DispatcherTimer.Tick handlers are EventHandler", check_tick_handlers),
     ("no mixed explicit/implicit grid positioning", check_grid_mixed_positioning),
+    ("WPF Media/Input short-form types carry their using", check_wpf_shortform_usings),
 ]
 
 
