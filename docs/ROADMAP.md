@@ -2,8 +2,8 @@
 
 > **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. ساختار: بنیان‌ها → کنسول سریال → کارگاه سیگنال (تولید سیگنال آزمایشی → اسیلوسکوپ → FFT/ویرایش طیف → STFT) → تحلیل منطقی → و در **آخرین** مرحله طراحی پروتکل سخت‌افزار (اترنت/سریال پرسرعت). هر فاز معیار پذیرش و شرط عبور دارد. سشن‌های بعدی دقیقاً از همین فایل ادامه می‌دهند.
 
-**Last updated:** 2026-09-16 (Session 3.2)
-**Overall status:** Phase 0–2 ✅ accepted · **Phase 3 Signal Lab: data spine + recipes + digital sources + Test button + SIGNAL LAB UI (create · preview · record · .enfcap save/open/replay)** delivered — awaiting ENF build/test. Instrument architecture: 4 analog in · 10 digital in · 10 digital out (§1a).
+**Last updated:** 2026-09-19 (Session 3.78)
+**Overall status:** Phases 0–6 ✅ ALL ACCEPTED · **Phase 7 Workbench UX NEXT (ENF directive 2026-09-19: knobs, overlay options, tear-off charts, zoom/LOD decodes, touch — per module)** · **Phase 8 Robustness & data-flow hardening (audit-grade real-time tests, decoder fuzz, anti-crash/anti-freeze)** · Phase 9 hardware transports (designed-last) · Phase 10 licensing pending ENF decisions.
 **Companion files:** [`SESSION_LOG.md`](SESSION_LOG.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`phases/`](phases/) · [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)
 
 ---
@@ -20,7 +20,7 @@ A commercial-grade, industrial-strength Windows workbench for analog and digital
 | **FFT / Spectrum Editor** | Spectrum view + measurements + **bin editing + IFFT round-trip** (unique — competitors don't have it) via FFTA | ✅ Phase 5 |
 | **STFT / Spectrogram** | Time-frequency heatmap, waterfall | ✅ Phase 5 |
 | **Logic Analyzer** | Digital channels + protocol decoders | ✅ Phase 6 (UART · I²C · SPI · pattern trigger) |
-| **Transports** | USB/serial base; **Ethernet** high-speed layer — *designed LAST, after everything else is tested* | 🔲 Phase 7 |
+| **Transports** | USB/serial base; **Ethernet** high-speed layer — *designed LAST, after everything else is tested* | 🔲 Phase 9 |
 
 ### 1a. Instrument channel architecture (ENF decision, 2026-09-16)
 
@@ -30,7 +30,7 @@ A commercial-grade, industrial-strength Windows workbench for analog and digital
 | Digital inputs | **10** | D0..D9 | Logic capture (an SPI bus needs 4 lines); protocol decoding later, logic-analyzer style |
 | Digital outputs | **10** | OUT0..OUT9 | 0/1 generation: per-line PWM (frequency + duty) or pattern playback |
 
-Fixed in code: `OcsFFT.Core/Channels/ChannelCatalog.cs` (single source of truth for every layer). The physical transport/pinout is deliberately **not** designed yet — protocol comes last (Phase 7). Modules: **Analog Scope · Digital Scope · FFT Analyzer (FFTA-bounded) · Create Signal · Analyze Signal** — all fed by synthetic/test data until Phase 7.
+Fixed in code: `OcsFFT.Core/Channels/ChannelCatalog.cs` (single source of truth for every layer). The physical transport/pinout is deliberately **not** designed yet — protocol comes last (Phase 9). Modules: **Analog Scope · Digital Scope · FFT Analyzer (FFTA-bounded) · Create Signal · Analyze Signal** — all fed by synthetic/test data until Phase 9.
 
 **Guiding rules (non-negotiable):**
 
@@ -39,7 +39,7 @@ Fixed in code: `OcsFFT.Core/Channels/ChannelCatalog.cs` (single source of truth 
 3. **Data integrity across phases.** Capture files, settings, and profiles survive every upgrade (schema versioning, migration, repair-not-reject) — verified by round-trip tests each phase.
 4. **Performance tiers.** Auto/Low/Balanced/High/Maximum profiles from detected hardware; bounded budgets everywhere; industrial stability over raw speed; never strain the user's system silently. **Implemented** (`OcsFFT.Core/Performance.cs`).
 5. **Professional UI.** Competitor-informed design bar (see [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)); full custom dark/light themes; no default WPF chrome anywhere.
-6. **Licensing built-in** — every sellable capability passes `LicenseManager.IsFeatureEnabled()`. Activation model undecided (deliberately deferred to Phase 8).
+6. **Licensing built-in** — every sellable capability passes `LicenseManager.IsFeatureEnabled()`. Activation model undecided (deliberately deferred to Phase 10).
 7. **Everything on GitHub** — this roadmap, the session log, and ADRs are the project's memory.
 
 **Technology:** WPF, .NET Framework 4.7.2, C# 7.3, zero NuGet. Charts: **SciChart v8 Pro** (licensed to 2030, `libs/SciChart`). FFT math: **FFTA** (`libs/FFT_lib`) — its capability list *bounds* our software features (F32/CMSIS windows, mask filters, bin editing, one-sided-real IFFT, peaks+interp, harmonics, noise floor, RMS, STFT, averaging, DC/detrend/normalize, Q15/Q31, CSV/JSON export, stage profiler).
@@ -54,7 +54,7 @@ Fixed in code: `OcsFFT.Core/Channels/ChannelCatalog.cs` (single source of truth 
 | 1 | Serial Console (C# port) | 0 | ✅ accepted on user machine (3 build-fix rounds) |
 | 1.x | UI polish rounds (themes, templates) | 1 | 🔶 S1.1–1.4 done · **S1.5 in working tree** |
 | 2 | Charting foundation + performance profiles + research | 1 | ✅ complete (SciChart v8 Pro integrated, licensed to 2030) |
-| 3 | Signal Lab (synthetic sources, capture pipeline, files) | 2 | ✅ complete (two items blocked-by-design: capture-v2 scaffold waits for v2; DAC output = Phase 7) |
+| 3 | Signal Lab (synthetic sources, capture pipeline, files) | 2 | ✅ complete (two items blocked-by-design: capture-v2 scaffold waits for v2; DAC output = Phase 9) |
 | 4 | Oscilloscope (time domain) | 3 | ✅ complete — 4.1–4.9 all accepted (rolling · triggers · cursors · XY/persistence · DeepMeasure · deep memory · serial tap · export + reference) |
 | 5 | FFT / Spectrum Editor / STFT (FFTA integration) | 4 | ✅ complete — 5.1–5.7 all accepted (engine · editor · native bridge · STFT · export · Q15/Q31 + CMSIS + profiler + native toggle · live waterfall + markers + legend) |
 | 6 | Logic Analyzer + decoders | 5 | 🟨 **NEXT — unlocked 2026-09-17 (the R34 gate cleared: every Phase 3–5 item delivered and accepted)** |
@@ -106,7 +106,7 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 
 ## Phase 3 — Signal Lab (synthetic sources & capture pipeline) ✅ complete — data spine done
 
-**Goal:** create, observe, modify signals with **zero hardware** — this replaces "protocol design" as the data source for all later phases. *Per ENF direction: no real data exists yet; everything runs on self-generated test data until Phase 7.*
+**Goal:** create, observe, modify signals with **zero hardware** — this replaces "protocol design" as the data source for all later phases. *Per ENF direction: no real data exists yet; everything runs on self-generated test data until Phase 9.*
 
 - [x] **Signal source framework** (`OcsFFT.Core.Signals`) — `ISampleSource` contract (chunk-continuous, deterministic, resettable); `SignalGenerator` (sine/square-with-duty/triangle/sawtooth tones, multitone sum, Gaussian noise Box-Muller, DC, seeded RNG); `SweepGenerator` (linear/exponential chirp, periodic phase-continuous restart); `ArbitrarySignal` (defensively-copied table playback, honest exhaustion — shorter arrays, never padding); `ModulatedSignal` (AM envelope / FM phase-accumulator with any ISampleSource modulator)
 - [x] **Capture pipeline** — `CaptureBuffer` (thread-safe ring, `DropOldest`/`StopWhenFull` policies, losses counted & reported, immutable `CaptureSnapshot`); **`.enfcap` v1 file format** (magic + JSON header + LE double payload + FNV-1a-64 checksum as hex string, strict validation, atomic save; spec in ARCHITECTURE §9)
@@ -119,8 +119,8 @@ Delivered: full Core (codec, history, RxAggregator, TerminalBuffer/Renderer, Com
 - [x] **Stage 3.7 delivered (2026-09-17, R34): the arbitrary waveform editor.** `Core/Signals/ExpressionEvaluator` (SAFE composer: tokenizer + recursive-descent parser + AST walk, zero dynamic compile — documented semantics: `^` right-assoc over unary minus, `%` = C# remainder, IEEE division, banker's round, unnormalized sinc; variables t/n/fs; 23 functions + pi/e; errors carry the 1-based character position), `Core/Signals/PointWave` (anchor points "index, value" per line + Linear/Step/Smooth raised-cosine interpolation, boundary fill, strict validation), `Core/Signals/WaveImport` (strict RIFF/WAV: PCM 8/16/24-bit + IEEE float 32/64, first channel of multichannel, full-scale normalization; CSV: value-per-line or index,value pairs, invariant, comments/header tolerated). UI `App/Views/ArbWaveEditorWindow` (fs/length/interpolation + point list + expression box + import buttons + honest preview/stats) → "Send to Signal Lab" injects the table as an arbitrary recipe (`SignalLabWindow.LoadArbitraryTable`, round-trippable "R" numbers). `ArbWaveTests` (+43, every numeric expectation Python-mirror-verified first). Suite: in-app 439/0 without the DLL (SKIPPED line included), 451/0 with; console 461/473. Hands-on R34: 437/2 — the count formula exact; the 2 FAILs were ONE real CSV bug (the header heuristic tested not-an-INTEGER, so a header-less file whose FIRST value was fractional had that value eaten as a header; fixed at the root in R35 — the test is not-a-NUMBER); after the fix the suite reads 439/0.
 - [x] **Signal Lab UI v1** (`View → Signal Lab…`): recipe editor for all 6 kinds (tone rows with add/remove, live validation with plain-language errors), Preview (static, display-decimated to the performance budget), Play/Stop (FIFO streaming at the profile tick), Record (duration → CaptureRecorder on a background thread → live progress → honest drop counts), Save/Open `.enfcap` with full recipe provenance in `source_params`, show loaded captures in the preview. Charting goes through the new **`SimpleLineChart`** façade (`OcsFFT.Charting`): 4 fixed lines (CH1..CH4 colours), static + FIFO stream modes, zero SciChart exposure to the App.
 - [x] `CaptureRecorder` (Core): chunked recording loop (64k chunks, progress callback, cancellation, honest exhaustion) + 9 self-test checks
-- [x] **Stage 3.8 delivered (2026-09-17, R36): Signal Lab v2 — presets, annotations, honest output routing.** `Core/Signals/SignalPresets` (14 built-in test signals: pure sine, two-tone, major chord, DTMF, square/saw, seeded noise, the FFT-demo twin, linear + exponential sweeps, AM, FM, PWM, and a damped-sine arbitrary table BUILT by the 3.7 expression composer — every preset validated + factory-built + deterministic by self-test). `Core/Capture/CaptureAnnotations` (points + regions with labels; JSON round-trip; defensive entry-skipping; range validation) persisted under the OPTIONAL `annotations` header key in .enfcap (pre-3.8 files load as null, older builds ignore the key; Save REFUSES marks outside the real capture span). Chart façade: `SimpleLineChart.SetPointMarkers/SetRegionMarkers/ClearMarkers` (v8 annotation API verified from the shipped XML docs: VerticalLineAnnotation + TextAnnotation, CoordinateMode.RelativeY pins labels near the top regardless of Y range). Signal Lab UI: preset combo + Load preset (full ApplyRecipeToForm round-trip of every field), ANNOTATIONS panel (add point/region with labels, list, remove/clear; markers drawn on the preview when it shows THAT capture; annotation set bound to its own capture — never leaks from loaded into recorded), OUTPUT ROUTING selector (null sink now; device output honestly disabled until Phase 7 — the R21 directive, nothing pretends to output). `SignalLabV2Tests` (+23). Suite: in-app 462/0 without the DLL (SKIPPED line included), 474/0 with; console 484/496. Hands-on R36: 461/1 — count formula exact again; the FAIL exposed a REAL model asymmetry (ToDict emits List<object>, FromDict accepted only object[] — direct ToDict->FromDict round-trips read nothing; the Json path masked it). R37: FromDict accepts both container shapes + a direct-symmetry check; recorded captures now show in the preview immediately so annotation markers appear live instead of only after save+reopen. After R37: 463/0 / 475/0.
-- [x] **Stage 3.9 delivered (2026-09-17, R38): the workbench shell — instrument rail + Busy arbitration (WaveForms pattern).** `Core/Workbench` (instrument registry, `WorkbenchHub` busy states with CHANGE-ONLY events + live reason updates, exclusive owner-tracked resource claims; UI-thread contract documented). MainWindow: left INSTRUMENTS rail (7 entries, live status dot + idle/open/busy·reason text) and SINGLE-INSTANCE windows (rail click or menu focuses the open window instead of spawning duplicates). Real arbitration today: ONE capture recording at a time — a second Record is refused naming the owner; scope windows report acquiring/idle live. The FFT Analyzer / Spectrogram / Arb Editor never go busy (synchronous analysis — honest). Phase 7 will claim hardware channels through the same hub. `WorkbenchTests` (+24). Suite: in-app 487/0 without the DLL (SKIPPED line included), 499/0 with; console 509/521.
+- [x] **Stage 3.8 delivered (2026-09-17, R36): Signal Lab v2 — presets, annotations, honest output routing.** `Core/Signals/SignalPresets` (14 built-in test signals: pure sine, two-tone, major chord, DTMF, square/saw, seeded noise, the FFT-demo twin, linear + exponential sweeps, AM, FM, PWM, and a damped-sine arbitrary table BUILT by the 3.7 expression composer — every preset validated + factory-built + deterministic by self-test). `Core/Capture/CaptureAnnotations` (points + regions with labels; JSON round-trip; defensive entry-skipping; range validation) persisted under the OPTIONAL `annotations` header key in .enfcap (pre-3.8 files load as null, older builds ignore the key; Save REFUSES marks outside the real capture span). Chart façade: `SimpleLineChart.SetPointMarkers/SetRegionMarkers/ClearMarkers` (v8 annotation API verified from the shipped XML docs: VerticalLineAnnotation + TextAnnotation, CoordinateMode.RelativeY pins labels near the top regardless of Y range). Signal Lab UI: preset combo + Load preset (full ApplyRecipeToForm round-trip of every field), ANNOTATIONS panel (add point/region with labels, list, remove/clear; markers drawn on the preview when it shows THAT capture; annotation set bound to its own capture — never leaks from loaded into recorded), OUTPUT ROUTING selector (null sink now; device output honestly disabled until Phase 9 — the R21 directive, nothing pretends to output). `SignalLabV2Tests` (+23). Suite: in-app 462/0 without the DLL (SKIPPED line included), 474/0 with; console 484/496. Hands-on R36: 461/1 — count formula exact again; the FAIL exposed a REAL model asymmetry (ToDict emits List<object>, FromDict accepted only object[] — direct ToDict->FromDict round-trips read nothing; the Json path masked it). R37: FromDict accepts both container shapes + a direct-symmetry check; recorded captures now show in the preview immediately so annotation markers appear live instead of only after save+reopen. After R37: 463/0 / 475/0.
+- [x] **Stage 3.9 delivered (2026-09-17, R38): the workbench shell — instrument rail + Busy arbitration (WaveForms pattern).** `Core/Workbench` (instrument registry, `WorkbenchHub` busy states with CHANGE-ONLY events + live reason updates, exclusive owner-tracked resource claims; UI-thread contract documented). MainWindow: left INSTRUMENTS rail (7 entries, live status dot + idle/open/busy·reason text) and SINGLE-INSTANCE windows (rail click or menu focuses the open window instead of spawning duplicates). Real arbitration today: ONE capture recording at a time — a second Record is refused naming the owner; scope windows report acquiring/idle live. The FFT Analyzer / Spectrogram / Arb Editor never go busy (synchronous analysis — honest). Phase 9 will claim hardware channels through the same hub. `WorkbenchTests` (+24). Suite: in-app 487/0 without the DLL (SKIPPED line included), 499/0 with; console 509/521.
 - [ ] Capture migration scaffold v1→v2 (when v2 exists)
 
 **Acceptance:** user builds a 3-tone + noise signal, previews it, captures 10 s, replays a region — all offline, no device.
@@ -195,7 +195,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 **Acceptance:** known synthetic signals produce analytically correct spectra (test vectors: single tone at bin centre → exact amplitude; twin tones → resolvable per window choice); edited spectrum round-trips through IFFT with documented error bounds; user performs a notch-filter edit end-to-end.
 
-## Phase 6 — Logic Analyzer + decoders 🟨 in progress — the R34 hold is LIFTED (2026-09-17): every Phase 3–5 item is delivered and accepted
+## Phase 6 — Logic Analyzer + decoders ✅ **COMPLETE (2026-09-19) — 6.1 core+instrument · 6.2 UART · 6.3 I²C · 6.4 SPI · 6.5 pattern trigger, all delivered and ACCEPTED by ENF**
 
 - [x] **Stage 6.1 delivered (2026-09-18, R60/R60a/R60b) and ACCEPTED by ENF: the logic-analyzer core + instrument — capture, edges, timing markers, lane statistics, decoder extension point.**
   - `Core/Signals/LogicAnalyzer.cs` — `LogicCapture` (finite words+fs snapshot, 1..10 lanes), `LogicAnalyzer.Edges` (transition list; an edge = the FIRST sample of the new level — the same rule as the digital lane triggers; the capture's first sample is never an edge), `Statistics` (per-lane: edge/rising/falling counts, high fraction, COMPLETE-pulse min/max high/low widths, min/max rising-to-rising period, measured frequency = (rising−1)/span — nothing invented for incomplete pulses; 0.0/null when unmeasurable), `SnapToEdge` (nearest edge, ties → the EARLIER edge, −1 when edgeless), `SecondsBetween`. All expectations verified by the Python mirror (mirror61) before the C# existed — the mirror even caught a wrong max-pulse expectation of its own author.
@@ -224,7 +224,36 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 - [x] Pattern trigger delivered in 6.5; measurements between edges delivered in 6.1 (the edge-snapped A/B markers)
 - [x] Extension point design for future decoder plugins (Saleae HLA model as reference) — delivered in 6.1 (IDecoder/DecoderConfig/DecoderResult + ActivityDecoder)
 
-## Phase 7 — Hardware transports (serial framing → Ethernet) 🔲 **DESIGNED LAST — by explicit ENF decision**
+## Phase 7 — Workbench UX: the instrument face-lift 🔲 **NEXT (ENF directive 2026-09-19)**
+
+**Goal:** every module gets a professional, graphical, TOUCH-FRIENDLY face — knobs like a real bench instrument, options that never squeeze the chart, charts that can be torn off and resized, zoom that stays usable at any scale. Basis: `research/OSC_SOFTWARE_UX_SCAN.md` (feature extraction from PicoScope 7, Saleae Logic 2, Digilent WaveForms, ADI Scopy + the Keysight/Tektronix/LeCroy gesture vocabulary). The serial console stays OUT OF SCOPE (accepted as-is).
+
+- [ ] **Stage 7.0 — UX foundation (shared controls + framework):**
+  - `KnobControl` — a rotary WPF control with 1-2-5 detents (scope decades), drag-to-rotate + mouse wheel + keyboard + touch, Shift = fine, live value readout; the control behind every V/div, s/div and position setting.
+  - `CollapsibleOptionsDrawer` — options open OVER the trace (the PicoScope 7.2 pattern) instead of squeezing it beside; one toggle per window.
+  - `DetachableChartHost` — tear off any chart into its own resizable window (drag or button), dock it back; detached layout persisted (the WaveForms separate-windows pattern).
+  - `ZoomToolbar` wired through the Charting facades — zoom in/out, fit, pan, rubber-band toggle, zoom readout; animated transitions.
+  - Touch foundation: pinch/pan on every chart (SciChart touch modifiers), hit-target tokens ≥ 40 px in both themes.
+  - Self-tests mirror-first for the control logic (detents, wrap, fine mode, drawer state, tear-off state machine).
+- [ ] Stage 7.1 — Oscilloscope UX: knobs (timebase, V/div of the active channel, position), options drawer replacing the stacked GroupBox rows, tear-off, on-waveform quick-measure chips, pinch horizontal = time/div & vertical = V/div (Keysight semantics), keyboard map (Run/Stop · Single · Auto-set).
+- [ ] Stage 7.2 — Signal Lab + Arb editor UX pass: bigger preview, drawer parameters, recipe chips.
+- [ ] Stage 7.3 — FFT Analyzer + Spectrum Editor UX: graphical block/window selectors, tear-off, marker + colormap ergonomics.
+- [ ] Stage 7.4 — Digital Scope + Logic Analyzer UX (the zoom/decode stage): overview MINIMAP under the chart; zoom-level-of-detail for decoder bands (merge to "N frames" blocks, hide labels, errors stay red — the Saleae pattern); decode-table ↔ chart SYNC (row click zooms to the frame, band click selects the row); decode search/filter + export of the filtered rows; the fixed band cap replaced by LOD density.
+- [ ] Stage 7.5 — Spectrogram/STFT UX: zoom-linked axes, marker ergonomics.
+- [ ] Stage 7.6 — Touch + shell pass: touch-mode toggle (large hit targets), touch knob behaviour, restored detached layout, responsive audit at small window sizes.
+
+## Phase 8 — Robustness & data-flow hardening 🔲 (ENF directive 2026-09-19)
+
+**Goal:** the self-test suite proved the engines RIGHT; this phase proves the PRODUCT UNBREAKABLE — real-time simulated data streams, fault injection, decoder fuzzing, overlap/switch soak, crash-safe UX, measured UI responsiveness. Reliability and accuracy at industrial grade.
+
+- [ ] Stage 8.1 — Stream-simulator harness: a synthetic real-time transport (configurable rate/burst/gap, corrupt checksums, reorder/duplicate, disconnect/reconnect; deterministic seeds) feeding the instruments — the skeleton of the Phase 9 framing protocol.
+- [ ] Stage 8.2 — Decoder & trigger AUDIT: fuzz + property tests over UART/I²C/SPI/LogicTrigger — millions of frames (random + adversarial: half-bit jitter, glitches, boundary timing, all modes/orders/parities); invariants: never throw, bounded execution time, rows↔annotations consistency, memory bounded; golden vectors; coverage report.
+- [ ] Stage 8.3 — Switch/overlap soak: scripted rapid switching of sources/decoders/windows/triggers/depths; long-run soak with FPS + memory telemetry and thresholds; leak detection.
+- [ ] Stage 8.4 — Error-proofing sweep: global exception handling (crash dialog + log + safe state), input-validation audit at every parse boundary, fault injection at every external edge; a "no silent data loss" audit.
+- [ ] Stage 8.5 — UI responsiveness: frame-time budgets enforced, heavy work off the UI thread where needed, a UI-freeze watchdog, benchmark regression suite.
+- [ ] Stage 8.6 — Accuracy audit: golden vectors across the DSP chain (FFT/window/STFT/trigger/decoders), displayed-vs-computed consistency, per-cycle measurement statistics (DeepMeasure-style distributions).
+
+## Phase 9 — Hardware transports (serial framing → Ethernet) 🔲 **DESIGNED LAST — by explicit ENF decision**
 
 **Precondition:** Phases 3–6 fully verified on synthetic/file data. Only then is the receive protocol designed.
 
@@ -235,7 +264,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 - [ ] Loopback/flood/stability soak tests; unplug/recovery; exactly-once close events (console patterns reused)
 - [ ] Win32 overlapped-I/O serial if System.IO.Ports bottlenecks
 
-## Phase 8 — Licensing activation & productization 🔲 (decisions pending ENF)
+## Phase 10 — Licensing activation & productization 🔲 (decisions pending ENF)
 
 - [ ] Activation model choice: offline signed file / online / hybrid (online activate → cached lease)
 - [ ] Ed25519/RSA signatures, machine binding, grace periods; activation + licence-management UI; trial mode
@@ -253,6 +282,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 
 ## Change log (roadmap revisions)
 
+- **2026-09-19 (S3.78 / phase-planning):** ENF directive before transports: two new phases inserted — **Phase 7 Workbench UX** (knobs, overlay options, tear-off charts, zoom/LOD decodes, touch; per module, serial console excluded) and **Phase 8 Robustness & data-flow hardening** (real-time stream simulation, decoder fuzz/audit, overlap soak, crash-safe UX, responsiveness, accuracy). Transports renumbered 7→9, licensing 8→10. Basis: the fresh oscilloscope-software UX scan (`research/OSC_SOFTWARE_UX_SCAN.md`). Also repaired a torn write from 3.77 (two lost ROADMAP header edits + duplicated tail lines).
 - **2026-09-17 (S3.27 / R30):** ENF built Enf.Ffta.dll on Windows (22/22 units clean after the R28 QPC portability patch; deploy gap fixed in R29 — the console test exe needed its own DLL copy). Stage 5.3 closed by directive; stage 5.4 delivered: the STFT spectrogram — FFTA-aligned framing engine, heatmap chart façade (SciChart v8 API verified from shipped metadata), spectrogram window (demo chirp / .enfcap), +12 mirror-verified checks (suite 372 without the DLL, 382 with).
 - **2026-09-17 (S3.23 / R26):** stage 5.2 ACCEPTED (R25); stage 5.3 delivered — the FFTA native bridge: one-command MSVC DLL build, flat C# glue, availability-probed P/Invoke layer, and a bit-exactness self-test section whose tolerances were measured (not invented) via a sandbox gcc build + golden vectors of the real library. Suite 360 + 11 native checks (SKIPPED line when the DLL is absent).
 - **2026-09-17 (S3.21 / R24):** "still the same / Y axis missing or tiny" — ENF uploaded the screenshot to the branch (165fc7e); pixel + OCR forensics on it CONFIRMED the charts collapsed to ~85/~65 px inside correctly-sized rows. Root cause: the theme GroupBox template hosted content in a StackPanel (infinite-height measure) — fixed in both themes (Grid Auto/*). Also shipped in R23c: bounded measurements panel, chart MinHeights, 1280x900 window, permanent BuildInfo tag (self-test header/title/hint), always-on axes diagnostics line; unmodified-state DC/RMS restored to raw-block 5.1 readings (RMS 0.7081, not the windowed 0.4336).
@@ -275,5 +305,3 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 - **2026-09-16 (S2.5):** Phase 2 charting foundation delivered (Charting project, SignalGenerator, Scope demo + benchmark UI); S1.6 dialog-theming root fix; csproj files brought under the BOM policy.
 - **2026-09-16 (S1.5/2):** restructured to test-data-first order — Signal Lab (Phase 3) inserted before Oscilloscope; transports moved to Phase 7 (last) per ENF decision; performance-profile engine + competitor scan recorded as Phase 2 deliverables; vision table + non-negotiable rules formalized.
 - **2026-09-15 (S1):** original phased roadmap.
- (S1):** original phased roadmap.
-nal phased roadmap.

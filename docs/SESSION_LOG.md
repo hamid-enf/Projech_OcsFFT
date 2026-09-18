@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | **0–6 ✅ ALL ACCEPTED (phase 6 closed 2026-09-19: LA core · UART · I²C · SPI · pattern trigger)** · **7 NEXT: hardware transports — designed-last; opens with a design round on the measured benchmarks + ENF's hardware reality (board, real ADC rate, Ethernet availability)** · 8 licensing pending ENF decisions |
-| **What's next** | Direction chosen with ENF: phase-7 transport DESIGN proposal (framing protocol from the benchmarks), phase-8 licensing discussion, or the backlog (FPS tap · chirp diagonal visual). Deferred items riding phase 7: capture-v2 skeleton + DAC playback, live-source swap, FPS revisit. |
+| **Phase** | **0–6 ✅ ALL ACCEPTED** · **7 NEXT: Workbench UX (ENF directive 2026-09-19 — knobs, overlay options, tear-off charts, zoom/LOD decodes, touch; per module; serial console excluded)** · **8: Robustness & data-flow hardening (real-time stream tests, decoder fuzz, anti-crash/anti-freeze)** · 9 transports (designed-last) · 10 licensing pending ENF |
+| **What's next** | Arena: stage 7.0 (UX foundation: KnobControl · CollapsibleOptionsDrawer · DetachableChartHost · ZoomToolbar · touch foundation — mirror-first as always). Basis: `research/OSC_SOFTWARE_UX_SCAN.md` (PicoScope 7 · Saleae Logic 2 · WaveForms · Scopy + Keysight/Tek/LeCroy gesture vocabulary). Then 7.1 Oscilloscope UX → … → 8.1–8.6 hardening. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1670,6 +1670,20 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 **Next session should**
 1. Direction set with ENF (asked this session): phase-7 design proposal · phase-8 licensing discussion · backlog items.
+
+---
+
+## Session 3.78 — 2026-09-19 — "The directive before transports: UX + hardening — two new phases, a fresh competitor scan, and a torn write repaired"
+
+**ENF's directive (verbatim intent):** phase 6 is done and clean, but we are still far from the goal — before any communications work, more architecture phases are needed: **UI/UX per module** (except the serial console) and **audit-grade testing**. Specific asks: V/div & s/div selectors are not right for a commercial product — make them KNOBS like a real oscilloscope ("هر چه گرافیکی‌تر بهتر"); the scope's many options shrink the chart — make the chart detachable (drag & drop into a bigger window), everything responsive; zoom in/out must be effortless, touch support matters ("ناتوانم لمسی"); the logic decodes get unusable at small scale / on zoom — fix capture/zoom/analysis; the tests so far were simple — build real-time simulated data streams (like an Ethernet feed), heaviest possible stress tests, overlap/switch hang-crash hunting, error resistance, UI-freeze prevention, and audit the real decoder algorithms.
+
+**Done this round (planning + research, no app code):**
+1. **Fresh oscilloscope-software UX scan** → `research/OSC_SOFTWARE_UX_SCAN.md`: feature-extraction matrix of PicoScope 7, Saleae Logic 2, Digilent WaveForms, ADI Scopy + the Keysight/Tektronix/LeCroy touch-gesture vocabulary, compared honestly against our R64 state (25-row matrix), a 12-pattern steal catalog (knobs à la Scopy, overlay options panel à la PicoScope 7.2, detach/dock à la WaveForms, minimap + LOD decodes à la Saleae, pinch semantics à la Keysight), and a 15-item prioritized gap list mapped to phases.
+2. **Roadmap restructured:** Phase 7 **Workbench UX** (7.0 foundation: KnobControl · CollapsibleOptionsDrawer · DetachableChartHost · ZoomToolbar · touch tokens → 7.1 Oscilloscope → 7.2 Signal Lab → 7.3 FFT → 7.4 Digital/LA zoom+LOD+minimap+table-sync → 7.5 Spectrogram → 7.6 touch+shell pass) and Phase 8 **Robustness & data-flow hardening** (8.1 stream simulator with fault injection → 8.2 decoder/trigger fuzz+audit → 8.3 switch/overlap soak → 8.4 error-proofing → 8.5 UI-freeze prevention → 8.6 accuracy audit). Transports renumbered 7→9, licensing 8→10 (ROADMAP + ARCHITECTURE references updated).
+3. **Torn write from 3.77 repaired:** the previous round's snapshot tore — the ROADMAP "Last updated"/status header and the Phase-6 COMPLETE header never persisted, and two duplicated fragment lines landed at the file tail (both found in commit e312268's diff). All repaired this round; vision table and the 6.5 ACCEPTED line HAD landed and were kept. Lesson recorded: verify persisted content after each docs round, not just the edit-tool's success reply.
+
+**Next session should**
+1. Arena: stage 7.0 — the UX foundation, mirror-first (KnobControl detent/fine logic, drawer, tear-off state machine, zoom toolbar wiring through the facades, touch modifiers + hit-target tokens), with self-tests for every control's logic.
 
 ---
 

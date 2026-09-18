@@ -333,7 +333,7 @@ round-trippable):
   in the preview immediately (R37) — so annotation markers appear live
   as they are added, not only after save + reopen.
 * OUTPUT ROUTING — a null sink today, honestly: "Device output —
-  arrives with the Phase 7 transport" is visible but disabled. The
+  arrives with the Phase 9 transport" is visible but disabled. The
   product computes on the hardware (R21 directive); nothing pretends
   to output before the transport exists.
 
@@ -355,7 +355,7 @@ round-trippable):
   re-claim (idempotent start), only the owner may release (a
   wrong-owner release is a silent no-op). Today's real resource:
   `capture-recording` (one background recorder at a time — the 200 M
-  sample ceiling makes concurrent recorders a genuine hazard). Phase 7
+  sample ceiling makes concurrent recorders a genuine hazard). Phase 9
   hardware channels claim through the same hub.
 * MainWindow rail — left INSTRUMENTS column: one row per instrument
   with a status dot (bright = busy) and idle/open/busy·reason text.
