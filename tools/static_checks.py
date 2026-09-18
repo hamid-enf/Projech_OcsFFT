@@ -719,6 +719,87 @@ def check_namescope_usercontrol_children():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 23. R82: readonly fields are assigned only in constructors / declarations
+# ---------------------------------------------------------------------------
+def check_readonly_field_assignments():
+    """R82: 'A readonly field cannot be assigned to (except in a
+    constructor or a variable initializer)'. The R81 SetColormap shipped
+    `_palette = palette;` inside a method — the Charting assembly failed
+    to compile and EVERY chart tag in the App XAMLs cascaded to 'tag
+    does not exist' (the R66a pattern). Rule: a readonly field may only
+    be assigned on its declaration statement or inside a constructor of
+    a type declared in the same file. String/comment-stripped code; the
+    declaration regex skips 'readonly struct' (no = or ; follows)."""
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = "".join(c for _kind, c in scan_csharp(code))
+        if "readonly" not in stripped:
+            continue
+        # readonly field names
+        field_names = set()
+        for m in re.finditer(r"\breadonly\b[^;={}()]*?\s(\w+)\s*(?=[=;])", stripped):
+            field_names.add(m.group(1))
+        if not field_names:
+            continue
+        # allowed regions: the declaration statements + ctor bodies
+        allowed = []
+        for m in re.finditer(r"\breadonly\b[^;]*;", stripped):
+            allowed.append((m.start(), m.end()))
+        classes = set(re.findall(r"\b(?:class|struct)\s+(\w+)", stripped))
+        for cls in classes:
+            for m in re.finditer(
+                r"(?:public|internal|private|protected)\s+(?:static\s+)?"
+                + re.escape(cls)
+                + r"\s*\([^)]*\)\s*(?::\s*(?:base|this)\s*\([^)]*\)\s*)?\{", stripped):
+                start = stripped.find("{", m.start())
+                depth = 0
+                i = start
+                while i < len(stripped):
+                    if stripped[i] == "{":
+                        depth += 1
+                    elif stripped[i] == "}":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    i += 1
+                allowed.append((m.start(), i + 1))
+        # enum bodies are BLOCKED: `Free = 1` inside `enum Edition { ... }` is
+        # an enum-member initializer, not a field assignment (the Edition.cs
+        # false positive: a readonly field EditionFeatures.Free sharing its
+        # name with enum member Edition.Free).
+        blocked = []
+        for m in re.finditer(
+            r"\benum\s+\w+\s*(?::\s*[A-Za-z_][\w]*)?\s*\{", stripped):
+            start = stripped.find("{", m.start())
+            depth = 0
+            i = start
+            while i < len(stripped):
+                if stripped[i] == "{":
+                    depth += 1
+                elif stripped[i] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                i += 1
+            blocked.append((m.start(), i + 1))
+        line_starts = [0] + [m.end() for m in re.finditer(r"\n", stripped)]
+        for name in sorted(field_names):
+            for m in re.finditer(r"(?<![\w.])" + re.escape(name) + r"\s*=(?!=)", stripped):
+                pos = m.start()
+                if any(a <= pos < b for a, b in blocked):
+                    continue
+                if any(a <= pos < b for a, b in allowed):
+                    continue
+                line = 1 + sum(1 for s in line_starts if s <= pos)
+                problems.append(
+                    "%s: readonly field '%s' assigned outside a constructor "
+                    "(near stripped-line %d) — drop readonly or assign in a ctor"
+                    % (os.path.relpath(path, ROOT), name, line))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -742,6 +823,7 @@ CHECKS = [
     ("no mixed explicit/implicit grid positioning", check_grid_mixed_positioning),
     ("WPF Media/Input short-form types carry their using", check_wpf_shortform_usings),
     ("no x:Name inside a UserControl host (namescope)", check_namescope_usercontrol_children),
+    ("readonly fields assigned only in ctors/declarations", check_readonly_field_assignments),
 ]
 
 

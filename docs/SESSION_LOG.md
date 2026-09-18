@@ -2083,6 +2083,24 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.97 — 2026-09-19 — "R82: the readonly build fix — one field, seven cascading tag errors"
+
+**The ENF build of R81 failed with 8 errors. ONE root — ours:**
+
+"A readonly field cannot be assigned to (except in a constructor…)" — the R81 `SetColormap` contains `_palette = palette;` (SimpleHeatmapChart line 113) but `_palette` was declared `private readonly` (assigned once in the ctor since 5.7). The Charting assembly failed to compile, and the seven "tag does not exist" errors (DigitalLaneChart 209/154, SimpleHeatmapChart 167, SimpleLineChart 261/407/737/86) are pure cascade — every one of those line numbers matches a chart tag in HEAD EXACTLY, so the build tree was finally fresh (the sync worked); one root, one fix, no stale files this time.
+
+**Fixed in R82:** `_palette` is mutable now (it must be — SetColormap swaps the instance per colormap; SetColorRange then updates the CURRENT palette's Minimum/Maximum through it).
+
+**Regression guard:** static_checks #23 "readonly fields assigned only in ctors/declarations" — collects readonly field names (declaration statements span initializers incl. collection initializers), brace-tracks every constructor body (static ctors too, modifiers optional) as the only legal assignment sites, and blocks enum bodies (an enum-member initializer `Free = 1` is not a field assignment — Edition.cs's readonly `EditionFeatures.Free` sharing a name with enum member `Edition.Free` was the check's own first false positive, fixed before shipping). Negative-tested both ways: it flags the shipped-R81 line 113 and NOTHING else; with the fix in, 23/23.
+
+**The build-fix ledger now: R66a (Tick signature) → R77 (BCL short-form usings) → R79 (XAML namescope) → R82 (readonly assignment). Every compile failure the compilerless sandbox misses becomes a static check the sandbox runs forever after — the App-side error surface is shrinking round by round.**
+
+**Next session should**
+1. ENF: Rebuild (tree is fresh — no sync needed) → expect ZERO build errors → the full R81 test pass: slice drag, zoom-linked axes, colormap chips, live demo. Self-test 821/0.
+2. Arena: 7.6 (touch + shell pass) or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

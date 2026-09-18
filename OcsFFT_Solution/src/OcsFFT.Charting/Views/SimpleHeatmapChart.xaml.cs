@@ -44,7 +44,10 @@ namespace Enf.OcsFFT.Charting.Views
         // resolved once so SetColorRange can still reach it. (The type is
         // SciChart.Charting.Visuals.RenderableSeries.HeatmapColorPalette —
         // short name: the file already imports that namespace.)
-        private readonly HeatmapColorPalette _palette;
+        // R82: NOT readonly — SetColormap swaps the palette instance (the
+        // readonly assignment killed the R81 build: the Charting assembly
+        // failed and every chart tag in the App XAMLs cascaded).
+        private HeatmapColorPalette _palette;
 
         /// <summary>R81 (stage 7.5): a visible axis range changed (user zoom or
         /// programmatic) — zoom-linked views (the spectrum slice) follow.</summary>
