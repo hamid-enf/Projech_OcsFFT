@@ -1928,6 +1928,27 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.89 — 2026-09-19 — "R74: one ten-entry colour table behind both first-action crashes"
+
+**ENF's run (verbatim):** R73 fixed the open-time crashes — both windows now OPEN. But: digital crashes "Index was outside the bounds of the array" on the FIRST Run; LA crashes the same way on the FIRST Capture.
+
+**Root cause — one line, shared by both windows:** `DigitalLaneChart.OverviewLaneColors` (the minimap's per-lane colour table) still had **10 entries** from before the 16-lane migration. The crash timeline matches exactly: the overview timer early-returns while the nav region is empty (both windows open cleanly, the timer fires but draws nothing), and the FIRST data push (Run / Capture) gives the region a span — the next 250 ms overview tick finally draws the lane envelope, and lane 10 asks for `OverviewLaneColors[10]` → IndexOutOfRange. Both windows use this chart, hence the identical symptom in both.
+
+**Done**
+1. `OverviewLaneColors` extended to 16 (lanes 10..15 use the same colours as the R72 chart series) and the lookup hardened to `lane % OverviewLaneColors.Length` — a lane-count change can never crash the minimap again.
+2. Same-sweep fix: `DigitalEdgeTrigger` still had a hardcoded `lane > 9` rejection (a D10..D15 edge trigger would have thrown "Lane must be 0..9") — now driven by `ChannelCatalog.DigitalInputCount` with a catalogue-derived message. (BusPatternTrigger was already mask-driven — verified.)
+3. Full grep sweep of the digital path for literal-10 arrays/bounds (`new T[10]`, `> 9`, `>= 10`): **zero remaining** outside tests/decoders-by-design.
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audited. The crash mechanics were verified against the actual code paths (why open worked but first-run didn't — the early-return condition on the empty region).
+- The self-test suite never touches the minimap colours (UI-layer) — this class of bug is invisible to it; static checks can't see array-length-vs-use either. Noted as a hardening candidate (phase 8: a UI-smoke harness).
+
+**Next session should**
+1. ENF: Rebuild → digital: Run (16 lanes streaming, minimap drawing all 16 rows); LA: Capture + the demo sources; the D10..D15 trigger lanes now selectable without rejection. Self-test 821/0.
+2. Arena (after the verdict): phase 7.1 or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

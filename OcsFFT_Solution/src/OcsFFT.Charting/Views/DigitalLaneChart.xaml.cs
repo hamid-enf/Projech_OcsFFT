@@ -379,13 +379,21 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Brush ViewportFill = MakeFrozen(0x30, 0xFF, 0x7A, 0x00);
         private static readonly Brush ViewportStroke = MakeFrozen(0xFF, 0xFF, 0x7A, 0x00);
 
+        // R74: 16 entries (D0..D15) — this table stayed 10 long in the R72
+        // migration, so the FIRST data push (the first Run / Capture, when
+        // the overview stops early-returning on an empty region) threw
+        // IndexOutOfRange at lane 10. Lanes 10..15 match the chart series
+        // colours added in R72.
         private static readonly Color[] OverviewLaneColors =
         {
             Color.FromRgb(0xFF, 0x7A, 0x00), Color.FromRgb(0x00, 0xC8, 0xD8),
             Color.FromRgb(0x7A, 0xC8, 0x20), Color.FromRgb(0xFF, 0x3D, 0xA8),
             Color.FromRgb(0xFF, 0xD2, 0x5A), Color.FromRgb(0x6E, 0x9B, 0xFF),
             Color.FromRgb(0xB0, 0x6B, 0xE8), Color.FromRgb(0x50, 0xE5, 0xC0),
-            Color.FromRgb(0xFF, 0x9E, 0x6E), Color.FromRgb(0xB8, 0xC0, 0xD0)
+            Color.FromRgb(0xFF, 0x9E, 0x6E), Color.FromRgb(0xB8, 0xC0, 0xD0),
+            Color.FromRgb(0xC8, 0xE0, 0x4E), Color.FromRgb(0x4E, 0xA8, 0xE0),
+            Color.FromRgb(0xE0, 0x4E, 0x8A), Color.FromRgb(0x8A, 0xE0, 0x4E),
+            Color.FromRgb(0xB0, 0x4E, 0xE0), Color.FromRgb(0xE0, 0xD2, 0x4E)
         };
 
         private static Brush MakeFrozen(byte a, byte r, byte g, byte b)
@@ -687,8 +695,9 @@ namespace Enf.OcsFFT.Charting.Views
                 }
 
                 double rowTop = 2.0 + lane * rowSpace + (rowSpace - rowH) / 2.0;
+                Color laneColor = OverviewLaneColors[lane % OverviewLaneColors.Length];   // never out of range again
                 var fill = new SolidColorBrush(Color.FromArgb(0xD0,
-                    OverviewLaneColors[lane].R, OverviewLaneColors[lane].G, OverviewLaneColors[lane].B));
+                    laneColor.R, laneColor.G, laneColor.B));
                 fill.Freeze();
                 int runStart = -1;
                 for (int c = 0; c <= columns; c++)

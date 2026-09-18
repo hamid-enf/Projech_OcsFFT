@@ -53,9 +53,12 @@ namespace Enf.OcsFFT.Core.Signals
 
         public DigitalEdgeTrigger(int lane, TriggerEdge edge)
         {
-            if (lane < 0 || lane > 9)
+            if (lane < 0 || lane >= Enf.OcsFFT.Core.Channels.ChannelCatalog.DigitalInputCount)
             {
-                throw new ArgumentException("Lane must be 0..9 (D0..D9), got " + lane + ".");
+                throw new ArgumentException("Lane must be 0.."
+                    + (Enf.OcsFFT.Core.Channels.ChannelCatalog.DigitalInputCount - 1)
+                    + " (D0..D" + (Enf.OcsFFT.Core.Channels.ChannelCatalog.DigitalInputCount - 1)
+                    + "), got " + lane + ".");
             }
             _lane = lane;
             _edge = edge;
