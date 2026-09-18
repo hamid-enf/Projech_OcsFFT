@@ -2148,6 +2148,27 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.100 — 2026-09-19 — "R85: stage 8.1 — the stream simulator + the Phase 9 frame codec. Phase 8 opens"
+
+**ENF's verdict on R84:** "خب اکییه — بریم ادامه" (approved; continue per the roadmap → Phase 8, stage 8.1).
+
+**Done**
+1. **`Core/Streams/FrameCodec.cs`** — the framing skeleton of the Phase 9 wire protocol: 'EN' magic (2) · type (1) · length (1, payload ≤ 255) · sequence (16-bit LE) · payload · CRC-8 (poly 0x07, init 0). `Encode` rejects out-of-range args at the parse boundary (ValidationError, the house rule). `FrameDecoder` is an incremental queue machine: any chunking (there is a `PushByte` for the split-feed path), never throws on input, bounded by construction (a frame is ≤ 262 bytes), resyncs after corruption one byte past a failed magic, and accounts everything (`FramesDecoded` / `CorruptFrames` / `DroppedBytes`). Two golden vectors lock the wire format byte-for-byte: `454E0A0207000102A0` and the empty frame `454E0000000000` (CRC 0x00).
+2. **`Core/Streams/StreamSimulator.cs`** — the deterministic virtual-time transport: frames every 1/fps, gap cycles (phase arithmetic, half-open windows), disconnect/reconnect events (silenced windows), per-frame fault dice in a FIXED draw order (drop — sequence consumed so the gap is visible; corrupt — one random bit of the ENCODED frame, magic included, exercising both checksum and resync paths; duplicate; adjacent reorder via a one-slot hold). Event times are ABSOLUTE: one `AdvanceTo(5.0)` and 364 uneven micro-polls produce the identical event list (proven by test). Config validation throws ValidationError (fps ≤ 0, inverted payload range, rates outside 0..1).
+3. **34 new self-test checks** (FrameCodec 16 + StreamSimulator 18 — counted from the shipped source), registered as two new sections. Highlights: golden vectors; broken-magic drop accounting is EXACT (9 bytes dropped, next frame decodes); 1000 random bytes then a valid frame — decodes, no throw; gap arithmetic exact (500 − 4×25 = 400); disconnect schedule exact (66 − 3×4 = 54 frames, 3 disconnects @ 2.0/4.0/6.0, 3 reconnects @ 2.4/4.4/6.4 — the fp math was verified in Python with IEEE-double semantics BEFORE the constants were written); duplicate=1.0 → 0,0,1,1,… flagged; reorder=1.0 → 1,0,3,2,… flagged; drop=1.0 → total silence; mixed-fault invariants (decoded+corrupt ≤ pushed; every decoded frame format-bounded). **Expected self-test total: 821 → 855/0.**
+4. **Bonus catch — the bug class bit our own tool:** verify71's mirror-parity check counted `SelfTest.Check(` from `NavigationModelTests` to END OF FILE; appending the two new classes behind it broke the count (35 → 51). Exactly the "fixed-length range + growth" class from R73/R74/R83, now inside `tools/`. Fixed: the slice ends at the next `internal static class` boundary.
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audited (C# 7.3 grammar, usings, BOM, brace balance — static_checks 23/23). The golden CRC constants were computed independently, not transcribed.
+- The mixed-fault inequality `decoded + corrupt ≤ pushed` could in principle be violated by a CRC-lucky phantom frame; the run is seeded, so if it ever fails it fails deterministically with locked numbers.
+- The simulator is a Core ENGINE harness for now — wiring it to feed the live instruments (a SimulatedTransport behind ITransport) is the natural 8.3/Phase 9 step.
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **855/0** (two new sections: Streams/FrameCodec, Streams/StreamSimulator) → then the R84 pass if not yet done (touch mode, pinch, minimums).
+2. Arena: 8.2 (decoder & trigger audit: fuzz + property tests, millions of frames, golden vectors, coverage report) or the UI smoke harness per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

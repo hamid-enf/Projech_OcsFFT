@@ -402,12 +402,18 @@ selftest = open(SELFTEST, "rb").read().decode("utf-8-sig")
 check("NavigationModelTests registered", 'RunCase("Navigation model", NavigationModelTests.Run);' in selftest)
 
 cases = open(CASES, "rb").read().decode("utf-8-sig")
-block = cases[cases.index("internal static class NavigationModelTests"):]
+# R85: the slice must END at the next class — the old to-end-of-file cut
+# silently swallowed every class appended after NavigationModelTests (the
+# fixed-length-range bug class, caught in our own tool when stage 8.1
+# appended two test classes behind it).
+start = cases.index("internal static class NavigationModelTests")
+nxt = cases.find("internal static class", start + 10)
+block = cases[start:nxt] if nxt != -1 else cases[start:]
 n = block.count("SelfTest.Check(")
 check("shipped NavigationModelTests carries 35 checks (mirror71 parity)", n == 35, n)
 
 build = open(BUILDINFO, "rb").read().decode("utf-8-sig")
-check("BuildInfo tag is R84", "R84" in build)
+check("BuildInfo tag is R85", "R85" in build)
 
 print()
 if failures:

@@ -20,6 +20,7 @@ using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Streams;
 using Enf.OcsFFT.Core.Ui;
 
 namespace Enf.OcsFFT.Core
@@ -5749,6 +5750,308 @@ namespace Enf.OcsFFT.Core
             m27.SetRegion(0.0, -5.0);
             SelfTest.Check(m27.Span == 0 && m27.Width == 0,
                 "set_region(-5): empty region");
+        }
+    }
+
+    // ====================================================================
+    // Stage 8.1: FrameCodec — the Phase 9 framing skeleton
+    // ====================================================================
+    internal static class FrameCodecTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Streams/FrameCodec");
+
+            byte[] golden = FrameCodec.Encode(0x0A, 7, new byte[] { 0x01, 0x02 });
+            SelfTest.CheckEqual("454E0A0207000102A0", Hex(golden), "golden vector (locks the wire format)");
+
+            var decoder = new FrameDecoder();
+            List<DecodedFrame> frames = decoder.Push(golden, 0, golden.Length);
+            SelfTest.CheckEqual(1, frames.Count, "round-trip: one frame");
+            SelfTest.Check(frames[0].Type == 0x0A && frames[0].Sequence == 7
+                && frames[0].Payload.Length == 2 && frames[0].Payload[0] == 0x01 && frames[0].Payload[1] == 0x02,
+                "round-trip: type, sequence and payload");
+            SelfTest.Check(decoder.CorruptFrames == 0 && decoder.DroppedBytes == 0, "clean stream accounting");
+
+            // Split feed: one byte at a time must decode identically.
+            var split = new FrameDecoder();
+            int splitDecoded = 0;
+            for (int i = 0; i < golden.Length; i++)
+            {
+                splitDecoded += split.PushByte(golden[i]).Count;
+            }
+            SelfTest.Check(splitDecoded == 1 && split.CorruptFrames == 0, "byte-by-byte feed decodes");
+
+            // Two frames in one chunk.
+            var pair = new byte[golden.Length * 2];
+            Array.Copy(golden, 0, pair, 0, golden.Length);
+            Array.Copy(golden, 0, pair, golden.Length, golden.Length);
+            SelfTest.CheckEqual(2, decoder.Push(pair, 0, pair.Length).Count, "two frames in one chunk");
+
+            // Corrupt payload bit: counted corrupt, next frame survives.
+            var corrupt = (byte[])golden.Clone();
+            corrupt[6] ^= 0x01;
+            var survivor = new FrameDecoder();
+            byte[] both = new byte[corrupt.Length + golden.Length];
+            Array.Copy(corrupt, 0, both, 0, corrupt.Length);
+            Array.Copy(golden, 0, both, corrupt.Length, golden.Length);
+            survivor.Push(both, 0, both.Length);
+            SelfTest.Check(survivor.CorruptFrames == 1 && survivor.FramesDecoded == 1,
+                "corrupt payload counted; the next frame decodes");
+
+            // Broken magic: the whole frame is dropped byte-by-byte, the next decodes.
+            var brokenMagic = (byte[])golden.Clone();
+            brokenMagic[0] ^= 0xFF;
+            var hunter = new FrameDecoder();
+            byte[] mix = new byte[brokenMagic.Length + golden.Length];
+            Array.Copy(brokenMagic, 0, mix, 0, brokenMagic.Length);
+            Array.Copy(golden, 0, mix, brokenMagic.Length, golden.Length);
+            hunter.Push(mix, 0, mix.Length);
+            SelfTest.Check(hunter.DroppedBytes == brokenMagic.Length && hunter.FramesDecoded == 1,
+                "broken magic: exact drop accounting, resync finds the next frame");
+
+            // Garbage flood then a valid frame: never throws, never loses sync.
+            var floodRandom = new Random(99);
+            var flood = new byte[1000];
+            floodRandom.NextBytes(flood);
+            var floodDecoder = new FrameDecoder();
+            floodDecoder.Push(flood, 0, flood.Length);
+            List<DecodedFrame> afterFlood = floodDecoder.Push(golden, 0, golden.Length);
+            SelfTest.Check(afterFlood.Count == 1, "1000 random bytes then a frame: decodes, no throw");
+
+            // Empty payload round-trip.
+            byte[] empty = FrameCodec.Encode(0, 0, new byte[0]);
+            SelfTest.CheckEqual("454E0000000000", Hex(empty), "empty-payload golden vector");
+            SelfTest.Check(new FrameDecoder().Push(empty, 0, empty.Length)[0].Payload.Length == 0,
+                "empty payload decodes");
+
+            // Argument boundaries.
+            SelfTest.CheckThrows<ValidationError>(delegate
+            {
+                FrameCodec.Encode(0, 0, new byte[256]);
+            }, "payload 256 rejected");
+            SelfTest.CheckThrows<ValidationError>(delegate
+            {
+                FrameCodec.Encode(0, 0, null);
+            }, "null payload rejected");
+            SelfTest.CheckThrows<ValidationError>(delegate
+            {
+                FrameCodec.Encode(0, 65536, new byte[1]);
+            }, "sequence 65536 rejected");
+            SelfTest.CheckThrows<ValidationError>(delegate
+            {
+                FrameCodec.Encode(0, -1, new byte[1]);
+            }, "negative sequence rejected");
+            SelfTest.CheckThrows<ValidationError>(delegate
+            {
+                FrameCodec.Encode(256, 0, new byte[1]);
+            }, "type 256 rejected");
+
+            // Reset clears everything.
+            hunter.Reset();
+            SelfTest.Check(hunter.FramesDecoded == 0 && hunter.CorruptFrames == 0
+                && hunter.DroppedBytes == 0, "reset clears stats and pending bytes");
+        }
+
+        private static string Hex(byte[] bytes)
+        {
+            var sb = new StringBuilder();
+            foreach (byte b in bytes)
+            {
+                sb.Append(b.ToString("X2", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+    }
+
+    // ====================================================================
+    // Stage 8.1: StreamSimulator — the synthetic real-time transport
+    // ====================================================================
+    internal static class StreamSimulatorTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Streams/StreamSimulator");
+
+            // ---- determinism: same config, same events — and polling does not matter
+            var faulted = new StreamSimulatorConfig
+            {
+                Seed = 7, FramesPerSecond = 33.0, PayloadMin = 4, PayloadMax = 20,
+                GapEverySeconds = 1.5, GapSeconds = 0.2,
+                DisconnectEverySeconds = 2.5, DisconnectForSeconds = 0.3,
+                CorruptRate = 0.15, DuplicateRate = 0.1, DropRate = 0.1, ReorderRate = 0.1
+            };
+            List<SimulatedEvent> a = new StreamSimulator(faulted).AdvanceTo(5.0);
+            List<SimulatedEvent> b = new StreamSimulator(faulted).AdvanceTo(5.0);
+            SelfTest.Check(EventsEqual(a, b), "determinism: same seed, byte-identical events");
+
+            var uneven = new StreamSimulator(faulted);
+            var collected = new List<SimulatedEvent>();
+            for (double t = 0.001; t <= 5.0; t += 0.0137)
+            {
+                collected.AddRange(uneven.AdvanceTo(t));
+            }
+            collected.AddRange(uneven.AdvanceTo(5.0));
+            SelfTest.Check(EventsEqual(a, collected), "schedule independence: polling pattern is irrelevant");
+
+            // ---- clean stream: exact rate
+            var clean = new StreamSimulatorConfig { Seed = 1, FramesPerSecond = 50.0 };
+            List<SimulatedEvent> events = new StreamSimulator(clean).AdvanceTo(10.0);
+            SelfTest.CheckEqual(500, events.Count, "clean 10 s @ 50 fps = 500 frames");
+            bool ordered = true;
+            bool noFaults = true;
+            for (int i = 0; i < events.Count; i++)
+            {
+                if (events[i].Sequence != i) ordered = false;
+                if (events[i].IsCorrupted || events[i].IsDuplicate || events[i].IsReordered
+                    || events[i].IsDisconnect || events[i].IsReconnect) noFaults = false;
+            }
+            SelfTest.Check(ordered && noFaults, "clean stream: sequences 0..499 in order, zero faults");
+
+            // ---- gaps: exact arithmetic (windows [2,2.5) [4.5,5) [7,7.5) [9.5,10) = 100 frames)
+            var gapped = new StreamSimulatorConfig
+            {
+                Seed = 1, FramesPerSecond = 50.0, GapEverySeconds = 2.0, GapSeconds = 0.5
+            };
+            SelfTest.CheckEqual(400, new StreamSimulator(gapped).AdvanceTo(10.0).Count,
+                "gaps: 500 - 4 x 25 skipped = 400 frames");
+
+            // ---- disconnect schedule: exact events and skipped frames
+            var choppy = new StreamSimulatorConfig
+            {
+                Seed = 1, FramesPerSecond = 10.0,
+                DisconnectEverySeconds = 2.0, DisconnectForSeconds = 0.4
+            };
+            List<SimulatedEvent> choppyEvents = new StreamSimulator(choppy).AdvanceTo(6.5);
+            int frames = 0, disconnects = 0, reconnects = 0;
+            foreach (SimulatedEvent ev in choppyEvents)
+            {
+                if (ev.FrameBytes != null) frames++;
+                else if (ev.IsDisconnect) disconnects++;
+                else reconnects++;
+            }
+            SelfTest.CheckEqual(54, frames, "disconnects: 66 frames - 3 x 4 silenced = 54");
+            SelfTest.CheckEqual(3, disconnects, "disconnect events at 2.0 / 4.0 / 6.0 s");
+            SelfTest.CheckEqual(3, reconnects, "reconnect events at 2.4 / 4.4 / 6.4 s");
+
+            // ---- duplicate = 1.0: every frame exactly twice
+            var dup = new StreamSimulatorConfig { Seed = 2, FramesPerSecond = 10.0, DuplicateRate = 1.0 };
+            List<SimulatedEvent> dupEvents = new StreamSimulator(dup).AdvanceTo(2.0);
+            bool dupPattern = dupEvents.Count == 40;
+            for (int i = 0; i + 1 < dupEvents.Count; i += 2)
+            {
+                if (dupEvents[i].Sequence != dupEvents[i + 1].Sequence
+                    || dupEvents[i + 1].Sequence != i / 2 || !dupEvents[i + 1].IsDuplicate)
+                {
+                    dupPattern = false;
+                }
+            }
+            SelfTest.Check(dupPattern, "duplicate=1.0: seqs 0,0,1,1,...,19,19 flagged");
+
+            // ---- reorder = 1.0: adjacent swaps
+            var reorder = new StreamSimulatorConfig { Seed = 2, FramesPerSecond = 10.0, ReorderRate = 1.0 };
+            List<SimulatedEvent> reorderEvents = new StreamSimulator(reorder).AdvanceTo(2.0);
+            bool swapPattern = reorderEvents.Count == 20;
+            for (int i = 0; i + 1 < reorderEvents.Count; i += 2)
+            {
+                if (reorderEvents[i].Sequence != i / 2 + 1
+                    || reorderEvents[i + 1].Sequence != i / 2 || !reorderEvents[i + 1].IsReordered)
+                {
+                    swapPattern = false;
+                }
+            }
+            SelfTest.Check(swapPattern, "reorder=1.0: seqs 1,0,3,2,...,19,18 flagged");
+
+            // ---- drop = 1.0: total silence
+            var drop = new StreamSimulatorConfig { Seed = 3, FramesPerSecond = 10.0, DropRate = 1.0 };
+            SelfTest.CheckEqual(0, new StreamSimulator(drop).AdvanceTo(2.0).Count, "drop=1.0: nothing arrives");
+
+            // ---- different seeds produce different bytes
+            List<SimulatedEvent> seedA = new StreamSimulator(
+                new StreamSimulatorConfig { Seed = 1 }).AdvanceTo(0.02);
+            List<SimulatedEvent> seedB = new StreamSimulator(
+                new StreamSimulatorConfig { Seed = 2 }).AdvanceTo(0.02);
+            bool sameBytes = seedA.Count == seedB.Count
+                && BytesEqual(seedA[0].FrameBytes, seedB[0].FrameBytes);
+            SelfTest.Check(!sameBytes, "different seeds: different payloads");
+
+            // ---- config validation
+            SelfTest.CheckThrows<ValidationError>(delegate
+            {
+                new StreamSimulator(new StreamSimulatorConfig { FramesPerSecond = 0 });
+            }, "fps 0 rejected");
+            SelfTest.CheckThrows<ValidationError>(delegate
+            {
+                new StreamSimulator(new StreamSimulatorConfig { PayloadMin = 10, PayloadMax = 5 });
+            }, "payload range inverted rejected");
+
+            // ---- mixed faults through the decoder: invariants hold
+            var mixed = new StreamSimulatorConfig
+            {
+                Seed = 5, FramesPerSecond = 25.0, PayloadMax = 32,
+                CorruptRate = 0.2, DuplicateRate = 0.2, DropRate = 0.2, ReorderRate = 0.2
+            };
+            StreamSimulator mixedSim = new StreamSimulator(mixed);
+            List<SimulatedEvent> mixedEvents = mixedSim.AdvanceTo(5.0);
+            var sink = new FrameDecoder();
+            var decoded = new List<DecodedFrame>();
+            int pushed = 0;
+            foreach (SimulatedEvent ev in mixedEvents)
+            {
+                if (ev.FrameBytes == null) continue;
+                decoded.AddRange(sink.Push(ev.FrameBytes, 0, ev.FrameBytes.Length));
+                pushed++;
+            }
+            SelfTest.Check(sink.FramesDecoded + sink.CorruptFrames <= pushed,
+                "mixed faults: decoded + corrupt never exceeds what was pushed");
+            bool bounded = true;
+            for (int i = 0; i < decoded.Count; i++)
+            {
+                if (decoded[i].Payload.Length > 32 || decoded[i].Sequence < 0
+                    || decoded[i].Sequence > 65535)
+                {
+                    bounded = false;
+                }
+            }
+            SelfTest.Check(bounded, "every decoded frame is format-bounded (payload <= 32, seq in range)");
+
+            // ---- decode-through: a clean simulator run decodes 100/100
+            var through = new StreamSimulatorConfig { Seed = 3, FramesPerSecond = 50.0 };
+            List<SimulatedEvent> throughEvents = new StreamSimulator(through).AdvanceTo(2.0);
+            var throughDecoder = new FrameDecoder();
+            foreach (SimulatedEvent ev in throughEvents)
+            {
+                throughDecoder.Push(ev.FrameBytes, 0, ev.FrameBytes.Length);
+            }
+            SelfTest.CheckEqual(100, throughDecoder.FramesDecoded, "clean run: 100 frames decode end-to-end");
+        }
+
+        private static bool EventsEqual(List<SimulatedEvent> a, List<SimulatedEvent> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (a[i].AtSeconds != b[i].AtSeconds || a[i].Sequence != b[i].Sequence
+                    || a[i].IsDisconnect != b[i].IsDisconnect || a[i].IsReconnect != b[i].IsReconnect
+                    || a[i].IsCorrupted != b[i].IsCorrupted || a[i].IsDuplicate != b[i].IsDuplicate
+                    || a[i].IsReordered != b[i].IsReordered
+                    || !BytesEqual(a[i].FrameBytes, b[i].FrameBytes))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool BytesEqual(byte[] x, byte[] y)
+        {
+            if (x == null || y == null) return x == y;
+            if (x.Length != y.Length) return false;
+            for (int i = 0; i < x.Length; i++)
+            {
+                if (x[i] != y[i]) return false;
+            }
+            return true;
         }
     }
 

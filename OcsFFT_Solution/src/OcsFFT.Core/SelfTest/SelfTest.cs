@@ -98,6 +98,8 @@ namespace Enf.OcsFFT.Core
             RunCase("Pattern trigger", LogicTriggerTests.Run);
             RunCase("UX foundation", UxFoundationTests.Run);
             RunCase("Navigation model", NavigationModelTests.Run);
+            RunCase("Streams/FrameCodec", FrameCodecTests.Run);
+            RunCase("Streams/StreamSimulator", StreamSimulatorTests.Run);
 
             var result = new SelfTestResult
             {
