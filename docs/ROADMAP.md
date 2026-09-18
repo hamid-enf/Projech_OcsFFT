@@ -15,11 +15,11 @@ A commercial-grade, industrial-strength Windows workbench for analog and digital
 | Module | Role | Status |
 | --- | --- | --- |
 | **Serial Console** | ENF Serial Command Console, natively rebuilt (connection manager, terminal, HEX tools, command buttons, profiles) | ✅ Phase 1 |
-| **Signal Lab** | Create arbitrary signals (sine/square/noise/sweep/multitone/arb), edit them, apply them to outputs (DAC), capture, observe, modify — *the workbench core* | 🔲 Phase 3 |
-| **Oscilloscope** | Professional multi-channel time-domain view; ≥ 1 MHz design target; deep memory; triggers; measurements | 🔲 Phase 4 |
-| **FFT / Spectrum Editor** | Spectrum view + measurements + **bin editing + IFFT round-trip** (unique — competitors don't have it) via FFTA | 🔲 Phase 5 |
-| **STFT / Spectrogram** | Time-frequency heatmap, waterfall | 🔲 Phase 5 |
-| **Logic Analyzer** | Digital channels + protocol decoders | 🔲 Phase 6 |
+| **Signal Lab** | Create arbitrary signals (sine/square/noise/sweep/multitone/arb), edit them, apply them to outputs (DAC), capture, observe, modify — *the workbench core* | ✅ Phase 3 |
+| **Oscilloscope** | Professional multi-channel time-domain view; ≥ 1 MHz design target; deep memory; triggers; measurements | ✅ Phase 4 |
+| **FFT / Spectrum Editor** | Spectrum view + measurements + **bin editing + IFFT round-trip** (unique — competitors don't have it) via FFTA | ✅ Phase 5 |
+| **STFT / Spectrogram** | Time-frequency heatmap, waterfall | ✅ Phase 5 |
+| **Logic Analyzer** | Digital channels + protocol decoders | ✅ Phase 6 (UART · I²C · SPI · pattern trigger) |
 | **Transports** | USB/serial base; **Ethernet** high-speed layer — *designed LAST, after everything else is tested* | 🔲 Phase 7 |
 
 ### 1a. Instrument channel architecture (ENF decision, 2026-09-16)
@@ -217,7 +217,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
   - Window integration: SCLK = selected lane, MOSI/MISO/CS = +1/+2/+3 (each gated on range; hint line says so); an SPI options row (CPOL/CPHA/bit order) appears only when SPI is selected; bands: MOSI amber, MISO cyan. Seventh capture source — **SPI demo ('E' 'N' out on D1, 0x2A 0x2B back on D2, mode 0, 100 kHz)** — pre-sets decoder + lane + mode.
   - Mirror-first: **mirror64** green before the C# existed — the vector builder follows the REAL drive rules (CPHA=0 data changes on trailing edges, CPHA=1 on leading edges with the classic half-clock offset), so all four modes decode AND the phase-negative check proves mode-0 wire + CPHA=1 gives different data. A second pass re-ran the expectations against the SHIPPED C# text with exact float equality, and the window demo builder was verified too. `SpiTests` +20 (section "SPI decoder (6.4)"). Suite expectations: **in-app 714/0 without the DLL, 736/0 reference DLL, 737/0 CMSIS DLL (console 736/758/759)**. BuildInfo R63.
   - *R63a hotfix (same day):* ENF's run: 19/20 — the one FAIL was the tail check, and the engine was right: the C# check used the FULL-DUPLEX config (mosi+miso) while its expectation came from the mirror's mosi-only scenario — at the 130-sample chop both lanes' FIRST bytes are complete, so two rows (`0x45 'E'` + `0x2A '*'`) is the honest result. The check now asserts exactly that (stronger than the original); the mirror was extended to the full-duplex scenario first and re-verified. Lesson sharpened: the second verification pass must transcribe the C# TEST's actual configs, not re-run the mirror's design scenarios. Counts unchanged; BuildInfo R63a.
-- [x] **Stage 6.5 delivered (2026-09-19, R64): the pattern trigger — the LAST core item of phase 6.**
+- [x] **Stage 6.5 delivered (2026-09-19, R64) and ACCEPTED by ENF: the pattern trigger — the last core item of phase 6.**
   - `Core/Signals/LogicTrigger.cs` — `LogicQualifier` (X / 0 / 1 / ↑ / ↓), `LogicPattern` (per-lane qualifiers, all-X is a config error — a trigger needs a condition), `LogicTrigger.Find(capture, pattern, from)` → the FIRST sample where EVERY qualified lane holds simultaneously, or −1. Level qualifiers may match at the search start (sample 0 included); EDGE qualifiers need a predecessor — the capture's first sample is never an edge (the 6.1 rule). A qualifier on a lane the capture does not carry is a config error, never silently ignored. Nothing invented: no match → −1.
   - Window integration: a trigger row (checkbox + ten per-lane qualifier combos X/0/1/↑/↓ built in the constructor — the DigitalScope lane-row pattern, no handlers so nothing fires during InitializeComponent). When armed: the capture is SLICED at the first match — **t = 0 is the trigger moment** — and the readout reports the raw match index/time and the post-trigger count; no match → honest abort (the previous capture is kept); all X → captured untriggered with a hint.
   - Mirror-first: **mirror65** (19 checks) green before the C# existed — levels, edges, the sample-0 rule, simultaneous-AND, from-control, validation; the mirror was EXTENDED mid-stage with the qualifier-outside-capture honesty rule before the C# got it. The verification pass transcribed the SHIPPED C# and the C# TEST's exact streams (the R63a lesson) — all 21 expectations hold. `LogicTriggerTests` +21 (section "Pattern trigger (6.5)"). Suite expectations: **in-app 735/0 without the DLL, 757/0 reference DLL, 758/0 CMSIS DLL (console 757/779/780)**. BuildInfo R64.
@@ -275,3 +275,5 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 - **2026-09-16 (S2.5):** Phase 2 charting foundation delivered (Charting project, SignalGenerator, Scope demo + benchmark UI); S1.6 dialog-theming root fix; csproj files brought under the BOM policy.
 - **2026-09-16 (S1.5/2):** restructured to test-data-first order — Signal Lab (Phase 3) inserted before Oscilloscope; transports moved to Phase 7 (last) per ENF decision; performance-profile engine + competitor scan recorded as Phase 2 deliverables; vision table + non-negotiable rules formalized.
 - **2026-09-15 (S1):** original phased roadmap.
+ (S1):** original phased roadmap.
+nal phased roadmap.

@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1–6.4 ✅ · 6.5 pattern trigger delivered (R64, awaiting hands-on) — the LAST core item of phase 6; its acceptance CLOSES phase 6** · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | ENF: `git pull` (R64) → Rebuild → self-test (first line `build R64 · 2026-09-19 · phase 6 · stage 6.5`; **735/0 no DLL · 757/0 reference DLL · 758/0 CMSIS DLL in-app, console 757/779/780**; new section "Pattern trigger (6.5)" = 21 checks) → trigger walkthrough (below). Then Arena: phase-6 wrap-up + status refresh. |
+| **Phase** | **0–6 ✅ ALL ACCEPTED (phase 6 closed 2026-09-19: LA core · UART · I²C · SPI · pattern trigger)** · **7 NEXT: hardware transports — designed-last; opens with a design round on the measured benchmarks + ENF's hardware reality (board, real ADC rate, Ethernet availability)** · 8 licensing pending ENF decisions |
+| **What's next** | Direction chosen with ENF: phase-7 transport DESIGN proposal (framing protocol from the benchmarks), phase-8 licensing discussion, or the backlog (FPS tap · chirp diagonal visual). Deferred items riding phase 7: capture-v2 skeleton + DAC playback, live-source swap, FPS revisit. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1659,6 +1659,17 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 **Next session should**
 1. ENF: pull (R64) → Rebuild → self-test → the trigger walkthrough (Logic Analyzer window): tick **pattern trigger**, set lane D2 = **1**, source **Walking one**, Capture → `trigger @ sample 2 · t = 2 µs · 9,998 post-trigger samples`, the chart now STARTS with D2 high (t = 0 is the trigger); then D9 = **↑** with Walking one → `trigger @ sample 9 · t = 9 µs`; then the abort path: source **Counter**, depth 1,000, set ALL TEN lanes = 1 (the counter never reaches 1023 in 1,000 samples) → "pattern not found … capture aborted", the previous capture stays; untick the trigger → "untriggered", full capture returns. Sanity: with the trigger armed, A/B markers and decoders all work on the sliced capture exactly as before.
 2. Arena: 6.5 acceptance CLOSES phase 6 — then the phase-6 wrap-up (status refresh, roadmap check that every item is checked).
+
+---
+
+## Session 3.77 — 2026-09-19 — "6.5 ACCEPTED — PHASE 6 CLOSED; roadmap status refreshed; Phase 7 unlocked"
+
+**ENF confirmed R64: self-test clean and the trigger walkthrough OK.** Stage 6.5 (LogicQualifier/LogicPattern/LogicTrigger.Find, t=0-at-trigger slicing, honest abort) is ACCEPTED — **phase 6 is COMPLETE**: 6.1 core+instrument, 6.2 UART, 6.3 I²C, 6.4 SPI, 6.5 pattern trigger, all delivered mirror-first and accepted hands-on. The workbench now has 8 instruments and four protocol/trigger engines over the IDecoder extension point.
+
+Roadmap status refreshed: the stale top summary + vision-module table now match reality (Phases 0–6 ✅). **Phase 7 (hardware transports) is unlocked** — by standing ENF decision it was DESIGNED LAST; it opens with a design round built on the measured benchmarks (CMSIS 4096-pt FFT 24.81 µs on the reference path, tier-sustain numbers) plus ENF's hardware reality: which H7 board, the ADC's real sample rate, whether Ethernet is on the board, and the DAC playback scenario. Phase 8 (licensing) stays decision-pending. Deferred items that ride phase 7: capture-v2 skeleton + DAC arbitrary playback, live-source swap in the instruments, FPS tap revisit.
+
+**Next session should**
+1. Direction set with ENF (asked this session): phase-7 design proposal · phase-8 licensing discussion · backlog items.
 
 ---
 
