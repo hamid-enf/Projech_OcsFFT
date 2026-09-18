@@ -54,7 +54,7 @@ namespace Enf.OcsFFT.Charting.Views
 
     public partial class DigitalLaneChart : UserControl, IZoomableChart
     {
-        public const int LaneCount = 10;
+        public const int LaneCount = 16;   // R72: the 16-line bench standard (D0..D15).
 
         private readonly FastLineRenderableSeries[] _lanes;
         private readonly bool[] _hasLastLevel = new bool[LaneCount];
@@ -81,7 +81,8 @@ namespace Enf.OcsFFT.Charting.Views
         public DigitalLaneChart()
         {
             InitializeComponent();
-            _lanes = new[] { Lane0, Lane1, Lane2, Lane3, Lane4, Lane5, Lane6, Lane7, Lane8, Lane9 };
+            _lanes = new[] { Lane0, Lane1, Lane2, Lane3, Lane4, Lane5, Lane6, Lane7, Lane8, Lane9,
+                Lane10, Lane11, Lane12, Lane13, Lane14, Lane15 };
 
             // Fixed lane geometry: one lane unit apart, half a unit of
             // padding top and bottom. D0 (lane 0) is the top lane.

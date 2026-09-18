@@ -1051,5 +1051,27 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // ------------------------------------------------------------------
+        // R72: the STANDARD rate ladder preset (identical to the
+        // oscilloscope's 13 rungs, 1-2.5-5 per decade, 1 MHz..10 GS/s).
+        // The sample-rate box stays free-form (audio and arbitrary rates
+        // belong to this lab); the combo just fills it.
+        // ------------------------------------------------------------------
+        private static readonly double[] RatePresetValues =
+        {
+            1e6, 2.5e6, 5e6, 1e7, 2.5e7, 5e7, 1e8, 2.5e8, 5e8,
+            1e9, 2.5e9, 5e9, 1e10
+        };
+
+        private void OnRatePresetChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (RatePresetCombo == null || SampleRateBox == null) return;   // during InitializeComponent
+            int index = RatePresetCombo.SelectedIndex - 1;   // item 0 is the "preset…" header
+            if (index < 0 || index >= RatePresetValues.Length) return;
+            SampleRateBox.Text = RatePresetValues[index].ToString("0.#", CultureInfo.InvariantCulture);
+            // Drop the selection back so the same rung can be picked again.
+            RatePresetCombo.SelectedIndex = -1;
+        }
+
     }
 }

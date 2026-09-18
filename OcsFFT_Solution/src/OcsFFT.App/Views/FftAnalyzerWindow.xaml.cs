@@ -48,6 +48,13 @@ namespace Enf.OcsFFT.App.Views
         private double[] _editedFrame;
         private double _analysisFs;
         private bool _analyzing;   // R71: background-analysis guard
+        // R72: the last applied mask (chart overlay + state summary) so the
+        // effect is VISIBLE: shaded stop bands on the spectrum + numbers.
+        private double[] _lastMaskGain;
+        private double[] _maskRegionStarts;
+        private double[] _maskRegionEnds;
+        private string[] _maskRegionLabels;
+        private string _lastMaskSummary;
         private WindowKind _analysisWindow;
         private double[] _rawBlock;
         private SpectrumResult _lastMeasure;
@@ -264,6 +271,11 @@ namespace Enf.OcsFFT.App.Views
                     _editor = editor;
                     _originalDb = originalDb;
                     _originalFrame = originalFrame;
+                    _lastMaskGain = null;
+                    _lastMaskSummary = null;
+                    _maskRegionStarts = null;
+                    _maskRegionEnds = null;
+                    _maskRegionLabels = null;
                     HintText.Text = hint;
                     RenderEdited();
                     _analyzing = false;
@@ -425,6 +437,18 @@ namespace Enf.OcsFFT.App.Views
                 SpectrumChart.ClearLine(1);
             }
 
+            // R72: the last mask's stop bands, SHADED on the spectrum chart —
+            // you can see what the mask did instead of guessing it.
+            if (_lastMaskGain != null && _editor.IsModified
+                && _maskRegionStarts != null && _maskRegionStarts.Length > 0)
+            {
+                SpectrumChart.SetRegionMarkers(_maskRegionStarts, _maskRegionEnds, _maskRegionLabels);
+            }
+            else
+            {
+                SpectrumChart.ClearMarkers();
+            }
+
             // Waveform: cyan = the analyzed signal itself (scope view, full
             // height); orange = the edited reconstruction — the IFFT frame
             // with the window COMPENSATED for display (exact division where
@@ -533,7 +557,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            EditorStateText.Text = "edited";
+            EditorStateText.Text = _lastMaskSummary ?? "edited";
             SpectrumEditDiff d = _editor.Diff(_originalFrame, _editedFrame);
             var sb = new StringBuilder();
             sb.Append("edit diff: ").Append(d.BinsChanged.ToString(CultureInfo.InvariantCulture)).Append(" bins changed");
@@ -628,11 +652,64 @@ namespace Enf.OcsFFT.App.Views
                         }
                 }
                 _editor.ApplyMask(mask);
+                DescribeMask(mask, transition, shape);
                 RenderEdited();
             }
             catch (Exception ex)
             {
                 HintText.Text = "Mask not applied: " + ex.Message;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // R72: make the mask VISIBLE. The gain array itself defines the stop
+        // bands (contiguous runs of gain < 0.5) — kind-independent, so the
+        // shading is always exactly what was applied. The summary lands in
+        // the editor state line with real bin counts.
+        // ------------------------------------------------------------------
+        private void DescribeMask(double[] gain, double transitionHz, MaskShape shape)
+        {
+            int attenuated = 0;
+            for (int k = 0; k < gain.Length; k++)
+            {
+                if (gain[k] < 0.999) attenuated++;
+            }
+            double binHz = _analysisFs / _editor.Length;   // editor.Length = N (FFT size)
+
+            var starts = new System.Collections.Generic.List<double>();
+            var ends = new System.Collections.Generic.List<double>();
+            var labels = new System.Collections.Generic.List<string>();
+            int runStart = -1;
+            for (int k = 0; k <= gain.Length; k++)
+            {
+                bool att = k < gain.Length && gain[k] < 0.5;
+                if (att && runStart < 0) runStart = k;
+                if (!att && runStart >= 0)
+                {
+                    starts.Add(runStart * binHz);
+                    ends.Add(k < gain.Length ? k * binHz : (gain.Length - 1) * binHz);
+                    labels.Add("stop");
+                    runStart = -1;
+                }
+            }
+
+            _lastMaskGain = gain;
+            _maskRegionStarts = starts.ToArray();
+            _maskRegionEnds = ends.ToArray();
+            _maskRegionLabels = labels.ToArray();
+
+            string[] kindNames = { "low-pass", "high-pass", "band-pass", "band-stop", "notch" };
+            string kindName = MaskKindCombo.SelectedIndex >= 0 && MaskKindCombo.SelectedIndex < kindNames.Length
+                ? kindNames[MaskKindCombo.SelectedIndex] : "mask";
+            _lastMaskSummary = kindName
+                + " \u00b7 " + attenuated.ToString("N0", CultureInfo.InvariantCulture)
+                + "/" + gain.Length.ToString("N0", CultureInfo.InvariantCulture) + " bins attenuated"
+                + (transitionHz <= 0
+                    ? " \u00b7 brick wall (transition 0)"
+                    : " \u00b7 transition " + transitionHz.ToString("0.#", CultureInfo.InvariantCulture) + " Hz");
+            if (shape != MaskShape.Rectangular && transitionHz <= 0)
+            {
+                _lastMaskSummary += " \u2014 shape unused (set transition > 0 for a shaped skirt)";
             }
         }
 
@@ -791,6 +868,11 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_editor == null) return;
             _editor.Reset();
+            _lastMaskGain = null;
+            _lastMaskSummary = null;
+            _maskRegionStarts = null;
+            _maskRegionEnds = null;
+            _maskRegionLabels = null;
             RenderEdited();
         }
 

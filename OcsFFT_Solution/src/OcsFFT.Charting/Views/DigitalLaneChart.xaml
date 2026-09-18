@@ -50,6 +50,13 @@
                 <s:FastLineRenderableSeries x:Name="Lane7" Stroke="#FF50E5C0" StrokeThickness="1" />
                 <s:FastLineRenderableSeries x:Name="Lane8" Stroke="#FFFF9E6E" StrokeThickness="1" />
                 <s:FastLineRenderableSeries x:Name="Lane9" Stroke="#FFB8C0D0" StrokeThickness="1" />
+                <!-- R72: lanes 10..15 — the bus grew to the 16-line bench standard. -->
+                <s:FastLineRenderableSeries x:Name="Lane10" Stroke="#FFC8E04E" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane11" Stroke="#FF4EA8E0" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane12" Stroke="#FFE04E8A" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane13" Stroke="#FF8AE04E" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane14" Stroke="#FFB04EE0" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane15" Stroke="#FFE0D24E" StrokeThickness="1" />
             </s:SciChartSurface.RenderableSeries>
             <s:SciChartSurface.ChartModifier>
                 <s:ModifierGroup>

@@ -4,10 +4,10 @@
 // The instrument channel architecture, fixed by ENF decision (2026-09-16):
 //
 //   * 4 analog inputs   — the analog oscilloscope front-end (CH1..CH4)
-//   * 10 digital inputs — logic-style capture (an SPI bus needs 4 lines;
+//   * 16 digital inputs — logic-style capture (an SPI bus needs 4 lines;
 //                         protocol decoding arrives later, logic-analyzer
 //                         style, exactly like the commercial LA tools)
-//   * 10 digital outputs — 0/1 generation with per-line PWM frequency and
+//   * 16 digital outputs — 0/1 generation with per-line PWM frequency and
 //                         duty, or pattern playback (bitmask bus states)
 //
 // The constants live in Core (not in UI) so every layer — capture pipeline,
@@ -26,16 +26,16 @@ namespace Enf.OcsFFT.Core.Channels
         /// <summary>Analog input channels of the analog oscilloscope.</summary>
         public const int AnalogInputCount = 4;
 
-        /// <summary>Digital input lines (logic capture / decoding).</summary>
-        public const int DigitalInputCount = 10;
+        /// <summary>Digital input lines (logic capture / decoding) — 16, the bench standard.</summary>
+        public const int DigitalInputCount = 16;
 
-        /// <summary>Digital output lines (PWM / pattern generation).</summary>
-        public const int DigitalOutputCount = 10;
+        /// <summary>Digital output lines (PWM / pattern generation) — 16, the bench standard.</summary>
+        public const int DigitalOutputCount = 16;
 
-        /// <summary>Valid bitmask for the 10 digital input lines (0x3FF).</summary>
+        /// <summary>Valid bitmask for the 16 digital input lines (0xFFFF).</summary>
         public const uint DigitalInputMask = (1 << DigitalInputCount) - 1;
 
-        /// <summary>Valid bitmask for the 10 digital output lines (0x3FF).</summary>
+        /// <summary>Valid bitmask for the 16 digital output lines (0xFFFF).</summary>
         public const uint DigitalOutputMask = (1 << DigitalOutputCount) - 1;
 
         /// <summary>CH1..CH4</summary>

@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.Core
     public static class BuildInfo
     {
         /// <summary>Human-readable build tag — shown in the UI and the self-test header.</summary>
-        public const string Tag = "R71 · 2026-09-19 · phase 7 · stage 7.0+nav6 · vertical decks + GPU render";
+        public const string Tag = "R72 · 2026-09-19 · phase 7 · stage 7.0+nav7 · 16 lanes + visible masks";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";

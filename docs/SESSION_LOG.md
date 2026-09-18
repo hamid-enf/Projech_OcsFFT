@@ -1882,6 +1882,29 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 ---
 
+## Session 3.87 — 2026-09-19 — "R72: the masks made visible, the 16-line bus, and the standard ladder everywhere"
+
+**ENF feedback (verbatim intent):** FFT is great now. But the MASKS seem wrong — "either not set right, or not working right, or at least the display on the main chart is wrong — I can't tell what's happening there." Also: apply the sample-rate ladder to the other sections the standard way (same ranges, same capabilities); take the logic inputs AND outputs from 10 to 16 (the bench standard); continue the roadmaps. And: the preview images were for Arena itself, not for him — if they're not needed, stop generating them (the R66 always-render rule REVERSED; renders retired from the per-round loop, the tool stays in the repo).
+
+**The mask investigation — verdict: the math is correct, the visibility was the bug.** Traced end-to-end: `SpectrumMask` builds N/2+1 gains (verified against the FFTA-mirror docs), `SpectrumEditor.ApplyMask` enforces exactly N/2+1, the window passes the full FFT size, `MeasureFromSpectrum` accepts the one-sided buffer and reports Length=N so the chart's bin→Hz mapping is exact. What ENF saw: a spectrum that changes shape with no explanation of WHERE the mask acted — a 30 Hz notch is sub-pixel invisible at full scale, the y-range re-hugs the edited data, and "shape: Hann" with transition 0 silently does nothing (brick wall). Fixed by making the mask VISIBLE: the stop band(s) are shaded on the spectrum chart (region markers computed from the gain array itself — contiguous runs of gain<0.5 — so the shading is always exactly what was applied, for every mask kind), and the editor state line carries the numbers (bins attenuated, brick/transition note, and the shape-needs-transition hint). Reset/Undo semantics: a fresh analysis or Reset clears the overlay; Undo/Redo keep it (the mask still governs the working spectrum).
+
+**Done**
+1. **FFT mask visibility** (above).
+2. **16/16 logic lines:** `ChannelCatalog.DigitalInputCount/DigitalOutputCount` 10→16 (masks auto-derive 0xFFFF); `DigitalLaneChart` LaneCount 16 + six new series (D10..D15); the digital trigger lane combo extended; hex bus hints + defaults (0xFFFF); the status readout "bus D15..D0" with a 16-bit binary; MainWindow menu; the LA trigger-qualifier row and the digital lane editors extend automatically (both catalog-driven). The counter pattern is now a 16-bit counter, walking-one rotates over 16.
+3. **Self-tests updated to the 16-line bus:** catalog counts/mask/names, counter 0..65535 with wrap (65540 words), walking-one period 16 (edge fires at 3,19 / pattern fires at 2,18), out-of-range lane 16 / value+mask 0x10000 rejections. Check COUNT unchanged (value updates only) — expected total stays 821.
+4. **The standard rate ladder everywhere:** Digital = the identical 13-rung 1 MHz..10 GS/s ladder as the oscilloscope (found and fixed an R70 miss: the digital rate combo XAML still had the original 3 items — the R70 widening only ever landed in the .cs; default now 1 MS/s). SignalLab = a 13-rung standard preset combo beside the free-form rate box (audio 48 kS/s and arbitrary rates remain; the record path's existing 200 M-sample ceiling already guards 10 GS/s × short durations). FFT/Spectrogram follow the source's fs (any .enfcap rate) — nothing to add.
+5. Renders retired from the per-round loop (ENF's call); verification = static_checks 20/20 + verify71 (green) + handler/anchor cross-checks. BuildInfo → R72.
+
+**Risks / known gaps**
+- No compiler in the sandbox (hand-audit discipline); the ENF run is the compile check. The self-test total is expected to stay 821 — if it shifts, the delta is in the digital-bus block.
+- `Apply mask`/`Set bin` still compute their single-block IFFT on the UI thread (~100 ms at 262144 — phase-8 candidate).
+
+**Next session should**
+1. ENF: Rebuild + run R72. Hands-on: apply every mask kind (the stop band must be SHADED on the spectrum + the editor line must say how many bins were attenuated); try transition > 0 with a shape (the skirt must be visible in the shading); Undo/Redo/Reset vs the overlay. Digital: 16 lanes visible/editable/triggerable (D15, 0xFFFF masks, counter to 65535); the standard rate ladder on Digital + the SignalLab preset combo. Self-test: 821/0 expected.
+2. Arena (after the verdict): phase 7.1 (themed tabs, drag-docking, quick-measure chips) or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

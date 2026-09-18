@@ -938,7 +938,7 @@ namespace Enf.OcsFFT.App
 
         private void OnDigitalScope(object sender, RoutedEventArgs e)
         {
-            // Phase 4 digital instrument: D0..D9 logic lanes from a
+            // Phase 4 digital instrument: D0..D15 logic lanes from a
             // synthetic bus source (per-line PWM / test patterns).
             ShowInstrument(WorkbenchInstruments.DigitalScope);
         }

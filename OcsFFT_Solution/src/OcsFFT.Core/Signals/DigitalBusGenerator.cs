@@ -1,7 +1,7 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / DigitalBusGenerator.cs
 // ---------------------------------------------------------------------------
-// Synthetic 10-line digital bus source for the digital scope (D0..D9) —
+// Synthetic 16-line digital bus source for the digital scope (D0..D15) —
 // the test-data-first stand-in until the hardware protocol exists
 // (Phase 7, designed last). Four declared patterns:
 //
@@ -9,7 +9,7 @@
 //     lines stay at constant 0. The level of line k is a pure function of
 //     the absolute sample index (bit-identical to PwmGenerator per line —
 //     verified by self-test).
-//   * Counter    — 10-bit binary counter (bus value 0..1023).
+//   * Counter    — 16-bit binary counter (bus value 0..65535).
 //   * WalkingOne — exactly one line high, rotating D0 -> D9.
 //   * Random     — deterministic LCG bus values, seeded ("ENF").
 //
@@ -30,10 +30,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Per-line PWM (own frequency + duty per line).</summary>
         PerLinePwm,
 
-        /// <summary>10-bit binary counter.</summary>
+        /// <summary>16-bit binary counter.</summary>
         Counter,
 
-        /// <summary>Single rotating high line (D0 -> D9).</summary>
+        /// <summary>Single rotating high line (D0 -> D15).</summary>
         WalkingOne,
 
         /// <summary>Seeded deterministic pseudo-random bus values.</summary>

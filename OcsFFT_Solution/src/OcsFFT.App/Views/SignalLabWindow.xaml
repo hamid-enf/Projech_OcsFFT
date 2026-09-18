@@ -90,9 +90,32 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="130" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="112" />
                             </Grid.ColumnDefinitions>
                             <Label Content="Sample rate (Hz)" />
                             <TextBox Grid.Column="1" x:Name="SampleRateBox" Text="48000" TextChanged="OnParameterTextChanged" />
+                            <!-- R72: the STANDARD rate ladder preset (identical to
+                                 the oscilloscope's: 1 MHz..10 GS/s, 13 rungs) — the
+                                 box stays free-form (audio 48 kS/s and arbitrary rates
+                                 are part of this lab's nature). -->
+                            <ComboBox Grid.Column="2" x:Name="RatePresetCombo" Margin="6,0,0,0"
+                                      SelectedIndex="-1" SelectionChanged="OnRatePresetChanged"
+                                      ToolTip="Fill the sample-rate box with a standard rung (1 MHz..10 GS/s, 1-2.5-5 per decade).">
+                                <ComboBoxItem Content="preset…" IsEnabled="False" />
+                                <ComboBoxItem Content="1 MS/s" />
+                                <ComboBoxItem Content="2.5 MS/s" />
+                                <ComboBoxItem Content="5 MS/s" />
+                                <ComboBoxItem Content="10 MS/s" />
+                                <ComboBoxItem Content="25 MS/s" />
+                                <ComboBoxItem Content="50 MS/s" />
+                                <ComboBoxItem Content="100 MS/s" />
+                                <ComboBoxItem Content="250 MS/s" />
+                                <ComboBoxItem Content="500 MS/s" />
+                                <ComboBoxItem Content="1 GS/s" />
+                                <ComboBoxItem Content="2.5 GS/s" />
+                                <ComboBoxItem Content="5 GS/s" />
+                                <ComboBoxItem Content="10 GS/s" />
+                            </ComboBox>
                         </Grid>
 
                         <!-- =========== Tones panel =========== -->

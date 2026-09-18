@@ -1,7 +1,7 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Views / DigitalScopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
-// Phase 4 digital instrument, stage 1: ten logic lanes (D0..D9) fed by a
+// Phase 4 digital instrument, stage 1: sixteen logic lanes (D0..D15) fed by a
 // synthetic bus source (DigitalBusGenerator). Per-line PWM gives every
 // line its own frequency + duty (the 10-digital-line model ENF fixed);
 // counter / walking-one / seeded-random patterns exercise dense-edge
@@ -248,7 +248,7 @@ namespace Enf.OcsFFT.App.Views
                 if (!TryParseHex(PatternValueBox.Text, out _patternValueParsed)
                     || !TryParseHex(PatternMaskBox.Text, out _patternMaskParsed))
                 {
-                    error = "Pattern value/mask must be hex (e.g. 0x004 / 0x3FF).";
+                    error = "Pattern value/mask must be hex (e.g. 0x0004 / 0xFFFF).";
                     return false;
                 }
                 _patternNotEqualParsed = PatternModeCombo.SelectedIndex == 1;
@@ -331,7 +331,7 @@ namespace Enf.OcsFFT.App.Views
                         _lastWordValid = true;
                     }
                     HintText.Text = result.Triggered
-                        ? "TRIGGERED at word " + ToBinary10(result.Window[Math.Max(0, Math.Min(result.Window.Length - 1, result.TriggerIndexInWindow))])
+                        ? "TRIGGERED at word " + ToBinary16(result.Window[Math.Max(0, Math.Min(result.Window.Length - 1, result.TriggerIndexInWindow))])
                           + " (window " + result.Window.Length + " words, fire at +" + result.TriggerIndexInWindow + ")"
                         : "no trigger — honest tail shown (last " + (result.Window == null ? 0 : result.Window.Length) + " words)";
                     UpdateStatus();
@@ -394,10 +394,12 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        // R70: the bus-clock ladder (index -> Hz), 100 kS/s..25 MS/s.
+        // R72: the STANDARD rate ladder (index -> Hz) — identical to the
+        // oscilloscope's: 1 MHz..10 GS/s, 13 rungs, 1-2.5-5 per decade.
         private static readonly double[] RateLadderValues =
         {
-            1e5, 1e6, 2.5e6, 5e6, 1e7, 2.5e7
+            1e6, 2.5e6, 5e6, 1e7, 2.5e7, 5e7, 1e8, 2.5e8, 5e8,
+            1e9, 2.5e9, 5e9, 1e10
         };
 
         private double SelectedSampleRate()
@@ -473,7 +475,7 @@ namespace Enf.OcsFFT.App.Views
         {
             string tier = _profile.Tier.Label();
             string bus = _lastWordValid
-                ? "  |  bus D9..D0 " + ToBinary10(_lastWord)
+                ? "  |  bus D15..D0 " + ToBinary16(_lastWord)
                 : "";
             StatusText.Text =
                 "profile " + tier +
@@ -493,9 +495,9 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private static string ToBinary10(uint word)
+        private static string ToBinary16(uint word)
         {
-            return Convert.ToString(word & ChannelCatalog.DigitalInputMask, 2).PadLeft(10, '0');
+            return Convert.ToString(word & ChannelCatalog.DigitalInputMask, 2).PadLeft(16, '0');
         }
 
         private static string FormatRate(double value)
@@ -579,7 +581,7 @@ namespace Enf.OcsFFT.App.Views
             return fallback;
         }
 
-        // Popcount for 10-bit bus words (edges/s measurement).
+        // Popcount for 16-bit bus words (edges/s measurement).
         private static readonly int[] Popcount10 = BuildPopcount10();
 
         private static int[] BuildPopcount10()

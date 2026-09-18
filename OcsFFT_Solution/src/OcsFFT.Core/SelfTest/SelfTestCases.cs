@@ -916,15 +916,15 @@ namespace Enf.OcsFFT.Core
 
             // --- Channel catalog: the ENF instrument architecture.
             SelfTest.CheckEqual(4, ChannelCatalog.AnalogInputCount, "4 analog inputs");
-            SelfTest.CheckEqual(10, ChannelCatalog.DigitalInputCount, "10 digital inputs");
-            SelfTest.CheckEqual(10, ChannelCatalog.DigitalOutputCount, "10 digital outputs");
+            SelfTest.CheckEqual(16, ChannelCatalog.DigitalInputCount, "16 digital inputs");
+            SelfTest.CheckEqual(16, ChannelCatalog.DigitalOutputCount, "16 digital outputs");
             SelfTest.Check(ChannelCatalog.AnalogInputName(0) == "CH1" && ChannelCatalog.AnalogInputName(3) == "CH4",
                 "analog names CH1..CH4");
-            SelfTest.Check(ChannelCatalog.DigitalInputName(9) == "D9" && ChannelCatalog.DigitalOutputName(0) == "OUT0",
-                "digital names D0..D9 / OUT0..OUT9");
+            SelfTest.Check(ChannelCatalog.DigitalInputName(15) == "D15" && ChannelCatalog.DigitalOutputName(0) == "OUT0",
+                "digital names D0..D15 / OUT0..OUT15");
             SelfTest.Check(!ChannelCatalog.IsValidAnalogInput(4) && ChannelCatalog.IsValidDigitalInput(9),
                 "channel index validation");
-            SelfTest.Check(ChannelCatalog.DigitalInputMask == 0x3FF, "digital mask covers 10 lines");
+            SelfTest.Check(ChannelCatalog.DigitalInputMask == 0xFFFF, "digital mask covers 16 lines");
 
             // --- PWM: fs/4 with duty 0.25 -> the exact 1,0,0,0 train.
             var pwm = new PwmGenerator(1000, 250, 0.25);
@@ -1232,22 +1232,22 @@ namespace Enf.OcsFFT.Core
             // DigitalBusGenerator — counter and walking-one patterns.
             // --------------------------------------------------------------
             var counter = new DigitalBusGenerator(1000, DigitalBusPattern.Counter);
-            uint[] counterWords = counter.Generate(2000);
+            uint[] counterWords = counter.Generate(65540);
             bool counterOk = true;
             for (int i = 0; i < counterWords.Length; i++)
             {
-                if (counterWords[i] != (uint)(i % 1024)) { counterOk = false; break; }
+                if (counterWords[i] != (uint)(i % 65536)) { counterOk = false; break; }
             }
-            SelfTest.Check(counterOk, "counter pattern counts 0..1023 with wrap");
+            SelfTest.Check(counterOk, "counter pattern counts 0..65535 with wrap (16-bit bus)");
 
             var walker = new DigitalBusGenerator(1000, DigitalBusPattern.WalkingOne);
             uint[] walkWords = walker.Generate(25);
             bool walkOk = walkWords.Length == 25;
             for (int i = 0; walkOk && i < walkWords.Length; i++)
             {
-                if (walkWords[i] != 1u << (i % 10)) walkOk = false;
+                if (walkWords[i] != 1u << (i % 16)) walkOk = false;
             }
-            SelfTest.Check(walkOk, "walking-one pattern rotates D0..D9");
+            SelfTest.Check(walkOk, "walking-one pattern rotates D0..D15");
 
             // --------------------------------------------------------------
             // DigitalBusGenerator — random is deterministic + chunk-continuous.
@@ -3461,8 +3461,8 @@ namespace Enf.OcsFFT.Core
             {
                 if (rising3.Feed(i, walk[(int)i]) >= 0) wFires.Add(i);
             }
-            SelfTest.Check(wFires.Count == 3 && wFires[0] == 3 && wFires[1] == 13 && wFires[2] == 23,
-                "walking-one: lane D3 rising fires at 3, 13, 23 (mirror)");
+            SelfTest.Check(wFires.Count == 2 && wFires[0] == 3 && wFires[1] == 19,
+                "walking-one: lane D3 rising fires at 3, 19 (mirror, period 16)");
 
             // --------------------------------------------------------------
             // Bus pattern (masked compare, becomes-true).
@@ -3519,21 +3519,21 @@ namespace Enf.OcsFFT.Core
             {
                 if (walkMatch.Feed(i, walk[(int)i]) >= 0) wmFires.Add(i);
             }
-            SelfTest.Check(wmFires.Count == 3 && wmFires[0] == 2 && wmFires[1] == 12 && wmFires[2] == 22,
-                "walking-one: full-bus == 0x004 fires at 2, 12, 22 (mirror)");
+            SelfTest.Check(wmFires.Count == 2 && wmFires[0] == 2 && wmFires[1] == 18,
+                "walking-one: full-bus == 0x004 fires at 2, 18 (mirror, period 16)");
 
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { new DigitalEdgeTrigger(-1, TriggerEdge.Rising); },
                 "lane -1 rejected");
             SelfTest.CheckThrows<ArgumentException>(
-                delegate { new DigitalEdgeTrigger(10, TriggerEdge.Rising); },
-                "lane 10 rejected");
+                delegate { new DigitalEdgeTrigger(16, TriggerEdge.Rising); },
+                "lane 16 rejected");
             SelfTest.CheckThrows<ArgumentException>(
-                delegate { new BusPatternTrigger(0x400, 0x3FF, BusPatternMode.Equal); },
-                "pattern value above the 10-bit bus rejected");
+                delegate { new BusPatternTrigger(0x10000, 0xFFFF, BusPatternMode.Equal); },
+                "pattern value above the 16-bit bus rejected");
             SelfTest.CheckThrows<ArgumentException>(
-                delegate { new BusPatternTrigger(0, 0x400, BusPatternMode.Equal); },
-                "pattern mask above the 10-bit bus rejected");
+                delegate { new BusPatternTrigger(0, 0x10000, BusPatternMode.Equal); },
+                "pattern mask above the 16-bit bus rejected");
 
             // --------------------------------------------------------------
             // Triggered word acquisition.

@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
-        Title="Digital inputs — D0..D9 (logic lanes)"
+        Title="Digital inputs — D0..D15 (logic lanes)"
         Width="1120" Height="720"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
@@ -24,16 +24,28 @@
                 <TextBlock Text="Pattern:" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <ComboBox x:Name="PatternCombo" MinWidth="190" SelectedIndex="0" SelectionChanged="OnSourceSelectionChanged">
                     <ComboBoxItem Content="Per-line PWM (each line its own f/duty)" />
-                    <ComboBoxItem Content="Binary counter (10-bit)" />
-                    <ComboBoxItem Content="Walking one (D0..D9)" />
+                    <ComboBoxItem Content="Binary counter (16-bit)" />
+                    <ComboBoxItem Content="Walking one (D0..D15)" />
                     <ComboBoxItem Content="Random (seeded, reproducible)" />
                 </ComboBox>
 
                 <TextBlock Text="Sample rate:" VerticalAlignment="Center" Margin="16,0,6,0" />
-                <ComboBox x:Name="RateCombo" MinWidth="120" SelectedIndex="1" SelectionChanged="OnSourceSelectionChanged">
-                    <ComboBoxItem Content="100 kS/s" />
+                <!-- R72: the STANDARD ladder, identical to the oscilloscope's
+                     (1 MHz..10 GS/s, 13 rungs, 1-2.5-5 per decade). -->
+                <ComboBox x:Name="RateCombo" MinWidth="120" SelectedIndex="0" SelectionChanged="OnSourceSelectionChanged">
                     <ComboBoxItem Content="1 MS/s" />
                     <ComboBoxItem Content="2.5 MS/s" />
+                    <ComboBoxItem Content="5 MS/s" />
+                    <ComboBoxItem Content="10 MS/s" />
+                    <ComboBoxItem Content="25 MS/s" />
+                    <ComboBoxItem Content="50 MS/s" />
+                    <ComboBoxItem Content="100 MS/s" />
+                    <ComboBoxItem Content="250 MS/s" />
+                    <ComboBoxItem Content="500 MS/s" />
+                    <ComboBoxItem Content="1 GS/s" />
+                    <ComboBoxItem Content="2.5 GS/s" />
+                    <ComboBoxItem Content="5 GS/s" />
+                    <ComboBoxItem Content="10 GS/s" />
                 </ComboBox>
 
                 <Button x:Name="RunButton" Content="Run" MinWidth="88" Margin="16,0,0,0" Click="OnRunStop" />
@@ -56,6 +68,8 @@
                 <ComboBox x:Name="TrigLaneCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnTriggerConfigChanged">
                     <ComboBoxItem Content="D0" /><ComboBoxItem Content="D1" /><ComboBoxItem Content="D2" /><ComboBoxItem Content="D3" /><ComboBoxItem Content="D4" />
                     <ComboBoxItem Content="D5" /><ComboBoxItem Content="D6" /><ComboBoxItem Content="D7" /><ComboBoxItem Content="D8" /><ComboBoxItem Content="D9" />
+                    <ComboBoxItem Content="D10" /><ComboBoxItem Content="D11" /><ComboBoxItem Content="D12" /><ComboBoxItem Content="D13" /><ComboBoxItem Content="D14" />
+                    <ComboBoxItem Content="D15" />
                 </ComboBox>
                 <ComboBox x:Name="TrigEdgeCombo" MinWidth="84" Margin="6,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnTriggerConfigChanged">
                     <ComboBoxItem Content="Rising" />
@@ -65,12 +79,12 @@
                 <TextBlock x:Name="PatternValueLabel" Text="Value:" VerticalAlignment="Center" Margin="6,0,6,0" Visibility="Collapsed" />
                 <TextBox x:Name="PatternValueBox" Width="64" Text="0x004" Visibility="Collapsed" TextChanged="OnTriggerConfigChanged" />
                 <TextBlock x:Name="PatternMaskLabel" Text="Mask:" VerticalAlignment="Center" Margin="6,0,6,0" Visibility="Collapsed" />
-                <TextBox x:Name="PatternMaskBox" Width="64" Text="0x3FF" Visibility="Collapsed" TextChanged="OnTriggerConfigChanged" />
+                <TextBox x:Name="PatternMaskBox" Width="64" Text="0xFFFF" Visibility="Collapsed" TextChanged="OnTriggerConfigChanged" />
                 <ComboBox x:Name="PatternModeCombo" MinWidth="80" Margin="6,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnTriggerConfigChanged">
                     <ComboBoxItem Content="=" />
                     <ComboBoxItem Content="!=" />
                 </ComboBox>
-                <TextBlock Text="hex (10-bit bus); triggered mode shows the window around the fire"
+                <TextBlock Text="hex (16-bit bus); triggered mode shows the window around the fire"
                            VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
