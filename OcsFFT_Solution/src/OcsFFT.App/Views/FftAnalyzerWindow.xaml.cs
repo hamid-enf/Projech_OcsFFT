@@ -57,6 +57,10 @@ namespace Enf.OcsFFT.App.Views
         public FftAnalyzerWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+
+            // Stage 7.0: zoom toolbar over the spectrum chart (the split
+            // view keeps the waveform auto-ranged for now — 7.3 owns FFT).
+            SpectrumZoomBar.Target = SpectrumChart;
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced,
                 HardwareCapabilities.Detect());
             HintText.Text = "build " + BuildInfo.Tag

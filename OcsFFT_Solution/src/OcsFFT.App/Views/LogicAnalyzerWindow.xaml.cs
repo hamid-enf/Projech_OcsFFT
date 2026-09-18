@@ -39,6 +39,9 @@ namespace Enf.OcsFFT.App.Views
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+
+            // Stage 7.0: zoom toolbar (X axis; the Y lane geometry is fixed).
+            LaneZoomBar.Target = LaneChart;
             // The profile keeps the window-factory signature uniform; the
             // lane chart carries its own point discipline (edge-preserving).
             HintText.Text = "build " + BuildInfo.Tag

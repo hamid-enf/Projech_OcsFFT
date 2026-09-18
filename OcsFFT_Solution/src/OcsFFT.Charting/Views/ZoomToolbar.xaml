@@ -1,0 +1,21 @@
+﻿<UserControl x:Class="Enf.OcsFFT.Charting.Views.ZoomToolbar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Stage 7.0: the chart zoom toolbar (+ / - / fit). The window wires
+         Target to its chart facade (IZoomableChart); wheel + rubber-band
+         zoom keep working through the chart's own modifiers. -->
+    <StackPanel Orientation="Horizontal">
+        <Button x:Name="ZoomInButton" Content="+" MinWidth="36" MinHeight="30" Margin="0,0,4,0"
+                Click="OnZoomIn" ToolTip="Zoom in (mouse wheel also works)"
+                Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                BorderBrush="{DynamicResource Brush.Border}" FontWeight="Bold" />
+        <Button x:Name="ZoomOutButton" Content="−" MinWidth="36" MinHeight="30" Margin="0,0,4,0"
+                Click="OnZoomOut" ToolTip="Zoom out"
+                Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                BorderBrush="{DynamicResource Brush.Border}" FontWeight="Bold" />
+        <Button x:Name="FitButton" Content="fit" MinWidth="44" MinHeight="30"
+                Click="OnFit" ToolTip="Fit all data"
+                Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                BorderBrush="{DynamicResource Brush.Border}" />
+    </StackPanel>
+</UserControl>

@@ -342,7 +342,12 @@
                            FontSize="11" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
             </StackPanel>
 
-            <charting:SimpleLineChart x:Name="PreviewChart" Grid.Row="1" />
+            <Grid Grid.Row="1">
+                <charting:SimpleLineChart x:Name="PreviewChart" />
+                <!-- Stage 7.0: easy zoom + fit on every chart. -->
+                <charting:ZoomToolbar x:Name="PreviewZoomBar" HorizontalAlignment="Right"
+                                      VerticalAlignment="Top" Margin="0,8,8,0" />
+            </Grid>
 
             <TextBlock Grid.Row="2" x:Name="StatusLine" Margin="0,8,0,0" FontFamily="Consolas" FontSize="11.5" />
         </Grid>

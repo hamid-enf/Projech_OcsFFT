@@ -34,6 +34,7 @@ using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Ui;
 using Enf.OcsFFT.Charting;
 
 namespace Enf.OcsFFT.App.Views
@@ -54,12 +55,6 @@ namespace Enf.OcsFFT.App.Views
         {
             0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5,
             10, 20, 50, 100, 200, 500, 1000, 2000, 5000
-        };
-
-        private static readonly double[] SdivValues =
-        {
-            1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4,
-            1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1.0
         };
 
         private readonly PerformanceProfile _profile;
@@ -172,6 +167,13 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
             ScopeChart.CursorMoved += OnChartCursorMoved;
+
+            // Stage 7.0: timebase knob (1-2-5 ladder, coarse + Shift-fine)
+            // replaces the s/div combo; the old default (index 7 = 200 µs)
+            // is kept. Zoom toolbar targets the line chart.
+            SdivKnob.Configure(KnobLadder.FromSequence125(1e-6, 1.0), 2e-4);
+            SdivKnob.ValueChanged += delegate { OnAcquisitionConfigChanged(null, null); };
+            ScopeZoomBar.Target = ScopeChart;
 
             _enable = new[] { Ch1Enable, Ch2Enable, Ch3Enable, Ch4Enable };
             _shape = new[] { Ch1Shape, Ch2Shape, Ch3Shape, Ch4Shape };
@@ -461,8 +463,7 @@ namespace Enf.OcsFFT.App.Views
 
         private long WindowSamples(double sampleRateHz)
         {
-            int index = SdivCombo.SelectedIndex;
-            double sdiv = (index >= 0 && index < SdivValues.Length) ? SdivValues[index] : 2e-4;
+            double sdiv = (SdivKnob != null && SdivKnob.Value > 0) ? SdivKnob.Value : 2e-4;
             long window = (long)Math.Round(10.0 * sdiv * sampleRateHz);
             if (window < MinWindowSamples) window = MinWindowSamples;
             if (window > MaxWindowSamples) window = MaxWindowSamples;

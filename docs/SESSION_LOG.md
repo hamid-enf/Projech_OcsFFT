@@ -1687,6 +1687,32 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 ---
 
+## Session 3.79 — 2026-09-19 — "R65: stage 7.0 — the UX foundation (knobs, overlay drawer, detach, zoom toolbars)"
+
+**Done**
+1. **Core (mirror70-first, 28 checks):** `Core/Ui/KnobModel.cs` (KnobLadder — ≥2 ascending positive rungs, FromSequence125 with the ONE-rounded-op rung construction so rungs equal the plain literals exactly; NearestIndex with TRUE-tie→earlier; NearestAbove/Below strict; KnobValue — clamp, CoarseUp/Down snap, FineUp/Down = 10 % of the LOCAL span (above-run span from a rung: 1 µs→1.1 µs, 2 µs→1.6 µs, ten fine-ups ≈ next rung), no wrap, non-finite SetValue ignored; KnobFormat.Engineering — "200 µs", "1.234 kHz"), `Core/Ui/ZoomMath.cs` (centre-preserving zoom; degenerate/inverted/non-positive-factor = honest no-op returning the input), `Core/Ui/DetachModel.cs` (guarded dock↔float, counters).
+2. **Charting:** `IZoomableChart` (ZoomIn/ZoomOut/ZoomExtents) + `ZoomToolbar` (UserControl, +/−/fit, Target DP, null-guarded buttons); `SimpleLineChart` implements it (both axes via ZoomMath, fit = auto-range) and `DigitalLaneChart` too (X only — Y is fixed lane geometry; visible range clamped to the captured span [0..max]; fit = AutoRange.Always; span tracked in AppendStream).
+3. **App controls:** `KnobControl` (rotary dial: vertical drag 8 px/step, wheel, Up/Down + Shift-fine + PgUp/PgDn; keyboard focus on click; logarithmic needle sweep −135°..+135°; 11 ticks; readout via KnobFormat; touch drags ride WPF mouse promotion — knob manipulation override REMOVED to avoid double-stepping; charts carry pinch), `OptionsDrawer` (overlay over host content, gear toggle, DP-driven, R59b guards), `DetachableHost` (DetachModel-driven floating window, close = redock, owner-close safe, single-parent choreography).
+4. **Wiring:** Oscilloscope timebase = KNOB over the same 19-rung ladder (default 200 µs kept; `SdivCombo` + `SdivValues` deleted; `WindowSamples` reads the knob); ZoomToolbars on scope, signal-lab preview, FFT spectrum and LA charts. Signal-lab rate knob deferred to 7.2 (rate is a free textbox today, not a ladder).
+5. **Tests:** `UxFoundationTests` — 28 checks, the mirror70 expectations transcribed 1:1 (format strings verbatim; fine-step equalities are EXACT in IEEE-754 — verified 0.0 diffs, tolerances 1e-15 are slack), registered in SelfTest.cs; `tools/verify70.py` (committed — stronger than the /tmp convention, ENF can re-run it) re-proves the SHIPPED test text + recomputes every expectation: all green. static_checks 18/18 (after a BOM pass on the 13 new files).
+6. BuildInfo → **R65 · 2026-09-19 · phase 7 · stage 7.0**.
+
+**Decisions taken**
+- Fine step uses the span ABOVE the current rung position (nearest_above − nearest_below), so from a rung 10 fine-ups ≈ the next rung while fine-down from that rung crosses a wider gap (2 µs→1.6 µs, span 1..5 µs) — mirror70 is the contract.
+- LA zoom clamps to the capture span instead of free-zooming: a lane chart zoomed past its data is empty noise.
+- Knob takes touch via mouse promotion (no ManipulationDelta): WPF would double-step (promotion + manipulation) — pinch belongs to charts (SciChart modifiers), not knobs. Full touch audit = 7.6.
+
+**Risks / known gaps**
+- No .NET toolchain in the sandbox: compile+run happens on ENF's machine (VS2022, x64 Native Tools, close the exe before Rebuild). Everything was hand-audited: API cross-checks against the real facades, theme keys, XAML well-formedness, C# 7.3 syntax.
+- 7.0 foundation only: V/div knobs, the scope options drawer, the tear-off button on the scope chart and pinch-tuning land in 7.1–7.6 (the controls exist, the windows adopt them per-stage).
+- A torn write DID strike again: two of the four DigitalLaneChart edits reported success but never landed (class decl + zoom methods). Caught by the in-file grep discipline, repaired atomically with asserts. The lesson holds: verify persisted content, never the tool reply.
+
+**Next session should**
+1. ENF: Rebuild + run (R65); check the timebase knob (drag/wheel/Shift-fine/PgUp/PgDn + readout), the +/−/fit toolbars on all four charts, in-app self-test counts (expect +1 section, +28 checks → 786 passed region) — then accept or flag.
+2. Arena (after acceptance): 7.1 Oscilloscope UX — V/div + position knobs per channel, options drawer replacing the stacked GroupBoxes, DetachableHost on the scope chart, pinch horizontal = time/div & vertical = V/div (Keysight semantics), quick-measure chips, keyboard map.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

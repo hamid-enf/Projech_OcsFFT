@@ -96,6 +96,7 @@ namespace Enf.OcsFFT.Core
             RunCase("I2C decoder", I2cTests.Run);
             RunCase("SPI decoder", SpiTests.Run);
             RunCase("Pattern trigger", LogicTriggerTests.Run);
+            RunCase("UX foundation", UxFoundationTests.Run);
 
             var result = new SelfTestResult
             {

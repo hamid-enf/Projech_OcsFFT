@@ -17,6 +17,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Controls;
+using Enf.OcsFFT.Core.Ui;
 using SciChart.Charting;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Annotations;
@@ -25,7 +26,7 @@ using SciChart.Charting.Visuals.RenderableSeries;
 
 namespace Enf.OcsFFT.Charting.Views
 {
-    public partial class SimpleLineChart : UserControl
+    public partial class SimpleLineChart : UserControl, IZoomableChart
     {
         private readonly FastLineRenderableSeries[] _lines;
         private readonly long[] _streamPosition;
@@ -534,6 +535,73 @@ namespace Enf.OcsFFT.Charting.Views
             catch (Exception)
             {
                 return false;
+            }
+        }
+
+        /// <summary>The Y axis visible range; false instead of throwing.</summary>
+        private bool TryGetVisibleYRange(out double min, out double max)
+        {
+            min = 0.0;
+            max = 0.0;
+            try
+            {
+                var axis = Chart.YAxis;
+                if (axis == null || axis.VisibleRange == null) return false;
+                min = Convert.ToDouble(axis.VisibleRange.Min);
+                max = Convert.ToDouble(axis.VisibleRange.Max);
+                return max > min;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        // ==================================================================
+        // Stage 7.0: zoom toolbar support — both axes zoom around their
+        // centres (ZoomMath); "fit" restores automatic ranging.
+        // ==================================================================
+        /// <summary>Zoom one step in around the viewport centre.</summary>
+        public void ZoomIn()
+        {
+            ApplyZoom(0.8);
+        }
+
+        /// <summary>Zoom one step out around the viewport centre.</summary>
+        public void ZoomOut()
+        {
+            ApplyZoom(1.25);
+        }
+
+        /// <summary>Fit all data again (automatic ranging on both axes).</summary>
+        public void ZoomExtents()
+        {
+            SetAxisAutoRange(true, true);
+        }
+
+        private void ApplyZoom(double factor)
+        {
+            double xMin, xMax;
+            if (TryGetVisibleXRange(out xMin, out xMax))
+            {
+                double newMin, newMax;
+                ZoomMath.ZoomRange(xMin, xMax, factor, out newMin, out newMax);
+                if (newMax > newMin)
+                {
+                    ((NumericAxis)Chart.XAxis).AutoRange = AutoRange.Never;
+                    SetXRange(newMin, newMax);
+                }
+            }
+            double yMin, yMax;
+            if (TryGetVisibleYRange(out yMin, out yMax))
+            {
+                double newMin, newMax;
+                ZoomMath.ZoomRange(yMin, yMax, factor, out newMin, out newMax);
+                if (newMax > newMin)
+                {
+                    ((NumericAxis)Chart.YAxis).AutoRange = AutoRange.Never;
+                    SetYRange(newMin, newMax);
+                }
             }
         }
 

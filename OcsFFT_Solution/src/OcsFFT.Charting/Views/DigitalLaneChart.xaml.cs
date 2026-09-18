@@ -17,6 +17,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Enf.OcsFFT.Core.Ui;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
@@ -47,7 +48,7 @@ namespace Enf.OcsFFT.Charting.Views
         }
     }
 
-    public partial class DigitalLaneChart : UserControl
+    public partial class DigitalLaneChart : UserControl, IZoomableChart
     {
         public const int LaneCount = 10;
 
@@ -59,6 +60,8 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly double[][] _scratchX = new double[LaneCount][];
         private readonly double[][] _scratchY = new double[LaneCount][];
         private long _position;
+        // Stage 7.0: total captured span (seconds) — the zoom clamp bound.
+        private double _maxTimeSeconds;
 
         // Stage 6.1: draggable A/B time markers (amber/cyan) — the same
         // verified annotation pattern as SimpleHeatmapChart (IsEditable +
@@ -169,6 +172,7 @@ namespace Enf.OcsFFT.Charting.Views
             }
 
             _position += words.Length;
+            _maxTimeSeconds = Math.Max(_maxTimeSeconds, _position / sampleRateHz);
         }
 
         /// <summary>Raised while/after a time marker is dragged (slot, seconds).</summary>
@@ -308,6 +312,63 @@ namespace Enf.OcsFFT.Charting.Views
         private static int LevelOf(uint word, int lane)
         {
             return (int)((word >> lane) & 1u);
+        }
+
+        // ==================================================================
+        // Stage 7.0: zoom toolbar support — the X axis zooms (the Y axis is
+        // fixed lane geometry); the visible range is clamped to the capture
+        // [0 .. captured span]; "fit" hands ranging back to auto.
+        // ==================================================================
+        /// <summary>Zoom one step in around the viewport centre.</summary>
+        public void ZoomIn()
+        {
+            ApplyXZoom(0.8);
+        }
+
+        /// <summary>Zoom one step out around the viewport centre.</summary>
+        public void ZoomOut()
+        {
+            ApplyXZoom(1.25);
+        }
+
+        /// <summary>Fit the whole capture again (automatic ranging).</summary>
+        public void ZoomExtents()
+        {
+            ((NumericAxis)Chart.XAxis).AutoRange = AutoRange.Always;
+        }
+
+        private void ApplyXZoom(double factor)
+        {
+            if (_maxTimeSeconds <= 0) return;
+            var axis = (NumericAxis)Chart.XAxis;
+            double min, max;
+            try
+            {
+                if (axis.VisibleRange == null) return;
+                min = Convert.ToDouble(axis.VisibleRange.Min);
+                max = Convert.ToDouble(axis.VisibleRange.Max);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+            if (max <= min) return;
+            double newMin, newMax;
+            ZoomMath.ZoomRange(min, max, factor, out newMin, out newMax);
+            if (newMin < 0)
+            {
+                newMax -= newMin;
+                newMin = 0;
+            }
+            if (newMax > _maxTimeSeconds)
+            {
+                newMin -= newMax - _maxTimeSeconds;
+                newMax = _maxTimeSeconds;
+                if (newMin < 0) newMin = 0;
+            }
+            if (newMax - newMin < 1e-12) return;
+            axis.AutoRange = AutoRange.Never;
+            axis.VisibleRange = new DoubleRange(newMin, newMax);
         }
 
         private void Emit(int lane, ref int pointCount, double x, double y)

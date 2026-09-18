@@ -74,6 +74,9 @@ namespace Enf.OcsFFT.App.Views
         public SignalLabWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+
+            // Stage 7.0: zoom toolbar over the preview chart.
+            PreviewZoomBar.Target = PreviewChart;
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
 
             _tones.Add(new ToneRow());

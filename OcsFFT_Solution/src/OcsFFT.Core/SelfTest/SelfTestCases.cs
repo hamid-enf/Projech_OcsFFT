@@ -20,6 +20,7 @@ using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Ui;
 
 namespace Enf.OcsFFT.Core
 {
@@ -5416,6 +5417,128 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
                 delegate { LogicTrigger.Find(new LogicCapture(a, Fs, 2), outside, 0); },
                 "a qualifier on a lane the capture does not carry -> config error, never silently ignored");
+        }
+    }
+
+    // =====================================================================
+    // UX foundation (stage 7.0) — every expectation below was verified by
+    // the Python mirror (mirror70) BEFORE the C# existed. KnobLadder walks
+    // the scope's 1-2-5 decades; KnobValue adds coarse/fine stepping with
+    // clamped extremes; KnobFormat renders engineering readouts; ZoomMath
+    // is the toolbar's centre-preserving zoom; DetachModel is the
+    // docked/floating state machine.
+    // =====================================================================
+    internal static class UxFoundationTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("UX foundation (7.0)");
+
+            // ---- ladder construction --------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new KnobLadder(new[] { 1.0 }); },
+                "a ladder with fewer than two rungs is rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new KnobLadder(new[] { 1.0, 5.0, 2.0 }); },
+                "a non-ascending ladder is rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new KnobLadder(new[] { 0.0, 1.0 }); },
+                "a non-positive rung is rejected");
+
+            // ---- the 1-2-5 sequence factory ---------------------------------
+            KnobLadder timebase = KnobLadder.FromSequence125(1e-6, 1.0);
+            SelfTest.Check(timebase.Count == 19 && timebase.ValueAt(0) == 1e-6
+                && timebase.ValueAt(1) == 2e-6 && timebase.ValueAt(2) == 5e-6
+                && timebase.ValueAt(18) == 1.0,
+                "1-2-5 ladder from 1 us to 1 s: 19 rungs, exact ends (the scope timebase)");
+            SelfTest.Check(KnobLadder.FromSequence125(1e-3, 5e-3).Count == 3,
+                "1-2-5 ladder from 1 ms to 5 ms: exactly 3 rungs");
+
+            // ---- nearest rung lookups ----------------------------------------
+            SelfTest.Check(timebase.NearestIndex(2e-6) == 1 && timebase.NearestIndex(3e-6) == 1
+                && timebase.NearestIndex(3.5e-6) == 1 && timebase.NearestIndex(3.6e-6) == 2,
+                "nearest index: rung, midpoint, TRUE tie keeps the earlier rung");
+            SelfTest.Check(timebase.NearestAbove(2e-6) == 5e-6 && timebase.NearestAbove(1.0) == 1.0
+                && timebase.NearestAbove(1.5) == 1.0,
+                "nearest above is strictly greater; the top rung at the maximum");
+            SelfTest.Check(timebase.NearestBelow(2e-6) == 1e-6 && timebase.NearestBelow(1e-6) == 1e-6,
+                "nearest below is strictly less; the bottom rung at the minimum");
+
+            // ---- knob value: coarse / fine / clamps ----------------------------
+            var knob = new KnobValue(timebase, 2e-6);
+            SelfTest.Check(knob.Value == 2e-6
+                && new KnobValue(timebase, 99.0).Value == 1.0
+                && new KnobValue(timebase, 0.0).Value == 1e-6,
+                "initial value kept; out-of-range initials clamp into the ladder");
+            knob.CoarseUp();
+            SelfTest.Check(knob.Value == 5e-6, "coarse up: 2 us -> 5 us");
+            knob.CoarseDown();
+            knob.CoarseDown();
+            SelfTest.Check(knob.Value == 1e-6, "coarse down: 5 us -> 2 us -> 1 us");
+            knob.CoarseDown();
+            SelfTest.Check(knob.Value == 1e-6 && knob.AtMinimum,
+                "at the minimum the coarse down is a no-op (a bench knob never wraps)");
+            knob.SetValue(1.0);
+            knob.CoarseUp();
+            SelfTest.Check(knob.Value == 1.0 && knob.AtMaximum,
+                "at the maximum the coarse up is a no-op");
+
+            var fine = new KnobValue(timebase, 1e-6);
+            fine.FineUp();
+            SelfTest.Check(Math.Abs(fine.Value - 1.1e-6) < 1e-15,
+                "fine up from a rung: a tenth of the local span (1 -> 1.1 us)");
+            for (int i = 0; i < 9; i++) fine.FineUp();
+            SelfTest.Check(fine.Value > 1.99e-6 && fine.Value <= 2e-6,
+                "ten fine ups land on the next rung (float-exact within epsilon)");
+            var fineDown = new KnobValue(timebase, 2e-6);
+            fineDown.FineDown();
+            SelfTest.Check(Math.Abs(fineDown.Value - 1.6e-6) < 1e-15,
+                "fine down from a rung: a tenth of the span below (2 -> 1.6 us)");
+            fineDown.SetValue(double.NaN);
+            SelfTest.Check(fineDown.Value == 1.6e-6,
+                "non-finite input to SetValue is ignored");
+
+            // ---- engineering formatting ------------------------------------------
+            SelfTest.Check(KnobFormat.Engineering(2e-4, "s") == "200 µs",
+                "readout format: 200 µs");
+            SelfTest.Check(KnobFormat.Engineering(1e-6, "s") == "1 µs",
+                "readout format: 1 µs");
+            SelfTest.Check(KnobFormat.Engineering(0.05, "V") == "50 mV",
+                "readout format: 50 mV");
+            SelfTest.Check(KnobFormat.Engineering(2.5e6, "Hz") == "2.5 MHz",
+                "readout format: 2.5 MHz");
+            SelfTest.Check(KnobFormat.Engineering(0.0, "V") == "0 V",
+                "readout format: zero");
+            SelfTest.Check(KnobFormat.Engineering(1.234e3, "Hz") == "1.234 kHz",
+                "readout format: 1.234 kHz");
+
+            // ---- zoom math ----------------------------------------------------------
+            double nMin, nMax;
+            ZoomMath.ZoomRange(0.0, 10.0, 0.8, out nMin, out nMax);
+            SelfTest.Check(nMin == 1.0 && nMax == 9.0,
+                "zoom in: centre kept, span x 0.8 (0..10 -> 1..9)");
+            ZoomMath.ZoomRange(-4.0, 4.0, 1.25, out nMin, out nMax);
+            SelfTest.Check(nMin == -5.0 && nMax == 5.0,
+                "zoom out: span x 1.25 (-4..4 -> -5..5)");
+            ZoomMath.ZoomRange(5.0, 5.0, 0.8, out nMin, out nMax);
+            bool degenerate = nMin == 5.0 && nMax == 5.0;
+            ZoomMath.ZoomRange(5.0, 1.0, 0.8, out nMin, out nMax);
+            bool inverted = nMin == 5.0 && nMax == 1.0;
+            ZoomMath.ZoomRange(0.0, 10.0, 0.0, out nMin, out nMax);
+            bool badFactor = nMin == 0.0 && nMax == 10.0;
+            SelfTest.Check(degenerate && inverted && badFactor,
+                "degenerate, inverted and non-positive factors are honest no-ops");
+
+            // ---- detach state machine -------------------------------------------------
+            var detach = new DetachModel();
+            detach.Detach();
+            detach.Detach();
+            SelfTest.Check(detach.IsFloating && detach.DetachCount == 1,
+                "detach once; a second request while floating is ignored");
+            detach.Dock();
+            detach.Dock();
+            SelfTest.Check(detach.IsDocked && detach.DockCount == 1,
+                "dock once; a second request while docked is ignored");
         }
     }
 
