@@ -136,112 +136,134 @@ def square(y_lo, y_hi, x0, x1, period, phase=0.0, duty=0.5):
 
 
 # =====================================================================
-# 1) THE SCOPE WINDOW (OscilloscopeWindow, R66)
+# 1) THE SCOPE WINDOW (OscilloscopeWindow, R67: command strip + collapsible
+#    acquisition deck with the knob + tabbed options panel + status bar)
 # =====================================================================
 def render_scope():
     W, H = 1380, 860
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img, "RGBA")
 
-    # ---- top toolbar row (restored: buttons/combos only, NO knob) ----
-    top = groupbox(d, (10, 16, W - 10, 78), "HORIZONTAL / ACQUISITION")
-    x, y = top[0], top[1] + 4
-    text(d, (x, y + 10), "Mode:", FONT(11), fill=TEXT_DIM); x += 42
-    button(d, (x, y, x + 150, y + 26), "Rolling (free run)", FONT(10)); x += 154
-    text(d, (x, y + 10), "Rate:", FONT(11), fill=TEXT_DIM); x += 36
-    button(d, (x, y, x + 90, y + 26), "2.5 MS/s", FONT(10)); x += 94
-    text(d, (x + 14, y + 10), "☐ Auto-scale Y", FONT(11), fill=TEXT_DIM); x += 110
-    button(d, (x + 12, y, x + 90, y + 26), "Auto-set", FONT(10)); x += 98
-    button(d, (x + 14, y, x + 102, y + 26), "Stop", FONTB(11), highlight=True); x += 110
-    button(d, (x + 6, y, x + 76, y + 26), "Single", FONT(10)); x += 84
-    button(d, (x + 6, y, x + 76, y + 26), "Clear", FONT(10)); x += 84
-    text(d, (x + 14, y + 10), "Rec: CH1", FONT(11), fill=TEXT_DIM); x += 66
-    button(d, (x + 8, y, x + 92, y + 26), "Record…", FONT(10))
+    # ---- R67 command strip (always visible) ----
+    y = 16
+    button(d, (10, y, 126, y + 34), "\u2630 Options", FONTB(11))
+    button(d, (134, y, 250, y + 34), "\u2699 Horizontal \u25BE", FONTB(11), highlight=True)
+    text(d, (262, y + 17), "panels open/close with one click — the chart owns the window",
+         FONT(10), fill=TEXT_DIM, anchor="lm")
+    y += 42
 
-    # ---- left options column (simplified representation) ----
-    left = groupbox(d, (10, 90, 318, H - 10), "CHANNELS / TRIGGER")
-    yy = left[1] + 6
+    # ---- R67 acquisition deck (collapsible; knob docked LEFT) ----
+    deck = groupbox(d, (10, y, W - 10, y + 158), "HORIZONTAL / ACQUISITION")
+    dx0, dy0, dx1, dy1 = deck
+    # the knob panel (72 px dial) docked left
+    kx = dx0
+    draw_knob(d, kx + 10 + 36, dy0 + 44, 72, "s/div", "200 \u00b5s", -108)
+    # rows to the right of the knob
+    rx = kx + 118
+    ry = dy0 - 2
+    text(d, (rx, ry + 10), "Mode:", FONT(11), fill=TEXT_DIM); rx += 44
+    button(d, (rx, ry, rx + 140, ry + 26), "Rolling (free run)", FONT(10)); rx += 144
+    text(d, (rx, ry + 10), "Rate:", FONT(11), fill=TEXT_DIM); rx += 36
+    button(d, (rx, ry, rx + 90, ry + 26), "2.5 MS/s", FONT(10)); rx += 94
+    text(d, (rx, ry + 10), "\u2610 Auto-scale Y", FONT(11), fill=TEXT_DIM); rx += 96
+    button(d, (rx, ry, rx + 78, ry + 26), "Auto-set", FONT(10)); rx += 82
+    button(d, (rx, ry, rx + 88, ry + 26), "Stop", FONTB(11), highlight=True); rx += 92
+    button(d, (rx, ry, rx + 70, ry + 26), "Single", FONT(10)); rx += 74
+    button(d, (rx, ry, rx + 70, ry + 26), "Clear", FONT(10)); rx += 74
+    text(d, (rx, ry + 10), "Rec: CH1", FONT(11), fill=TEXT_DIM); rx += 62
+    button(d, (rx, ry, rx + 86, ry + 26), "Record\u2026", FONT(10))
+    ry += 34
+    button(d, (kx + 118, ry, kx + 118 + 108, ry + 26), "Open .enfcap\u2026", FONT(10))
+    button(d, (kx + 118 + 112, ry, kx + 118 + 112 + 82, ry + 26), "Export\u2026", FONT(10))
+    button(d, (kx + 118 + 112 + 86, ry, kx + 118 + 112 + 86 + 64, ry + 26), "Ref\u2026", FONT(10))
+    text(d, (kx + 118 + 112 + 86 + 74, ry + 13), "Cursors A/B \u00b7 C/D    Display: Y-T (normal)",
+         FONT(10), fill=TEXT_DIM, anchor="lm")
+    ry += 34
+    text(d, (kx + 118, ry + 8), "Window = 10 \u00d7 timebase; grid = 8 \u00d7 10 divisions; trigger centred.",
+         FONT(10), fill=TEXT_DIM)
+    y = dy1 + 8
+
+    # ---- status bar ----
+    status_y = H - 10 - 16
+    text(d, (12, status_y), "1.2 MS/s   4 ch   60 fps   Rolling   \u25cf LIVE", MONO(11), fill=TEXT_DIM)
+
+    # ---- R67 fill: options panel (OPEN to show the design) + splitter + chart ----
+    fill_y0 = y
+    fill_y1 = status_y - 8
+    panel_w = 330
+    ox0, ox1 = 10, 10 + panel_w
+    rr(d, (ox0, fill_y0, ox1, fill_y1), 3, fill=(35, 35, 41), outline=BORDER)
+    # tabs
+    tab_w = (panel_w - 12 - 8) / 3.0
+    for i, label in enumerate(["CH 1-4", "TRIGGER", "MEASURE"]):
+        bx0 = ox0 + 6 + i * (tab_w + 4)
+        active = i == 0
+        button(d, (bx0, fill_y0 + 6, bx0 + tab_w, fill_y0 + 6 + 30), label, FONTB(10),
+               highlight=active)
+    # channel cards (CH tab active)
+    cy = fill_y0 + 44
     for ch, color in enumerate([ACCENT, CYAN, GREEN, PINK]):
-        rr(d, (left[0], yy, left[2], yy + 44), 4, fill=SURFACE, outline=BORDER)
-        d.rectangle((left[0] + 8, yy + 8, left[0] + 20, yy + 20), fill=color)
-        text(d, (left[0] + 28, yy + 8), "CH%d" % (ch + 1), FONTB(11))
-        text(d, (left[0] + 78, yy + 8), "V/div 200 mV", FONT(10), fill=TEXT_DIM)
-        text(d, (left[0] + 78, yy + 24), "Pos 0.00 V", FONT(10), fill=TEXT_DIM)
-        yy += 50
-    rr(d, (left[0], yy + 4, left[2], yy + 58), 4, fill=SURFACE, outline=BORDER)
-    text(d, (left[0] + 10, yy + 12), "Trigger: Edge  CH1  Rising", FONT(10), fill=TEXT_DIM)
-    text(d, (left[0] + 10, yy + 30), "Level: 0.50 V", FONT(10), fill=TEXT_DIM)
-    yy += 66
-    text(d, (left[0] + 10, yy), "(options drawer moves these", FONT(9), fill=(110, 110, 120))
-    text(d, (left[0] + 10, yy + 14), "off the chart in stage 7.1)", FONT(9), fill=(110, 110, 120))
+        rr(d, (ox0 + 6, cy, ox1 - 6, cy + 44), 4, fill=SURFACE, outline=BORDER)
+        d.rectangle((ox0 + 14, cy + 8, ox0 + 26, cy + 20), fill=color)
+        text(d, (ox0 + 34, cy + 8), "CH%d" % (ch + 1), FONTB(11))
+        text(d, (ox0 + 84, cy + 8), "\u2611 Enabled", FONT(10), fill=TEXT_DIM)
+        text(d, (ox0 + 34, cy + 24), "V/div 200 mV    Pos 0.00 V    1.0 kHz", FONT(10), fill=TEXT_DIM)
+        cy += 50
+    text(d, (ox0 + 14, cy + 4), "trigger + measurements live in the", FONT(9), fill=(110, 110, 120))
+    text(d, (ox0 + 14, cy + 18), "other tabs; drag the splitter to resize", FONT(9), fill=(110, 110, 120))
+    text(d, (ox0 + 14, cy + 32), "(hidden by default \u2014 \u2630 Options)", FONT(9), fill=(110, 110, 120))
 
-    # ---- chart area ----
-    cx0, cy0, cx1 = 328, 90, W - 10
-    overview_h = 68 + 4
-    cy1 = H - 10 - overview_h - 14
+    # splitter
+    d.rectangle((ox1 + 2, fill_y0, ox1 + 6, fill_y1), fill=BORDER)
+
+    # ---- chart (everything the window has left) ----
+    cx0, cy0, cx1 = ox1 + 10, fill_y0, W - 10
+    overview_h = 72
+    cy1 = fill_y1 - overview_h
     d.rectangle((cx0, cy0, cx1, cy1 - overview_h - 4), fill=CHART_BG)
-
-    # graticule: 10 x 8 divisions
     gx0, gy0, gx1, gy1 = cx0 + 40, cy0 + 8, cx1 - 8, cy1 - overview_h - 4 - 8
     for i in range(11):
         x = gx0 + (gx1 - gx0) * i / 10
         d.line((x, gy0, x, gy1), fill=GRID, width=1)
     for i in range(9):
-        y = gy0 + (gy1 - gy0) * i / 8
-        d.line((gx0, y, gx1, y), fill=GRID, width=1)
-    # axis labels (time/div after zoom state)
+        yy = gy0 + (gy1 - gy0) * i / 8
+        d.line((gx0, yy, gx1, yy), fill=GRID, width=1)
     for i in range(6):
         x = gx0 + (gx1 - gx0) * (i + 0.5) / 6
-        text(d, (x, gy1 + 3), "-%.1f" % (2.0 - i * 0.8), FONT(9), fill=TEXT_DIM, anchor="ma")
-
-    # traces (the ZOOMED state: a captured buffer, window on part of it)
+        text(d, (x, gy1 + 3), "%.2f" % (2.0 - i * 0.8), FONT(9), fill=TEXT_DIM, anchor="ma")
     mid = (gy0 + gy1) / 2
-    d.line(sine(mid, (gy1 - gy0) * 0.28, 0.0, gx0, gx1), fill=ACCENT, width=2)
+    d.line(sine(mid, (gy1 - gy0) * 0.30, 0.0, gx0, gx1), fill=ACCENT, width=2)
     d.line(sine(mid - (gy1 - gy0) * 0.22, (gy1 - gy0) * 0.16, 1.7, gx0, gx1), fill=CYAN, width=2)
-    d.line(sine(mid + (gy1 - gy0) * 0.25, (gy1 - gy0) * 0.10, 3.4, gx0, gx1), fill=GREEN, width=2)
-    # cursor readout (top of chart, like the app)
-    text(d, (gx0 + 6, gy0 + 4), "CH1 1.234 kHz   Vpp 1.62 V   Δt 408.2 µs", MONO(10), fill=TEXT)
+    d.line(sine(mid + (gy1 - gy0) * 0.26, (gy1 - gy0) * 0.10, 3.4, gx0, gx1), fill=GREEN, width=2)
+    text(d, (gx0 + 6, gy0 + 4), "CH1 1.234 kHz   Vpp 1.62 V", MONO(10), fill=TEXT)
 
-    # ---- R66 overlays on the chart ----
-    # navigation toolbar (top-right)
     draw_toolbar(d, cx1 - 480, cy0 + 8, vertical=True)
-    # LIVE/ZOOMED badge (top-left) — the zoomed state after a user zoom
     badge_w, badge_h = 220, 32
     rr(d, (cx0 + 8, cy0 + 8, cx0 + 8 + badge_w, cy0 + 8 + badge_h), 4,
        fill=SURFACE, outline=BORDER)
-    text(d, (cx0 + 16, cy0 + 8 + badge_h / 2), "⤢ ZOOMED — resume live", FONTB(11),
-         fill=AMBER, anchor="lm")
+    text(d, (cx0 + 16, cy0 + 8 + badge_h / 2), "\u25cf LIVE", FONTB(11), fill=OK_GREEN, anchor="lm")
 
-    # the s/div KNOB (left edge, vertically centred, 96 px dial)
-    draw_knob(d, cx0 + 8 + 10 + 48, (cy0 + cy1) / 2 - 6, 96, "s/div", "200 µs", -108)
-
-    # ---- the CAPTURE OVERVIEW strip (multi-view) ----
+    # capture overview strip
     oy0 = cy1 - overview_h + 4
-    ox0, ox1 = cx0, cx1
-    rr(d, (ox0, oy0, ox1, oy0 + 68), 3, fill=(35, 35, 41), outline=BORDER)
-    text(d, (ox0 + 8, oy0 + 3), "CAPTURE OVERVIEW", FONTB(9), fill=(122, 122, 133))
-    # envelope of the full retained capture (CH1)
+    rr(d, (cx0, oy0, cx1, oy0 + 68), 3, fill=(35, 35, 41), outline=BORDER)
+    text(d, (cx0 + 8, oy0 + 3), "CAPTURE OVERVIEW", FONTB(9), fill=(122, 122, 133))
     env_top, env_bottom = oy0 + 14, oy0 + 62
-    pts_top = []
-    pts_bot = []
-    for x in range(int(ox0) + 4, int(ox1) - 4, 2):
-        k = (x - ox0) / (ox1 - ox0)
+    pts_top, pts_bot = [], []
+    for x in range(int(ox1) + 14, int(cx1) - 4, 2):
+        k = (x - cx0) / (cx1 - cx0)
         env = 0.36 * math.sin(k * 40) * (0.6 + 0.4 * math.sin(k * 3))
         pts_top.append((x, (env_top + env_bottom) / 2 - env * (env_bottom - env_top) / 2))
         pts_bot.append((x, (env_top + env_bottom) / 2 + env * (env_bottom - env_top) / 2))
     d.line(pts_top, fill=ACCENT, width=1)
     d.line(pts_bot, fill=ACCENT, width=1)
-    # the viewport window rect (the zoomed part) + edge handles
-    vw0 = ox0 + (ox1 - ox0) * 0.28
-    vw1 = ox0 + (ox1 - ox0) * 0.62
+    vw0 = cx0 + (cx1 - cx0) * 0.72
+    vw1 = cx0 + (cx1 - cx0) * 0.99
     d.rectangle((vw0, oy0 + 10, vw1, oy0 + 66), fill=(255, 122, 0, 40), outline=ACCENT, width=1)
     for hx in (vw0, vw1):
         d.rectangle((hx - 3, oy0 + 10, hx + 3, oy0 + 66), fill=ACCENT)
-    text(d, ((vw0 + vw1) / 2, oy0 + 66 + 1), "drag = pan · edges = zoom · 2×click = fit",
-         FONT(9), fill=TEXT_DIM, anchor="mm")
 
-    img.save(os.path.join(OUT, "R66_scope.png"))
-    print("wrote R66_scope.png")
+    img.save(os.path.join(OUT, "R67_scope.png"))
+    print("wrote R67_scope.png")
 
 
 # =====================================================================

@@ -8,6 +8,7 @@
 #      double for these operations) and proves the expectation is TRUE.
 
 import math
+import re
 import sys
 
 ROOT = "OcsFFT_Solution/src"
@@ -381,6 +382,21 @@ if shipped_contains("m27.SetRegion(0.0, -5.0);"):
     m27 = NavModel(); m27.set_region(0.0, -5.0)
     check("shipped: negative span -> empty region", m27.span == 0 and m27.width == 0)
 
+# ---------------- implementation parity (R67 lesson) ----------------
+# The R66 build shipped NavigationModel with Following defaulting to FALSE
+# (the mirror said True) — 26 self-test failures on the ENF run. verify71
+# re-derived behaviour from a re-typed Python model and so was blind to it.
+# These structural checks pin the C# DEFAULT STATE to the mirror's __init__.
+impl = open(ROOT + "/OcsFFT.Core/Ui/NavigationModel.cs", "rb").read().decode("utf-8-sig")
+check("impl: Following auto-property initializer = true",
+      "public bool Following { get; private set; } = true;" in impl)
+check("impl: no other bool state without an initializer",
+      "private set; };" not in impl.replace("public bool Following { get; private set; } = true;", "", 1)
+      or all(m.group(0).endswith("= true;") or "=" in m.group(0)
+             for m in re.finditer(r"public bool \w+ \{ get; private set; \}[^;]*;", impl)))
+check("impl: default ctor routes to the min-width ctor",
+      "public NavigationModel()\n            : this(1e-12)" in impl)
+
 # ---------------- registration + tag ----------------
 selftest = open(SELFTEST, "rb").read().decode("utf-8-sig")
 check("NavigationModelTests registered", 'RunCase("Navigation model", NavigationModelTests.Run);' in selftest)
@@ -391,7 +407,7 @@ n = block.count("SelfTest.Check(")
 check("shipped NavigationModelTests carries 35 checks (mirror71 parity)", n == 35, n)
 
 build = open(BUILDINFO, "rb").read().decode("utf-8-sig")
-check("BuildInfo tag is R66", "R66" in build)
+check("BuildInfo tag is R67", "R67" in build)
 
 print()
 if failures:

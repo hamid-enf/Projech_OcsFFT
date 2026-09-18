@@ -48,7 +48,7 @@ namespace Enf.OcsFFT.Core.Ui
         public double Width { get; private set; }
 
         /// <summary>True while the window tracks the whole region (live).</summary>
-        public bool Following { get; private set; }
+        public bool Following { get; private set; } = true;   // mirror71: following starts True (the R66 build shipped it default-false — 26 test failures)
 
         /// <summary>Right edge of the window.</summary>
         public double WindowMax { get { return Offset + Width; } }

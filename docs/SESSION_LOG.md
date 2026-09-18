@@ -1754,6 +1754,32 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 ---
 
+## Session 3.82 — 2026-09-19 — "R67: 26 test failures traced to one missing initializer + the scope layout rebuilt + the knob made live"
+
+**ENF verdict on R66a:** the navigation itself is good ("حرکت قشنگ بود، به هدف نزدیک‌تر شدیم") but: (1) 26 Navigation-model checks FAIL on the ENF run; (2) the knob sat ON the chart and looked awful — and seemed to have no real-time effect; (3) the chart's Y is squeezed: the measurement panel eats the bottom, options eat the left; he wants measurement + channel options as TABS on the left (hidden by default, open/close with a button, resizable, eventually draggable to right/bottom), the top capabilities hideable/pinnable too — the scope chart should own most of the window.
+
+**Done**
+1. **The 26 failures = one line:** `NavigationModel.Following` had no initializer — C# default false; the mirror said True. Traced every one of the 26 fails + 9 passes to that line (the passes were exactly the checks independent of the default state: zoom_to/view_from_axis/follow/no-ops). Fixed `= true;`. `verify71` gained STRUCTURAL implementation-parity checks (the C# default state is now pinned to the mirror's `__init__` — the R66 bug class is closed). DetachModel/KnobValue audited for the same class: clean.
+2. **The scope layout rebuilt (all named controls preserved — pure re-containering):** MEASUREMENTS (bottom) → the MEASURE tab; channel editors → the CH 1-4 tab; the trigger rows → the TRIGGER tab; file/export buttons stay in the deck. The options panel: hidden by default (a `☰ Options` toggle in the new always-visible command strip), 330 px, GridSplitter-resizable. The acquisition deck (`⚙ Horizontal`) is collapsible; the s/div knob is docked INSIDE it (72 px) — off the chart. StatusText became a slim always-visible status bar. The chart now owns everything left.
+3. **The knob is LIVE (two real bugs found):** in Rolling, s/div never touched the view (X auto-ranged the whole FIFO; `ConfigChanged` only STOPPED). Now rolling Y-T re-pins a 10 × s/div window on the newest sample every tick (suspended while the user is zoomed — the R66 lock), and `ApplyGraticule` gives X auto to X-Y mode only. Triggered mode re-arms debounced (400 ms) instead of demanding Run. Turning the knob also resumes live if the view was locked.
+4. Rendered preview regenerated (`docs/renders/R67_scope.png`) and self-checked programmatically (pixel samples + deck/options/splitter/chart overlap geometry — all green). verify71 + mirror71 35/35; static_checks 19/19; BuildInfo → R67.
+
+**Decisions taken**
+- Tab placement is button-driven this round (tabs + collapse + resize). Drag-a-tab-to-right/bottom docking is explicitly deferred — it needs a docking framework decision (next stage with DetachableHost).
+- Rolling "fit" = resume live (the live window IS the fit state in roll mode); the capture overview shows the whole buffer anyway.
+- The re-arm debounce (400 ms) turns "stop + press Run" into one settled gesture.
+
+**Risks / known gaps**
+- The rolling live window writes once per tick (already echo-suppressed) — no new lock loops observed in reasoning, but the ENF run is the test.
+- Tab buttons are minimal (Bold = active); proper themed tab styling comes with 7.1's drawer pass.
+- The options panel default is HIDDEN — ENF asked for exactly that; one click opens it.
+
+**Next session should**
+1. ENF: Rebuild + run R67. Self-test must show Navigation model 35/35 (795+26→821 passed, 0 failed). Hands-on: `☰ Options` (tabs CH/TRIGGER/MEASURE, splitter resize), `⚙ Horizontal` collapse, the knob INSIDE the deck — turn it while Rolling runs (the window must scale LIVE) and while Triggered runs (re-arm after release), zoom-lock + minimap still working, badge resume. Compare with `docs/renders/R67_scope.png`.
+2. Arena (after the verdict): 7.1 — V/div + position knobs per channel, drag-a-tab docking (right/bottom), themed tabs, quick-measure chips.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

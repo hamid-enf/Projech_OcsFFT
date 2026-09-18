@@ -22,9 +22,25 @@
          position apply live. -->
     <DockPanel Margin="10">
 
-        <!-- ======================= Horizontal / acquisition ======================= -->
-        <GroupBox DockPanel.Dock="Top" Header="HORIZONTAL / ACQUISITION">
-            <StackPanel>
+        <!-- ======================= R67: command strip (always visible) ======================= -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="OptionsPanelToggle" MinWidth="116" MinHeight="34" Click="OnToggleOptionsPanel"
+                    Content="&#9776; Options" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the options panel (channels · trigger · measurements). The chart keeps the whole window." />
+            <Button x:Name="AcqPanelToggle" MinWidth="116" MinHeight="34" Margin="8,0,0,0" Click="OnToggleAcqPanel"
+                    Content="&#9881; Horizontal &#9662;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the acquisition deck (timebase knob, run controls, display mode)." />
+        </StackPanel>
+
+        <!-- ======================= Acquisition deck (collapsible; R67: the knob lives HERE, docked left) ======================= -->
+        <GroupBox x:Name="AcqPanel" DockPanel.Dock="Top" Header="HORIZONTAL / ACQUISITION">
+            <DockPanel>
+                <Border DockPanel.Dock="Left" Margin="2,2,14,2" VerticalAlignment="Top"
+                        Background="#AA232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                        CornerRadius="6" Padding="8,6">
+                    <controls:KnobControl x:Name="SdivKnob" Label="s/div" Unit="s" DialSize="72" />
+                </Border>
+                <StackPanel>
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="Mode:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="ModeCombo" MinWidth="150" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
@@ -68,61 +84,8 @@
                     <Button x:Name="RecordButton" Content="Record…" MinWidth="84" Margin="6,0,0,0" Click="OnRecordDisk" />
                 </StackPanel>
 
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <TextBlock Text="Trigger:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
-                    <ComboBox x:Name="TrigTypeCombo" MinWidth="96" SelectedIndex="0" SelectionChanged="OnTrigTypeChanged">
-                        <ComboBoxItem Content="Edge" />
-                        <ComboBoxItem Content="Pulse width" />
-                        <ComboBoxItem Content="Window" />
-                        <ComboBoxItem Content="Runt" />
-                    </ComboBox>
-                    <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
-                        <ComboBoxItem Content="CH1" />
-                        <ComboBoxItem Content="CH2" />
-                        <ComboBoxItem Content="CH3" />
-                        <ComboBoxItem Content="CH4" />
-                    </ComboBox>
-                    <ComboBox x:Name="TrigEdgeCombo" MinWidth="84" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
-                        <ComboBoxItem Content="Rising" />
-                        <ComboBoxItem Content="Falling" />
-                        <ComboBoxItem Content="Both" />
-                    </ComboBox>
-                    <TextBlock Text="Level:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                    <TextBox x:Name="TrigLevelBox" Width="72" Text="0" TextChanged="OnAcquisitionConfigChanged" />
-                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
-                </StackPanel>
-
-                <!-- Stage 4.3: per-type trigger controls (visibility set in code) -->
-                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                    <StackPanel x:Name="PulseTrigPanel" Orientation="Horizontal" Visibility="Collapsed">
-                        <TextBlock Text="Pulse:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <ComboBox x:Name="PulseCondCombo" MinWidth="88" SelectedIndex="0">
-                            <ComboBoxItem Content="&lt;" />
-                            <ComboBoxItem Content="&gt;" />
-                            <ComboBoxItem Content="in range" />
-                            <ComboBoxItem Content="out of range" />
-                        </ComboBox>
-                        <TextBox x:Name="PulseMinBox" Width="60" Margin="6,0,0,0" Text="0.0001" />
-                        <TextBlock x:Name="PulseMaxLabel" Text=".." VerticalAlignment="Center" Margin="4,0,4,0" Visibility="Collapsed" />
-                        <TextBox x:Name="PulseMaxBox" Width="60" Text="0.001" Visibility="Collapsed" />
-                        <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
-                    </StackPanel>
-                    <StackPanel x:Name="BandTrigPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="12,0,0,0">
-                        <TextBlock Text="Lower:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBox x:Name="TrigLowerBox" Width="60" Text="0.1" />
-                        <TextBlock Text="Upper:" VerticalAlignment="Center" Margin="8,0,6,0" />
-                        <TextBox x:Name="TrigUpperBox" Width="60" Text="0.7" />
-                        <TextBlock x:Name="WindowEventLabel" Text="on:" VerticalAlignment="Center" Margin="10,0,6,0" Visibility="Collapsed" />
-                        <ComboBox x:Name="WindowEventCombo" MinWidth="76" SelectedIndex="0" Visibility="Collapsed">
-                            <ComboBoxItem Content="Enter" />
-                            <ComboBoxItem Content="Exit" />
-                        </ComboBox>
-                        <ComboBox x:Name="RuntDirCombo" MinWidth="88" SelectedIndex="0" Visibility="Collapsed">
-                            <ComboBoxItem Content="Positive" />
-                            <ComboBoxItem Content="Negative" />
-                        </ComboBox>
-                    </StackPanel>
-
+                    <!-- R67: file actions (moved out of the trigger row) -->
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                     <Button Content="Open .enfcap…" MinWidth="104" Margin="20,0,0,0" Click="OnOpenCapture" />
 
                     <!-- Stage 4.9: data export (CSV/JSON) + reference-waveform
@@ -143,8 +106,7 @@
                     <TextBlock Text="Window = 10 × timebase; grid = 8 × 10 divisions; trigger centred."
                                VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
-
+                    </StackPanel>
                 <!-- Stage 4.4: cursors (A/B time · C/D voltage) -->
                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                     <CheckBox x:Name="CursorsVerticalCheck" Content="Cursors A/B (time)"
@@ -157,7 +119,6 @@
                 </StackPanel>
                 <TextBlock x:Name="CursorReadoutText" Margin="0,4,0,0" FontFamily="Consolas" FontSize="11.5"
                            TextWrapping="Wrap" />
-
                 <!-- Stage 4.5: display mode (Y-T · X-Y · Persistence) -->
                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                     <TextBlock Text="Display:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
@@ -181,60 +142,40 @@
                                Text="X-Y plots the Y channel against the X channel (Lissajous). Persistence paints hit counts, phosphor-style."
                                TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
-
                 <TextBlock x:Name="ConfigHint" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
-            </StackPanel>
-        </GroupBox>
-
-        <!-- ======================= Measurements ======================= -->
-        <GroupBox DockPanel.Dock="Bottom" Header="MEASUREMENTS" Margin="0,10,0,0">
-            <StackPanel>
-                <TextBlock x:Name="StatusText" FontFamily="Consolas" FontSize="11.5" />
-                <Grid x:Name="MeasurementGrid" Margin="0,6,0,0" />
-
-                <!-- Stage 4.6: DeepMeasure — per-cycle statistics over the
-                     whole data (rolling buffer since Run / last triggered
-                     window / full opened capture). -->
-                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <TextBlock Text="DeepMeasure:" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <ComboBox x:Name="DeepChannelCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0">
-                        <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
-                        <ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
-                    </ComboBox>
-                    <Button Content="Analyze" MinWidth="80" Margin="8,0,0,0" Click="OnDeepMeasure" />
                 </StackPanel>
-                <!-- Own row: a wrapping TextBlock inside a horizontal StackPanel
-                     gets infinite measure width and overflows the window. -->
-                <TextBlock x:Name="DeepMeasureSummary" Margin="0,4,0,0"
-                           FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
-                <ListView x:Name="DeepMeasureList" MaxHeight="140" Margin="0,6,0,0"
-                          FontFamily="Consolas" FontSize="11"
-                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                    <ListView.View>
-                        <GridView>
-                            <GridViewColumn Header="#" Width="46" DisplayMemberBinding="{Binding N}" />
-                            <GridViewColumn Header="frequency" Width="92" DisplayMemberBinding="{Binding Freq}" />
-                            <GridViewColumn Header="period" Width="82" DisplayMemberBinding="{Binding Period}" />
-                            <GridViewColumn Header="duty" Width="62" DisplayMemberBinding="{Binding Duty}" />
-                            <GridViewColumn Header="rise" Width="82" DisplayMemberBinding="{Binding Rise}" />
-                            <GridViewColumn Header="fall" Width="82" DisplayMemberBinding="{Binding Fall}" />
-                            <GridViewColumn Header="Vpp" Width="72" DisplayMemberBinding="{Binding Vpp}" />
-                            <GridViewColumn Header="mean" Width="72" DisplayMemberBinding="{Binding Mean}" />
-                        </GridView>
-                    </ListView.View>
-                </ListView>
-
-                <TextBlock Text="Rolling: measured on the live stream since Run. Triggered/file: measured on the shown window. Frequency/duty use the running mid-level; the first cycle carries a small startup error. No smoothing, no invented points."
-                           TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
-                           Foreground="{DynamicResource Brush.TextDim}" />
-            </StackPanel>
+            </DockPanel>
         </GroupBox>
 
-        <!-- ======================= Channel editors ======================= -->
-        <ScrollViewer DockPanel.Dock="Left" Width="322" VerticalScrollBarVisibility="Auto" Margin="0,10,10,10">
-            <StackPanel>
+        <!-- ======================= R67: status bar (always visible, was inside MEASUREMENTS) ======================= -->
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" FontFamily="Consolas" FontSize="11.5" Margin="0,8,0,0" />
 
+        <!-- ======================= R67: fill = tabbed options panel + splitter + chart ======================= -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="OptionsColumn" Width="0" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Options panel: CH 1-4 / TRIGGER / MEASURE tabs, resizable via the
+                 splitter, hidden by default (the chart owns the window). -->
+            <Border x:Name="OptionsPanel" Grid.Column="0" Margin="0,10,0,0"
+                    Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="3" Visibility="Collapsed">
+                <DockPanel>
+                    <UniformGrid DockPanel.Dock="Top" Columns="3" Margin="6,6,6,4">
+                        <Button x:Name="TabChannelsButton" MinHeight="30" Margin="0,0,4,0" Click="OnSelectTabChannels"
+                                Content="CH 1-4" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" />
+                        <Button x:Name="TabTriggerButton" MinHeight="30" Margin="0,0,4,0" Click="OnSelectTabTrigger"
+                                Content="TRIGGER" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" />
+                        <Button x:Name="TabMeasureButton" MinHeight="30" Click="OnSelectTabMeasure"
+                                Content="MEASURE" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" />
+                    </UniformGrid>
+                    <Grid>
+                        <ScrollViewer x:Name="ChannelsTab" VerticalScrollBarVisibility="Auto" Margin="6,0,6,6">
+                            <StackPanel>
                 <GroupBox Header="CH1">
                     <StackPanel>
                         <CheckBox x:Name="Ch1Enable" Content="Enabled" IsChecked="True"
@@ -642,11 +583,118 @@
                         </Grid>
                     </StackPanel>
                 </GroupBox>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="TriggerTab" VerticalScrollBarVisibility="Auto"
+                                      Margin="6,0,6,6" Visibility="Collapsed">
+                            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="Trigger:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
+                    <ComboBox x:Name="TrigTypeCombo" MinWidth="96" SelectedIndex="0" SelectionChanged="OnTrigTypeChanged">
+                        <ComboBoxItem Content="Edge" />
+                        <ComboBoxItem Content="Pulse width" />
+                        <ComboBoxItem Content="Window" />
+                        <ComboBoxItem Content="Runt" />
+                    </ComboBox>
+                    <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                        <ComboBoxItem Content="CH1" />
+                        <ComboBoxItem Content="CH2" />
+                        <ComboBoxItem Content="CH3" />
+                        <ComboBoxItem Content="CH4" />
+                    </ComboBox>
+                    <ComboBox x:Name="TrigEdgeCombo" MinWidth="84" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                        <ComboBoxItem Content="Rising" />
+                        <ComboBoxItem Content="Falling" />
+                        <ComboBoxItem Content="Both" />
+                    </ComboBox>
+                    <TextBlock Text="Level:" VerticalAlignment="Center" Margin="10,0,6,0" />
+                    <TextBox x:Name="TrigLevelBox" Width="72" Text="0" TextChanged="OnAcquisitionConfigChanged" />
+                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
+                </StackPanel>
+                <!-- Stage 4.3: per-type trigger controls (visibility set in code) -->
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <StackPanel x:Name="PulseTrigPanel" Orientation="Horizontal" Visibility="Collapsed">
+                        <TextBlock Text="Pulse:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <ComboBox x:Name="PulseCondCombo" MinWidth="88" SelectedIndex="0">
+                            <ComboBoxItem Content="&lt;" />
+                            <ComboBoxItem Content="&gt;" />
+                            <ComboBoxItem Content="in range" />
+                            <ComboBoxItem Content="out of range" />
+                        </ComboBox>
+                        <TextBox x:Name="PulseMinBox" Width="60" Margin="6,0,0,0" Text="0.0001" />
+                        <TextBlock x:Name="PulseMaxLabel" Text=".." VerticalAlignment="Center" Margin="4,0,4,0" Visibility="Collapsed" />
+                        <TextBox x:Name="PulseMaxBox" Width="60" Text="0.001" Visibility="Collapsed" />
+                        <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
+                    </StackPanel>
+                    <StackPanel x:Name="BandTrigPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="12,0,0,0">
+                        <TextBlock Text="Lower:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBox x:Name="TrigLowerBox" Width="60" Text="0.1" />
+                        <TextBlock Text="Upper:" VerticalAlignment="Center" Margin="8,0,6,0" />
+                        <TextBox x:Name="TrigUpperBox" Width="60" Text="0.7" />
+                        <TextBlock x:Name="WindowEventLabel" Text="on:" VerticalAlignment="Center" Margin="10,0,6,0" Visibility="Collapsed" />
+                        <ComboBox x:Name="WindowEventCombo" MinWidth="76" SelectedIndex="0" Visibility="Collapsed">
+                            <ComboBoxItem Content="Enter" />
+                            <ComboBoxItem Content="Exit" />
+                        </ComboBox>
+                        <ComboBox x:Name="RuntDirCombo" MinWidth="88" SelectedIndex="0" Visibility="Collapsed">
+                            <ComboBoxItem Content="Positive" />
+                            <ComboBoxItem Content="Negative" />
+                        </ComboBox>
+                    </StackPanel>
+                    </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="MeasureTab" VerticalScrollBarVisibility="Auto"
+                                      Margin="6,0,6,6" Visibility="Collapsed">
+                            <StackPanel>
+                <Grid x:Name="MeasurementGrid" Margin="0,6,0,0" />
 
-            </StackPanel>
-        </ScrollViewer>
+                <!-- Stage 4.6: DeepMeasure — per-cycle statistics over the
+                     whole data (rolling buffer since Run / last triggered
+                     window / full opened capture). -->
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <TextBlock Text="DeepMeasure:" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <ComboBox x:Name="DeepChannelCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0">
+                        <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
+                        <ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
+                    </ComboBox>
+                    <Button Content="Analyze" MinWidth="80" Margin="8,0,0,0" Click="OnDeepMeasure" />
+                </StackPanel>
+                <!-- Own row: a wrapping TextBlock inside a horizontal StackPanel
+                     gets infinite measure width and overflows the window. -->
+                <TextBlock x:Name="DeepMeasureSummary" Margin="0,4,0,0"
+                           FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
+                <ListView x:Name="DeepMeasureList" MaxHeight="140" Margin="0,6,0,0"
+                          FontFamily="Consolas" FontSize="11"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="#" Width="46" DisplayMemberBinding="{Binding N}" />
+                            <GridViewColumn Header="frequency" Width="92" DisplayMemberBinding="{Binding Freq}" />
+                            <GridViewColumn Header="period" Width="82" DisplayMemberBinding="{Binding Period}" />
+                            <GridViewColumn Header="duty" Width="62" DisplayMemberBinding="{Binding Duty}" />
+                            <GridViewColumn Header="rise" Width="82" DisplayMemberBinding="{Binding Rise}" />
+                            <GridViewColumn Header="fall" Width="82" DisplayMemberBinding="{Binding Fall}" />
+                            <GridViewColumn Header="Vpp" Width="72" DisplayMemberBinding="{Binding Vpp}" />
+                            <GridViewColumn Header="mean" Width="72" DisplayMemberBinding="{Binding Mean}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
 
-        <!-- ======================= Chart (fills remaining space) ======================= -->
+                <TextBlock Text="Rolling: measured on the live stream since Run. Triggered/file: measured on the shown window. Frequency/duty use the running mid-level; the first cycle carries a small startup error. No smoothing, no invented points."
+                           TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <GridSplitter x:Name="OptionsSplitter" Grid.Column="1" Width="4" Margin="2,10,2,0"
+                          HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="#FF3A3A42" Visibility="Collapsed" />
+
+            <!-- Chart (fills remaining space; R67: the knob is OUT of the chart) -->
         <Grid>
             <!-- Stage 4.5: Y-T/X-Y use the line chart; Persistence swaps in
                  the heatmap (phosphor-style hit histogram). -->
@@ -655,15 +703,6 @@
             <!-- R66: full navigation toolbar, overlaid top-right. -->
             <charting:ZoomToolbar x:Name="ScopeZoomBar" HorizontalAlignment="Right"
                                   VerticalAlignment="Top" Margin="0,8,8,0" />
-            <!-- R66: the s/div KNOB overlays the chart's left edge — a real
-                 bench instrument's control, sized properly (96 px), never
-                 inside a toolbar row again. Drag up/down, wheel, Up/Down,
-                 Shift = fine. -->
-            <Border HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0"
-                    Background="#C8232329" BorderBrush="#FF3A3A42" BorderThickness="1"
-                    CornerRadius="6" Padding="10,8">
-                <controls:KnobControl x:Name="SdivKnob" Label="s/div" Unit="s" DialSize="96" />
-            </Border>
             <!-- R66: LIVE / ZOOMED state — click to resume the live window. -->
             <Button x:Name="ViewModeBadge" HorizontalAlignment="Left" VerticalAlignment="Top"
                     Margin="8,8,0,0" MinWidth="96" MinHeight="32" Click="OnResumeLive"
@@ -672,6 +711,7 @@
                     Foreground="{DynamicResource Brush.Success}"
                     BorderBrush="{DynamicResource Brush.Border}"
                     ToolTip="The view follows the live acquisition. Zoom or pan to inspect the captured buffer; click here to resume live." />
+        </Grid>
         </Grid>
 
     </DockPanel>

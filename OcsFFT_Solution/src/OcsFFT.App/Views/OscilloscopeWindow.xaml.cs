@@ -167,6 +167,11 @@ namespace Enf.OcsFFT.App.Views
         // per-tick live X window writes are suspended).
         private bool _viewLocked;
 
+        // R67: the rolling live window = 10 x s/div (the knob is LIVE now).
+        private double _rollingWindowSeconds = 2e-3;
+        // R67: debounced re-arm when the timebase knob turns in Triggered mode.
+        private readonly DispatcherTimer _rearmTimer = new DispatcherTimer();
+
         public OscilloscopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
@@ -178,8 +183,22 @@ namespace Enf.OcsFFT.App.Views
             // is kept. R66: the knob overlays the chart's left edge at a
             // proper 96 px; the toolbar is the full navigation set.
             SdivKnob.Configure(KnobLadder.FromSequence125(1e-6, 1.0), 2e-4);
-            SdivKnob.ValueChanged += delegate { OnAcquisitionConfigChanged(null, null); };
+            SdivKnob.ValueChanged += delegate { OnTimebaseKnobChanged(); };
             ScopeZoomBar.Target = ScopeChart;
+
+            // R67: turning the timebase while Triggered-runs re-arms once the
+            // drag settles (400 ms) instead of stopping and waiting for Run.
+            _rearmTimer.Interval = TimeSpan.FromMilliseconds(400);
+            _rearmTimer.Tick += delegate
+            {
+                _rearmTimer.Stop();
+                if (_running && _triggerMode)
+                {
+                    bool single = _singleShot;
+                    Stop(null);
+                    StartTriggered(single);
+                }
+            };
 
             // R66: live-view lock. The first user zoom/pan (toolbar, wheel,
             // rubber band, minimap drag) freezes the per-tick X window so
@@ -331,7 +350,9 @@ namespace Enf.OcsFFT.App.Views
             // A reconfiguration is a new view: resume live following.
             _viewLocked = false;
             UpdateViewBadge();
-            ScopeChart.SetAxisAutoRange(_triggerMode ? false : true, AutoScaleY);
+            // R67: X auto only in X-Y (a values axis). Y-T is window-driven:
+            // rolling re-pins 10 x s/div per tick, triggered sets per result.
+            ScopeChart.SetAxisAutoRange(DisplayMode == 1, AutoScaleY);
             if (!AutoScaleY)
             {
                 ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
@@ -369,6 +390,82 @@ namespace Enf.OcsFFT.App.Views
                 ScopeChart.ZoomExtents();   // stopped: fit what was captured
             }
             // running: the next stream tick re-pins the live window
+        }
+
+        // ------------------------------------------------------------------
+        // R67: the timebase knob is LIVE (a bench scope's s/div): rolling
+        // re-pins its window on the next tick; triggered re-arms (debounced).
+        // ------------------------------------------------------------------
+        private void OnTimebaseKnobChanged()
+        {
+            if (SdivKnob == null) return;   // during InitializeComponent
+            _rollingWindowSeconds = 10.0 * SdivKnob.Value;
+            _displayWindowSamples = (int)WindowSamples(_activeSampleRate);
+            if (_viewLocked)
+            {
+                _viewLocked = false;        // turning the knob = back to live
+                UpdateViewBadge();
+            }
+            if (_running)
+            {
+                if (_triggerMode)
+                {
+                    _rearmTimer.Stop();
+                    _rearmTimer.Start();
+                }
+                else
+                {
+                    ConfigHint.Text = "Timebase " + KnobFormat.Engineering(SdivKnob.Value, "s")
+                        + "/div \u2014 live.";
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // R67: collapsible panels + the tabbed options panel.
+        // ------------------------------------------------------------------
+        private void OnToggleOptionsPanel(object sender, RoutedEventArgs e)
+        {
+            if (OptionsPanel == null) return;   // during InitializeComponent
+            bool open = OptionsPanel.Visibility != Visibility.Visible;
+            OptionsPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            OptionsSplitter.Visibility = OptionsPanel.Visibility;
+            OptionsColumn.Width = open ? new GridLength(330) : new GridLength(0);
+            OptionsPanelToggle.Content = open ? "\u2715 Options" : "\u2630 Options";
+        }
+
+        private void OnToggleAcqPanel(object sender, RoutedEventArgs e)
+        {
+            if (AcqPanel == null) return;
+            bool open = AcqPanel.Visibility != Visibility.Visible;
+            AcqPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            AcqPanelToggle.Content = open ? "\u2699 Horizontal \u25B4" : "\u2699 Horizontal \u25BE";
+        }
+
+        private void OnSelectTabChannels(object sender, RoutedEventArgs e)
+        {
+            SelectOptionsTab(0);
+        }
+
+        private void OnSelectTabTrigger(object sender, RoutedEventArgs e)
+        {
+            SelectOptionsTab(1);
+        }
+
+        private void OnSelectTabMeasure(object sender, RoutedEventArgs e)
+        {
+            SelectOptionsTab(2);
+        }
+
+        private void SelectOptionsTab(int index)
+        {
+            if (ChannelsTab == null) return;   // during InitializeComponent
+            ChannelsTab.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+            TriggerTab.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+            MeasureTab.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+            TabChannelsButton.FontWeight = index == 0 ? FontWeights.Bold : FontWeights.Normal;
+            TabTriggerButton.FontWeight = index == 1 ? FontWeights.Bold : FontWeights.Normal;
+            TabMeasureButton.FontWeight = index == 2 ? FontWeights.Bold : FontWeights.Normal;
         }
 
         // ==================================================================
@@ -840,6 +937,24 @@ namespace Enf.OcsFFT.App.Views
                     _deepBuffer[ch].RemoveRange(0, _deepBuffer[ch].Count - DeepBufferCap);
                 }
                 _fps.AddPoints(chunk.Length);
+            }
+
+            // R67: rolling Y-T = a LIVE window of 10 x s/div pinned to the
+            // newest sample (the knob works in real time now). A user zoom
+            // suspends it (the badge shows ZOOMED; the minimap still runs).
+            if (DisplayMode == 0 && !_viewLocked)
+            {
+                for (int ch = 0; ch < _sources.Length; ch++)
+                {
+                    if (_sources[ch] == null) continue;
+                    double latestX, spanSeconds;
+                    if (ScopeChart.TryGetDrawnWindow(ch, out latestX, out spanSeconds))
+                    {
+                        ScopeChart.SetXRange(latestX - _rollingWindowSeconds,
+                            latestX + 1.0 / _activeSampleRate);
+                        break;
+                    }
+                }
             }
 
             if (DisplayMode == 1) RenderXy();
