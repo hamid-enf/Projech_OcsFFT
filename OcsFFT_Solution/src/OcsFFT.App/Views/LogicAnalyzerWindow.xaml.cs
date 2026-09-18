@@ -17,6 +17,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Signals.Decoders;
 

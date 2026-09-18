@@ -501,6 +501,62 @@ def check_charting_tags_resolve():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 18. A project type used by bare name needs its namespace in scope (using
+#     directive, enclosing-namespace chain, or full qualification).
+#     R60a: LogicAnalyzerWindow used ChannelCatalog three times without
+#     'using Enf.OcsFFT.Core.Channels;' -- ENF's Rebuild is the first real
+#     compile (the sandbox has no .NET compiler), and it caught it. This
+#     check must catch that class of error first from now on.
+#
+#     Only unambiguous USE shapes count (Type.member, new Type, typeof(Type),
+#     Type[ / generic argument / Type ident declarations, is/as, casts):
+#     a member that merely SHARES a name with a type (Workbench's
+#     LogicAnalyzer const, Licensing's FeatureId members) is not a use.
+# ---------------------------------------------------------------------------
+def check_type_usings():
+    # type name -> namespaces that declare it (project sources only)
+    decls = {}
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        code = read_text(path).decode("utf-8-sig")
+        ns_match = re.search(r"^\s*namespace\s+([\w.]+)", code, re.M)
+        ns = ns_match.group(1) if ns_match else ""
+        stripped = "".join(c for _kind, c in scan_csharp(code))
+        for decl in re.finditer(r"\b(?:class|struct|interface|enum)\s+(\w+)", stripped):
+            decls.setdefault(decl.group(1), set()).add(ns)
+    # names declared in more than one namespace are ambiguous -> skip them
+    unique = dict((t, sorted(nss)[0]) for t, nss in decls.items() if len(nss) == 1)
+
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        code = read_text(path).decode("utf-8-sig")
+        ns_match = re.search(r"^\s*namespace\s+([\w.]+)", code, re.M)
+        own_ns = ns_match.group(1) if ns_match else ""
+        stripped = "".join(c for _kind, c in scan_csharp(code))
+        for type_name, ns in sorted(unique.items()):
+            # visible through the enclosing-namespace chain, or imported
+            if ns == own_ns or own_ns.startswith(ns + "."):
+                continue
+            if ("using %s;" % ns) in stripped:
+                continue
+            t = re.escape(type_name)
+            use = re.compile(
+                r"(?<![\w.])" + t + r"\s*\.[A-Za-z_]"                 # T.member
+                r"|(?<![\w.])new\s+" + t + r"(?![\w.])"               # new T
+                r"|(?<![\w.])typeof\s*\(\s*" + t + r"(?![\w.])"       # typeof(T)
+                r"|(?<![\w.])" + t + r"\s*[\[<]"                   # T[ / T<
+                r"|(?<=[<,])\s*" + t + r"(?=[>,])"                    # <T, / <T>
+                r"|(?<![\w.])" + t + r"\s+\w+\s*(?=[;=,)(]|\sin\b)"   # T ident
+                r"|(?<![\w.])(?:is|as)\s+" + t + r"(?![\w.])"         # is/as T
+                r"|(?<![\w.])\(\s*" + t + r"\s*\)")                   # (T) cast
+            hit = use.search(stripped)
+            if hit:
+                problems.append(
+                    "%s uses %s (namespace %s) with no 'using %s;'"
+                    % (os.path.relpath(path, ROOT), type_name, ns, ns))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -519,6 +575,7 @@ CHECKS = [
     ("BCL usings", check_bcl_usings),
     ("App never references SciChart directly", check_app_scichart_boundary),
     ("App charting: tags resolve in Charting", check_charting_tags_resolve),
+    ("type uses carry their using", check_type_usings),
 ]
 
 

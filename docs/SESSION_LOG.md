@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 delivered (R60, awaiting hands-on)** — remaining: UART (6.2), I²C, SPI, pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | ENF: `git pull` → Rebuild → self-test (first line `build R60 · 2026-09-18 · phase 6 · stage 6.1`; **664/0 without the DLL, 686/0 reference DLL, 687/0 CMSIS DLL** — console 686/708/709; new section "Logic analyzer core (6.1)" = 23 checks; workbench catalogue now 8) → Logic Analyzer walkthrough (Capture each source · drag A/B markers · lane stats table · Decode with Activity) → 6.1 acceptance. Then Arena: 6.2 UART decoder. |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 delivered (R60a hotfix applied, awaiting hands-on)** — remaining: UART (6.2), I²C, SPI, pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | ENF: `git pull` → Rebuild (expect ZERO errors now — R60's three `ChannelCatalog` CS0103s were the missing using, fixed in R60a) → self-test (first line `build R60a · 2026-09-18 · phase 6 · stage 6.1`; **664/0 without the DLL, 686/0 reference DLL, 687/0 CMSIS DLL** — console 686/708/709; new section "Logic analyzer core (6.1)" = 23 checks; workbench catalogue now 8) → Logic Analyzer walkthrough (Capture each source · drag A/B markers · lane stats table · Decode with Activity) → 6.1 acceptance. Then Arena: 6.2 UART decoder. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1509,6 +1509,23 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 **Next session should**
 1. ENF hands-on: self-test; Logic Analyzer window — Capture (try all 4 sources, depths), drag A/B markers on D1 of the counter (readout snaps to edges: 2/6/10…µs, Δt = 4 µs, 1/Δt = 250 kHz), lane statistics table sanity, Decode → Activity rows.
 2. Arena: 6.2 — UART decoder over IDecoder (baud config, start/stop/data bits, inline + tabular dual view).
+
+---
+
+## Session 3.66 — 2026-09-18 — "R60a: three identical CS0103s — the one missing using"
+
+**ENF's R60 Rebuild stopped on three identical errors** — `The name 'ChannelCatalog' does not exist in the current context` — and because MSBuild reports every name-resolution error in one pass, that WAS the complete list: all three from LogicAnalyzerWindow.xaml.cs (lines 40/42/90), nothing else broken anywhere in the solution.
+
+**Root cause:** the new window uses `ChannelCatalog` (namespace `Enf.OcsFFT.Core.Channels`) but its using block missed `using Enf.OcsFFT.Core.Channels;` — DigitalScopeWindow, the file it was modeled on, has it; the copy dropped it. The sandbox has no .NET compiler, and the 17 static checks had no rule for "a type used without its namespace in scope".
+
+**Fix + the regression net:**
+1. One line — the using added, in the same grouped position as DigitalScopeWindow.
+2. **Static check #18 "type uses carry their using"**: maps every `class/struct/interface/enum` declaration in the solution to its namespace, then flags any bare type USE in a file whose enclosing-namespace chain doesn't cover it and which lacks the `using`. USE shapes only (`T.member`, `new T`, `typeof(T)`, `T[`/`T<`, generic argument, `T ident` declarations/params/foreach, `is/as`, casts) — a member that merely SHARES a name with a type (Workbench's `LogicAnalyzer` const, Licensing's `FeatureId.LogicAnalyzer`) is not a use, so zero false positives. Verified the honest way: run against the broken tree first — it flagged exactly the R60a error and nothing else; then the fix turned it green. Suite 17 → 18.
+3. BuildInfo **R60a**. No test changes — the counts stay **664/0 · 686/0 · 687/0** (console 686/708/709).
+
+**Next session should**
+1. ENF: pull (R60a) → Rebuild (zero errors expected) → the full 6.1 walkthrough from 3.65, unchanged.
+2. Arena: 6.2 — UART decoder over IDecoder once 6.1 is accepted.
 
 ---
 

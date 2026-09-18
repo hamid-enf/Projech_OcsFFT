@@ -51,3 +51,7 @@ libs/FFT_lib/*.exp
 # --- App-generated runtime data (never belongs in the repo) ---
 *.quarantine-*.json
 config.json.bak
+
+# Python tooling (static_checks cache)
+__pycache__/
+*.pyc
