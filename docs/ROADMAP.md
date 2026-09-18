@@ -224,7 +224,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 - [x] Pattern trigger delivered in 6.5; measurements between edges delivered in 6.1 (the edge-snapped A/B markers)
 - [x] Extension point design for future decoder plugins (Saleae HLA model as reference) — delivered in 6.1 (IDecoder/DecoderConfig/DecoderResult + ActivityDecoder)
 
-## Phase 7 — Workbench UX: the instrument face-lift ✅ **NEXT (ENF directive 2026-09-19)**
+## Phase 7 — Workbench UX: the instrument face-lift ✅ **COMPLETE (R65–R84, 2026-09-19)**
 
 **Goal:** every module gets a professional, graphical, TOUCH-FRIENDLY face — knobs like a real bench instrument, options that never squeeze the chart, charts that can be torn off and resized, zoom that stays usable at any scale. Basis: `research/OSC_SOFTWARE_UX_SCAN.md` (feature extraction from PicoScope 7, Saleae Logic 2, Digilent WaveForms, ADI Scopy + the Keysight/Tektronix/LeCroy gesture vocabulary). The serial console stays OUT OF SCOPE (accepted as-is).
 
@@ -262,7 +262,7 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 - [x] Stage 7.5 — Spectrogram/STFT UX: zoom-linked axes (R81: the new SPECTRUM SLICE panel under the heatmap shows the instantaneous spectrum at the amber time marker — its frequency axis mirrors the heatmap's visible Y range, so zooming the heatmap zooms the slice; its dB axis IS the colormap range, so the legend doubles as the slice's Y key), marker ergonomics (R81: dragging the time marker re-renders the slice live — drag across the chirp and watch the peak slide; the freq marker readout keeps its t/f/level line), colormap ergonomics (R81: one-click COLORMAP CHIPS — ENF / Magma / Viridis / Grayscale with gradient swatches; series palette + legend gradient swap together, dB range preserved).
 - [x] Stage 7.6 — Touch + shell pass: touch-mode toggle (R84: Settings → Appearance → Touch mode — implicit styles derived IN CODE from the current theme and merged after it, so buttons/boxes/combos grow to 40 px hit targets on any theme; persisted with the config, restored at startup, survives theme switches), touch knob behaviour (R65 already delivered it: the knob takes touch drags via WPF touch-to-mouse promotion + keyboard), pinch (R84: two-finger pinch on the time axis of every line/lane chart — the Keysight gesture; fingers apart = zoom in; touch-only, the mouse keeps wheel/rubber-band/toolbar), restored detached layout (R78/R79: DetachableHost tear-off + redock; cross-session layout persistence is a phase-8 candidate), responsive audit (R84: Oscilloscope/SignalLab/DigitalScope gained the MinWidth/MinHeight the other four windows already had — 1024×640 / 960×600; every option deck is dockable+collapsible and every table bounded, per the 7.0–7.1 shell).
 
-## Phase 8 — Robustness & data-flow hardening 🔲 (ENF directive 2026-09-19)
+## Phase 8 — Robustness & data-flow hardening 🔲 **NEXT (ENF directive 2026-09-19)**
 
 **Goal:** the self-test suite proved the engines RIGHT; this phase proves the PRODUCT UNBREAKABLE — real-time simulated data streams, fault injection, decoder fuzzing, overlap/switch soak, crash-safe UX, measured UI responsiveness. Reliability and accuracy at industrial grade.
 
