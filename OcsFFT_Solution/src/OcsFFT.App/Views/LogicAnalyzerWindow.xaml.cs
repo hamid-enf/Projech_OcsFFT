@@ -34,6 +34,7 @@ namespace Enf.OcsFFT.App.Views
         private LogicCapture _capture;
         private readonly IDecoder[] _decoders =
             { new ActivityDecoder(), new UartDecoder(), new I2cDecoder(), new SpiDecoder() };
+        private readonly ComboBox[] _triggerQualifiers = new ComboBox[ChannelCatalog.DigitalInputCount];
 
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
@@ -62,6 +63,31 @@ namespace Enf.OcsFFT.App.Views
             // lesson). The handler no-ops until a capture exists.
             MarkerCheck.IsChecked = true;
             LaneChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); };
+
+            // Pattern trigger qualifiers (6.5): one small combo per lane,
+            // X/0/1/↑/↓, built here (the DigitalScope lane-row pattern).
+            // No handlers — the pattern is read at Capture time only.
+            var dimBrush = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush;
+            string[] qualifiers = { "X", "0", "1", "↑", "↓" };
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                TriggerLanes.Children.Add(new TextBlock
+                {
+                    Text = "D" + lane,
+                    FontSize = 10,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(lane == 0 ? 0 : 6, 0, 2, 0),
+                    Foreground = dimBrush
+                });
+                var combo = new ComboBox { MinWidth = 42, FontSize = 11 };
+                foreach (string q in qualifiers)
+                {
+                    combo.Items.Add(q);
+                }
+                combo.SelectedIndex = 0;
+                TriggerLanes.Children.Add(combo);
+                _triggerQualifiers[lane] = combo;
+            }
         }
 
         // ==================================================================
@@ -127,6 +153,53 @@ namespace Enf.OcsFFT.App.Views
                     break;
             }
 
+            // ------------------------------------------------------------------
+            // Pattern trigger (6.5): when armed and a lane is qualified, the
+            // capture is SLICED at the first match — t = 0 is the trigger
+            // moment. No match -> honest abort (the previous capture stays).
+            // All X -> not a condition: captured untriggered, hint says so.
+            // ------------------------------------------------------------------
+            if (TriggerCheck.IsChecked == true)
+            {
+                var pattern = new LogicPattern();
+                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                {
+                    var qualifier = (LogicQualifier)Math.Max(0, _triggerQualifiers[lane].SelectedIndex);
+                    if (qualifier != LogicQualifier.Ignore)
+                    {
+                        pattern.SetLane(lane, qualifier);
+                    }
+                }
+                if (pattern.IsEmpty)
+                {
+                    TriggerText.Text = "all X — captured untriggered";
+                }
+                else
+                {
+                    var fullCapture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount);
+                    int triggerIndex = LogicTrigger.Find(fullCapture, pattern, 0);
+                    if (triggerIndex < 0)
+                    {
+                        HintText.Text = "Trigger pattern not found in "
+                            + depth.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples — capture aborted (the previous capture is kept).";
+                        return;
+                    }
+                    var sliced = new uint[words.Length - triggerIndex];
+                    Array.Copy(words, triggerIndex, sliced, 0, sliced.Length);
+                    words = sliced;
+                    TriggerText.Text = "trigger @ sample "
+                        + triggerIndex.ToString(CultureInfo.InvariantCulture)
+                        + " · t = " + FormatSeconds(triggerIndex / Fs)
+                        + " · " + sliced.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " post-trigger samples";
+                }
+            }
+            else
+            {
+                TriggerText.Text = "untriggered";
+            }
+
             _capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount);
             LaneChart.BeginStream(Math.Max(100000, depth + 16));
             LaneChart.AppendStream(words, Fs);
@@ -135,7 +208,7 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.ClearDecoderBands();
 
             FillLaneStatistics();
-            HintText.Text = "Captured " + depth.ToString("N0", CultureInfo.InvariantCulture)
+            HintText.Text = "Captured " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples @ 1 MS/s — " + sourceName + ". Drag the A/B markers; they snap to the selected lane's edges.";
 
             if (MarkerCheck.IsChecked == true)

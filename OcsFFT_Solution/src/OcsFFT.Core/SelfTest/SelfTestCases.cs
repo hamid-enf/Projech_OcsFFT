@@ -5285,4 +5285,138 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // =====================================================================
+    // Pattern trigger (stage 6.5) — every expectation below was verified by
+    // the Python mirror (mirror65) BEFORE the C# existed. Qualifiers:
+    // X (ignore), 0, 1, ↑ (rising), ↓ (falling); a match needs EVERY
+    // qualified lane to hold at the SAME sample; edge qualifiers never
+    // match at the capture's first sample (the 6.1 edge rule).
+    // =====================================================================
+    internal static class LogicTriggerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Pattern trigger (6.5)");
+
+            const double Fs = 1000000.0;
+
+            // Streams (mirror65's A..E):
+            // A: D0 high from 5, D1 always low.   B: D0 high from 0 forever.
+            // C: D0 high 0..5, low from 6.        D: D1 rises at 7, D2 high 6..9.
+            // E: D0 high 3..6, D1 high 8..12 (disjoint).
+            var a = new uint[16];
+            for (int i = 5; i < 16; i++) a[i] |= 1u;
+            var b = new uint[16];
+            for (int i = 0; i < 16; i++) b[i] |= 1u;
+            var c = new uint[16];
+            for (int i = 0; i < 6; i++) c[i] |= 1u;
+            var d = new uint[16];
+            for (int i = 7; i < 16; i++) d[i] |= 2u;
+            for (int i = 6; i < 10; i++) d[i] |= 4u;
+            var e = new uint[16];
+            for (int i = 3; i < 7; i++) e[i] |= 1u;
+            for (int i = 8; i < 13; i++) e[i] |= 2u;
+
+            var captureA = new LogicCapture(a, Fs, 10);
+
+            // ---- pattern object ------------------------------------------
+            var pattern = new LogicPattern();
+            SelfTest.Check(pattern.IsEmpty && pattern.QualifierOf(3) == LogicQualifier.Ignore,
+                "pattern defaults: all X, empty");
+            pattern.SetLane(3, LogicQualifier.High);
+            pattern.SetLane(5, LogicQualifier.Rising);
+            SelfTest.Check(!pattern.IsEmpty && pattern.QualifierOf(3) == LogicQualifier.High
+                && pattern.QualifierOf(5) == LogicQualifier.Rising
+                && pattern.QualifierOf(0) == LogicQualifier.Ignore,
+                "SetLane + QualifierOf read back, other lanes still X");
+            pattern.SetLane(3, LogicQualifier.Low);
+            SelfTest.Check(pattern.QualifierOf(3) == LogicQualifier.Low,
+                "SetLane overwrites");
+
+            // ---- validation ------------------------------------------------
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { new LogicPattern().SetLane(-1, LogicQualifier.High); },
+                "SetLane rejects lane -1");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { new LogicPattern().SetLane(10, LogicQualifier.High); },
+                "SetLane rejects lane 10");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { LogicTrigger.Find(captureA, new LogicPattern(), 0); },
+                "an all-X pattern is not a condition -> ArgumentException");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate
+                {
+                    var p = new LogicPattern();
+                    p.SetLane(0, LogicQualifier.High);
+                    LogicTrigger.Find(captureA, p, -1);
+                },
+                "Find rejects from < 0");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { LogicTrigger.Find(null, new LogicPattern(), 0); },
+                "Find rejects a null capture");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate
+                {
+                    var p = new LogicPattern();
+                    p.SetLane(0, LogicQualifier.High);
+                    LogicTrigger.Find(captureA, null, 0);
+                },
+                "Find rejects a null pattern");
+
+            // ---- level patterns ---------------------------------------------
+            var level = new LogicPattern();
+            level.SetLane(0, LogicQualifier.High);
+            level.SetLane(1, LogicQualifier.Low);
+            SelfTest.Check(LogicTrigger.Find(captureA, level, 0) == 5,
+                "level pattern D0=1 & D1=0 -> first match at 5");
+            var onlyD0 = new LogicPattern();
+            onlyD0.SetLane(0, LogicQualifier.High);
+            SelfTest.Check(LogicTrigger.Find(captureA, onlyD0, 0) == 5,
+                "don't-care lanes are ignored (D0=1 only -> 5)");
+            SelfTest.Check(LogicTrigger.Find(new LogicCapture(b, Fs, 10), onlyD0, 0) == 0,
+                "a level pattern may match at sample 0");
+
+            // ---- edge patterns ------------------------------------------------
+            var rising = new LogicPattern();
+            rising.SetLane(0, LogicQualifier.Rising);
+            SelfTest.Check(LogicTrigger.Find(captureA, rising, 0) == 5,
+                "D0 rising -> 5");
+            SelfTest.Check(LogicTrigger.Find(new LogicCapture(b, Fs, 10), rising, 0) == -1,
+                "the capture's first sample is never an edge (stream starting high -> -1)");
+            var falling = new LogicPattern();
+            falling.SetLane(0, LogicQualifier.Falling);
+            SelfTest.Check(LogicTrigger.Find(new LogicCapture(c, Fs, 10), falling, 0) == 6,
+                "D0 falling -> 6");
+
+            // ---- combined edge + level -------------------------------------------
+            var combo = new LogicPattern();
+            combo.SetLane(1, LogicQualifier.Rising);
+            combo.SetLane(2, LogicQualifier.High);
+            SelfTest.Check(LogicTrigger.Find(new LogicCapture(d, Fs, 10), combo, 0) == 7,
+                "D1 rising & D2 high -> 7 (all qualifiers at the SAME sample)");
+
+            // ---- search control ------------------------------------------------------
+            SelfTest.Check(LogicTrigger.Find(captureA, onlyD0, 6) == 6,
+                "from skips earlier matches (from=6 -> 6)");
+            var d9 = new LogicPattern();
+            d9.SetLane(9, LogicQualifier.High);
+            SelfTest.Check(LogicTrigger.Find(captureA, d9, 0) == -1,
+                "pattern that never holds -> -1 (nothing invented)");
+            var and = new LogicPattern();
+            and.SetLane(0, LogicQualifier.High);
+            and.SetLane(1, LogicQualifier.High);
+            SelfTest.Check(LogicTrigger.Find(new LogicCapture(e, Fs, 10), and, 0) == -1,
+                "disjoint high ranges: the AND never holds -> -1");
+            SelfTest.Check(LogicTrigger.Find(captureA, onlyD0, 16) == -1,
+                "from beyond the capture -> -1 (honest)");
+
+            // ---- qualifier outside the capture ----------------------------------------
+            var outside = new LogicPattern();
+            outside.SetLane(5, LogicQualifier.High);
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { LogicTrigger.Find(new LogicCapture(a, Fs, 2), outside, 0); },
+                "a qualifier on a lane the capture does not carry -> config error, never silently ignored");
+        }
+    }
+
 }

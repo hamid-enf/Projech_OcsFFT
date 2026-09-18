@@ -1,4 +1,4 @@
-# ENF OcsFFT — Session Log (continuity file)
+﻿# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1–6.4 ✅ ACCEPTED (6.4 on 2026-09-19, R63a clean)** — last core item: 6.5 pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | Arena: stage 6.5 — the pattern trigger (per-lane qualifiers X/0/1/↑/↓, capture starts at the first match; the last core item of phase 6). Then ENF: `git pull` → Rebuild → self-test + trigger walkthrough. |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1–6.4 ✅ · 6.5 pattern trigger delivered (R64, awaiting hands-on) — the LAST core item of phase 6; its acceptance CLOSES phase 6** · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | ENF: `git pull` (R64) → Rebuild → self-test (first line `build R64 · 2026-09-19 · phase 6 · stage 6.5`; **735/0 no DLL · 757/0 reference DLL · 758/0 CMSIS DLL in-app, console 757/779/780**; new section "Pattern trigger (6.5)" = 21 checks) → trigger walkthrough (below). Then Arena: phase-6 wrap-up + status refresh. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1645,6 +1645,20 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 
 **Next session should**
 1. Arena: 6.5 — the pattern trigger over LogicCapture (per-lane qualifiers, capture starts at the first match).
+
+---
+
+## Session 3.76 — 2026-09-19 — "R64: stage 6.5 — the pattern trigger, the last core item of phase 6"
+
+**Delivered in one round, mirror-first as always.**
+
+1. **Core** (`Signals/LogicTrigger.cs`): `LogicQualifier` X/0/1/↑/↓ · `LogicPattern` (all-X is a config error — a trigger needs a condition) · `LogicTrigger.Find(capture, pattern, from)` → the first sample where EVERY qualified lane holds simultaneously, or −1. Levels may match at the search start (sample 0 included); edge qualifiers need a predecessor (the 6.1 rule — the first sample is never an edge). A qualifier on a lane the capture does not carry is a config error, never silently ignored — that honesty rule was born in the mirror: mid-stage, while writing the C#, the question surfaced, the mirror got the check FIRST (19 green), then the C#.
+2. **Window:** a trigger row — checkbox + ten per-lane qualifier combos (X/0/1/↑/↓) built in the constructor (the DigitalScope lane-row pattern; no handlers, so nothing fires during InitializeComponent). Armed + qualified: the capture is SLICED at the first match — **t = 0 is the trigger moment** — and the readout shows the raw match index/time + post-trigger count. No match → honest abort, previous capture kept. All X → captured untriggered with a hint.
+3. **Verification:** mirror65 (19 checks) green before the C#; the second pass transcribed the SHIPPED C# AND the C# test's exact streams and configs (the R63a lesson applied) — all 21 expectations hold. `LogicTriggerTests` +21; suite expectations **735/0 · 757/0 · 758/0 in-app (console 757/779/780)**. BuildInfo R64; static_checks 18/18.
+
+**Next session should**
+1. ENF: pull (R64) → Rebuild → self-test → the trigger walkthrough (Logic Analyzer window): tick **pattern trigger**, set lane D2 = **1**, source **Walking one**, Capture → `trigger @ sample 2 · t = 2 µs · 9,998 post-trigger samples`, the chart now STARTS with D2 high (t = 0 is the trigger); then D9 = **↑** with Walking one → `trigger @ sample 9 · t = 9 µs`; then the abort path: source **Counter**, depth 1,000, set ALL TEN lanes = 1 (the counter never reaches 1023 in 1,000 samples) → "pattern not found … capture aborted", the previous capture stays; untick the trigger → "untriggered", full capture returns. Sanity: with the trigger armed, A/B markers and decoders all work on the sliced capture exactly as before.
+2. Arena: 6.5 acceptance CLOSES phase 6 — then the phase-6 wrap-up (status refresh, roadmap check that every item is checked).
 
 ---
 

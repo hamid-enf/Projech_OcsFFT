@@ -42,6 +42,18 @@
                     <Button x:Name="CaptureButton" Content="Capture" MinWidth="92" Margin="16,0,0,0" Click="OnCapture" />
                     <Button x:Name="ClearButton" Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
                 </StackPanel>
+                <!-- Pattern trigger (stage 6.5): ten per-lane qualifier combos
+                     (X/0/1/↑/↓) are generated in the constructor. The checkbox
+                     carries NO handler — it is only read at Capture time. -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <CheckBox x:Name="TriggerCheck" Content="pattern trigger" VerticalAlignment="Center"
+                              ToolTip="Capture starts at the FIRST sample where the lane pattern matches. X = don't care, 0/1 = levels, ↑/↓ = edges (the capture's first sample is never an edge)." />
+                    <TextBlock Text="lanes:" Margin="12,0,6,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <StackPanel x:Name="TriggerLanes" Orientation="Horizontal" />
+                    <TextBlock x:Name="TriggerText" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="11"
+                               FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="untriggered" />
+                </StackPanel>
                 <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
