@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -557,6 +557,28 @@ def check_type_usings():
     return problems
 
 
+def check_tick_handlers():
+    """R66a: every 'DispatcherTimer.Tick += OnX(...)' handler must match
+    EventHandler — (object sender, EventArgs e). The R66 build broke on
+    exactly this: a parameterless OnOverviewTimer killed the whole
+    Charting assembly (and every chart tag in App with it)."""
+    import re
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        src = read_text(path).decode("utf-8-sig", "replace")
+        for m in re.finditer(r"\.Tick\s*\+=\s+(?:new\s+EventHandler\()?On(\w+)\)?;", src):
+            name = m.group(1)
+            sig = re.search(r"private void On" + name + r"\(([^)]*)\)", src)
+            if not sig:
+                problems.append("%s: On%s wired to .Tick but not found" % (path, name))
+                continue
+            params = [x.strip() for x in sig.group(1).split(",") if x.strip()]
+            if params != ["object sender", "EventArgs e"]:
+                problems.append("%s: On%s must be (object sender, EventArgs e), got (%s)"
+                                % (path, name, sig.group(1)))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -576,6 +598,7 @@ CHECKS = [
     ("App never references SciChart directly", check_app_scichart_boundary),
     ("App charting: tags resolve in Charting", check_charting_tags_resolve),
     ("type uses carry their using", check_type_usings),
+    ("DispatcherTimer.Tick handlers are EventHandler", check_tick_handlers),
 ]
 
 

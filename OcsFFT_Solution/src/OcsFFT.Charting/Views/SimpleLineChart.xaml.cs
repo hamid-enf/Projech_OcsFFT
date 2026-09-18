@@ -828,7 +828,7 @@ namespace Enf.OcsFFT.Charting.Views
             else _navX.SetRegion(lo, hi - lo);
         }
 
-        private void OnOverviewTimer()
+        private void OnOverviewTimer(object sender, EventArgs e)
         {
             UpdateNavRegion();
             RedrawOverview();

@@ -1744,6 +1744,16 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 ---
 
+## Session 3.81 — 2026-09-19 — "R66a: the build fix — a parameterless Tick handler killed the Charting assembly"
+
+**The ENF run found it (8 errors):** `No overload for 'OnOverviewTimer' matches delegate 'EventHandler'` ×2 — I wrote `private void OnOverviewTimer()` (parameterless) but wired it to `DispatcherTimer.Tick`, which is `EventHandler` = `(object, EventArgs)`. The other 6 errors ("The tag 'DigitalLaneChart'/'SimpleLineChart'/'SimpleHeatmapChart' does not exist in XML namespace…") were pure cascade: the Charting assembly failed to build, so every chart tag in the App XAMLs stopped resolving.
+
+**Fixed in R66a:** both facades now `private void OnOverviewTimer(object sender, EventArgs e)`. A full signature audit of all 23 `+= OnX` event wirings across the R66 files: all correct (the bug was the only one). **Regression guard added:** static_checks #19 "DispatcherTimer.Tick handlers are EventHandler" (audits every `.Tick += OnX` in the solution; the existing 10 wirings all pass). static_checks now 19/19. BuildInfo → R66a.
+
+**Lesson (the sandbox has no compiler — presence checks are not signature checks):** when wiring events by method-group, the signature must be verified against the delegate type at WRITE time; the verification matrix proved the handler EXISTED, never that it MATCHED. The new static check covers the exact class that shipped broken; broader handler-delegate matching would need the compiler (the ENF run IS that check).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
