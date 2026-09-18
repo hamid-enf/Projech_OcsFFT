@@ -5897,7 +5897,7 @@ namespace Enf.OcsFFT.Core
             // ---- clean stream: exact rate
             var clean = new StreamSimulatorConfig { Seed = 1, FramesPerSecond = 50.0 };
             List<SimulatedEvent> events = new StreamSimulator(clean).AdvanceTo(10.0);
-            SelfTest.CheckEqual(500, events.Count, "clean 10 s @ 50 fps = 500 frames");
+            SelfTest.CheckEqual(501, events.Count, "clean 10 s @ 50 fps = 501 frames (t = 0..10.0 inclusive)");
             bool ordered = true;
             bool noFaults = true;
             for (int i = 0; i < events.Count; i++)
@@ -5906,15 +5906,15 @@ namespace Enf.OcsFFT.Core
                 if (events[i].IsCorrupted || events[i].IsDuplicate || events[i].IsReordered
                     || events[i].IsDisconnect || events[i].IsReconnect) noFaults = false;
             }
-            SelfTest.Check(ordered && noFaults, "clean stream: sequences 0..499 in order, zero faults");
+            SelfTest.Check(ordered && noFaults, "clean stream: sequences 0..500 in order, zero faults");
 
             // ---- gaps: exact arithmetic (windows [2,2.5) [4.5,5) [7,7.5) [9.5,10) = 100 frames)
             var gapped = new StreamSimulatorConfig
             {
                 Seed = 1, FramesPerSecond = 50.0, GapEverySeconds = 2.0, GapSeconds = 0.5
             };
-            SelfTest.CheckEqual(400, new StreamSimulator(gapped).AdvanceTo(10.0).Count,
-                "gaps: 500 - 4 x 25 skipped = 400 frames");
+            SelfTest.CheckEqual(401, new StreamSimulator(gapped).AdvanceTo(10.0).Count,
+                "gaps: 501 - 4 x 25 skipped = 401 frames");
 
             // ---- disconnect schedule: exact events and skipped frames
             var choppy = new StreamSimulatorConfig
@@ -5937,7 +5937,7 @@ namespace Enf.OcsFFT.Core
             // ---- duplicate = 1.0: every frame exactly twice
             var dup = new StreamSimulatorConfig { Seed = 2, FramesPerSecond = 10.0, DuplicateRate = 1.0 };
             List<SimulatedEvent> dupEvents = new StreamSimulator(dup).AdvanceTo(2.0);
-            bool dupPattern = dupEvents.Count == 40;
+            bool dupPattern = dupEvents.Count == 42;   // 21 frames (t = 2.0 inclusive), each twice
             for (int i = 0; i + 1 < dupEvents.Count; i += 2)
             {
                 if (dupEvents[i].Sequence != dupEvents[i + 1].Sequence
@@ -5946,7 +5946,7 @@ namespace Enf.OcsFFT.Core
                     dupPattern = false;
                 }
             }
-            SelfTest.Check(dupPattern, "duplicate=1.0: seqs 0,0,1,1,...,19,19 flagged");
+            SelfTest.Check(dupPattern, "duplicate=1.0: seqs 0,0,1,1,...,20,20 flagged");
 
             // ---- reorder = 1.0: adjacent swaps
             var reorder = new StreamSimulatorConfig { Seed = 2, FramesPerSecond = 10.0, ReorderRate = 1.0 };
@@ -5954,13 +5954,13 @@ namespace Enf.OcsFFT.Core
             bool swapPattern = reorderEvents.Count == 20;
             for (int i = 0; i + 1 < reorderEvents.Count; i += 2)
             {
-                if (reorderEvents[i].Sequence != i / 2 + 1
-                    || reorderEvents[i + 1].Sequence != i / 2 || !reorderEvents[i + 1].IsReordered)
+                if (reorderEvents[i].Sequence != i + 1
+                    || reorderEvents[i + 1].Sequence != i || !reorderEvents[i + 1].IsReordered)
                 {
                     swapPattern = false;
                 }
             }
-            SelfTest.Check(swapPattern, "reorder=1.0: seqs 1,0,3,2,...,19,18 flagged");
+            SelfTest.Check(swapPattern, "reorder=1.0: seqs 1,0,3,2,...,19,18 flagged (the 21st frame stays held)");
 
             // ---- drop = 1.0: total silence
             var drop = new StreamSimulatorConfig { Seed = 3, FramesPerSecond = 10.0, DropRate = 1.0 };
@@ -6023,7 +6023,7 @@ namespace Enf.OcsFFT.Core
             {
                 throughDecoder.Push(ev.FrameBytes, 0, ev.FrameBytes.Length);
             }
-            SelfTest.CheckEqual(100, throughDecoder.FramesDecoded, "clean run: 100 frames decode end-to-end");
+            SelfTest.CheckEqual(101, throughDecoder.FramesDecoded, "clean run: 101 frames decode end-to-end (t = 0..2.0 inclusive)");
         }
 
         private static bool EventsEqual(List<SimulatedEvent> a, List<SimulatedEvent> b)

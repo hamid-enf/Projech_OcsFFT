@@ -2169,6 +2169,26 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.101 — 2026-09-19 — "R86: exact frame times — the self-test's first live catch (852/3)"
+
+**The ENF run of R85's self-test: 852 passed, 3 failed — all three in StreamSimulatorTests.** Phase 8 doing exactly its job: the suite caught its own author.
+
+1. **501 ≠ 500 and 401 ≠ 400 (two failures):** the documented contract is INCLUSIVE — `AdvanceTo(t)` drains events with time ≤ t — so 10 s @ 50 fps is frames 0..500 = **501**, and the gapped variant is 501 − 4×25 = **401**. My test constants were written against a t < 10 mental model (my Python pre-verification used `range(500)` — the error was mine, not the simulator's). The real engine flaw the run exposed: `_nextFrameAt += step` ACCUMULATION drifts, and bidirectionally — 20×0.1 → 2.0000000000000004 (past the boundary, frame excluded) but 500×0.02 → 9.999999999999876 (under it, frame INCLUDED — ENF's 501). Boundary inclusion must never depend on the drift direction.
+2. **reorder pattern (one failure):** pure test-formula bug — pair k sits at positions 2k/2k+1 with seqs 2k+1/2k, so position i expects seqs **i+1 and i**; I had transcribed `i/2+1` and `i/2` (the duplicate test's `i/2` is correct because ITS seq equals the pair index — same-shaped formula, different algebra; a copy-shape slip).
+
+**Fixed in R86:**
+- `StreamSimulator`: a `long _frameIndex`; `frameAt = _frameIndex / FramesPerSecond` (one rounding — 500/50 = 10.0, 20/10 = 2.0, 65/10 = 6.5, all exact); no accumulation anywhere on the frame schedule. Control events now WIN time ties (`controlAt <= frameAt`): a disconnect at t silences the frame at t (physically right), a reconnect at t is live for the frame at t.
+- Test constants → the inclusive contract: clean **501**, gaps **401**, duplicate **42** events (21 frames, t = 2.0 inclusive), decode-through **101**; the reorder formula → `i + 1` / `i` (count stays 20 — the 21st frame is held); names updated to state the contract. The disconnect test (54 + 3 + 3) is unchanged — its boundary landed drift-neutral before and is exact now.
+- Every corrected number re-derived in an exact-IEEE Python model of the new semantics BEFORE the edit (clean 501 · gaps 401 · disconnect 54 · dup 42 · reorder 20+held · through 101).
+
+**Ledger:** the first runtime catch of phase 8, and it is the house pattern again — the ENF run is the compiler the sandbox lacks. static_checks 23/23; verify71 green; BuildInfo → R86. Expected self-test: **855/0**.
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **855/0** (the three StreamSimulator lines green: 501 / 401 / the reorder pattern).
+2. Arena: 8.2 (decoder & trigger audit) or the UI smoke harness per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

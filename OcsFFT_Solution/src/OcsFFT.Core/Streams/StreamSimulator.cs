@@ -91,7 +91,7 @@ namespace Enf.OcsFFT.Core.Streams
     {
         private readonly StreamSimulatorConfig _config;
         private readonly Random _rng;
-        private double _nextFrameAt;
+        private long _frameIndex;   // R86: EXACT frame times = index / fps
         private double _nextDisconnectAt;
         private double _reconnectAt;
         private int _sequence;
@@ -123,7 +123,7 @@ namespace Enf.OcsFFT.Core.Streams
             }
             _config = config.Clone();
             _rng = new Random(config.Seed);
-            _nextFrameAt = 0.0;
+            _frameIndex = 0;
             _nextDisconnectAt = config.DisconnectEverySeconds > 0
                 ? config.DisconnectEverySeconds
                 : double.PositiveInfinity;
@@ -141,16 +141,24 @@ namespace Enf.OcsFFT.Core.Streams
         /// <summary>
         /// Drain every event up to (and including) toSeconds, in time order.
         /// Safe to call with any polling pattern — the schedule is absolute.
+        /// R86: frame times are the EXACT index / fps (no accumulation
+        /// drift), and control events WIN time ties (a disconnect at t
+        /// silences the frame at t; a reconnect at t is live for it).
         /// </summary>
         public List<SimulatedEvent> AdvanceTo(double toSeconds)
         {
             var events = new List<SimulatedEvent>();
-            double frameStep = 1.0 / _config.FramesPerSecond;
             while (true)
             {
-                double frameAt = _nextFrameAt;
+                // R86: EXACT frame time — index / fps rounds ONCE. The old
+                // `_nextFrameAt += step` accumulation drifted (20 x 0.1 ->
+                // 2.0000000000000004; 500 x 0.02 -> 9.999999999999876) and
+                // flipped which boundary frames AdvanceTo includes — ENF's
+                // run caught it as 501 != 500.
+                double frameAt = _frameIndex / _config.FramesPerSecond;
                 double controlAt = Math.Min(_nextDisconnectAt, _reconnectAt);
-                if (controlAt < frameAt)
+                // R86: control events WIN time ties.
+                if (controlAt <= frameAt)
                 {
                     if (controlAt > toSeconds) break;
                     if (controlAt == _nextDisconnectAt)
@@ -169,7 +177,7 @@ namespace Enf.OcsFFT.Core.Streams
                 {
                     if (frameAt > toSeconds) break;
                     EmitFrameAt(frameAt, events);
-                    _nextFrameAt += frameStep;
+                    _frameIndex++;
                 }
             }
             return events;
