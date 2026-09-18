@@ -29,6 +29,8 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
+            // R76: the stage-7.0 zoom + fit toolbar on the preview chart.
+            PreviewZoomBar.Target = PreviewChart;
         }
 
         // ==================================================================

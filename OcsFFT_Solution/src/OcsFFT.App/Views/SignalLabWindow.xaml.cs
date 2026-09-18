@@ -19,6 +19,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
@@ -58,6 +59,8 @@ namespace Enf.OcsFFT.App.Views
 
         private ISampleSource _playSource;
         private CaptureBuffer _recordBuffer;
+        private Border[] _presetChips;   // R76: the preset recipe chips
+
         private CaptureSnapshot _recordedSnapshot;
         private SignalRecipe _recordedRecipe;
         private CaptureData _loadedCapture;
@@ -86,11 +89,35 @@ namespace Enf.OcsFFT.App.Views
             _tones.Add(new ToneRow());
             ToneList.ItemsSource = _tones;
 
-            foreach (SignalPreset preset in SignalPresets.All)
+            // R76 (stage 7.2): preset RECIPE CHIPS — one click loads (the
+            // combo + Load button needed three). Built from the catalogue.
+            _presetChips = new Border[SignalPresets.All.Length];
+            for (int i = 0; i < SignalPresets.All.Length; i++)
             {
-                PresetCombo.Items.Add(preset.Name);
+                int index = i;
+                var label = new TextBlock
+                {
+                    Text = SignalPresets.All[i].Name,
+                    FontSize = 11,
+                    Foreground = (Brush)FindResource("Brush.Text")
+                };
+                var chip = new Border
+                {
+                    Child = label,
+                    CornerRadius = new CornerRadius(3),
+                    Background = (Brush)FindResource("Brush.Surface"),
+                    BorderBrush = (Brush)FindResource("Brush.Border"),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(8, 3, 8, 3),
+                    Margin = new Thickness(0, 0, 6, 6),
+                    Cursor = Cursors.Hand,
+                    ToolTip = SignalPresets.All[i].Description
+                };
+                chip.MouseLeftButtonUp += delegate { LoadPreset(index); };
+                PresetChipPanel.Children.Add(chip);
+                _presetChips[i] = chip;
             }
-            PresetCombo.SelectedIndex = 0;
+            HighlightPresetChip(-1);
 
             _playTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
@@ -130,20 +157,27 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Preset library (stage 3.8)
         // ==================================================================
-        private void OnPresetSelected(object sender, SelectionChangedEventArgs e)
+        /// <summary>R76: load a preset by catalogue index (a chip click).</summary>
+        private void LoadPreset(int index)
         {
-            int index = PresetCombo.SelectedIndex;
-            if (index < 0 || index >= SignalPresets.All.Length) return;
-            PresetDescription.Text = SignalPresets.All[index].Description;
-        }
-
-        private void OnLoadPreset(object sender, RoutedEventArgs e)
-        {
-            int index = PresetCombo.SelectedIndex;
             if (index < 0 || index >= SignalPresets.All.Length) return;
             SignalPreset preset = SignalPresets.All[index];
+            PresetDescription.Text = preset.Description;
             ApplyRecipeToForm(preset.Recipe);
+            HighlightPresetChip(index);
             UpdateStatus("preset loaded: " + preset.Name);
+        }
+
+        private void HighlightPresetChip(int activeIndex)
+        {
+            if (_presetChips == null) return;   // during InitializeComponent
+            var accent = new SolidColorBrush(Color.FromRgb(255, 122, 0));
+            accent.Freeze();
+            for (int i = 0; i < _presetChips.Length; i++)
+            {
+                _presetChips[i].BorderBrush = i == activeIndex ? accent : (Brush)FindResource("Brush.Border");
+                _presetChips[i].BorderThickness = new Thickness(i == activeIndex ? 2 : 1);
+            }
         }
 
         /// <summary>Load a recipe into every editor field (the inverse of BuildRecipe).</summary>

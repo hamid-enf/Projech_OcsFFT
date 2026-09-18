@@ -59,10 +59,11 @@
 
                 <GroupBox Header="PRESET LIBRARY">
                     <StackPanel>
-                        <StackPanel Orientation="Horizontal">
-                            <ComboBox x:Name="PresetCombo" MinWidth="250" SelectionChanged="OnPresetSelected" />
-                            <Button Content="Load preset" MinWidth="92" Margin="8,0,0,0" Click="OnLoadPreset" />
-                        </StackPanel>
+                        <!-- R76 (stage 7.2): RECIPE CHIPS — one click loads a
+                             preset (was: open combo, pick, press Load). The
+                             chips are built from the preset catalogue, so
+                             they can never drift from it. -->
+                        <WrapPanel x:Name="PresetChipPanel" />
                         <TextBlock x:Name="PresetDescription" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
@@ -392,30 +393,35 @@
                       HorizontalAlignment="Center" VerticalAlignment="Stretch"
                       Background="#FF3A3A42" />
 
-        <!-- ==================== RIGHT: preview (always the centre cell) ==================== -->
+        <!-- ==================== RIGHT: preview (always the centre cell) ====================
+             R76 (stage 7.2): BIGGER PREVIEW — the command buttons moved from
+             a dedicated row onto a slim overlay strip on the chart itself
+             (the bench pattern: the waveform owns the space). -->
         <Grid Grid.Row="2" Grid.Column="2">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                <Button Content="Preview" MinWidth="92" Click="OnPreview" />
-                <Button x:Name="PlayButton" Content="Play" MinWidth="80" Margin="8,0,0,0" Click="OnPlay" />
-                <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClearChart" />
-                <TextBlock x:Name="PreviewStatus" VerticalAlignment="Center" Margin="14,0,0,0"
-                           FontSize="11" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
-            </StackPanel>
-
-            <Grid Grid.Row="1">
+            <Grid Grid.Row="0">
                 <charting:SimpleLineChart x:Name="PreviewChart" />
                 <!-- Stage 7.0: easy zoom + fit on every chart. -->
                 <charting:ZoomToolbar x:Name="PreviewZoomBar" HorizontalAlignment="Right"
                                       VerticalAlignment="Top" Margin="0,8,8,0" />
+                <!-- R76: the command strip overlays the chart (top-left). -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            Margin="8,8,0,0">
+                    <Button Content="Preview" MinWidth="92" Click="OnPreview" />
+                    <Button x:Name="PlayButton" Content="Play" MinWidth="80" Margin="8,0,0,0" Click="OnPlay" />
+                    <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClearChart" />
+                </StackPanel>
             </Grid>
 
-            <TextBlock Grid.Row="2" x:Name="StatusLine" Margin="0,8,0,0" FontFamily="Consolas" FontSize="11.5" />
+            <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                <TextBlock x:Name="PreviewStatus" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
+                <TextBlock x:Name="StatusLine" Margin="0,2,0,0" FontFamily="Consolas" FontSize="11.5" />
+            </StackPanel>
         </Grid>
         </Grid>
 

@@ -1969,6 +1969,25 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.91 — 2026-09-19 — "R76: stage 7.2 closed — recipe chips, bigger previews, the Arb splitter"
+
+**ENF's verdict on R75:** "خب اوکییه — ادامه" (approved; continue per the roadmap → stage 7.2).
+
+**Done**
+1. **Recipe chips (SignalLab):** the PRESET LIBRARY combo + Load button (three clicks per preset) replaced by a WrapPanel of one-click chips, built in code from `SignalPresets.All` — catalogue-driven, so a new preset appears as a chip automatically. Chip tooltip = the preset description; the loaded chip carries the accent (orange) border; `LoadPreset(index)` fills the form exactly as before (ApplyRecipeToForm + status).
+2. **Bigger preview (SignalLab):** the Preview/Play/Clear command row moved from a dedicated layout row onto a slim overlay strip at the chart's top-left (the scope's bench pattern); PreviewStatus + StatusLine merged into one bottom row. The chart now owns the full centre height.
+3. **Arb editor pass:** the fixed 244 px POINTS dock became a **GridSplitter-resizable** column (widen for comfortable editing, shrink to grow the preview), and the preview chart got the stage-7.0 **ZoomToolbar** — the last chart in the suite that still lacked zoom/fit.
+4. Removed: OnPresetSelected/OnLoadPreset (the combo is gone); +using System.Windows.Input (Cursors). Handler/anchor matrix re-verified; static_checks 20/20; verify71 green; BuildInfo → R76.
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audited. The chips build in the ctor AFTER InitializeComponent (PresetChipPanel exists — the anchor line sits right after ToneList wiring).
+
+**Next session should**
+1. ENF: Rebuild → SignalLab: click preset chips (one click loads, active chip accented, form fills live); the bigger preview with the overlaid command strip; the Arb editor's splitter + its new zoom toolbar. Self-test 821/0.
+2. Arena: 7.3 (FFT Analyzer + Spectrum Editor UX pass) or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
