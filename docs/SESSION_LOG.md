@@ -2039,6 +2039,28 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.95 — 2026-09-19 — "R80: stage 7.4 closed — decode LOD, table↔chart sync, filter + export"
+
+**ENF's verdict on R79:** "خوب بود — بریم ادامه" (approved; continue per the roadmap → stage 7.4).
+
+**Done**
+1. **Zoom-LOD decoder bands (Charting):** `SetDecoderBands` now stores the FULL list; rendering happens per zoom level (`RenderBandsForViewport`, throttled to one pass per 120 ms via a leading+trailing DispatcherTimer). Bands narrower than ~8 px merge into per-lane "N×" blocks; labels hide below ~40 px (the box stays); a merged run containing an error renders RED (`LaneBand.IsError`, border at full opacity) — errors are never hidden by LOD. The merge threshold DOUBLES until the box count fits a 240-box budget — the fixed cap class of bug (App-side 400-band cap deleted) is replaced by density.
+2. **Table ↔ chart sync:** new `DigitalLaneChart.SetViewWindow(min, max)` (the same PushXRange path the overview drag uses); LA row-click zooms to the frame (span + 75% padding, min 10 samples). New `DecoderBandClicked(lane, startSeconds)` event on each band box; LA maps it to a row (exact start match — merged blocks report their FIRST band's start — then span containment) and selects + scrolls the table; the selection handler then zooms — so a band click lands you zoomed on its frame.
+3. **Filter + export:** `DecodeFilterBox` filters kind/text live (OrdinalIgnoreCase) with an honest counter ("X of Y matching · Z total") and a 5000-row DISPLAY cap (overflow row says exactly how many more match); `Export…` writes EVERY row matching the filter to CSV (quoted/escaped, UTF-8 BOM, InvariantCulture) — the data is never capped, only the page.
+4. DigitalScope: nothing new needed — the overview minimap (R66/R68), zoom (R66) and the dockable lane deck (R70/R71) were already its state; noted in the roadmap.
+5. Verification: minidom, handler audit (10/10 incl. TextChanged), static_checks 22/22, verify71 green, BOM sweep. BuildInfo → R80.
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audited. BoxAnnotation mouse clicks rely on SciChart annotation hit-testing (the same mechanism IsEditable dragging uses — should hold; the ENF run will prove it).
+- Row↔band mapping is by time (exact start, then containment); two overlapping same-start rows on different lanes would map to the first — acceptable for the current decoders.
+- The LOD pass runs on the UI thread per zoom step (≤240 boxes + labels); the 120 ms throttle keeps it off the drag path.
+
+**Next session should**
+1. ENF: Rebuild → LA: capture the UART/I²C/SPI demo → Decode → zoom OUT until bands merge into "N×" blocks (errors stay red) → zoom IN (labels reappear) → click a band (row selects + chart zooms) → click a table row (chart zooms to the frame) → type in the filter box → Export… and check the CSV. Self-test 821/0.
+2. Arena: 7.5 (Spectrogram/STFT UX: zoom-linked axes, marker ergonomics + colormap) or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

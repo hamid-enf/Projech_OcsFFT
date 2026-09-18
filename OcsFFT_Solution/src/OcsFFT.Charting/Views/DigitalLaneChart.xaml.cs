@@ -42,13 +42,17 @@ namespace Enf.OcsFFT.Charting.Views
         public readonly int Lane;
         public readonly string Label;
         public readonly Color Color;
-        public LaneBand(int lane, double startSeconds, double endSeconds, string label, Color color)
+        /// <summary>R80: error bands stay RED through zoom-LOD merging.</summary>
+        public readonly bool IsError;
+        public LaneBand(int lane, double startSeconds, double endSeconds, string label, Color color,
+            bool isError = false)
         {
             Lane = lane;
             StartSeconds = startSeconds;
             EndSeconds = endSeconds;
             Label = label ?? "";
             Color = color;
+            IsError = isError;
         }
     }
 
@@ -78,6 +82,19 @@ namespace Enf.OcsFFT.Charting.Views
         // uses Background/BorderBrush, NOT Fill).
         private readonly List<AnnotationBase> _bandAnnotations = new List<AnnotationBase>();
 
+        // R80 (stage 7.4): zoom-level-of-detail for the inline decoder bands
+        // (the Saleae pattern). The FULL band set is kept; at render time the
+        // bands narrower than ~8 px merge into per-lane "N×" blocks (errors
+        // keep their red), labels hide below ~40 px, and the merge threshold
+        // DOUBLES until the box count fits the budget — the App-side fixed
+        // band cap is replaced by LOD density.
+        private IList<LaneBand> _decoderBands;
+        private readonly DispatcherTimer _bandLodTimer = new DispatcherTimer();
+        private bool _bandLodPending;
+        private bool _bandLodQueued;
+        private const int BandBoxBudget = 240;
+        private static readonly Color BandErrorColor = Color.FromRgb(0xE0, 0x5A, 0x5A);
+
         public DigitalLaneChart()
         {
             InitializeComponent();
@@ -95,6 +112,9 @@ namespace Enf.OcsFFT.Charting.Views
             _overviewTimer.Interval = TimeSpan.FromMilliseconds(250);
             _overviewTimer.Tick += OnOverviewTimer;
             _overviewTimer.Start();
+            // R80: decoder-band LOD throttle (see ScheduleBandLod).
+            _bandLodTimer.Interval = TimeSpan.FromMilliseconds(120);
+            _bandLodTimer.Tick += OnBandLodTick;
             Loaded += delegate { RedrawOverview(); };
         }
 
@@ -194,6 +214,10 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Raised while/after a time marker is dragged (slot, seconds).</summary>
         public event Action<int, double> TimeMarkerMoved;
 
+        /// <summary>R80: an inline decoder band was clicked (lane, band start seconds).
+        /// Merged LOD blocks report their FIRST band's start.</summary>
+        public event Action<int, double> DecoderBandClicked;
+
         /// <summary>
         /// Add draggable time marker slot 0 (A, amber) or 1 (B, cyan) at the
         /// given seconds; replaces any existing marker in that slot.
@@ -258,32 +282,175 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         /// <summary>
-        /// Replace all inline decoder bands (stage 6.2). Each band renders as
-        /// a translucent box with a centered label in the gap above the
-        /// lane's trace; null clears them.
+        /// Replace all inline decoder bands (stage 6.2; R80: LOD). The FULL
+        /// list is kept and rendered at the CURRENT zoom level — bands too
+        /// narrow for the viewport merge into "N×" blocks per lane, labels
+        /// hide below ~40 px, and the merge threshold doubles until the box
+        /// count fits the budget. null clears them.
         /// </summary>
         public void SetDecoderBands(IList<LaneBand> bands)
         {
-            ClearDecoderBands();
-            if (bands == null) return;
-            foreach (LaneBand band in bands)
+            _decoderBands = bands;
+            RenderBandsForViewport();
+        }
+
+        /// <summary>Remove all inline decoder bands (and forget them).</summary>
+        public void ClearDecoderBands()
+        {
+            ClearBandAnnotations();
+            _decoderBands = null;
+        }
+
+        private void ClearBandAnnotations()
+        {
+            foreach (AnnotationBase annotation in _bandAnnotations)
             {
-                if (band == null) continue;
-                if (band.Lane < 0 || band.Lane >= LaneCount) continue;
-                double baseY = (LaneCount - 1 - band.Lane) * 2;
-                var box = new BoxAnnotation
+                Chart.Annotations.Remove(annotation);
+            }
+            _bandAnnotations.Clear();
+        }
+
+        // ------------------------------------------------------------------
+        // R80 (stage 7.4): band LOD rendering (throttled on the X axis range)
+        // ------------------------------------------------------------------
+
+        private void OnBandLodTick(object sender, EventArgs e)
+        {
+            _bandLodTimer.Stop();
+            _bandLodPending = false;
+            if (_bandLodQueued)
+            {
+                _bandLodQueued = false;
+                ScheduleBandLod();
+            }
+        }
+
+        private void ScheduleBandLod()
+        {
+            if (_bandLodPending)
+            {
+                _bandLodQueued = true;   // coalesce bursts into one trailing pass
+                return;
+            }
+            _bandLodPending = true;
+            _bandLodTimer.Stop();
+            _bandLodTimer.Start();
+            RenderBandsForViewport();
+        }
+
+        private void RenderBandsForViewport()
+        {
+            ClearBandAnnotations();
+            if (_decoderBands == null || _decoderBands.Count == 0) return;
+            if (_axisXMax <= _axisXMin) return;   // no view yet — the first range change renders
+            double widthPx = Math.Max(100.0, Chart.ActualWidth);
+            double viewSeconds = _axisXMax - _axisXMin;
+            double minBandSeconds = 8.0 * viewSeconds / widthPx;
+            List<LaneBand> lod = BuildLodBands(minBandSeconds);
+            int guard = 0;
+            while (lod.Count > BandBoxBudget && guard < 12)
+            {
+                minBandSeconds *= 2.0;   // LOD density replaces the fixed cap
+                lod = BuildLodBands(minBandSeconds);
+                guard++;
+            }
+            double secondsPerPx = viewSeconds / widthPx;
+            foreach (LaneBand band in lod)
+            {
+                AddBandAnnotation(band, secondsPerPx);
+            }
+        }
+
+        private List<LaneBand> BuildLodBands(double minBandSeconds)
+        {
+            var byLane = new Dictionary<int, List<LaneBand>>();
+            foreach (LaneBand band in _decoderBands)
+            {
+                if (band == null || band.Lane < 0 || band.Lane >= LaneCount) continue;
+                List<LaneBand> list;
+                if (!byLane.TryGetValue(band.Lane, out list))
                 {
-                    X1 = band.StartSeconds,
-                    X2 = band.EndSeconds,
-                    Y1 = baseY + 1.1,
-                    Y2 = baseY + 1.9,
-                    Background = new SolidColorBrush(
-                        Color.FromArgb(0x30, band.Color.R, band.Color.G, band.Color.B)),
-                    BorderBrush = new SolidColorBrush(
-                        Color.FromArgb(0x80, band.Color.R, band.Color.G, band.Color.B)),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(2)
-                };
+                    list = new List<LaneBand>();
+                    byLane[band.Lane] = list;
+                }
+                list.Add(band);
+            }
+            var result = new List<LaneBand>();
+            foreach (KeyValuePair<int, List<LaneBand>> pair in byLane)
+            {
+                List<LaneBand> laneBands = pair.Value;
+                laneBands.Sort(delegate(LaneBand x, LaneBand y)
+                {
+                    return x.StartSeconds.CompareTo(y.StartSeconds);
+                });
+                int i = 0;
+                while (i < laneBands.Count)
+                {
+                    if (laneBands[i].EndSeconds - laneBands[i].StartSeconds >= minBandSeconds)
+                    {
+                        result.Add(laneBands[i]);   // wide enough to stand alone
+                        i++;
+                        continue;
+                    }
+                    // A run of too-narrow bands merges into one "N×" block;
+                    // a red run stays red (errors are never hidden by LOD).
+                    int runStart = i;
+                    int count = 0;
+                    bool hasError = false;
+                    while (i < laneBands.Count
+                        && laneBands[i].EndSeconds - laneBands[i].StartSeconds < minBandSeconds)
+                    {
+                        count++;
+                        if (laneBands[i].IsError) hasError = true;
+                        i++;
+                    }
+                    LaneBand first = laneBands[runStart];
+                    if (count == 1)
+                    {
+                        result.Add(first);
+                    }
+                    else
+                    {
+                        LaneBand last = laneBands[i - 1];
+                        result.Add(new LaneBand(first.Lane, first.StartSeconds, last.EndSeconds,
+                            count + "×",
+                            hasError ? BandErrorColor : first.Color, hasError));
+                    }
+                }
+            }
+            return result;
+        }
+
+        private void AddBandAnnotation(LaneBand band, double secondsPerPx)
+        {
+            double baseY = (LaneCount - 1 - band.Lane) * 2;
+            Color color = band.IsError ? BandErrorColor : band.Color;
+            var box = new BoxAnnotation
+            {
+                X1 = band.StartSeconds,
+                X2 = band.EndSeconds,
+                Y1 = baseY + 1.1,
+                Y2 = baseY + 1.9,
+                Background = new SolidColorBrush(
+                    Color.FromArgb(0x30, color.R, color.G, color.B)),
+                BorderBrush = new SolidColorBrush(
+                    Color.FromArgb(band.IsError ? (byte)0xFF : (byte)0x80, color.R, color.G, color.B)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(2)
+            };
+            LaneBand clicked = band;
+            box.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs args)
+            {
+                args.Handled = true;
+                var handler = DecoderBandClicked;
+                if (handler != null) handler(clicked.Lane, clicked.StartSeconds);
+            };
+            Chart.Annotations.Add(box);
+            _bandAnnotations.Add(box);
+            // Labels hide below ~40 px of width (LOD); the box always stays.
+            if (band.Label.Length > 0
+                && band.EndSeconds - band.StartSeconds >= 40.0 * secondsPerPx)
+            {
                 var label = new TextAnnotation
                 {
                     X1 = (band.StartSeconds + band.EndSeconds) / 2.0,
@@ -293,23 +460,11 @@ namespace Enf.OcsFFT.Charting.Views
                     VerticalAnchorPoint = VerticalAnchorPoint.Center,
                     FontSize = 10,
                     Foreground = new SolidColorBrush(
-                        Color.FromRgb(band.Color.R, band.Color.G, band.Color.B))
+                        Color.FromRgb(color.R, color.G, color.B))
                 };
-                Chart.Annotations.Add(box);
                 Chart.Annotations.Add(label);
-                _bandAnnotations.Add(box);
                 _bandAnnotations.Add(label);
             }
-        }
-
-        /// <summary>Remove all inline decoder bands.</summary>
-        public void ClearDecoderBands()
-        {
-            foreach (AnnotationBase annotation in _bandAnnotations)
-            {
-                Chart.Annotations.Remove(annotation);
-            }
-            _bandAnnotations.Clear();
         }
 
         /// <summary>Detach all lane data (chart goes blank; nothing retained).</summary>
@@ -401,6 +556,15 @@ namespace Enf.OcsFFT.Charting.Views
             var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
             brush.Freeze();
             return brush;
+        }
+
+        /// <summary>R80: show [min, max] seconds — the decode-table sync zoom.</summary>
+        public void SetViewWindow(double minSeconds, double maxSeconds)
+        {
+            if (!(maxSeconds > minSeconds)) return;
+            _navX.ViewFromAxis(minSeconds, maxSeconds);
+            PushXRange(minSeconds, maxSeconds);
+            RaiseUserViewChanged();
         }
 
         /// <summary>Zoom one step in around the viewport centre.</summary>
@@ -522,6 +686,7 @@ namespace Enf.OcsFFT.Charting.Views
             _axisXMin = a;
             _axisXMax = b;
             RedrawOverviewRect();
+            ScheduleBandLod();   // R80: re-merge the decoder bands for this zoom
             if (IsEchoOfPush(a, b)) return;            // our own programmatic write
             UpdateNavRegion();                          // the region may have grown just now
             if (LooksLikeAutoRange(a, b)) return;       // the auto-range engine, not the user

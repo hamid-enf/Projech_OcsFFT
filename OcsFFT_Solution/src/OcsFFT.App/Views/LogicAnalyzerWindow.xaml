@@ -139,13 +139,31 @@
                                Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
 
+                <!-- R80 (stage 7.4): search/filter + export + table<->chart sync.
+                     Typing filters the rows live (kind or text, case-insensitive);
+                     clicking a row zooms the chart to that frame; clicking an
+                     inline band selects its row; Export writes every row that
+                     matches the filter (not just the visible page). -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="filter:" VerticalAlignment="Center" />
+                    <TextBox x:Name="DecodeFilterBox" MinWidth="150" Margin="6,0,0,0" VerticalAlignment="Center"
+                             TextChanged="OnDecodeFilterChanged"
+                             ToolTip="Filter rows by kind or text (case-insensitive). Empty = all rows." />
+                    <TextBlock x:Name="DecodeCountText" VerticalAlignment="Center" Margin="10,0,0,0"
+                               FontSize="11" FontFamily="Consolas"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="0 rows" />
+                    <Button x:Name="ExportDecodeButton" Content="Export…" MinWidth="80" Margin="12,0,0,0"
+                            Click="OnExportDecode" IsEnabled="False"
+                            ToolTip="Export the rows matching the current filter to CSV (all of them, not just the visible page)." />
+                </StackPanel>
                 <Grid Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <!-- Decoder rows (tabular view) -->
-                    <ListView x:Name="DecodeList" Grid.Column="0" MinHeight="96" MaxHeight="170" FontSize="11.5">
+                    <ListView x:Name="DecodeList" Grid.Column="0" MinHeight="96" MaxHeight="170" FontSize="11.5"
+                              SelectionChanged="OnDecodeRowSelected">
                         <ListView.View>
                             <GridView>
                                 <GridViewColumn Header="start (s)" Width="86"

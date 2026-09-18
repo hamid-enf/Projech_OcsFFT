@@ -16,6 +16,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -35,6 +37,11 @@ namespace Enf.OcsFFT.App.Views
         private readonly IDecoder[] _decoders =
             { new ActivityDecoder(), new UartDecoder(), new I2cDecoder(), new SpiDecoder() };
         private readonly ComboBox[] _triggerQualifiers = new ComboBox[ChannelCatalog.DigitalInputCount];
+        // R80 (stage 7.4): the FULL decoded row set + the filtered/visible
+        // subset (table<->chart sync + filter + export).
+        private readonly List<DecoderRow> _decodeRows = new List<DecoderRow>();
+        private readonly List<DecoderRow> _visibleRows = new List<DecoderRow>();
+        private bool _rebuildingTable;
 
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
@@ -69,6 +76,9 @@ namespace Enf.OcsFFT.App.Views
             // lesson). The handler no-ops until a capture exists.
             MarkerCheck.IsChecked = true;
             LaneChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); };
+            // R80: clicking an inline band selects its decode row (and the
+            // row-selection handler zooms the chart to that frame).
+            LaneChart.DecoderBandClicked += OnBandClicked;
 
             // Pattern trigger qualifiers (6.5): one small combo per lane,
             // X/0/1/↑/↓, built here (the DigitalScope lane-row pattern).
@@ -211,6 +221,10 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.AppendStream(words, Fs);
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
+            _decodeRows.Clear();
+            _visibleRows.Clear();
+            DecodeCountText.Text = "0 rows";
+            ExportDecodeButton.IsEnabled = false;
             LaneChart.ClearDecoderBands();
 
             FillLaneStatistics();
@@ -231,6 +245,10 @@ namespace Enf.OcsFFT.App.Views
             _capture = null;
             LaneChart.ClearAll();
             DecodeList.Items.Clear();
+            _decodeRows.Clear();
+            _visibleRows.Clear();
+            DecodeCountText.Text = "0 rows";
+            ExportDecodeButton.IsEnabled = false;
             StatsList.Items.Clear();
             DecodeButton.IsEnabled = false;
             MarkerText.Text = "A @ — · B @ — · Δt = — · 1/Δt = —";
@@ -431,35 +449,27 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             DecodeList.Items.Clear();
+            _decodeRows.Clear();
+            _visibleRows.Clear();
             if (result.Error != null)
             {
+                DecodeCountText.Text = "0 rows";
+                ExportDecodeButton.IsEnabled = false;
                 LaneChart.ClearDecoderBands();
                 HintText.Text = "Decode: " + result.Error;
                 return;
             }
 
-            // Tabular view, capped — a 100k-sample random capture can decode
-            // a lot of garbage; the table stays responsive.
-            const int tableCap = 2000;
-            int shown = 0;
-            foreach (DecoderRow row in result.Rows)
-            {
-                if (++shown > tableCap)
-                {
-                    DecodeList.Items.Add(new DecodeRowItem("…", "…", "…",
-                        "… and " + (result.Rows.Count - tableCap).ToString("N0", CultureInfo.InvariantCulture)
-                        + " more rows"));
-                    break;
-                }
-                DecodeList.Items.Add(new DecodeRowItem(
-                    row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture),
-                    row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture),
-                    row.Kind, row.Text));
-            }
+            // R80: the FULL row set is kept; the table renders the filtered
+            // rows (search box above) with a display cap, and Export writes
+            // every row matching the filter.
+            _decodeRows.AddRange(result.Rows);
+            RebuildDecodeTable();
+            ExportDecodeButton.IsEnabled = _decodeRows.Count > 0;
 
-            // Inline view: translucent bands with labels above the lanes
-            // (primary data amber, secondary lane cyan, errors red). Capped
-            // for the same reason as the table.
+            // Inline view: EVERY annotation goes to the chart — the fixed cap
+            // is gone; the chart's zoom-LOD merges what is too dense to draw
+            // (errors stay red). Primary lane amber, secondary cyan, errors red.
             var amber = Color.FromRgb(0xFF, 0xB8, 0x3D);
             var cyan = Color.FromRgb(0x4D, 0xC3, 0xFF);
             var red = Color.FromRgb(0xE0, 0x5A, 0x5A);
@@ -473,26 +483,169 @@ namespace Enf.OcsFFT.App.Views
             {
                 secondaryLane = lane + 2;
             }
-            const int bandCap = 400;
             var bands = new List<LaneBand>();
             foreach (DecoderAnnotation annotation in result.Annotations)
             {
-                if (bands.Count >= bandCap) break;
-                Color color = annotation.Label == "ERR"
-                    ? red : (annotation.Lane == secondaryLane ? cyan : amber);
+                bool isError = annotation.Label == "ERR";
+                Color color = isError ? red : (annotation.Lane == secondaryLane ? cyan : amber);
                 bands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
-                    annotation.EndSeconds, annotation.Label, color));
+                    annotation.EndSeconds, annotation.Label, color, isError));
             }
             LaneChart.SetDecoderBands(bands);
 
-            string hint = "Decoded with " + decoder.Name + ": "
+            HintText.Text = "Decoded with " + decoder.Name + ": "
                 + result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows · "
-                + result.Annotations.Count.ToString("N0", CultureInfo.InvariantCulture) + " annotations";
-            if (result.Annotations.Count > bandCap)
+                + result.Annotations.Count.ToString("N0", CultureInfo.InvariantCulture)
+                + " annotations (inline bands zoom-merge; errors stay red).";
+        }
+
+        // ==================================================================
+        // R80 (stage 7.4): filter + table<->chart sync + export
+        // ==================================================================
+
+        private void RebuildDecodeTable()
+        {
+            _rebuildingTable = true;
+            DecodeList.Items.Clear();
+            _visibleRows.Clear();
+            string filter = DecodeFilterBox != null ? DecodeFilterBox.Text : "";
+            filter = (filter ?? "").Trim();
+            const int tableCap = 5000;   // display cap only — export ignores it
+            // Count the matches first so the overflow note is honest even
+            // when the render loop stops at the cap.
+            int matched = 0;
+            foreach (DecoderRow row in _decodeRows)
             {
-                hint += " (first " + bandCap.ToString(CultureInfo.InvariantCulture) + " shown inline)";
+                if (filter.Length == 0 || RowMatches(row, filter)) matched++;
             }
-            HintText.Text = hint + ".";
+            bool overflow = false;
+            foreach (DecoderRow row in _decodeRows)
+            {
+                if (_visibleRows.Count >= tableCap)
+                {
+                    overflow = true;
+                    break;
+                }
+                if (filter.Length > 0 && !RowMatches(row, filter)) continue;
+                _visibleRows.Add(row);
+                DecodeList.Items.Add(new DecodeRowItem(
+                    row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture),
+                    row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture),
+                    row.Kind, row.Text));
+            }
+            if (overflow)
+            {
+                DecodeList.Items.Add(new DecodeRowItem("…", "…", "…",
+                    "… and " + (matched - _visibleRows.Count).ToString("N0", CultureInfo.InvariantCulture)
+                    + " more matching rows (Export writes them all)"));
+            }
+            DecodeCountText.Text = filter.Length == 0
+                ? _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows"
+                : _visibleRows.Count.ToString("N0", CultureInfo.InvariantCulture)
+                  + " of " + matched.ToString("N0", CultureInfo.InvariantCulture) + " matching · "
+                  + _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " total";
+            _rebuildingTable = false;
+        }
+
+        private static bool RowMatches(DecoderRow row, string filter)
+        {
+            return row.Kind.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0
+                || row.Text.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private void OnDecodeFilterChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_rebuildingTable || DecodeList == null) return;
+            RebuildDecodeTable();
+        }
+
+        private void OnDecodeRowSelected(object sender, SelectionChangedEventArgs e)
+        {
+            if (_rebuildingTable) return;
+            int index = DecodeList.SelectedIndex;
+            if (index < 0 || index >= _visibleRows.Count) return;
+            // Zoom the chart to the frame: span + 75% padding each side
+            // (never thinner than 10 samples so a zero-span row stays readable).
+            DecoderRow row = _visibleRows[index];
+            double span = Math.Max(row.EndSeconds - row.StartSeconds, 10.0 / Fs);
+            double pad = 0.75 * span;
+            LaneChart.SetViewWindow(row.StartSeconds - pad, row.EndSeconds + pad);
+        }
+
+        private void OnBandClicked(int lane, double startSeconds)
+        {
+            // Chart -> table: select the row the band was built from — exact
+            // start match first (merged LOD blocks report their FIRST band's
+            // start), then span containment.
+            int found = -1;
+            for (int i = 0; i < _visibleRows.Count; i++)
+            {
+                if (Math.Abs(_visibleRows[i].StartSeconds - startSeconds) < 1e-12)
+                {
+                    found = i;
+                    break;
+                }
+            }
+            if (found < 0)
+            {
+                for (int i = 0; i < _visibleRows.Count; i++)
+                {
+                    DecoderRow row = _visibleRows[i];
+                    if (row.StartSeconds <= startSeconds && startSeconds <= row.EndSeconds)
+                    {
+                        found = i;
+                        break;
+                    }
+                }
+            }
+            if (found >= 0)
+            {
+                DecodeList.SelectedIndex = found;
+                DecodeList.ScrollIntoView(DecodeList.Items[found]);
+            }
+        }
+
+        private void OnExportDecode(object sender, RoutedEventArgs e)
+        {
+            if (_decodeRows.Count == 0) return;
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export decode rows",
+                Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
+                FileName = "decode.csv"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            string filter = (DecodeFilterBox.Text ?? "").Trim();
+            var sb = new StringBuilder();
+            sb.AppendLine("start_s,end_s,kind,text");
+            int written = 0;
+            foreach (DecoderRow row in _decodeRows)
+            {
+                if (filter.Length > 0 && !RowMatches(row, filter)) continue;
+                sb.Append(row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture)).Append(',');
+                sb.Append(row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture)).Append(',');
+                sb.Append(EscapeCsv(row.Kind)).Append(',');
+                sb.AppendLine(EscapeCsv(row.Text));
+                written++;
+            }
+            try
+            {
+                File.WriteAllText(dialog.FileName, sb.ToString(), new UTF8Encoding(true));
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Export failed: " + ex.Message;
+                return;
+            }
+            HintText.Text = "Exported " + written.ToString("N0", CultureInfo.InvariantCulture)
+                + (filter.Length > 0 ? " filtered" : "") + " rows to " + dialog.FileName + ".";
+        }
+
+        private static string EscapeCsv(string value)
+        {
+            value = value ?? "";
+            if (value.IndexOfAny(new[] { ',', '"', '\n', '\r' }) < 0) return value;
+            return "\"" + value.Replace("\"", "\"\"") + "\"";
         }
 
         private sealed class DecodeRowItem
