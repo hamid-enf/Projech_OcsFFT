@@ -93,7 +93,13 @@
         </ScrollViewer>
 
         <!-- ======================= Lane chart (fills remaining space) ======================= -->
-        <charting:DigitalLaneChart x:Name="LaneChart" />
+        <Grid>
+            <charting:DigitalLaneChart x:Name="LaneChart" />
+            <!-- R66: full navigation (X axis only — lane geometry is fixed). -->
+            <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
+                                  VerticalAlignment="Top" Margin="0,8,8,0"
+                                  VerticalPanEnabled="False" />
+        </Grid>
 
     </DockPanel>
 </Window>

@@ -10,31 +10,55 @@
          drift), and no runtime Stroke assignment is ever needed — only
          the already-verified API is touched from code (XyDataSeries,
          FifoCapacity, Append, Clear, DataSeries, NumericAxis.AutoRange).
-         Lines 0..3 match the four analog channels (CH1..CH4). -->
-    <s:SciChartSurface x:Name="Chart"
-                       Background="#FF1E1E22">
-        <s:SciChartSurface.XAxis>
-            <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
-        </s:SciChartSurface.XAxis>
-        <s:SciChartSurface.YAxis>
-            <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
-        </s:SciChartSurface.YAxis>
-        <s:SciChartSurface.RenderableSeries>
-            <s:FastLineRenderableSeries x:Name="Line0" Stroke="#FFFF7A00" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Line1" Stroke="#FF00C8D8" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Line2" Stroke="#FF7AC820" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Line3" Stroke="#FFFF3DA8" StrokeThickness="1" />
-            <!-- Stage 4.9: line 4 = the reference waveform overlay (gray,
-                 dashed — visually distinct from the live CH1..CH4 colours). -->
-            <s:FastLineRenderableSeries x:Name="Line4" Stroke="#FF9AA0AE" StrokeThickness="1"
-                                        StrokeDashArray="2 3" />
-        </s:SciChartSurface.RenderableSeries>
-        <s:SciChartSurface.ChartModifier>
-            <s:ModifierGroup>
-                <s:MouseWheelZoomModifier />
-                <s:RubberBandXyZoomModifier />
-                <s:ZoomExtentsModifier />
-            </s:ModifierGroup>
-        </s:SciChartSurface.ChartModifier>
-    </s:SciChartSurface>
+         Lines 0..3 match the four analog channels (CH1..CH4).
+
+         R66: the CAPTURE OVERVIEW strip under the chart — the whole
+         retained capture with the live viewport window (multi-view).
+         Drag the window to pan, drag its edges to resize, double-click
+         to fit. Toggle via IsOverviewVisible. -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <s:SciChartSurface Grid.Row="0" x:Name="Chart"
+                           Background="#FF1E1E22">
+            <s:SciChartSurface.XAxis>
+                <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
+            </s:SciChartSurface.XAxis>
+            <s:SciChartSurface.YAxis>
+                <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
+            </s:SciChartSurface.YAxis>
+            <s:SciChartSurface.RenderableSeries>
+                <s:FastLineRenderableSeries x:Name="Line0" Stroke="#FFFF7A00" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Line1" Stroke="#FF00C8D8" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Line2" Stroke="#FF7AC820" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Line3" Stroke="#FFFF3DA8" StrokeThickness="1" />
+                <!-- Stage 4.9: line 4 = the reference waveform overlay (gray,
+                     dashed — visually distinct from the live CH1..CH4 colours). -->
+                <s:FastLineRenderableSeries x:Name="Line4" Stroke="#FF9AA0AE" StrokeThickness="1"
+                                            StrokeDashArray="2 3" />
+            </s:SciChartSurface.RenderableSeries>
+            <s:SciChartSurface.ChartModifier>
+                <s:ModifierGroup>
+                    <s:MouseWheelZoomModifier />
+                    <s:RubberBandXyZoomModifier />
+                </s:ModifierGroup>
+            </s:SciChartSurface.ChartModifier>
+        </s:SciChartSurface>
+
+        <!-- R66: capture overview (multi-view) — full retained capture +
+             the live viewport window. -->
+        <Border x:Name="OverviewHost" Grid.Row="1" Height="68" Margin="0,4,0,0"
+                Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                CornerRadius="3" ClipToBounds="True">
+            <Grid>
+                <Canvas x:Name="OverviewCanvas" Background="Transparent" />
+                <TextBlock x:Name="OverviewLabel" Text="CAPTURE OVERVIEW" FontSize="9"
+                           Margin="8,3,0,0" Foreground="#FF7A7A85"
+                           IsHitTestVisible="False" />
+            </Grid>
+        </Border>
+    </Grid>
 </UserControl>

@@ -61,6 +61,9 @@ namespace Enf.OcsFFT.App.Views
         public DigitalScopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+
+            // R66: navigation toolbar over the lanes (X axis only).
+            LaneZoomBar.Target = LaneChart;
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
 
             BuildLaneRows();

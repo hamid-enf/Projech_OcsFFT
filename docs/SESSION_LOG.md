@@ -1713,6 +1713,37 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 ---
 
+## Session 3.80 — 2026-09-19 — "R66: the ENF feedback round — real scope navigation (region/window model, capture overview, view lock) + the knob fixed"
+
+**ENF feedback (verbatim intent):** R65 built clean (no errors in tests or the app) but was NOT the useful thing: the knob sat INSIDE the toolbar row and wrecked the row's button geometry, and the dial itself was too small. What he wants: full maneuvering over the scope, analog AND digital — zoom in/out, left/right, up/down, MULTI-VISION (see the capture AND the zoomed part), TIME DIVISION, zoom into a specific captured section, an earlier section, a later section, fully customizable — not a generic zoom in/out. Plus: keep rendered image output of the implementation so errors can be found by looking at it.
+
+**Done**
+1. **Core `NavigationModel`** (mirror71 first — 35 checks, then transcribed 1:1): a navigable REGION [base, base+span] (the retained capture) + a WINDOW [offset, offset+width]; FOLLOWING tracks the whole region; Zoom(factor, focus), ZoomTo (rubber band), Pan/PanTo/Drag, JumpStart/JumpEnd, ResizeLeft/ResizeRight (minimap edges), ViewFromAxis (user modifier zoom adoption); everything clamped, nothing throws; 35-check `NavigationModelTests` registered; `tools/verify71.py` re-proves the shipped text (3 of its own scenarios were initially wrong — the helper pre-zoomed; fixed).
+2. **Capture overview ("multi-vision") built into both chart facades:** a 68 px strip under `SimpleLineChart` (per-channel min/max envelopes, per-line normalized, one pass over the mirror ring, throttled 200 ms) and under `DigitalLaneChart` (10 lane step-rows from the edge points) + the accent viewport window: drag = pan, edge handles = resize, click outside = jump, double-click = fit.
+3. **Full navigation:** `IZoomableChart` extended (PanX/JumpStart/JumpEnd) + `IVerticalPanChart` (PanY, analog only); `ZoomToolbar` rebuilt: |◀ ◀ ▶ ⏭ − ＋ fit ▲▼ (42×36 touch-sized buttons). Wheel + rubber-band zoom still work and now STICK: the facades detect user ranges via `IAxis.VisibleRangeChanged` (verified in the shipped v8 XML docs) with echo suppression (our programmatic pushes are marked) and an auto-engine heuristic (range ≈ region ⇒ engine, not user).
+4. **LIVE/ZOOMED view lock (the scope):** the first user zoom/pan raises `UserViewChanged` → the per-tick `SetXRange` is suspended (the badge shows amber "⤢ ZOOMED — resume live"); fit/LIFE-badge raises `ViewFit` → live following resumes. Scope FIFO deepened to `StreamMirrorCapacity` (131072 = the chart mirror) so scrollback covers everything retained.
+5. **The knob fixed:** out of the toolbar row (it wrecked the row), overlaid on the chart's left edge in a rounded panel, `DialSize` DP (default 96, clamped 48..256), scaled ticks/needle/center dot, bigger label/readout fonts.
+6. **Wiring:** toolbar on the digital-scope window too (was missing in R65); LA + digital toolbars hide the vertical buttons (lane geometry is fixed); `ZoomExtentsModifier` removed from both facades (double-click fit is now deliberate: toolbar/minimap only — deterministic semantics).
+7. **Rendered previews (the ENF ask):** `tools/render_ui_preview.py` draws the scope and digital layouts from the SAME constants as the XAML into `docs/renders/R66_scope.png` + `R66_digital.png`; since this sandbox session has no vision, the images were self-checked PROGRAMMATICALLY (pixel samples at computed positions + overlap geometry assertions — all green). The R65 knob-in-a-row mistake would have been caught by exactly these overlap checks.
+8. static_checks 18/18; BuildInfo → **R66 · 2026-09-19 · phase 7 · stage 7.0+nav**.
+
+**Decisions taken**
+- The model seeds from the live axis range on every operation (ViewFromAxis first, op, push back) — the axis stays the display truth; the model is the math.
+- LookLikeAutoRange (±10 % of the region on both edges) classifies auto-engine events so wheel zoom ADOPTS + sticks (auto off) instead of being silently reverted — this also makes zoom work on windows that rely on auto-following (digital scope rolling) with zero window code.
+- SciChart APIs verified against the shipped XML docs before use: `IAxis.VisibleRangeChanged`, `VisibleRangeChangedEventArgs` (SciChart.Charting.Visuals.Events), `DataSeries.XValues/Count`. `ZoomPanModifier`/`XyDirection` on rubber-band NOT verified → not used (no compile risk taken).
+
+**Risks / known gaps**
+- No .NET toolchain in the sandbox: compile + hands-on on ENF's machine. Everything hand-audited (brace balance, duplicate-member greps, XAML well-formedness, API cross-checks).
+- The overview envelope redraw walks the 131072-sample mirror per line at ≤5 Hz on the UI thread (~2-5 ms) — acceptable; if the ENF machine disagrees, decimate per line.
+- The scrollback is bounded by the 131072-sample FIFO (52 ms at 2.5 MS/s) — deeper scrollback = deep-memory/disk (stage 4.7 record) or a bigger mirror; a knob-driven trade-off can come with 7.1.
+- `XValues` cast degrades gracefully (region falls back to the capture span) if the IList cast ever fails.
+
+**Next session should**
+1. ENF: Rebuild (close the exe first) + run R66. Hands-on: zoom/pan the scope while running (badge → ZOOMED, minimap drag/edges/double-click, ◀▶⏭⏮, ▲▼, wheel, rubber band), resume live, same on the digital/LA charts; check the knob's new size/placement; look at `docs/renders/R66_scope.png` vs the real window. Self-test: +1 section "Navigation model", +35 checks.
+2. Arena (after the verdict): 7.1 Oscilloscope UX — V/div + position knobs, options drawer, tear-off, pinch semantics, quick-measure chips.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

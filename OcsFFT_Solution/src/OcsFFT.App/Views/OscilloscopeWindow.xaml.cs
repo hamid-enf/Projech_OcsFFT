@@ -34,6 +34,7 @@ using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core.Ui;
 using Enf.OcsFFT.Charting;
 
@@ -162,6 +163,10 @@ namespace Enf.OcsFFT.App.Views
         private bool _verticalWasOn;
         private const int CursorDragHoldMs = 800;
 
+        // R66: true while the user is inspecting the captured buffer (the
+        // per-tick live X window writes are suspended).
+        private bool _viewLocked;
+
         public OscilloscopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
@@ -170,10 +175,29 @@ namespace Enf.OcsFFT.App.Views
 
             // Stage 7.0: timebase knob (1-2-5 ladder, coarse + Shift-fine)
             // replaces the s/div combo; the old default (index 7 = 200 µs)
-            // is kept. Zoom toolbar targets the line chart.
+            // is kept. R66: the knob overlays the chart's left edge at a
+            // proper 96 px; the toolbar is the full navigation set.
             SdivKnob.Configure(KnobLadder.FromSequence125(1e-6, 1.0), 2e-4);
             SdivKnob.ValueChanged += delegate { OnAcquisitionConfigChanged(null, null); };
             ScopeZoomBar.Target = ScopeChart;
+
+            // R66: live-view lock. The first user zoom/pan (toolbar, wheel,
+            // rubber band, minimap drag) freezes the per-tick X window so
+            // the captured buffer can be inspected; fit / LIVE resumes it.
+            ScopeChart.UserViewChanged += delegate
+            {
+                if (!_viewLocked)
+                {
+                    _viewLocked = true;
+                    UpdateViewBadge();
+                }
+            };
+            ScopeChart.ViewFit += delegate
+            {
+                _viewLocked = false;
+                UpdateViewBadge();
+            };
+            UpdateViewBadge();
 
             _enable = new[] { Ch1Enable, Ch2Enable, Ch3Enable, Ch4Enable };
             _shape = new[] { Ch1Shape, Ch2Shape, Ch3Shape, Ch4Shape };
@@ -304,11 +328,47 @@ namespace Enf.OcsFFT.App.Views
 
         private void ApplyGraticule()
         {
+            // A reconfiguration is a new view: resume live following.
+            _viewLocked = false;
+            UpdateViewBadge();
             ScopeChart.SetAxisAutoRange(_triggerMode ? false : true, AutoScaleY);
             if (!AutoScaleY)
             {
                 ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
             }
+        }
+
+        // ------------------------------------------------------------------
+        // R66: LIVE / ZOOMED view state.
+        // ------------------------------------------------------------------
+        private void UpdateViewBadge()
+        {
+            if (ViewModeBadge == null) return;   // during InitializeComponent
+            if (_viewLocked)
+            {
+                ViewModeBadge.Content = "⤢ ZOOMED — resume live";
+                ViewModeBadge.Foreground = TryFindResource("Brush.Warning") as System.Windows.Media.Brush
+                    ?? System.Windows.Media.Brushes.Orange;
+                ViewModeBadge.ToolTip = "The view is frozen on the captured buffer — pan/zoom freely. Click to resume the live window.";
+            }
+            else
+            {
+                ViewModeBadge.Content = "● LIVE";
+                ViewModeBadge.Foreground = TryFindResource("Brush.Success") as System.Windows.Media.Brush
+                    ?? System.Windows.Media.Brushes.LimeGreen;
+                ViewModeBadge.ToolTip = "The view follows the live acquisition. Zoom or pan to inspect the captured buffer; click here to resume live.";
+            }
+        }
+
+        private void OnResumeLive(object sender, RoutedEventArgs e)
+        {
+            _viewLocked = false;
+            UpdateViewBadge();
+            if (!_running)
+            {
+                ScopeChart.ZoomExtents();   // stopped: fit what was captured
+            }
+            // running: the next stream tick re-pins the live window
         }
 
         // ==================================================================
@@ -358,7 +418,7 @@ namespace Enf.OcsFFT.App.Views
             _lastTriggerStatus = "";
             _pointsPerTick = Math.Max(1000, Math.Min(100000,
                 _profile.ScopeMaxPointsPerRender / 10 / Math.Max(1, _enabledCount)));
-            ScopeChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
+            ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity);   // R66: full scrollback depth
             PrepareDisplayForRun();
             if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);
             ApplyGraticule();
@@ -585,7 +645,12 @@ namespace Enf.OcsFFT.App.Views
             _lastWindowT0 = rangeStart;   // stage 4.9: export/DeepMeasure window origin
             if (display == 0)
             {
-                ScopeChart.SetXRange(rangeStart, rangeStart + maxWindowLength / _activeSampleRate);
+                // R66: while the user inspects the captured buffer the live
+                // window writes are suspended (the badge shows ZOOMED).
+                if (!_viewLocked)
+                {
+                    ScopeChart.SetXRange(rangeStart, rangeStart + maxWindowLength / _activeSampleRate);
+                }
             }
             else if (display == 1 && xyX != null && xyY != null)
             {
@@ -1357,7 +1422,7 @@ namespace Enf.OcsFFT.App.Views
             if (mode == 0 && _running && !_triggerMode)
             {
                 // Returning to Y-T mid-run: restart the rolling trace cleanly.
-                ScopeChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
+                ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity);   // R66: full scrollback depth
                 ApplyGraticule();
             }
         }
@@ -1920,7 +1985,7 @@ namespace Enf.OcsFFT.App.Views
                 // Rolling: the FIFO holds OLD-scaled points — restart the
                 // trace so everything draws with the new scaling (the raw
                 // buffers are untouched; only the view resets).
-                ScopeChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
+                ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity);   // R66: full scrollback depth
             }
             ConfigHint.Text = any
                 ? "Auto-set: V/div + position fitted to the live values"

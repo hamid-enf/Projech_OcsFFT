@@ -32,12 +32,6 @@
                         <ComboBoxItem Content="Triggered" />
                     </ComboBox>
 
-                    <!-- Stage 7.0: the timebase KNOB (bench-style rotary) over
-                         the 1-2-5 ladder 1 µs/div .. 1 s/div — drag up/down,
-                         wheel, Shift = fine, touch. Full knob takeover of
-                         this window is stage 7.1. -->
-                    <controls:KnobControl x:Name="SdivKnob" Label="s/div" Unit="s"
-                                          VerticalAlignment="Center" Margin="14,0,0,0" />
 
                     <TextBlock Text="Rate:" VerticalAlignment="Center" Margin="14,0,6,0" />
                     <ComboBox x:Name="RateCombo" MinWidth="90" SelectedIndex="1" SelectionChanged="OnSourceSelectionChanged">
@@ -658,9 +652,26 @@
                  the heatmap (phosphor-style hit histogram). -->
             <charting:SimpleLineChart x:Name="ScopeChart" />
             <charting:SimpleHeatmapChart x:Name="ScopeHeatmap" Visibility="Collapsed" />
-            <!-- Stage 7.0: easy zoom + fit, overlaid top-right. -->
+            <!-- R66: full navigation toolbar, overlaid top-right. -->
             <charting:ZoomToolbar x:Name="ScopeZoomBar" HorizontalAlignment="Right"
                                   VerticalAlignment="Top" Margin="0,8,8,0" />
+            <!-- R66: the s/div KNOB overlays the chart's left edge — a real
+                 bench instrument's control, sized properly (96 px), never
+                 inside a toolbar row again. Drag up/down, wheel, Up/Down,
+                 Shift = fine. -->
+            <Border HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0"
+                    Background="#C8232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="6" Padding="10,8">
+                <controls:KnobControl x:Name="SdivKnob" Label="s/div" Unit="s" DialSize="96" />
+            </Border>
+            <!-- R66: LIVE / ZOOMED state — click to resume the live window. -->
+            <Button x:Name="ViewModeBadge" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Margin="8,8,0,0" MinWidth="96" MinHeight="32" Click="OnResumeLive"
+                    Content="● LIVE" FontSize="12" FontWeight="SemiBold"
+                    Background="{DynamicResource Brush.Surface}"
+                    Foreground="{DynamicResource Brush.Success}"
+                    BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="The view follows the live acquisition. Zoom or pan to inspect the captured buffer; click here to resume live." />
         </Grid>
 
     </DockPanel>

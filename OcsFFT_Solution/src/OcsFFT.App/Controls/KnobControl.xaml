@@ -1,30 +1,32 @@
 ﻿<UserControl x:Class="Enf.OcsFFT.App.Controls.KnobControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Stage 7.0: the bench-instrument KNOB — a rotary dial over the
-         Core KnobValue (1-2-5 ladder, coarse steps + Shift fine). Input:
-         vertical drag, mouse wheel, keyboard (Up/Down, Shift=finer,
-         PgUp/PgDn = 3 steps) and touch drag. The readout formats itself
-         (Core KnobFormat.Engineering). -->
+    <!-- R66: the bench-instrument KNOB, now a PROPER size (default 96 px
+         dial, DialSize DP) — the R65 64 px dial was too small and, placed
+         inside a toolbar row, wrecked the row's geometry. Hosts overlay it
+         on the chart (left edge), it never joins button rows again.
+         Input: vertical drag, mouse wheel, keyboard (Up/Down = coarse,
+         Shift = fine, PgUp/PgDn = 3 steps) and touch drag. The readout
+         formats itself (Core KnobFormat.Engineering). -->
     <StackPanel>
-        <TextBlock x:Name="LabelText" Text="knob" FontSize="10" HorizontalAlignment="Center"
-                   Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
-        <Grid x:Name="DialGrid" Width="64" Height="64" Background="Transparent"
+        <TextBlock x:Name="LabelText" Text="knob" FontSize="11" HorizontalAlignment="Center"
+                   Margin="0,0,0,3" Foreground="{DynamicResource Brush.TextDim}" />
+        <Grid x:Name="DialGrid" Width="96" Height="96" Background="Transparent"
               Focusable="True">
             <Ellipse Fill="{DynamicResource Brush.SurfaceAlt}"
                      Stroke="{DynamicResource Brush.Border}" StrokeThickness="1" />
             <Canvas x:Name="TickCanvas" IsHitTestVisible="False" />
-            <Line X1="32" Y1="32" X2="32" Y2="9" StrokeThickness="2"
+            <Line x:Name="NeedleLine" X1="48" Y1="48" X2="48" Y2="14" StrokeThickness="2.5"
                   Stroke="{DynamicResource Brush.Accent}" RenderTransformOrigin="0.5,0.5">
                 <Line.RenderTransform>
                     <RotateTransform x:Name="NeedleRotation" Angle="-135" />
                 </Line.RenderTransform>
             </Line>
-            <Ellipse Width="8" Height="8" Fill="{DynamicResource Brush.Text}"
-                     IsHitTestVisible="False" />
+            <Ellipse x:Name="CenterDot" Width="10" Height="10"
+                     Fill="{DynamicResource Brush.Text}" IsHitTestVisible="False" />
         </Grid>
-        <TextBlock x:Name="ValueText" Text="—" FontSize="11" FontFamily="Consolas"
-                   HorizontalAlignment="Center" Margin="0,3,0,0"
+        <TextBlock x:Name="ValueText" Text="—" FontSize="13" FontWeight="SemiBold"
+                   FontFamily="Consolas" HorizontalAlignment="Center" Margin="0,4,0,0"
                    Foreground="{DynamicResource Brush.Text}" />
     </StackPanel>
 </UserControl>

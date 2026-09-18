@@ -5542,4 +5542,214 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // =====================================================================
+    // R66: the navigation model — every zoom/pan gesture on the scope
+    // charts (analog + digital) goes through this. A navigable REGION
+    // [base, base+span] (the captured/retained data) and a WINDOW
+    // [offset, offset+width]. FOLLOWING = live tracking; zoom/pan/jump
+    // break it; Follow() restores it. All expectations were verified by
+    // the Python mirror (mirror71) BEFORE the C# existed.
+    // =====================================================================
+    internal static class NavigationModelTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Navigation model (R66)");
+
+            // ---- follow / region ---------------------------------------
+            var m = new NavigationModel();
+            SelfTest.Check(m.Following && m.Base == 0 && m.Span == 0 && m.Width == 0,
+                "initial: following, empty region/window");
+            m.SetRegion(0.0, 10.0);
+            SelfTest.Check(m.Following && m.Offset == 0 && m.WindowMax == 10,
+                "set_region while following -> window = region (0..10)");
+            m.SetRegion(0.0, 20.0);
+            SelfTest.Check(m.Offset == 0 && m.WindowMax == 20,
+                "region grows while following -> window 0..20");
+
+            // ---- zoom --------------------------------------------------
+            var m2 = new NavigationModel();
+            m2.SetRegion(0.0, 20.0);
+            m2.Zoom(0.25);
+            SelfTest.Check(!m2.Following && m2.Offset == 7.5 && m2.WindowMax == 12.5,
+                "zoom(0.25) centre: 0..20 -> 7.5..12.5, following broken");
+            var m3 = new NavigationModel();
+            m3.SetRegion(0.0, 20.0);
+            m3.Zoom(0.25, 15.0);
+            SelfTest.Check(m3.Offset == 12.5 && m3.WindowMax == 17.5,
+                "zoom(0.25, focus=15): window 12.5..17.5 (focus kept centred)");
+            var m4 = new NavigationModel();
+            m4.SetRegion(0.0, 20.0);
+            m4.Zoom(0.25, 1.0);
+            SelfTest.Check(m4.Offset == 0 && m4.WindowMax == 5,
+                "zoom focus=1 (would cross base): window clamped to 0..5");
+            var m5 = new NavigationModel(1e-3);
+            m5.SetRegion(0.0, 1.0);
+            for (int i = 0; i < 60; i++) m5.Zoom(0.1);
+            SelfTest.Check(Math.Abs(m5.Width - 1e-3) <= 1e-12,
+                "deep zoom stops at min_width (1e-3)");
+            var m6 = new NavigationModel();
+            m6.SetRegion(0.0, 20.0);
+            m6.Zoom(0.25);
+            m6.Zoom(8.0);
+            SelfTest.Check(!m6.Following && m6.Offset == 0 && m6.WindowMax == 20,
+                "zoom out past the region: window 0..20, following stays broken");
+            var m7 = new NavigationModel();
+            m7.SetRegion(0.0, 20.0);
+            m7.Zoom(0.25);
+            double beforeMin = m7.Offset, beforeMax = m7.WindowMax;
+            m7.Zoom(0.0);
+            m7.Zoom(-2.0);
+            m7.Zoom(double.NaN);
+            SelfTest.Check(m7.Offset == beforeMin && m7.WindowMax == beforeMax,
+                "factor <= 0 / NaN: no-op");
+
+            // ---- pan / jump ---------------------------------------------
+            var m8 = new NavigationModel();
+            m8.SetRegion(0.0, 20.0);
+            m8.Zoom(0.25);
+            m8.Pan(0.5);
+            SelfTest.Check(m8.Offset == 10 && m8.WindowMax == 15,
+                "pan(+0.5 widths): 7.5..12.5 -> 10..15");
+            m8.Pan(10.0);
+            SelfTest.Check(m8.Offset == 15 && m8.WindowMax == 20,
+                "pan past the end clamps at 15..20");
+            m8.Pan(-100.0);
+            SelfTest.Check(m8.Offset == 0 && m8.WindowMax == 5,
+                "pan past the start clamps at 0..5");
+            var m9 = new NavigationModel();
+            m9.SetRegion(0.0, 20.0);
+            m9.Zoom(0.25);
+            m9.PanTo(17.0);
+            SelfTest.Check(m9.Offset == 15 && m9.WindowMax == 20,
+                "pan_to(17) clamps to 15..20");
+
+            // ---- region zoom ---------------------------------------------
+            var m10 = new NavigationModel();
+            m10.SetRegion(0.0, 20.0);
+            m10.ZoomTo(3.0, 8.0);
+            SelfTest.Check(m10.Offset == 3 && m10.WindowMax == 8,
+                "zoom_to(3,8) -> 3..8");
+            var m11 = new NavigationModel();
+            m11.SetRegion(0.0, 20.0);
+            m11.ZoomTo(-2.0, 4.0);
+            SelfTest.Check(m11.Offset == 0 && m11.WindowMax == 4,
+                "zoom_to(-2,4) clamps to 0..4");
+            var m12 = new NavigationModel(1e-3);
+            m12.SetRegion(0.0, 20.0);
+            m12.ZoomTo(3.0, 3.000001);
+            SelfTest.Check(Math.Abs(m12.Offset - 3.0) <= 1e-6 && Math.Abs(m12.Width - 1e-3) <= 1e-6,
+                "zoom_to tiny enforces min_width 1e-3 at the focus");
+            var m13 = new NavigationModel();
+            m13.SetRegion(0.0, 20.0);
+            m13.ZoomTo(8.0, 3.0);
+            SelfTest.Check(m13.Offset == 0 && m13.WindowMax == 20,
+                "zoom_to(8,3) inverted: no-op (still 0..20)");
+            var m14 = new NavigationModel();
+            m14.SetRegion(0.0, 20.0);
+            m14.Zoom(0.25);
+            m14.JumpStart();
+            SelfTest.Check(m14.Offset == 0 && m14.WindowMax == 5,
+                "jump_start -> 0..5");
+            m14.JumpEnd();
+            SelfTest.Check(m14.Offset == 15 && m14.WindowMax == 20,
+                "jump_end -> 15..20");
+
+            // ---- follow restore / region changes ---------------------------
+            var m15 = new NavigationModel();
+            m15.SetRegion(0.0, 20.0);
+            m15.Zoom(0.25);
+            m15.SetRegion(0.0, 30.0);
+            m15.Follow();
+            SelfTest.Check(m15.Following && m15.Offset == 0 && m15.WindowMax == 30,
+                "follow() -> window 0..30, following again");
+            var m16 = new NavigationModel();
+            m16.SetRegion(0.0, 20.0);
+            m16.Zoom(0.25);
+            m16.SetRegion(0.0, 30.0);
+            SelfTest.Check(m16.Offset == 7.5 && m16.WindowMax == 12.5,
+                "region grows while zoomed: window stays 7.5..12.5");
+            var m17 = new NavigationModel();
+            m17.SetRegion(0.0, 20.0);
+            m17.Zoom(0.25);
+            m17.SetRegion(0.0, 8.0);
+            SelfTest.Check(m17.Offset == 3 && m17.WindowMax == 8,
+                "region shrinks to 0..8: window shifts to 3..8");
+            var m18 = new NavigationModel();
+            m18.SetRegion(0.0, 20.0);
+            m18.Zoom(0.5);
+            m18.SetRegion(0.0, 4.0);
+            SelfTest.Check(m18.Offset == 0 && m18.WindowMax == 4,
+                "region shrinks below the window: window 0..4");
+
+            // ---- non-zero base ---------------------------------------------
+            var m19 = new NavigationModel();
+            m19.SetRegion(5.0, 10.0);
+            SelfTest.Check(m19.Offset == 5 && m19.WindowMax == 15,
+                "base=5 span=10 while following: window 5..15");
+            m19.JumpStart();
+            m19.Zoom(0.5);
+            SelfTest.Check(m19.Offset >= 5 && Math.Abs(m19.Width - 5.0) <= 1e-12,
+                "zoom on base-5 region clamps to >= 5");
+            m19.JumpEnd();
+            SelfTest.Check(m19.Offset == 10 && m19.WindowMax == 15,
+                "jump_end on base-5 region: 10..15");
+
+            // ---- external axis view -----------------------------------------
+            var m20 = new NavigationModel();
+            m20.SetRegion(0.0, 20.0);
+            m20.ViewFromAxis(12.0, 17.0);
+            SelfTest.Check(!m20.Following && m20.Offset == 12 && m20.WindowMax == 17,
+                "view_from_axis(12,17): window 12..17, following broken");
+            var m21 = new NavigationModel();
+            m21.SetRegion(0.0, 20.0);
+            m21.ViewFromAxis(-30.0, 50.0);
+            SelfTest.Check(m21.Offset == 0 && m21.WindowMax == 20,
+                "view_from_axis(-30,50) clamps to 0..20");
+            var m22 = new NavigationModel();
+            m22.SetRegion(0.0, 20.0);
+            m22.ViewFromAxis(18.0, 25.0);
+            SelfTest.Check(m22.Offset == 13 && m22.WindowMax == 20,
+                "view_from_axis(18,25) shifts back to 13..20");
+
+            // ---- minimap edge resize ------------------------------------------
+            var m23 = new NavigationModel();
+            m23.SetRegion(0.0, 20.0);
+            m23.Zoom(0.25);
+            m23.ResizeLeft(10.0);
+            SelfTest.Check(m23.Offset == 10 && m23.WindowMax == 12.5,
+                "resize_left(10): window 10..12.5");
+            m23.ResizeLeft(20.0);
+            SelfTest.Check(Math.Abs(m23.Width - m23.MinWidth) <= 1e-15
+                && Math.Abs(m23.WindowMax - 12.5) <= 1e-6,
+                "resize_left past the right edge -> min-width window at the right");
+            var m24 = new NavigationModel();
+            m24.SetRegion(0.0, 20.0);
+            m24.Zoom(0.25);
+            m24.ResizeRight(11.0);
+            SelfTest.Check(m24.Offset == 7.5 && m24.WindowMax == 11,
+                "resize_right(11): window 7.5..11");
+            var m25 = new NavigationModel();
+            m25.SetRegion(0.0, 20.0);
+            m25.Zoom(0.25);
+            m25.Drag(1.25);
+            SelfTest.Check(m25.Offset == 8.75 && m25.WindowMax == 13.75,
+                "drag(+1.25): window 8.75..13.75");
+
+            // ---- degenerate -----------------------------------------------
+            var m26 = new NavigationModel();
+            m26.Zoom(0.5);
+            m26.Pan(1.0);
+            m26.JumpEnd();
+            m26.ZoomTo(1, 2);
+            m26.Drag(5);
+            SelfTest.Check(m26.Following && m26.Width == 0,
+                "empty region: all ops no-op, still following");
+            var m27 = new NavigationModel();
+            m27.SetRegion(0.0, -5.0);
+            SelfTest.Check(m27.Span == 0 && m27.Width == 0,
+                "set_region(-5): empty region");
+        }
+    }
+
 }

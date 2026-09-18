@@ -182,9 +182,10 @@
         <!-- ======================= Lanes (fills remaining space) ======================= -->
         <Grid Margin="0,10,10,10">
             <charting:DigitalLaneChart x:Name="LaneChart" />
-            <!-- Stage 7.0: easy zoom + fit (X axis only — lane geometry is fixed). -->
+            <!-- R66: full navigation (X axis only — lane geometry is fixed). -->
             <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
-                                  VerticalAlignment="Top" Margin="0,8,8,0" />
+                                  VerticalAlignment="Top" Margin="0,8,8,0"
+                                  VerticalPanEnabled="False" />
         </Grid>
 
     </DockPanel>

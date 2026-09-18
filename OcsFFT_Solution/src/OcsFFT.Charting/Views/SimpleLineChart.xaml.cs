@@ -15,13 +15,17 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Controls;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 using Enf.OcsFFT.Core.Ui;
 using SciChart.Charting;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
+using SciChart.Charting.Visuals.Events;
 using SciChart.Charting.Visuals.RenderableSeries;
 
 namespace Enf.OcsFFT.Charting.Views
@@ -43,6 +47,14 @@ namespace Enf.OcsFFT.Charting.Views
             InitializeComponent();
             _lines = new[] { Line0, Line1, Line2, Line3, Line4 };
             _streamPosition = new long[LineCount];
+
+            // R66: navigation wiring (axis echo detection + overview input)
+            // and the 4 Hz overview refresh (region/envelope/minimap).
+            WireNavigation();
+            _overviewTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _overviewTimer.Tick += OnOverviewTimer;
+            _overviewTimer.Start();
+            Loaded += delegate { RedrawOverview(); };
         }
 
         // ------------------------------------------------------------------
@@ -83,6 +95,7 @@ namespace Enf.OcsFFT.Charting.Views
             series.Append(x, y);
             _lines[line].DataSeries = series;
             MirrorStatic(line, y, t0Seconds, stride / sampleRateHz);
+            UpdateNavRegion();
         }
 
         // ------------------------------------------------------------------
@@ -151,6 +164,7 @@ namespace Enf.OcsFFT.Charting.Views
                 _mirrorStart[i] = 0;
             }
             _streaming = true;
+            UpdateNavRegion();
         }
 
         /// <summary>Append streaming samples to one line (time axis = absolute sample time).</summary>
@@ -177,6 +191,7 @@ namespace Enf.OcsFFT.Charting.Views
             series.Append(x, samples);
             _streamPosition[line] += samples.Length;
             MirrorAppend(line, samples, x[0], 1.0 / sampleRateHz);
+            UpdateNavRegion();
         }
 
         /// <summary>Leave stream mode (lines keep their last data until replaced/cleared).</summary>
@@ -197,6 +212,7 @@ namespace Enf.OcsFFT.Charting.Views
             CheckLine(line);
             _lines[line].DataSeries = null;
             InvalidateMirror(line);
+            UpdateNavRegion();
         }
 
         /// <summary>Detach all data (chart goes blank; nothing is retained).</summary>
@@ -209,6 +225,7 @@ namespace Enf.OcsFFT.Charting.Views
                 InvalidateMirror(i);
             }
             _streaming = false;
+            UpdateNavRegion();
         }
 
         // ------------------------------------------------------------------
@@ -344,11 +361,16 @@ namespace Enf.OcsFFT.Charting.Views
             ((NumericAxis)Chart.YAxis).AutoRange = yMode;
         }
 
-        /// <summary>Pin the X axis to a fixed range (turn X auto-range off first).</summary>
+        /// <summary>
+        /// Pin the X axis to a fixed range. R66: the write is ECHO-MARKED —
+        /// the chart knows this range came from code (a window's live
+        /// windowing), not from the user, so it never counts as a user view
+        /// change. Auto-range is switched off so the range is deterministic.
+        /// </summary>
         public void SetXRange(double min, double max)
         {
             if (max <= min) throw new ArgumentOutOfRangeException("max");
-            ((NumericAxis)Chart.XAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
+            PushXRange(min, max);
         }
 
         /// <summary>Pin the Y axis to a fixed range (turn Y auto-range off first).</summary>
@@ -558,40 +580,139 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         // ==================================================================
-        // Stage 7.0: zoom toolbar support — both axes zoom around their
-        // centres (ZoomMath); "fit" restores automatic ranging.
+        // R66: NAVIGATION — every zoom/pan gesture goes through the Core
+        // NavigationModel (mirror71-verified): a REGION (the retained
+        // capture) and a WINDOW (what the chart shows). The CAPTURE
+        // OVERVIEW strip under the chart shows both (multi-view): drag the
+        // window to pan, drag its edges to resize, double-click to fit.
+        // Live windows listen to UserViewChanged (freeze their per-tick
+        // window writes) and ViewFit (resume following).
         // ==================================================================
-        /// <summary>Zoom one step in around the viewport centre.</summary>
+
+        /// <summary>Samples retained per line in stream mode (the scrollback depth).</summary>
+        public const int StreamMirrorCapacity = 131072;
+
+        /// <summary>The user moved the view (zoom/pan) — live windows freeze their writes.</summary>
+        public event EventHandler UserViewChanged;
+
+        /// <summary>Fit was requested — live windows resume following their data.</summary>
+        public event EventHandler ViewFit;
+
+        /// <summary>Show the capture overview strip (default: on).</summary>
+        public bool IsOverviewVisible
+        {
+            get { return _overviewVisible; }
+            set
+            {
+                _overviewVisible = value;
+                if (OverviewHost != null)
+                {
+                    OverviewHost.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+                    if (value) RedrawOverview();
+                }
+            }
+        }
+        private bool _overviewVisible = true;
+
+        private readonly NavigationModel _navX = new NavigationModel();
+        private double _axisXMin, _axisXMax;               // the live view window (display truth)
+        private double _pushedXMin = double.NaN;           // echo suppression: the range WE pushed
+        private double _pushedXMax = double.NaN;
+        private bool _navWired;
+        private DateTime _lastEnvelopeRedraw;
+        private readonly DispatcherTimer _overviewTimer = new DispatcherTimer();
+        private Rectangle _viewportRect;
+
+        private static readonly Brush ViewportFill = MakeFrozen(0x30, 0xFF, 0x7A, 0x00);
+        private static readonly Brush ViewportStroke = MakeFrozen(0xFF, 0xFF, 0x7A, 0x00);
+
+        private static readonly Color[] OverviewLineColors =
+        {
+            Color.FromRgb(0xFF, 0x7A, 0x00), Color.FromRgb(0x00, 0xC8, 0xD8),
+            Color.FromRgb(0x7A, 0xC8, 0x20), Color.FromRgb(0xFF, 0x3D, 0xA8),
+            Color.FromRgb(0x9A, 0xA0, 0xAE)
+        };
+
+        private static Brush MakeFrozen(byte a, byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>Zoom one step in around the viewport centre (X via the model, Y with it).</summary>
         public void ZoomIn()
         {
-            ApplyZoom(0.8);
+            NavZoom(0.8);
         }
 
         /// <summary>Zoom one step out around the viewport centre.</summary>
         public void ZoomOut()
         {
-            ApplyZoom(1.25);
+            NavZoom(1.25);
         }
 
-        /// <summary>Fit all data again (automatic ranging on both axes).</summary>
+        /// <summary>Pan horizontally by a fraction of the window width (+ = right).</summary>
+        public void PanX(double fractionOfWidth)
+        {
+            double a, b;
+            if (!TryGetVisibleXRange(out a, out b)) return;
+            _navX.ViewFromAxis(a, b);
+            _navX.Pan(fractionOfWidth);
+            PushXRange(_navX.Offset, _navX.WindowMax);
+            RaiseUserViewChanged();
+        }
+
+        /// <summary>Jump the window to the start of the retained capture.</summary>
+        public void JumpStart()
+        {
+            double a, b;
+            if (!TryGetVisibleXRange(out a, out b)) return;
+            _navX.ViewFromAxis(a, b);
+            _navX.JumpStart();
+            PushXRange(_navX.Offset, _navX.WindowMax);
+            RaiseUserViewChanged();
+        }
+
+        /// <summary>Jump the window to the newest data.</summary>
+        public void JumpEnd()
+        {
+            double a, b;
+            if (!TryGetVisibleXRange(out a, out b)) return;
+            _navX.ViewFromAxis(a, b);
+            _navX.JumpEnd();
+            PushXRange(_navX.Offset, _navX.WindowMax);
+            RaiseUserViewChanged();
+        }
+
+        /// <summary>Pan vertically by a fraction of the window height (+ = up).</summary>
+        public void PanY(double fractionOfHeight)
+        {
+            double yMin, yMax;
+            if (!TryGetVisibleYRange(out yMin, out yMax)) return;
+            double delta = fractionOfHeight * (yMax - yMin);
+            ((NumericAxis)Chart.YAxis).AutoRange = AutoRange.Never;
+            SetYRange(yMin + delta, yMax + delta);
+            RaiseUserViewChanged();
+        }
+
+        /// <summary>Fit all data again and resume live following.</summary>
         public void ZoomExtents()
         {
+            _navX.Follow();
             SetAxisAutoRange(true, true);
+            EventHandler fit = ViewFit;
+            if (fit != null) fit(this, EventArgs.Empty);
         }
 
-        private void ApplyZoom(double factor)
+        private void NavZoom(double factor)
         {
-            double xMin, xMax;
-            if (TryGetVisibleXRange(out xMin, out xMax))
-            {
-                double newMin, newMax;
-                ZoomMath.ZoomRange(xMin, xMax, factor, out newMin, out newMax);
-                if (newMax > newMin)
-                {
-                    ((NumericAxis)Chart.XAxis).AutoRange = AutoRange.Never;
-                    SetXRange(newMin, newMax);
-                }
-            }
+            double a, b;
+            if (!TryGetVisibleXRange(out a, out b)) return;
+            _navX.ViewFromAxis(a, b);
+            _navX.Zoom(factor, null);
+            PushXRange(_navX.Offset, _navX.WindowMax);
+            // the vertical axis zooms with the same step (R65 behaviour)
             double yMin, yMax;
             if (TryGetVisibleYRange(out yMin, out yMax))
             {
@@ -603,6 +724,379 @@ namespace Enf.OcsFFT.Charting.Views
                     SetYRange(newMin, newMax);
                 }
             }
+            RaiseUserViewChanged();
+        }
+
+        private void PushXRange(double min, double max)
+        {
+            var axis = (NumericAxis)Chart.XAxis;
+            _pushedXMin = min;
+            _pushedXMax = max;
+            axis.AutoRange = AutoRange.Never;
+            axis.VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
+            _axisXMin = min;
+            _axisXMax = max;
+            RedrawOverviewRect();
+        }
+
+        private void RaiseUserViewChanged()
+        {
+            EventHandler handler = UserViewChanged;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        private void WireNavigation()
+        {
+            if (_navWired || Chart == null || OverviewCanvas == null) return;
+            _navWired = true;
+            ((NumericAxis)Chart.XAxis).VisibleRangeChanged += OnXVisibleRangeChanged;
+            OverviewCanvas.MouseLeftButtonDown += OnOverviewDown;
+            OverviewCanvas.MouseMove += OnOverviewMove;
+            OverviewCanvas.MouseLeftButtonUp += OnOverviewUp;
+            OverviewCanvas.SizeChanged += delegate { RedrawOverview(); };
+        }
+
+        private void OnXVisibleRangeChanged(object sender, VisibleRangeChangedEventArgs e)
+        {
+            if (Chart == null || OverviewCanvas == null) return;
+            double a, b;
+            if (!TryGetRangeValues(e.NewVisibleRange, out a, out b)) return;
+            _axisXMin = a;
+            _axisXMax = b;
+            RedrawOverviewRect();
+            if (IsEchoOfPush(a, b)) return;            // our own / a window's programmatic write
+            UpdateNavRegion();                          // the region may have grown just now
+            if (LooksLikeAutoRange(a, b)) return;       // the auto-range engine, not the user
+            // A genuine user zoom (rubber band / mouse wheel on the surface):
+            // make it STICK (auto off) and announce it.
+            var axis = (NumericAxis)Chart.XAxis;
+            if (axis.AutoRange != AutoRange.Never) axis.AutoRange = AutoRange.Never;
+            _navX.ViewFromAxis(a, b);
+            RaiseUserViewChanged();
+        }
+
+        private static bool TryGetRangeValues(SciChart.Data.Model.IRange range, out double a, out double b)
+        {
+            a = 0.0;
+            b = 0.0;
+            if (range == null || range.Min == null || range.Max == null) return false;
+            try
+            {
+                a = Convert.ToDouble(range.Min);
+                b = Convert.ToDouble(range.Max);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            return !double.IsNaN(a) && !double.IsNaN(b) && b > a;
+        }
+
+        private bool IsEchoOfPush(double a, double b)
+        {
+            if (double.IsNaN(_pushedXMin) || double.IsNaN(_pushedXMax)) return false;
+            double ta = 1e-9 * Math.Max(1.0, Math.Abs(a));
+            double tb = 1e-9 * Math.Max(1.0, Math.Abs(b));
+            return Math.Abs(a - _pushedXMin) <= ta && Math.Abs(b - _pushedXMax) <= tb;
+        }
+
+        private bool LooksLikeAutoRange(double a, double b)
+        {
+            if (_navX.Span <= 0) return false;
+            double tol = _navX.Span * 0.1;
+            return Math.Abs(a - _navX.Base) <= tol && Math.Abs(b - _navX.RegionMax) <= tol;
+        }
+
+        // ------------------------------------------------------------------
+        // Region (the retained capture span) — O(LineCount)
+        // ------------------------------------------------------------------
+        private void UpdateNavRegion()
+        {
+            double lo = double.PositiveInfinity;
+            double hi = double.NegativeInfinity;
+            for (int i = 0; i < LineCount; i++)
+            {
+                double latestX, spanSeconds;
+                if (TryGetDrawnWindow(i, out latestX, out spanSeconds))
+                {
+                    double x0 = latestX - spanSeconds;
+                    if (x0 < lo) lo = x0;
+                    if (latestX > hi) hi = latestX;
+                }
+            }
+            if (lo == double.PositiveInfinity || hi <= lo) _navX.SetRegion(0.0, 0.0);
+            else _navX.SetRegion(lo, hi - lo);
+        }
+
+        private void OnOverviewTimer()
+        {
+            UpdateNavRegion();
+            RedrawOverview();
+        }
+
+        // ------------------------------------------------------------------
+        // Overview drawing (throttled envelope + cheap viewport rect)
+        // ------------------------------------------------------------------
+        private void RedrawOverview()
+        {
+            if (!_overviewVisible || OverviewCanvas == null) return;
+            DateTime now = DateTime.UtcNow;
+            if ((now - _lastEnvelopeRedraw).TotalMilliseconds >= 200)
+            {
+                _lastEnvelopeRedraw = now;
+                RedrawOverviewEnvelope();
+            }
+            RedrawOverviewRect();
+        }
+
+        private double XToPx(double x)
+        {
+            double w = OverviewCanvas.ActualWidth;
+            if (_navX.Span <= 0 || w <= 0) return 0;
+            return (x - _navX.Base) / _navX.Span * w;
+        }
+
+        private double PxToX(double px)
+        {
+            double w = OverviewCanvas.ActualWidth;
+            if (w <= 0) return _navX.Base;
+            return _navX.Base + px / w * _navX.Span;
+        }
+
+        private void RedrawOverviewEnvelope()
+        {
+            var canvas = OverviewCanvas;
+            canvas.Children.Clear();
+            _viewportRect = null;
+            double w = canvas.ActualWidth;
+            double h = canvas.ActualHeight;
+            if (w < 24 || h < 12 || _navX.Span <= 0) return;
+
+            int columns = Math.Max(1, (int)Math.Floor(w));
+            var colMin = new double[columns];
+            var colMax = new double[columns];
+            var colHas = new bool[columns];
+
+            for (int line = 0; line < LineCount; line++)
+            {
+                if (_lines[line].DataSeries == null || !_gridUniform[line]) continue;
+                long total = _gridTotal[line];
+                if (total < 2) continue;
+                double dx = _gridDx[line];
+                if (dx <= 0) continue;
+                long visibleLo = _gridFifoCap[line] > 0
+                    ? total - Math.Min(total, _gridFifoCap[line])
+                    : 0;
+                long first = Math.Max(visibleLo, _mirrorStart[line]);
+                long last = total - 1;
+                if (last < first) continue;
+
+                // pass 1: per-line vertical extent (each channel normalizes
+                // into its own thumbnail scale, like a per-channel monitor)
+                double lineMin = double.PositiveInfinity;
+                double lineMax = double.NegativeInfinity;
+                for (long g = first; g <= last; g++)
+                {
+                    double v;
+                    if (!TryGetSample(line, g, out v)) continue;
+                    if (v < lineMin) lineMin = v;
+                    if (v > lineMax) lineMax = v;
+                }
+                if (lineMin > lineMax) continue;
+                if (lineMax - lineMin <= 0)
+                {
+                    lineMin -= 0.5;
+                    lineMax += 0.5;
+                }
+
+                // pass 2: per-column min/max envelope
+                for (int c = 0; c < columns; c++) colHas[c] = false;
+                for (long g = first; g <= last; g++)
+                {
+                    double v;
+                    if (!TryGetSample(line, g, out v)) continue;
+                    double x = _gridX0[line] + g * dx;
+                    int col = (int)Math.Floor((x - _navX.Base) / _navX.Span * columns);
+                    if (col < 0) col = 0;
+                    if (col >= columns) col = columns - 1;
+                    if (!colHas[col])
+                    {
+                        colHas[col] = true;
+                        colMin[col] = v;
+                        colMax[col] = v;
+                    }
+                    else
+                    {
+                        if (v < colMin[col]) colMin[col] = v;
+                        if (v > colMax[col]) colMax[col] = v;
+                    }
+                }
+                AddEnvelopePath(canvas, colHas, colMin, colMax, lineMin, lineMax,
+                    OverviewLineColors[line], h);
+            }
+        }
+
+        private static void AddEnvelopePath(Canvas canvas, bool[] colHas, double[] colMin, double[] colMax,
+            double lineMin, double lineMax, Color color, double height)
+        {
+            double top = 3.0;
+            double bottom = height - 3.0;
+            double vs = lineMax - lineMin;
+            if (vs <= 0) return;
+            var geometry = new StreamGeometry();
+            using (StreamGeometryContext ctx = geometry.Open())
+            {
+                bool started = false;
+                for (int c = 0; c < colHas.Length; c++)          // top edge: column maxima
+                {
+                    if (!colHas[c]) continue;
+                    double x = c + 0.5;
+                    double y = bottom - (colMax[c] - lineMin) / vs * (bottom - top);
+                    if (!started)
+                    {
+                        ctx.BeginFigure(new Point(x, y), true, false);
+                        started = true;
+                    }
+                    else
+                    {
+                        ctx.LineTo(new Point(x, y), true, false);
+                    }
+                }
+                if (!started) return;
+                for (int c = colHas.Length - 1; c >= 0; c--)      // bottom edge: column minima
+                {
+                    if (!colHas[c]) continue;
+                    double x = c + 0.5;
+                    double y = bottom - (colMin[c] - lineMin) / vs * (bottom - top);
+                    ctx.LineTo(new Point(x, y), true, false);
+                }
+            }
+            geometry.Freeze();
+            var path = new Path
+            {
+                Data = geometry,
+                Fill = new SolidColorBrush(Color.FromArgb(0x90, color.R, color.G, color.B)),
+                Stroke = new SolidColorBrush(Color.FromArgb(0xE0, color.R, color.G, color.B)),
+                StrokeThickness = 0.75
+            };
+            canvas.Children.Add(path);
+        }
+
+        private void RedrawOverviewRect()
+        {
+            var canvas = OverviewCanvas;
+            if (canvas == null || !_overviewVisible) return;
+            double w = canvas.ActualWidth;
+            double h = canvas.ActualHeight;
+            if (w < 24 || h < 12 || _navX.Span <= 0) return;
+            double x0 = Math.Max(0.0, Math.Min(XToPx(_axisXMin), w));
+            double x1 = Math.Max(0.0, Math.Min(XToPx(_axisXMax), w));
+            if (x1 - x0 < 2) x1 = Math.Min(w, x0 + 2);
+            if (_viewportRect == null || _viewportRect.Parent != canvas)
+            {
+                _viewportRect = new Rectangle
+                {
+                    Fill = ViewportFill,
+                    Stroke = ViewportStroke,
+                    StrokeThickness = 1.0
+                };
+                Panel.SetZIndex(_viewportRect, 5);
+                canvas.Children.Add(_viewportRect);
+            }
+            Canvas.SetLeft(_viewportRect, x0);
+            Canvas.SetTop(_viewportRect, 2.0);
+            _viewportRect.Width = Math.Max(2.0, x1 - x0);
+            _viewportRect.Height = Math.Max(4.0, h - 4.0);
+        }
+
+        // ------------------------------------------------------------------
+        // Overview input: drag = pan, edge-drag = resize, click = jump, 2x = fit
+        // ------------------------------------------------------------------
+        private enum OverviewDrag
+        {
+            None,
+            Pan,
+            ResizeLeft,
+            ResizeRight
+        }
+
+        private OverviewDrag _overviewDrag = OverviewDrag.None;
+        private double _overviewGrabX;         // span units at grab
+        private double _overviewGrabOffset;    // window offset at grab
+
+        private void OnOverviewDown(object sender, MouseButtonEventArgs e)
+        {
+            if (_navX.Span <= 0 || OverviewCanvas == null) return;
+            double w = OverviewCanvas.ActualWidth;
+            if (w <= 0) return;
+            if (e.ClickCount >= 2)
+            {
+                ZoomExtents();                 // double-click = fit + resume live
+                e.Handled = true;
+                return;
+            }
+            double mx = e.GetPosition(OverviewCanvas).X;
+            double x = PxToX(mx);
+            double rectLoPx = XToPx(_axisXMin);
+            double rectHiPx = XToPx(_axisXMax);
+            _navX.ViewFromAxis(_axisXMin, _axisXMax);
+            bool pushed = false;
+            if (Math.Abs(mx - rectLoPx) <= 7.0)
+            {
+                _overviewDrag = OverviewDrag.ResizeLeft;
+            }
+            else if (Math.Abs(mx - rectHiPx) <= 7.0)
+            {
+                _overviewDrag = OverviewDrag.ResizeRight;
+            }
+            else if (mx >= rectLoPx && mx <= rectHiPx)
+            {
+                _overviewDrag = OverviewDrag.Pan;
+            }
+            else
+            {
+                _navX.PanTo(x - _navX.Width / 2.0);   // jump: centre the window here
+                _overviewDrag = OverviewDrag.Pan;
+                pushed = true;
+            }
+            _overviewGrabX = x;
+            _overviewGrabOffset = _navX.Offset;
+            if (pushed)
+            {
+                PushXRange(_navX.Offset, _navX.WindowMax);
+                RaiseUserViewChanged();
+            }
+            OverviewCanvas.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnOverviewMove(object sender, MouseEventArgs e)
+        {
+            if (_overviewDrag == OverviewDrag.None || OverviewCanvas == null) return;
+            double x = PxToX(e.GetPosition(OverviewCanvas).X);
+            switch (_overviewDrag)
+            {
+                case OverviewDrag.Pan:
+                    _navX.PanTo(_overviewGrabOffset + (x - _overviewGrabX));
+                    break;
+                case OverviewDrag.ResizeLeft:
+                    _navX.ResizeLeft(x);
+                    break;
+                case OverviewDrag.ResizeRight:
+                    _navX.ResizeRight(x);
+                    break;
+            }
+            PushXRange(_navX.Offset, _navX.WindowMax);
+            RaiseUserViewChanged();
+            e.Handled = true;
+        }
+
+        private void OnOverviewUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_overviewDrag == OverviewDrag.None) return;
+            _overviewDrag = OverviewDrag.None;
+            if (OverviewCanvas != null) OverviewCanvas.ReleaseMouseCapture();
+            e.Handled = true;
         }
 
         private void WatchCursor(AnnotationBase annotation, DependencyProperty property)

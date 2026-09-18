@@ -35,6 +35,12 @@ namespace Enf.OcsFFT.App.Controls
             "Label", typeof(string), typeof(KnobControl),
             new PropertyMetadata("knob", OnLabelChanged));
 
+        /// <summary>The dial's diameter in pixels (R66: default 96 — the R65
+        /// 64 px dial was too small for a primary instrument control).</summary>
+        public static readonly DependencyProperty DialSizeProperty = DependencyProperty.Register(
+            "DialSize", typeof(double), typeof(KnobControl),
+            new PropertyMetadata(96.0, OnDialSizeChanged));
+
         public KnobControl()
         {
             InitializeComponent();
@@ -42,6 +48,37 @@ namespace Enf.OcsFFT.App.Controls
             // (the windows configure in their constructors, after
             // InitializeComponent — the R59b ordering).
             Configure(KnobLadder.FromSequence125(1e-6, 1.0), 1e-4);
+            ApplyDialSize();
+            BuildTicks(11);
+        }
+
+        /// <summary>The dial's diameter in pixels.</summary>
+        public double DialSize
+        {
+            get { return (double)GetValue(DialSizeProperty); }
+            set { SetValue(DialSizeProperty, value); }
+        }
+
+        private static void OnDialSizeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            ((KnobControl)d).ApplyDialSize();
+        }
+
+        private void ApplyDialSize()
+        {
+            if (DialGrid == null || NeedleLine == null || CenterDot == null) return;
+            double size = DialSize;
+            if (double.IsNaN(size) || size < 48) size = 48;
+            if (size > 256) size = 256;
+            DialGrid.Width = size;
+            DialGrid.Height = size;
+            double c = size / 2.0;
+            NeedleLine.X1 = c;
+            NeedleLine.Y1 = c;
+            NeedleLine.X2 = c;
+            NeedleLine.Y2 = Math.Max(4.0, c - size * 0.7);
+            CenterDot.Width = Math.Max(6.0, size * 0.11);
+            CenterDot.Height = CenterDot.Width;
             BuildTicks(11);
         }
 
@@ -132,15 +169,23 @@ namespace Enf.OcsFFT.App.Controls
 
         private void BuildTicks(int count)
         {
+            if (TickCanvas == null) return;
+            TickCanvas.Children.Clear();
+            double size = DialSize;
+            if (double.IsNaN(size) || size < 48) size = 48;
+            if (size > 256) size = 256;
+            double c = size / 2.0;
+            double outer = c - 3.0;
+            double inner = outer - Math.Max(4.0, size * 0.07);
             for (int i = 0; i < count; i++)
             {
                 double angle = (-135.0 + 270.0 * i / (count - 1)) * Math.PI / 180.0;
                 var tick = new Line
                 {
-                    X1 = 32 + 29 * Math.Sin(angle),
-                    Y1 = 32 - 29 * Math.Cos(angle),
-                    X2 = 32 + 25 * Math.Sin(angle),
-                    Y2 = 32 - 25 * Math.Cos(angle),
+                    X1 = c + outer * Math.Sin(angle),
+                    Y1 = c - outer * Math.Cos(angle),
+                    X2 = c + inner * Math.Sin(angle),
+                    Y2 = c - inner * Math.Cos(angle),
                     StrokeThickness = 1,
                     Stroke = TryFindResource("Brush.Border") as Brush
                 };

@@ -97,6 +97,7 @@ namespace Enf.OcsFFT.Core
             RunCase("SPI decoder", SpiTests.Run);
             RunCase("Pattern trigger", LogicTriggerTests.Run);
             RunCase("UX foundation", UxFoundationTests.Run);
+            RunCase("Navigation model", NavigationModelTests.Run);
 
             var result = new SelfTestResult
             {

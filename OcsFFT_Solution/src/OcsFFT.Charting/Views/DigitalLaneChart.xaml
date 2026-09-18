@@ -16,33 +16,56 @@
          Data conversion is edge-preserving by construction: only level
          transitions plus one anchor per chunk end become points, so a
          rendered edge is always a real transition sample; nothing is
-         interpolated or dropped silently. -->
-    <s:SciChartSurface x:Name="Chart"
-                       Background="#FF1E1E22">
-        <s:SciChartSurface.XAxis>
-            <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
-        </s:SciChartSurface.XAxis>
-        <s:SciChartSurface.YAxis>
-            <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Never" DrawLabels="False" />
-        </s:SciChartSurface.YAxis>
-        <s:SciChartSurface.RenderableSeries>
-            <s:FastLineRenderableSeries x:Name="Lane0" Stroke="#FFFF7A00" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Lane1" Stroke="#FF00C8D8" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Lane2" Stroke="#FF7AC820" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Lane3" Stroke="#FFFF3DA8" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Lane4" Stroke="#FFFFD25A" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Lane5" Stroke="#FF6E9BFF" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Lane6" Stroke="#FFB06BE8" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Lane7" Stroke="#FF50E5C0" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Lane8" Stroke="#FFFF9E6E" StrokeThickness="1" />
-            <s:FastLineRenderableSeries x:Name="Lane9" Stroke="#FFB8C0D0" StrokeThickness="1" />
-        </s:SciChartSurface.RenderableSeries>
-        <s:SciChartSurface.ChartModifier>
-            <s:ModifierGroup>
-                <s:MouseWheelZoomModifier />
-                <s:RubberBandXyZoomModifier />
-                <s:ZoomExtentsModifier />
-            </s:ModifierGroup>
-        </s:SciChartSurface.ChartModifier>
-    </s:SciChartSurface>
+         interpolated or dropped silently.
+
+         R66: the CAPTURE OVERVIEW strip under the chart — the whole
+         retained capture (all lanes, compressed) with the live viewport
+         window. Drag the window to pan, drag its edges to resize,
+         double-click to fit. -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <s:SciChartSurface Grid.Row="0" x:Name="Chart"
+                           Background="#FF1E1E22">
+            <s:SciChartSurface.XAxis>
+                <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
+            </s:SciChartSurface.XAxis>
+            <s:SciChartSurface.YAxis>
+                <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Never" DrawLabels="False" />
+            </s:SciChartSurface.YAxis>
+            <s:SciChartSurface.RenderableSeries>
+                <s:FastLineRenderableSeries x:Name="Lane0" Stroke="#FFFF7A00" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane1" Stroke="#FF00C8D8" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane2" Stroke="#FF7AC820" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane3" Stroke="#FFFF3DA8" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane4" Stroke="#FFFFD25A" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane5" Stroke="#FF6E9BFF" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane6" Stroke="#FFB06BE8" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane7" Stroke="#FF50E5C0" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane8" Stroke="#FFFF9E6E" StrokeThickness="1" />
+                <s:FastLineRenderableSeries x:Name="Lane9" Stroke="#FFB8C0D0" StrokeThickness="1" />
+            </s:SciChartSurface.RenderableSeries>
+            <s:SciChartSurface.ChartModifier>
+                <s:ModifierGroup>
+                    <s:MouseWheelZoomModifier />
+                    <s:RubberBandXyZoomModifier />
+                </s:ModifierGroup>
+            </s:SciChartSurface.ChartModifier>
+        </s:SciChartSurface>
+
+        <!-- R66: capture overview — all lanes compressed + the viewport window. -->
+        <Border x:Name="OverviewHost" Grid.Row="1" Height="68" Margin="0,4,0,0"
+                Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                CornerRadius="3" ClipToBounds="True">
+            <Grid>
+                <Canvas x:Name="OverviewCanvas" Background="Transparent" />
+                <TextBlock x:Name="OverviewLabel" Text="CAPTURE OVERVIEW" FontSize="9"
+                           Margin="8,3,0,0" Foreground="#FF7A7A85"
+                           IsHitTestVisible="False" />
+            </Grid>
+        </Border>
+    </Grid>
 </UserControl>
