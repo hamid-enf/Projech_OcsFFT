@@ -27,6 +27,7 @@ using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
@@ -190,6 +191,19 @@ namespace Enf.OcsFFT.App.Views
         private double _rollingWindowSeconds = 2e-3;
         // R69: rolling per-tick work (ms, EMA); -1 = no sample yet.
         private double _tickMs = -1;
+        // R75 (stage 7.1): quick-measure chips + drag-dock + keyboard map.
+        private Border[] _quickChips;
+        private TextBlock[] _quickChipText;
+        private bool _optionsDragActive;
+        private Point _optionsDragStart;
+        private static readonly SolidColorBrush TabAccentBrush = MakeAccentBrush();
+
+        private static SolidColorBrush MakeAccentBrush()
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(255, 122, 0));
+            brush.Freeze();
+            return brush;
+        }
         // R67: debounced re-arm when the timebase knob turns in Triggered mode.
         private readonly DispatcherTimer _rearmTimer = new DispatcherTimer();
 
@@ -205,6 +219,11 @@ namespace Enf.OcsFFT.App.Views
             // proper 96 px; the toolbar is the full navigation set.
             SdivSlider.ValueChanged += delegate { OnTimebaseKnobChanged(); };
             UpdateTimebaseReadout();
+
+            // R75: quick-measure chips (stage 7.1) + the keyboard map.
+            _quickChips = new Border[] { QuickChip1, QuickChip2, QuickChip3, QuickChip4 };
+            _quickChipText = new TextBlock[] { QuickCh1Text, QuickCh2Text, QuickCh3Text, QuickCh4Text };
+            PreviewKeyDown += OnWindowPreviewKeyDown;
             ScopeZoomBar.Target = ScopeChart;
 
             // R67: turning the timebase while Triggered-runs re-arms once the
@@ -655,6 +674,96 @@ namespace Enf.OcsFFT.App.Views
             TabChannelsButton.FontWeight = index == 0 ? FontWeights.Bold : FontWeights.Normal;
             TabTriggerButton.FontWeight = index == 1 ? FontWeights.Bold : FontWeights.Normal;
             TabMeasureButton.FontWeight = index == 2 ? FontWeights.Bold : FontWeights.Normal;
+            // R75: the themed accent underline (active tab).
+            if (TabChannelsUnderline != null)
+            {
+                TabChannelsUnderline.BorderBrush = index == 0 ? TabAccentBrush : Brushes.Transparent;
+                TabTriggerUnderline.BorderBrush = index == 1 ? TabAccentBrush : Brushes.Transparent;
+                TabMeasureUnderline.BorderBrush = index == 2 ? TabAccentBrush : Brushes.Transparent;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // R75 (stage 7.1): drag the options header over the chart to re-dock
+        // the panel — the side NEAREST the drop point wins (left/right if
+        // the drop is in the horizontal quarters, else top/bottom).
+        // ------------------------------------------------------------------
+        private void OnOptionsHeaderDown(object sender, MouseButtonEventArgs e)
+        {
+            _optionsDragStart = e.GetPosition(OptionsHeader);
+            _optionsDragActive = false;
+            OptionsHeader.CaptureMouse();
+        }
+
+        private void OnOptionsHeaderMove(object sender, MouseEventArgs e)
+        {
+            if (!OptionsHeader.IsMouseCaptured) return;
+            Point p = e.GetPosition(OptionsHeader);
+            if (Math.Abs(p.X - _optionsDragStart.X) > SystemParameters.MinimumHorizontalDragDistance
+                || Math.Abs(p.Y - _optionsDragStart.Y) > SystemParameters.MinimumVerticalDragDistance)
+            {
+                _optionsDragActive = true;
+            }
+        }
+
+        private void OnOptionsHeaderUp(object sender, MouseButtonEventArgs e)
+        {
+            bool dragged = _optionsDragActive;
+            _optionsDragActive = false;
+            if (OptionsHeader.IsMouseCaptured) OptionsHeader.ReleaseMouseCapture();
+            if (!dragged) return;   // a click on the grip, not a drag
+
+            Point p = e.GetPosition(ScopeChart);
+            double w = ScopeChart.ActualWidth;
+            double h = ScopeChart.ActualHeight;
+            if (w <= 0 || h <= 0) return;
+
+            double dl = p.X, dr = w - p.X, dt = p.Y, db = h - p.Y;
+            string side;
+            if (dl <= dr && dl <= dt && dl <= db) { SetOptionsDock(OptionsDockSide.Left); side = "LEFT"; }
+            else if (dr <= dl && dr <= dt && dr <= db) { SetOptionsDock(OptionsDockSide.Right); side = "RIGHT"; }
+            else if (dt <= db) { SetOptionsDock(OptionsDockSide.Top); side = "TOP"; }
+            else { SetOptionsDock(OptionsDockSide.Bottom); side = "BOTTOM"; }
+            ConfigHint.Text = "Options panel docked " + side + " (drag).";
+        }
+
+        /// <summary>R75: a quick-measure chip opens the full MEASURE tab.</summary>
+        private void OnQuickMeasureClick(object sender, MouseButtonEventArgs e)
+        {
+            SetOptionsPanelOpen(true);
+            SelectOptionsTab(2);
+        }
+
+        // ------------------------------------------------------------------
+        // R75 (stage 7.1): the keyboard map — Space Run/Stop, S Single,
+        // A Auto-set. Never steals keys from input controls.
+        // ------------------------------------------------------------------
+        private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            object focused = Keyboard.FocusedElement;
+            if (focused is TextBox || focused is ComboBox || focused is System.Windows.Controls.Primitives.ButtonBase
+                || focused is Slider || focused is CheckBox || focused is PasswordBox)
+            {
+                return;   // the control owns its keys
+            }
+            if (e.Key == Key.Space)
+            {
+                OnRunStop(RunButton, new RoutedEventArgs());
+                e.Handled = true;
+                ConfigHint.Text = "Space — Run / Stop.";
+            }
+            else if (e.Key == Key.S)
+            {
+                OnSingle(SingleButton, new RoutedEventArgs());
+                e.Handled = true;
+                ConfigHint.Text = "S — Single.";
+            }
+            else if (e.Key == Key.A)
+            {
+                OnAutoSet(AutoSetButton, new RoutedEventArgs());
+                e.Handled = true;
+                ConfigHint.Text = "A — Auto-set.";
+            }
         }
 
         // ==================================================================
@@ -1632,7 +1741,16 @@ namespace Enf.OcsFFT.App.Views
                     {
                         _cells[metric, ch].Text = "\u2014";
                     }
+                    if (_quickChips != null) _quickChips[ch].Visibility = Visibility.Collapsed;
                     continue;
+                }
+                // R75: the quick-measure chip (Vpp + frequency at a glance).
+                if (_quickChips != null)
+                {
+                    _quickChips[ch].Visibility = Visibility.Visible;
+                    _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                        + "  Vpp " + FormatValue(m.Vpp)
+                        + "  \u00b7  " + FormatFrequency(m.FrequencyHz(_activeSampleRate));
                 }
 
                 _cells[0, ch].Text = m.Count.ToString("N0", CultureInfo.InvariantCulture);
