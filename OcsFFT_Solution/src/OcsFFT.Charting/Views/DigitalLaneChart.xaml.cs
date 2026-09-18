@@ -13,7 +13,10 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
@@ -22,6 +25,28 @@ using SciChart.Data.Model;
 
 namespace Enf.OcsFFT.Charting.Views
 {
+    /// <summary>
+    /// One inline decoder overlay (stage 6.2): a translucent band with a
+    /// centered label in the gap ABOVE the lane's trace. Pure data — the
+    /// App layer maps Core decoder annotations to these.
+    /// </summary>
+    public sealed class LaneBand
+    {
+        public readonly double StartSeconds;
+        public readonly double EndSeconds;
+        public readonly int Lane;
+        public readonly string Label;
+        public readonly Color Color;
+        public LaneBand(int lane, double startSeconds, double endSeconds, string label, Color color)
+        {
+            Lane = lane;
+            StartSeconds = startSeconds;
+            EndSeconds = endSeconds;
+            Label = label ?? "";
+            Color = color;
+        }
+    }
+
     public partial class DigitalLaneChart : UserControl
     {
         public const int LaneCount = 10;
@@ -39,6 +64,12 @@ namespace Enf.OcsFFT.Charting.Views
         // verified annotation pattern as SimpleHeatmapChart (IsEditable +
         // XyDirection.XDirection + typed DragDelta/DragEnded handlers).
         private readonly VerticalLineAnnotation[] _timeMarkers = new VerticalLineAnnotation[2];
+
+        // Stage 6.2: inline decoder bands (translucent BoxAnnotation + a
+        // centered TextAnnotation per band — the annotation API verified
+        // against the official AnnotationsAreEasy example: BoxAnnotation
+        // uses Background/BorderBrush, NOT Fill).
+        private readonly List<AnnotationBase> _bandAnnotations = new List<AnnotationBase>();
 
         public DigitalLaneChart()
         {
@@ -206,6 +237,61 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
+        /// <summary>
+        /// Replace all inline decoder bands (stage 6.2). Each band renders as
+        /// a translucent box with a centered label in the gap above the
+        /// lane's trace; null clears them.
+        /// </summary>
+        public void SetDecoderBands(IList<LaneBand> bands)
+        {
+            ClearDecoderBands();
+            if (bands == null) return;
+            foreach (LaneBand band in bands)
+            {
+                if (band == null) continue;
+                if (band.Lane < 0 || band.Lane >= LaneCount) continue;
+                double baseY = (LaneCount - 1 - band.Lane) * 2;
+                var box = new BoxAnnotation
+                {
+                    X1 = band.StartSeconds,
+                    X2 = band.EndSeconds,
+                    Y1 = baseY + 1.1,
+                    Y2 = baseY + 1.9,
+                    Background = new SolidColorBrush(
+                        Color.FromArgb(0x30, band.Color.R, band.Color.G, band.Color.B)),
+                    BorderBrush = new SolidColorBrush(
+                        Color.FromArgb(0x80, band.Color.R, band.Color.G, band.Color.B)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(2)
+                };
+                var label = new TextAnnotation
+                {
+                    X1 = (band.StartSeconds + band.EndSeconds) / 2.0,
+                    Y1 = baseY + 1.5,
+                    Text = band.Label,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Center,
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(
+                        Color.FromRgb(band.Color.R, band.Color.G, band.Color.B))
+                };
+                Chart.Annotations.Add(box);
+                Chart.Annotations.Add(label);
+                _bandAnnotations.Add(box);
+                _bandAnnotations.Add(label);
+            }
+        }
+
+        /// <summary>Remove all inline decoder bands.</summary>
+        public void ClearDecoderBands()
+        {
+            foreach (AnnotationBase annotation in _bandAnnotations)
+            {
+                Chart.Annotations.Remove(annotation);
+            }
+            _bandAnnotations.Clear();
+        }
+
         /// <summary>Detach all lane data (chart goes blank; nothing retained).</summary>
         public void ClearAll()
         {
@@ -216,6 +302,7 @@ namespace Enf.OcsFFT.Charting.Views
             }
             _position = 0;
             RemoveTimeMarkers();
+            ClearDecoderBands();
         }
 
         private static int LevelOf(uint word, int lane)

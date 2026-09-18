@@ -4570,4 +4570,238 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // =====================================================================
+    // UART decoder (stage 6.2) — every expectation below was verified by
+    // the Python mirror (mirror62) BEFORE the C# decoder existed. The
+    // stream builder is the mirror's builder: bits -> samples via
+    // floor(s / samplesPerBit); frame = idle-high, LOW start bit, LSB-first
+    // data bits, optional parity, HIGH stop bit(s).
+    // =====================================================================
+    internal static class UartTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("UART decoder (6.2)");
+
+            const double Fs = 1000000.0;
+            var uart = new Enf.OcsFFT.Core.Signals.Decoders.UartDecoder();
+
+            SelfTest.Check(uart.Name == "UART" && uart.Pins.Length == 2
+                && uart.Pins[0].Role == "rx" && uart.Pins[0].Required
+                && uart.Pins[1].Role == "tx" && !uart.Pins[1].Required,
+                "UART pins: rx required, tx optional (role-based)");
+
+            // ---- "Hi" at 100 kbaud (samples-per-bit = 10, integer) --------
+            uint[] hi = BuildStream(StreamBits(new[] { 0x48, 0x69 }, 8, "none", 1, 3, 2), 100000.0, Fs);
+            var capture = new LogicCapture(hi, Fs, 10);
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            config.MapPin("rx", 0);
+            config.SetOption("baud", "100000");
+            Enf.OcsFFT.Core.Signals.Decoders.DecoderResult r = uart.Decode(capture, config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 2
+                && r.Rows[0].Text == "0x48 'H'" && r.Rows[1].Text == "0x69 'i'",
+                "UART 100 kbaud: 'Hi' -> two clean frames (LSB-first)",
+                r.Error ?? ("rows " + r.Rows.Count));
+            SelfTest.Check(r.Error == null && r.Rows.Count == 2
+                && r.Rows[0].StartSeconds == 30e-6 && r.Rows[0].EndSeconds == 130e-6
+                && r.Rows[1].StartSeconds == 130e-6 && r.Rows[1].EndSeconds == 230e-6
+                && r.Rows[0].Kind == "uart-rx",
+                "frame timing mirror-exact: 30..130 us and 130..230 us (back-to-back)",
+                r.Rows.Count > 0
+                    ? "start " + r.Rows[0].StartSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                    : "no rows");
+            SelfTest.Check(r.Error == null && r.Annotations.Count == 2
+                && r.Annotations[0].Lane == 0 && r.Annotations[0].Label == "0x48 'H'"
+                && r.Annotations[0].StartSeconds == r.Rows[0].StartSeconds
+                && r.Annotations[1].EndSeconds == r.Rows[1].EndSeconds,
+                "annotations: one per frame on the rx lane, spans equal (inline view data)");
+
+            // ---- default baud 9600: fractional samples-per-bit -------------
+            uint[] slow = BuildStream(StreamBits(new[] { 0x55 }, 8, "none", 1, 3, 2), 9600.0, Fs);
+            var slowConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            slowConfig.MapPin("rx", 0);   // NO baud option: the default must be 9600
+            r = uart.Decode(new LogicCapture(slow, Fs, 10), slowConfig);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 1 && r.Rows[0].Text == "0x55 'U'",
+                "default baud 9600: fractional samples-per-bit (104.17) centres correctly",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- 7 data bits ------------------------------------------------
+            uint[] seven = BuildStream(StreamBits(new[] { 0x55 }, 7, "none", 1, 3, 2), 100000.0, Fs);
+            var sevenConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            sevenConfig.MapPin("rx", 0);
+            sevenConfig.SetOption("baud", "100000");
+            sevenConfig.SetOption("data-bits", "7");
+            r = uart.Decode(new LogicCapture(seven, Fs, 10), sevenConfig);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 1 && r.Rows[0].Text == "0x55 'U'"
+                && r.Rows[0].EndSeconds == 120e-6,
+                "7 data bits: value masked to 7 bits, 9-bit frame (30..120 us)",
+                r.Error ?? (r.Rows.Count == 1
+                    ? "end " + r.Rows[0].EndSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                    : "rows " + r.Rows.Count));
+
+            // ---- two stop bits -----------------------------------------------
+            uint[] twoStop = BuildStream(StreamBits(new[] { 0x48 }, 8, "none", 2, 3, 2), 100000.0, Fs);
+            var stopConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            stopConfig.MapPin("rx", 0);
+            stopConfig.SetOption("baud", "100000");
+            stopConfig.SetOption("stop-bits", "2");
+            r = uart.Decode(new LogicCapture(twoStop, Fs, 10), stopConfig);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 1 && r.Rows[0].Text == "0x48 'H'"
+                && r.Rows[0].EndSeconds == 140e-6,
+                "two stop bits: 11-bit frame (30..140 us)",
+                r.Error ?? (r.Rows.Count == 1
+                    ? "end " + r.Rows[0].EndSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                    : "rows " + r.Rows.Count));
+
+            // ---- even parity, clean --------------------------------------------
+            uint[] even = BuildStream(StreamBits(new[] { 0x41 }, 8, "even", 1, 3, 2), 100000.0, Fs);
+            var evenConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            evenConfig.MapPin("rx", 0);
+            evenConfig.SetOption("baud", "100000");
+            evenConfig.SetOption("parity", "even");
+            r = uart.Decode(new LogicCapture(even, Fs, 10), evenConfig);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 1
+                && r.Rows[0].Text == "0x41 'A'" && r.Rows[0].EndSeconds == 140e-6,
+                "even parity: 'A' (two ones) -> parity bit 0, clean 11-bit frame",
+                r.Error ?? (r.Rows.Count == 1 ? r.Rows[0].Text : "rows " + r.Rows.Count));
+
+            // ---- parity mismatch (built even, decoded odd) ----------------------
+            var oddConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            oddConfig.MapPin("rx", 0);
+            oddConfig.SetOption("baud", "100000");
+            oddConfig.SetOption("parity", "odd");
+            r = uart.Decode(new LogicCapture(even, Fs, 10), oddConfig);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 1
+                && r.Rows[0].Text.Contains("parity error (want 1, got 0)"),
+                "parity mismatch: flagged in the row text, decode continues",
+                r.Error ?? (r.Rows.Count == 1 ? r.Rows[0].Text : "rows " + r.Rows.Count));
+
+            // ---- framing error + resync ------------------------------------------
+            var framing = new List<int>();
+            for (int i = 0; i < 3; i++) framing.Add(1);
+            framing.Add(0);                                   // start
+            for (int k = 0; k < 8; k++) framing.Add((0x0B >> k) & 1);
+            framing.Add(0);                                   // stop bit FORCED LOW
+            framing.Add(1);                                   // one idle bit
+            framing.Add(0);                                   // next frame's start
+            for (int k = 0; k < 8; k++) framing.Add((0x48 >> k) & 1);
+            framing.Add(1);                                   // stop
+            framing.Add(1);
+            framing.Add(1);                                   // idle tail
+            uint[] fr = BuildStream(framing.ToArray(), 100000.0, Fs);
+            r = uart.Decode(new LogicCapture(fr, Fs, 10), config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 2
+                && r.Rows[0].Text.StartsWith("0x0B", StringComparison.Ordinal)
+                && r.Rows[0].Text.Contains("framing error")
+                && r.Rows[0].StartSeconds == 30e-6 && r.Rows[0].EndSeconds == 130e-6
+                && r.Rows[1].Text == "0x48 'H'"
+                && r.Rows[1].StartSeconds == 140e-6 && r.Rows[1].EndSeconds == 240e-6,
+                "framing error (stop bit low): row flagged, next frame resyncs at 140 us",
+                r.Error ?? (r.Rows.Count + " rows"));
+
+            // ---- incomplete tail frame ---------------------------------------------
+            uint[] full = BuildStream(StreamBits(new[] { 0x48, 0x69 }, 8, "none", 1, 3, 2), 100000.0, Fs);
+            var chopped = new uint[170];                       // cuts mid second frame's data
+            Array.Copy(full, chopped, 170);
+            r = uart.Decode(new LogicCapture(chopped, Fs, 10), config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 1 && r.Rows[0].Text == "0x48 'H'",
+                "a frame running off the capture end is never invented",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- baud above half the capture rate -------------------------------------
+            var fastConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            fastConfig.MapPin("rx", 0);
+            fastConfig.SetOption("baud", "600000");
+            r = uart.Decode(capture, fastConfig);
+            SelfTest.Check(r.Error != null && r.Error.Contains("at least 2 samples per bit")
+                && r.Rows.Count == 0,
+                "baud 600 k at 1 MS/s (spb 1.67) rejected: needs >= 2 samples per bit",
+                r.Error ?? "no error");
+
+            // ---- option errors never throw ----------------------------------------------
+            var badBaud = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            badBaud.MapPin("rx", 0);
+            badBaud.SetOption("baud", "abc");
+            bool threw = false;
+            r = null;
+            try { r = uart.Decode(capture, badBaud); }
+            catch (Exception) { threw = true; }
+            SelfTest.Check(!threw && r != null && r.Error != null,
+                "option errors are DecoderResult.Error, never a throw (baud 'abc')",
+                threw ? "threw" : (r == null ? "null" : r.Error));
+
+            var badBits = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            badBits.MapPin("rx", 0);
+            badBits.SetOption("data-bits", "9");
+            r = uart.Decode(capture, badBits);
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "data-bits outside 5..8 rejected",
+                r.Error ?? "no error");
+
+            // ---- rx unmapped ----------------------------------------------------------------
+            r = uart.Decode(capture, new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig());
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "no rx pin mapped -> Error (config problem, not a throw)",
+                r.Error ?? "no error");
+
+            // ---- rx + tx on two lanes ---------------------------------------------------------
+            var dual = new uint[hi.Length];
+            for (int i = 0; i < hi.Length; i++) dual[i] = hi[i] | (hi[i] << 3);   // lane 3 mirrors lane 0
+            var dualConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            dualConfig.MapPin("rx", 0);
+            dualConfig.MapPin("tx", 3);
+            dualConfig.SetOption("baud", "100000");
+            r = uart.Decode(new LogicCapture(dual, Fs, 10), dualConfig);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 4
+                && r.Rows[0].Kind == "uart-rx" && r.Rows[2].Kind == "uart-tx"
+                && r.Annotations.Count == 4
+                && r.Annotations[0].Lane == 0 && r.Annotations[2].Lane == 3,
+                "rx + tx lanes decode independently (kinds + annotation lanes)",
+                r.Error ?? ("rows " + r.Rows.Count));
+        }
+
+        /// <summary>Parity bit for a value: even -> ones%2, odd -> 1-ones%2.</summary>
+        private static int ParityBitFor(int value, int dataBits, string parity)
+        {
+            int ones = 0;
+            for (int k = 0; k < dataBits; k++)
+            {
+                if ((value & (1 << k)) != 0) ones++;
+            }
+            return parity == "even" ? ones % 2 : 1 - ones % 2;
+        }
+
+        /// <summary>Idle-high bit stream: idle prefix, frames, idle suffix.</summary>
+        private static int[] StreamBits(int[] frames, int dataBits, string parity, int stopBits,
+            int idleBefore, int idleAfter)
+        {
+            var bits = new List<int>();
+            for (int i = 0; i < idleBefore; i++) bits.Add(1);
+            foreach (int frame in frames)
+            {
+                bits.Add(0);
+                for (int k = 0; k < dataBits; k++) bits.Add((frame >> k) & 1);
+                if (parity != "none") bits.Add(ParityBitFor(frame, dataBits, parity));
+                for (int j = 0; j < stopBits; j++) bits.Add(1);
+            }
+            for (int i = 0; i < idleAfter; i++) bits.Add(1);
+            return bits.ToArray();
+        }
+
+        /// <summary>Bits -> bus words: sample s carries bit floor(s / samplesPerBit).</summary>
+        private static uint[] BuildStream(int[] bits, double baud, double fs)
+        {
+            double spb = fs / baud;
+            int total = (int)Math.Floor(bits.Length * spb);
+            if (total < 1) total = 1;
+            var words = new uint[total];
+            for (int s = 0; s < total; s++)
+            {
+                int bit = (int)Math.Floor(s / spb);
+                words[s] = (uint)(bit >= bits.Length ? 1 : bits[bit]);
+            }
+            return words;
+        }
+    }
+
 }

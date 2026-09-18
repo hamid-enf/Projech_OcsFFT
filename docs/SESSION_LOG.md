@@ -1,4 +1,4 @@
-# ENF OcsFFT — Session Log (continuity file)
+﻿# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 ✅ ACCEPTED (2026-09-18, R60b run clean + window walkthrough OK)** — next: 6.2 UART · I²C · SPI · pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | Arena: stage 6.2 — the UART decoder over IDecoder (baud/data/stop/parity options, centre-of-bit sampling, inline bands + tabular dual view). Then ENF: `git pull` → Rebuild → self-test + Logic Analyzer walkthrough (UART options under the decoder row). |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 ✅ ACCEPTED · 6.2 UART delivered (R61, awaiting hands-on)** — remaining: I²C (6.3), SPI, pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | ENF: `git pull` (R61) → Rebuild → self-test (first line `build R61 · 2026-09-18 · phase 6 · stage 6.2`; **680/0 no DLL · 702/0 reference DLL · 703/0 CMSIS DLL in-app, console 702/724/725**; new section "UART decoder (6.2)" = 16 checks) → Logic Analyzer walkthrough: source **UART demo** → Capture → Decode → 'ENF' bands on D0; lane D1 + "tx = lane + 1" → 'OCS' bands on D1 (details in 3.69). Then Arena: 6.3 I²C decoder. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1555,6 +1555,20 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 
 **Next session should**
 1. Arena: 6.2 — the UART decoder over IDecoder.
+
+---
+
+## Session 3.69 — 2026-09-18 — "R61: stage 6.2 — the UART decoder, dual view"
+
+**Delivered in one round, mirror-first as always.**
+
+1. **Core** (`Decoders/UartDecoder.cs`): async frames — idle-high, LOW start, LSB-first data bits (5..8), optional parity, 1..2 stop bits. Centre-of-bit sampling (bit k read at start + (1.5+k)·spb — tolerates half a bit of jitter); fractional spb exact (9600 @ 1 MS/s = 104.17). Pins rx (required) + tx (optional, decoded independently). Error discipline: incomplete tail frames never invented; parity/stop problems flagged in row text; option/pin errors → `DecoderResult.Error` BEFORE decoding. Deterministic resync after a framing error.
+2. **Dual view:** DigitalLaneChart `SetDecoderBands`/`ClearDecoderBands` — translucent BoxAnnotation + centred TextAnnotation per frame above the lane. **BoxAnnotation uses Background/BorderBrush, NOT Fill** (verified against the official AnnotationsAreEasy example BEFORE writing code — the HeatmapColorMap lesson applied proactively this time, not reactively). Window: rx = selected lane (amber), tx = next lane (cyan, optional checkbox), errors red; UART options row (baud/data/stop/parity) only visible when UART selected — DecoderCombo's SelectedIndex moved from XAML to ctor because the new SelectionChanged handler would fire mid-InitializeComponent (R59b, now applied to combos). Table capped 2,000 rows, bands 400 (a 100k random capture decodes garbage; the UI stays responsive).
+3. **Verification:** mirror62 (20 checks) green before the C# existed; a second pass transcribed the SHIPPED C# text back to Python and re-ran the 16 test expectations with exact float equality — all held. `UartTests` +16 (section "UART decoder (6.2)"); suite expectations **680/0 · 702/0 · 703/0 in-app (console 702/724/725)**. BuildInfo R61. static_checks 18/18.
+
+**Next session should**
+1. ENF: pull (R61) → Rebuild → self-test → the UART walkthrough (all in the Logic Analyzer window): source **UART demo ('ENF' D0 / 'OCS' D1)** → Capture (the decoder auto-switches to UART and baud to 100000) → **Decode** → amber bands `0x45 'E' · 0x4E 'N' · 0x46 'F'` above D0 at 30/130/230 µs + the same rows in the table; then select lane **D1**, tick **tx = lane + 1**, Decode → cyan `0x4F 'O' · 0x43 'C' · 0x53 'S'` bands on D1 (rx bands stay on D0); type a bad baud (e.g. `5000000`) → Decode → the Error appears in the hint line, bands clear; switch decoder back to Activity → the options row hides. Sanity: the other four sources with UART decode to garbage/empty — they are not serial streams (the demo source is the real one).
+2. Arena: 6.3 — I²C decoder over the same interface (SCL/SDA pins, start/stop/ACK conditions).
 
 ---
 

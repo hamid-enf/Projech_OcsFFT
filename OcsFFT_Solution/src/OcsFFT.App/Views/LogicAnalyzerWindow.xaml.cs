@@ -6,8 +6,10 @@
 // per-line PWM — the same generators the digital scope streams from, but
 // captured once into a LogicCapture snapshot), rendered through the
 // DigitalLaneChart façade with edge-snapped A/B timing markers, per-lane
-// statistics and the decoder extension point (tabular view; the Activity
-// decoder ships now, UART/I²C/SPI implement the same interface in 6.2+).
+// statistics and the decoder extension point. Stage 6.2 adds the UART
+// decoder: baud/data/stop/parity options, rx = the selected lane (tx =
+// next lane, optional), tabular rows AND inline bands on the lanes —
+// the Saleae dual view. I²C/SPI follow on the same interface.
 // Phase 7 replaces the synthetic sources with hardware input.
 // =====================================================================
 
@@ -16,10 +18,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Signals.Decoders;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -28,7 +32,7 @@ namespace Enf.OcsFFT.App.Views
         private const double Fs = 1000000.0;   // synthetic capture rate (1 MS/s)
 
         private LogicCapture _capture;
-        private readonly IDecoder[] _decoders = { new ActivityDecoder() };
+        private readonly IDecoder[] _decoders = { new ActivityDecoder(), new UartDecoder() };
 
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
@@ -47,6 +51,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 DecoderCombo.Items.Add(decoder.Name);
             }
+            // Set here, NOT in the XAML: the SelectionChanged handler would
+            // fire during InitializeComponent while the options panel does not
+            // exist yet (the R59b lesson, applied to combo boxes too).
             DecoderCombo.SelectedIndex = 0;
 
             // Markers ON by default — set HERE (never IsChecked="True" in the
@@ -82,6 +89,17 @@ namespace Enf.OcsFFT.App.Views
                     words = pwm.Generate(depth);
                     sourceName = "per-line PWM (D0 1 kHz 50 % · D1 2 kHz 25 % · D2 500 Hz 75 %)";
                     break;
+                case 4:
+                    // Stage 6.2 demo: a REAL UART stream the decoder can chew —
+                    // 'ENF' on D0 (rx) and 'OCS' on D1 (tx) at 100 kbaud
+                    // (10 samples per bit at 1 MS/s). The other synthetic
+                    // sources are not serial streams; this one exercises the
+                    // dual view end-to-end. Selecting it pre-sets the decoder.
+                    words = BuildUartDemo(depth);
+                    sourceName = "UART demo — 'ENF' on D0 · 'OCS' on D1, 100 kbaud 8N1";
+                    DecoderCombo.SelectedIndex = 1;
+                    BaudBox.Text = "100000";
+                    break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
                     sourceName = "walking one";
@@ -93,6 +111,7 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.AppendStream(words, Fs);
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
+            LaneChart.ClearDecoderBands();
 
             FillLaneStatistics();
             HintText.Text = "Captured " + depth.ToString("N0", CultureInfo.InvariantCulture)
@@ -117,7 +136,6 @@ namespace Enf.OcsFFT.App.Views
             MarkerText.Text = "A @ — · B @ — · Δt = — · 1/Δt = —";
             HintText.Text = "Cleared.";
         }
-
         // ==================================================================
         // Per-lane statistics table
         // ==================================================================
@@ -225,8 +243,17 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // Decoder extension point (tabular view)
+        // Decoder extension point (tabular + inline dual view, stage 6.2)
         // ==================================================================
+        private void OnDecoderChanged(object sender, SelectionChangedEventArgs e)
+        {
+            // Guard: the ctor sets SelectedIndex after InitializeComponent, but
+            // a defensive null keeps any future XAML change safe (R59b).
+            if (UartOptionsPanel == null) return;
+            UartOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void OnDecode(object sender, RoutedEventArgs e)
         {
             if (_capture == null)
@@ -235,10 +262,29 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             IDecoder decoder = _decoders[Math.Max(0, DecoderCombo.SelectedIndex)];
+            int lane = Math.Max(0, LaneCombo.SelectedIndex);
             DecoderResult result;
             try
             {
-                result = decoder.Decode(_capture, new DecoderConfig());
+                var config = new DecoderConfig();
+                UartDecoder uart = decoder as UartDecoder;
+                if (uart != null)
+                {
+                    config.MapPin(UartDecoder.RxPin, lane);
+                    if (TxCheck.IsChecked == true && lane < ChannelCatalog.DigitalInputCount - 1)
+                    {
+                        config.MapPin(UartDecoder.TxPin, lane + 1);
+                    }
+                    config.SetOption(UartDecoder.BaudOption, BaudBox.Text.Trim());
+                    config.SetOption(UartDecoder.DataBitsOption,
+                        (DataBitsCombo.SelectedIndex + 5).ToString(CultureInfo.InvariantCulture));
+                    config.SetOption(UartDecoder.StopBitsOption,
+                        (StopBitsCombo.SelectedIndex + 1).ToString(CultureInfo.InvariantCulture));
+                    string[] parities = { "none", "even", "odd" };
+                    config.SetOption(UartDecoder.ParityOption,
+                        parities[Math.Max(0, ParityCombo.SelectedIndex)]);
+                }
+                result = decoder.Decode(_capture, config);
             }
             catch (Exception ex)
             {
@@ -248,19 +294,61 @@ namespace Enf.OcsFFT.App.Views
             DecodeList.Items.Clear();
             if (result.Error != null)
             {
+                LaneChart.ClearDecoderBands();
                 HintText.Text = "Decode: " + result.Error;
                 return;
             }
+
+            // Tabular view, capped — a 100k-sample random capture can decode
+            // a lot of garbage; the table stays responsive.
+            const int tableCap = 2000;
+            int shown = 0;
             foreach (DecoderRow row in result.Rows)
             {
+                if (++shown > tableCap)
+                {
+                    DecodeList.Items.Add(new DecodeRowItem("…", "…", "…",
+                        "… and " + (result.Rows.Count - tableCap).ToString("N0", CultureInfo.InvariantCulture)
+                        + " more rows"));
+                    break;
+                }
                 DecodeList.Items.Add(new DecodeRowItem(
                     row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture),
                     row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture),
                     row.Kind, row.Text));
             }
-            HintText.Text = "Decoded with " + decoder.Name + ": " + result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture)
-                + " rows · " + result.Annotations.Count.ToString("N0", CultureInfo.InvariantCulture)
-                + " annotations (inline overlays arrive with the protocol decoders, 6.2+).";
+
+            // Inline view: translucent bands with labels above the lanes
+            // (rx amber, tx cyan, errors red). Capped for the same reason.
+            var amber = Color.FromRgb(0xFF, 0xB8, 0x3D);
+            var cyan = Color.FromRgb(0x4D, 0xC3, 0xFF);
+            var red = Color.FromRgb(0xE0, 0x5A, 0x5A);
+            int txLane = -1;
+            if (decoder is UartDecoder && TxCheck.IsChecked == true
+                && lane < ChannelCatalog.DigitalInputCount - 1)
+            {
+                txLane = lane + 1;
+            }
+            const int bandCap = 400;
+            var bands = new List<LaneBand>();
+            foreach (DecoderAnnotation annotation in result.Annotations)
+            {
+                if (bands.Count >= bandCap) break;
+                Color color = annotation.Label == "ERR"
+                    ? red : (annotation.Lane == txLane ? cyan : amber);
+                bands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
+                    annotation.EndSeconds, annotation.Label, color));
+            }
+            LaneChart.SetDecoderBands(bands);
+
+            string hint = "Decoded with " + decoder.Name + ": "
+                + result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows · "
+                + result.Annotations.Count.ToString("N0", CultureInfo.InvariantCulture) + " annotations";
+            if (result.Annotations.Count > bandCap)
+            {
+                hint += " (first " + bandCap.ToString(CultureInfo.InvariantCulture) + " shown inline)";
+            }
+            HintText.Text = hint + ".";
         }
 
         private sealed class DecodeRowItem
@@ -279,6 +367,47 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Helpers
         // ==================================================================
+        /// <summary>
+        /// The UART demo stream: one text per lane, idle-high padding to the
+        /// selected depth. Frames are start bit + 8 LSB-first data bits +
+        /// stop bit at 100 kbaud (exactly 10 samples per bit at 1 MS/s) —
+        /// the same shape the self-test builder produces.
+        /// </summary>
+        private static uint[] BuildUartDemo(int depth)
+        {
+            uint[] rx = UartLaneWords("ENF", 0, depth);
+            uint[] tx = UartLaneWords("OCS", 1, depth);
+            int total = Math.Max(rx.Length, tx.Length);
+            var words = new uint[total];
+            for (int i = 0; i < total; i++)
+            {
+                words[i] = (i < rx.Length ? rx[i] : 0u) | (i < tx.Length ? tx[i] : 0u);
+            }
+            return words;
+        }
+
+        private static uint[] UartLaneWords(string text, int lane, int depth)
+        {
+            var bits = new List<int> { 1, 1, 1 };
+            foreach (char ch in text)
+            {
+                bits.Add(0);
+                for (int k = 0; k < 8; k++) bits.Add((ch >> k) & 1);
+                bits.Add(1);
+            }
+            bits.Add(1);
+            bits.Add(1);
+            double spb = Fs / 100000.0;
+            int total = Math.Max(depth, (int)Math.Floor(bits.Count * spb));
+            var words = new uint[total];
+            for (int s = 0; s < total; s++)
+            {
+                int bit = (int)Math.Floor(s / spb);
+                if (bit < bits.Count && bits[bit] == 1) words[s] = 1u << lane;
+            }
+            return words;
+        }
+
         private int SelectedDepth()
         {
             switch (DepthCombo.SelectedIndex)

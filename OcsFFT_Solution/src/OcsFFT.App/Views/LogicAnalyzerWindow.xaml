@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
-        Title="Logic Analyzer — D0..D9 (phase 6 · stage 6.1)"
+        Title="Logic Analyzer — D0..D9 (phase 6 · stage 6.2)"
         Width="1250" Height="780" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
@@ -24,6 +24,7 @@
                         <ComboBoxItem Content="Walking one" />
                         <ComboBoxItem Content="Random (seeded)" />
                         <ComboBoxItem Content="Per-line PWM" />
+                        <ComboBoxItem Content="UART demo ('ENF' D0 / 'OCS' D1)" />
                     </ComboBox>
 
                     <TextBlock Text="Depth:" VerticalAlignment="Center" Margin="14,0,6,0" />
@@ -59,11 +60,40 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                     <TextBlock Text="Decoder:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox x:Name="DecoderCombo" MinWidth="110" SelectedIndex="0" />
+                    <ComboBox x:Name="DecoderCombo" MinWidth="110" SelectionChanged="OnDecoderChanged" />
                     <Button x:Name="DecodeButton" Content="Decode" MinWidth="80" Margin="8,0,0,0" Click="OnDecode"
                             IsEnabled="False" />
                     <TextBlock x:Name="DecodeHint" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}" Text="UART / I²C / SPI arrive in stages 6.2+" />
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               Text="Activity = per-lane stats · UART = async serial frames (options below)" />
+                </StackPanel>
+                <!-- UART options (stage 6.2) — visible only when UART is selected.
+                     SelectedIndex is set here for the option combos only: they
+                     carry NO handlers, so nothing fires during InitializeComponent
+                     (the R59b rule). DecoderCombo's index is set in the ctor. -->
+                <StackPanel x:Name="UartOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="baud:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox x:Name="BaudBox" MinWidth="72" Text="9600" VerticalAlignment="Center" />
+                    <TextBlock Text="data bits:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                    <ComboBox x:Name="DataBitsCombo" MinWidth="54" SelectedIndex="3">
+                        <ComboBoxItem Content="5" />
+                        <ComboBoxItem Content="6" />
+                        <ComboBoxItem Content="7" />
+                        <ComboBoxItem Content="8" />
+                    </ComboBox>
+                    <TextBlock Text="stop bits:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                    <ComboBox x:Name="StopBitsCombo" MinWidth="48" SelectedIndex="0">
+                        <ComboBoxItem Content="1" />
+                        <ComboBoxItem Content="2" />
+                    </ComboBox>
+                    <TextBlock Text="parity:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                    <ComboBox x:Name="ParityCombo" MinWidth="72" SelectedIndex="0">
+                        <ComboBoxItem Content="none" />
+                        <ComboBoxItem Content="even" />
+                        <ComboBoxItem Content="odd" />
+                    </ComboBox>
+                    <CheckBox x:Name="TxCheck" Content="tx = lane + 1" VerticalAlignment="Center" Margin="14,0,0,0"
+                              ToolTip="Also decode the next lane as tx (rx stays the selected lane)." />
                 </StackPanel>
 
                 <Grid Margin="0,8,0,0">

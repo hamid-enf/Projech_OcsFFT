@@ -92,6 +92,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Serial tap", SerialTapTests.Run);
             RunCase("Scope export", ScopeExportTests.Run);
             RunCase("Logic analyzer", LogicAnalyzerTests.Run);
+            RunCase("UART decoder", UartTests.Run);
 
             var result = new SelfTestResult
             {
