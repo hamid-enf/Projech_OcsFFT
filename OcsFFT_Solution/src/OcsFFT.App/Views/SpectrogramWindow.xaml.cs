@@ -10,10 +10,14 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Fft;
@@ -43,6 +47,56 @@ namespace Enf.OcsFFT.App.Views
         private bool _liveRunning;
         private const int LiveCapacityFrames = 300;
 
+        // R81 (stage 7.5): colormap chips (the R76/R78 chip pattern) + the
+        // zoom-linked spectrum slice. The maps are design constants — the
+        // ENF map mirrors the façade's default palette byte for byte.
+        private static readonly string[] ColormapNames = { "ENF", "Magma", "Viridis", "Gray" };
+        private static readonly string[] ColormapTips =
+        {
+            "The ENF house map — deep navy through teal and green to signal orange",
+            "Magma — black through purple and red to pale yellow (the publication standard)",
+            "Viridis — purple through teal and green to yellow (perceptually uniform, colour-blind safe)",
+            "Grayscale — the classic print look"
+        };
+        private static readonly GradientStop[][] ColormapStops =
+        {
+            new GradientStop[]
+            {
+                new GradientStop(Color.FromRgb(0x13, 0x13, 0x26), 0.0),
+                new GradientStop(Color.FromRgb(0x1B, 0x3A, 0x6B), 0.2),
+                new GradientStop(Color.FromRgb(0x1F, 0x7A, 0x8C), 0.45),
+                new GradientStop(Color.FromRgb(0x3F, 0xA3, 0x4D), 0.7),
+                new GradientStop(Color.FromRgb(0xE8, 0xC5, 0x16), 0.85),
+                new GradientStop(Color.FromRgb(0xFF, 0x7A, 0x00), 1.0)
+            },
+            new GradientStop[]
+            {
+                new GradientStop(Color.FromRgb(0x00, 0x00, 0x04), 0.0),
+                new GradientStop(Color.FromRgb(0x3B, 0x0F, 0x70), 0.25),
+                new GradientStop(Color.FromRgb(0x8C, 0x29, 0x81), 0.5),
+                new GradientStop(Color.FromRgb(0xDE, 0x49, 0x68), 0.7),
+                new GradientStop(Color.FromRgb(0xFE, 0x9F, 0x6D), 0.85),
+                new GradientStop(Color.FromRgb(0xFC, 0xFD, 0xBF), 1.0)
+            },
+            new GradientStop[]
+            {
+                new GradientStop(Color.FromRgb(0x44, 0x01, 0x54), 0.0),
+                new GradientStop(Color.FromRgb(0x3B, 0x52, 0x8B), 0.25),
+                new GradientStop(Color.FromRgb(0x21, 0x91, 0x8C), 0.5),
+                new GradientStop(Color.FromRgb(0x5E, 0xC9, 0x62), 0.75),
+                new GradientStop(Color.FromRgb(0xFD, 0xE7, 0x25), 1.0)
+            },
+            new GradientStop[]
+            {
+                new GradientStop(Color.FromRgb(0x0B, 0x0B, 0x0B), 0.0),
+                new GradientStop(Color.FromRgb(0xF2, 0xF2, 0xF2), 1.0)
+            }
+        };
+        private Border[] _colormapChips;
+        private int _colormapIndex;
+        private double _colorMin = -120.0;   // R81: the slice's Y axis = the colormap range
+        private double _colorMax = 0.0;
+
         public SpectrogramWindow(PerformanceProfile profile)
         {
             InitializeComponent();
@@ -58,8 +112,13 @@ namespace Enf.OcsFFT.App.Views
 
             // Stage 5.7: draggable-marker readouts (the markers themselves are
             // added per render / live start when the checkbox is on).
-            SpectrogramChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); };
-            SpectrogramChart.FreqMarkerMoved += delegate { UpdateMarkerReadout(); };
+            SpectrogramChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); UpdateSlice(); };
+            SpectrogramChart.FreqMarkerMoved += delegate { UpdateMarkerReadout(); UpdateSlice(); };
+            // R81: zoom-linked axes — when the heatmap's view changes, the
+            // slice's frequency axis follows it.
+            SpectrogramChart.ViewChanged += OnHeatmapViewChanged;
+            SliceZoomBar.Target = SliceChart;
+            BuildColormapChips();
         }
 
         // ==================================================================
@@ -179,7 +238,7 @@ namespace Enf.OcsFFT.App.Views
 
             SpectrogramChart.SetData(z, 0.0, r.HopSeconds, 0.0, r.BinWidthHz);
             double ceiling = Math.Ceiling(r.MaxDb);
-            SpectrogramChart.SetColorRange(floor, Math.Max(ceiling, floor + 20.0));
+            ApplyColorRange(floor, Math.Max(ceiling, floor + 20.0));
             SpectrogramChart.SetAxisRanges(0.0, r.FrameCount * r.HopSeconds, 0.0, fs / 2);
 
             var sb = new StringBuilder();
@@ -206,6 +265,7 @@ namespace Enf.OcsFFT.App.Views
                 SpectrogramChart.AddFreqMarker(fs / 4.0);
             }
             UpdateMarkerReadout();
+            UpdateSlice();
         }
 
         // ==================================================================
@@ -238,7 +298,7 @@ namespace Enf.OcsFFT.App.Views
 
             SpectrogramChart.BeginStream(LiveCapacityFrames, n / 2 + 1,
                 hop / _liveFs, _liveFs / n);
-            SpectrogramChart.SetColorRange(floor, 0.0);   // stable ceiling: no color flicker
+            ApplyColorRange(floor, 0.0);   // stable ceiling: no color flicker
             SpectrogramChart.SetAxisRanges(0.0, LiveCapacityFrames * hop / _liveFs, 0.0, _liveFs / 2);
             SpectrogramChart.ShowLegend(true);
             if (MarkerCheck.IsChecked == true)
@@ -299,6 +359,7 @@ namespace Enf.OcsFFT.App.Views
                 SpectrogramChart.SetAxisRanges(firstTime,
                     (_liveFirstFrame + _liveRows.Count) * hop / _liveFs, 0.0, _liveFs / 2);
                 UpdateMarkerReadout();
+                UpdateSlice();
             }
         }
 
@@ -342,6 +403,7 @@ namespace Enf.OcsFFT.App.Views
                 SpectrogramChart.RemoveMarkers();
             }
             UpdateMarkerReadout();
+            UpdateSlice();
         }
 
         /// <summary>
@@ -394,6 +456,153 @@ namespace Enf.OcsFFT.App.Views
             if (hz >= 1e6) return (hz / 1e6).ToString("F3", CultureInfo.InvariantCulture) + " MHz";
             if (hz >= 1e3) return (hz / 1e3).ToString("F3", CultureInfo.InvariantCulture) + " kHz";
             return hz.ToString("F1", CultureInfo.InvariantCulture) + " Hz";
+        }
+
+        // ==================================================================
+        // R81 (stage 7.5): colormap chips + the zoom-linked spectrum slice
+        // ==================================================================
+
+        private void ApplyColorRange(double minimum, double maximum)
+        {
+            _colorMin = minimum;
+            _colorMax = maximum;
+            SpectrogramChart.SetColorRange(minimum, maximum);
+        }
+
+        private void BuildColormapChips()
+        {
+            _colormapChips = new Border[ColormapNames.Length];
+            for (int i = 0; i < ColormapNames.Length; i++)
+            {
+                _colormapChips[i] = MakeColormapChip(i);
+                ColormapChipPanel.Children.Add(_colormapChips[i]);
+            }
+            HighlightColormapChips();
+        }
+
+        private Border MakeColormapChip(int index)
+        {
+            var gradient = new LinearGradientBrush();
+            gradient.StartPoint = new Point(0, 0);
+            gradient.EndPoint = new Point(1, 0);
+            foreach (GradientStop stop in ColormapStops[index])
+            {
+                gradient.GradientStops.Add(new GradientStop(stop.Color, stop.Offset));
+            }
+            gradient.Freeze();
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(new Rectangle
+            {
+                Width = 30,
+                Height = 12,
+                Fill = gradient,
+                RadiusX = 2,
+                RadiusY = 2,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            content.Children.Add(new TextBlock
+            {
+                Text = ColormapNames[index],
+                FontSize = 11,
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("Brush.Text")
+            });
+            var chip = new Border
+            {
+                Child = content,
+                CornerRadius = new CornerRadius(3),
+                Background = (Brush)FindResource("Brush.Surface"),
+                BorderBrush = (Brush)FindResource("Brush.Border"),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(6, 3, 8, 3),
+                Margin = new Thickness(0, 0, 6, 6),
+                Cursor = Cursors.Hand,
+                ToolTip = ColormapTips[index]
+            };
+            chip.MouseLeftButtonUp += delegate { SelectColormap(index); };
+            return chip;
+        }
+
+        private void HighlightColormapChips()
+        {
+            var accent = new SolidColorBrush(Color.FromRgb(255, 122, 0));
+            accent.Freeze();
+            for (int i = 0; i < _colormapChips.Length; i++)
+            {
+                _colormapChips[i].BorderBrush = i == _colormapIndex ? accent : (Brush)FindResource("Brush.Border");
+                _colormapChips[i].BorderThickness = new Thickness(i == _colormapIndex ? 2 : 1);
+            }
+        }
+
+        private void SelectColormap(int index)
+        {
+            if (index < 0 || index >= ColormapNames.Length) return;
+            _colormapIndex = index;
+            HighlightColormapChips();
+            SpectrogramChart.SetColormap(ColormapStops[index]);
+        }
+
+        private void OnHeatmapViewChanged(object sender, EventArgs e)
+        {
+            UpdateSlice();   // zoom-linked: the slice's frequency axis follows the heatmap
+        }
+
+        /// <summary>
+        /// The SPECTRUM SLICE: the instantaneous spectrum (dB vs frequency)
+        /// at the amber time marker's column. Static view reads the batch
+        /// result; live view reads the rolling row ring (same indexing as
+        /// LiveCellDb). The X axis mirrors the heatmap's visible FREQUENCY
+        /// range; the Y axis is the colormap range (the legend doubles as
+        /// the slice's dB key).
+        /// </summary>
+        private void UpdateSlice()
+        {
+            double? t = SpectrogramChart.TimeMarkerPosition;
+            double[] row = null;
+            double binHz = 0.0;
+            if (t != null)
+            {
+                if (_liveRows.Count > 0 && _liveStreamer != null)
+                {
+                    int frame = (int)Math.Floor(t.Value * _liveFs / _liveStreamer.Hop);
+                    int index = frame - (int)_liveFirstFrame;
+                    if (index >= 0 && index < _liveRows.Count)
+                    {
+                        row = _liveRows[index];
+                        binHz = _liveFs / _liveStreamer.FftSize;
+                    }
+                }
+                else if (_lastResult != null)
+                {
+                    int frame = (int)Math.Floor(t.Value / _lastResult.HopSeconds);
+                    if (frame >= 0 && frame < _lastResult.FrameCount)
+                    {
+                        row = _lastResult.Db[frame];
+                        binHz = _lastResult.BinWidthHz;
+                    }
+                }
+            }
+            if (row == null)
+            {
+                SliceChart.ClearAll();
+                return;
+            }
+            // SetLineData builds x = i / rate — for a Hz axis, rate = 1 / binHz.
+            SliceChart.SetLineData(0, row, 1.0 / binHz, 8192);
+            SliceChart.SetAxisAutoRange(false, false);
+            SliceChart.SetYRange(_colorMin, _colorMax);
+            double heatXMin, heatXMax, heatYMin, heatYMax;
+            if (SpectrogramChart.TryGetVisibleRanges(
+                    out heatXMin, out heatXMax, out heatYMin, out heatYMax)
+                && heatYMax > heatYMin)
+            {
+                SliceChart.SetXRange(heatYMin, heatYMax);   // zoom-linked
+            }
+            else
+            {
+                SliceChart.SetXRange(0.0, binHz * row.Length);
+            }
         }
 
         // ==================================================================

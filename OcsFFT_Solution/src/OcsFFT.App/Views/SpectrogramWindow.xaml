@@ -122,6 +122,11 @@
                                     <TextBlock Text="floor (dB):" VerticalAlignment="Center" />
                                     <TextBox Grid.Column="1" x:Name="FloorBox">-110</TextBox>
                                 </Grid>
+                                <!-- R81 (stage 7.5): colormap chips — one click swaps the
+                                     palette (series + legend together); the active map carries
+                                     the accent border. -->
+                                <TextBlock Text="Colormap:" Margin="0,8,0,2" />
+                                <WrapPanel x:Name="ColormapChipPanel" />
                                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                     <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Click="OnAnalyze" />
                                     <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
@@ -146,8 +151,29 @@
                           HorizontalAlignment="Center" VerticalAlignment="Stretch"
                           Background="#FF3A3A42" />
 
-            <!-- ======================= Heatmap (always the centre cell) ======================= -->
-            <charting:SimpleHeatmapChart Grid.Row="2" Grid.Column="2" x:Name="SpectrogramChart" Margin="0,10,10,10" />
+            <!-- ======================= Heatmap + zoom-linked slice (centre cell) =======================
+                 R81 (stage 7.5): the SPECTRUM SLICE under the heatmap — the
+                 instantaneous spectrum at the amber time marker's column.
+                 Drag the marker, the slice follows; the slice's frequency
+                 axis is LINKED to the heatmap's visible Y range (zoom the
+                 heatmap, the slice follows); the slice's dB axis = the
+                 colormap range, so the legend doubles as its Y key. -->
+            <Grid Grid.Row="2" Grid.Column="2" Margin="0,10,10,10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="3*" MinHeight="180" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="2*" MinHeight="120" />
+                </Grid.RowDefinitions>
+                <charting:SimpleHeatmapChart Grid.Row="0" x:Name="SpectrogramChart" />
+                <GridSplitter Grid.Row="1" Height="7" HorizontalAlignment="Stretch" Background="#33FFFFFF" />
+                <GroupBox Grid.Row="2" Header="SPECTRUM SLICE @ the amber time marker — drag it · the frequency axis follows the heatmap zoom">
+                    <Grid>
+                        <charting:SimpleLineChart x:Name="SliceChart" />
+                        <charting:ZoomToolbar x:Name="SliceZoomBar" HorizontalAlignment="Right"
+                                              VerticalAlignment="Top" Margin="0,6,8,0" />
+                    </Grid>
+                </GroupBox>
+            </Grid>
         </Grid>
 
     </DockPanel>

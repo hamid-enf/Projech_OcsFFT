@@ -2061,6 +2061,28 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.96 — 2026-09-19 — "R81: stage 7.5 closed — the spectrum slice, zoom-linked axes, colormap chips"
+
+**ENF's verdict on R80:** "خب اکییه بریم ادامه" (approved; continue per the roadmap → stage 7.5).
+
+**Done**
+1. **Spectrum slice (zoom-linked):** a SimpleLineChart panel under the heatmap (GridSplitter 3*/2*) showing the instantaneous dB spectrum at the amber time marker's column — static view reads `_lastResult.Db[frame]`, live view reads the rolling ring (same indexing as `LiveCellDb`). New façade API: `SimpleHeatmapChart.ViewChanged` (both axes' VisibleRangeChanged) + `TryGetVisibleRanges`; the slice's X axis mirrors the heatmap's visible FREQUENCY range (zoom the heatmap → the slice follows) and its Y axis is the stored colormap range (the legend doubles as its dB key — one range, three uses: colors, legend numbers, slice heights).
+2. **Marker ergonomics:** dragging the time marker re-renders the slice live (`TimeMarkerMoved` now also calls `UpdateSlice`) — drag across the chirp and watch the peak slide; the freq marker readout keeps its t/f/level line; markers off → slice clears with the chart.
+3. **Colormap chips (the 7.3 deferral, delivered):** ENF / Magma / Viridis / Grayscale as one-click chips with gradient swatches + tooltips (perceptual notes); `SimpleHeatmapChart.SetColormap(stops)` swaps the SERIES palette and the LEGEND gradient together (both were the "one instance" sync rule) while preserving Minimum/Maximum; active chip accented (the R76/R78 pattern).
+4. Color-range bookkeeping unified: `ApplyColorRange(min,max)` (the only `SetColorRange` caller) stores the slice's Y range — static Render and live-start both go through it.
+5. Verification: minidom, handler audit 12/12 (one false alarm: my quick audit regex lacked \b and matched `IsChecked="True"` — the real `check_handlers` uses \b and is green), static_checks 22/22, verify71 green, BOM sweep. BuildInfo → R81.
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audited. The one genuine compile risk: `HeatmapColorPalette.GradientStops.Add(...)` in code — the XAML property-element syntax proves the collection exists and takes `<GradientStop>` children; if the setter-only shape differs the ENF build will say so (the R77/R79 pattern: it becomes the next static check).
+- In live mode the slice goes blank when the time marker sits outside the current ring (same honesty as the "—" readout).
+- The slice re-renders per ViewChanged (heatmap zoom) AND per marker drag — each is one SetLineData over ≤2049 bins, off the hot path.
+
+**Next session should**
+1. ENF: Rebuild → Spectrogram: Demo chirp → Analyze → drag the amber time marker (the slice below follows live — sweep the chirp) → zoom the heatmap's frequency axis (the slice follows) → click the colormap chips (ENF/Magma/Viridis/Gray; legend + colors move together) → Run live demo (slice keeps up with the ring). Self-test 821/0.
+2. Arena: 7.6 (touch + shell pass: touch-mode toggle, large hit targets, touch knob, restored detached layout, small-window audit) or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

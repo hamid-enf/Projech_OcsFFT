@@ -16,6 +16,7 @@ using System.Collections.Generic;
 using System.Windows.Controls;
 using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
+using SciChart.Charting.Visuals.Events;
 using SciChart.Charting.Visuals.RenderableSeries;
 
 namespace Enf.OcsFFT.Charting.Views
@@ -45,10 +46,82 @@ namespace Enf.OcsFFT.Charting.Views
         // short name: the file already imports that namespace.)
         private readonly HeatmapColorPalette _palette;
 
+        /// <summary>R81 (stage 7.5): a visible axis range changed (user zoom or
+        /// programmatic) — zoom-linked views (the spectrum slice) follow.</summary>
+        public event EventHandler ViewChanged;
+
         public SimpleHeatmapChart()
         {
             InitializeComponent();
             _palette = (HeatmapColorPalette)FindResource("SpectroPalette");
+            // R81: zoom-linked axes — both axes announce every visible-range
+            // change (the echo of our own SetAxisRanges included; listeners
+            // that care suppress it themselves).
+            ((NumericAxis)Chart.XAxis).VisibleRangeChanged += OnAxisViewChanged;
+            ((NumericAxis)Chart.YAxis).VisibleRangeChanged += OnAxisViewChanged;
+        }
+
+        private void OnAxisViewChanged(object sender, VisibleRangeChangedEventArgs e)
+        {
+            var handler = ViewChanged;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        /// <summary>R81: the currently visible axis ranges (false until both axes carry a range).</summary>
+        public bool TryGetVisibleRanges(out double xMin, out double xMax,
+            out double yMin, out double yMax)
+        {
+            xMin = 0.0; xMax = 0.0; yMin = 0.0; yMax = 0.0;
+            try
+            {
+                var xAxis = Chart.XAxis;
+                var yAxis = Chart.YAxis;
+                if (xAxis == null || yAxis == null
+                    || xAxis.VisibleRange == null || yAxis.VisibleRange == null)
+                {
+                    return false;
+                }
+                xMin = Convert.ToDouble(xAxis.VisibleRange.Min);
+                xMax = Convert.ToDouble(xAxis.VisibleRange.Max);
+                yMin = Convert.ToDouble(yAxis.VisibleRange.Min);
+                yMax = Convert.ToDouble(yAxis.VisibleRange.Max);
+                return xMax > xMin && yMax > yMin;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// R81 (stage 7.5): swap the colormap — the series palette AND the
+        /// legend gradient move together, the dB range is preserved. Stops
+        /// run offset 0..1, low (minimum dB) to high.
+        /// </summary>
+        public void SetColormap(System.Windows.Media.GradientStop[] stops)
+        {
+            if (stops == null || stops.Length < 2) throw new ArgumentNullException("stops");
+            var palette = new HeatmapColorPalette();
+            palette.Minimum = _palette.Minimum;
+            palette.Maximum = _palette.Maximum;
+            foreach (System.Windows.Media.GradientStop stop in stops)
+            {
+                palette.GradientStops.Add(
+                    new System.Windows.Media.GradientStop(stop.Color, stop.Offset));
+            }
+            Heatmap.ColorMap = palette;
+            _palette = palette;
+
+            var brush = new System.Windows.Media.LinearGradientBrush();
+            brush.StartPoint = new System.Windows.Point(0, 1);   // vertical: bottom = minimum
+            brush.EndPoint = new System.Windows.Point(0, 0);
+            foreach (System.Windows.Media.GradientStop stop in stops)
+            {
+                brush.GradientStops.Add(
+                    new System.Windows.Media.GradientStop(stop.Color, stop.Offset));
+            }
+            brush.Freeze();
+            Legend.ColorMap = brush;
         }
 
         /// <summary>
