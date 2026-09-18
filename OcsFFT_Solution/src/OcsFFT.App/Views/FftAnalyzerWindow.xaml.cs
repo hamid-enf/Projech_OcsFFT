@@ -20,6 +20,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Fft;
@@ -98,6 +99,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _spectrumCursorSet;   // R78: the A/B cursor pair on the spectrum
         private double _spectrumCursorA;
         private double _spectrumCursorB;
+        private SimpleLineChart WaveformChart;   // R79: created in the ctor (namescope law)
 
         public FftAnalyzerWindow(PerformanceProfile profile)
         {
@@ -112,6 +114,13 @@ namespace Enf.OcsFFT.App.Views
             SpectrumChart.CursorMoved += OnSpectrumCursorMoved;
             WaveformHost.FloatingChanged += OnWaveformFloatingChanged;
             BuildSelectorChips();
+
+            // R79: the waveform chart is created HERE, not in XAML — a
+            // UserControl is a XAML namescope boundary, so a named chart
+            // inside DetachableHost.HostContent cannot compile (the R78
+            // build lesson). The host takes the instance as its content.
+            WaveformChart = new SimpleLineChart();
+            WaveformHost.HostContent = WaveformChart;
 
             // R70: the option decks dock RIGHT by default (the scope's panel
             // pattern); the charts own the window centre.

@@ -2024,6 +2024,21 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.94 — 2026-09-19 — "R79: the namescope build fix — and the R65 ghosts again"
+
+**The ENF build of R78 failed with 5 errors. Two roots, again:**
+
+1. **One error was ours, a real WPF law (fixed in R79):** "Cannot set Name attribute value 'WaveformChart' on element 'SimpleLineChart'. 'SimpleLineChart' is under the scope of element 'DetachableHost', which already had a name registered when it was defined in another scope. Line 282 Position 51." — line 282 col 51 of the R78 file is EXACTLY the `x:Name` on the chart inside `DetachableHost.HostContent`. A UserControl is a XAML namescope boundary: an element placed inside a UserControl instance in a consuming window's XAML cannot carry `x:Name`. **Fix:** the XAML now hosts a bare `<controls:DetachableHost x:Name="WaveformHost" … />` and the chart is created in the ctor (`WaveformChart = new SimpleLineChart(); WaveformHost.HostContent = WaveformChart;` — field declared in code, `using Enf.OcsFFT.Charting.Views;` added, matching LA/Scope precedent). All existing `WaveformChart.` references keep working. **Regression guard:** static_checks #22 "no x:Name inside a UserControl host (namescope)" — discovers every UserControl class from the XAML roots (11 found: App controls + Charting facades) and rejects any `x:Name` on a descendant of a UserControl-typed element in consuming XAML. Negative-tested against the shipped-R78 XAML (catches `('DetachableHost', 'SimpleLineChart')`). Meta-lesson: the check's own first draft died on a NameError inside a broad `except Exception` and reported "no UserControl roots found" — swallowed exceptions are how checks go blind; it now only catches `ET.ParseError` and lets real errors crash loudly (main() reports crashes).
+2. **Four errors were the R65 ghosts, byte-identical to the R76 report:** ZoomToolbar tag errors at 153:22 / 186:14 / 348:18 / 662:14 — all four line+POSITION pairs match `fde0de1` (R65) exactly (verified against the commit: the `<charting:ZoomToolbar` tags start at those columns in R65's FftAnalyzer/LogicAnalyzer/SignalLab/Oscilloscope); in HEAD those lines hold unrelated content (a ColumnDefinitions line, `</StackPanel>`, `</GroupBox>`, a TextBox). The namescope error proves the R78 `.cs` AND FftAnalyzer XAML are fresh on that machine — so the tree is MIXED: three XAML files still carry R65-era content. Likely mechanism: local modifications overwriting the pulled files (stale VS editor buffers saved back, or a GitHub Desktop history-restore during the R76 debugging). `git status --short` on that machine should show them modified. **Remedy (unchanged):** close VS + the exe → `sync-workspace.bat` (stash + fetch + reset --hard origin + `git clean -fdx` + `.vs` wipe) → verify `git log --oneline -2` shows R79 and `git status --short` is empty → reopen → 6 projects → Rebuild. If the ZoomToolbar errors survive THAT, VS is building a different folder than the git worktree — check `git rev-parse --show-toplevel` against the VS title bar.
+
+**Build-fix rounds now: R66a (Tick signature), R77 (BCL short-form usings + stale-tree diagnosis), R79 (namescope + namescope guard). The pattern holds: every compile failure the sandbox misses becomes a static check the sandbox runs forever after.**
+
+**Next session should**
+1. ENF: sync-workspace.bat (VS closed!) → Rebuild → expect ZERO build errors → then the full R78 test pass: FFT selector chips with instant re-analysis, A/B cursor drag + readout, peak markers, waveform ⤢ tear-off/redock. Self-test 821/0.
+2. Arena: 7.4 (Digital Scope + LA: overview minimap, decode LOD, table↔chart sync) or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

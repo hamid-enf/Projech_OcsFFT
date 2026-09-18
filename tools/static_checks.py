@@ -660,6 +660,65 @@ def check_wpf_shortform_usings():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 22. R79: no x:Name inside a UserControl host (namescope boundary)
+# ---------------------------------------------------------------------------
+def check_namescope_usercontrol_children():
+    """R79: a UserControl is a XAML namescope boundary — elements placed
+    inside a UserControl INSTANCE in a consuming window's XAML cannot
+    carry x:Name ("... already had a name registered when it was defined
+    in another scope" — the R78 FFT tear-off shipped exactly that and
+    failed to compile). Rule: no descendant of a UserControl-typed element
+    may carry x:Name; create such content in code-behind instead."""
+    # ET (already imported here) — Clark-notation tags: local names via
+    # rsplit("}"), x:Name/x:Class via the XAML namespace. Only ParseError
+    # is swallowed (a broken check must CRASH loudly, never pass silently
+    # — the first draft of this check died on a NameError inside a broad
+    # except and reported "no UserControl roots found").
+    xaml_ns = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+    name_attr = xaml_ns + "Name"
+    class_attr = xaml_ns + "Class"
+
+    def local(tag):
+        return tag.rsplit("}", 1)[-1]
+
+    docs = []
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        try:
+            docs.append((path, ET.parse(path).getroot()))
+        except ET.ParseError:
+            continue   # well-formedness is its own check
+    # UserControl class names = the x:Class of every UserControl-rooted XAML
+    uc_names = set()
+    for _path, root in docs:
+        if local(root.tag) == "UserControl":
+            cls = root.get(class_attr)
+            if cls:
+                uc_names.add(cls.split(".")[-1])
+    if not uc_names:
+        return fail("no UserControl roots found - the check cannot run")
+
+    def named_descendants(el):
+        found = []
+        for child in el:
+            if child.get(name_attr):
+                found.append(local(child.tag))
+            found.extend(named_descendants(child))
+        return found
+
+    problems = []
+    for path, root in docs:
+        for el in root.iter():
+            if local(el.tag) in uc_names:
+                for tag in named_descendants(el):
+                    problems.append(
+                        "%s: <%s> contains <%s x:Name=...> — a UserControl "
+                        "is a namescope boundary; create the child in "
+                        "code-behind instead"
+                        % (os.path.relpath(path, ROOT), local(el.tag), tag))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -682,6 +741,7 @@ CHECKS = [
     ("DispatcherTimer.Tick handlers are EventHandler", check_tick_handlers),
     ("no mixed explicit/implicit grid positioning", check_grid_mixed_positioning),
     ("WPF Media/Input short-form types carry their using", check_wpf_shortform_usings),
+    ("no x:Name inside a UserControl host (namescope)", check_namescope_usercontrol_children),
 ]
 
 

@@ -276,12 +276,13 @@
             <GroupBox Grid.Row="2" Header="WAVEFORM — cyan: analyzed signal · orange: edited reconstruction (window-compensated IFFT round-trip)">
                 <!-- R78 (stage 7.3): tear-off — the waveform detaches into its
                      own window (close = redock); while it floats the spectrum
-                     owns this window. DetachableHost's first deployment. -->
-                <controls:DetachableHost x:Name="WaveformHost" WindowTitle="FFT Analyzer — waveform">
-                    <controls:DetachableHost.HostContent>
-                        <charting:SimpleLineChart x:Name="WaveformChart" />
-                    </controls:DetachableHost.HostContent>
-                </controls:DetachableHost>
+                     owns this window. DetachableHost's first deployment.
+                     R79: the chart is created in CODE-BEHIND and handed to the
+                     host — a UserControl is a XAML namescope boundary, so an
+                     x:Name'd child inside DetachableHost.HostContent cannot
+                     compile ("...already had a name registered when it was
+                     defined in another scope" — the R78 build lesson). -->
+                <controls:DetachableHost x:Name="WaveformHost" WindowTitle="FFT Analyzer — waveform" />
             </GroupBox>
             </Grid>
         </Grid>
