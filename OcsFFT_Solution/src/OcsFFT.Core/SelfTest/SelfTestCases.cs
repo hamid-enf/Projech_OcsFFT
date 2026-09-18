@@ -1292,7 +1292,7 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
                 delegate { bus.SetLine(0, true, 1000, 0); }, "duty 0 rejected");
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { bus.SetLine(10, true, 1000, 0.5); }, "invalid line index rejected");
+                delegate { bus.SetLine(16, true, 1000, 0.5); }, "invalid line index rejected");
         }
     }
 
@@ -3572,7 +3572,7 @@ namespace Enf.OcsFFT.Core
             // stop after 8 chunks and demand the honest tail: the LAST
             // pre+post words really generated (real zeros), Triggered=false.
             var quiet = new DigitalBusGenerator(1000, DigitalBusPattern.PerLinePwm);
-            for (int lane = 0; lane < 10; lane++) quiet.SetLine(lane, false, 1000, 0.5);
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++) quiet.SetLine(lane, false, 1000, 0.5);
             int cancelCalls = 0;
             TriggeredWordResult none = TriggeredWordAcquisition.Capture(
                 quiet, new DigitalEdgeTrigger(0, TriggerEdge.Rising), 4, 8, 4096,
@@ -4509,8 +4509,8 @@ namespace Enf.OcsFFT.Core
                 delegate { new LogicCapture(words, 0.0, 10); },
                 "capture rejects fs <= 0");
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { new LogicCapture(words, Fs, 11); },
-                "capture rejects lane counts above the 10-line catalogue");
+                delegate { new LogicCapture(words, Fs, 17); },
+                "capture rejects lane counts above the 16-line catalogue");
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
                 delegate { LogicAnalyzer.Edges(capture, 10); },
                 "edges rejects a lane outside the capture");
@@ -4561,8 +4561,8 @@ namespace Enf.OcsFFT.Core
 
             var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { config.MapPin("x", 10); },
-                "config rejects lane 10");
+                delegate { config.MapPin("x", 16); },
+                "config rejects lane 16");
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { config.SetOption(" ", "v"); },
                 "config rejects a blank option key");
@@ -5339,8 +5339,8 @@ namespace Enf.OcsFFT.Core
                 delegate { new LogicPattern().SetLane(-1, LogicQualifier.High); },
                 "SetLane rejects lane -1");
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { new LogicPattern().SetLane(10, LogicQualifier.High); },
-                "SetLane rejects lane 10");
+                delegate { new LogicPattern().SetLane(16, LogicQualifier.High); },
+                "SetLane rejects lane 16");
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { LogicTrigger.Find(captureA, new LogicPattern(), 0); },
                 "an all-X pattern is not a condition -> ArgumentException");

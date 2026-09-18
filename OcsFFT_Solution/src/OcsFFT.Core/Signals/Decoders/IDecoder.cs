@@ -47,13 +47,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// <summary>Number of pins mapped.</summary>
         public int PinCount { get { return _pinLane.Count; } }
 
-        /// <summary>Map a role to a lane (0..9).</summary>
+        /// <summary>Map a role to a lane (0..15 — the 16-line catalogue).</summary>
         public void MapPin(string role, int lane)
         {
             if (string.IsNullOrWhiteSpace(role)) throw new ArgumentException("Pin role must not be blank.");
             if (lane < 0 || lane > LogicCapture.MaxLanes - 1)
             {
-                throw new ArgumentOutOfRangeException("lane", "Lane must be 0..9.");
+                throw new ArgumentOutOfRangeException("lane", "Lane must be 0.." + (LogicCapture.MaxLanes - 1) + ".");
             }
             _pinLane[role] = lane;
         }

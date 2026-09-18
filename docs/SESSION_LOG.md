@@ -1905,6 +1905,29 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 ---
 
+## Session 3.88 — 2026-09-19 — "R73: the 16-lane migration finished — four run bugs found by ENF's run, each traced to its line"
+
+**ENF's run (verbatim results):** self-test **819 passed / 2 failed**; the digital window crashed ("Index was outside the bounds of the array."); the LA window crashed ("Lane count must be 1..10. Parameter name: laneCount"); four dialogs "The tag 'ZoomToolbar' does not exist in XML namespace …" (lines 153/186/348/662).
+
+**Diagnosis and fixes — all four real bugs were leftovers of the 10→16 migration:**
+1. **Digital crash = `BuildLaneRows`' default tables.** `defaultFreq`/`defaultDuty` still had 10 entries while the row loop runs to `ChannelCatalog.DigitalInputCount` (16) — `defaultFreq[10]` threw at window open. Both tables extended to 16 (D10..D15 defaults: 2500/50/4000/250/8000/40 Hz, varied duties).
+2. **LA crash = `LogicCapture.MaxLanes = 10` hardcoded.** The LA window creates its capture with the catalogue count (16) → ArgumentOutOfRangeException. `MaxLanes` is now `ChannelCatalog.DigitalInputCount`; the LogicPattern qualifier array, `SetLane`, `DecoderConfig.MapPin` validations and all their messages follow automatically (they were already MaxLanes-driven).
+3. **Self-test fail #1 ("invalid line index rejected — no exception thrown"):** the test called `SetLine(10, …)` — a VALID index on a 16-line bus. Now `SetLine(16, …)`.
+4. **Self-test fail #2 (quiet-bus no-trigger):** the test's quieting loop `for (lane < 10) SetLine(lane, false, …)` left D10..D15 enabled (the generator's ctor enables ALL lines), so the honest-tail words weren't all zero — `tailAllZero` failed while len/triggered/cancelCalls all looked right. The loop now covers `ChannelCatalog.DigitalInputCount`. (Also renamed `Popcount10`→`Popcount16` for honesty; its table was already mask-sized.)
+5. **The four ZoomToolbar errors: NOT a source bug.** ZoomToolbar.xaml exists in Charting/Views and the project is SDK-style (`UseWPF` — all .xaml auto-included), so every build contains it; and in the very session that threw "Lane count must be 1..10" the LA window's XAML had ALREADY loaded ZoomToolbar (the LogicCapture throw happens after InitializeComponent) — the same process cannot both resolve and not resolve the tag. Conclusion: those dialogs came from a mixed build state (a stale Enf.OcsFFT.Charting.dll beside fresh Core/App binaries — e.g. a partially-locked Rebuild). Guidance: close the app; if it recurs, delete bin/obj of App+Charting and Rebuild.
+
+Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.SetLane 10→16, SetLine 10→16, quiet-bus loop catalogue-wide. Expected total **821/0**. static_checks 20/20; verify71 green; BuildInfo → R73.
+
+**Risks / known gaps**
+- No compiler in the sandbox; the hand-audit covered every MaxLanes consumer and every literal-10 in the digital path (a final sweep found none left).
+- If ENF still sees ZoomToolbar errors after a CLEAN rebuild, that would falsify the stale-DLL theory — next step would be checking his bin's Charting.dll timestamp.
+
+**Next session should**
+1. ENF: close the app, Rebuild (if any oddity: delete bin/obj first). Run: self-test 821/0; Digital opens with 16 rows and runs; LA opens and runs (16-lane captures legal now); scope/FFT/SignalLab/Spectrogram open with zoom toolbars intact.
+2. Arena (after the verdict): phase 7.1 or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

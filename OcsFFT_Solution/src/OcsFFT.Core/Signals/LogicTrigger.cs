@@ -45,12 +45,12 @@ namespace Enf.OcsFFT.Core.Signals
     {
         private readonly LogicQualifier[] _lanes = new LogicQualifier[LogicCapture.MaxLanes];
 
-        /// <summary>Qualify a lane (0..9). Setting overwrites; Ignore clears.</summary>
+        /// <summary>Qualify a lane (0..15). Setting overwrites; Ignore clears.</summary>
         public void SetLane(int lane, LogicQualifier qualifier)
         {
             if (lane < 0 || lane >= LogicCapture.MaxLanes)
             {
-                throw new ArgumentOutOfRangeException("lane", "Lane must be 0..9.");
+                throw new ArgumentOutOfRangeException("lane", "Lane must be 0.." + (LogicCapture.MaxLanes - 1) + ".");
             }
             _lanes[lane] = qualifier;
         }
@@ -60,7 +60,7 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (lane < 0 || lane >= LogicCapture.MaxLanes)
             {
-                throw new ArgumentOutOfRangeException("lane", "Lane must be 0..9.");
+                throw new ArgumentOutOfRangeException("lane", "Lane must be 0.." + (LogicCapture.MaxLanes - 1) + ".");
             }
             return _lanes[lane];
         }

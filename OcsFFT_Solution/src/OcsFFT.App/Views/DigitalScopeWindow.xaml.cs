@@ -95,8 +95,12 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void BuildLaneRows()
         {
-            string[] defaultFreq = { "10000", "5000", "1000", "2000", "100", "20000", "50000", "500", "5", "100000" };
-            string[] defaultDuty = { "0.5", "0.25", "0.5", "0.75", "0.5", "0.5", "0.1", "0.5", "0.5", "0.05" };
+            // R73: 16 entries — the R72 bus grew to D0..D15 but this defaults table
+            // stayed 10 long: opening the window threw IndexOutOfRange at lane 10.
+            string[] defaultFreq = { "10000", "5000", "1000", "2000", "100", "20000", "50000", "500", "5", "100000",
+                                     "2500", "50", "4000", "250", "8000", "40" };
+            string[] defaultDuty = { "0.5", "0.25", "0.5", "0.75", "0.5", "0.5", "0.1", "0.5", "0.5", "0.05",
+                                     "0.2", "0.5", "0.6", "0.25", "0.5", "0.5" };
 
             var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 0, 0, 2) };
             header.Children.Add(MakeLabel("Line", 40, true));
@@ -449,7 +453,7 @@ namespace Enf.OcsFFT.App.Views
             long edges = 0;
             for (int i = 0; i < words.Length; i++)
             {
-                edges += Popcount10[(int)((previous ^ words[i]) & ChannelCatalog.DigitalInputMask)];
+                edges += Popcount16[(int)((previous ^ words[i]) & ChannelCatalog.DigitalInputMask)];
                 previous = words[i];
             }
             _edgeRate.Add(edges);
@@ -582,9 +586,9 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // Popcount for 16-bit bus words (edges/s measurement).
-        private static readonly int[] Popcount10 = BuildPopcount10();
+        private static readonly int[] Popcount16 = BuildPopcount16();
 
-        private static int[] BuildPopcount10()
+        private static int[] BuildPopcount16()
         {
             var table = new int[ChannelCatalog.DigitalInputMask + 1];
             for (int value = 0; value < table.Length; value++)

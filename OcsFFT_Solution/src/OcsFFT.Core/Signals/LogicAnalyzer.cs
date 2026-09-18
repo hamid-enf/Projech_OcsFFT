@@ -21,14 +21,15 @@
 // =====================================================================
 
 using System;
+using Enf.OcsFFT.Core.Channels;
 
 namespace Enf.OcsFFT.Core.Signals
 {
     /// <summary>A finite digital capture: one uint per sample, bit k = lane k.</summary>
     public sealed class LogicCapture
     {
-        /// <summary>Maximum lanes (the channel catalogue's 10 digital lines).</summary>
-        public const int MaxLanes = 10;
+        /// <summary>Maximum lanes (the channel catalogue's digital lines — 16, the bench standard).</summary>
+        public const int MaxLanes = ChannelCatalog.DigitalInputCount;
 
         /// <summary>Bus words, one per sample step.</summary>
         public readonly uint[] Words;
@@ -46,7 +47,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             if (laneCount < 1 || laneCount > MaxLanes)
             {
-                throw new ArgumentOutOfRangeException("laneCount", "Lane count must be 1..10.");
+                throw new ArgumentOutOfRangeException("laneCount", "Lane count must be 1.." + MaxLanes + ".");
             }
             Words = words;
             SampleRateHz = sampleRateHz;
