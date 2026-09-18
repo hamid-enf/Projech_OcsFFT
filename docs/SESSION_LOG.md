@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Session Log (continuity file)
+# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 ✅ ACCEPTED · 6.2 UART delivered (R61, awaiting hands-on)** — remaining: I²C (6.3), SPI, pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | ENF: `git pull` (R61) → Rebuild → self-test (first line `build R61 · 2026-09-18 · phase 6 · stage 6.2`; **680/0 no DLL · 702/0 reference DLL · 703/0 CMSIS DLL in-app, console 702/724/725**; new section "UART decoder (6.2)" = 16 checks) → Logic Analyzer walkthrough: source **UART demo** → Capture → Decode → 'ENF' bands on D0; lane D1 + "tx = lane + 1" → 'OCS' bands on D1 (details in 3.69). Then Arena: 6.3 I²C decoder. |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 ✅ · 6.2 ✅ ACCEPTED (2026-09-19, R61 clean)** — next: 6.3 I²C · SPI · pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | Arena: stage 6.3 — the I²C decoder over IDecoder (SCL/SDA pins, START/RESTART/STOP conditions, ACK/NACK, 7-bit address + R/W, dual view). Then ENF: `git pull` → Rebuild → self-test + I²C demo walkthrough. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1569,6 +1569,15 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 **Next session should**
 1. ENF: pull (R61) → Rebuild → self-test → the UART walkthrough (all in the Logic Analyzer window): source **UART demo ('ENF' D0 / 'OCS' D1)** → Capture (the decoder auto-switches to UART and baud to 100000) → **Decode** → amber bands `0x45 'E' · 0x4E 'N' · 0x46 'F'` above D0 at 30/130/230 µs + the same rows in the table; then select lane **D1**, tick **tx = lane + 1**, Decode → cyan `0x4F 'O' · 0x43 'C' · 0x53 'S'` bands on D1 (rx bands stay on D0); type a bad baud (e.g. `5000000`) → Decode → the Error appears in the hint line, bands clear; switch decoder back to Activity → the options row hides. Sanity: the other four sources with UART decode to garbage/empty — they are not serial streams (the demo source is the real one).
 2. Arena: 6.3 — I²C decoder over the same interface (SCL/SDA pins, start/stop/ACK conditions).
+
+---
+
+## Session 3.70 — 2026-09-19 — "6.2 ACCEPTED — the UART decoder is in"
+
+**ENF confirmed R61: self-test clean (680/0·702/0·703/0 predictions held) and the UART demo walkthrough OK.** Stage 6.2 (UartDecoder, centre-of-bit sampling, dual view, options row, demo source) is ACCEPTED. Phase 6 continues with I²C (6.3).
+
+**Next session should**
+1. Arena: 6.3 — the I²C decoder over IDecoder.
 
 ---
 
