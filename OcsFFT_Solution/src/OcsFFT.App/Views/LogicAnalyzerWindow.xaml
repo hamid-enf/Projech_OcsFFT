@@ -26,6 +26,7 @@
                         <ComboBoxItem Content="Per-line PWM" />
                         <ComboBoxItem Content="UART demo ('ENF' D0 / 'OCS' D1)" />
                         <ComboBoxItem Content="I²C demo (0x50 W/R, SCL D0 · SDA D1)" />
+                        <ComboBoxItem Content="SPI demo ('EN' D1 · 0x2A D2, mode 0)" />
                     </ComboBox>
 
                     <TextBlock Text="Depth:" VerticalAlignment="Center" Margin="14,0,6,0" />
@@ -66,7 +67,7 @@
                             IsEnabled="False" />
                     <TextBlock x:Name="DecodeHint" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}"
-                               Text="Activity = per-lane stats · UART = async serial · I²C = SCL on the selected lane + SDA on the next" />
+                               Text="Activity = per-lane stats · UART = async serial · I²C = SCL lane + SDA +1 · SPI = SCLK lane + MOSI/MISO/CS +1..3" />
                 </StackPanel>
                 <!-- UART options (stage 6.2) — visible only when UART is selected.
                      SelectedIndex is set here for the option combos only: they
@@ -95,6 +96,28 @@
                     </ComboBox>
                     <CheckBox x:Name="TxCheck" Content="tx = lane + 1" VerticalAlignment="Center" Margin="14,0,0,0"
                               ToolTip="Also decode the next lane as tx (rx stays the selected lane)." />
+                </StackPanel>
+                <!-- SPI options (stage 6.4) — visible only when SPI is selected.
+                     No handlers on these combos: nothing fires during
+                     InitializeComponent (the R59b rule). -->
+                <StackPanel x:Name="SpiOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="CPOL:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox x:Name="CpolCombo" MinWidth="48" SelectedIndex="0">
+                        <ComboBoxItem Content="0" />
+                        <ComboBoxItem Content="1" />
+                    </ComboBox>
+                    <TextBlock Text="CPHA:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                    <ComboBox x:Name="CphaCombo" MinWidth="48" SelectedIndex="0">
+                        <ComboBoxItem Content="0" />
+                        <ComboBoxItem Content="1" />
+                    </ComboBox>
+                    <TextBlock Text="bit order:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                    <ComboBox x:Name="BitOrderCombo" MinWidth="64" SelectedIndex="0">
+                        <ComboBoxItem Content="msb" />
+                        <ComboBoxItem Content="lsb" />
+                    </ComboBox>
+                    <TextBlock Text="SCLK = lane · MOSI = +1 · MISO = +2 · CS = +3" VerticalAlignment="Center"
+                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
 
                 <Grid Margin="0,8,0,0">

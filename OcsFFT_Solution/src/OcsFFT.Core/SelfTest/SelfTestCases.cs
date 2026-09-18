@@ -4998,4 +4998,284 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // =====================================================================
+    // SPI decoder (stage 6.4) — every expectation below was verified by
+    // the Python mirror (mirror64) BEFORE the C# decoder existed. The
+    // vector builder follows the physically correct drive rules: CPHA=0
+    // data changes on TRAILING edges, CPHA=1 data on LEADING edges (the
+    // clock then starts with the classic half-period offset).
+    // =====================================================================
+    internal static class SpiTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("SPI decoder (6.4)");
+
+            const double Fs = 1000000.0;
+            var spi = new Enf.OcsFFT.Core.Signals.Decoders.SpiDecoder();
+
+            SelfTest.Check(spi.Name == "SPI" && spi.Pins.Length == 4
+                && spi.Pins[0].Role == "sclk" && spi.Pins[0].Required
+                && !spi.Pins[1].Required && !spi.Pins[2].Required && !spi.Pins[3].Required,
+                "SPI pins: sclk required, mosi/miso/cs optional (role-based)");
+
+            // ---- mode 0: 'E' 'N' out, 0x2A 0x2B in (full duplex) ----------
+            uint[] wire = BuildSpiStream(new[] { 0x45, 0x4E }, new[] { 0x2A, 0x2B }, 0, 0);
+            var capture = new LogicCapture(wire, Fs, 10);
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            config.MapPin("sclk", 0);
+            config.MapPin("mosi", 1);
+            config.MapPin("miso", 2);
+            config.MapPin("cs", 3);
+            Enf.OcsFFT.Core.Signals.Decoders.DecoderResult r = spi.Decode(capture, config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 4,
+                "mode 0: full-duplex frame -> 4 rows (2 mosi + 2 miso)",
+                r.Error ?? ("rows " + r.Rows.Count));
+            SelfTest.Check(r.Error == null && r.Rows[0].Text == "0x45 'E'"
+                && r.Rows[0].Kind == "spi-mosi" && r.Rows[1].Text == "0x4E 'N'",
+                "mosi rows: 'E' 'N', kind spi-mosi",
+                r.Error ?? r.Rows[0].Text);
+            SelfTest.Check(r.Error == null && r.Rows[2].Text == "0x2A '*'"
+                && r.Rows[2].Kind == "spi-miso" && r.Rows[3].Text == "0x2B '+'",
+                "miso rows: 0x2A '*' / 0x2B '+', kind spi-miso",
+                r.Error ?? r.Rows[2].Text);
+            SelfTest.Check(r.Error == null && r.Rows[0].StartSeconds == 15e-6
+                && r.Rows[0].EndSeconds == 85e-6
+                && r.Rows[1].StartSeconds == 95e-6 && r.Rows[1].EndSeconds == 165e-6,
+                "byte timing mirror-exact: first..8th sampling edge (15..85 us, 95..165 us)",
+                r.Error ?? (r.Rows.Count > 0
+                    ? r.Rows[0].StartSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                        + ".." + r.Rows[0].EndSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                    : "no rows"));
+            SelfTest.Check(r.Error == null && r.Annotations.Count == 4
+                && r.Annotations[0].Lane == 1 && r.Annotations[0].Label == "0x45"
+                && r.Annotations[2].Lane == 2 && r.Annotations[2].Label == "0x2A"
+                && r.Annotations[0].StartSeconds == r.Rows[0].StartSeconds
+                && r.Annotations[3].EndSeconds == r.Rows[3].EndSeconds,
+                "annotations: one per byte on the data lanes, hex labels",
+                r.Error ?? ("count " + r.Annotations.Count));
+
+            // ---- the other three modes --------------------------------------
+            uint[] w1 = BuildSpiStream(new[] { 0x45, 0x4E }, null, 0, 1);
+            var mode1 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            mode1.MapPin("sclk", 0);
+            mode1.MapPin("mosi", 1);
+            mode1.MapPin("cs", 3);
+            mode1.SetOption("cpha", "1");
+            r = spi.Decode(new LogicCapture(w1, Fs, 10), mode1);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 2
+                && r.Rows[0].Text == "0x45 'E'" && r.Rows[1].Text == "0x4E 'N'",
+                "mode 1 (cpol 0/cpha 1): data driven on leading edges decodes",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            uint[] w2 = BuildSpiStream(new[] { 0x45, 0x4E }, null, 1, 0);
+            var mode2 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            mode2.MapPin("sclk", 0);
+            mode2.MapPin("mosi", 1);
+            mode2.MapPin("cs", 3);
+            mode2.SetOption("cpol", "1");
+            r = spi.Decode(new LogicCapture(w2, Fs, 10), mode2);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 2
+                && r.Rows[0].Text == "0x45 'E'" && r.Rows[1].Text == "0x4E 'N'",
+                "mode 2 (cpol 1/cpha 0): leading = falling edges decodes",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            uint[] w3 = BuildSpiStream(new[] { 0x45, 0x4E }, null, 1, 1);
+            var mode3 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            mode3.MapPin("sclk", 0);
+            mode3.MapPin("mosi", 1);
+            mode3.MapPin("cs", 3);
+            mode3.SetOption("cpol", "1");
+            mode3.SetOption("cpha", "1");
+            r = spi.Decode(new LogicCapture(w3, Fs, 10), mode3);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 2
+                && r.Rows[0].Text == "0x45 'E'" && r.Rows[1].Text == "0x4E 'N'",
+                "mode 3 (cpol 1/cpha 1): decodes",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- phase matters: mode-0 wire decoded with cpha=1 -------------
+            var wrongPhase = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            wrongPhase.MapPin("sclk", 0);
+            wrongPhase.MapPin("mosi", 1);
+            wrongPhase.MapPin("cs", 3);
+            wrongPhase.SetOption("cpha", "1");
+            r = spi.Decode(capture, wrongPhase);
+            SelfTest.Check(r.Error == null && r.Rows.Count > 0 && r.Rows[0].Text != "0x45 'E'",
+                "phase matters: mode-0 wire decoded with cpha=1 -> different data",
+                r.Error ?? (r.Rows.Count > 0 ? r.Rows[0].Text : "no rows"));
+
+            // ---- lsb-first ----------------------------------------------------
+            var lsb = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            lsb.MapPin("sclk", 0);
+            lsb.MapPin("mosi", 1);
+            lsb.MapPin("cs", 3);
+            lsb.SetOption("bit-order", "lsb");
+            r = spi.Decode(capture, lsb);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 2
+                && r.Rows[0].Text.StartsWith("0xA2", StringComparison.Ordinal),
+                "lsb-first: bit-reversed value (0x45 -> 0xA2)",
+                r.Error ?? (r.Rows.Count > 0 ? r.Rows[0].Text : "no rows"));
+
+            // ---- CS gating ------------------------------------------------------
+            uint[] gated = BuildSpiStream(new[] { 0x45 }, null, 0, 0);
+            for (int i = 60; i < gated.Length; i++) gated[i] |= 1u << 3;   // CS high mid-byte
+            r = spi.Decode(new LogicCapture(gated, Fs, 10), config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 0,
+                "CS high mid-byte: the partial byte is never invented",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- no CS pin: continuous grouping ----------------------------------
+            var noCs = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            noCs.MapPin("sclk", 0);
+            noCs.MapPin("mosi", 1);
+            r = spi.Decode(capture, noCs);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 2
+                && r.Rows[0].Text == "0x45 'E'",
+                "no cs mapped: bytes group continuously",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- incomplete tail ---------------------------------------------------
+            uint[] tail = new uint[130];
+            Array.Copy(wire, tail, 130);   // chop mid second byte
+            r = spi.Decode(new LogicCapture(tail, Fs, 10), config);
+            SelfTest.Check(r.Error == null && r.Rows.Count == 1 && r.Rows[0].Text == "0x45 'E'",
+                "capture ends mid-byte: only complete bytes decode",
+                r.Error ?? ("rows " + r.Rows.Count));
+
+            // ---- pin problems (Error, never a throw) ---------------------------------
+            r = spi.Decode(capture, new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig());
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "sclk unmapped -> Error",
+                r.Error ?? "no error");
+
+            var noData = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            noData.MapPin("sclk", 0);
+            noData.MapPin("cs", 3);
+            r = spi.Decode(capture, noData);
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "neither mosi nor miso mapped -> Error",
+                r.Error ?? "no error");
+
+            var sameLane = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            sameLane.MapPin("sclk", 0);
+            sameLane.MapPin("mosi", 0);
+            r = spi.Decode(capture, sameLane);
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "two pins on the same lane -> Error",
+                r.Error ?? "no error");
+
+            var narrow = new LogicCapture(wire, Fs, 2);   // lanes 0..1 only
+            var csOutside = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            csOutside.MapPin("sclk", 0);
+            csOutside.MapPin("mosi", 1);
+            csOutside.MapPin("cs", 5);                    // catalogue-legal, outside THIS capture
+            r = spi.Decode(narrow, csOutside);
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "a pin outside the capture's lanes -> Error (narrow capture, lane 5)",
+                r.Error ?? "no error");
+
+            // ---- option problems --------------------------------------------------------
+            var badCpol = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            badCpol.MapPin("sclk", 0);
+            badCpol.MapPin("mosi", 1);
+            badCpol.SetOption("cpol", "2");
+            r = spi.Decode(capture, badCpol);
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "cpol must be 0 or 1 -> Error",
+                r.Error ?? "no error");
+
+            var badOrder = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            badOrder.MapPin("sclk", 0);
+            badOrder.MapPin("mosi", 1);
+            badOrder.SetOption("bit-order", "xyz");
+            r = spi.Decode(capture, badOrder);
+            SelfTest.Check(r.Error != null && r.Rows.Count == 0,
+                "bit-order must be msb or lsb -> Error",
+                r.Error ?? "no error");
+        }
+
+        /// <summary>
+        /// One CS-low SPI frame (100 kHz at 1 MS/s = 10 samples per clock).
+        /// Clock: CPHA=0 toggles right after CS assert; CPHA=1 starts with
+        /// the classic half period at the idle level. Data: CPHA=0 changes
+        /// on trailing edges, CPHA=1 on leading edges (the drive rules).
+        /// </summary>
+        private static uint[] BuildSpiStream(int[] mosiBytes, int[] misoBytes, int cpol, int cpha)
+        {
+            int nb = Math.Max(mosiBytes == null ? 0 : mosiBytes.Length,
+                misoBytes == null ? 0 : misoBytes.Length);
+            var clock = new List<int>();
+            if (cpha == 1)
+            {
+                for (int i = 0; i < 5; i++) clock.Add(cpol);
+            }
+            int active = 1 - cpol;
+            for (int m = 0; m < 8 * nb; m++)
+            {
+                for (int i = 0; i < 5; i++) clock.Add(active);
+                for (int i = 0; i < 5; i++) clock.Add(1 - active);
+            }
+
+            const int idle = 10, gap = 5, tail = 10;
+            int lo0 = idle + gap;
+            int lo1 = lo0 + clock.Count;
+            int total = lo1 + gap + tail;
+            var words = new uint[total];
+            for (int i = 0; i < total; i++)
+            {
+                words[i] = (1u << 1) | (1u << 2) | (1u << 3);   // mosi/miso high, cs high
+                if (cpol == 1) words[i] |= 1u;                  // sclk idle level
+            }
+            for (int i = lo0; i < lo1; i++)
+            {
+                words[i] = (1u << 1) | (1u << 2);               // cs LOW, data idle high
+                if (clock[i - lo0] == 1) words[i] |= 1u;        // sclk
+            }
+
+            // Edges inside the window (the boundary sample lo0 counts: the
+            // gap sat at the idle level).
+            var leading = new List<int>();
+            var trailing = new List<int>();
+            for (int i = lo0; i < lo1; i++)
+            {
+                int prev = i == lo0 ? cpol : Bit(words[i - 1]);
+                int cur = Bit(words[i]);
+                if (prev == cur) continue;
+                if (cur == 1 - cpol) leading.Add(i); else trailing.Add(i);
+            }
+
+            for (int lane = 0; lane < 2; lane++)
+            {
+                int[] bytes_ = lane == 0 ? mosiBytes : misoBytes;
+                if (bytes_ == null) continue;
+                int laneBit = lane == 0 ? 1 : 2;
+                for (int b = 0; b < bytes_.Length; b++)
+                {
+                    for (int k = 0; k < 8; k++)
+                    {
+                        int m = 8 * b + k;
+                        int bit = (bytes_[b] >> (7 - k)) & 1;
+                        int a = cpha == 0
+                            ? (m == 0 ? lo0 : trailing[m - 1])
+                            : leading[m];
+                        int z = cpha == 0
+                            ? (m < 8 * nb - 1 ? trailing[m] : lo1)
+                            : (m < 8 * nb - 1 ? leading[m + 1] : lo1);
+                        for (int i = a; i < z; i++)
+                        {
+                            if (bit == 1) words[i] |= 1u << laneBit;
+                            else words[i] &= ~(1u << laneBit);
+                        }
+                    }
+                }
+            }
+            return words;
+        }
+
+        private static int Bit(uint word)
+        {
+            return (int)(word & 1u);
+        }
+    }
+
 }

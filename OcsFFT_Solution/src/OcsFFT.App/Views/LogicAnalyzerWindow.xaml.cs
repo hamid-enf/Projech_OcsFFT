@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.App.Views
 
         private LogicCapture _capture;
         private readonly IDecoder[] _decoders =
-            { new ActivityDecoder(), new UartDecoder(), new I2cDecoder() };
+            { new ActivityDecoder(), new UartDecoder(), new I2cDecoder(), new SpiDecoder() };
 
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
@@ -109,6 +109,17 @@ namespace Enf.OcsFFT.App.Views
                     sourceName = "I²C demo — write to 0x50 then read back, 100 kHz";
                     DecoderCombo.SelectedIndex = 2;
                     LaneCombo.SelectedIndex = 0;   // SCL = D0, SDA = D1
+                    break;
+                case 6:
+                    // Stage 6.4 demo: a REAL SPI bus, mode 0 (CPOL 0 / CPHA 0)
+                    // — 'E' 'N' out on MOSI and 0x2A 0x2B back on MISO at
+                    // 100 kHz. SCLK D0 · MOSI D1 · MISO D2 · CS D3.
+                    words = BuildSpiDemo(depth);
+                    sourceName = "SPI demo — 'E' 'N' out · 0x2A 0x2B in, mode 0, 100 kHz";
+                    DecoderCombo.SelectedIndex = 3;
+                    LaneCombo.SelectedIndex = 0;   // SCLK = D0
+                    CpolCombo.SelectedIndex = 0;
+                    CphaCombo.SelectedIndex = 0;
                     break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
@@ -259,9 +270,11 @@ namespace Enf.OcsFFT.App.Views
         {
             // Guard: the ctor sets SelectedIndex after InitializeComponent, but
             // a defensive null keeps any future XAML change safe (R59b).
-            if (UartOptionsPanel == null) return;
+            if (UartOptionsPanel == null || SpiOptionsPanel == null) return;
             UartOptionsPanel.Visibility =
                 DecoderCombo.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            SpiOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnDecode(object sender, RoutedEventArgs e)
@@ -305,6 +318,32 @@ namespace Enf.OcsFFT.App.Views
                         config.MapPin(I2cDecoder.SdaPin, lane + 1);
                     }
                 }
+                SpiDecoder spi = decoder as SpiDecoder;
+                if (spi != null)
+                {
+                    // SCLK = the selected lane, MOSI/MISO/CS = +1/+2/+3 (the
+                    // hint line says so; lanes beyond D9 are simply unmapped
+                    // and the decoder's own Error explains any shortage).
+                    config.MapPin(SpiDecoder.SclkPin, lane);
+                    if (lane < ChannelCatalog.DigitalInputCount - 1)
+                    {
+                        config.MapPin(SpiDecoder.MosiPin, lane + 1);
+                    }
+                    if (lane < ChannelCatalog.DigitalInputCount - 2)
+                    {
+                        config.MapPin(SpiDecoder.MisoPin, lane + 2);
+                    }
+                    if (lane < ChannelCatalog.DigitalInputCount - 3)
+                    {
+                        config.MapPin(SpiDecoder.CsPin, lane + 3);
+                    }
+                    config.SetOption(SpiDecoder.CpolOption,
+                        CpolCombo.SelectedIndex.ToString(CultureInfo.InvariantCulture));
+                    config.SetOption(SpiDecoder.CphaOption,
+                        CphaCombo.SelectedIndex.ToString(CultureInfo.InvariantCulture));
+                    config.SetOption(SpiDecoder.BitOrderOption,
+                        BitOrderCombo.SelectedIndex == 1 ? "lsb" : "msb");
+                }
                 result = decoder.Decode(_capture, config);
             }
             catch (Exception ex)
@@ -340,15 +379,20 @@ namespace Enf.OcsFFT.App.Views
             }
 
             // Inline view: translucent bands with labels above the lanes
-            // (rx amber, tx cyan, errors red). Capped for the same reason.
+            // (primary data amber, secondary lane cyan, errors red). Capped
+            // for the same reason as the table.
             var amber = Color.FromRgb(0xFF, 0xB8, 0x3D);
             var cyan = Color.FromRgb(0x4D, 0xC3, 0xFF);
             var red = Color.FromRgb(0xE0, 0x5A, 0x5A);
-            int txLane = -1;
+            int secondaryLane = -1;   // uart tx / spi miso render cyan
             if (decoder is UartDecoder && TxCheck.IsChecked == true
                 && lane < ChannelCatalog.DigitalInputCount - 1)
             {
-                txLane = lane + 1;
+                secondaryLane = lane + 1;
+            }
+            else if (decoder is SpiDecoder && lane < ChannelCatalog.DigitalInputCount - 2)
+            {
+                secondaryLane = lane + 2;
             }
             const int bandCap = 400;
             var bands = new List<LaneBand>();
@@ -356,7 +400,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (bands.Count >= bandCap) break;
                 Color color = annotation.Label == "ERR"
-                    ? red : (annotation.Lane == txLane ? cyan : amber);
+                    ? red : (annotation.Lane == secondaryLane ? cyan : amber);
                 bands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
                     annotation.EndSeconds, annotation.Label, color));
             }
@@ -471,6 +515,65 @@ namespace Enf.OcsFFT.App.Views
             Idle(10);
             while (seq.Count < depth) seq.Add((1u << 0) | (1u << 1));
             return seq.ToArray();
+        }
+
+        /// <summary>
+        /// The SPI demo bus (mode 0, 100 kHz at 1 MS/s = 10 samples per
+        /// clock): one CS-low frame clocking 'E' 'N' out on MOSI (D1) and
+        /// 0x2A 0x2B back on MISO (D2); SCLK on D0, CS on D3. The clock
+        /// blocks and the CPHA=0 data-drive rule (data changes on trailing
+        /// edges) match the mirror64-verified builder.
+        /// </summary>
+        private static uint[] BuildSpiDemo(int depth)
+        {
+            const int sclkLane = 0, mosiLane = 1, misoLane = 2, csLane = 3;
+            int[] mosi = { 0x45, 0x4E };
+            int[] miso = { 0x2A, 0x2B };
+            int bits = 16;
+
+            // Clock inside the CS-low window: for CPHA=0 each bit period is
+            // [5 samples active (1), 5 samples idle (0)]; the leading edge
+            // (rising) lands on each period's first sample.
+            var clock = new List<int>();
+            for (int b = 0; b < bits; b++)
+            {
+                for (int i = 0; i < 5; i++) clock.Add(1);
+                for (int i = 0; i < 5; i++) clock.Add(0);
+            }
+
+            int lo0 = 10 + 5;                       // idle + CS assert
+            int lo1 = lo0 + clock.Count;
+            int total = Math.Max(depth, lo1 + 5 + 10);
+            var words = new uint[total];
+            for (int i = 0; i < total; i++)
+            {
+                words[i] = (1u << csLane) | (1u << mosiLane) | (1u << misoLane);
+            }
+            for (int i = lo0; i < lo1; i++)
+            {
+                words[i] = (uint)(clock[i - lo0] << sclkLane) | (1u << mosiLane) | (1u << misoLane);
+            }
+
+            // Rising (leading) edges at lo0 + 10k; falling (trailing) at
+            // lo0 + 10k + 5. CPHA=0 data drive: bit k spans
+            // [trailing_{k-1}, trailing_k) — changes on trailing edges.
+            for (int lane = 0; lane < 2; lane++)
+            {
+                int[] bytes_ = lane == 0 ? mosi : miso;
+                int laneIdx = lane == 0 ? mosiLane : misoLane;
+                for (int m = 0; m < bits; m++)
+                {
+                    int bit = (bytes_[m / 8] >> (7 - m % 8)) & 1;
+                    int a = m == 0 ? lo0 : lo0 + 10 * (m - 1) + 5;
+                    int z = m < bits - 1 ? lo0 + 10 * m + 5 : lo1;
+                    for (int i = a; i < z; i++)
+                    {
+                        if (bit == 0) words[i] &= ~(1u << laneIdx);
+                        else words[i] |= 1u << laneIdx;
+                    }
+                }
+            }
+            return words;
         }
 
         private int SelectedDepth()

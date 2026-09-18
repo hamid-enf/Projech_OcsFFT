@@ -1,4 +1,4 @@
-# ENF OcsFFT — Session Log (continuity file)
+﻿# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 ✅ · 6.2 ✅ · 6.3 ✅ ACCEPTED (2026-09-19, R62 clean)** — next: 6.4 SPI (last protocol decoder) · pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | Arena: stage 6.4 — the SPI decoder over IDecoder (SCLK/MOSI/MISO/CS pins, CPOL/CPHA options, bit order, dual view). Then ENF: `git pull` → Rebuild → self-test + SPI demo walkthrough. |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1–6.3 ✅ · 6.4 SPI delivered (R63, awaiting hands-on)** — remaining: pattern trigger (6.5) · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | ENF: `git pull` (R63) → Rebuild → self-test (first line `build R63 · 2026-09-19 · phase 6 · stage 6.4`; **714/0 no DLL · 736/0 reference DLL · 737/0 CMSIS DLL in-app, console 736/758/759**; new section "SPI decoder (6.4)" = 20 checks) → Logic Analyzer SPI walkthrough (source **SPI demo** → Capture → Decode → 4 bands: 'E'/'N' amber on D1, 0x2A/0x2B cyan on D2). Then Arena: 6.5 pattern trigger. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1601,6 +1601,21 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 
 **Next session should**
 1. Arena: 6.4 — the SPI decoder over IDecoder.
+
+---
+
+## Session 3.73 — 2026-09-19 — "R63: stage 6.4 — the SPI decoder, all four modes"
+
+**Delivered in one round, mirror-first as always — and the mirror earned its keep twice.**
+
+1. **Core** (`Decoders/SpiDecoder.cs`): SCLK required; MOSI + MISO optional (at least one); CS optional & active low (without it, bytes group continuously). Options cpol/cpha/bit-order. Leading edge = toward the active level; bits at leading (CPHA=0) or trailing (CPHA=1) edges; byte = 8 consecutive sampling edges. Honesty: CS-high breaks a partial byte (never invented); mid-byte capture ends keep only complete bytes; pin clashes and option errors → Error before decoding.
+2. **Mirror lesson (twice):** the first mirror builder held data constant per clock period — mode 1 PASSED for the wrong reason (a trailing-edge sample read the same level). The rebuilt builder follows the REAL drive rules (CPHA=0: data changes on TRAILING edges; CPHA=1: on LEADING edges, clock offset half a period) — now all four modes decode their proper vectors AND the phase-negative check proves mode-0 wire + CPHA=1 yields different data. Also: the first tail test used the builder's `total` parameter — which PADS, not chops; the fix was a slice. Both bugs were in the TEST vectors, never the engine — mirror-first catching its own author, again.
+3. **Window:** SCLK = selected lane, MOSI/MISO/CS = +1/+2/+3 (each range-gated after a first-draft bug gated MISO and CS together); SPI options row (CPOL/CPHA/bit order); MOSI bands amber, MISO cyan; seventh source — SPI demo ('E' 'N' out, 0x2A 0x2B in, mode 0) — pre-sets decoder + lane + mode.
+4. **Verification:** mirror64 (13 checks) green before the C#; a second pass re-ran the 13 data expectations against the SHIPPED C# text with exact float equality; the window demo builder transcribed and decoded too (4 rows, values correct). `SpiTests` +20; suite expectations **714/0 · 736/0 · 737/0 in-app (console 736/758/759)**. BuildInfo R63; static_checks 18/18.
+
+**Next session should**
+1. ENF: pull (R63) → Rebuild → self-test → the SPI walkthrough: source **SPI demo** → Capture (decoder + lane + mode pre-set) → **Decode** → four bands: `0x45 'E'`/`0x4E 'N'` amber above D1 and `0x2A '*'`/`0x2B '+'` cyan above D2 (15..85 µs, 95..165 µs) + the rows in the table. Then toggle CPHA → Decode → different/shifted data (wrong mode on the same wire — the honest result); toggle back. Switch lane to D1 → SCLK lands on MOSI → nothing decodes; back to D0 → decodes again.
+2. Arena: 6.5 — pattern trigger (the last core item of phase 6): trigger condition on a lane pattern, capture starts at the match.
 
 ---
 
