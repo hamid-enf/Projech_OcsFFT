@@ -65,40 +65,53 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,0,8">
                         <GroupBox Header="SOURCE / ANALYSIS">
+            <!-- R71: VERTICAL rows — the dockable panel is ~340 px wide; the
+                 old single horizontal row ran off the edge and out of view. -->
             <StackPanel>
                 <StackPanel Orientation="Horizontal">
                     <Button Content="Demo signal" MinWidth="104" Click="OnDemo" />
                     <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
-
-                    <TextBlock Text="Window:" VerticalAlignment="Center" Margin="16,0,6,0" />
-                    <ComboBox x:Name="WindowCombo" MinWidth="130" SelectedIndex="1">
+                </StackPanel>
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Window:" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" x:Name="WindowCombo" SelectedIndex="1">
                         <ComboBoxItem Content="Rect (none)" />
                         <ComboBoxItem Content="Hann" />
                         <ComboBoxItem Content="Hamming" />
                         <ComboBoxItem Content="Blackman-Harris" />
                         <ComboBoxItem Content="Flat-Top" />
                     </ComboBox>
-
-                    <TextBlock Text="Block N:" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <ComboBox x:Name="BlockCombo" MinWidth="96" SelectedIndex="2">
+                </Grid>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Block N:" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" x:Name="BlockCombo" SelectedIndex="2">
                         <ComboBoxItem Content="4096" />
                         <ComboBoxItem Content="16384" />
                         <ComboBoxItem Content="65536" />
                         <ComboBoxItem Content="262144" />
                     </ComboBox>
-
-                    <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Margin="14,0,0,0" Click="OnAnalyze" />
-
-                    <!-- Stage 5.6: run the FFT core through the native FFTA
-                         DLL instead of the C# mirror (CMSIS-DSP backend when
-                         the DLL has it). Disabled with an explanation when
-                         Enf.Ffta.dll is absent. -->
-                    <CheckBox x:Name="NativeCheck" Content="Native FFTA engine" VerticalAlignment="Center"
-                              Margin="10,0,0,0" ToolTip="Compute the spectrum with the native FFTA DLL (CMSIS-DSP backend when available) instead of the C# mirror engine."
-                              ToolTipService.ShowOnDisabled="True" />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Click="OnAnalyze" />
                     <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
                             IsEnabled="False" Click="OnExport" />
                 </StackPanel>
+
+                <!-- Stage 5.6: run the FFT core through the native FFTA
+                     DLL instead of the C# mirror (CMSIS-DSP backend when
+                     the DLL has it). Disabled with an explanation when
+                     Enf.Ffta.dll is absent. -->
+                <CheckBox x:Name="NativeCheck" Content="Native FFTA engine" VerticalAlignment="Center"
+                          Margin="0,8,0,0" ToolTip="Compute the spectrum with the native FFTA DLL (CMSIS-DSP backend when available) instead of the C# mirror engine."
+                          ToolTipService.ShowOnDisabled="True" />
                 <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
@@ -106,35 +119,80 @@
 
         <!-- ======================= Spectrum editor ======================= -->
                         <GroupBox Header="SPECTRUM EDITOR — FFTA-aligned masks · bin editing · IFFT round-trip" Margin="0,10,0,0">
+            <!-- R71: VERTICAL rows (the dockable panel is ~340 px wide). -->
             <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="Mask:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox x:Name="MaskKindCombo" MinWidth="92" SelectedIndex="0" SelectionChanged="OnMaskKindChanged">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Mask:" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" x:Name="MaskKindCombo" SelectedIndex="0" SelectionChanged="OnMaskKindChanged">
                         <ComboBoxItem Content="Low-pass" />
                         <ComboBoxItem Content="High-pass" />
                         <ComboBoxItem Content="Band-pass" />
                         <ComboBoxItem Content="Band-stop" />
                         <ComboBoxItem Content="Notch" />
                     </ComboBox>
+                </Grid>
 
-                    <TextBlock x:Name="CutoffLabel" Text="cutoff (Hz):" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <TextBox x:Name="CutoffBox" MinWidth="64">1500</TextBox>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="CutoffLabel" Text="cutoff (Hz):" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="CutoffBox">1500</TextBox>
+                </Grid>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="LowLabel" Text="low (Hz):" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <TextBox Grid.Column="1" x:Name="LowBox" Visibility="Collapsed">1000</TextBox>
+                </Grid>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="HighLabel" Text="high (Hz):" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <TextBox Grid.Column="1" x:Name="HighBox" Visibility="Collapsed">3000</TextBox>
+                </Grid>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="CenterLabel" Text="center (Hz):" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <TextBox Grid.Column="1" x:Name="CenterBox" Visibility="Collapsed">2000</TextBox>
+                </Grid>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="BandwidthLabel" Text="width (Hz):" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <TextBox Grid.Column="1" x:Name="BandwidthBox" Visibility="Collapsed">30</TextBox>
+                </Grid>
 
-                    <TextBlock x:Name="LowLabel" Text="low (Hz):" VerticalAlignment="Center" Margin="12,0,6,0" Visibility="Collapsed" />
-                    <TextBox x:Name="LowBox" MinWidth="64" Visibility="Collapsed">1000</TextBox>
-                    <TextBlock x:Name="HighLabel" Text="high (Hz):" VerticalAlignment="Center" Margin="8,0,6,0" Visibility="Collapsed" />
-                    <TextBox x:Name="HighBox" MinWidth="64" Visibility="Collapsed">3000</TextBox>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="transition:" VerticalAlignment="Center" ToolTip="transition width (Hz)" />
+                    <TextBox Grid.Column="1" x:Name="TransitionBox">0</TextBox>
+                </Grid>
 
-                    <TextBlock x:Name="CenterLabel" Text="center (Hz):" VerticalAlignment="Center" Margin="12,0,6,0" Visibility="Collapsed" />
-                    <TextBox x:Name="CenterBox" MinWidth="64" Visibility="Collapsed">2000</TextBox>
-                    <TextBlock x:Name="BandwidthLabel" Text="width (Hz):" VerticalAlignment="Center" Margin="8,0,6,0" Visibility="Collapsed" />
-                    <TextBox x:Name="BandwidthBox" MinWidth="56" Visibility="Collapsed">30</TextBox>
-
-                    <TextBlock Text="transition (Hz):" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <TextBox x:Name="TransitionBox" MinWidth="48">0</TextBox>
-
-                    <TextBlock Text="shape:" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <ComboBox x:Name="ShapeCombo" MinWidth="104" SelectedIndex="1">
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="shape:" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" x:Name="ShapeCombo" SelectedIndex="1">
                         <ComboBoxItem Content="Rectangular" />
                         <ComboBoxItem Content="Hann" />
                         <ComboBoxItem Content="Hamming" />
@@ -143,27 +201,46 @@
                         <ComboBoxItem Content="Kaiser" />
                         <ComboBoxItem Content="Gaussian" />
                     </ComboBox>
+                </Grid>
 
-                    <Button Content="Apply mask" MinWidth="92" Margin="14,0,0,0" Click="OnApplyMask" />
-                </StackPanel>
+                <Button Content="Apply mask" MinWidth="92" Margin="0,8,0,0" HorizontalAlignment="Left" Click="OnApplyMask" />
 
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <TextBlock Text="Bin edit — f (Hz):" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="BinFreqBox" MinWidth="64">2000</TextBox>
-                    <TextBlock Text="amplitude:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                    <TextBox x:Name="BinAmpBox" MinWidth="52" />
-                    <TextBlock Text="phase (°):" VerticalAlignment="Center" Margin="8,0,6,0" />
-                    <TextBox x:Name="BinPhaseBox" MinWidth="52" />
-                    <Button Content="Set bin" MinWidth="72" Margin="10,0,0,0" Click="OnSetBin" />
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Bin f (Hz):" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="BinFreqBox">2000</TextBox>
+                </Grid>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="amplitude:" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="BinAmpBox" />
+                </Grid>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="phase (°):" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="BinPhaseBox" />
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button Content="Set bin" MinWidth="72" Click="OnSetBin" />
                     <Button Content="Zero bin" MinWidth="72" Margin="8,0,0,0" Click="OnZeroBin" />
-
-                    <Button x:Name="UndoButton" Content="Undo" MinWidth="64" Margin="26,0,0,0" Click="OnUndo" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <Button x:Name="UndoButton" Content="Undo" MinWidth="64" Click="OnUndo" />
                     <Button x:Name="RedoButton" Content="Redo" MinWidth="64" Margin="8,0,0,0" Click="OnRedo" />
                     <Button Content="Reset" MinWidth="64" Margin="8,0,0,0" Click="OnResetEditor" />
-                    <TextBlock x:Name="EditorStateText" Text="no analysis yet" VerticalAlignment="Center"
-                               Margin="16,0,0,0" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
+                <TextBlock x:Name="EditorStateText" Text="no analysis yet" Margin="0,8,0,0" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
             </StackPanel>
         </GroupBox>
 

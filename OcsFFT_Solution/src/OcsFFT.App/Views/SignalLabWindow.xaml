@@ -8,15 +8,54 @@
         ShowInTaskbar="False"
         Style="{DynamicResource WindowStyle}">
     <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
 
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="400" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
+        <!-- R71: the editor column docks to any side (the scope/FFT pattern);
+             the preview chart owns the window. -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="EditorPanelToggle" MinWidth="110" MinHeight="34" Click="OnToggleEditorPanel"
+                    Content="&#9776; Editor" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the signal editor panel." />
+            <TextBlock Text="Dock:" VerticalAlignment="Center" Margin="12,0,4,0"
+                       Foreground="{DynamicResource Brush.TextDim}" />
+            <Button x:Name="EditorDockLeftButton" MinWidth="38" MinHeight="34" Click="OnDockEditorLeft"
+                    Content="&#9664;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the editor panel LEFT" />
+            <Button x:Name="EditorDockRightButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockEditorRight"
+                    Content="&#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the editor panel RIGHT" />
+            <Button x:Name="EditorDockTopButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockEditorTop"
+                    Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the editor panel TOP" />
+            <Button x:Name="EditorDockBottomButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockEditorBottom"
+                    Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the editor panel BOTTOM" />
+        </StackPanel>
 
-        <!-- ==================== LEFT: editor ==================== -->
-        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="0,0,10,0">
+        <!-- ==================== R71: 5x5 dock grid ====================
+             [dockL][splitL][FILL][splitR][dockR] x [dockT][splitT][FILL][splitB][dockB];
+             the preview chart is ALWAYS the centre cell; the editor docks to any side. -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="DockLeftCol" Width="400" />
+                <ColumnDefinition x:Name="DockLeftSplitCol" Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="DockRightSplitCol" Width="0" />
+                <ColumnDefinition x:Name="DockRightCol" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="DockTopRow" Height="0" />
+                <RowDefinition x:Name="DockTopSplitRow" Height="0" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="DockBottomSplitRow" Height="0" />
+                <RowDefinition x:Name="DockBottomRow" Height="0" />
+            </Grid.RowDefinitions>
+
+        <!-- ==================== LEFT: editor (dockable) ==================== -->
+        <Border x:Name="EditorPanel" Grid.Row="2" Grid.Column="0"
+                Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                CornerRadius="3" Visibility="Visible">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="6">
 
                 <GroupBox Header="PRESET LIBRARY">
                     <StackPanel>
@@ -325,9 +364,13 @@
 
             </StackPanel>
         </ScrollViewer>
+        </Border>
+        <GridSplitter x:Name="EditorSplitter" Grid.Row="2" Grid.Column="1" Width="4" Margin="2,0,2,0"
+                      HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                      Background="#FF3A3A42" />
 
-        <!-- ==================== RIGHT: preview ==================== -->
-        <Grid Grid.Column="1">
+        <!-- ==================== RIGHT: preview (always the centre cell) ==================== -->
+        <Grid Grid.Row="2" Grid.Column="2">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -350,6 +393,7 @@
             </Grid>
 
             <TextBlock Grid.Row="2" x:Name="StatusLine" Margin="0,8,0,0" FontFamily="Consolas" FontSize="11.5" />
+        </Grid>
         </Grid>
 
     </Grid>

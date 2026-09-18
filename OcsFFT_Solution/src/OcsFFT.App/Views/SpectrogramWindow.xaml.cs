@@ -52,6 +52,10 @@ namespace Enf.OcsFFT.App.Views
             HintText.Text = "build " + BuildInfo.Tag
                 + " — pick a source: Demo chirp or Open .enfcap…, then Analyze.";
 
+            // R71: the source deck docks RIGHT by default (the scope/FFT
+            // panel pattern); the heatmap owns the window centre.
+            SetOptionsDock(OptionsDockSide.Right);
+
             // Stage 5.7: draggable-marker readouts (the markers themselves are
             // added per render / live start when the checkbox is on).
             SpectrogramChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); };
@@ -465,5 +469,107 @@ namespace Enf.OcsFFT.App.Views
             if (value >= 1e3) return (value / 1e3).ToString("F1", CultureInfo.InvariantCulture) + " k";
             return value.ToString("F0", CultureInfo.InvariantCulture) + " ";
         }
+        // ------------------------------------------------------------------
+        // R71: the options-panel dock system (the scope/FFT pattern,
+        // proportionate to this instrument: one source deck in the panel;
+        // the heatmap owns the centre cell).
+        // ------------------------------------------------------------------
+        private enum OptionsDockSide { Left, Right, Top, Bottom }
+
+        private OptionsDockSide _optionsDock = OptionsDockSide.Right;
+        private GridLength _optionsPanelSize = new GridLength(320);
+
+        private void OnToggleOptionsPanel(object sender, RoutedEventArgs e)
+        {
+            if (OptionsPanel == null) return;   // during InitializeComponent
+            bool open = OptionsPanel.Visibility != Visibility.Visible;
+            OptionsPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            OptionsSplitter.Visibility = OptionsPanel.Visibility;
+            ApplyOptionsDock();
+            OptionsPanelToggle.Content = open ? "\u2715 Options" : "\u2630 Options";
+        }
+
+        private void OnDockOptionsLeft(object sender, RoutedEventArgs e) { SetOptionsDock(OptionsDockSide.Left); }
+        private void OnDockOptionsRight(object sender, RoutedEventArgs e) { SetOptionsDock(OptionsDockSide.Right); }
+        private void OnDockOptionsTop(object sender, RoutedEventArgs e) { SetOptionsDock(OptionsDockSide.Top); }
+        private void OnDockOptionsBottom(object sender, RoutedEventArgs e) { SetOptionsDock(OptionsDockSide.Bottom); }
+
+        private void CaptureOptionsPanelSize()
+        {
+            if (OptionsPanel == null || OptionsPanel.Visibility != Visibility.Visible) return;
+            switch (_optionsDock)
+            {
+                case OptionsDockSide.Left:
+                    if (DockLeftCol.ActualWidth > 10) _optionsPanelSize = new GridLength(DockLeftCol.ActualWidth);
+                    break;
+                case OptionsDockSide.Right:
+                    if (DockRightCol.ActualWidth > 10) _optionsPanelSize = new GridLength(DockRightCol.ActualWidth);
+                    break;
+                case OptionsDockSide.Top:
+                    if (DockTopRow.ActualHeight > 10) _optionsPanelSize = new GridLength(DockTopRow.ActualHeight);
+                    break;
+                case OptionsDockSide.Bottom:
+                    if (DockBottomRow.ActualHeight > 10) _optionsPanelSize = new GridLength(DockBottomRow.ActualHeight);
+                    break;
+            }
+        }
+
+        private void SetOptionsDock(OptionsDockSide side)
+        {
+            if (OptionsPanel == null) return;
+            CaptureOptionsPanelSize();
+            _optionsDock = side;
+            ApplyOptionsDock();
+            OptionsDockLeftButton.FontWeight = side == OptionsDockSide.Left ? FontWeights.Bold : FontWeights.Normal;
+            OptionsDockRightButton.FontWeight = side == OptionsDockSide.Right ? FontWeights.Bold : FontWeights.Normal;
+            OptionsDockTopButton.FontWeight = side == OptionsDockSide.Top ? FontWeights.Bold : FontWeights.Normal;
+            OptionsDockBottomButton.FontWeight = side == OptionsDockSide.Bottom ? FontWeights.Bold : FontWeights.Normal;
+        }
+
+        private void ApplyOptionsDock()
+        {
+            if (OptionsPanel == null || OptionsSplitter == null) return;
+            bool open = OptionsPanel.Visibility == Visibility.Visible;
+            var zero = new GridLength(0);
+            var auto = new GridLength(1, GridUnitType.Auto);
+            var size = _optionsPanelSize;
+
+            DockLeftCol.Width = zero; DockLeftSplitCol.Width = zero;
+            DockRightCol.Width = zero; DockRightSplitCol.Width = zero;
+            DockTopRow.Height = zero; DockTopSplitRow.Height = zero;
+            DockBottomRow.Height = zero; DockBottomSplitRow.Height = zero;
+
+            bool vertical = _optionsDock == OptionsDockSide.Left || _optionsDock == OptionsDockSide.Right;
+            OptionsSplitter.Width = vertical ? 4 : double.NaN;
+            OptionsSplitter.Height = vertical ? double.NaN : 4;
+            OptionsSplitter.HorizontalAlignment = vertical ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            OptionsSplitter.VerticalAlignment = vertical ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+            OptionsSplitter.Margin = vertical ? new Thickness(2, 0, 2, 0) : new Thickness(0, 6, 0, 6);
+
+            switch (_optionsDock)
+            {
+                case OptionsDockSide.Left:
+                    Grid.SetRow(OptionsPanel, 2); Grid.SetColumn(OptionsPanel, 0);
+                    Grid.SetRow(OptionsSplitter, 2); Grid.SetColumn(OptionsSplitter, 1);
+                    if (open) { DockLeftCol.Width = size; DockLeftSplitCol.Width = auto; }
+                    break;
+                case OptionsDockSide.Right:
+                    Grid.SetRow(OptionsPanel, 2); Grid.SetColumn(OptionsPanel, 4);
+                    Grid.SetRow(OptionsSplitter, 2); Grid.SetColumn(OptionsSplitter, 3);
+                    if (open) { DockRightCol.Width = size; DockRightSplitCol.Width = auto; }
+                    break;
+                case OptionsDockSide.Top:
+                    Grid.SetRow(OptionsPanel, 0); Grid.SetColumn(OptionsPanel, 2);
+                    Grid.SetRow(OptionsSplitter, 1); Grid.SetColumn(OptionsSplitter, 2);
+                    if (open) { DockTopRow.Height = size; DockTopSplitRow.Height = auto; }
+                    break;
+                case OptionsDockSide.Bottom:
+                    Grid.SetRow(OptionsPanel, 4); Grid.SetColumn(OptionsPanel, 2);
+                    Grid.SetRow(OptionsSplitter, 3); Grid.SetColumn(OptionsSplitter, 2);
+                    if (open) { DockBottomRow.Height = size; DockBottomSplitRow.Height = auto; }
+                    break;
+            }
+        }
+
     }
 }

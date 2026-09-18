@@ -12,63 +12,29 @@
          classic FFTA scheduler). Sources: a declared demo chirp (200 Hz ->
          15 kHz linear over 1 s @ 48 kS/s) or a .enfcap capture. Every cell
          is a real measured single-sided CG-compensated amplitude in dB;
-         nothing is smoothed or invented. -->
+         nothing is smoothed or invented. R71: the source deck moved into a
+         dockable panel (the scope/FFT pattern) with VERTICAL rows — the
+         heatmap owns the window. -->
     <DockPanel Margin="10">
 
-        <!-- ======================= Source / analysis ======================= -->
-        <GroupBox DockPanel.Dock="Top" Header="SOURCE / ANALYSIS">
-            <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Demo chirp" MinWidth="104" Click="OnDemo" />
-                    <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
+        <!-- R71: the options deck docks to any side; the heatmap owns the rest. -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="OptionsPanelToggle" MinWidth="112" MinHeight="34" Click="OnToggleOptionsPanel"
+                    Content="&#9776; Options" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the options panel." />
+            <TextBlock Text="Dock:" VerticalAlignment="Center" Margin="12,0,4,0"
+                       Foreground="{DynamicResource Brush.TextDim}" />
+            <Button x:Name="OptionsDockLeftButton" MinWidth="38" MinHeight="34" Click="OnDockOptionsLeft"
+                    Content="&#9664;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel LEFT" />
+            <Button x:Name="OptionsDockRightButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockOptionsRight"
+                    Content="&#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel RIGHT" />
+            <Button x:Name="OptionsDockTopButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockOptionsTop"
+                    Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel TOP" />
+            <Button x:Name="OptionsDockBottomButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockOptionsBottom"
+                    Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel BOTTOM" />
+        </StackPanel>
 
-                    <TextBlock Text="Window:" VerticalAlignment="Center" Margin="16,0,6,0" />
-                    <ComboBox x:Name="WindowCombo" MinWidth="120" SelectedIndex="1">
-                        <ComboBoxItem Content="Rect (none)" />
-                        <ComboBoxItem Content="Hann" />
-                        <ComboBoxItem Content="Hamming" />
-                        <ComboBoxItem Content="Blackman-Harris" />
-                        <ComboBoxItem Content="Flat-Top" />
-                    </ComboBox>
-
-                    <TextBlock Text="N:" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <ComboBox x:Name="SizeCombo" MinWidth="76" SelectedIndex="1">
-                        <ComboBoxItem Content="256" />
-                        <ComboBoxItem Content="1024" />
-                        <ComboBoxItem Content="4096" />
-                    </ComboBox>
-
-                    <TextBlock Text="Hop:" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <ComboBox x:Name="HopCombo" MinWidth="72" SelectedIndex="0">
-                        <ComboBoxItem Content="N/4" />
-                        <ComboBoxItem Content="N/2" />
-                        <ComboBoxItem Content="N" />
-                    </ComboBox>
-
-                    <TextBlock Text="floor (dB):" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <TextBox x:Name="FloorBox" MinWidth="48">-110</TextBox>
-
-                    <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Margin="14,0,0,0" Click="OnAnalyze" />
-                    <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
-                            IsEnabled="False" Click="OnExport" />
-
-                    <!-- Stage 5.7: live waterfall + draggable markers. -->
-                    <Button x:Name="LiveButton" Content="Run live demo" MinWidth="104" Margin="14,0,0,0" Click="OnLiveToggle" />
-                    <CheckBox x:Name="MarkerCheck" Content="markers" VerticalAlignment="Center" Margin="12,0,0,0"
-                              IsChecked="True" Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
-                              ToolTip="Draggable time (amber) and frequency (cyan) markers with a live dB readout at their intersection." />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                    <TextBlock Text="live demo: a tone sweeping 200…4200 Hz and back every 10 s + noise, generated in simulated real time — Phase 7 replaces this with hardware input."
-                               FontSize="11" VerticalAlignment="Center"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
-                <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource Brush.TextDim}" />
-            </StackPanel>
-        </GroupBox>
-
-        <!-- ======================= Readout ======================= -->
+        <!-- ======================= Readout (stays bottom) ======================= -->
         <GroupBox DockPanel.Dock="Bottom" Header="SPECTROGRAM" Margin="0,10,0,0">
             <StackPanel>
                 <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"
@@ -79,8 +45,110 @@
             </StackPanel>
         </GroupBox>
 
-        <!-- ======================= Heatmap (fills remaining space) ======================= -->
-        <charting:SimpleHeatmapChart x:Name="SpectrogramChart" Margin="0,10,10,10" />
+        <!-- ======================= R71: 5x5 dock grid =======================
+             [dockL][splitL][FILL][splitR][dockR] x [dockT][splitT][FILL][splitB][dockB];
+             the heatmap is ALWAYS the centre cell; the options deck docks to any side. -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="DockLeftCol" Width="0" />
+                <ColumnDefinition x:Name="DockLeftSplitCol" Width="0" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="DockRightSplitCol" Width="Auto" />
+                <ColumnDefinition x:Name="DockRightCol" Width="320" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="DockTopRow" Height="0" />
+                <RowDefinition x:Name="DockTopSplitRow" Height="0" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="DockBottomSplitRow" Height="0" />
+                <RowDefinition x:Name="DockBottomRow" Height="0" />
+            </Grid.RowDefinitions>
+
+            <!-- Option deck (scrollable), dockable + resizable; R71: VERTICAL rows -->
+            <Border x:Name="OptionsPanel" Grid.Row="2" Grid.Column="4"
+                    Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="3" Visibility="Visible">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="8">
+                        <GroupBox Header="SOURCE / ANALYSIS">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Demo chirp" MinWidth="104" Click="OnDemo" />
+                                    <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
+                                </StackPanel>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Window:" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1" x:Name="WindowCombo" SelectedIndex="1">
+                                        <ComboBoxItem Content="Rect (none)" />
+                                        <ComboBoxItem Content="Hann" />
+                                        <ComboBoxItem Content="Hamming" />
+                                        <ComboBoxItem Content="Blackman-Harris" />
+                                        <ComboBoxItem Content="Flat-Top" />
+                                    </ComboBox>
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="N:" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1" x:Name="SizeCombo" SelectedIndex="1">
+                                        <ComboBoxItem Content="256" />
+                                        <ComboBoxItem Content="1024" />
+                                        <ComboBoxItem Content="4096" />
+                                    </ComboBox>
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Hop:" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1" x:Name="HopCombo" SelectedIndex="0">
+                                        <ComboBoxItem Content="N/4" />
+                                        <ComboBoxItem Content="N/2" />
+                                        <ComboBoxItem Content="N" />
+                                    </ComboBox>
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="floor (dB):" VerticalAlignment="Center" />
+                                    <TextBox Grid.Column="1" x:Name="FloorBox">-110</TextBox>
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Click="OnAnalyze" />
+                                    <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
+                                            IsEnabled="False" Click="OnExport" />
+                                </StackPanel>
+                                <!-- Stage 5.7: live waterfall + draggable markers. -->
+                                <Button x:Name="LiveButton" Content="Run live demo" MinWidth="104" Margin="0,8,0,0" Click="OnLiveToggle" />
+                                <CheckBox x:Name="MarkerCheck" Content="markers" VerticalAlignment="Center" Margin="0,8,0,0"
+                                          IsChecked="True" Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
+                                          ToolTip="Draggable time (amber) and frequency (cyan) markers with a live dB readout at their intersection." />
+                                <TextBlock Text="live demo: a tone sweeping 200…4200 Hz and back every 10 s + noise — Phase 7 replaces this with hardware input."
+                                           FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </GroupBox>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+            <GridSplitter x:Name="OptionsSplitter" Grid.Row="2" Grid.Column="3" Width="4" Margin="2,0,2,0"
+                          HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="#FF3A3A42" />
+
+            <!-- ======================= Heatmap (always the centre cell) ======================= -->
+            <charting:SimpleHeatmapChart Grid.Row="2" Grid.Column="2" x:Name="SpectrogramChart" Margin="0,10,10,10" />
+        </Grid>
 
     </DockPanel>
 </Window>

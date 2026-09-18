@@ -1856,6 +1856,32 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 ---
 
+## Session 3.86 — 2026-09-19 — "R71: the deck that ran off the panel, and the three real reasons Analyze felt heavy"
+
+**ENF feedback (verbatim intent):** No errors. The FFT panel's SOURCE/ANALYSIS + SPECTRUM EDITOR decks put their elements in one row — when the right panel is at normal width the elements go into the margin and are invisible; he had to drag the panel "far left" for them to appear. They must sit one-under-another ("standard"), cleaner; the MEASUREMENTS deck is fine as-is (it scrolls). And: after clicking Analyze the program gets "a bit heavy" — nothing is even running, just points on screen — why? The scope section is good now ("nothing comes to mind — keep going by the same standard"), give the panel capabilities to the sections that need them, and continue.
+
+**The heaviness — three root causes found in the code, all fixed:**
+1. **The compute ran on the UI thread.** `OnAnalyze` synchronously ran the 262144-point FFT + the editor's original-waveform IFFT + measurements — the whole window froze for the entire compute, every click. Now: a worker `Task` (Analyze disabled + "Analyzing…" meanwhile; the result, editor state and hint marshal back on the Dispatcher). The Blackman-Harris/native guard and source reads stay on the UI thread before the task.
+2. **Up to ~660k rendered points.** Spectrum 131072 bins × 2 lines + waveform 262144 samples × 2 lines, all passed with the 200k budget (stride 1 → no decimation at all for the spectrum). Now the analyzer charts use an explicit **16384-bucket budget** (~32k points/line with envelope pairs — far beyond one point per pixel), and `SimpleLineChart.SetLineData` decimates to a **min/max envelope** when stride > 1: two points per bucket at the bucket's x, so a narrow spike between strides can never vanish (it becomes a vertical line — the honest scope display; a strict improvement for every static window, the scope captures included).
+3. **CPU rendering.** The SciChart surfaces used the default software renderer. Both chart controls (SimpleLineChart + DigitalLaneChart) now set `VisualXcceleratorEngine.IsEnabled` with `DowngradeWithoutException` + `AvoidBlacklistedGpu` — GPU rendering with a silent software fallback on bad GPUs (member names verified against the shipped SciChart.Charting.xml docs).
+
+**Done**
+1. **FFT decks vertical:** SOURCE/ANALYSIS and SPECTRUM EDITOR rebuilt as label(88)+control rows — every field on its own line, the conditional band boxes included; nothing can run off the panel again. Same for the Spectrogram's source deck.
+2. **Spectrogram on the dock pattern:** command strip (☰ Options + ◀▶▲▼), 5×5 grid, source deck in a dockable panel (default RIGHT 320, vertical rows), heatmap always the centre; readout stays bottom.
+3. **SignalLab on the dock pattern:** the fixed 400 px editor column became a dockable panel (default LEFT, size remembered), preview chart owns the centre; the command strip hosts ☰ Editor + dock buttons.
+4. Renders: `R71_fft.png` (vertical rows), `R71_spectrogram.png`, `R71_signallab.png` — pixel-checked. static_checks 20/20; verify71 green; BuildInfo → R71.
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audit discipline (the VisualXccelerator attached-property names verified against the shipped XML docs; the native-FFT path now runs on a worker thread — plain P/Invoke, no affinity assumptions).
+- The dock-helper code now exists in five windows; extraction into a shared helper is due when the pattern next changes.
+- Apply-mask / Set-bin / Undo still compute their (single-frame) IFFTs on the UI thread — they are one block each (~100 ms at 262144); backgrounding them is a candidate for phase 8 if ENF feels them.
+
+**Next session should**
+1. ENF: Rebuild + run R71. Hands-on: the FFT panel at DEFAULT width — every option visible, nothing off-screen; Analyze a 262144 block (the window must stay responsive, "Analyzing…" then instant charts); pan/zoom the spectrum + waveform (light, GPU-rendered); the Spectrogram's dock panel; SignalLab's editor dock buttons + splitter. Compare with `R71_fft.png` / `R71_spectrogram.png` / `R71_signallab.png`.
+2. Arena (after the verdict): phase 7.1 (themed tabs, drag-docking, quick-measure chips) or phase 8 hardening per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

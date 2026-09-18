@@ -29,7 +29,10 @@
         </Grid.RowDefinitions>
 
         <s:SciChartSurface Grid.Row="0" x:Name="Chart"
-                           Background="#FF1E1E22">
+                           Background="#FF1E1E22"
+                           s:VisualXcceleratorEngine.IsEnabled="True"
+                           s:VisualXcceleratorEngine.DowngradeWithoutException="True"
+                           s:VisualXcceleratorEngine.AvoidBlacklistedGpu="True">
             <s:SciChartSurface.XAxis>
                 <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
             </s:SciChartSurface.XAxis>

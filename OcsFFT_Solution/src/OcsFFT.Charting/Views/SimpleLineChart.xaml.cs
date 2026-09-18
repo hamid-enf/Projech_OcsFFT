@@ -84,13 +84,46 @@ namespace Enf.OcsFFT.Charting.Views
             int drawn = (samples.Length + stride - 1) / stride;
 
             var series = new XyDataSeries<double, double>();
-            double[] x = new double[drawn];
-            double[] y = new double[drawn];
-            for (int i = 0; i < drawn; i++)
+            double[] x;
+            double[] y;
+            if (stride == 1)
             {
-                int index = i * stride;
-                x[i] = t0Seconds + index / sampleRateHz;
-                y[i] = samples[index];
+                // Exact: every sample is a point.
+                x = new double[drawn];
+                y = new double[drawn];
+                for (int i = 0; i < drawn; i++)
+                {
+                    x[i] = t0Seconds + i / sampleRateHz;
+                    y[i] = samples[i];
+                }
+            }
+            else
+            {
+                // R71: MIN/MAX ENVELOPE decimation. The old stride sampling
+                // took ONE sample per bucket, so a narrow spike between
+                // strides vanished (a single high spectrum bin, a glitch).
+                // Two points per bucket (min, max at the bucket's x) can
+                // never hide anything: any excursion becomes a vertical
+                // line — the honest scope display. Cost: <= 2*maxPoints.
+                x = new double[drawn * 2];
+                y = new double[drawn * 2];
+                for (int b = 0; b < drawn; b++)
+                {
+                    int start = b * stride;
+                    int end = Math.Min(start + stride, samples.Length);
+                    double lo = samples[start];
+                    double hi = lo;
+                    for (int i = start + 1; i < end; i++)
+                    {
+                        if (samples[i] < lo) lo = samples[i];
+                        if (samples[i] > hi) hi = samples[i];
+                    }
+                    double bx = t0Seconds + start / sampleRateHz;
+                    x[b * 2] = bx;
+                    x[b * 2 + 1] = bx;
+                    y[b * 2] = lo;
+                    y[b * 2 + 1] = hi;
+                }
             }
             series.Append(x, y);
             _lines[line].DataSeries = series;

@@ -370,46 +370,46 @@ def render_fft():
     oy0, oy1 = 54, mrect[1] - 10
     rr(d, (ox0, oy0, ox1, oy1), 3, fill=SURFACE, outline=BORDER)
 
-    # deck 1: SOURCE / ANALYSIS
-    g1 = (ox0 + 8, oy0 + 8, ox1 - 8, oy0 + 8 + 168)
+    # deck 1: SOURCE / ANALYSIS (R71: VERTICAL rows \u2014 the panel is ~340 px)
+    g1 = (ox0 + 8, oy0 + 8, ox1 - 8, oy0 + 8 + 196)
     groupbox(d, g1, "SOURCE / ANALYSIS")
     rr(d, (g1[0] + 1, g1[1] + 1, g1[2] - 1, g1[3] - 1), 5, fill=SURFACE)
-    button(d, (g1[0] + 10, g1[1] + 24, g1[0] + 108, g1[1] + 52), "Demo signal", FONT(10))
-    button(d, (g1[0] + 116, g1[1] + 24, g1[0] + 224, g1[1] + 52), "Open .enfcap\u2026", FONT(10))
-    text(d, (g1[0] + 10, g1[1] + 62), "Window:", FONT(10), fill=TEXT_DIM)
-    rr(d, (g1[0] + 66, g1[1] + 58, g1[0] + 168, g1[1] + 80), 2, fill=SURFACE_ALT, outline=BORDER)
-    text(d, (g1[0] + 74, g1[1] + 63), "Hann", FONT(10))
-    text(d, (g1[0] + 176, g1[1] + 62), "Block:", FONT(10), fill=TEXT_DIM)
-    rr(d, (g1[0] + 224, g1[1] + 58, g1[0] + 306, g1[1] + 80), 2, fill=SURFACE_ALT, outline=BORDER)
-    text(d, (g1[0] + 232, g1[1] + 63), "16384", FONT(10))
-    button(d, (g1[0] + 10, g1[1] + 90, g1[0] + 94, g1[1] + 118), "Analyze", FONTB(10), highlight=True)
-    rr(d, (g1[0] + 104, g1[1] + 90, g1[0] + 190, g1[1] + 118), 2, fill=SURFACE_ALT, outline=BORDER)
-    text(d, (g1[0] + 112, g1[1] + 95), "native FFTA", FONT(10))
-    text(d, (g1[0] + 10, g1[1] + 126),
-         "every number is measured on real samples \u2014 honest metrology",
-         FONT(9), fill=TEXT_DIM)
+    button(d, (g1[0] + 10, g1[1] + 24, g1[0] + 110, g1[1] + 50), "Demo signal", FONT(10))
+    button(d, (g1[0] + 118, g1[1] + 24, g1[0] + 218, g1[1] + 50), "Open .enfcap\u2026", FONT(10))
+    for k, (lab, val) in enumerate([("Window:", "Hann"), ("Block N:", "16384")]):
+        ry = g1[1] + 58 + k * 32
+        text(d, (g1[0] + 10, ry + 8), lab, FONT(10), fill=TEXT_DIM)
+        rr(d, (g1[0] + 88, ry, g1[2] - 10, ry + 24), 2, fill=SURFACE_ALT, outline=BORDER)
+        text(d, (g1[0] + 96, ry + 5), val, FONT(10))
+    button(d, (g1[0] + 10, g1[1] + 124, g1[0] + 92, g1[1] + 150), "Analyze", FONTB(10), highlight=True)
+    button(d, (g1[0] + 100, g1[1] + 124, g1[0] + 178, g1[1] + 150), "Export\u2026", FONT(10))
+    rr(d, (g1[0] + 10, g1[1] + 158, g1[0] + 160, g1[1] + 178), 2, fill=SURFACE, outline=BORDER)
+    text(d, (g1[0] + 18, g1[1] + 162), "\u2713 native FFTA engine", FONT(9), fill=TEXT)
+    text(d, (g1[0] + 10, g1[1] + 182), "honest metrology \u2014 measured on real samples", FONT(9), fill=TEXT_DIM)
 
-    # deck 2: SPECTRUM EDITOR
+    # deck 2: SPECTRUM EDITOR (R71: VERTICAL rows)
     g2 = (ox0 + 8, g1[3] + 10, ox1 - 8, oy1 - 10)
     groupbox(d, g2, "SPECTRUM EDITOR \u2014 FFTA-aligned masks \u00b7 bin editing \u00b7 IFFT")
     rr(d, (g2[0] + 1, g2[1] + 1, g2[2] - 1, g2[3] - 1), 5, fill=SURFACE)
-    text(d, (g2[0] + 10, g2[1] + 26), "Mask:", FONT(10), fill=TEXT_DIM)
-    rr(d, (g2[0] + 52, g2[1] + 22, g2[0] + 140, g2[1] + 44), 2, fill=SURFACE_ALT, outline=BORDER)
-    text(d, (g2[0] + 60, g2[1] + 27), "low-pass", FONT(10))
-    text(d, (g2[0] + 10, g2[1] + 56), "cutoff (Hz):", FONT(10), fill=TEXT_DIM)
-    rr(d, (g2[0] + 82, g2[1] + 52, g2[0] + 140, g2[1] + 74), 2, fill=SURFACE_ALT, outline=BORDER)
-    text(d, (g2[0] + 90, g2[1] + 57), "1500", FONT(10))
-    text(d, (g2[0] + 10, g2[1] + 86), "shape:", FONT(10), fill=TEXT_DIM)
-    rr(d, (g2[0] + 60, g2[1] + 82, g2[0] + 160, g2[1] + 104), 2, fill=SURFACE_ALT, outline=BORDER)
-    text(d, (g2[0] + 68, g2[1] + 87), "ideal-brick", FONT(10))
-    text(d, (g2[0] + 10, g2[1] + 116), "bin f (Hz):", FONT(10), fill=TEXT_DIM)
-    rr(d, (g2[0] + 76, g2[1] + 112, g2[0] + 134, g2[1] + 134), 2, fill=SURFACE_ALT, outline=BORDER)
-    text(d, (g2[0] + 84, g2[1] + 117), "2000", FONT(10))
-    text(d, (g2[0] + 146, g2[1] + 116), "amp:", FONT(10), fill=TEXT_DIM)
-    rr(d, (g2[0] + 184, g2[1] + 112, g2[0] + 242, g2[1] + 134), 2, fill=SURFACE_ALT, outline=BORDER)
-    text(d, (g2[0] + 192, g2[1] + 117), "-12.0", FONT(10))
-    button(d, (g2[0] + 10, g2[1] + 144, g2[0] + 130, g2[1] + 172), "Apply edit", FONTB(10))
-    button(d, (g2[0] + 138, g2[1] + 144, g2[0] + 250, g2[1] + 172), "IFFT round-trip", FONT(10))
+    rows = [("Mask:", "low-pass", "combo"), ("cutoff (Hz):", "1500", "box"),
+            ("transition:", "0", "box"), ("shape:", "Hann", "combo"),
+            ("Bin f (Hz):", "2000", "box"), ("amplitude:", "-12.0", "box"),
+            ("phase (\u00b0):", "0", "box")]
+    ry = g2[1] + 22
+    for lab, val, kind in rows:
+        text(d, (g2[0] + 10, ry + 8), lab, FONT(10), fill=TEXT_DIM)
+        rr(d, (g2[0] + 88, ry, g2[2] - 10, ry + 24), 2, fill=SURFACE_ALT, outline=BORDER)
+        text(d, (g2[0] + 96, ry + 5), val, FONT(10))
+        if kind == "combo":
+            text(d, (g2[2] - 20, ry + 5), "\u25BE", FONT(9), fill=TEXT_DIM)
+        ry += 32
+    button(d, (g2[0] + 10, ry + 2, g2[0] + 102, ry + 28), "Apply mask", FONTB(10))
+    button(d, (g2[0] + 10, ry + 36, g2[0] + 88, ry + 62), "Set bin", FONT(10))
+    button(d, (g2[0] + 96, ry + 36, g2[0] + 174, ry + 62), "Zero bin", FONT(10))
+    button(d, (g2[0] + 10, ry + 70, g2[0] + 72, ry + 96), "Undo", FONT(10))
+    button(d, (g2[0] + 80, ry + 70, g2[0] + 142, ry + 96), "Redo", FONT(10))
+    button(d, (g2[0] + 150, ry + 70, g2[0] + 212, ry + 96), "Reset", FONT(10))
+    text(d, (g2[0] + 10, ry + 104), "edited: low-pass 1500 Hz \u00b7 42 bins", FONT(9), fill=TEXT_DIM)
 
     # splitter between centre and panel
     d.rectangle((ox0 - 8, oy0, ox0 - 4, oy1), fill=(58, 58, 66))
@@ -450,8 +450,162 @@ def render_fft():
     d.line(pts_w2, fill=ACCENT, width=1)
     text(d, (wc[0] + 12, wc[1] + 4), "WAVEFORM \u2014 cyan: analyzed \u00b7 orange: edited reconstruction (IFFT round-trip)", FONTB(10), fill=TEXT)
 
-    img.save(os.path.join(OUT, "R70_fft.png"))
-    print("wrote R70_fft.png")
+    img.save(os.path.join(OUT, "R71_fft.png"))
+    print("wrote R71_fft.png")
+
+
+
+
+def render_spectrogram():
+    """R71: the STFT Spectrogram on the dock pattern - the source deck lives
+    in a dockable RIGHT panel with VERTICAL rows; the heatmap owns the centre."""
+    import math as _m
+    W, H = 1200, 760
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+
+    # command strip
+    button(d, (10, 10, 122, 44), "\u2630 Options", FONTB(11))
+    text(d, (134, 27), "Dock:", FONT(11), fill=TEXT_DIM, anchor="lm")
+    bx = 172
+    for label, hot in [("\u25C0", False), ("\u25B6", True), ("\u25B2", False), ("\u25BC", False)]:
+        button(d, (bx, 10, bx + 38, 44), label, FONTB(12), highlight=hot)
+        bx += 41
+
+    # bottom readout
+    rh = 84
+    rrect = (10, H - 10 - rh, W - 10, H - 10)
+    groupbox(d, rrect, "SPECTROGRAM")
+    text(d, (rrect[0] + 12, rrect[1] + 24),
+         "chirp 200 Hz \u2192 15 kHz / 1 s @ 48 kS/s  |  N 1024  |  hop N/4  |  Hann  |  floor -110 dB",
+         FONT(11), fill=TEXT)
+    text(d, (rrect[0] + 12, rrect[1] + 46),
+         "markers: t = 0.42 s \u00b7 f = 6.30 kHz \u00b7 level = -18.2 dB",
+         FONT(11), fill=TEXT_DIM)
+
+    # dockable options panel (RIGHT, 320)
+    panel_w = 320
+    ox0, ox1 = W - 10 - panel_w, W - 10
+    oy0, oy1 = 54, rrect[1] - 10
+    rr(d, (ox0, oy0, ox1, oy1), 3, fill=SURFACE, outline=BORDER)
+    g = (ox0 + 8, oy0 + 8, ox1 - 8, oy1 - 10)
+    groupbox(d, g, "SOURCE / ANALYSIS")
+    rr(d, (g[0] + 1, g[1] + 1, g[2] - 1, g[3] - 1), 5, fill=SURFACE)
+    button(d, (g[0] + 10, g[1] + 24, g[0] + 104, g[1] + 48), "Demo chirp", FONT(10))
+    button(d, (g[0] + 112, g[1] + 24, g[0] + 206, g[1] + 48), "Open .enfcap\u2026", FONT(10))
+    rows = [("Window:", "Hann", "combo"), ("N:", "1024", "combo"),
+            ("Hop:", "N/4", "combo"), ("floor (dB):", "-110", "box")]
+    ry = g[1] + 56
+    for lab, val, kind in rows:
+        text(d, (g[0] + 10, ry + 8), lab, FONT(10), fill=TEXT_DIM)
+        rr(d, (g[0] + 88, ry, g[2] - 10, ry + 24), 2, fill=SURFACE_ALT, outline=BORDER)
+        text(d, (g[0] + 96, ry + 5), val, FONT(10))
+        if kind == "combo":
+            text(d, (g[2] - 20, ry + 5), "\u25BE", FONT(9), fill=TEXT_DIM)
+        ry += 32
+    button(d, (g[0] + 10, ry + 2, g[0] + 92, ry + 28), "Analyze", FONTB(10), highlight=True)
+    button(d, (g[0] + 100, ry + 2, g[0] + 176, ry + 28), "Export\u2026", FONT(10))
+    button(d, (g[0] + 10, ry + 36, g[0] + 128, ry + 62), "Run live demo", FONT(10))
+    rr(d, (g[0] + 10, ry + 70, g[0] + 96, ry + 90), 2, fill=SURFACE, outline=BORDER)
+    text(d, (g[0] + 18, ry + 74), "\u2713 markers", FONT(9), fill=TEXT)
+    text(d, (g[0] + 10, ry + 100), "every cell is a measured amplitude in dB", FONT(9), fill=TEXT_DIM)
+
+    # splitter
+    d.rectangle((ox0 - 8, oy0, ox0 - 4, oy1), fill=BORDER)
+
+    # centre: the heatmap (chirp ridge)
+    hx0, hx1 = 10, ox0 - 10
+    rr(d, (hx0, oy0, hx1, oy1), 3, fill=CHART_BG, outline=BORDER)
+    for gy in range(oy0 + 24, oy1 - 10, 36):
+        d.line((hx0 + 8, gy, hx1 - 8, gy), fill=GRID)
+    for gx in range(hx0 + 40, hx1, 60):
+        d.line((gx, oy0 + 8, gx, oy1 - 8), fill=GRID)
+    for k, f in enumerate([0, 2, 4, 6, 8, 10, 12, 14]):
+        text(d, (hx0 + 8, oy0 + 10 + k * 36), str(f) + "k", FONT(9), fill=TEXT_DIM)
+    for px in range(hx0 + 12, hx1 - 12):
+        t = (px - hx0) / (hx1 - hx0)
+        f = 200 * (15000 / 200) ** t
+        fy = oy0 + 10 + (oy1 - oy0 - 20) * (1 - (f - 200) / 14800)
+        for wgt, alpha in [(7, 90), (5, 150), (3, 210)]:
+            d.ellipse((px - wgt, fy - wgt, px + wgt, fy + wgt),
+                      fill=(255, int(122 + 60 * t), 0))
+        d.point((px, fy), fill=(255, 240, 180))
+    text(d, (hx0 + 12, oy0 + 4), "STFT HEATMAP \u2014 time \u00d7 frequency (dB)", FONTB(10), fill=TEXT)
+
+    img.save(os.path.join(OUT, "R71_spectrogram.png"))
+    print("wrote R71_spectrogram.png")
+
+
+def render_signallab():
+    """R71: SignalLab on the dock pattern - the editor column (12 decks) is a
+    dockable LEFT panel; the preview chart owns the centre."""
+    W, H = 1280, 900
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+
+    # command strip
+    button(d, (10, 10, 120, 44), "\u2630 Editor", FONTB(11))
+    text(d, (132, 27), "Dock:", FONT(11), fill=TEXT_DIM, anchor="lm")
+    bx = 170
+    for label, hot in [("\u25C0", True), ("\u25B6", False), ("\u25B2", False), ("\u25BC", False)]:
+        button(d, (bx, 10, bx + 38, 44), label, FONTB(12), highlight=hot)
+        bx += 41
+
+    # dockable editor panel (LEFT, 400)
+    ew = 400
+    ex0, ex1 = 10, 10 + ew
+    ey0, ey1 = 54, H - 10
+    rr(d, (ex0, ey0, ex1, ey1), 3, fill=SURFACE, outline=BORDER)
+    g = (ex0 + 8, ey0 + 8, ex1 - 8, ey0 + 8 + 150)
+    groupbox(d, g, "SIGNAL DEFINITION")
+    rr(d, (g[0] + 1, g[1] + 1, g[2] - 1, g[3] - 1), 5, fill=SURFACE)
+    text(d, (g[0] + 10, g[1] + 24 + 8), "Kind:", FONT(10), fill=TEXT_DIM)
+    rr(d, (g[0] + 88, g[1] + 24, g[2] - 10, g[1] + 48), 2, fill=SURFACE_ALT, outline=BORDER)
+    text(d, (g[0] + 96, g[1] + 29), "sine + tones", FONT(10))
+    for k, (lab, val) in enumerate([("fs (S/s):", "48000"), ("amplitude:", "1.0"), ("DC / noise:", "0 / 0.001")]):
+        ry = g[1] + 56 + k * 30
+        text(d, (g[0] + 10, ry + 8), lab, FONT(10), fill=TEXT_DIM)
+        rr(d, (g[0] + 88, ry, g[2] - 10, ry + 24), 2, fill=SURFACE_ALT, outline=BORDER)
+        text(d, (g[0] + 96, ry + 5), val, FONT(10))
+    g2 = (ex0 + 8, g[3] + 10, ex1 - 8, ey1 - 10)
+    groupbox(d, g2, "TONES")
+    rr(d, (g2[0] + 1, g2[1] + 1, g2[2] - 1, g2[3] - 1), 5, fill=SURFACE)
+    for k, (f, a) in enumerate([("1000", "1.000"), ("2000", "0.020"), ("3000", "0.050")]):
+        ry = g2[1] + 22 + k * 34
+        text(d, (g2[0] + 10, ry + 6), "f (Hz)", FONT(9), fill=TEXT_DIM)
+        rr(d, (g2[0] + 52, ry, g2[0] + 120, ry + 24), 2, fill=SURFACE_ALT, outline=BORDER)
+        text(d, (g2[0] + 60, ry + 5), f, FONT(10))
+        text(d, (g2[0] + 128, ry + 6), "amp", FONT(9), fill=TEXT_DIM)
+        rr(d, (g2[0] + 160, ry, g2[0] + 228, ry + 24), 2, fill=SURFACE_ALT, outline=BORDER)
+        text(d, (g2[0] + 168, ry + 5), a, FONT(10))
+    text(d, (ex0 + 14, g2[1] + 140), "RECORD \u00b7 OUTPUT ROUTING \u00b7 CAPTURE FILE \u00b7 ANNOTATIONS",
+         FONT(9), fill=TEXT_DIM)
+    text(d, (ex0 + 14, g2[1] + 158), "(decks below, scrollable)", FONT(9), fill=TEXT_DIM)
+
+    # splitter
+    d.rectangle((ex1 + 2, ey0, ex1 + 6, ey1), fill=BORDER)
+
+    # centre: preview chart + status
+    cx0, cx1 = ex1 + 10, W - 10
+    pb = (cx0, ey0, cx1, ey1 - 40)
+    rr(d, pb, 3, fill=CHART_BG, outline=BORDER)
+    for gx in range(pb[0] + 40, pb[2], 60):
+        d.line((gx, pb[1] + 8, gx, pb[3] - 8), fill=GRID)
+    for gy in range(pb[1] + 16, pb[3], 36):
+        d.line((pb[0] + 8, gy, pb[2] - 8, gy), fill=GRID)
+    mid = (pb[1] + pb[3]) // 2
+    import math as _m
+    pts = [(x, mid - 60 * _m.sin((x - pb[0]) * 0.05) - 30 * _m.sin((x - pb[0]) * 0.11)) for x in range(pb[0] + 20, pb[2] - 20, 3)]
+    d.line(pts, fill=(0, 200, 216), width=1)
+    text(d, (pb[0] + 12, pb[1] + 4), "PREVIEW \u2014 the defined signal, measured", FONTB(10), fill=TEXT)
+    button(d, (pb[2] - 128, pb[1] + 10, pb[2] - 12, pb[1] + 36), "\u2315 fit  \u00b1 zoom", FONT(9))
+    button(d, (cx0, ey1 - 34, cx0 + 92, ey1 - 10), "Preview", FONT(10))
+    button(d, (cx0 + 100, ey1 - 34, cx0 + 168, ey1 - 10), "Play", FONT(10))
+    button(d, (cx0 + 176, ey1 - 34, cx0 + 240, ey1 - 10), "Clear", FONT(10))
+    text(d, (cx0 + 252, ey1 - 28), "1 kHz + 2 kHz + 3 kHz @ 48 kS/s", FONT(10), fill=TEXT_DIM)
+
+    img.save(os.path.join(OUT, "R71_signallab.png"))
+    print("wrote R71_signallab.png")
 
 
 def render_digital():
@@ -544,3 +698,5 @@ if __name__ == "__main__":
     render_scope_chtab()
     render_digital()
     render_fft()
+    render_spectrogram()
+    render_signallab()

@@ -75,6 +75,10 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
 
+            // R71: the editor column docks LEFT by default (the scope/FFT panel
+            // pattern); the preview chart owns the window centre.
+            SetEditorDock(EditorDockSide.Left);
+
             // Stage 7.0: zoom toolbar over the preview chart.
             PreviewZoomBar.Target = PreviewChart;
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
@@ -947,5 +951,105 @@ namespace Enf.OcsFFT.App.Views
         {
             StopPlay();
         }
+        // ------------------------------------------------------------------
+        // R71: the editor-panel dock system (the scope/FFT pattern).
+        // ------------------------------------------------------------------
+        private enum EditorDockSide { Left, Right, Top, Bottom }
+
+        private EditorDockSide _editorDock = EditorDockSide.Left;
+        private GridLength _editorPanelSize = new GridLength(400);
+
+        private void OnToggleEditorPanel(object sender, RoutedEventArgs e)
+        {
+            if (EditorPanel == null) return;   // during InitializeComponent
+            bool open = EditorPanel.Visibility != Visibility.Visible;
+            EditorPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            EditorSplitter.Visibility = EditorPanel.Visibility;
+            ApplyEditorDock();
+            EditorPanelToggle.Content = open ? "\u2715 Editor" : "\u2630 Editor";
+        }
+
+        private void OnDockEditorLeft(object sender, RoutedEventArgs e) { SetEditorDock(EditorDockSide.Left); }
+        private void OnDockEditorRight(object sender, RoutedEventArgs e) { SetEditorDock(EditorDockSide.Right); }
+        private void OnDockEditorTop(object sender, RoutedEventArgs e) { SetEditorDock(EditorDockSide.Top); }
+        private void OnDockEditorBottom(object sender, RoutedEventArgs e) { SetEditorDock(EditorDockSide.Bottom); }
+
+        private void CaptureEditorPanelSize()
+        {
+            if (EditorPanel == null || EditorPanel.Visibility != Visibility.Visible) return;
+            switch (_editorDock)
+            {
+                case EditorDockSide.Left:
+                    if (DockLeftCol.ActualWidth > 10) _editorPanelSize = new GridLength(DockLeftCol.ActualWidth);
+                    break;
+                case EditorDockSide.Right:
+                    if (DockRightCol.ActualWidth > 10) _editorPanelSize = new GridLength(DockRightCol.ActualWidth);
+                    break;
+                case EditorDockSide.Top:
+                    if (DockTopRow.ActualHeight > 10) _editorPanelSize = new GridLength(DockTopRow.ActualHeight);
+                    break;
+                case EditorDockSide.Bottom:
+                    if (DockBottomRow.ActualHeight > 10) _editorPanelSize = new GridLength(DockBottomRow.ActualHeight);
+                    break;
+            }
+        }
+
+        private void SetEditorDock(EditorDockSide side)
+        {
+            if (EditorPanel == null) return;
+            CaptureEditorPanelSize();
+            _editorDock = side;
+            ApplyEditorDock();
+            EditorDockLeftButton.FontWeight = side == EditorDockSide.Left ? FontWeights.Bold : FontWeights.Normal;
+            EditorDockRightButton.FontWeight = side == EditorDockSide.Right ? FontWeights.Bold : FontWeights.Normal;
+            EditorDockTopButton.FontWeight = side == EditorDockSide.Top ? FontWeights.Bold : FontWeights.Normal;
+            EditorDockBottomButton.FontWeight = side == EditorDockSide.Bottom ? FontWeights.Bold : FontWeights.Normal;
+        }
+
+        private void ApplyEditorDock()
+        {
+            if (EditorPanel == null || EditorSplitter == null) return;
+            bool open = EditorPanel.Visibility == Visibility.Visible;
+            var zero = new GridLength(0);
+            var auto = new GridLength(1, GridUnitType.Auto);
+            var size = _editorPanelSize;
+
+            DockLeftCol.Width = zero; DockLeftSplitCol.Width = zero;
+            DockRightCol.Width = zero; DockRightSplitCol.Width = zero;
+            DockTopRow.Height = zero; DockTopSplitRow.Height = zero;
+            DockBottomRow.Height = zero; DockBottomSplitRow.Height = zero;
+
+            bool vertical = _editorDock == EditorDockSide.Left || _editorDock == EditorDockSide.Right;
+            EditorSplitter.Width = vertical ? 4 : double.NaN;
+            EditorSplitter.Height = vertical ? double.NaN : 4;
+            EditorSplitter.HorizontalAlignment = vertical ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            EditorSplitter.VerticalAlignment = vertical ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+            EditorSplitter.Margin = vertical ? new Thickness(2, 0, 2, 0) : new Thickness(0, 6, 0, 6);
+
+            switch (_editorDock)
+            {
+                case EditorDockSide.Left:
+                    Grid.SetRow(EditorPanel, 2); Grid.SetColumn(EditorPanel, 0);
+                    Grid.SetRow(EditorSplitter, 2); Grid.SetColumn(EditorSplitter, 1);
+                    if (open) { DockLeftCol.Width = size; DockLeftSplitCol.Width = auto; }
+                    break;
+                case EditorDockSide.Right:
+                    Grid.SetRow(EditorPanel, 2); Grid.SetColumn(EditorPanel, 4);
+                    Grid.SetRow(EditorSplitter, 2); Grid.SetColumn(EditorSplitter, 3);
+                    if (open) { DockRightCol.Width = size; DockRightSplitCol.Width = auto; }
+                    break;
+                case EditorDockSide.Top:
+                    Grid.SetRow(EditorPanel, 0); Grid.SetColumn(EditorPanel, 2);
+                    Grid.SetRow(EditorSplitter, 1); Grid.SetColumn(EditorSplitter, 2);
+                    if (open) { DockTopRow.Height = size; DockTopSplitRow.Height = auto; }
+                    break;
+                case EditorDockSide.Bottom:
+                    Grid.SetRow(EditorPanel, 4); Grid.SetColumn(EditorPanel, 2);
+                    Grid.SetRow(EditorSplitter, 3); Grid.SetColumn(EditorSplitter, 2);
+                    if (open) { DockBottomRow.Height = size; DockBottomSplitRow.Height = auto; }
+                    break;
+            }
+        }
+
     }
 }

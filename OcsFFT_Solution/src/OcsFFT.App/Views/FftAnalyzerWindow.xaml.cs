@@ -28,6 +28,12 @@ namespace Enf.OcsFFT.App.Views
     {
         private readonly PerformanceProfile _profile;
 
+        // R71: pixel-plausible budget for the analyzer charts. The chart now
+        // decimates to a MIN/MAX ENVELOPE (2 points per bucket), so a bucket
+        // can never hide a narrow bin spike — 16384 buckets (~32k points a
+        // line) is far beyond one-point-per-pixel and renders light.
+        private const int AnalyzerPointBudget = 16384;
+
         private CaptureData _loadedCapture;
         private string _loadedFileName;
         private double[] _demoSamples;
@@ -41,6 +47,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _editedIm;
         private double[] _editedFrame;
         private double _analysisFs;
+        private bool _analyzing;   // R71: background-analysis guard
         private WindowKind _analysisWindow;
         private double[] _rawBlock;
         private SpectrumResult _lastMeasure;
@@ -168,9 +175,10 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            SpectrumResult result;
-            string engineNote = "";
-            if (NativeCheck.IsChecked == true && SelectedWindow() == WindowKind.BlackmanHarris)
+            if (_analyzing) return;   // R71: one analysis at a time
+            WindowKind window = SelectedWindow();
+            bool useNative = NativeCheck.IsChecked == true;
+            if (useNative && window == WindowKind.BlackmanHarris)
             {
                 // FFTA exposes a 3-term Blackman; the C# engine's 4-term
                 // Blackman-Harris has no native counterpart. Honest refusal
@@ -178,58 +186,90 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Blackman-Harris has no FFTA counterpart — pick Rect/Hann/Hamming/FlatTop, or untick the native engine.";
                 return;
             }
-            try
-            {
-                if (NativeCheck.IsChecked == true)
-                {
-                    // Stage 5.6 native path: the FFTA DLL computes windowed
-                    // FFT + magnitude (float32); every measurement downstream
-                    // (peaks/THD/floor/display/editor/export) re-measures the
-                    // native spectrum through the shared MeasureFromSpectrum.
-                    result = AnalyzeNative(samples, fs, SelectedWindow(), out engineNote);
-                }
-                else
-                {
-                    result = SpectrumAnalyzer.Analyze(samples, fs, SelectedWindow(), 8);
-                }
-            }
-            catch (Exception ex)
-            {
-                HintText.Text = "Analysis failed: " + ex.Message;
-                return;
-            }
 
-            if (samples.Length != result.Length)
-            {
-                HintText.Text = "Capture shorter than the selected block — analyzed the first "
-                    + result.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
-            }
-            if (engineNote.Length > 0)
-            {
-                HintText.Text = (HintText.Text.Length > 0 ? HintText.Text + " " : "") + engineNote;
-            }
-
-            // Stage 5.2: every analysis opens a fresh editor over the same
-            // forward transform (editing the previous analysis is discarded).
-            _analysisFs = fs;
-            _analysisWindow = SelectedWindow();
-            _rawBlock = samples;
-            _lastSourceKind = _loadedCapture != null ? "file" : "demo";
-            _lastSourceName = _loadedCapture != null
+            // R71: the FFT/IFFT/editor snapshot run on a WORKER THREAD — a
+            // 262144-point block froze the UI for the whole compute (the
+            // "heavy after Analyze" report). Only the final render + state
+            // commit marshal back to the UI thread.
+            string lastSourceKind = _loadedCapture != null ? "file" : "demo";
+            string lastSourceName = _loadedCapture != null
                 ? (_loadedFileName ?? "capture")
                 : "demo: 1 kHz A=1.0 + 2 kHz A=0.02 + 3 kHz A=0.05 + noise RMS 0.001 @ 48 kS/s";
-            double rawMin = 0, rawMax = 0;
-            for (int i = 0; i < samples.Length; i++)
+            _analyzing = true;
+            AnalyzeButton.IsEnabled = false;
+            HintText.Text = "Analyzing…";
+            System.Threading.Tasks.Task.Run(delegate
             {
-                if (i == 0 || samples[i] < rawMin) rawMin = samples[i];
-                if (i == 0 || samples[i] > rawMax) rawMax = samples[i];
-            }
-            _rawVpp = rawMax - rawMin;
-            _editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs);
-            _originalDb = (double[])result.Db.Clone();
-            _originalFrame = _editor.OriginalWaveform();
+                SpectrumResult result;
+                string engineNote = "";
+                try
+                {
+                    if (useNative)
+                    {
+                        // Stage 5.6 native path: the FFTA DLL computes windowed
+                        // FFT + magnitude (float32); every measurement downstream
+                        // (peaks/THD/floor/display/editor/export) re-measures the
+                        // native spectrum through the shared MeasureFromSpectrum.
+                        result = AnalyzeNative(samples, fs, window, out engineNote);
+                    }
+                    else
+                    {
+                        result = SpectrumAnalyzer.Analyze(samples, fs, window, 8);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    string message = "Analysis failed: " + ex.Message;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        HintText.Text = message;
+                        _analyzing = false;
+                        AnalyzeButton.IsEnabled = true;
+                    }));
+                    return;
+                }
 
-            RenderEdited();
+                string hint = "";
+                if (samples.Length != result.Length)
+                {
+                    hint = "Capture shorter than the selected block — analyzed the first "
+                        + result.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
+                }
+                if (engineNote.Length > 0)
+                {
+                    hint = (hint.Length > 0 ? hint + " " : "") + engineNote;
+                }
+
+                double rawMin = 0, rawMax = 0;
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    if (i == 0 || samples[i] < rawMin) rawMin = samples[i];
+                    if (i == 0 || samples[i] > rawMax) rawMax = samples[i];
+                }
+                double rawVpp = rawMax - rawMin;
+                // Stage 5.2: every analysis opens a fresh editor over the same
+                // forward transform (editing the previous analysis is discarded).
+                SpectrumEditor editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs);
+                double[] originalDb = (double[])result.Db.Clone();
+                double[] originalFrame = editor.OriginalWaveform();
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _analysisFs = fs;
+                    _analysisWindow = window;
+                    _rawBlock = samples;
+                    _lastSourceKind = lastSourceKind;
+                    _lastSourceName = lastSourceName;
+                    _rawVpp = rawVpp;
+                    _editor = editor;
+                    _originalDb = originalDb;
+                    _originalFrame = originalFrame;
+                    HintText.Text = hint;
+                    RenderEdited();
+                    _analyzing = false;
+                    AnalyzeButton.IsEnabled = true;
+                }));
+            });
         }
 
         /// <summary>
@@ -375,10 +415,10 @@ namespace Enf.OcsFFT.App.Views
             SpectrumChart.SetAxisAutoRange(false, false);
             SpectrumChart.SetXRange(0, _analysisFs / 2);
             SpectrumChart.SetYRange(yMin, yMax);
-            SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, _profile.ScopeMaxPointsPerRender);
+            SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, AnalyzerPointBudget);
             if (_editor.IsModified)
             {
-                SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, _profile.ScopeMaxPointsPerRender);
+                SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);
             }
             else
             {
@@ -391,12 +431,12 @@ namespace Enf.OcsFFT.App.Views
             // the window >= the guard, 0 outside it). The orange trace only
             // appears once the spectrum is modified.
             WaveformChart.SetAxisAutoRange(true, true);
-            WaveformChart.SetLineData(1, _rawBlock, _analysisFs, _profile.ScopeMaxPointsPerRender);
+            WaveformChart.SetLineData(1, _rawBlock, _analysisFs, AnalyzerPointBudget);
             if (_editor.IsModified)
             {
                 double[] reconstructed = WindowFunctions.Compensate(
                     _analysisWindow, _editedFrame, DisplayWindowGuard);
-                WaveformChart.SetLineData(0, reconstructed, _analysisFs, _profile.ScopeMaxPointsPerRender);
+                WaveformChart.SetLineData(0, reconstructed, _analysisFs, AnalyzerPointBudget);
             }
             else
             {
