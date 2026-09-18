@@ -1949,6 +1949,26 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.90 — 2026-09-19 — "R75: stage 7.1 closed — drag-docking, quick-measure chips, the keyboard map"
+
+**ENF's verdict on R74:** "خب اوکییه — بریم ادامه" (approved; continue per the roadmap).
+
+**Done — the remaining stage-7.1 items (the sliders/drawer parts were R67–R69):**
+1. **Themed tab strip + drag-to-dock:** the options panel header rebuilt — flat tab buttons (CH 1-4 / TRIGGER / MEASURE) with an ACCENT UNDERLINE on the active tab, plus a `≡` grip. Drag the header over the chart → the panel re-docks on the side NEAREST the drop point (SystemParameters drag threshold; Mouse.Capture on the header; nearest-edge of the four). Tab buttons mark the press handled, so clicking tabs never starts a drag. Drop feedback lands in ConfigHint ("Options panel docked LEFT (drag).").
+2. **Quick-measure chips (on-waveform, stage 7.1's own item):** a chip strip top-left under the LIVE badge — "CH1 Vpp 2.0000 · 1.000 kHz" per channel in its channel colour (orange/cyan/green/pink), updated with the same measurement pass as the MEASURE grid (500 ms status cadence), Collapsed while the channel has no data, and a click opens the panel on the MEASURE tab.
+3. **Keyboard map:** Space = Run/Stop, S = Single, A = Auto-set (window-level PreviewKeyDown; skipped whenever an input control — TextBox/ComboBox/Button/Slider/CheckBox/PasswordBox — holds focus, so typing and control keys are never stolen). Shortcut tooltips added to the three buttons.
+4. Pinch-zoom (Keysight semantics) moved to 7.6 where the whole touch pass lives; full tear-off (floating window) deferred — drag-re-dock covers the dock-anywhere need without a second window to manage.
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audited (handler matrix 32/32, well-formed XAML, ctor ordering — chip arrays build before SelectOptionsTab(2), null-guards in the measurement loop for the pre-ctor window).
+- The chips share the MEASURE grid's cadence (500 ms) — deliberately: one measurement pass, no extra per-tick work.
+
+**Next session should**
+1. ENF: Rebuild → scope: drag the panel header (dock left/right/top/bottom by drop position), watch the chips while Rolling (and after a capture), try Space/S/A (also inside a text box — typing must be untouched), tabs' accent underline. Self-test 821/0.
+2. Arena: 7.2 (SignalLab + Arb editor UX pass) or phase 8 per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
