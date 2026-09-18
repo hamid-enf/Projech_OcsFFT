@@ -64,6 +64,10 @@ namespace Enf.OcsFFT.App.Views
 
             // R66: navigation toolbar over the lanes (X axis only).
             LaneZoomBar.Target = LaneChart;
+
+            // R69: the lanes panel docks LEFT by default (the scope's options
+            // panel pattern); toggle + four dock buttons in the command strip.
+            SetLanesDock(LanesDockSide.Left);
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
 
             BuildLaneRows();
@@ -592,5 +596,110 @@ namespace Enf.OcsFFT.App.Views
             }
             return table;
         }
+        // ------------------------------------------------------------------
+        // R69: the lanes panel dock system (the scope's options-panel
+        // pattern, proportionate to the digital view's needs).
+        // ------------------------------------------------------------------
+        private enum LanesDockSide { Left, Right, Top, Bottom }
+
+        private LanesDockSide _lanesDock = LanesDockSide.Left;
+        private GridLength _lanesPanelSize = new GridLength(322);
+
+        private void OnToggleLanesPanel(object sender, RoutedEventArgs e)
+        {
+            if (LanesPanel == null) return;   // during InitializeComponent
+            bool open = LanesPanel.Visibility != Visibility.Visible;
+            LanesPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            LanesSplitter.Visibility = LanesPanel.Visibility;
+            ApplyLanesDock();
+            LanesPanelToggle.Content = open ? "\u2715 Lanes" : "\u2630 Lanes";
+        }
+
+        private void OnDockLanesLeft(object sender, RoutedEventArgs e) { SetLanesDock(LanesDockSide.Left); }
+        private void OnDockLanesRight(object sender, RoutedEventArgs e) { SetLanesDock(LanesDockSide.Right); }
+        private void OnDockLanesTop(object sender, RoutedEventArgs e) { SetLanesDock(LanesDockSide.Top); }
+        private void OnDockLanesBottom(object sender, RoutedEventArgs e) { SetLanesDock(LanesDockSide.Bottom); }
+
+        private void CaptureLanesPanelSize()
+        {
+            if (LanesPanel == null || LanesPanel.Visibility != Visibility.Visible) return;
+            switch (_lanesDock)
+            {
+                case LanesDockSide.Left:
+                    if (DockLeftCol.ActualWidth > 10) _lanesPanelSize = new GridLength(DockLeftCol.ActualWidth);
+                    break;
+                case LanesDockSide.Right:
+                    if (DockRightCol.ActualWidth > 10) _lanesPanelSize = new GridLength(DockRightCol.ActualWidth);
+                    break;
+                case LanesDockSide.Top:
+                    if (DockTopRow.ActualHeight > 10) _lanesPanelSize = new GridLength(DockTopRow.ActualHeight);
+                    break;
+                case LanesDockSide.Bottom:
+                    if (DockBottomRow.ActualHeight > 10) _lanesPanelSize = new GridLength(DockBottomRow.ActualHeight);
+                    break;
+            }
+        }
+
+        private void SetLanesDock(LanesDockSide side)
+        {
+            if (LanesPanel == null) return;
+            CaptureLanesPanelSize();
+            _lanesDock = side;
+            ApplyLanesDock();
+            LanesDockLeftButton.FontWeight = side == LanesDockSide.Left ? FontWeights.Bold : FontWeights.Normal;
+            LanesDockRightButton.FontWeight = side == LanesDockSide.Right ? FontWeights.Bold : FontWeights.Normal;
+            LanesDockTopButton.FontWeight = side == LanesDockSide.Top ? FontWeights.Bold : FontWeights.Normal;
+            LanesDockBottomButton.FontWeight = side == LanesDockSide.Bottom ? FontWeights.Bold : FontWeights.Normal;
+        }
+
+        private void ApplyLanesDock()
+        {
+            if (LanesPanel == null || LanesSplitter == null) return;
+            bool open = LanesPanel.Visibility == Visibility.Visible;
+            var zero = new GridLength(0);
+            var auto = new GridLength(1, GridUnitType.Auto);
+            var size = _lanesPanelSize;
+
+            DockLeftCol.Width = zero; DockLeftSplitCol.Width = zero;
+            DockRightCol.Width = zero; DockRightSplitCol.Width = zero;
+            DockTopRow.Height = zero; DockTopSplitRow.Height = zero;
+            DockBottomRow.Height = zero; DockBottomSplitRow.Height = zero;
+
+            bool vertical = _lanesDock == LanesDockSide.Left || _lanesDock == LanesDockSide.Right;
+            LanesSplitter.Width = vertical ? 4 : double.NaN;
+            LanesSplitter.Height = vertical ? double.NaN : 4;
+            LanesSplitter.HorizontalAlignment = vertical ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            LanesSplitter.VerticalAlignment = vertical ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+            LanesSplitter.Margin = vertical ? new Thickness(2, 10, 2, 0) : new Thickness(0, 6, 0, 6);
+
+            switch (_lanesDock)
+            {
+                case LanesDockSide.Left:
+                    Grid.SetRow(LanesPanel, 2); Grid.SetColumn(LanesPanel, 0);
+                    Grid.SetRow(LanesSplitter, 2); Grid.SetColumn(LanesSplitter, 1);
+                    if (open) { DockLeftCol.Width = size; DockLeftSplitCol.Width = auto; }
+                    LanesPanel.Margin = new Thickness(0, 10, 0, 0);
+                    break;
+                case LanesDockSide.Right:
+                    Grid.SetRow(LanesPanel, 2); Grid.SetColumn(LanesPanel, 4);
+                    Grid.SetRow(LanesSplitter, 2); Grid.SetColumn(LanesSplitter, 3);
+                    if (open) { DockRightCol.Width = size; DockRightSplitCol.Width = auto; }
+                    LanesPanel.Margin = new Thickness(0, 10, 0, 0);
+                    break;
+                case LanesDockSide.Top:
+                    Grid.SetRow(LanesPanel, 0); Grid.SetColumn(LanesPanel, 2);
+                    Grid.SetRow(LanesSplitter, 1); Grid.SetColumn(LanesSplitter, 2);
+                    if (open) { DockTopRow.Height = size; DockTopSplitRow.Height = auto; }
+                    LanesPanel.Margin = new Thickness(0, 0, 0, 0);
+                    break;
+                case LanesDockSide.Bottom:
+                    Grid.SetRow(LanesPanel, 4); Grid.SetColumn(LanesPanel, 2);
+                    Grid.SetRow(LanesSplitter, 3); Grid.SetColumn(LanesSplitter, 2);
+                    if (open) { DockBottomRow.Height = size; DockBottomSplitRow.Height = auto; }
+                    LanesPanel.Margin = new Thickness(0, 10, 0, 0);
+                    break;
+            }
+        }
+
     }
 }

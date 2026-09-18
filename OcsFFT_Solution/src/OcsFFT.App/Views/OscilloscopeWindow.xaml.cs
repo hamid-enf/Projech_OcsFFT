@@ -57,6 +57,23 @@ namespace Enf.OcsFFT.App.Views
             0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5,
             10, 20, 50, 100, 200, 500, 1000, 2000, 5000
         };
+        // R69: the s/div slider walks this 1-2-5 ladder (index 0..18 = 1 uS..1 s).
+        private static readonly double[] SdivLadderValues =
+        {
+            1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4,
+            1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1.0
+        };
+
+        /// <summary>The current timebase in seconds (slider index -> ladder rung).</summary>
+        private double TimebaseSeconds
+        {
+            get
+            {
+                if (SdivSlider == null) return 2e-4;   // during InitializeComponent
+                int index = (int)Math.Round(SdivSlider.Value);
+                return (index >= 0 && index < SdivLadderValues.Length) ? SdivLadderValues[index] : 2e-4;
+            }
+        }
 
         private readonly PerformanceProfile _profile;
         private readonly FpsMeter _fps = new FpsMeter();
@@ -171,6 +188,8 @@ namespace Enf.OcsFFT.App.Views
 
         // R67: the rolling live window = 10 x s/div (the knob is LIVE now).
         private double _rollingWindowSeconds = 2e-3;
+        // R69: rolling per-tick work (ms, EMA); -1 = no sample yet.
+        private double _tickMs = -1;
         // R67: debounced re-arm when the timebase knob turns in Triggered mode.
         private readonly DispatcherTimer _rearmTimer = new DispatcherTimer();
 
@@ -184,8 +203,8 @@ namespace Enf.OcsFFT.App.Views
             // replaces the s/div combo; the old default (index 7 = 200 µs)
             // is kept. R66: the knob overlays the chart's left edge at a
             // proper 96 px; the toolbar is the full navigation set.
-            SdivKnob.Configure(KnobLadder.FromSequence125(1e-6, 1.0), 2e-4);
-            SdivKnob.ValueChanged += delegate { OnTimebaseKnobChanged(); };
+            SdivSlider.ValueChanged += delegate { OnTimebaseKnobChanged(); };
+            UpdateTimebaseReadout();
             ScopeZoomBar.Target = ScopeChart;
 
             // R67: turning the timebase while Triggered-runs re-arms once the
@@ -342,6 +361,13 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R68: refresh the V/div + position readouts next to the sliders.</summary>
+        /// <summary>R69: the s/div readout above the timebase slider.</summary>
+        private void UpdateTimebaseReadout()
+        {
+            if (SdivReadout == null) return;   // during InitializeComponent
+            SdivReadout.Text = KnobFormat.Engineering(TimebaseSeconds, "s") + "/div";
+        }
+
         private void UpdateVerticalReadouts()
         {
             if (_vdiv == null || _vdiv.Length < 4 || _vdiv[0] == null) return;   // during InitializeComponent
@@ -452,8 +478,9 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         private void OnTimebaseKnobChanged()
         {
-            if (SdivKnob == null) return;   // during InitializeComponent
-            _rollingWindowSeconds = 10.0 * SdivKnob.Value;
+            if (SdivSlider == null) return;   // during InitializeComponent
+            UpdateTimebaseReadout();
+            _rollingWindowSeconds = 10.0 * TimebaseSeconds;
             _displayWindowSamples = (int)WindowSamples(_activeSampleRate);
             if (_viewLocked)
             {
@@ -469,7 +496,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    ConfigHint.Text = "Timebase " + KnobFormat.Engineering(SdivKnob.Value, "s")
+                    ConfigHint.Text = "Timebase " + KnobFormat.Engineering(TimebaseSeconds, "s")
                         + "/div \u2014 live.";
                 }
             }
@@ -494,7 +521,7 @@ namespace Enf.OcsFFT.App.Views
         private enum OptionsDockSide { Left, Right, Top, Bottom }
 
         private OptionsDockSide _optionsDock = OptionsDockSide.Right;
-        private GridLength _optionsPanelSize = new GridLength(300);
+        private GridLength _optionsPanelSize = new GridLength(330);
 
         /// <summary>Open/close the options panel at its current dock.</summary>
         private void SetOptionsPanelOpen(bool open)
@@ -782,7 +809,7 @@ namespace Enf.OcsFFT.App.Views
 
         private long WindowSamples(double sampleRateHz)
         {
-            double sdiv = (SdivKnob != null && SdivKnob.Value > 0) ? SdivKnob.Value : 2e-4;
+            double sdiv = TimebaseSeconds;   // R69: the s/div slider (ladder index -> seconds)
             long window = (long)Math.Round(10.0 * sdiv * sampleRateHz);
             if (window < MinWindowSamples) window = MinWindowSamples;
             if (window > MaxWindowSamples) window = MaxWindowSamples;
@@ -1054,6 +1081,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnStreamTick(object sender, EventArgs e)
         {
             if (!_running || _triggerMode) return;
+            long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
 
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -1124,6 +1152,13 @@ namespace Enf.OcsFFT.App.Views
 
             SlideRollingCursors();   // R47: A/B ride the live edge
             UpdateCursorReadout();   // stage 4.4: values track the live stream
+
+            // R69: per-tick work timing (EMA) - separates OUR work from the
+            // render cost: a low tick-ms with a low FPS means the renderer,
+            // not the data path, is the bottleneck.
+            double ms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
+                / System.Diagnostics.Stopwatch.Frequency;
+            _tickMs = _tickMs < 0 ? ms : 0.9 * _tickMs + 0.1 * ms;
         }
 
         private void OnCompositionFrame(object sender, EventArgs e)
@@ -1573,6 +1608,11 @@ namespace Enf.OcsFFT.App.Views
                     // ~5x/s while stopped and read as "5 FPS"; now it is gated).
                     "  |  " + (_running
                         ? _fps.Fps.ToString("F0", CultureInfo.InvariantCulture) + " FPS"
+                          + (!_triggerMode && _tickMs >= 0
+                              ? " (tick " + _tickMs.ToString("F1", CultureInfo.InvariantCulture)
+                                + " ms / budget " + _profile.FrameIntervalMs.ToString("0",
+                                    CultureInfo.InvariantCulture) + " ms)"
+                              : "")
                         : "idle")
                     + ((_lastTriggerStatus.Length > 0 && !_running) ? "  |  " + _lastTriggerStatus : "")
                     + (_recorder != null

@@ -50,10 +50,24 @@
         <!-- ======================= Acquisition deck (collapsible; R67: the knob lives HERE, docked left) ======================= -->
         <GroupBox x:Name="AcqPanel" DockPanel.Dock="Top" Header="HORIZONTAL / ACQUISITION">
             <DockPanel>
+                <!-- R69: s/div as a SLIDER (ENF: knobs are hard to work with).
+                     Index-mapped onto the 1-2-5 ladder 1 uS..1 s (19 rungs),
+                     snap-to-tick, engineering readout - live like before. -->
                 <Border DockPanel.Dock="Left" Margin="2,2,14,2" VerticalAlignment="Top"
                         Background="#AA232329" BorderBrush="#FF3A3A42" BorderThickness="1"
-                        CornerRadius="6" Padding="8,6">
-                    <controls:KnobControl x:Name="SdivKnob" Label="s/div" Unit="s" DialSize="72" />
+                        CornerRadius="6" Padding="10,6,10,8">
+                    <StackPanel Width="168">
+                        <Grid>
+                            <TextBlock Text="s/div" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBlock x:Name="SdivReadout" Text="200 µs/div" FontSize="11"
+                                       FontFamily="Consolas" HorizontalAlignment="Right"
+                                       Foreground="{DynamicResource Brush.Text}" />
+                        </Grid>
+                        <Slider x:Name="SdivSlider" Minimum="0" Maximum="18" Value="7"
+                                IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                Margin="0,6,0,0" />
+                    </StackPanel>
                 </Border>
                 <StackPanel>
                 <StackPanel Orientation="Horizontal">
@@ -178,7 +192,7 @@
                 <ColumnDefinition x:Name="DockLeftSplitCol" Width="0" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="DockRightSplitCol" Width="Auto" />
-                <ColumnDefinition x:Name="DockRightCol" Width="300" />
+                <ColumnDefinition x:Name="DockRightCol" Width="330" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition x:Name="DockTopRow" Height="0" />
@@ -266,37 +280,32 @@
                             <Label Content="Noise RMS" />
                             <TextBox Grid.Column="1" x:Name="Ch1Noise" Text="0.02" TextChanged="OnParameterTextChanged" />
                         </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="76" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="V/div" />
-                            <!-- R68: the V/div SLIDER - stepped over the 1-2-5 ladder
-                                 (index-mapped, snap-to-tick); live like every bench scope. -->
-                            <Slider Grid.Column="1" x:Name="Ch1Vdiv" Minimum="0" Maximum="20" Value="8"
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="V/div" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch1VdivReadout" Text="500 mV" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <!-- R69: FULL-WIDTH V/div slider (1-2-5 ladder, snap-to-tick). -->
+                            <Slider x:Name="Ch1Vdiv" Minimum="0" Maximum="20" Value="8"
                                     IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
-                                    VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" x:Name="Ch1VdivReadout" Text="500 mV"
-                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
-                                       TextAlignment="Right" Margin="6,0,0,0" />
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Position (V)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch1PositionReadout" Text="0.00 V" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
                             </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="76" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Position (V)" />
-                            <!-- R68: position as a SLIDER (plus/minus 5 V, 50 mV steps). -->
-                            <Slider Grid.Column="1" x:Name="Ch1Position" Minimum="-5" Maximum="5" Value="0"
+                            <!-- R69: FULL-WIDTH position slider (+/-5 V, 50 mV steps). -->
+                            <Slider x:Name="Ch1Position" Minimum="-5" Maximum="5" Value="0"
                                     TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
-                                    VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" x:Name="Ch1PositionReadout" Text="0.00 V"
-                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
-                                       TextAlignment="Right" Margin="6,0,0,0" />
-                            </Grid>
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
                     </StackPanel>
                 </GroupBox>
 
@@ -361,37 +370,32 @@
                             <Label Content="Noise RMS" />
                             <TextBox Grid.Column="1" x:Name="Ch2Noise" Text="0" TextChanged="OnParameterTextChanged" />
                         </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="76" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="V/div" />
-                            <!-- R68: the V/div SLIDER - stepped over the 1-2-5 ladder
-                                 (index-mapped, snap-to-tick); live like every bench scope. -->
-                            <Slider Grid.Column="1" x:Name="Ch2Vdiv" Minimum="0" Maximum="20" Value="8"
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="V/div" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch2VdivReadout" Text="500 mV" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <!-- R69: FULL-WIDTH V/div slider (1-2-5 ladder, snap-to-tick). -->
+                            <Slider x:Name="Ch2Vdiv" Minimum="0" Maximum="20" Value="8"
                                     IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
-                                    VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" x:Name="Ch2VdivReadout" Text="500 mV"
-                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
-                                       TextAlignment="Right" Margin="6,0,0,0" />
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Position (V)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch2PositionReadout" Text="0.00 V" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
                             </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="76" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Position (V)" />
-                            <!-- R68: position as a SLIDER (plus/minus 5 V, 50 mV steps). -->
-                            <Slider Grid.Column="1" x:Name="Ch2Position" Minimum="-5" Maximum="5" Value="0"
+                            <!-- R69: FULL-WIDTH position slider (+/-5 V, 50 mV steps). -->
+                            <Slider x:Name="Ch2Position" Minimum="-5" Maximum="5" Value="0"
                                     TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
-                                    VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" x:Name="Ch2PositionReadout" Text="0.00 V"
-                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
-                                       TextAlignment="Right" Margin="6,0,0,0" />
-                            </Grid>
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
                     </StackPanel>
                 </GroupBox>
 
@@ -456,37 +460,32 @@
                             <Label Content="Noise RMS" />
                             <TextBox Grid.Column="1" x:Name="Ch3Noise" Text="0" TextChanged="OnParameterTextChanged" />
                         </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="76" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="V/div" />
-                            <!-- R68: the V/div SLIDER - stepped over the 1-2-5 ladder
-                                 (index-mapped, snap-to-tick); live like every bench scope. -->
-                            <Slider Grid.Column="1" x:Name="Ch3Vdiv" Minimum="0" Maximum="20" Value="8"
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="V/div" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch3VdivReadout" Text="500 mV" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <!-- R69: FULL-WIDTH V/div slider (1-2-5 ladder, snap-to-tick). -->
+                            <Slider x:Name="Ch3Vdiv" Minimum="0" Maximum="20" Value="8"
                                     IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
-                                    VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" x:Name="Ch3VdivReadout" Text="500 mV"
-                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
-                                       TextAlignment="Right" Margin="6,0,0,0" />
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Position (V)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch3PositionReadout" Text="0.00 V" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
                             </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="76" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Position (V)" />
-                            <!-- R68: position as a SLIDER (plus/minus 5 V, 50 mV steps). -->
-                            <Slider Grid.Column="1" x:Name="Ch3Position" Minimum="-5" Maximum="5" Value="0"
+                            <!-- R69: FULL-WIDTH position slider (+/-5 V, 50 mV steps). -->
+                            <Slider x:Name="Ch3Position" Minimum="-5" Maximum="5" Value="0"
                                     TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
-                                    VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" x:Name="Ch3PositionReadout" Text="0.00 V"
-                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
-                                       TextAlignment="Right" Margin="6,0,0,0" />
-                            </Grid>
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
                     </StackPanel>
                 </GroupBox>
 
@@ -551,37 +550,32 @@
                             <Label Content="Noise RMS" />
                             <TextBox Grid.Column="1" x:Name="Ch4Noise" Text="0" TextChanged="OnParameterTextChanged" />
                         </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="76" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="V/div" />
-                            <!-- R68: the V/div SLIDER - stepped over the 1-2-5 ladder
-                                 (index-mapped, snap-to-tick); live like every bench scope. -->
-                            <Slider Grid.Column="1" x:Name="Ch4Vdiv" Minimum="0" Maximum="20" Value="8"
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="V/div" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch4VdivReadout" Text="500 mV" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <!-- R69: FULL-WIDTH V/div slider (1-2-5 ladder, snap-to-tick). -->
+                            <Slider x:Name="Ch4Vdiv" Minimum="0" Maximum="20" Value="8"
                                     IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
-                                    VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" x:Name="Ch4VdivReadout" Text="500 mV"
-                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
-                                       TextAlignment="Right" Margin="6,0,0,0" />
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Position (V)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch4PositionReadout" Text="0.00 V" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
                             </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="76" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Position (V)" />
-                            <!-- R68: position as a SLIDER (plus/minus 5 V, 50 mV steps). -->
-                            <Slider Grid.Column="1" x:Name="Ch4Position" Minimum="-5" Maximum="5" Value="0"
+                            <!-- R69: FULL-WIDTH position slider (+/-5 V, 50 mV steps). -->
+                            <Slider x:Name="Ch4Position" Minimum="-5" Maximum="5" Value="0"
                                     TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
-                                    VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" x:Name="Ch4PositionReadout" Text="0.00 V"
-                                       FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
-                                       TextAlignment="Right" Margin="6,0,0,0" />
-                            </Grid>
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
                     </StackPanel>
                 </GroupBox>
                             </StackPanel>

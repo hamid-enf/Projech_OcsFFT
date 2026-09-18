@@ -1809,6 +1809,33 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 ---
 
+## Session 3.84 — 2026-09-19 — "R69: the knob retires (sliders everywhere), the dock pattern spreads, and the honest answer about slowdown at high frequency"
+
+**ENF feedback (verbatim intent):** "احسن" — the scope section has become what he actually wanted. Tasks: turn the s/div knob into a slider too ("working with knobs is hard and annoying"); make the V/div + position sliders LONGER (there is room); spread these capabilities to the other modules proportionate to their needs. And the question: why does the program slow down when frequency goes up — is it the SIMULATOR, or inherent (would internet data be equally slow)? If simulator-only, fine; if inherent, attack it NOW (multithreading/parallelism) because the target is 10 GS/s.
+
+**The performance answer (from the code, not guesses):**
+- The simulator generates a FIXED sample budget per tick: Balanced = 30 ticks/s × 5000 samples/channel × 4 channels = **600 kS/s total — independent of the signal frequency**. Turning the frequency up does not add one byte of data.
+- What actually grows: (a) with SIGNAL frequency — the rendered waveform density (more cycles per window; the resampler bounds the drawn segments, but rasterizing a saturated waveform costs more than a lazy one); (b) with the SAMPLE-RATE combo — the visible window holds 10×s/div×fs samples, so the per-frame resampling walk grows proportionally (a data-rate effect — the one that scales toward 10 GS/s); (c) Triggered mode is paced (25 captures/s) — bounded.
+- Verdict: **not the simulator** — the growth is in the UI/render path and would be identical with internet data. The defenses already in place: display decimation to ScopeMaxPointsPerRender (200k), SciChart min/max-per-pixel resampling, edge-preserving digital points, FIFO-bounded memory, background trigger thread. For 10 GS/s the standing R21 rule holds: the hardware aggregates (H7+FFTA windows the stream); the host never sees 10G samples/s — and phase 8.5 measures the host-side budgets properly. NEW: the status bar shows `FPS (tick X ms / budget 33 ms)` while Rolling, so ENF can see on HIS machine whether the data path (tick ms) or the renderer (low FPS at low tick ms) is the limit — the next bottleneck gets identified with numbers, not feelings.
+
+**Done**
+1. **s/div slider** (deck): index-mapped 19-rung 1-2-5 ladder, snap-to-tick, live engineering readout; `TimebaseSeconds` helper; the knob left the scope entirely (KnobControl remains in the library). All knob logic (live rolling window, debounced re-arm) now driven by the slider.
+2. **Full-width sliders** (CH tab): every V/div + Position control is a two-row card — label + readout on top, the slider across the whole panel width (~3× longer than before); options panel default 330.
+3. **DigitalScope:** lane editors are now a dockable panel — the same 5×5 grid (chart always centred), `☰ Lanes` + ◀▶▲▼ dock buttons + splitter, default LEFT, size remembered.
+4. **LogicAnalyzer:** the CAPTURE deck is collapsible (`⚙ Capture ▾/▴`) — proportionate to its simpler needs.
+5. Previews re-rendered (`docs/renders/R69_scope.png`, `R69_scope_chtab.png`, `R69_digital.png`) and self-checked programmatically (thumb positions, panel widths, overview strip scan-verified). static_checks 20/20; verify71 green; BuildInfo → R69.
+
+**Risks / known gaps**
+- No compiler in the sandbox (hand-audit discipline as before); the ENF run is the compile check.
+- SignalLab / FFT / Spectrogram deliberately untouched (their stages 7.2/7.3 own their proportional UX).
+- The tick-instrumentation measures OUR tick work only; render cost is inferred as FPS-vs-tick (a full render-time breakdown belongs to phase 8.5's measured budgets).
+
+**Next session should**
+1. ENF: Rebuild + run R69. Hands-on: the s/div slider in the deck (live window while Rolling, debounced re-arm while Triggered), the longer CH-tab sliders, the Lanes dock buttons on the digital view, the LA capture collapse. While Rolling, read the new `tick X ms / budget 33 ms` at low and high frequencies — that number answers "simulator or inherent" on your machine directly.
+2. Arena (after the verdict): 7.1 themed tabs + drag-docking, or straight into phase 8.1 (the stream simulator with fault injection) if ENF wants the data path hardened next.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

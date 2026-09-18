@@ -42,6 +42,9 @@ namespace Enf.OcsFFT.App.Views
 
             // Stage 7.0: zoom toolbar (X axis; the Y lane geometry is fixed).
             LaneZoomBar.Target = LaneChart;
+
+            // R69: the capture deck is collapsible (the chart owns the window).
+            UpdateCaptureToggle();
             // The profile keeps the window-factory signature uniform; the
             // lane chart carries its own point discipline (edge-preserving).
             HintText.Text = "build " + BuildInfo.Tag
@@ -675,5 +678,23 @@ namespace Enf.OcsFFT.App.Views
             if (hz >= 1e3) return (hz / 1e3).ToString("F3", CultureInfo.InvariantCulture) + " kHz";
             return hz.ToString("F1", CultureInfo.InvariantCulture) + " Hz";
         }
+        // ------------------------------------------------------------------
+        // R69: collapse/expand the capture options deck.
+        // ------------------------------------------------------------------
+        private void OnToggleCapturePanel(object sender, RoutedEventArgs e)
+        {
+            if (CapturePanel == null) return;
+            bool open = CapturePanel.Visibility != Visibility.Visible;
+            CapturePanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            UpdateCaptureToggle();
+        }
+
+        private void UpdateCaptureToggle()
+        {
+            if (CapturePanel == null || CapturePanelToggle == null) return;   // during InitializeComponent
+            bool open = CapturePanel.Visibility == Visibility.Visible;
+            CapturePanelToggle.Content = open ? "\u2699 Capture \u25BE" : "\u2699 Capture \u25B4";
+        }
+
     }
 }

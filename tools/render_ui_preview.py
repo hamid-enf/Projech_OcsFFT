@@ -161,7 +161,19 @@ def render_scope():
     # ---- acquisition deck (collapsible; knob docked LEFT, 72 px) ----
     deck = groupbox(d, (10, y, W - 10, y + 150), "HORIZONTAL / ACQUISITION")
     dx0, dy0, dx1, dy1 = deck
-    draw_knob(d, dx0 + 10 + 36, dy0 + 40, 72, "s/div", "200 \u00b5s", -108)
+    # R69: s/div SLIDER panel (index 7 = 200 us on the 19-rung 1-2-5 ladder)
+    sp_x0, sp_y0, sp_w, sp_h = dx0, dy0 - 4, 168, 64
+    rr(d, (sp_x0, sp_y0, sp_x0 + sp_w, sp_y0 + sp_h), 6, fill=(35, 35, 41, 170), outline=BORDER)
+    text(d, (sp_x0 + 10, sp_y0 + 8), "s/div", FONT(11), fill=TEXT_DIM)
+    text(d, (sp_x0 + sp_w - 10, sp_y0 + 8), "200 \u00b5s/div", FONT(11), fill=TEXT, anchor="ra")
+    trk_y = sp_y0 + 38
+    rr(d, (sp_x0 + 12, trk_y, sp_x0 + sp_w - 12, trk_y + 4), 2, fill=SURFACE_ALT)
+    for i in range(19):
+        x = sp_x0 + 12 + (sp_w - 24) * i / 18
+        d.line((x, trk_y - 4, x, trk_y), fill=TEXT_DIM, width=1)
+        d.line((x, trk_y + 4, x, trk_y + 9), fill=(90, 90, 100), width=1)
+    px = sp_x0 + 12 + (sp_w - 24) * 7 / 18
+    d.ellipse((px - 7, trk_y - 5, px + 7, trk_y + 9), fill=ACCENT, outline=TEXT)
     rx, ry = dx0 + 118, dy0 - 2
     text(d, (rx, ry + 10), "Mode:", FONT(11), fill=TEXT_DIM); rx += 44
     button(d, (rx, ry, rx + 140, ry + 26), "Rolling (free run)", FONT(10)); rx += 144
@@ -187,7 +199,7 @@ def render_scope():
 
     # ---- R68 fill: chart centre + options panel docked RIGHT (MEASURE) ----
     fill_y0, fill_y1 = y, status_y - 8
-    panel_w = 300
+    panel_w = 330
     cx0, cx1 = 10, W - 10 - panel_w - 8
     overview_h = 72
     cy0, cy1 = fill_y0, fill_y1
@@ -262,8 +274,8 @@ def render_scope():
     text(d, (ox0 + 12, ty + 22), "rise 214 ns  fall 198 ns", FONT(9), fill=TEXT_DIM)
     text(d, (ox0 + 12, ty + 38), "(tab scrolls for the full table)", FONT(9), fill=(110, 110, 120))
 
-    img.save(os.path.join(OUT, "R68_scope.png"))
-    print("wrote R68_scope.png")
+    img.save(os.path.join(OUT, "R69_scope.png"))
+    print("wrote R69_scope.png")
 
 
 def render_scope_chtab():
@@ -285,7 +297,7 @@ def render_scope_chtab():
         # V/div slider row
         sy = y + 36
         text(d, (24, sy + 4), "V/div", FONT(10), fill=TEXT_DIM)
-        sx0, sx1 = 100, W - 100
+        sx0, sx1 = 90, W - 96
         rr(d, (sx0, sy + 8, sx1, sy + 12), 2, fill=SURFACE_ALT)
         for i in range(21):
             x = sx0 + (sx1 - sx0) * i / 20
@@ -306,8 +318,8 @@ def render_scope_chtab():
                   fill=ACCENT, outline=TEXT)
         text(d, (W - 92, sy + 4), "0.00 V", MONO(11))
         y += 126
-    img.save(os.path.join(OUT, "R68_scope_chtab.png"))
-    print("wrote R68_scope_chtab.png")
+    img.save(os.path.join(OUT, "R69_scope_chtab.png"))
+    print("wrote R69_scope_chtab.png")
 
 
 # =====================================================================
@@ -325,19 +337,31 @@ def render_digital():
     text(d, (x + 8, y + 10), "Rate: 1 MS/s", FONT(11), fill=TEXT_DIM); x += 100
     text(d, (x + 8, y + 10), "Trigger: 0 1 ↑ X …", FONT(11), fill=TEXT_DIM)
 
-    # lane editors (left, 322 px in the app)
-    left = groupbox(d, (10, 86, 332, H - 10), "LANES")
-    yy = left[1] + 6
+    # R69 command strip: lanes toggle + dock buttons
+    sy0 = 86
+    button(d, (10, sy0, 116, sy0 + 34), "\u2630 Lanes", FONTB(11))
+    text(d, (128, sy0 + 17), "Dock:", FONT(11), fill=TEXT_DIM, anchor="lm")
+    bx = 166
+    for label, hot in [("\u25C0", True), ("\u25B6", False), ("\u25B2", False), ("\u25BC", False)]:
+        button(d, (bx, sy0, bx + 38, sy0 + 34), label, FONTB(12), highlight=hot)
+        bx += 41
+
+    # lane editors: dockable panel (bordered, default LEFT) in the 5x5 grid
+    left_y0 = sy0 + 42
+    left = (10, left_y0, 332, H - 10)
+    rr(d, left, 3, fill=(35, 35, 41), outline=BORDER)
+    text(d, (left[0] + 10, left[1] + 6), "D0..D9", FONTB(10), fill=TEXT_DIM)
+    yy = left[1] + 24
     for lane in range(10):
-        rr(d, (left[0], yy, left[2], yy + 40), 4, fill=SURFACE, outline=BORDER)
+        rr(d, (left[0] + 6, yy, left[2] - 6, yy + 40), 4, fill=SURFACE, outline=BORDER)
         d.rectangle((left[0] + 8, yy + 8, left[0] + 18, yy + 18), fill=LANE_COLORS[lane])
         text(d, (left[0] + 26, yy + 6), "D%d" % lane, FONTB(11))
         text(d, (left[0] + 26, yy + 22), "enabled", FONT(9), fill=TEXT_DIM)
         text(d, (left[2] - 54, yy + 12), "0/1", FONT(10), fill=TEXT_DIM)
         yy += 46
 
-    # chart
-    cx0, cy0, cx1 = 342, 86, W - 10
+    # chart (centre cell of the 5x5 dock grid)
+    cx0, cy0, cx1 = 344, left_y0, W - 10
     overview_h = 72
     cy1 = H - 10 - overview_h - 12
     d.rectangle((cx0, cy0, cx1, cy1 - overview_h - 4), fill=CHART_BG)
@@ -382,8 +406,8 @@ def render_digital():
     for hx in (vw0, vw1):
         d.rectangle((hx - 3, oy0 + 8, hx + 3, oy0 + 66), fill=ACCENT)
 
-    img.save(os.path.join(OUT, "R66_digital.png"))
-    print("wrote R66_digital.png")
+    img.save(os.path.join(OUT, "R69_digital.png"))
+    print("wrote R69_digital.png")
 
 
 if __name__ == "__main__":

@@ -77,6 +77,23 @@
           </StackPanel>
         </GroupBox>
 
+        <!-- R69: the lanes panel docks to any side; the chart owns the rest. -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="LanesPanelToggle" MinWidth="106" MinHeight="34" Click="OnToggleLanesPanel"
+                    Content="&#9776; Lanes" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the lane editor panel." />
+            <TextBlock Text="Dock:" VerticalAlignment="Center" Margin="12,0,4,0"
+                       Foreground="{DynamicResource Brush.TextDim}" />
+            <Button x:Name="LanesDockLeftButton" MinWidth="38" MinHeight="34" Click="OnDockLanesLeft"
+                    Content="&#9664;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the lanes panel LEFT" />
+            <Button x:Name="LanesDockRightButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockLanesRight"
+                    Content="&#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the lanes panel RIGHT" />
+            <Button x:Name="LanesDockTopButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockLanesTop"
+                    Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the lanes panel TOP" />
+            <Button x:Name="LanesDockBottomButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockLanesBottom"
+                    Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the lanes panel BOTTOM" />
+        </StackPanel>
+
         <!-- ======================= Status ======================= -->
         <GroupBox DockPanel.Dock="Bottom" Header="STATUS" Margin="0,10,0,0">
             <StackPanel>
@@ -87,18 +104,45 @@
             </StackPanel>
         </GroupBox>
 
-        <!-- ======================= Lane editors (rows built in code) ======================= -->
-        <ScrollViewer DockPanel.Dock="Left" Width="322" VerticalScrollBarVisibility="Auto" Margin="0,10,10,10">
-            <StackPanel x:Name="LanePanel" />
-        </ScrollViewer>
-
-        <!-- ======================= Lane chart (fills remaining space) ======================= -->
+        <!-- ======================= R69: lanes panel + chart in a 5x5 dock grid =======================
+             [dockL][splitL][FILL][splitR][dockR] x [dockT][splitT][FILL][splitB][dockB];
+             the chart is ALWAYS the centre cell; the lane editors dock to any side. -->
         <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="DockLeftCol" Width="322" />
+                <ColumnDefinition x:Name="DockLeftSplitCol" Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="DockRightSplitCol" Width="0" />
+                <ColumnDefinition x:Name="DockRightCol" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="DockTopRow" Height="0" />
+                <RowDefinition x:Name="DockTopSplitRow" Height="0" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="DockBottomSplitRow" Height="0" />
+                <RowDefinition x:Name="DockBottomRow" Height="0" />
+            </Grid.RowDefinitions>
+
+            <!-- Lane editors (rows built in code), dockable + resizable -->
+            <Border x:Name="LanesPanel" Grid.Row="2" Grid.Column="0" Margin="0,10,0,0"
+                    Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="3" Visibility="Visible">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="LanePanel" Margin="6" />
+                </ScrollViewer>
+            </Border>
+            <GridSplitter x:Name="LanesSplitter" Grid.Row="2" Grid.Column="1" Width="4" Margin="2,10,2,0"
+                          HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="#FF3A3A42" />
+
+            <!-- ======================= Lane chart (always the centre cell) ======================= -->
+            <Grid Grid.Row="2" Grid.Column="2">
             <charting:DigitalLaneChart x:Name="LaneChart" />
             <!-- R66: full navigation (X axis only — lane geometry is fixed). -->
             <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
                                   VerticalAlignment="Top" Margin="0,8,8,0"
                                   VerticalPanEnabled="False" />
+            </Grid>
         </Grid>
 
     </DockPanel>

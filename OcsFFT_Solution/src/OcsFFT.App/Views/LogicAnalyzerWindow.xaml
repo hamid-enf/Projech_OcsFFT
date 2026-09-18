@@ -15,7 +15,14 @@
     <DockPanel Margin="10">
 
         <!-- ======================= Capture ======================= -->
-        <GroupBox DockPanel.Dock="Top" Header="CAPTURE">
+        <!-- R69: collapse the capture options (proportionate: this view's
+             options are one deck; the lanes chart owns the window). -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="CapturePanelToggle" MinWidth="118" MinHeight="34" Click="OnToggleCapturePanel"
+                    Content="&#9881; Capture &#9662;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the capture options deck." />
+        </StackPanel>
+        <GroupBox x:Name="CapturePanel" DockPanel.Dock="Top" Header="CAPTURE">
             <StackPanel>
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="Source:" VerticalAlignment="Center" Margin="0,0,6,0" />
