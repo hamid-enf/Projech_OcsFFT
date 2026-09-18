@@ -20,6 +20,7 @@ using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Signals.Decoders;
 using Enf.OcsFFT.Core.Streams;
 using Enf.OcsFFT.Core.Ui;
 
@@ -6052,6 +6053,437 @@ namespace Enf.OcsFFT.Core
                 if (x[i] != y[i]) return false;
             }
             return true;
+        }
+    }
+
+    // ====================================================================
+    // Stage 8.2: decoder + pattern-trigger AUDIT — golden vectors, random
+    // fuzz, adversarial captures, config sweeps, boundary timing.
+    // Invariants under test (the IDecoder contract): NEVER throw for data
+    // reasons; bad config -> Error set (no throw); rows/annotations
+    // consistent (spans inside the capture, lanes in range); output
+    // bounded by the capture length. Deterministic seeds throughout.
+    // ====================================================================
+    internal static class DecoderFuzzTests
+    {
+        private const double Fs = 1000000.0;
+        private const int FuzzDepth = 12000;
+        private const int FuzzSeeds = 24;
+
+        public static void Run()
+        {
+            SelfTest.Section("Hardening/decoder+trigger fuzz (8.2)");
+
+            var uart = new UartDecoder();
+            var i2c = new I2cDecoder();
+            var spi = new SpiDecoder();
+            var activity = new ActivityDecoder();
+            var decoders = new IDecoder[] { uart, i2c, spi, activity };
+
+            // ---- golden vector: 'ENF' at 100 kbaud 8N1 -------------------
+            uint[] enf = UartWords(new int[] { 0x45, 0x4E, 0x46 });
+            var goldenCapture = new LogicCapture(enf, Fs, ChannelCatalog.DigitalInputCount);
+            DecoderResult golden = uart.Decode(goldenCapture, UartConfig(0, 100000));
+            SelfTest.Check(golden.Error == null && golden.Rows.Count == 3
+                && golden.Rows[0].Text == "0x45 'E'" && golden.Rows[1].Text == "0x4E 'N'"
+                && golden.Rows[2].Text == "0x46 'F'",
+                "golden: 'ENF' 100 kbaud 8N1 -> three exact rows",
+                golden.Error ?? ("rows " + golden.Rows.Count));
+            SelfTest.Check(golden.Annotations.Count == golden.Rows.Count
+                && golden.Annotations[0].StartSeconds == golden.Rows[0].StartSeconds
+                && golden.Annotations[2].EndSeconds == golden.Rows[2].EndSeconds
+                && golden.Annotations[0].Lane == 0,
+                "golden: rows <-> annotations consistent (count, spans, lane)");
+            SelfTest.Check(golden.Rows[0].StartSeconds == 30e-6
+                && golden.Rows[2].EndSeconds == 330e-6,
+                "golden: frame timing 30..330 us (locks the bit schedule)",
+                golden.Rows.Count == 3
+                    ? golden.Rows[0].StartSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                    : "rows " + golden.Rows.Count);
+
+            // ---- random fuzz: FuzzSeeds captures x 4 decoders ------------
+            int exceptionsOrErrors = 0;
+            int boundOrSpanProblems = 0;
+            long totalSamples = 0;
+            var fuzzRandom = new Random(20260919);
+            int firstRunRows = -1, secondRunRows = -1;
+            string firstRunText = null, secondRunText = null;
+            for (int seed = 0; seed < FuzzSeeds; seed++)
+            {
+                var words = new uint[FuzzDepth];
+                for (int i = 0; i < words.Length; i++)
+                {
+                    words[i] = (uint)fuzzRandom.Next();
+                }
+                var capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount);
+                totalSamples += words.Length;
+                DecoderConfig[] configs =
+                {
+                    UartConfig(0, 100000), I2cConfig(), SpiConfig(0, 0, false), new DecoderConfig()
+                };
+                for (int d = 0; d < decoders.Length; d++)
+                {
+                    string problem = AuditDecode(decoders[d], capture, configs[d]);
+                    if (problem != null) exceptionsOrErrors++;
+                    if (problem != null && !problem.StartsWith("exception")
+                        && !problem.StartsWith("error"))
+                    {
+                        boundOrSpanProblems++;
+                    }
+                }
+                if (seed == 11)
+                {
+                    DecoderResult first = uart.Decode(capture, UartConfig(0, 100000));
+                    firstRunRows = first.Rows.Count;
+                    firstRunText = first.Rows.Count > 0 ? first.Rows[0].Text : "";
+                    DecoderResult second = uart.Decode(capture, UartConfig(0, 100000));
+                    secondRunRows = second.Rows.Count;
+                    secondRunText = second.Rows.Count > 0 ? second.Rows[0].Text : "";
+                }
+            }
+            SelfTest.Check(exceptionsOrErrors == 0,
+                "random fuzz: " + (FuzzSeeds * decoders.Length).ToString(CultureInfo.InvariantCulture)
+                + " decodes over " + totalSamples.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples — zero exceptions, zero errors",
+                exceptionsOrErrors.ToString(CultureInfo.InvariantCulture) + " problems");
+            SelfTest.Check(boundOrSpanProblems == 0,
+                "random fuzz: outputs bounded, spans inside the capture, lanes in range",
+                boundOrSpanProblems.ToString(CultureInfo.InvariantCulture) + " problems");
+            SelfTest.Check(firstRunRows == secondRunRows && firstRunText == secondRunText,
+                "determinism: the seed-11 capture decodes identically twice");
+
+            // ---- adversarial captures -------------------------------------
+            uint[][] adversarial = BuildAdversarial();
+            int adversarialProblems = 0;
+            for (int a = 0; a < adversarial.Length; a++)
+            {
+                var capture = new LogicCapture(adversarial[a], Fs, ChannelCatalog.DigitalInputCount);
+                DecoderConfig[] configs =
+                {
+                    UartConfig(0, 100000), I2cConfig(), SpiConfig(0, 0, false), new DecoderConfig()
+                };
+                for (int d = 0; d < decoders.Length; d++)
+                {
+                    if (AuditDecode(decoders[d], capture, configs[d]) != null) adversarialProblems++;
+                }
+            }
+            SelfTest.Check(adversarialProblems == 0,
+                "adversarial (all-zero, all-one, 0x5555, 0xAAAA, glitch storm) x 4 decoders: invariants hold",
+                adversarialProblems.ToString(CultureInfo.InvariantCulture) + " problems");
+
+            // ---- UART boundary timing -------------------------------------
+            var lastStart = new uint[2000];
+            for (int i = 0; i < lastStart.Length; i++) lastStart[i] = 1u;   // idle high
+            lastStart[lastStart.Length - 1] = 0u;                            // start bit at the FINAL sample
+            DecoderResult tail = uart.Decode(
+                new LogicCapture(lastStart, Fs, ChannelCatalog.DigitalInputCount), UartConfig(0, 100000));
+            SelfTest.Check(tail.Error == null && tail.Rows.Count == 0,
+                "boundary: a start bit on the last sample decodes to zero rows (no phantom frame)",
+                tail.Error ?? ("rows " + tail.Rows.Count));
+
+            var truncated = new List<uint>();
+            for (int i = 0; i < 100; i++) truncated.Add(1u);                // idle
+            truncated.Add(0u);                                              // start
+            for (int bit = 0; bit < 4; bit++)
+            {
+                for (int r = 0; r < 10; r++) truncated.Add((uint)(bit % 2));
+            }
+            DecoderResult cut = uart.Decode(
+                new LogicCapture(truncated.ToArray(), Fs, ChannelCatalog.DigitalInputCount),
+                UartConfig(0, 100000));
+            SelfTest.Check(cut.Error == null && cut.Rows.Count <= 1,
+                "boundary: a frame truncated mid-data decodes without a phantom row",
+                cut.Error ?? ("rows " + cut.Rows.Count));
+
+            // ---- UART baud extremes (valid numbers, extreme physics) -----
+            var smallWords = new uint[4000];
+            var smallRandom = new Random(4242);
+            for (int i = 0; i < smallWords.Length; i++) smallWords[i] = (uint)smallRandom.Next();
+            var smallCapture = new LogicCapture(smallWords, Fs, ChannelCatalog.DigitalInputCount);
+            bool baudExtremeClean = true;
+            try
+            {
+                uart.Decode(smallCapture, UartConfig(0, 1));            // one bit per 1e6 samples
+                uart.Decode(smallCapture, UartConfig(0, 1000000000));   // sub-sample bit period
+            }
+            catch (Exception)
+            {
+                baudExtremeClean = false;
+            }
+            SelfTest.Check(baudExtremeClean, "boundary: baud 1 and baud 1e9 decode without throwing");
+
+            // ---- UART config sweep: 5..8 bits x 3 parities x 2 stops -----
+            int sweepProblems = 0;
+            for (int bits = 5; bits <= 8; bits++)
+            {
+                for (int parity = 0; parity < 3; parity++)
+                {
+                    for (int stop = 1; stop <= 2; stop++)
+                    {
+                        var config = new DecoderConfig();
+                        config.MapPin(UartDecoder.RxPin, 0);
+                        config.SetOption(UartDecoder.BaudOption, "100000");
+                        config.SetOption(UartDecoder.DataBitsOption,
+                            bits.ToString(CultureInfo.InvariantCulture));
+                        config.SetOption(UartDecoder.StopBitsOption,
+                            stop.ToString(CultureInfo.InvariantCulture));
+                        config.SetOption(UartDecoder.ParityOption,
+                            parity == 0 ? "none" : parity == 1 ? "even" : "odd");
+                        if (AuditDecode(uart, smallCapture, config) != null) sweepProblems++;
+                    }
+                }
+            }
+            SelfTest.Check(sweepProblems == 0,
+                "UART sweep: 24 configs (5..8 bits, none/even/odd, 1..2 stops) all clean",
+                sweepProblems.ToString(CultureInfo.InvariantCulture) + " problems");
+
+            // ---- SPI sweep: CPOL x CPHA x bit order ----------------------
+            int spiProblems = 0;
+            for (int cpol = 0; cpol <= 1; cpol++)
+            {
+                for (int cpha = 0; cpha <= 1; cpha++)
+                {
+                    for (int order = 0; order <= 1; order++)
+                    {
+                        if (AuditDecode(spi, smallCapture,
+                                SpiConfig(cpol, cpha, order == 1)) != null) spiProblems++;
+                    }
+                }
+            }
+            SelfTest.Check(spiProblems == 0,
+                "SPI sweep: 8 configs (CPOL/CPHA x msb/lsb) all clean",
+                spiProblems.ToString(CultureInfo.InvariantCulture) + " problems");
+
+            // ---- bad configs -> honest Error, never a throw ---------------
+            DecoderResult badBaud = uart.Decode(smallCapture, UartConfigText(0, "abc"));
+            SelfTest.Check(badBaud.Error != null,
+                "bad config: baud 'abc' -> Error set (no throw)",
+                badBaud.Error ?? "no error?");
+            var noPin = new DecoderConfig();
+            DecoderResult noRx = uart.Decode(smallCapture, noPin);
+            SelfTest.Check(noRx.Error != null,
+                "bad config: unmapped rx pin -> Error set (no throw)",
+                noRx.Error ?? "no error?");
+
+            // ---- pattern-trigger fuzz: Find + manual match verification --
+            var triggerRandom = new Random(20260920);
+            int triggerProblems = 0;
+            int verifiedMatches = 0;
+            for (int round = 0; round < 12; round++)
+            {
+                var words = new uint[4096];
+                for (int i = 0; i < words.Length; i++) words[i] = (uint)triggerRandom.Next();
+                var capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount);
+                var pattern = new LogicPattern();
+                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                {
+                    pattern.SetLane(lane, (LogicQualifier)triggerRandom.Next(5));
+                }
+                if (pattern.IsEmpty) pattern.SetLane(0, LogicQualifier.High);
+                try
+                {
+                    int at = LogicTrigger.Find(capture, pattern, 0);
+                    if (at >= 0)
+                    {
+                        if (!PatternHoldsAt(words, pattern, at)) triggerProblems++;
+                        else verifiedMatches++;
+                    }
+                }
+                catch (Exception)
+                {
+                    triggerProblems++;
+                }
+            }
+            SelfTest.Check(triggerProblems == 0,
+                "trigger fuzz: 12 random pattern x capture pairs — Find never throws; every match verified bit-by-bit ("
+                + verifiedMatches.ToString(CultureInfo.InvariantCulture) + " matches)",
+                triggerProblems.ToString(CultureInfo.InvariantCulture) + " problems");
+
+            var allIgnore = new LogicPattern();
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                LogicTrigger.Find(smallCapture, allIgnore, 0);
+            }, "all-X pattern is a config error (throws ArgumentException)");
+
+            var highPattern = new LogicPattern();
+            highPattern.SetLane(0, LogicQualifier.High);
+            SelfTest.Check(LogicTrigger.Find(smallCapture, highPattern, smallWords.Length) == -1,
+                "from >= sample count -> -1 (no throw)");
+
+            var narrowCapture = new LogicCapture(new uint[100], Fs, 10);
+            var widePattern = new LogicPattern();
+            widePattern.SetLane(15, LogicQualifier.Low);
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                LogicTrigger.Find(narrowCapture, widePattern, 0);
+            }, "pattern qualifying a lane the capture lacks -> ArgumentOutOfRangeException");
+
+            var edgeWords = new uint[2000];
+            for (int i = 1000; i < edgeWords.Length; i++) edgeWords[i] = 1u;
+            var edgeCapture = new LogicCapture(edgeWords, Fs, 16);
+            var rising = new LogicPattern();
+            rising.SetLane(0, LogicQualifier.Rising);
+            SelfTest.Check(LogicTrigger.Find(edgeCapture, rising, 0) == 1000
+                && LogicTrigger.Find(edgeCapture, rising, 1500) == -1,
+                "rising edge: found at the exact sample (1000); none after 1500");
+
+            var highFromStart = new uint[500];
+            for (int i = 0; i < highFromStart.Length; i++) highFromStart[i] = 1u;
+            var highCapture = new LogicCapture(highFromStart, Fs, 16);
+            SelfTest.Check(LogicTrigger.Find(highCapture, rising, 0) == -1
+                && LogicTrigger.Find(highCapture, highPattern, 0) == 0,
+                "no predecessor: sample 0 is never a rising edge, but a level matches at 0");
+        }
+
+        // ------------------------------------------------------------------
+        // Helpers
+        // ------------------------------------------------------------------
+
+        /// <summary>Audit one decode against every 8.2 invariant; null = clean.</summary>
+        private static string AuditDecode(IDecoder decoder, LogicCapture capture, DecoderConfig config)
+        {
+            DecoderResult result;
+            try
+            {
+                result = decoder.Decode(capture, config);
+            }
+            catch (Exception ex)
+            {
+                return "exception: " + ex.GetType().Name + ": " + ex.Message;
+            }
+            if (result == null) return "null result";
+            if (result.Error != null) return "error: " + result.Error;
+            double span = (capture.SampleCount - 1) / capture.SampleRateHz;
+            if (result.Rows.Count > capture.SampleCount) return "rows unbounded";
+            if (result.Annotations.Count > capture.SampleCount) return "annotations unbounded";
+            for (int i = 0; i < result.Rows.Count; i++)
+            {
+                DecoderRow row = result.Rows[i];
+                if (row.StartSeconds < -1e-9 || row.EndSeconds < row.StartSeconds - 1e-9
+                    || row.EndSeconds > span + 1e-9)
+                {
+                    return "row " + i + " span";
+                }
+            }
+            for (int i = 0; i < result.Annotations.Count; i++)
+            {
+                DecoderAnnotation annotation = result.Annotations[i];
+                if (annotation.Lane < 0 || annotation.Lane >= capture.LaneCount
+                    || annotation.StartSeconds < -1e-9
+                    || annotation.EndSeconds < annotation.StartSeconds - 1e-9
+                    || annotation.EndSeconds > span + 1e-9)
+                {
+                    return "annotation " + i + " lane/span";
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Verify a pattern match at sample s directly from the words.</summary>
+        private static bool PatternHoldsAt(uint[] words, LogicPattern pattern, int s)
+        {
+            if (s <= 0) return false;   // edge qualifiers need a predecessor
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                LogicQualifier q = pattern.QualifierOf(lane);
+                if (q == LogicQualifier.Ignore) continue;
+                int level = (int)((words[s] >> lane) & 1u);
+                int previous = (int)((words[s - 1] >> lane) & 1u);
+                if (q == LogicQualifier.Low && level != 0) return false;
+                if (q == LogicQualifier.High && level != 1) return false;
+                if (q == LogicQualifier.Rising && !(previous == 0 && level == 1)) return false;
+                if (q == LogicQualifier.Falling && !(previous == 1 && level == 0)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>'bytes' as 8N1 UART on lane 0 at 10 samples/bit (100 kbaud @ 1 MS/s).</summary>
+        private static uint[] UartWords(int[] bytes)
+        {
+            var bits = new List<int> { 1, 1, 1 };
+            foreach (int value in bytes)
+            {
+                bits.Add(0);
+                for (int k = 0; k < 8; k++) bits.Add((value >> k) & 1);
+                bits.Add(1);
+            }
+            bits.Add(1);
+            bits.Add(1);
+            var words = new uint[bits.Count * 10];
+            int i = 0;
+            foreach (int bit in bits)
+            {
+                for (int r = 0; r < 10; r++, i++)
+                {
+                    words[i] = bit == 0 ? 0u : 1u;
+                }
+            }
+            return words;
+        }
+
+        private static uint[][] BuildAdversarial()
+        {
+            var sets = new List<uint[]>();
+            var zeros = new uint[FuzzDepth];
+            sets.Add(zeros);
+            var ones = new uint[FuzzDepth];
+            for (int i = 0; i < ones.Length; i++) ones[i] = 0xFFFFu;
+            sets.Add(ones);
+            var walk55 = new uint[FuzzDepth];
+            for (int i = 0; i < walk55.Length; i++) walk55[i] = (i % 2 == 0) ? 0x5555u : 0xAAAAu;
+            sets.Add(walk55);
+            var walkAA = new uint[FuzzDepth];
+            for (int i = 0; i < walkAA.Length; i++) walkAA[i] = (i % 2 == 0) ? 0xAAAAu : 0x5555u;
+            sets.Add(walkAA);
+            // Glitch storm: a clean 'ENF' transmission with 2% random bit flips
+            // across ALL 16 lanes (idle line + framing + data all corrupted).
+            var glitchRandom = new Random(777);
+            var clean = new List<uint>(UartWords(new int[] { 0x45, 0x4E, 0x46 }));
+            while (clean.Count < FuzzDepth) clean.Add(1u);
+            var storm = clean.ToArray();
+            for (int i = 0; i < storm.Length; i++)
+            {
+                if (glitchRandom.NextDouble() < 0.02)
+                {
+                    storm[i] ^= 1u << glitchRandom.Next(16);
+                }
+            }
+            sets.Add(storm);
+            return sets.ToArray();
+        }
+
+        private static DecoderConfig UartConfig(int lane, long baud)
+        {
+            return UartConfigText(lane, baud.ToString(CultureInfo.InvariantCulture));
+        }
+
+        private static DecoderConfig UartConfigText(int lane, string baud)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(UartDecoder.RxPin, lane);
+            config.SetOption(UartDecoder.BaudOption, baud);
+            return config;
+        }
+
+        private static DecoderConfig I2cConfig()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(I2cDecoder.SclPin, 0);
+            config.MapPin(I2cDecoder.SdaPin, 1);
+            return config;
+        }
+
+        private static DecoderConfig SpiConfig(int cpol, int cpha, bool lsb)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(SpiDecoder.SclkPin, 0);
+            config.MapPin(SpiDecoder.MosiPin, 1);
+            config.MapPin(SpiDecoder.MisoPin, 2);
+            config.MapPin(SpiDecoder.CsPin, 3);
+            config.SetOption(SpiDecoder.CpolOption, cpol.ToString(CultureInfo.InvariantCulture));
+            config.SetOption(SpiDecoder.CphaOption, cpha.ToString(CultureInfo.InvariantCulture));
+            config.SetOption(SpiDecoder.BitOrderOption, lsb ? "lsb" : "msb");
+            return config;
         }
     }
 

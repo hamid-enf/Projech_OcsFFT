@@ -2189,6 +2189,31 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.102 — 2026-09-19 — "R87: stage 8.2 — the decoder + trigger fuzz audit"
+
+**ENF's verdict on R86:** "خب اکییه — ادامه" (approved; continue per the roadmap → stage 8.2).
+
+**Done — `Hardening/decoder+trigger fuzz (8.2)`, 20 checks, all seeds deterministic:**
+1. **Golden vectors:** 'ENF' at 100 kbaud 8N1 → three exact rows ("0x45 'E'" / "0x4E 'N'" / "0x46 'F'"), rows↔annotations count+span+lane consistency, frame timing 30..330 µs — the bit-level schedule is now locked by test.
+2. **Random fuzz:** 24 seeded captures × 12,000 samples × 4 decoders (UART/I²C/SPI/Activity) = 96 decodes over 288,000 samples. Invariants (the IDecoder contract, audited per decode): no exception, no Error (valid configs), rows/annotations ≤ capture length, every span within [0, (n−1)/fs], every lane within the capture. Plus a determinism re-decode of the seed-11 capture.
+3. **Adversarial:** all-zero, all-one, 0x5555/0xAAAA alternating, and a glitch storm — a clean 'ENF' transmission with 2% random bit flips across all 16 lanes (idle + framing + data corrupted) — × 4 decoders, same invariants.
+4. **Boundary timing:** a start bit on the FINAL sample decodes to zero rows (no phantom frame); a frame truncated mid-data → ≤ 1 row; baud 1 (bit period 1 s at 1 MS/s) and baud 1e9 (sub-sample bit period) decode without throwing.
+5. **Config sweeps:** UART 5..8 data bits × none/even/odd × 1..2 stop bits = 24 configs and SPI CPOL×CPHA×msb/lsb = 8, each audited over a fixed 4,000-sample random capture.
+6. **Bad configs:** baud 'abc' and unmapped rx → honest `Error`, never a throw (the contract verified in the source before the test was written — the R86 lesson).
+7. **LogicTrigger fuzz:** 12 random pattern×capture pairs — `Find` never throws and EVERY returned match is re-verified bit-by-bit against the words (levels and predecessor edges); all-X → ArgumentException; `from ≥ n` → −1; a pattern qualifying lane 15 against a 10-lane capture → ArgumentOutOfRangeException; exact-edge semantics: a rising at sample 1000 found exactly, none after 1500; sample 0 is never an edge (no predecessor) but a level pattern matches at 0.
+
+**Scale note:** the deterministic self-test carries ~288k fuzz samples + sweeps (~1.5M samples decoded); the roadmap's "millions of frames" scale belongs to the 8.3 soak with telemetry. Expected self-test: **855 → 875/0**.
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audited (static_checks 23/23 includes the new class's registration + usings). The one behavioral assumption — bad baud → Error, not throw — was read from UartDecoder's source before asserting it.
+- The glitch storm asserts invariants, not decode correctness (a corrupted frame may legitimately decode to a wrong-but-bounded row — that is the physics of a glitched line, not a bug).
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **875/0** (new section "Hardening/decoder+trigger fuzz (8.2)"; the R86 lines 501/401/reorder also green).
+2. Arena: 8.3 (switch/overlap soak with FPS + memory telemetry and leak detection) or the UI smoke harness per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

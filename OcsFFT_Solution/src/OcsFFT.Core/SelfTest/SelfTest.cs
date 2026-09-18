@@ -100,6 +100,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Navigation model", NavigationModelTests.Run);
             RunCase("Streams/FrameCodec", FrameCodecTests.Run);
             RunCase("Streams/StreamSimulator", StreamSimulatorTests.Run);
+            RunCase("Hardening/decoder fuzz", DecoderFuzzTests.Run);
 
             var result = new SelfTestResult
             {
