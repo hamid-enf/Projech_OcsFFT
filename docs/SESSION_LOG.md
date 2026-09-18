@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 delivered (R60a+R60b hotfixes; ENF self-test 22/23 → re-run pending) ** — remaining: UART (6.2), I²C, SPI, pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
-| **What's next** | ENF: `git pull` (R60b) → Rebuild → self-test (first line `build R60b · 2026-09-18 · phase 6 · stage 6.1`; **0 FAIL expected** — 664/0 no DLL · 686/0 reference DLL · 687/0 CMSIS DLL in-app, console 686/708/709) → Logic Analyzer window walkthrough (Capture each source · drag A/B markers · lane stats table · Decode with Activity) → 6.1 acceptance. Then Arena: 6.2 UART decoder. |
+| **Phase** | 0–5 ✅ all accepted · **6 IN PROGRESS: 6.1 ✅ ACCEPTED (2026-09-18, R60b run clean + window walkthrough OK)** — next: 6.2 UART · I²C · SPI · pattern trigger · 7 transports designed-last · 8 licensing pending ENF |
+| **What's next** | Arena: stage 6.2 — the UART decoder over IDecoder (baud/data/stop/parity options, centre-of-bit sampling, inline bands + tabular dual view). Then ENF: `git pull` → Rebuild → self-test + Logic Analyzer walkthrough (UART options under the decoder row). |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -1546,6 +1546,15 @@ Status-refresh commit (docs only): the ROADMAP summary table and phase headers w
 **Next session should**
 1. ENF: pull (R60b) → Rebuild → self-test — 0 FAIL expected — then the 6.1 window walkthrough (Capture each source · A/B markers on D1 · stats table · Decode), if not already done alongside the self-test.
 2. Arena: 6.2 — UART decoder over IDecoder once 6.1 is accepted.
+
+---
+
+## Session 3.68 — 2026-09-18 — "6.1 ACCEPTED — the logic-analyzer core is in"
+
+**ENF confirmed R60b: self-test clean and the Logic Analyzer window walkthrough OK.** Stage 6.1 (capture from the four synthetic sources, edge-snapped A/B markers with Δt + 1/Δt, per-lane statistics, decoder extension point + Activity) is ACCEPTED — phase 6 continues with the protocol decoders.
+
+**Next session should**
+1. Arena: 6.2 — the UART decoder over IDecoder.
 
 ---
 
