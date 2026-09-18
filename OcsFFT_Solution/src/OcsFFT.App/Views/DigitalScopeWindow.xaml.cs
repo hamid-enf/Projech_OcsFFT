@@ -394,14 +394,16 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // R70: the bus-clock ladder (index -> Hz), 100 kS/s..25 MS/s.
+        private static readonly double[] RateLadderValues =
+        {
+            1e5, 1e6, 2.5e6, 5e6, 1e7, 2.5e7
+        };
+
         private double SelectedSampleRate()
         {
-            switch (RateCombo.SelectedIndex)
-            {
-                case 0: return 100000;
-                case 2: return 2500000;
-                default: return 1000000;
-            }
+            int index = RateCombo.SelectedIndex;
+            return (index >= 0 && index < RateLadderValues.Length) ? RateLadderValues[index] : 1e6;
         }
 
         private void Stop(string reason)

@@ -1041,15 +1041,17 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        // R70: the full 1-2.5-5 sample-rate ladder (index -> Hz), 1 MHz..10 GS/s.
+        private static readonly double[] RateLadderValues =
+        {
+            1e6, 2.5e6, 5e6, 1e7, 2.5e7, 5e7, 1e8, 2.5e8, 5e8,
+            1e9, 2.5e9, 5e9, 1e10
+        };
+
         private double SelectedSampleRate()
         {
-            switch (RateCombo.SelectedIndex)
-            {
-                case 0: return 1000000;
-                case 2: return 5000000;
-                case 3: return 10000000;
-                default: return 2500000;
-            }
+            int index = RateCombo.SelectedIndex;
+            return (index >= 0 && index < RateLadderValues.Length) ? RateLadderValues[index] : 2.5e6;
         }
 
         private void Stop(string reason)

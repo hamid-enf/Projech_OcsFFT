@@ -19,7 +19,52 @@
     <DockPanel Margin="10">
 
         <!-- ======================= Source / analysis ======================= -->
-        <GroupBox DockPanel.Dock="Top" Header="SOURCE / ANALYSIS">
+        <!-- R70: the scope's dock pattern, proportionate to this instrument:
+             the option decks live in a dockable side panel (toggle + four
+             dock buttons + splitter) so the SPECTRUM/WAVEFORM charts keep
+             the window instead of shrinking under the options. -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="OptionsPanelToggle" MinWidth="112" MinHeight="34" Click="OnToggleOptionsPanel"
+                    Content="&#9776; Options" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the options panel." />
+            <TextBlock Text="Dock:" VerticalAlignment="Center" Margin="12,0,4,0"
+                       Foreground="{DynamicResource Brush.TextDim}" />
+            <Button x:Name="OptionsDockLeftButton" MinWidth="38" MinHeight="34" Click="OnDockOptionsLeft"
+                    Content="&#9664;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel LEFT" />
+            <Button x:Name="OptionsDockRightButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockOptionsRight"
+                    Content="&#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel RIGHT" />
+            <Button x:Name="OptionsDockTopButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockOptionsTop"
+                    Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel TOP" />
+            <Button x:Name="OptionsDockBottomButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockOptionsBottom"
+                    Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel BOTTOM" />
+        </StackPanel>
+
+        <!-- ======================= R70: 5x5 dock grid =======================
+             [dockL][splitL][FILL][splitR][dockR] x [dockT][splitT][FILL][splitB][dockB];
+             the charts are ALWAYS the centre cell; the option decks dock to any side. -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="DockLeftCol" Width="0" />
+                <ColumnDefinition x:Name="DockLeftSplitCol" Width="0" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="DockRightSplitCol" Width="Auto" />
+                <ColumnDefinition x:Name="DockRightCol" Width="340" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="DockTopRow" Height="0" />
+                <RowDefinition x:Name="DockTopSplitRow" Height="0" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="DockBottomSplitRow" Height="0" />
+                <RowDefinition x:Name="DockBottomRow" Height="0" />
+            </Grid.RowDefinitions>
+
+            <!-- Option decks (scrollable), dockable + resizable -->
+            <Border x:Name="OptionsPanel" Grid.Row="2" Grid.Column="4" Margin="0,0,0,0"
+                    Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="3" Visibility="Visible">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,0,8">
+                        <GroupBox Header="SOURCE / ANALYSIS">
             <StackPanel>
                 <StackPanel Orientation="Horizontal">
                     <Button Content="Demo signal" MinWidth="104" Click="OnDemo" />
@@ -60,7 +105,7 @@
         </GroupBox>
 
         <!-- ======================= Spectrum editor ======================= -->
-        <GroupBox DockPanel.Dock="Top" Header="SPECTRUM EDITOR — FFTA-aligned masks · bin editing · IFFT round-trip" Margin="0,10,0,0">
+                        <GroupBox Header="SPECTRUM EDITOR — FFTA-aligned masks · bin editing · IFFT round-trip" Margin="0,10,0,0">
             <StackPanel>
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="Mask:" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -139,8 +184,15 @@
             </ScrollViewer>
         </GroupBox>
 
-        <!-- ======================= Charts (fill remaining space) ======================= -->
-        <Grid Margin="0,10,10,10">
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+            <GridSplitter x:Name="OptionsSplitter" Grid.Row="2" Grid.Column="3" Width="4" Margin="2,0,2,0"
+                          HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="#FF3A3A42" />
+
+            <!-- ======================= Charts (always the centre cell) ======================= -->
+            <Grid Grid.Row="2" Grid.Column="2">
             <Grid.RowDefinitions>
                 <RowDefinition Height="3*" MinHeight="230" />
                 <RowDefinition Height="Auto" />
@@ -158,6 +210,7 @@
             <GroupBox Grid.Row="2" Header="WAVEFORM — cyan: analyzed signal · orange: edited reconstruction (window-compensated IFFT round-trip)">
                 <charting:SimpleLineChart x:Name="WaveformChart" />
             </GroupBox>
+            </Grid>
         </Grid>
 
     </DockPanel>

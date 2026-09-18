@@ -1836,6 +1836,26 @@ Roadmap status refreshed: the stale top summary + vision-module table now match 
 
 ---
 
+## Session 3.85 — 2026-09-19 — "R70: the rate ladder to 10 GS/s, and the FFT Analyzer gets the dock pattern"
+
+**ENF feedback (verbatim intent):** "احسنت، الان خیلی بهتر شده." On FPS variance across modes/simulations (low rate good with sine here, good with square there): parking it for now — "it's the simulator" (accepted; the R69 tick readout will re-raise it with numbers if it persists on real data). Tasks: (1) raise the sample-rate range — currently 1/2.5/5/10 M; continue 25/50/100/250/500 M and 1 G/2.5 G (or 1 G) — up to **10 GS/s**, done "properly and standard"; (2) bring the scope's resizable/dockable panel capability to the other sections where the scopes shrink and the options pile up — **he named the FFT Analyzer specifically**. Then continue the work.
+
+**Done**
+1. **The rate ladder, the standard way:** Oscilloscope 1 MHz..10 GS/s — 13 rungs, 1-2.5-5 per decade (matches the existing 1/2.5/5/10 M rungs), as `RateLadderValues` arrays (the switch-case ladders deleted). Digital bus clock 100 kS/s..25 MS/s (6 rungs — edge fidelity wants the oversampled rates; carrying a logic bus to GS/s would be dishonest noise). The rate still only scales the time axis; the simulator's per-tick budget is unchanged and the status bar keeps reporting the achieved rate honestly.
+2. **FFT Analyzer rebuilt on the dock pattern:** the two option decks (SOURCE/ANALYSIS + SPECTRUM EDITOR — the "options multiply" pain) moved into a dockable panel: 5×5 grid, default RIGHT 340 px, `☰ Options` toggle + ◀▶▲▼ dock buttons + splitter on every side, size remembered across dock switches. The SPECTRUM + WAVEFORM charts own the centre cell and no longer shrink; MEASUREMENTS/EDIT DIFF stays at the bottom. Same helper shape as the scope/digital windows (the third copy of the pattern — a candidate for extraction into a shared helper when the next window adopts it).
+3. Previews re-rendered: `R70_scope.png` (rate ladder note in the deck), `R70_scope_chtab.png`, `R70_digital.png`, and the **new `R70_fft.png`** — all pixel-checked programmatically. static_checks 20/20; verify71 green; BuildInfo → R70.
+
+**Risks / known gaps**
+- No compiler in the sandbox (hand-audit discipline); the ENF run is the compile check.
+- At 10 GS/s the honest note stands: the SIMULATOR still generates its fixed per-tick budget, so the time axis advances slowly — the rate setting is the plumbing for real 10 GS/s hardware (R21: hardware-aggregated windows), not a promise that the simulator now fills 10 G samples per second.
+- The dock-helper code now exists in three windows (scope/digital/FFT) — extraction deferred until the pattern stabilizes.
+
+**Next session should**
+1. ENF: Rebuild + run R70. Hands-on: the rate ladder (spin it up to 1 GS/s and 10 GS/s while Rolling — the time axis and status must stay honest), the FFT Analyzer's `☰ Options` + dock buttons + splitter (charts must keep the window), the R69 features still intact. Compare with `docs/renders/R70_fft.png`.
+2. Arena (after the verdict): continue phase 7 (7.1 themed tabs / drag-docking / quick-measure chips) or start phase 8 hardening per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

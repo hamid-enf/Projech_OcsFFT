@@ -79,11 +79,24 @@
 
 
                     <TextBlock Text="Rate:" VerticalAlignment="Center" Margin="14,0,6,0" />
-                    <ComboBox x:Name="RateCombo" MinWidth="90" SelectedIndex="1" SelectionChanged="OnSourceSelectionChanged">
+                    <!-- R70: the full bench ladder 1 MHz..10 GS/s (1-2.5-5 per
+                         decade, 13 rungs). The simulator keeps its fixed budget
+                         per tick; the rate scales the time axis (and the capture
+                         path stays honest about what was actually generated). -->
+                    <ComboBox x:Name="RateCombo" MinWidth="96" SelectedIndex="1" SelectionChanged="OnSourceSelectionChanged">
                         <ComboBoxItem Content="1 MS/s" />
                         <ComboBoxItem Content="2.5 MS/s" />
                         <ComboBoxItem Content="5 MS/s" />
                         <ComboBoxItem Content="10 MS/s" />
+                        <ComboBoxItem Content="25 MS/s" />
+                        <ComboBoxItem Content="50 MS/s" />
+                        <ComboBoxItem Content="100 MS/s" />
+                        <ComboBoxItem Content="250 MS/s" />
+                        <ComboBoxItem Content="500 MS/s" />
+                        <ComboBoxItem Content="1 GS/s" />
+                        <ComboBoxItem Content="2.5 GS/s" />
+                        <ComboBoxItem Content="5 GS/s" />
+                        <ComboBoxItem Content="10 GS/s" />
                     </ComboBox>
 
                     <CheckBox x:Name="AutoScaleCheck" Content="Auto-scale Y" IsChecked="False"

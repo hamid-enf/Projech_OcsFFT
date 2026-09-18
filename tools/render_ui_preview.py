@@ -178,7 +178,8 @@ def render_scope():
     text(d, (rx, ry + 10), "Mode:", FONT(11), fill=TEXT_DIM); rx += 44
     button(d, (rx, ry, rx + 140, ry + 26), "Rolling (free run)", FONT(10)); rx += 144
     text(d, (rx, ry + 10), "Rate:", FONT(11), fill=TEXT_DIM); rx += 36
-    button(d, (rx, ry, rx + 90, ry + 26), "2.5 MS/s", FONT(10)); rx += 94
+    button(d, (rx, ry, rx + 96, ry + 26), "2.5 MS/s", FONT(10)); rx += 100
+    text(d, (rx, ry + 10), "ladder 1 M..10 GS/s", FONT(10), fill=TEXT_DIM); rx += 118
     text(d, (rx, ry + 10), "\u2610 Auto-scale Y", FONT(11), fill=TEXT_DIM); rx += 96
     button(d, (rx, ry, rx + 78, ry + 26), "Auto-set", FONT(10)); rx += 82
     button(d, (rx, ry, rx + 88, ry + 26), "Stop", FONTB(11), highlight=True); rx += 92
@@ -194,7 +195,7 @@ def render_scope():
 
     # ---- status bar (FPS honest: idle when idle) ----
     status_y = H - 10 - 16
-    text(d, (12, status_y), "profile Balanced  |  fs 2.5 MS/S  |  achieved 1.2 MS/s per channel  |  idle",
+    text(d, (12, status_y), "profile Balanced  |  fs 2.5 MS/s (ladder to 10 GS/s)  |  achieved 1.2 MS/s per channel  |  idle",
          MONO(11), fill=TEXT_DIM)
 
     # ---- R68 fill: chart centre + options panel docked RIGHT (MEASURE) ----
@@ -274,8 +275,8 @@ def render_scope():
     text(d, (ox0 + 12, ty + 22), "rise 214 ns  fall 198 ns", FONT(9), fill=TEXT_DIM)
     text(d, (ox0 + 12, ty + 38), "(tab scrolls for the full table)", FONT(9), fill=(110, 110, 120))
 
-    img.save(os.path.join(OUT, "R69_scope.png"))
-    print("wrote R69_scope.png")
+    img.save(os.path.join(OUT, "R70_scope.png"))
+    print("wrote R70_scope.png")
 
 
 def render_scope_chtab():
@@ -318,13 +319,141 @@ def render_scope_chtab():
                   fill=ACCENT, outline=TEXT)
         text(d, (W - 92, sy + 4), "0.00 V", MONO(11))
         y += 126
-    img.save(os.path.join(OUT, "R69_scope_chtab.png"))
-    print("wrote R69_scope_chtab.png")
+    img.save(os.path.join(OUT, "R70_scope_chtab.png"))
+    print("wrote R70_scope_chtab.png")
 
 
 # =====================================================================
 # 2) THE DIGITAL WINDOW (DigitalScope/LogicAnalyzer, R66)
 # =====================================================================
+
+
+def render_fft():
+    """R70: the FFT Analyzer with the scope's dock pattern - the option decks
+    live in a dockable RIGHT panel; SPECTRUM + WAVEFORM own the centre."""
+    import math as _m
+    W, H = 1280, 900
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+
+    # --- command strip (top): Options toggle + dock buttons ---
+    button(d, (10, 10, 122, 44), "\u2630 Options", FONTB(11))
+    text(d, (134, 27), "Dock:", FONT(11), fill=TEXT_DIM, anchor="lm")
+    bx = 172
+    for label, hot in [("\u25C0", False), ("\u25B6", True), ("\u25B2", False), ("\u25BC", False)]:
+        button(d, (bx, 10, bx + 38, 44), label, FONTB(12), highlight=hot)
+        bx += 41
+
+    # --- bottom: MEASUREMENTS / EDIT DIFF ---
+    mh = 132
+    mrect = (10, H - 10 - mh, W - 10, H - 10)
+    groupbox(d, mrect, "MEASUREMENTS / EDIT DIFF")
+    cols = [mrect[0] + 14, 340, 560, 800, 1020]
+    heads = ["metric", "original", "edited", "delta", "note"]
+    for cx, htxt in zip(cols, heads):
+        text(d, (cx, mrect[1] + 26), htxt, FONTB(10), fill=TEXT_DIM)
+    rows = [
+        ("bins touched", "0", "42", "+42", "mask low-pass 1500 Hz"),
+        ("Vpp", "2.00 V", "1.61 V", "-0.39 V", "edit passband ripple"),
+        ("THD", "3.1 %", "2.2 %", "-0.9 %", "fundamental kept, harmonics cut"),
+        ("IFFT round-trip", "-", "0.4 mV rms", "-", "window-compensated residual"),
+    ]
+    yy = mrect[1] + 46
+    for r in rows:
+        for cx, cell in zip(cols, r):
+            text(d, (cx, yy), cell, FONT(10), fill=TEXT if cell != "-" else TEXT_DIM)
+        yy += 19
+
+    # --- R70: dockable options panel, RIGHT, 340 wide ---
+    panel_w = 340
+    ox0, ox1 = W - 10 - panel_w, W - 10
+    oy0, oy1 = 54, mrect[1] - 10
+    rr(d, (ox0, oy0, ox1, oy1), 3, fill=SURFACE, outline=BORDER)
+
+    # deck 1: SOURCE / ANALYSIS
+    g1 = (ox0 + 8, oy0 + 8, ox1 - 8, oy0 + 8 + 168)
+    groupbox(d, g1, "SOURCE / ANALYSIS")
+    rr(d, (g1[0] + 1, g1[1] + 1, g1[2] - 1, g1[3] - 1), 5, fill=SURFACE)
+    button(d, (g1[0] + 10, g1[1] + 24, g1[0] + 108, g1[1] + 52), "Demo signal", FONT(10))
+    button(d, (g1[0] + 116, g1[1] + 24, g1[0] + 224, g1[1] + 52), "Open .enfcap\u2026", FONT(10))
+    text(d, (g1[0] + 10, g1[1] + 62), "Window:", FONT(10), fill=TEXT_DIM)
+    rr(d, (g1[0] + 66, g1[1] + 58, g1[0] + 168, g1[1] + 80), 2, fill=SURFACE_ALT, outline=BORDER)
+    text(d, (g1[0] + 74, g1[1] + 63), "Hann", FONT(10))
+    text(d, (g1[0] + 176, g1[1] + 62), "Block:", FONT(10), fill=TEXT_DIM)
+    rr(d, (g1[0] + 224, g1[1] + 58, g1[0] + 306, g1[1] + 80), 2, fill=SURFACE_ALT, outline=BORDER)
+    text(d, (g1[0] + 232, g1[1] + 63), "16384", FONT(10))
+    button(d, (g1[0] + 10, g1[1] + 90, g1[0] + 94, g1[1] + 118), "Analyze", FONTB(10), highlight=True)
+    rr(d, (g1[0] + 104, g1[1] + 90, g1[0] + 190, g1[1] + 118), 2, fill=SURFACE_ALT, outline=BORDER)
+    text(d, (g1[0] + 112, g1[1] + 95), "native FFTA", FONT(10))
+    text(d, (g1[0] + 10, g1[1] + 126),
+         "every number is measured on real samples \u2014 honest metrology",
+         FONT(9), fill=TEXT_DIM)
+
+    # deck 2: SPECTRUM EDITOR
+    g2 = (ox0 + 8, g1[3] + 10, ox1 - 8, oy1 - 10)
+    groupbox(d, g2, "SPECTRUM EDITOR \u2014 FFTA-aligned masks \u00b7 bin editing \u00b7 IFFT")
+    rr(d, (g2[0] + 1, g2[1] + 1, g2[2] - 1, g2[3] - 1), 5, fill=SURFACE)
+    text(d, (g2[0] + 10, g2[1] + 26), "Mask:", FONT(10), fill=TEXT_DIM)
+    rr(d, (g2[0] + 52, g2[1] + 22, g2[0] + 140, g2[1] + 44), 2, fill=SURFACE_ALT, outline=BORDER)
+    text(d, (g2[0] + 60, g2[1] + 27), "low-pass", FONT(10))
+    text(d, (g2[0] + 10, g2[1] + 56), "cutoff (Hz):", FONT(10), fill=TEXT_DIM)
+    rr(d, (g2[0] + 82, g2[1] + 52, g2[0] + 140, g2[1] + 74), 2, fill=SURFACE_ALT, outline=BORDER)
+    text(d, (g2[0] + 90, g2[1] + 57), "1500", FONT(10))
+    text(d, (g2[0] + 10, g2[1] + 86), "shape:", FONT(10), fill=TEXT_DIM)
+    rr(d, (g2[0] + 60, g2[1] + 82, g2[0] + 160, g2[1] + 104), 2, fill=SURFACE_ALT, outline=BORDER)
+    text(d, (g2[0] + 68, g2[1] + 87), "ideal-brick", FONT(10))
+    text(d, (g2[0] + 10, g2[1] + 116), "bin f (Hz):", FONT(10), fill=TEXT_DIM)
+    rr(d, (g2[0] + 76, g2[1] + 112, g2[0] + 134, g2[1] + 134), 2, fill=SURFACE_ALT, outline=BORDER)
+    text(d, (g2[0] + 84, g2[1] + 117), "2000", FONT(10))
+    text(d, (g2[0] + 146, g2[1] + 116), "amp:", FONT(10), fill=TEXT_DIM)
+    rr(d, (g2[0] + 184, g2[1] + 112, g2[0] + 242, g2[1] + 134), 2, fill=SURFACE_ALT, outline=BORDER)
+    text(d, (g2[0] + 192, g2[1] + 117), "-12.0", FONT(10))
+    button(d, (g2[0] + 10, g2[1] + 144, g2[0] + 130, g2[1] + 172), "Apply edit", FONTB(10))
+    button(d, (g2[0] + 138, g2[1] + 144, g2[0] + 250, g2[1] + 172), "IFFT round-trip", FONT(10))
+
+    # splitter between centre and panel
+    d.rectangle((ox0 - 8, oy0, ox0 - 4, oy1), fill=(58, 58, 66))
+
+    # --- centre: the two charts own the window now ---
+    cx0, cx1 = 10, ox0 - 10
+    split_y = oy0 + int((oy1 - oy0) * 0.58)
+    sc = (cx0, oy0, cx1, split_y - 4)
+    rr(d, sc, 3, fill=CHART_BG, outline=BORDER)
+    for gx in range(sc[0] + 40, sc[2], 60):
+        d.line((gx, sc[1] + 8, gx, sc[3] - 8), fill=GRID)
+    for gy in range(sc[1] + 20, sc[3], 44):
+        d.line((sc[0] + 8, gy, sc[2] - 8, gy), fill=GRID)
+    for k, db in enumerate([0, -20, -40, -60, -80]):
+        text(d, (sc[0] + 10, sc[1] + 18 + k * 44), str(db), FONT(9), fill=TEXT_DIM)
+    pts_o, pts_e = [], []
+    for i in range(sc[0] + 30, sc[2] - 20, 4):
+        t = (i - sc[0]) / (sc[2] - sc[0])
+        pts_o.append((i, sc[3] - 30 - 90 * (_m.exp(-((t - 0.18) ** 2) / 0.004) + 0.55 * _m.exp(-((t - 0.54) ** 2) / 0.01) + 0.3 * _m.exp(-((t - 0.9) ** 2) / 0.02))))
+        pts_e.append((i, sc[3] - 30 - 90 * (_m.exp(-((t - 0.18) ** 2) / 0.004) + 0.12 * _m.exp(-((t - 0.54) ** 2) / 0.01))))
+    d.line(pts_o, fill=(0, 200, 216), width=1)
+    d.line(pts_e, fill=ACCENT, width=2)
+    text(d, (sc[0] + 12, sc[1] + 4), "SPECTRUM dB \u2014 orange: current (edited) \u00b7 cyan: original", FONTB(10), fill=TEXT)
+    button(d, (sc[2] - 128, sc[1] + 10, sc[2] - 12, sc[1] + 36), "\u2315 fit  \u00b1 zoom", FONT(9))
+
+    d.rectangle((cx0, split_y, cx1, split_y + 6), fill=(58, 58, 66))
+
+    wc = (cx0, split_y + 10, cx1, oy1)
+    rr(d, wc, 3, fill=CHART_BG, outline=BORDER)
+    for gx in range(wc[0] + 40, wc[2], 60):
+        d.line((gx, wc[1] + 8, gx, wc[3] - 8), fill=GRID)
+    for gy in range(wc[1] + 16, wc[3], 36):
+        d.line((wc[0] + 8, gy, wc[2] - 8, gy), fill=GRID)
+    mid = (wc[1] + wc[3]) // 2
+    pts_w = [(i, mid - 52 * _m.sin((i - wc[0]) * 0.05) * (1 if (i - wc[0]) % 400 < 300 else 0.25)) for i in range(wc[0] + 20, wc[2] - 20, 3)]
+    d.line(pts_w, fill=(0, 200, 216), width=1)
+    pts_w2 = [(i, mid + 40 - 34 * _m.sin((i - wc[0]) * 0.05)) for i in range(wc[0] + 20, wc[2] - 20, 3)]
+    d.line(pts_w2, fill=ACCENT, width=1)
+    text(d, (wc[0] + 12, wc[1] + 4), "WAVEFORM \u2014 cyan: analyzed \u00b7 orange: edited reconstruction (IFFT round-trip)", FONTB(10), fill=TEXT)
+
+    img.save(os.path.join(OUT, "R70_fft.png"))
+    print("wrote R70_fft.png")
+
+
 def render_digital():
     W, H = 1240, 800
     img = Image.new("RGB", (W, H), BG)
@@ -406,11 +535,12 @@ def render_digital():
     for hx in (vw0, vw1):
         d.rectangle((hx - 3, oy0 + 8, hx + 3, oy0 + 66), fill=ACCENT)
 
-    img.save(os.path.join(OUT, "R69_digital.png"))
-    print("wrote R69_digital.png")
+    img.save(os.path.join(OUT, "R70_digital.png"))
+    print("wrote R70_digital.png")
 
 
 if __name__ == "__main__":
     render_scope()
     render_scope_chtab()
     render_digital()
+    render_fft()
