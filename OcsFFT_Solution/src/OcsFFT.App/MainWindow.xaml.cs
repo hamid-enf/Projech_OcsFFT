@@ -62,6 +62,10 @@ namespace Enf.OcsFFT.App
             BuildInstrumentRail();
             Workbench.Current.BusyChanged += OnWorkbenchBusyChanged;
 
+            // R84 (stage 7.6): restore the saved touch mode (larger hit
+            // targets) — its style dictionary merges AFTER the theme.
+            ApplyTouchMode(_config.Appearance.TouchMode);
+
             // ---- send history (owned by the active profile) ----
             _history = new SendHistory(_config.Commands.HistoryLimit);
 
@@ -425,10 +429,53 @@ namespace Enf.OcsFFT.App
             {
                 Source = new Uri("Themes/" + (theme == ThemeMode.Light ? "Light" : "Dark") + ".xaml", UriKind.Relative)
             });
+            // R84: touch mode must survive a theme switch — re-merge it on top.
+            if (_config.Appearance.TouchMode) ApplyTouchMode(true);
             // Re-render: the terminal carries theme-dependent brushes in its runs.
             Terminal.ApplyOptions(_config.Terminal, forceRerender: true);
             OnConnectionStateChanged(_service.State);
             UpdateEditionUi();
+        }
+
+        // ------------------------------------------------------------------
+        // R84 (stage 7.6): touch mode — LARGER HIT TARGETS. Implicit styles
+        // derived IN CODE from the CURRENT theme's implicit styles and merged
+        // after the theme dictionary so they win lookup. (Built in code
+        // because a BasedOn StaticResource cannot cross ResourceDictionary
+        // FILES — a separate Themes/Touch.xaml could not see the theme.)
+        // Buttons also gain finger-sized padding; everything else keeps its
+        // theme look and just grows to a 40 px minimum height.
+        // ------------------------------------------------------------------
+        private ResourceDictionary _touchDictionary;
+
+        private void ApplyTouchMode(bool enabled)
+        {
+            if (_touchDictionary != null)
+            {
+                Application.Current.Resources.MergedDictionaries.Remove(_touchDictionary);
+                _touchDictionary = null;
+            }
+            if (!enabled) return;
+            var touch = new ResourceDictionary();
+            AddTouchStyle(touch, typeof(Button), new Thickness(14, 8, 14, 8));
+            AddTouchStyle(touch, typeof(CheckBox), null);
+            AddTouchStyle(touch, typeof(ComboBox), null);
+            AddTouchStyle(touch, typeof(TextBox), null);
+            _touchDictionary = touch;
+            Application.Current.Resources.MergedDictionaries.Add(touch);
+        }
+
+        private static void AddTouchStyle(ResourceDictionary target, Type controlType, Thickness? padding)
+        {
+            Style baseStyle = Application.Current.TryFindResource(controlType) as Style;
+            if (baseStyle == null) return;
+            var style = new Style(controlType, baseStyle);
+            style.Setters.Add(new Setter(Control.MinHeightProperty, 40.0));
+            if (padding != null)
+            {
+                style.Setters.Add(new Setter(Control.PaddingProperty, padding.Value));
+            }
+            target[controlType] = style;
         }
 
         // ==================================================================

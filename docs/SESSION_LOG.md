@@ -2123,6 +2123,31 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.99 — 2026-09-19 — "R84: stage 7.6 closed — touch mode, pinch, minimums. PHASE 7 COMPLETE"
+
+**ENF's verdict on R83:** "خب اکییه — بریم ادامه" (approved; continue per the roadmap → stage 7.6, the last of phase 7).
+
+**Done**
+1. **Touch mode toggle (Settings → Appearance):** `AppearanceSettings.TouchMode` (persisted as `touch_mode`, loaded/saved by the dialog). `MainWindow.ApplyTouchMode` builds implicit styles IN CODE — `new Style(type, currentThemeImplicitStyle)` + MinHeight 40 (+ button padding) — and merges the dictionary AFTER the theme so lookup wins. The in-code route is the lesson here: a separate `Themes/Touch.xaml` could NOT work because `BasedOn="{StaticResource {x:Type Button}}"` cannot resolve across ResourceDictionary FILES (the dictionary is parsed standalone; Dark.xaml's own PrimaryButton works only because it references a style defined earlier in the SAME file). Re-merged on every `ApplyTheme` (theme switches keep it); restored in the ctor at startup.
+2. **Pinch-zoom (the R67 deferral, delivered):** `ManipulationDelta` on the SciChart surface of SimpleLineChart + DigitalLaneChart (touch-only — WPF never raises it for the mouse): horizontal two-finger pinch → `NavZoom(1/scale)` around the viewport centre (fingers apart = zoom in). Covers scope, FFT, SignalLab, Arb, spectrogram slice, LA and digital scope. Vertical (V/div) pinch deliberately not faked — SimpleLineChart has no Y-zoom machinery; honest note, phase-8 candidate.
+3. **Responsive audit:** Oscilloscope (1024×640), SignalLab + DigitalScope (960×600) gained the MinWidth/MinHeight the other four windows already had. Everything else was already shell-passed by 7.0/7.1 (dockable decks, bounded tables, collapsible options).
+4. **Knob:** nothing to do — R65 already takes touch drags via WPF touch-to-mouse promotion.
+5. **Detached layout:** the R78/R79 tear-off/redock IS the current behavior; cross-session layout persistence recorded as a phase-8 candidate.
+6. Verification: minidom ×4, static_checks 23/23, verify71 green, BOM sweep ×9. BuildInfo → R84 (`phase 7 complete`).
+
+**Risks / known gaps**
+- No compiler in the sandbox; hand-audited. The touch-style route uses only core WPF APIs (Style/Setter/ResourceDictionary indexer) — the same family as the R82 lesson's safest corners.
+- Pinch depends on the SciChart surface not swallowing touch before WPF manipulation starts; if a device shows no pinch, the wheel/toolbar still cover zoom (report → next round).
+- Touch mode resizes implicit-styled controls only; explicitly-styled/local-MinWidth controls keep their own sizes (the ZoomToolbar was already ≥ 40×36 by design).
+
+**Phase 7 ledger (R65–R84, twenty rounds):** knobs/drawer/detach/zoom (7.0) · real navigation + overview (R66) · dock panels everywhere (7.0/7.1) · quick-measure chips + keyboard map + header-drag docking (7.1) · recipe chips + big previews + Arb splitter (7.2) · FFT chips + Δf cursors + tear-off (7.3) · decode LOD + table↔chart sync + filter/export (7.4) · spectrum slice + zoom-linked axes + colormaps (7.5) · live-ring fix (R83) · touch mode + pinch + minimums (7.6). Four build-fix rounds (R66a, R77, R79, R82) each left a permanent static check behind (now 23). Next: Phase 8 — robustness & data-flow hardening (the UI smoke harness for the fixed-length-array class is the standing candidate).
+
+**Next session should**
+1. ENF: Rebuild → Settings → Appearance → tick "Touch mode" → OK: buttons/boxes/combos app-wide grow to 40 px (theme switch keeps them; untick restores) → on a touchscreen: two-finger pinch on the scope/LA time axis → shrink the Oscilloscope/SignalLab/DigitalScope windows: sane minimums, decks collapse. Self-test 821/0.
+2. Arena: Phase 8 kickoff (roadmap workbench: real-time simulated streams, fault injection, decoder fuzzing, crash-safe UX — and the UI smoke harness).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

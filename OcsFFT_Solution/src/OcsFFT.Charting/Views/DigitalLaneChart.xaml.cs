@@ -109,6 +109,9 @@ namespace Enf.OcsFFT.Charting.Views
             // R66: navigation wiring (axis echo detection + overview input)
             // and the 4 Hz overview refresh (region/envelope/minimap).
             WireNavigation();
+            // R84 (stage 7.6): touch PINCH — two fingers drive the time axis.
+            Chart.IsManipulationEnabled = true;
+            Chart.ManipulationDelta += OnChartPinch;
             _overviewTimer.Interval = TimeSpan.FromMilliseconds(250);
             _overviewTimer.Tick += OnOverviewTimer;
             _overviewTimer.Start();
@@ -619,6 +622,21 @@ namespace Enf.OcsFFT.Charting.Views
             ((NumericAxis)Chart.XAxis).AutoRange = AutoRange.Always;
             EventHandler fit = ViewFit;
             if (fit != null) fit(this, EventArgs.Empty);
+        }
+
+
+        // R84 (stage 7.6): touch pinch on the time axis — the Keysight
+        // gesture. Fingers APART (scale > 1) zooms in, pinch-together zooms
+        // out, around the viewport centre. WPF raises ManipulationDelta for
+        // TOUCH only; mouse users keep the wheel / rubber band / toolbar.
+        private void OnChartPinch(object sender, ManipulationDeltaEventArgs e)
+        {
+            double scale = e.DeltaManipulation.Scale.X;
+            if (scale > 0.2 && scale < 5.0 && Math.Abs(scale - 1.0) > 0.01)
+            {
+                NavZoom(1.0 / scale);
+            }
+            e.Handled = true;
         }
 
         private void NavZoom(double factor)

@@ -101,6 +101,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <Label Grid.Row="0" Content="Theme" />
@@ -111,6 +112,11 @@
 
                     <Label Grid.Row="1" Content="UI font size" />
                     <TextBox Grid.Row="1" x:Name="FontBox" HorizontalAlignment="Left" Width="70" />
+
+                    <!-- R84 (stage 7.6): touch mode — larger hit targets. -->
+                    <Label Grid.Row="2" Content="Touch mode" />
+                    <CheckBox Grid.Row="2" Grid.Column="1" x:Name="TouchCheck" VerticalAlignment="Center"
+                              Content="Larger hit targets for fingers — buttons, boxes and combos grow to 40 px" />
                 </Grid>
             </TabItem>
 

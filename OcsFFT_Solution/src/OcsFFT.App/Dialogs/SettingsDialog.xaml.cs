@@ -77,6 +77,7 @@ namespace Enf.OcsFFT.App.Dialogs
             // ---- Appearance ----
             ThemeCombo.SelectedIndex = config.Appearance.Theme == ThemeMode.Light ? 1 : 0;
             FontBox.Text = config.Appearance.FontSize.ToString(CultureInfo.InvariantCulture);
+            TouchCheck.IsChecked = config.Appearance.TouchMode;
 
             // ---- Performance ----
             HardwareText.Text = _hardware.Describe();
@@ -153,6 +154,7 @@ namespace Enf.OcsFFT.App.Dialogs
             ThemeMode newTheme = ThemeCombo.SelectedIndex == 1 ? ThemeMode.Light : ThemeMode.Dark;
             _config.Appearance.Theme = newTheme;
             _config.Appearance.FontSize = ParseDouble(FontBox.Text, _config.Appearance.FontSize, 8, 40);
+            _config.Appearance.TouchMode = TouchCheck.IsChecked == true;
 
             _config.Performance.Tier = SelectedTier();
 

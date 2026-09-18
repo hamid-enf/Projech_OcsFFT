@@ -143,6 +143,8 @@ namespace Enf.OcsFFT.Core
         public double WindowWidth = 1180;
         public double WindowHeight = 760;
         public bool WindowMaximized;
+        /// <summary>R84 (stage 7.6): touch mode — larger hit targets app-wide.</summary>
+        public bool TouchMode;
 
         public AppearanceSettings Clone()
         {
@@ -164,7 +166,8 @@ namespace Enf.OcsFFT.Core
                 { "window_top", WindowTop },
                 { "window_width", WindowWidth },
                 { "window_height", WindowHeight },
-                { "window_maximized", WindowMaximized }
+                { "window_maximized", WindowMaximized },
+                { "touch_mode", TouchMode }
             };
         }
 
@@ -186,6 +189,7 @@ namespace Enf.OcsFFT.Core
             a.WindowWidth = SettingsClamp.Clamp(Dicts.AsDouble(dict, "window_width", 1180), 400, 16384);
             a.WindowHeight = SettingsClamp.Clamp(Dicts.AsDouble(dict, "window_height", 760), 300, 16384);
             a.WindowMaximized = Dicts.AsBool(dict, "window_maximized", false);
+            a.TouchMode = Dicts.AsBool(dict, "touch_mode", false);
             return a;
         }
     }

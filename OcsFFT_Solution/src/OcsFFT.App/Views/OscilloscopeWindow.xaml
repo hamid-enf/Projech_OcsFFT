@@ -4,7 +4,7 @@
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
         Title="Oscilloscope — CH1..CH4"
-        Width="1240" Height="800"
+        Width="1240" Height="800" MinWidth="1024" MinHeight="640"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Style="{DynamicResource WindowStyle}">
