@@ -8966,6 +8966,15 @@ namespace Enf.OcsFFT.Core
             for (int i = 101; i < 200; i++) x[i] = 1.0;
             return x;
         }
+
+        // R101b: this helper is PRIVATE PER CLASS (the standing rule) — the
+        // first R101 build failed because MeasurementTests used MathEngine-
+        // Tests' private Near (catch #9: 13 CS0103s in Core, every metadata
+        // and XAML error downstream of that one miss).
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
     }
 
 }

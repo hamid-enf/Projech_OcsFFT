@@ -2456,6 +2456,12 @@ Sandbox discipline: static **25/25**, verify71 green (tag → R98), BOMs on both
 **Next session should:** ENF runs the stack (R96–R101; the R100b sqrt fix is in) — close the exe, clean bin/obj, Rebuild x64, Run self-test; expecting **1052/0** = 1019 + 33 measurements. On green: the UI adoption round (the scope's math channel over the R100 engine + the statistics panel over the R101 engine), then 1.5 History Mode + Segmented Memory.
 
 ---
+
+## Session 3.118 — 2026-09-19 — "R101b: the missing Near — catch #9, and reading a build-error cascade"
+
+**The R101 build failed on the user machine. One root cause, twenty downstream errors — the R73 taxonomy held.** The paste: 13 × `The name 'Near' does not exist in the current context`, 6 × `Metadata file … could not be found` (Core ×4, Licensing, Transport), 7 × `The tag 'DigitalLaneChart'/'SimpleHeatmapChart'/'SimpleLineChart' does not exist in XML namespace …Charting`. Root: `Near` was defined PRIVATE in `MathEngineTests` (R100) and `MeasurementTests` (R101) used it 14 times without defining its own — the per-class-private-helper rule, violated by the very author who recorded it. Core (where SelfTestCases.cs lives) failed to compile → no Core.dll → the metadata errors in every Core-referencing project → Charting absent → the App XAML tag errors. Fix: the private `Near` helper added to `MeasurementTests` (with a comment recording the catch). No production code was touched — the failure was test-code only, and the cascade was noise, not six more bugs. **Clean-rebuild guide (the failed build left partial outputs): close the app → delete `bin`/`obj` under every `src` project (or Clean Solution) → Rebuild (x64) → Run; expecting 1052/0.**
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
