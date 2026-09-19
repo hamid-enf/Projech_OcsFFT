@@ -2652,6 +2652,14 @@ Static **30/30**, verify71 green (tag → R104c). **If any error remains after a
 **Next session should:** the ENF confirming run (1111/0 + the session round-trip + Settings without the language combo). Then **EPOCH 2 OPENS**: 2.1 `IAcquisitionDevice` + Simulation/File backends, with the sensor-profile/units model (2.7, the R108 scan's highest-leverage item) designed in from the first interface draft.
 
 ---
+
+## Session 3.135 — 2026-09-19 — "R111b: catch #14 — the corpus byte-layout assert was off by one"
+
+**ENF's run: 1110/1 — 12/13 corpus checks green, the byte-layout check red. Root cause in one line: the v1 magic is SEVEN bytes (header length at 7, payload at 11); the assert was written with the SESSION container's 12 (an 8-byte magic) — a transcription slip between two formats of the same family, MY assert wrong, the file correct (8386 = 7+4+375+8000, verified before touching anything).**
+
+The fix follows the loader's own round-17 discipline: the check now DERIVES every offset from `CaptureFile.Magic.Length` (magic end, header-length position, payload start) instead of hardcoding integers — the same bug class cannot recur in the test. Expected run: **1111/0**. No product code touched; the other 12 checks had already proven the fixture and the loader end-to-end (every load re-verifies the checksum).
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

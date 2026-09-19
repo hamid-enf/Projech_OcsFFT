@@ -9598,10 +9598,18 @@ namespace Enf.OcsFFT.Core
                 "session fixture: config scalars + the result pass tri-state");
 
             // ---- byte layout: the container discipline on disk ------------
+            // R111b (catch #14): the offsets are DERIVED from Magic.Length —
+            // the v1 magic is SEVEN bytes (payload at 11), but this check was
+            // first written with the session container's 12 (an 8-byte magic)
+            // and demanded one byte too many. The FILE was correct; the assert
+            // was off by one. Derived offsets can never drift again (the
+            // round-17 loader lesson, now applied to the test side too).
             byte[] raw = File.ReadAllBytes(Path.Combine(dir, "sine_1khz.enfcap"));
-            SelfTest.Check(raw.Length >= 12 && raw[0] == (byte)'E' && raw[6] == (byte)'1'
-                && raw.Length == 12 + BitConverter.ToInt32(raw, 7) + 8000,
-                "byte layout: magic + int32 header length at 7 + 8000-byte payload (1000 doubles)");
+            int magicLength = CaptureFile.Magic.Length;
+            SelfTest.Check(raw.Length >= magicLength + 4
+                && raw[0] == (byte)'E' && raw[magicLength - 1] == (byte)'1'
+                && raw.Length == magicLength + 4 + BitConverter.ToInt32(raw, magicLength) + 8000,
+                "byte layout: magic + int32 header length right after it + 8000-byte payload (1000 doubles) — offsets derived from Magic.Length");
         }
 
         private static bool Near(double actual, double expected)
