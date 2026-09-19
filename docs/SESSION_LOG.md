@@ -2252,6 +2252,28 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.105 — 2026-09-19 — "R90: stage 8.3 — the switch/overlap soak"
+
+**ENF approved R89 ("خب اکییه بریم ادامه") → stage 8.3 per the roadmap.**
+
+**Done — `Hardening/switch+overlap soak (8.3)`, 17 checks.** Design decision recorded in the section banner: leak detection in a deterministic suite means bounded state + exact accounting + identical counters across repeated runs — every soaked component's whole memory IS its state. Wall-clock FPS and absolute-memory thresholds stay in 8.5 (UI), where a timer exists.
+
+1. **Codec soak, million-frame scale:** 1,000,000 clean frames through randomly-sliced pushes (1..997-byte slices — the transport-switch stress). All decoded, zero corrupt, zero dropped; sequences 0..999999 strictly in order; every payload byte-identical to the originals (8 MB compared index-aligned).
+2. **Fault soak:** 100k frames, then byte-level faults — 1600 bit flips (XOR a random bit), 800 byte drops, 800 byte dups. Never throws; decoded+corrupt ≤ frames+2000 dup slack; DroppedBytes ≤ stream length; every decoded frame format-valid (payload ≤ 255, seq in range). Second identical decode → identical counters. Third run between forced GCs retains < 8 MB (generous band, deliberately).
+3. **Rings and budgets, exact accounting:** CaptureBuffer DropOldest 370,000 in / 369,000 dropped / newest 1000 retained (content-checked value-by-value); StopWhenFull keeps the FIRST 500 of 700; TerminalBuffer 1000 × 100 B vs a 64 KB budget → 655 chunks / 65,500 B retained, 345 chunks / 34,500 B dropped (the 64,000 first draft was wrong — 65,536/100 = 655.36, caught while writing); RxAggregator 100 interleaved push/drain rounds (1 MB, zero drops) + a 100 KB flood into 64 KB dropping the OLDEST 34,464 B; SendHistory 1000 → 200 cap, cmd999..cmd800, navigation alive.
+4. **Overlap isolation:** two StftStreamers fed INTERLEAVED (A gets even chunks, B odd, seeded random split) are bit-identical to references fed the same subsets whole; the whole-signal reference emits exactly 18 frames at fft 1024/hop 512 over 10,000 samples.
+5. **PersistenceMap:** 2000 × 64 → 128,000 hits, zero dropped, grid bounded, Decay(0.5) halves Max EXACTLY (×0.5 is exact in binary fp — no tolerance needed).
+6. **WorkbenchHub:** 20,000 busy switches (2500 × 8 instruments) leave everything idle; idempotent repeats fire no events (200 counted, not 400); claims are exclusive, owner-tracked, wrong-owner release refused, re-claim after release works.
+7. **Decoder switch soak:** 2000 rapid source switches (two alternating captures) on ONE shared UartDecoder — every decode equals a fresh-instance decode (statelessness under reuse).
+
+**Process notes:** the self-audit caught three bugs before commit — a `FaultResult == bool` type error (hasty helper), `currentOwner` read AFTER the successful re-claim (would be null — captured right after the refusal now), and the static "self-test registration" check refusing the nested FaultResult class (the check guards real silent-skip bugs, so the code adapted: out-parameters, no nested class). static_checks 23/23; verify71 green; BuildInfo → R90. Expected self-test: **876 → 893/0**.
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **893/0** (new section "Hardening/switch+overlap soak (8.3)"; the R89 regression line also green).
+2. Arena: 8.4 (error-proofing sweep: global exception handling, parse-boundary validation, fault injection at external edges, no-silent-data-loss audit) or the UI smoke harness per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

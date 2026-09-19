@@ -101,6 +101,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Streams/FrameCodec", FrameCodecTests.Run);
             RunCase("Streams/StreamSimulator", StreamSimulatorTests.Run);
             RunCase("Hardening/decoder fuzz", DecoderFuzzTests.Run);
+            RunCase("Hardening/soak", SoakTests.Run);
 
             var result = new SelfTestResult
             {

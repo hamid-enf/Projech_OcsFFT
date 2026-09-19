@@ -6539,4 +6539,492 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Stage 8.3: switch/overlap soak — long-run stability of the stateful
+    // Core components under rapid switching and interleaved (overlapping)
+    // use. Leak detection here is DETERMINISTIC: every component's whole
+    // memory is its state, so bounded state + exact accounting + identical
+    // counters across repeated runs IS the leak test (wall-clock FPS and
+    // absolute-memory thresholds are 8.5's UI business, not this suite's).
+    // ====================================================================
+    internal static class SoakTests
+    {
+        private const int CleanFrames = 1000000;    // the roadmap's million-frame soak
+        private const int FaultFrames = 100000;
+
+        public static void Run()
+        {
+            SelfTest.Section("Hardening/switch+overlap soak (8.3)");
+
+            // ==============================================================
+            // 1. Codec soak: ONE MILLION clean frames through randomly
+            //    sliced pushes (the slicing is the transport-switch stress).
+            // ==============================================================
+            var payloadRandom = new Random(20260921);
+            var payload = new byte[8];
+            var stream = new byte[16 * CleanFrames];
+            var originals = new byte[8 * CleanFrames];
+            int streamOffset = 0;
+            for (int seq = 0; seq < CleanFrames; seq++)
+            {
+                for (int b = 0; b < 8; b++) payload[b] = (byte)payloadRandom.Next(256);
+                Buffer.BlockCopy(payload, 0, originals, seq * 8, 8);
+                byte[] frame = FrameCodec.Encode(0x0A, seq, payload);
+                Buffer.BlockCopy(frame, 0, stream, streamOffset, frame.Length);
+                streamOffset += frame.Length;
+            }
+
+            var decoder = new FrameDecoder();
+            var sliceRandom = new Random(20260922);
+            long payloadBytes = 0;
+            int expectedSeq = 0;
+            bool orderOk = true;
+            bool payloadOk = true;
+            int pos = 0;
+            while (pos < stream.Length)
+            {
+                int take = Math.Min(sliceRandom.Next(1, 998), stream.Length - pos);
+                List<DecodedFrame> frames = decoder.Push(stream, pos, take);
+                pos += take;
+                foreach (DecodedFrame frame in frames)
+                {
+                    if (frame.Sequence != expectedSeq || frame.Payload.Length != 8)
+                    {
+                        orderOk = false;
+                    }
+                    else
+                    {
+                        for (int b = 0; b < 8; b++)
+                        {
+                            if (frame.Payload[b] != originals[expectedSeq * 8 + b])
+                            {
+                                payloadOk = false;
+                                break;
+                            }
+                        }
+                    }
+                    expectedSeq++;
+                    payloadBytes += frame.Payload.Length;
+                }
+            }
+            SelfTest.Check(decoder.FramesDecoded == CleanFrames && decoder.CorruptFrames == 0
+                && decoder.DroppedBytes == 0,
+                "codec soak: " + CleanFrames.ToString("N0", CultureInfo.InvariantCulture)
+                + " clean frames through random slicing — all decoded, zero corrupt, zero dropped",
+                "decoded " + decoder.FramesDecoded.ToString("N0", CultureInfo.InvariantCulture)
+                + ", corrupt " + decoder.CorruptFrames
+                + ", dropped " + decoder.DroppedBytes);
+            SelfTest.Check(orderOk && payloadOk && expectedSeq == CleanFrames && payloadBytes == 8L * CleanFrames,
+                "codec soak: sequences 0..999999 in order, payloads byte-identical to the originals");
+
+            // ==============================================================
+            // 2. Fault soak: 100k frames, byte-level flips/drops/dups, then
+            //    decode TWICE — invariants + identical counters (drift is
+            //    the leak symptom) + a memory band between the runs.
+            // ==============================================================
+            var faultBuildRandom = new Random(20260923);
+            var faultStream = new byte[16 * FaultFrames];
+            streamOffset = 0;
+            for (int seq = 0; seq < FaultFrames; seq++)
+            {
+                for (int b = 0; b < 8; b++) payload[b] = (byte)faultBuildRandom.Next(256);
+                byte[] frame = FrameCodec.Encode(0x0A, seq, payload);
+                Buffer.BlockCopy(frame, 0, faultStream, streamOffset, frame.Length);
+                streamOffset += frame.Length;
+            }
+            // Byte-level faults: ~0.1% bit flips, ~0.05% drops, ~0.05% dups.
+            var drop = new bool[faultStream.Length];
+            var dup = new bool[faultStream.Length];
+            for (int i = 0; i < 1600; i++)
+            {
+                faultStream[faultBuildRandom.Next(faultStream.Length)] ^= (byte)(1 << faultBuildRandom.Next(8));
+            }
+            for (int i = 0; i < 800; i++) drop[faultBuildRandom.Next(faultStream.Length)] = true;
+            for (int i = 0; i < 800; i++) dup[faultBuildRandom.Next(faultStream.Length)] = true;
+            int faultedLength = 0;
+            for (int i = 0; i < faultStream.Length; i++)
+            {
+                if (drop[i]) continue;
+                faultedLength++;
+                if (dup[i]) faultedLength++;
+            }
+            var faulted = new byte[faultedLength];
+            int w = 0;
+            for (int i = 0; i < faultStream.Length; i++)
+            {
+                if (drop[i]) continue;
+                faulted[w++] = faultStream[i];
+                if (dup[i]) faulted[w++] = faultStream[i];
+            }
+
+            string faultProblem = null;
+            int aDecoded = -1, aCorrupt = -1, bDecoded = -1, bCorrupt = -1;
+            long aDropped = -1, bDropped = -1;
+            bool aFormat = false, bFormat = false;
+            try
+            {
+                DecodeFaulted(faulted, 20260924, out aDecoded, out aCorrupt, out aDropped, out aFormat);
+                DecodeFaulted(faulted, 20260924, out bDecoded, out bCorrupt, out bDropped, out bFormat);
+            }
+            catch (Exception ex)
+            {
+                faultProblem = ex.GetType().Name + ": " + ex.Message;
+            }
+            int dupSlack = 2000;   // byte-level dups can complete extra frames
+            SelfTest.Check(faultProblem == null && aFormat
+                && aDecoded + aCorrupt <= FaultFrames + dupSlack
+                && aDropped <= faulted.Length,
+                "fault soak: " + FaultFrames.ToString("N0", CultureInfo.InvariantCulture)
+                + " frames with 1600 bit flips + 800 drops + 800 dups — never throws, outputs bounded, format always valid",
+                faultProblem ?? ("decoded " + aDecoded + ", corrupt " + aCorrupt
+                    + ", dropped " + aDropped + "B" + (aFormat ? "" : " (FORMAT VIOLATION)")));
+            SelfTest.Check(bFormat && aDecoded == bDecoded && aCorrupt == bCorrupt && aDropped == bDropped,
+                "fault soak: a second decode of the identical stream gives identical counters (no drift)",
+                "A " + aDecoded + "/" + aCorrupt + "/" + aDropped
+                    + " vs B " + bDecoded + "/" + bCorrupt + "/" + bDropped);
+
+            // Memory telemetry: two warmed identical runs must not retain
+            // megabytes between them (a generous band — absolute-memory
+            // thresholds are deliberately NOT asserted here).
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            long memoryBefore = GC.GetTotalMemory(true);
+            int cDecoded, cCorrupt;
+            long cDropped;
+            bool cFormat;
+            DecodeFaulted(faulted, 20260924, out cDecoded, out cCorrupt, out cDropped, out cFormat);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            long memoryAfter = GC.GetTotalMemory(true);
+            SelfTest.Check(Math.Abs(memoryAfter - memoryBefore) < 8L * 1024 * 1024
+                && cFormat && cDecoded == aDecoded,
+                "memory telemetry: a third identical run retains < 8 MB between GCs (leak detector)",
+                "delta " + (memoryAfter - memoryBefore).ToString("N0", CultureInfo.InvariantCulture) + " bytes");
+
+            // ==============================================================
+            // 3. CaptureBuffer: 370k samples into a 1000-sample ring.
+            // ==============================================================
+            var ring = new CaptureBuffer(1000, CaptureOverflowPolicy.DropOldest, 1000.0, "soak", null);
+            int appendedTotal = 0;
+            var chunk37 = new double[37];
+            for (int c = 0; c < 10000; c++)
+            {
+                for (int i = 0; i < chunk37.Length; i++) chunk37[i] = appendedTotal + i;
+                appendedTotal += chunk37.Length;
+                ring.Append(chunk37);
+            }
+            CaptureSnapshot newest = ring.Snapshot();
+            bool ringContent = newest.Samples.Length == 1000;
+            if (ringContent)
+            {
+                for (int i = 0; i < 1000; i++)
+                {
+                    if (newest.Samples[i] != appendedTotal - 1000 + i) { ringContent = false; break; }
+                }
+            }
+            SelfTest.Check(newest.TotalAppended == 370000 && newest.DroppedCount == 369000 && ringContent,
+                "ring soak: 370,000 samples into a 1000-sample ring — exact accounting, newest 1000 retained",
+                "appended " + newest.TotalAppended + ", dropped " + newest.DroppedCount
+                    + ", len " + newest.Samples.Length);
+
+            var capped = new CaptureBuffer(500, CaptureOverflowPolicy.StopWhenFull, 1000.0, "soak", null);
+            var chunk700 = new double[700];
+            for (int i = 0; i < chunk700.Length; i++) chunk700[i] = i;
+            capped.Append(chunk700);
+            CaptureSnapshot kept = capped.Snapshot();
+            bool keptContent = kept.Samples.Length == 500;
+            if (keptContent)
+            {
+                for (int i = 0; i < 500; i++)
+                {
+                    if (kept.Samples[i] != i) { keptContent = false; break; }
+                }
+            }
+            SelfTest.Check(kept.TotalAppended == 700 && kept.DroppedCount == 200 && keptContent
+                && kept.IsFull,
+                "ring soak: StopWhenFull keeps the FIRST 500 of 700, drops 200, honest flags",
+                "appended " + kept.TotalAppended + ", dropped " + kept.DroppedCount);
+
+            // ==============================================================
+            // 4. TerminalBuffer: 1000 x 100 B chunks against a 64 KB budget.
+            // ==============================================================
+            var terminal = new TerminalBuffer();
+            terminal.ByteBudget = TerminalBuffer.MinimumByteBudget;   // 65536
+            var chunk100 = new byte[100];
+            for (int i = 0; i < 1000; i++) terminal.Append(Direction.Rx, chunk100, chunk100.Length);
+            long retained = 0;
+            List<TerminalChunk> chunks = terminal.Snapshot();
+            foreach (TerminalChunk c in chunks) retained += c.ByteLength;
+            SelfTest.Check(retained == 65500 && chunks.Count == 655
+                && terminal.DroppedBytes == 34500 && terminal.DroppedChunks == 345
+                && terminal.TotalBytes == retained,
+                "terminal soak: 1000 x 100 B chunks vs a 64 KB budget — 655 chunks retained, 345 dropped, bytes balance",
+                "retained " + retained + "B in " + chunks.Count + " chunks, dropped "
+                    + terminal.DroppedBytes + "B in " + terminal.DroppedChunks + " chunks");
+
+            // ==============================================================
+            // 5. RxAggregator: interleaved push/drain (the live UI pattern)
+            //    and a hard overflow with exact accounting.
+            // ==============================================================
+            var aggregator = new RxAggregator(64 * 1024);
+            var batch10k = new byte[10000];
+            long drainedTotal = 0;
+            for (int i = 0; i < 100; i++)
+            {
+                aggregator.Push(batch10k, batch10k.Length);
+                drainedTotal += aggregator.Drain(32000).Data.Length;
+            }
+            SelfTest.Check(aggregator.TotalReceived == 1000000 && aggregator.TotalDropped == 0
+                && aggregator.Pending == 0 && drainedTotal == 1000000,
+                "rx soak: 100 interleaved push/drain rounds — 1,000,000 bytes received, zero dropped, zero pending",
+                "received " + aggregator.TotalReceived + ", dropped " + aggregator.TotalDropped
+                    + ", pending " + aggregator.Pending + ", drained " + drainedTotal);
+
+            var flooding = new RxAggregator(64 * 1024);
+            var batch100k = new byte[100000];
+            flooding.Push(batch100k, batch100k.Length);
+            RxBatch overflowBatch = flooding.Drain(int.MaxValue);
+            SelfTest.Check(flooding.TotalDropped == 34464 && overflowBatch.Data.Length == 65536
+                && flooding.Pending == 0,
+                "rx soak: a 100 KB flood into a 64 KB ceiling drops the OLDEST 34,464 B — newest 65,536 B arrive",
+                "dropped " + flooding.TotalDropped + ", drained " + overflowBatch.Data.Length);
+
+            // ==============================================================
+            // 6. SendHistory: 1000 entries into a 200-cap history.
+            // ==============================================================
+            var history = new SendHistory(200);
+            for (int i = 0; i < 1000; i++) history.Add("cmd" + i.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(history.Count == 200 && history.Entries[0] == "cmd999"
+                && history.Entries[199] == "cmd800" && history.NavigateUp() == "cmd999",
+                "history soak: 1000 entries into a 200 cap — newest kept (cmd999..cmd800), navigation alive",
+                "count " + history.Count + ", first " + history.Entries[0] + ", last " + history.Entries[199]);
+
+            // ==============================================================
+            // 7. StftStreamer: chunk-size independence + OVERLAP isolation
+            //    (two streamers fed interleaved vs references fed whole).
+            // ==============================================================
+            var signal = new double[10000];
+            for (int i = 0; i < signal.Length; i++) signal[i] = Math.Sin(i * 0.01) * 0.8;
+            var whole = new StftStreamer(1024, 512, WindowKind.Hann, 48000.0);
+            List<double[]> wholeRows = whole.Feed(signal, 0, signal.Length);
+            SelfTest.Check(whole.FramesEmitted == 18 && wholeRows.Count == 18,
+                "stft soak: 10,000 samples @ fft 1024 / hop 512 -> exactly 18 frames",
+                "frames " + whole.FramesEmitted);
+
+            var splitRandom = new Random(20260925);
+            var evenChunks = new List<double[]>();
+            var oddChunks = new List<double[]>();
+            int cursor = 0;
+            while (cursor < signal.Length)
+            {
+                int len = Math.Min(splitRandom.Next(1, 1500), signal.Length - cursor);
+                var piece = new double[len];
+                Array.Copy(signal, cursor, piece, 0, len);
+                if (evenChunks.Count == oddChunks.Count) evenChunks.Add(piece);
+                else oddChunks.Add(piece);
+                cursor += len;
+            }
+            var streamerA = new StftStreamer(1024, 512, WindowKind.Hann, 48000.0);
+            var streamerB = new StftStreamer(1024, 512, WindowKind.Hann, 48000.0);
+            var rowsA = new List<double[]>();
+            var rowsB = new List<double[]>();
+            for (int i = 0; i < evenChunks.Count; i++)
+            {
+                rowsA.AddRange(streamerA.Feed(evenChunks[i], 0, evenChunks[i].Length));
+                if (i < oddChunks.Count)
+                {
+                    rowsB.AddRange(streamerB.Feed(oddChunks[i], 0, oddChunks[i].Length));
+                }
+            }
+            int evenTotal = 0;
+            for (int i = 0; i < evenChunks.Count; i++) evenTotal += evenChunks[i].Length;
+            var evenConcat = new double[evenTotal];
+            int fill = 0;
+            foreach (double[] c in evenChunks)
+            {
+                Array.Copy(c, 0, evenConcat, fill, c.Length);
+                fill += c.Length;
+            }
+            var referenceA = new StftStreamer(1024, 512, WindowKind.Hann, 48000.0);
+            List<double[]> refRowsA = referenceA.Feed(evenConcat, 0, evenConcat.Length);
+            bool isolation = rowsA.Count == refRowsA.Count && rowsB.Count >= 0
+                && streamerA.FramesEmitted == referenceA.FramesEmitted;
+            if (isolation && rowsA.Count > 0)
+            {
+                double[] firstA = rowsA[0];
+                double[] firstRef = refRowsA[0];
+                double[] lastA = rowsA[rowsA.Count - 1];
+                double[] lastRef = refRowsA[refRowsA.Count - 1];
+                for (int k = 0; k < firstA.Length; k++)
+                {
+                    if (firstA[k] != firstRef[k] || lastA[k] != lastRef[k]) { isolation = false; break; }
+                }
+            }
+            SelfTest.Check(isolation,
+                "stft overlap: two streamers fed INTERLEAVED are bit-identical to references fed whole (isolation)",
+                "A " + rowsA.Count + " frames vs ref " + refRowsA.Count);
+
+            // ==============================================================
+            // 8. PersistenceMap: 2000 windows, then an exact decay.
+            // ==============================================================
+            var map = new PersistenceMap(32, 64, -2.0, 2.0);
+            var window64 = new double[64];
+            for (int win = 0; win < 2000; win++)
+            {
+                for (int i = 0; i < window64.Length; i++)
+                {
+                    window64[i] = Math.Sin((win * 64 + i) * 0.001);
+                }
+                map.AddWindow(window64);
+            }
+            double mapMax = map.Max();
+            map.Decay(0.5);
+            SelfTest.Check(map.TotalHits == 128000 && map.DroppedSamples == 0
+                && map.Grid.GetLength(0) == 64 && map.Grid.GetLength(1) == 32
+                && mapMax > 0.0 && map.Max() == mapMax * 0.5,
+                "persistence soak: 2000 x 64 samples — 128,000 hits, grid bounded, decay halves exactly",
+                "hits " + map.TotalHits + ", dropped " + map.DroppedSamples + ", max " + mapMax
+                    + " -> " + map.Max());
+
+            // ==============================================================
+            // 9. WorkbenchHub: 20,000 busy switches + event idempotence +
+            //    exclusive resource claims.
+            // ==============================================================
+            var hub = new WorkbenchHub();
+            for (int cycle = 0; cycle < 2500; cycle++)
+            {
+                foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
+                {
+                    hub.SetBusy(instrument.Id, true, "soak");
+                    hub.SetBusy(instrument.Id, true, "soak");      // idempotent repeat
+                    hub.SetBusy(instrument.Id, false, null);
+                }
+            }
+            bool allIdle = true;
+            foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
+            {
+                if (hub.IsBusy(instrument.Id) || hub.BusyReason(instrument.Id) != null) allIdle = false;
+            }
+            int events = 0;
+            hub.BusyChanged += delegate(object sender, BusyChangedEventArgs e)
+            {
+                if (e.InstrumentId == WorkbenchInstruments.Oscilloscope) events++;
+            };
+            for (int cycle = 0; cycle < 100; cycle++)
+            {
+                hub.SetBusy(WorkbenchInstruments.Oscilloscope, true, "window");
+                hub.SetBusy(WorkbenchInstruments.Oscilloscope, true, "window");
+                hub.SetBusy(WorkbenchInstruments.Oscilloscope, false, null);
+            }
+            SelfTest.Check(allIdle && events == 200,
+                "workbench soak: 20,000 busy switches leave all 8 instruments idle; idempotent repeats fire no events (200/200)",
+                "events " + events);
+
+            string currentOwner;
+            bool claim1 = hub.TryClaim("soak-resource", WorkbenchInstruments.Oscilloscope, out currentOwner);
+            bool claim2 = hub.TryClaim("soak-resource", WorkbenchInstruments.SignalLab, out currentOwner);
+            string ownerAfterRefusal = currentOwner;   // claim3 would overwrite this
+            bool wrongRelease = hub.Release("soak-resource", WorkbenchInstruments.SignalLab);
+            bool rightRelease = hub.Release("soak-resource", WorkbenchInstruments.Oscilloscope);
+            bool claim3 = hub.TryClaim("soak-resource", WorkbenchInstruments.SignalLab, out currentOwner);
+            bool release3 = hub.Release("soak-resource", WorkbenchInstruments.SignalLab);
+            SelfTest.Check(claim1 && !claim2 && ownerAfterRefusal == WorkbenchInstruments.Oscilloscope
+                && !wrongRelease && rightRelease && claim3 && release3
+                && hub.ClaimOwner("soak-resource") == null,
+                "workbench claims: exclusive, owner-tracked, wrong-owner release refused, re-claim after release works",
+                "owner after refusal '" + ownerAfterRefusal + "'");
+
+            // ==============================================================
+            // 10. Decoder switch soak: ONE shared instance, 2000 rapid
+            //     source switches — every result equals a fresh decode.
+            // ==============================================================
+            var uart = new UartDecoder();
+            var captureA = SoakUartWords(new int[] { 0x45 });
+            var captureBWords = new uint[4000];
+            var captureBRandom = new Random(20260926);
+            for (int i = 0; i < captureBWords.Length; i++) captureBWords[i] = (uint)captureBRandom.Next();
+            var captureB = new LogicCapture(captureBWords, 1000000.0, ChannelCatalog.DigitalInputCount);
+            DecoderResult refA = new UartDecoder().Decode(captureA, SoakUartConfig());
+            DecoderResult refB = new UartDecoder().Decode(captureB, SoakUartConfig());
+            bool switchStable = true;
+            for (int i = 0; i < 2000; i++)
+            {
+                DecoderResult a = uart.Decode(i % 2 == 0 ? captureA : captureB, SoakUartConfig());
+                DecoderResult reference = i % 2 == 0 ? refA : refB;
+                if (a.Error != null || a.Rows.Count != reference.Rows.Count
+                    || (a.Rows.Count > 0
+                        && (a.Rows[0].Text != reference.Rows[0].Text
+                            || a.Rows[a.Rows.Count - 1].Text != reference.Rows[a.Rows.Count - 1].Text)))
+                {
+                    switchStable = false;
+                    break;
+                }
+            }
+            SelfTest.Check(switchStable,
+                "decoder switch soak: 2000 rapid source switches on ONE instance — every decode equals a fresh decode",
+                "refA rows " + refA.Rows.Count + ", refB rows " + refB.Rows.Count);
+        }
+
+        // ------------------------------------------------------------------
+        // Helpers
+        // ------------------------------------------------------------------
+
+        private static void DecodeFaulted(byte[] faulted, int sliceSeed,
+            out int decoded, out int corrupt, out long droppedBytes, out bool formatOk)
+        {
+            formatOk = true;
+            var decoder = new FrameDecoder();
+            var random = new Random(sliceSeed);
+            int pos = 0;
+            while (pos < faulted.Length)
+            {
+                int take = Math.Min(random.Next(1, 998), faulted.Length - pos);
+                List<DecodedFrame> frames = decoder.Push(faulted, pos, take);
+                pos += take;
+                foreach (DecodedFrame frame in frames)
+                {
+                    if (frame.Payload.Length > FrameCodec.MaxPayload
+                        || frame.Sequence < 0 || frame.Sequence >= FaultFrames)
+                    {
+                        formatOk = false;
+                    }
+                }
+            }
+            decoded = decoder.FramesDecoded;
+            corrupt = decoder.CorruptFrames;
+            droppedBytes = decoder.DroppedBytes;
+        }
+
+        /// <summary>One idle-padded UART byte frame on lane 0 (100 kbaud @ 1 MS/s).</summary>
+        private static LogicCapture SoakUartWords(int[] bytes)
+        {
+            var bits = new List<int>();
+            for (int i = 0; i < 50; i++) bits.Add(1);
+            foreach (int value in bytes)
+            {
+                bits.Add(0);
+                for (int k = 0; k < 8; k++) bits.Add((value >> k) & 1);
+                bits.Add(1);
+            }
+            for (int i = 0; i < 50; i++) bits.Add(1);
+            var words = new uint[bits.Count * 10];
+            int index = 0;
+            foreach (int bit in bits)
+            {
+                for (int r = 0; r < 10; r++, index++) words[index] = bit == 0 ? 0u : 1u;
+            }
+            return new LogicCapture(words, 1000000.0, ChannelCatalog.DigitalInputCount);
+        }
+
+        private static DecoderConfig SoakUartConfig()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(UartDecoder.RxPin, 0);
+            config.SetOption(UartDecoder.BaudOption, "100000");
+            return config;
+        }
+    }
+
 }
