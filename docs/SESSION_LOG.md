@@ -2396,6 +2396,21 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+
+## Session 3.113 — 2026-09-19 — "R98: Epoch 1.2 core — the Event Database + decode events"
+
+**The search/correlation substrate landed; the R97 event hook now has a queryable index.**
+
+1. **Span events** — `CaptureEvent.EndSeconds` (optional). `AddSpanEvent` (validates: non-negative start, non-NaN, end ≥ start; same sorted/stable insertion as `AddEvent` — both now share a private `InsertSorted`); `Validate()` extended. File format: the event record gains an optional `"end"` key — **additive, schema_version stays 2**: a pre-R98 v2 build ignores the key (spans degrade to points), R98 reads pre-R98 files as points. Both directions safe.
+2. **`Core/Capture/EventDatabase.cs`** — one capture → one indexed view. Annotations are included as VIRTUAL events (points as points, regions as spans; kind `annotation`, source `user`) — they are never copied into `capture.Events`, so nothing is double-stored and a save/load round-trip rebuilds the identical database. Construction re-sorts STABLY by start (OrderBy) — `AddEvent` order is already sorted, but interleaved decode feeds and hand-edited files are not. Four indexes (kind/source/lane ≥ 0/channel ≥ 0); the query engine picks the smallest applicable index as its candidate base and short-circuits absent keys. Two documented+tested window semantics: `Between` = start-based CLOSED window via binary search (Lower/UpperBound) — the hot path; `Intersecting` = span overlap with touching counted — the render query (a frame that STARTED before the view must still draw). Plus `Nearest` (ties → earlier), `Search` (case-insensitive label substring), `Density` (start-based histogram, LAST bin closed so an event exactly at the window end counts), `Summary` ("7 events · annotation 2 · …").
+3. **`Core/Capture/DecodeEvents.cs`** — decoders already emit rows+annotations; the adapter turns a `DecoderResult` into typed events: row start/end → event/span, row kind → SOURCE (uart-rx vs spi-mosi stay separable in queries; the protocol name is only the fallback), row text → label, annotation lane paired by EXACT start time, kind always `decode`, a FAILED decode (Error set) indexes nothing. `AddTo(capture, …)` feeds with sorted inserts and returns the count.
+4. **Self-test: `EventDatabaseTests` — 21 checks** ("Data/event database (E1.2)"): the 7-event mixed capture (5 events + 2 annotations) — counts/first/last/kinds/sources, per-kind/source counts, Between order + inverted-window empty, the Between-vs-Intersecting CONTRAST (a 1.6–2.4 ms gap: nothing starts there, but the decode span crosses it), edge-touching spans, lane/channel queries, kind+window query, Nearest (exact/closer/TIE→earlier), the empty database, case-insensitive search, Density {4,3} with the region at the exact window end proving last-bin-closed, Density argument rejections, the exact Summary line, the annotations-stay-virtual round-trip (5 stored / 7 indexed again; spans survive `"end"`), a REAL UART decode feeding the pipeline ('Hi' @100 kBd → 2 span events, mirror-exact 30–130/130–230 µs, lane paired, then saved + reloaded through .enfcap), and three AddSpanEvent rejections. **Expected: 977/0.**
+
+Sandbox discipline: static **25/25**, verify71 green (tag → R98), BOMs on both new files, expected-numbers audit re-derived by hand from the exact query semantics before writing (the R96 lesson). The timeline LANE (UI) is deliberately R99 — data model before UI, and one unverified core round on the stack is enough.
+
+**Next session should:** ENF runs the pending build (R97+R98 together — close the exe, clean bin/obj, Rebuild x64, Run self-test; expecting **977/0** = 935 + 21 unified + 21 events; any FAIL gets root-caised, never suppressed). Then R99: the timeline lane in the UI (renders from Between/Intersecting/Density), followed by Epoch 1.3 (Math Engine).
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

@@ -18,6 +18,9 @@
 //   * the event list is typed and kept time-sorted (stable for equal
 //     times), but deliberately DUMB in 1.1 — the database/timeline is
 //     Epoch 1.2; this is only the hook every consumer can rely on;
+//   * R98 (1.2): events may be SPANS — an optional EndSeconds turns a
+//     point into [TimeSeconds..EndSeconds] (protocol frames, regions);
+//     points stay points, and the file-format change is additive;
 //   * bridges to the v1 models (CaptureData / LogicCapture) share the
 //     sample arrays — migration is incremental, nothing copies;
 //   * honest errors: Validate() returns a plain-language message (the
@@ -55,6 +58,10 @@ namespace Enf.OcsFFT.Core.Capture
     public sealed class CaptureEvent
     {
         public double TimeSeconds;
+        /// <summary>Span end in seconds (null = a point event). When set the event
+        /// covers [TimeSeconds..EndSeconds] — a protocol frame, a region, a violation
+        /// window. R98; the file key "end" is additive, schema stays 2.</summary>
+        public double? EndSeconds;
         /// <summary>"trigger" | "decode" | "measurement" | "annotation" | "error" | "user" (extensible).</summary>
         public string Kind;
         /// <summary>What produced it ("uart", "spi", "user", ...).</summary>
@@ -143,13 +150,50 @@ namespace Enf.OcsFFT.Core.Capture
                 Source = source ?? "",
                 Label = label ?? ""
             };
+            InsertSorted(entry);
+            return entry;
+        }
+
+        /// <summary>
+        /// Add a validated SPAN event [startSeconds..endSeconds] (a protocol
+        /// frame, a region, a violation window). Same sorting rules as
+        /// AddEvent. Returns the event.
+        /// </summary>
+        public CaptureEvent AddSpanEvent(double startSeconds, double endSeconds, string kind, string source, string label)
+        {
+            if (double.IsNaN(startSeconds) || startSeconds < 0.0)
+            {
+                throw new ValidationError("Event time must be a non-negative number of seconds.");
+            }
+            if (double.IsNaN(endSeconds) || endSeconds < startSeconds)
+            {
+                throw new ValidationError("A span event must end at or after its start.");
+            }
+            if (string.IsNullOrWhiteSpace(kind))
+            {
+                throw new ValidationError("Event kind must not be blank.");
+            }
+            var entry = new CaptureEvent
+            {
+                TimeSeconds = startSeconds,
+                EndSeconds = endSeconds,
+                Kind = kind,
+                Source = source ?? "",
+                Label = label ?? ""
+            };
+            InsertSorted(entry);
+            return entry;
+        }
+
+        /// <summary>Insert keeping the list time-sorted, stable for equal times.</summary>
+        private void InsertSorted(CaptureEvent entry)
+        {
             int index = Events.Count;
-            while (index > 0 && Events[index - 1].TimeSeconds > timeSeconds)
+            while (index > 0 && Events[index - 1].TimeSeconds > entry.TimeSeconds)
             {
                 index--;
             }
             Events.Insert(index, entry);
-            return entry;
         }
 
         /// <summary>The events inside [fromSeconds, toSeconds] (closed interval, in order).</summary>
@@ -242,6 +286,11 @@ namespace Enf.OcsFFT.Core.Capture
                 if (string.IsNullOrWhiteSpace(entry.Kind))
                 {
                     return "Every event needs a kind.";
+                }
+                if (entry.EndSeconds.HasValue
+                    && (double.IsNaN(entry.EndSeconds.Value) || entry.EndSeconds.Value < entry.TimeSeconds))
+                {
+                    return "Span events must end at or after their start.";
                 }
             }
             return null;

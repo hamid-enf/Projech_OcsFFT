@@ -8189,4 +8189,216 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Epoch 1.2: the EVENT DATABASE — the indexed, queryable view over a
+    // capture's events (annotations included as virtual events), plus the
+    // decoder -> event adapter. Span events (R98) make protocol frames
+    // first-class; the timeline UI (R99) renders from Between /
+    // Intersecting / Density. Expected numbers below are derived from the
+    // exact query semantics — start-based closed windows for Between,
+    // overlap-with-touching for Intersecting, last-bin-closed Density.
+    // ====================================================================
+    internal static class EventDatabaseTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Data/event database (E1.2)");
+
+            // ---- the mixed regression capture ---------------------------
+            // events: trigger@0.0002 (point), decode span [1..2 ms] lane 0,
+            // measurement@1.5 ms channel 0, error span [2.5..3.5 ms],
+            // user@3 ms; annotations: point@0.5 ms, region [4..4.5 ms].
+            var mixed = new UnifiedCapture();
+            mixed.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[100] });
+            mixed.AddEvent(0.0002, "trigger", "trigger", "edge rising CH1");
+            CaptureEvent decode = mixed.AddSpanEvent(0.001, 0.002, "decode", "uart-rx", "0x48 'H'");
+            decode.Lane = 0;
+            CaptureEvent measured = mixed.AddEvent(0.0015, "measurement", "user", "Vpp 3.2");
+            measured.Channel = 0;
+            mixed.AddSpanEvent(0.0025, 0.0035, "error", "i2c", "NACK from 0x50");
+            mixed.AddEvent(0.003, "user", "user", "note the glitch");
+            mixed.Annotations = new CaptureAnnotations();
+            mixed.Annotations.Points.Add(new CaptureAnnotation(0.0005, "mark A"));
+            mixed.Annotations.Regions.Add(new CaptureRegion(0.004, 0.0045, "hold"));
+
+            var db = new EventDatabase(mixed);
+            SelfTest.Check(db.Count == 7 && db.All().Count == 7
+                && db.First != null && db.First.Kind == "trigger" && db.First.TimeSeconds == 0.0002
+                && db.Last != null && db.Last.Kind == "annotation" && db.Last.TimeSeconds == 0.004,
+                "database: 5 stored events + 2 annotations-as-events = 7, time-sorted (first the trigger @0.2 ms, last the hold region @4 ms)",
+                "count " + db.Count + ", first " + (db.First == null ? "none" : db.First.Kind)
+                    + ", last " + (db.Last == null ? "none" : db.Last.Kind));
+
+            SelfTest.Check(string.Join(",", db.Kinds.ToArray()) == "annotation,decode,error,measurement,trigger,user"
+                && string.Join(",", db.Sources.ToArray()) == "i2c,trigger,uart-rx,user",
+                "indexes: kinds and sources are distinct + sorted",
+                string.Join(",", db.Kinds.ToArray()) + " | " + string.Join(",", db.Sources.ToArray()));
+
+            SelfTest.Check(db.CountOfKind("annotation") == 2 && db.CountOfKind("decode") == 1
+                && db.CountOfSource("user") == 4 && db.CountOfKind("nope") == 0,
+                "indexes: per-kind/per-source counts (user = 2 events + 2 annotations); an absent kind counts 0");
+
+            List<CaptureEvent> between = db.Between(0.001, 0.003);
+            SelfTest.Check(between.Count == 4
+                && string.Join(",", KindsOf(between).ToArray()) == "decode,measurement,error,user"
+                && db.Between(0.003, 0.001).Count == 0,
+                "Between: START-based closed window [1..3 ms] -> 4 events in time order; an inverted window is empty",
+                string.Join(",", KindsOf(between).ToArray()));
+
+            SelfTest.Check(db.Between(0.0016, 0.0024).Count == 0
+                && db.Intersecting(0.0016, 0.0024).Count == 1
+                && db.Intersecting(0.0016, 0.0024)[0].Label == "0x48 'H'",
+                "span semantics: no event STARTS in the 1.6..2.4 ms gap, but the decode span [1..2 ms] INTERSECTS it",
+                "between " + db.Between(0.0016, 0.0024).Count
+                    + ", intersecting " + db.Intersecting(0.0016, 0.0024).Count);
+
+            SelfTest.Check(db.Intersecting(0.0034, 0.0035).Count == 1
+                && db.Intersecting(0.0034, 0.0035)[0].Kind == "error",
+                "span semantics: touching the window edge counts (the error span ends exactly at 3.5 ms)");
+
+            SelfTest.Check(db.Query(null, null, 0, null, null, null).Count == 1
+                && db.Query(null, null, 0, null, null, null)[0].Label == "0x48 'H'"
+                && db.Query(null, null, null, 0, null, null).Count == 1
+                && db.Query(null, null, null, 0, null, null)[0].Label == "Vpp 3.2",
+                "query: by lane (the decode event) and by channel (the measurement event)");
+
+            SelfTest.Check(db.Query("annotation", null, null, null, 0.0, 0.001).Count == 1
+                && db.Query("annotation", null, null, null, 0.0, 0.001)[0].Label == "mark A"
+                && db.Query("nope", null, null, null, null, null).Count == 0,
+                "query: kind + time window combined; an absent kind short-circuits to empty");
+
+            SelfTest.Check(db.Nearest(0.0002) != null && db.Nearest(0.0002).Kind == "trigger"
+                && db.Nearest(0.0014) != null && db.Nearest(0.0014).Kind == "measurement"
+                && db.Nearest(0.00125) != null && db.Nearest(0.00125).Kind == "decode",
+                "nearest: exact hit, the closer side, and a TIE (1.25 ms is equidistant) resolves to the EARLIER event",
+                db.Nearest(0.00125) == null ? "none" : db.Nearest(0.00125).Kind);
+
+            var emptyDb = new EventDatabase(new UnifiedCapture());
+            SelfTest.Check(emptyDb.Count == 0 && emptyDb.First == null && emptyDb.Last == null
+                && emptyDb.Nearest(0.5) == null && emptyDb.Between(0.0, 1.0).Count == 0
+                && emptyDb.Summary() == "no events",
+                "empty database: honest empties (no first/last/nearest, no events)");
+
+            SelfTest.Check(db.Search("nack").Count == 1 && db.Search("nack")[0].Kind == "error"
+                && db.Search("0x").Count == 2 && db.Search("0x")[0].TimeSeconds == 0.001
+                && db.Search("0x")[1].TimeSeconds == 0.0025
+                && db.Search("").Count == 0,
+                "search: case-insensitive label substring, time-ordered; a blank needle finds nothing",
+                "nack " + db.Search("nack").Count + ", 0x " + db.Search("0x").Count);
+
+            int[] density = db.Density(0.0002, 0.004, 2);
+            SelfTest.Check(density.Length == 2 && density[0] == 4 && density[1] == 3,
+                "density: start-based histogram, LAST bin closed (the region starting exactly at the 4 ms window end counts)",
+                density[0] + "/" + density[1]);
+
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                db.Density(0.0, 1.0, 0);
+            }, "density: zero bins is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                db.Density(1.0, 1.0, 4);
+            }, "density: an empty window is rejected");
+
+            SelfTest.Check(db.Summary() == "7 events · annotation 2 · decode 1 · error 1 · measurement 1 · trigger 1 · user 1",
+                "summary: the status-bar line, kinds alphabetical",
+                db.Summary());
+
+            // ---- annotations are virtual: never double-stored ------------
+            string dir = Path.Combine(Path.GetTempPath(),
+                "OcsFFT-tests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string mixedPath = Path.Combine(dir, "mixed.enfcap");
+                CaptureFile.SaveUnified(mixedPath, mixed);
+                UnifiedCapture loaded = CaptureFile.LoadUnified(mixedPath);
+                var loadedDb = new EventDatabase(loaded);
+                SelfTest.Check(loaded.Events.Count == 5 && loaded.Annotations.Count == 2
+                    && loadedDb.Count == 7
+                    && loaded.Events[0].EndSeconds == null
+                    && loaded.Events[1].EndSeconds != null && loaded.Events[1].EndSeconds.Value == 0.002
+                    && loaded.Events[3].EndSeconds != null && loaded.Events[3].EndSeconds.Value == 0.0035,
+                    "file round-trip: annotations stay annotations (5 events stored, 7 indexed again); spans survive the 'end' key; points stay points",
+                    "events " + loaded.Events.Count + ", db " + loadedDb.Count);
+
+                // ---- a real decoder feeding the pipeline ------------------
+                var uart = new Enf.OcsFFT.Core.Signals.Decoders.UartDecoder();
+                uint[] stream = UartStream(new[] { 0x48, 0x69 }, 3, 2);
+                var logicCapture = new LogicCapture(stream, 1000000.0, 10);
+                var uartConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                uartConfig.MapPin("rx", 0);
+                uartConfig.SetOption("baud", "100000");
+                Enf.OcsFFT.Core.Signals.Decoders.DecoderResult decoded = uart.Decode(logicCapture, uartConfig);
+                List<CaptureEvent> decodeEvents = DecodeEvents.FromDecoderResult("uart", decoded);
+                SelfTest.Check(decoded.Error == null && decodeEvents.Count == 2
+                    && decodeEvents[0].Source == "uart-rx" && decodeEvents[0].Lane == 0
+                    && decodeEvents[0].Label == "0x48 'H'"
+                    && decodeEvents[0].TimeSeconds == 30e-6 && decodeEvents[0].EndSeconds == 130e-6
+                    && decodeEvents[1].Label == "0x69 'i'"
+                    && decodeEvents[1].TimeSeconds == 130e-6 && decodeEvents[1].EndSeconds == 230e-6,
+                    "decoder adapter: UART 'Hi' @100 kBd -> 2 span events (source = row kind 'uart-rx', lane paired from annotations, mirror-exact 30..130/130..230 us)",
+                    decoded.Error ?? (decodeEvents.Count + " events"));
+
+                UnifiedCapture fed = UnifiedCapture.FromLogic(logicCapture, "LA");
+                int added = DecodeEvents.AddTo(fed, "uart", decoded);
+                string fedPath = Path.Combine(dir, "fed.enfcap");
+                CaptureFile.SaveUnified(fedPath, fed);
+                UnifiedCapture fedLoaded = CaptureFile.LoadUnified(fedPath);
+                SelfTest.Check(added == 2 && fed.Events.Count == 2
+                    && fed.Events[0].TimeSeconds == 30e-6
+                    && fedLoaded.Events.Count == 2
+                    && fedLoaded.Events[1].EndSeconds != null && fedLoaded.Events[1].EndSeconds.Value == 230e-6
+                    && fedLoaded.Events[1].Lane == 0,
+                    "decoder feed: AddTo inserts sorted, and the events round-trip through .enfcap (span + lane survive)");
+
+                // ---- span validation --------------------------------------
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    mixed.AddSpanEvent(0.001, 0.0009, "user", "t", "end before start");
+                }, "span events: an end before the start is rejected");
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    mixed.AddSpanEvent(0.001, double.NaN, "user", "t", "NaN end");
+                }, "span events: a NaN end is rejected");
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    mixed.AddSpanEvent(-0.001, 0.001, "user", "t", "negative start");
+                }, "span events: a negative start is rejected");
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        private static List<string> KindsOf(List<CaptureEvent> events)
+        {
+            var kinds = new List<string>();
+            foreach (CaptureEvent entry in events)
+            {
+                kinds.Add(entry.Kind);
+            }
+            return kinds;
+        }
+
+        /// <summary>Idle-high UART stream: 10 samples/bit, LSB-first, one stop bit
+        /// (the 6.2 golden shape — frames at 30..130 us and 130..230 us @1 MS/s).</summary>
+        private static uint[] UartStream(int[] bytes, int idlePrefixBits, int idleSuffixBits)
+        {
+            var bits = new List<int>();
+            for (int i = 0; i < idlePrefixBits; i++) bits.Add(1);
+            foreach (int b in bytes)
+            {
+                bits.Add(0);
+                for (int k = 0; k < 8; k++) bits.Add((b >> k) & 1);
+                bits.Add(1);
+            }
+            for (int i = 0; i < idleSuffixBits; i++) bits.Add(1);
+            uint[] samples = new uint[bits.Count * 10];
+            for (int s = 0; s < samples.Length; s++) samples[s] = (uint)(bits[s / 10] & 1);
+            return samples;
+        }
+    }
+
 }

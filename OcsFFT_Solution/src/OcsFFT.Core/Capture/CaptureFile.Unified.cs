@@ -10,6 +10,10 @@
 //
 // Compatibility (the data-integrity rules of v1 carry over):
 //   * v1 files load transparently as one-channel captures ("CH1");
+//   * R98: events may carry an OPTIONAL "end" key (span events). The
+//     field is additive and schema_version stays 2 — pre-R98 v2 builds
+//     ignore the key (spans degrade to points), R98 builds read pre-R98
+//     files as points (EndSeconds = null);
 //   * v1 BUILDS refuse v2 honestly ("unsupported schema version") — the
 //     behaviour documented since round 17;
 //   * checksum covers the whole payload — a single flipped byte is
@@ -325,7 +329,7 @@ namespace Enf.OcsFFT.Core.Capture
             var list = new List<object>();
             foreach (CaptureEvent entry in events)
             {
-                list.Add(new Dictionary<string, object>
+                var record = new Dictionary<string, object>
                 {
                     { "t", entry.TimeSeconds },
                     { "kind", entry.Kind },
@@ -333,7 +337,12 @@ namespace Enf.OcsFFT.Core.Capture
                     { "label", entry.Label ?? "" },
                     { "lane", entry.Lane },
                     { "channel", entry.Channel }
-                });
+                };
+                if (entry.EndSeconds.HasValue)
+                {
+                    record["end"] = entry.EndSeconds.Value;   // R98 span events — additive key
+                }
+                list.Add(record);
             }
             return list;
         }
@@ -352,9 +361,11 @@ namespace Enf.OcsFFT.Core.Capture
                 double time = Dicts.AsDouble(entry, "t", -1.0);
                 string kind = Dicts.AsString(entry, "kind", "");
                 if (double.IsNaN(time) || time < 0.0 || string.IsNullOrWhiteSpace(kind)) continue;
+                double end = Dicts.AsDouble(entry, "end", double.NaN);
                 result.Add(new CaptureEvent
                 {
                     TimeSeconds = time,
+                    EndSeconds = double.IsNaN(end) ? (double?)null : end,
                     Kind = kind,
                     Source = Dicts.AsString(entry, "source", ""),
                     Label = Dicts.AsString(entry, "label", ""),
