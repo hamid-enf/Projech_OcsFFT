@@ -75,7 +75,12 @@ namespace Enf.OcsFFT.Core.Devices
 
         public event EventHandler<DeviceDataEventArgs> DataAvailable;
         public event EventHandler<DeviceErrorEventArgs> Error;
-        public event EventHandler Completed;   // never raised: the simulation is endless
+
+        /// <summary>Never raised — the simulation is endless (the interface
+        /// contract documents this). Subscriptions are accepted and never
+        /// invoked: the honest encoding of "this source never completes"
+        /// (and the compiler's never-used warning answered, not silenced).</summary>
+        public event EventHandler Completed { add { } remove { } }
 
         public void Open()
         {
@@ -126,7 +131,7 @@ namespace Enf.OcsFFT.Core.Devices
                 }
                 request = _request;
                 _stopRequested = false;
-                _thread = new Thread(delegate { RunLoop(request); });
+                _thread = new Thread(delegate() { RunLoop(request); });   // () list: unambiguous ThreadStart (catch #15)
                 _thread.IsBackground = true;
                 _thread.Name = "SimulationBackend";
                 _state = DeviceState.Streaming;

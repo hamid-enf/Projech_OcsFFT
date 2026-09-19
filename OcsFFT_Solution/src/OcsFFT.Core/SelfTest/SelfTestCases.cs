@@ -9749,7 +9749,7 @@ namespace Enf.OcsFFT.Core
                     && Math.Abs(f1[0]) < 1e-12
                     && Near(f2[249], 0.0439533636705204),
                     "simulation: the sine goldens (0.7 @125, zero @250, 0.0439533636705204 @749) — mirror-derived");
-                DeviceChannelData amps = FindChannelData(frames[0], "CH_AMP");
+                DeviceChannelData amps = FindChannelDataObject(frames[0], "CH_AMP");
                 SelfTest.Check(amps != null && amps.Unit == "A" && Near(amps.Analog[125], 7.0),
                     "simulation: the DEVICE applies the sensor profile — raw 0.7 V arrives as 7.0 A");
             }
@@ -9976,6 +9976,30 @@ namespace Enf.OcsFFT.Core
         private static bool Near(double actual, double expected)
         {
             return Math.Abs(actual - expected) <= 1e-9 * Math.Max(1.0, Math.Abs(expected));
+        }
+
+        /// <summary>The corpus resolver, PRIVATE PER CLASS (the standing
+        /// catch-#9 rule — this exact mistake broke R112's first build:
+        /// DeviceBackendTests called GoldenCorpusTests' private resolver).</summary>
+        private static string ResolveCorpusDir()
+        {
+            var candidates = new List<string>();
+            string baseDir = AppContext.BaseDirectory;
+            candidates.Add(Path.Combine(baseDir, "GoldenCaptures"));
+            string dir = baseDir;
+            for (int i = 0; i < 6; i++)
+            {
+                DirectoryInfo parent = Directory.GetParent(dir);
+                if (parent == null) break;
+                dir = parent.FullName;
+                candidates.Add(Path.Combine(dir, "GoldenCaptures"));
+                candidates.Add(Path.Combine(dir, "src", "OcsFFT.Core", "SelfTest", "GoldenCaptures"));
+            }
+            foreach (string candidate in candidates)
+            {
+                if (File.Exists(Path.Combine(candidate, "corpus.txt"))) return candidate;
+            }
+            return null;
         }
 
         private static double[] FindChannelData(DeviceFrame frame, string channelId)

@@ -2673,6 +2673,19 @@ The fix follows the loader's own round-17 discipline: the check now DERIVES ever
 **Next session should:** ENF's run (1142/0). Then 2.2 — capability query + Edition wiring (FreeLimits/FeatureId skeleton meets DeviceCapabilities; the multi-SKU architecture), and the App adoption plan: the scope's TryBuildSources path migrating onto SimulationBackend through the border.
 
 ---
+
+## Session 3.137 — 2026-09-19 — "R112b: catch #15 — the R112 first-build failures, root-caused"
+
+**ENF's build of R112 failed in Core; everything else in the paste (the XAML tag errors, the missing Transport/Licensing/Core metadata) was CASCADE from that one failure. Four roots, all mine, all in R112 code:**
+
+1. **`ResolveCorpusDir` does not exist** — catch #9 REPEATED: `DeviceBackendTests` called `GoldenCorpusTests`' PRIVATE corpus resolver. Fixed the rule-conformant way: a private per-class duplicate (the comment now names the rule). The sandbox has no C# compiler — this class of error is invisible until ENF builds; the per-class-private rule exists precisely because of that.
+2. **Ambiguous `Thread.Thread(ThreadStart)` vs `Thread.Thread(ParameterizedThreadStart)`** ×2 — a parameterless anonymous method (`delegate { ... }`) converts to BOTH delegates. `Task.Run(delegate {...})` never hit this because its competing overloads are generic and anonymous methods drop out of type inference; `Thread`'s two ctors are both non-generic. Fix: `delegate() { ... }` — the explicit empty parameter list leaves only ThreadStart applicable.
+3. **`SimulationBackend.Completed` never used** — the interface event the endless simulator can never raise. Honest encoding, not a suppression: `event EventHandler Completed { add { } remove { } }` with a doc comment stating "subscriptions are accepted and never invoked — this source never completes".
+4. **`double[]` → `DeviceChannelData`** — one line used the double[] finder where the object finder was meant (`DeviceChannelData amps = FindChannelData(...)`). Plus proactive cleanup: a dead `using System.Collections.Generic` in FileBackend (lethal if ENF builds with warnings-as-errors).
+
+Static 31/31, verify71 green (tag → R112b). Expected self-test unchanged: **1142/0** — the checks were right; the C# around them needed the compiler ENF has.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

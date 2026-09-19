@@ -13,7 +13,6 @@
 // =====================================================================
 
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using Enf.OcsFFT.Core.Capture;
 
@@ -149,7 +148,7 @@ namespace Enf.OcsFFT.Core.Devices
                 AcquisitionRequest request = _request;
                 UnifiedCapture capture = _capture;
                 int chunk = SamplesPerFrame;
-                _thread = new Thread(delegate { RunReplay(capture, request, chunk); });
+                _thread = new Thread(delegate() { RunReplay(capture, request, chunk); });   // () list: unambiguous ThreadStart
                 _thread.IsBackground = true;
                 _thread.Name = "FileBackend replay";
                 _state = DeviceState.Streaming;
