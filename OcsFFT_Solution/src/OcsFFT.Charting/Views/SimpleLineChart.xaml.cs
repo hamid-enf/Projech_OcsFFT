@@ -217,8 +217,17 @@ namespace Enf.OcsFFT.Charting.Views
             var series = _lines[line].DataSeries as XyDataSeries<double, double>;
             if (series == null)
             {
-                BeginStream(100000);
-                series = (XyDataSeries<double, double>)_lines[line].DataSeries;
+                // R104c (catch #12): a PER-LINE FIFO. The old fallback called
+                // BeginStream, which swapped EVERY line's series mid-stream —
+                // the channels lost their FIFOs and scrollback, and SciChart's
+                // in-flight render pass saw the six-series swap and threw
+                // (the one-shot "first Apply" error). Inherit a streaming
+                // sibling's capacity from the chart's own bookkeeping.
+                int capacity = 100000;
+                if (line != 0 && _gridFifoCap[0] > 0) capacity = _gridFifoCap[0];
+                series = new XyDataSeries<double, double> { FifoCapacity = capacity };
+                _lines[line].DataSeries = series;
+                _gridFifoCap[line] = capacity;
             }
 
             double t0 = _streamPosition[line] / sampleRateHz;

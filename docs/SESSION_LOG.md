@@ -2540,6 +2540,17 @@ Static **29/29**, verify71 green (tag → R103). The stack is now as compile-cle
 Static **30/30**, verify71 green (tag → R104b). **Rebuild clean and Run — the storm is gone; the math channel and statistics panel should now work as described in 3.124.**
 
 ---
+
+## Session 3.126 — 2026-09-19 — "R104c: the first-Apply error — catch #12"
+
+**ENF reported: the FIRST click of math Apply throws one "Index was outside the bounds of the array" dialog; afterwards everything works.** Root cause (R104, mine, two interacting defects):
+
+1. **The mid-stream series swap.** `SimpleLineChart.AppendStream`'s null-series fallback called `BeginStream(100000)` — which replaces EVERY line's DataSeries, resets `_streamPosition` and wipes all mirror state. The first Apply in rolling fires exactly this: DrawMath finds no windows → `ClearLine(5)` detaches line 5's FIFO → the next tick's `AppendStream(5)` hits the null series → the fallback nukes all six lines MID-RENDER. SciChart's in-flight render pass sees the six-series swap and throws once (caught by the global handler → the dialog); the next render pass rebuilds cleanly, and line 5 now has a series so the fallback never fires again — precisely "first Apply errors, then it works". The channels also silently lost their scrollback in the process. **Fix: a PER-LINE FIFO fallback** — one new series for that line only, capacity inherited from a streaming sibling via the chart's own `_gridFifoCap` bookkeeping (no SciChart API surface risk).
+2. **DrawMath ignored the live mode.** OnMathApply called DrawMath unconditionally; in rolling with stale `_deepWindow` (cleared only on display-mode change, not Run start) it drew a STATIC math trace onto the streaming chart with a stale t0 — polluting the nav region and letting the next tick append onto a static series. **Fix: DrawMath is a no-op while rolling is live (`_running && !_triggerMode` → return)** — the stream tick owns rolling math; static math is for static views (the Apply hint already says "applied from the next rolling tick").
+
+Static **30/30**, verify71 green (tag → R104c). **If any error remains after a clean rebuild, paste the tail of `%APPDATA%\ENF\OcsFFT\logs\ocsfft-2026-09-19.log` (or the portable `logs\` beside the exe) — the stack trace pinpoints the site in one line.**
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

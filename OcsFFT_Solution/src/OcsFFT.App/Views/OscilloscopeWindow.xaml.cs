@@ -2398,6 +2398,11 @@ namespace Enf.OcsFFT.App.Views
                 ScopeChart.ClearLine(5);
                 return;
             }
+            // R104c (catch #12): while ROLLING is live, the stream tick owns
+            // the math channel — drawing a STATIC trace from (possibly
+            // stale) windows onto a live stream polluted the nav region and
+            // appended onto a static series. Static math is for static views.
+            if (_running && !_triggerMode) return;
             var mathChannels = new Dictionary<string, double[]>();
             for (int ch = 0; ch < _deepWindow.Length; ch++)
             {
