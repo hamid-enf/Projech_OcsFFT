@@ -2597,6 +2597,20 @@ Static **30/30**, verify71 green (tag → R104c). **If any error remains after a
 **Next session should:** R108 — the App side of 1.6: workbench Save/Open Session (scope config → Config dict; history entries + provenance → SessionCaptures; measurement rows → Results), restore path (config → controls, captures → history + view), then the golden capture corpus as regression fixtures (A2) closes 1.6. ENF runs when convenient (expecting 1098/0 — this also covers the still-unconfirmed R105/R106 Core engine checks).
 
 ---
+
+## Session 3.131 — 2026-09-19 — "R108: the engineering-domain scan — where this platform serves engineering"
+
+**ENF directive: a fundamental search across the engineering sciences — where can the tool serve, in what form, with what better options; search the internet for exemplars; make ours more advanced; put it in the roadmap. Future-proof, expandable, cheap.**
+
+1. **Two web-research batches** (8 searches): Dewesoft (the everything-platform reference: multi-physics sensors, 300+ power parameters, math library, scripting, sequencer, free viewer), Digilent WaveForms/AD3 (12+ instruments incl. network/impedance analyzers, curve tracer, script editor), universal-input DAQ (MCC/DATAQ/KiDAQ — per-channel sensor profiles, $349-1159/8ch), power/motor analysis (Tek IMDA, Dewesoft motor, GFUVE — harmonics w/ IEC/IEEE limits, DQ, efficiency 2V2I/3V3I), LabVIEW-alternatives landscape (pyVISA/Python = the default; MATLAB ICT; OpenTAP), predictive-maintenance/ML (park re-validated), education (Keysight courseware/remote labs, Virginia Tech Lab-in-a-Box, Reddit's AD3 consensus), low-power IoT profiling (Otii, Joulescope, ZS1100A, PPK2 — a whole instrument class around "how long will the battery last").
+2. **`docs/research/ENGINEERING_DOMAIN_SCAN.md`** — 12 domains × evidence × features × epoch mapping; cross-cutting themes (sensor profiles = THE bridge out of EE; scripting = table stakes; free viewer = ecosystem strategy validated by Dewesoft; .enfsession = the "one synchronized file" pitch already built; raw-data doctrine = Dewesoft's exact wording); a 13-row delta ledger D1-D13; explicit non-goals re-validated.
+3. **ROADMAP.md deltas:** E2 += 2.7 sensor & probe profiles (the highest-leverage architecture item — gates power/thermal/strain/IoT) + 2.8 current-sense channel; E3 += 3.6 IoT power-profiler pack + 3.7 in-app script editor + 3.1 limit tables; E4 packs got concrete specs (Power/Motor/CAN/Education/Audio/Static-IO with the competitor pattern named); E5 FRA += Nichols/Nyquist/FRF export + impedance analyzer + curve tracer + battery emulator; park list extended (NVH modal pack, FlexRay/XCP, biomedical, ML-CMMS).
+4. **Priority conclusion:** nothing changes before E1 closes — sessions + Python SDK + pass/fail are the substrate every domain reuses; the scan PULLS FORWARD one item: design the units/sensor model into E2.7 before backends multiply.
+5. No code this round (research + roadmap only). Expected self-test remains **1098/0**.
+
+**Next session should:** R109 — the 1.6 App wiring (workbench Save/Open Session over the R107 container), closing Epoch 1. Then fa-IR sweep. ENF's next run confirms 1098/0.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

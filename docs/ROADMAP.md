@@ -3,7 +3,7 @@
 > **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. فازهای ۰ تا ۸ کامل و پذیرفته‌شده‌اند (تاریخچه در پایین همین فایل). از ۲۰۲۶-۰۹-۱۹ برنامهٔ آینده به ساختار **پنج اپوک** تبدیل شد: داده‌پلتفرم → اتصال → اتوماسیون/انتگریشن → پک‌ها+لایسنس → سخت‌افزار. ممیزی کامل رودمپ ۲۰۸آیتمی پلتفرم و تصمیم‌های D1–D5 در `ROADMAP_200_REVIEW.md`.
 
 **Last updated:** 2026-09-19 (Session 3.111)
-**Overall status:** Phases 0–8 ✅ ALL ACCEPTED (8 closed at R96). **Epoch 1 cores 1.1–1.4 + 1.7-mechanism ✅ VERIFIED GREEN at 1052/0 (R103).** R104(a–d): UI adoption delivered and hands-on verified (math channel + statistics panel; catches #11–#13). R105+R106: 1.5 History/Segmented delivered (Core engines + the scope-side HISTORY browser & segmented mode). R107: 1.6-CORE — the .enfsession container; App wiring (Save/Open session) is R108. ENF run pending (expected 1098/0). fa-IR sweep later (D2).
+**Overall status:** Phases 0–8 ✅ ALL ACCEPTED (8 closed at R96). **Epoch 1 cores 1.1–1.4 + 1.7-mechanism ✅ VERIFIED GREEN at 1052/0 (R103).** R104(a–d): UI adoption delivered and hands-on verified (math channel + statistics panel; catches #11–#13). R105+R106: 1.5 History/Segmented delivered (Core engines + the scope-side HISTORY browser & segmented mode). R107: 1.6-CORE — the .enfsession container; App wiring (Save/Open session) is next. **R108: the engineering-domain scan** (`docs/research/ENGINEERING_DOMAIN_SCAN.md`) — 13 deltas D1-D13 landed in the epochs below (sensor profiles, current channel, IoT power profiler, script editor, pack specs, FRA/impedance instruments). ENF run pending (expected 1098/0). fa-IR sweep later (D2).
 
 > **2026-09-19 — the platform reframe (ENF's 208-item roadmap):** the product is a «PC-Based Engineering Measurement, Analysis & Automation Platform», not an oscilloscope. The full audit (have/partial/missing inventories, the 25-core map, six keystones, proposals A1–A10) lives in **docs/ROADMAP_200_REVIEW.md**. ENF decided: **D1** data-platform-first · **D2** fa-IR localization mechanism now (translation later) · **D3** this file restructured into five epochs · **D4** all ten Arena proposals adopted · **D5** FrameCodec ratified as the device link protocol basis.
 **Companion files:** [`SESSION_LOG.md`](SESSION_LOG.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`phases/`](phases/) · [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)
@@ -75,25 +75,35 @@ raw data → deterministic measurements → evidence → only then interpretatio
 - [ ] 2.4 SCPI layer v1 + the in-app SCPI console.
 - [ ] 2.5 Protocol trigger + protocol search (on the Event DB) + smart recognition/auto-detect (A6: baud/PWM/protocol guess).
 - [ ] 2.6 Real transports (old Phase 9 lives here): STM32H7 wire protocol co-designed on **FrameCodec (D5)**; serial first, Ethernet later (lwIP reference in `libs/FFT_lib/platform/`, target ≥ 1 MS/s); H7 roles = ADC streaming + DAC arbitrary playback; loopback/flood/unplug soaks; Win32 overlapped I/O if System.IO.Ports bottlenecks.
+- [ ] 2.7 **Sensor & probe profiles** (R108 domain scan, D1 — the bridge out of pure EE): per-channel sensor model — type (voltage, current-shunt/Hall, thermocouple J/K/T/B/R/S/E/N, RTD Pt100/Pt1000, thermistor, bridge/strain, potentiometer, IEPE slot), sensitivity, engineering units, linear scaling — so `V` becomes the DEFAULT unit, not the identity; probe/sensor database + per-session persistence; TEDS = architecture slot. Gates the power, thermal/strain, and IoT domains (#81 seed promoted; the universal-input model of MCC/KiDAQ/Dewesoft).
+- [ ] 2.8 **Current-sense channel** (D2): shunt/Hall probe profiles → channels in amperes (and watts via V×I math) — the substrate of every power feature; proven market: Otii/Joulescope/PPK2 built companies on current profiling.
 
 ### Epoch 3 — AUTOMATION & INTEGRATION 🔲
-- [ ] 3.1 Pass/Fail engine + time-domain waveform mask (A3).
+- [ ] 3.1 Pass/Fail engine + time-domain waveform mask (A3) **+ standard limit tables** (D5: IEC 61000-3-2/IEEE-519-style harmonic limit lines with pass/fail bars — the Tek IMDA pattern).
 - [ ] 3.2 Test sequences (YAML) + macro/API recorder.
 - [ ] 3.3 Report generator (HTML → PDF).
-- [ ] 3.4 Python SDK v1 + «Open in Python/MATLAB» + Jupyter notebook generator.
+- [ ] 3.4 Python SDK v1 + «Open in Python/MATLAB» + Jupyter notebook generator (the scan's strongest confirmation: pyVISA/PyMeasure/NumPy is the default research stack — "tests live in Git, diff cleanly, run anywhere").
 - [ ] 3.5 Exports: **VCD (A1 — the FPGA/Zynq path)**, MAT, HDF5 (optional) + batch analysis.
+- [ ] 3.6 **IoT power-profiler pack** (D3, R108 scan): energy integration over captures (MathEngine Area), sleep/active/wake statistics per state, battery-life estimator (`avg = sleep + events/day × charge/event ÷ 86400`), baseline A/B compare for firmware power regressions — the Otii/Joulescope workflow on our hardware; feeds CI via 3.4.
+- [ ] 3.7 **In-app script editor** (D4): drive instruments, automate captures, small custom UIs (JavaScript or Python); WaveForms ships exactly this — scripting is table stakes.
 
 ### Epoch 4 — APPLICATION PACKS + LICENSING 🔲 (old Phase 10 merges here)
-- [ ] Packs on the plugin points: Power · Motor · Education lab (templates/grading) · Industrial (4–20 mA, Modbus) · CAN.
+- [ ] Packs on the plugin points: Power · Motor · Education lab (templates/grading) · Industrial (4–20 mA, Modbus) · CAN. **Concrete specs from the R108 domain scan** (full evidence in `docs/research/ENGINEERING_DOMAIN_SCAN.md`):
+  - **Power (D6):** harmonics table with standard limits (IEC 61000-4-7 analysis), P/Q/S/PF per phase + total, phasor/vector scope, Clarke-Park (DQ) view, efficiency by 2V2I/3V3I, wiring configs (1φ/3φ star-delta-V-Aron/DC). Dewesoft sells 300+ parameters; we ship the 30 that matter.
+  - **Motor (D7):** RPM channel (counter/encoder), order tracking, waterfall/Campbell spectrogram, efficiency-mapping sessions.
+  - **CAN (D8):** DBC import, symbolic decode into the Event DB, logger sessions (autosave on trigger).
+  - **Education (D9):** course-mode lock-down, lab-sequence templates with grading hooks (reuses 3.1/3.2), auto-filled lab reports (reuses 3.3), remote-lab scheduling slot. The Keysight/Virginia-Tech model at Iranian student pricing.
+  - **Audio (D10):** A/C weighting filters, octave (CPB) analysis — REW-class basics, no meter certification.
+  - **Static I/O (D13):** virtual buttons/LEDs/switches over GPIO — the WaveForms pattern, trivial after 2.6.
 - [ ] Activation model (offline signed file / online / hybrid), machine binding, grace, trials; release hardening (installer, signing, `dev_unlock_all=false`).
 - [ ] **Free SKU = the offline analysis suite (A5)** — file replay as the free on-ramp; multi-monitor layouts finished (A10); keyboard-first operation map.
 
 ### Epoch 5 — HARDWARE BRING-UP 🔲
 - [ ] STM32H7 firmware: ADC streaming + DAC playback against FrameCodec.
-- [ ] Real AFE bring-up; closed-loop AWG (generate → acquire → measure → decide); live Bode/FRA.
+- [ ] Real AFE bring-up; closed-loop AWG (generate → acquire → measure → decide); live Bode/FRA **+ Nichols/Nyquist views and FRF/CSV export (D11); impedance analyzer + curve tracer (D12 — the AD3 instrument pair, needs the AWG loop); battery profiler/emulator on the DAC path (D12 — the Otii model: profile a real cell, replay it as a programmable supply).**
 - [ ] Calibration wizard + device self-test/diagnostics + live performance monitor.
 
-**Park list (architecture slots only, no implementation — post-hardware):** eye diagram, jitter decomposition, ML/anomaly, MQTT/DB backends, audit/permissions, camera sync, multi-device/PTP, IVI, LabVIEW, remote lab, REST/WS server, high-speed serial/TDR. Full list: `ROADMAP_200_REVIEW.md` §9.
+**Park list (architecture slots only, no implementation — post-hardware):** eye diagram, jitter decomposition, ML/anomaly (incl. predictive-maintenance/CMMS — a different business; the SDK exposes data, users own models), MQTT/DB backends, audit/permissions, camera sync, multi-device/PTP, IVI, LabVIEW, remote lab (execution — the *slot* ships in E4 Education), REST/WS server, high-speed serial/TDR, IEPE/NVH modal pack (needs the IEPE front-end — FPGA era), FlexRay/XCP/ARINC, biomedical (IEC 60601). Full list: `ROADMAP_200_REVIEW.md` §9 + `docs/research/ENGINEERING_DOMAIN_SCAN.md` §4.
 
 ---
 
