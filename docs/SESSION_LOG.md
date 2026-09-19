@@ -2372,6 +2372,17 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.111 — 2026-09-19 — "THE PLATFORM REFRAME — the 208-item roadmap audit + the epoch plan"
+
+**ENF delivered the 208-item platform roadmap and asked for a full review: what we have, what we don't, and recommendations.** Delivered in two commits:
+
+1. **`docs/ROADMAP_200_REVIEW.md` (b30141e)** — the audit, verified file-by-file against the tree (not memory): the have/partial/missing inventories with roadmap item numbers; the 25-golden-core map (~6 strong, ~6 partial, ~13 absent — every absent item pure software); six architectural keystones (unified capture, event DB, API/device abstraction, math+measurement completion, automation core, session container); the five-epoch plan; ten Arena proposals (A1–A10, two NOT in the 208 list: fa-IR localization mechanism early — the Iran-market differentiator, and the free SKU = the offline analysis suite); an explicit park list; decisions D1–D5 for ENF. **Headline verdict: nothing built in phases 0–8 is wasted — the reframe confirms the trajectory; the "protocol designed last" principle survives, but the data model it will carry is designed first.**
+2. **The epoch restructure (`5cd1ed1`)** — ENF decided: **D1** data-platform-first · **D2** fa-IR mechanism now/translation later · **D3** ROADMAP.md restructured into five epochs (old phases 9/10 absorbed) · **D4** all ten proposals adopted · **D5** FrameCodec ratified as the device link protocol basis. The doctrine (MEASURE → UNDERSTAND → AUTOMATE → INTEGRATE) and the standing rules (Public API layer; data model before wire protocol; checks with every engine; no silent data loss; evidence before interpretation) are recorded at the top of the plan.
+
+**Next session should:** begin **Epoch 1.1 — the Unified Capture Model v2** (the keystone): design the multi-domain capture object (analog ×N + digital words + metadata + annotations + the event hook), .enfcap schema v2 with backward-compatible load, and the migration of the first consumers — landing with its own self-test section per the standing rules. ENF note: no run is needed for this session (docs only); the next run request comes with R97.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
