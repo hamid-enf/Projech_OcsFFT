@@ -20,4 +20,13 @@
     <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- R111 (A2): the golden capture corpus — data fixtures riding the build
+         output (flattened into GoldenCaptures/); the self-test also knows how
+         to find the source-tree copy when run from bin. -->
+    <Content Include="SelfTest\GoldenCaptures\**\*.*"
+             CopyToOutputDirectory="PreserveNewest"
+             Link="GoldenCaptures\%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

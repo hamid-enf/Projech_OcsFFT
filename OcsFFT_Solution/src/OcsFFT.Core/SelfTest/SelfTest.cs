@@ -113,6 +113,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Data/history store (E1.5)", HistoryStoreTests.Run);
             RunCase("Data/segmented acquisition (E1.5)", SegmentedCollectorTests.Run);
             RunCase("Data/session container (E1.6)", SessionFileTests.Run);
+            RunCase("Data/golden capture corpus (A2)", GoldenCorpusTests.Run);
 
             var result = new SelfTestResult
             {
