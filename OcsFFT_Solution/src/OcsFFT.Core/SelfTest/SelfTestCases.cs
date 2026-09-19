@@ -9230,4 +9230,257 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Epoch 1.6 (R107): the .enfsession container — captures + config +
+    // results + annotations, "load -> restore everything". The payload
+    // checksum golden (D8BF10E97F0D63A1 over the 7-sample fixture) and the
+    // byte layout were derived in a Python mirror BEFORE this suite.
+    // ====================================================================
+    internal static class SessionFileTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Data/session container (E1.6)");
+            string dir = Path.Combine(Path.GetTempPath(), "enfsession-selftest-" +
+                Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string path = Path.Combine(dir, "workbench.enfsession");
+                var document = new SessionDocument
+                {
+                    Name = "bench A",
+                    CreatedUtc = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc),
+                    AppTag = "selftest"
+                };
+                var captureA = new SessionCapture
+                {
+                    Label = "seg 1/8",
+                    SampleRateHz = 1000.0,
+                    CreatedUtc = new DateTime(2026, 9, 19, 11, 0, 0, DateTimeKind.Utc),
+                    ChannelNames = new[] { "CH1", "CH3" },
+                    Channels = new[]
+                    {
+                        new double[] { 1.0, 2.0, 3.0 },
+                        new double[] { -4.5, 5.25, 6.75 }
+                    },
+                    TriggerIndex = 1
+                };
+                captureA.Annotations = new CaptureAnnotations();
+                captureA.Annotations.AddPoint(0.001, "start");
+                captureA.Annotations.AddRegion(0.002, 0.003, "burst");
+                var captureB = new SessionCapture
+                {
+                    Label = "capture #2",
+                    SampleRateHz = 48000.0,
+                    Channels = new[] { new double[] { 0.125 } }
+                };
+                document.Captures.Add(captureA);
+                document.Captures.Add(captureB);
+                document.Config["vdiv_ch1"] = 2.5;
+                document.Config["running"] = true;
+                document.Config["label"] = "bench A cfg";
+                document.Config["count"] = 7;
+                document.Results.Add(new SessionResult
+                {
+                    Name = "Vpp", Channel = "CH1", Value = 7.75, Unit = "V", Pass = true
+                });
+                document.Results.Add(new SessionResult
+                {
+                    Name = "mean", Channel = "CH3", Value = 2.5, Unit = "V"
+                });
+
+                SessionFile.Save(path, document);
+                SessionDocument loaded = SessionFile.Load(path);
+
+                bool bits = loaded.Captures.Count == 2
+                    && loaded.Captures[0].Channels.Length == 2
+                    && loaded.Captures[0].Channels[0].Length == 3
+                    && loaded.Captures[0].Channels[0][0] == 1.0
+                    && loaded.Captures[0].Channels[0][2] == 3.0
+                    && loaded.Captures[0].Channels[1][0] == -4.5
+                    && loaded.Captures[0].Channels[1][2] == 6.75
+                    && loaded.Captures[1].Channels[0][0] == 0.125;
+                SelfTest.Check(bits,
+                    "round-trip: both captures, every channel, bit-exact doubles");
+                SelfTest.Check(loaded.Name == "bench A" && loaded.AppTag == "selftest"
+                    && loaded.CreatedUtc == document.CreatedUtc
+                    && loaded.Captures[0].Label == "seg 1/8"
+                    && loaded.Captures[0].SampleRateHz == 1000.0
+                    && loaded.Captures[0].CreatedUtc == captureA.CreatedUtc
+                    && loaded.Captures[0].TriggerIndex == 1
+                    && loaded.Captures[1].TriggerIndex == -1,
+                    "round-trip: names, tags, timestamps, rates, trigger offsets");
+                SelfTest.Check(loaded.Captures[0].ChannelNames[0] == "CH1"
+                    && loaded.Captures[0].ChannelNames[1] == "CH3"
+                    && loaded.Captures[1].ChannelNames[0] == "CH1",
+                    "round-trip: explicit channel names kept, missing ones defaulted to CH1..CHn");
+                SelfTest.Check(loaded.Config.Count == 4
+                    && (double)loaded.Config["vdiv_ch1"] == 2.5
+                    && (bool)loaded.Config["running"]
+                    && (string)loaded.Config["label"] == "bench A cfg"
+                    && Convert.ToInt32(loaded.Config["count"], CultureInfo.InvariantCulture) == 7,
+                    "round-trip: the opaque config dictionary (double/bool/string/int scalars)");
+                SelfTest.Check(loaded.Results.Count == 2
+                    && loaded.Results[0].Name == "Vpp" && loaded.Results[0].Pass == true
+                    && loaded.Results[0].Value == 7.75 && loaded.Results[0].Unit == "V"
+                    && loaded.Results[1].Name == "mean" && loaded.Results[1].Pass == null
+                    && loaded.Results[1].Channel == "CH3",
+                    "round-trip: result rows with the pass tri-state (true and null)");
+                SelfTest.Check(loaded.Captures[0].Annotations != null
+                    && loaded.Captures[0].Annotations.Count == 2
+                    && loaded.Captures[0].Annotations.Points[0].Label == "start"
+                    && Math.Abs(loaded.Captures[0].Annotations.Points[0].TimeSeconds - 0.001) < 1e-12
+                    && loaded.Captures[0].Annotations.Regions[0].Label == "burst",
+                    "round-trip: annotations ride the capture (point + region)");
+
+                // ---- byte-layout goldens (the Python mirror) ----------------
+                byte[] raw = File.ReadAllBytes(path);
+                SelfTest.Check(raw[0] == (byte)'E' && raw[7] == (byte)'1'
+                    && raw.Length == 12 + BitConverter.ToInt32(raw, 8) + 56,
+                    "layout: magic ENFSESS1, int32 header length at 8, 56-byte payload");
+                int headerLength = BitConverter.ToInt32(raw, 8);
+                var header = (Dictionary<string, object>)Json.Read(
+                    new System.Text.UTF8Encoding(false).GetString(raw, 12, headerLength));
+                SelfTest.Check(Dicts.AsInt(header, "schema_version", 0) == 1
+                    && Dicts.AsString(header, "payload_checksum", "") == "D8BF10E97F0D63A1",
+                    "layout: schema 1 declared; the payload checksum matches the Python-mirror golden",
+                    Dicts.AsString(header, "payload_checksum", ""));
+                SelfTest.Check(raw[12 + headerLength] == 0x00 && raw[12 + headerLength + 7] == 0x3F,
+                    "layout: the payload starts with the little-endian bits of 1.0");
+
+                // ---- corruption detection -----------------------------------
+                string corruptPath = Path.Combine(dir, "corrupt.enfsession");
+                SessionFile.Save(corruptPath, document);
+                byte[] bytes = File.ReadAllBytes(corruptPath);
+                bytes[bytes.Length - 1] ^= 0xFF;
+                File.WriteAllBytes(corruptPath, bytes);
+                SelfTest.Check(ThrowsInvalidData(corruptPath),
+                    "corruption: a flipped payload byte fails the checksum");
+
+                string magicPath = Path.Combine(dir, "magic.enfsession");
+                SessionFile.Save(magicPath, document);
+                byte[] magic = File.ReadAllBytes(magicPath);
+                magic[0] = (byte)'X';
+                File.WriteAllBytes(magicPath, magic);
+                SelfTest.Check(ThrowsInvalidData(magicPath), "corruption: bad magic rejected");
+
+                string truncPath = Path.Combine(dir, "trunc.enfsession");
+                SessionFile.Save(truncPath, document);
+                byte[] trunc = File.ReadAllBytes(truncPath);
+                using (var fs = new FileStream(truncPath, FileMode.Create))
+                {
+                    fs.Write(trunc, 0, trunc.Length - 3);
+                }
+                SelfTest.Check(ThrowsInvalidData(truncPath), "corruption: a truncated file rejected");
+
+                // ---- counts must sum to the payload (header patched, payload
+                //      checksum still valid — only the sum rule can catch it) --
+                string sumPath = Path.Combine(dir, "sum.enfsession");
+                SessionFile.Save(sumPath, document);
+                byte[] sumBytes = File.ReadAllBytes(sumPath);
+                int sumHeaderLength = BitConverter.ToInt32(sumBytes, 8);
+                var sumHeader = (Dictionary<string, object>)Json.Read(
+                    new System.Text.UTF8Encoding(false).GetString(sumBytes, 12, sumHeaderLength));
+                var sumCaptures = (object[])sumHeader["captures"];
+                var first = (Dictionary<string, object>)sumCaptures[0];
+                first["channel_counts"] = new List<object> { 3L, 3L, 2L };   // 8 != 7
+                byte[] patchedHeader = new System.Text.UTF8Encoding(false).GetBytes(Json.Write(sumHeader));
+                using (var fs = new FileStream(sumPath, FileMode.Create))
+                {
+                    fs.Write(sumBytes, 0, 8);
+                    byte[] len = BitConverter.GetBytes(patchedHeader.Length);
+                    fs.Write(len, 0, 4);
+                    fs.Write(patchedHeader, 0, patchedHeader.Length);
+                    fs.Write(sumBytes, 12 + sumHeaderLength, sumBytes.Length - 12 - sumHeaderLength);
+                }
+                SelfTest.Check(ThrowsInvalidData(sumPath),
+                    "integrity: channel counts that do not sum to the payload are rejected");
+
+                // ---- atomic saves --------------------------------------------
+                SelfTest.Check(!File.Exists(path + ".tmp"), "save leaves no temp file");
+                document.Name = "bench A v2";
+                SessionFile.Save(path, document);
+                SelfTest.Check(SessionFile.Load(path).Name == "bench A v2",
+                    "save overwrites atomically");
+
+                // ---- validation (honest refusals on save) --------------------
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    SessionFile.Save(Path.Combine(dir, "x.enfsession"), new SessionDocument
+                    {
+                        Captures = { new SessionCapture { SampleRateHz = 0.0,
+                            Channels = new[] { new double[] { 1 } } } }
+                    });
+                }, "validation: a zero sample rate is refused");
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    SessionFile.Save(Path.Combine(dir, "x.enfsession"), new SessionDocument
+                    {
+                        Captures = { new SessionCapture { SampleRateHz = 1.0,
+                            Channels = new[] { new double[] { 1 }, new double[0] } } }
+                    });
+                }, "validation: an empty channel is refused");
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    SessionFile.Save(Path.Combine(dir, "x.enfsession"), new SessionDocument
+                    {
+                        Captures = { new SessionCapture { SampleRateHz = 1.0, TriggerIndex = 9,
+                            Channels = new[] { new double[] { 1 } } } }
+                    });
+                }, "validation: a trigger index outside the capture is refused");
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    SessionFile.Save(Path.Combine(dir, "x.enfsession"), new SessionDocument
+                    {
+                        Results = { new SessionResult { Name = "bad", Value = double.NaN } }
+                    });
+                }, "validation: a NaN result value is refused");
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    var bad = new SessionCapture
+                    {
+                        SampleRateHz = 1000.0,
+                        Channels = new[] { new double[] { 1, 2, 3 } }
+                    };
+                    bad.Annotations = new CaptureAnnotations();
+                    bad.Annotations.AddPoint(10.0, "nowhere");   // capture is 3 ms long
+                    SessionFile.Save(Path.Combine(dir, "x.enfsession"), new SessionDocument
+                    {
+                        Captures = { bad }
+                    });
+                }, "validation: an annotation outside the capture span is refused");
+
+                // ---- an empty session is a legal session ---------------------
+                string emptyPath = Path.Combine(dir, "empty.enfsession");
+                SessionFile.Save(emptyPath, new SessionDocument { Name = "blank" });
+                SessionDocument empty = SessionFile.Load(emptyPath);
+                SelfTest.Check(empty.Name == "blank" && empty.Captures.Count == 0
+                    && empty.Config.Count == 0 && empty.Results.Count == 0,
+                    "an empty session (no captures) round-trips cleanly");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch (IOException) { }
+            }
+        }
+
+        private static bool ThrowsInvalidData(string path)
+        {
+            try
+            {
+                SessionFile.Load(path);
+                return false;
+            }
+            catch (InvalidDataException)
+            {
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
 }

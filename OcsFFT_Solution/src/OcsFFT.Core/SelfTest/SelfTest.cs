@@ -112,6 +112,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Measurements (E1.4)", MeasurementTests.Run);
             RunCase("Data/history store (E1.5)", HistoryStoreTests.Run);
             RunCase("Data/segmented acquisition (E1.5)", SegmentedCollectorTests.Run);
+            RunCase("Data/session container (E1.6)", SessionFileTests.Run);
 
             var result = new SelfTestResult
             {
