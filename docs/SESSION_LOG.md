@@ -2232,6 +2232,26 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.104 — 2026-09-19 — "R89: the first real product bug of phase 8 — UART rows past the capture"
+
+**The ENF run of R88: 874/1 — and R88's new failure detail did its job: "seed 13 UART: row 116 span".** With the corrected n/fs bound, a row still exceeded the capture — this time it was the DECODER, not the test.
+
+**Root cause (read from UartDecoder's scan loop):** the guards verify bit CENTRES inside the capture — start centre at `start + 0.5·spb`, data centres, stop centre at `start + (1.5+dataBits)·spb` — but the declared end is the NOMINAL frame end `start + (1+dataBits+stopBits)·spb`. A fully verified frame whose stop centre sits on the final sample (guard passes at `start ≤ n−96` for 8N1 @ 10 samples/bit) nominally ends at `n+4` — the row claimed 4 samples of time the decoder never observed. This model also explains both earlier runs: R87's (n−1)/fs bound flagged a row ending at exactly n/fs (legal — the R88 fix was right), and R88's n/fs bound flagged the genuinely illegal n+4 row.
+
+**Fixed in R89:**
+- `UartDecoder.DecodeLane`: `if (frameEnd > n) frameEnd = n;` before `endSeconds` — the decoded byte is real and stays (all bit centres were verified); only the declared span becomes honest. Both the normal and the framing-error branch share the clamped value; `resume` was already clamped.
+- **Sibling audit of the bug class** (the R73/R74 rule): SPI rows end at `i/fs` with i an observed sample — safe; I²C rows end at `(i+1)/fs` — exactly the boundary, which independently CONFIRMS the n/fs span contract chosen in R88.
+- Deterministic regression added to the fuzz section: 1000 samples idle-high, start bit at n−96=904 → stop centre on sample 999 (the last), data centres 919..989 all high → one row "0xFF", start 904 µs, end EXACTLY 1000 µs (pre-fix: 1004 µs). Hand-verified in exact IEEE before the edit.
+- The audit's row/annotation span problems now print the numbers (start/end/capture), so the next catch names itself with evidence.
+
+**Ledger:** phase 8's fuzz suite has now caught, in sequence: a test-constant error (R86), an audit invariant off by one sample (R88), and a real decoder bug (R89). The pipeline is working. static_checks 23/23; verify71 green; BuildInfo → R89. Expected self-test: **876/0**.
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **876/0** (the random-fuzz line green with zero problems; the new "R89 regression" line green).
+2. Arena: 8.3 (switch/overlap soak) or the UI smoke harness per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

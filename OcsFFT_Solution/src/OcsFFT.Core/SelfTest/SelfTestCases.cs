@@ -6206,6 +6206,26 @@ namespace Enf.OcsFFT.Core
                 "boundary: a frame truncated mid-data decodes without a phantom row",
                 cut.Error ?? ("rows " + cut.Rows.Count));
 
+            // ---- R89 regression: the seed-13 fuzz catch -------------------
+            // A start bit at n-96 puts the stop-bit CENTRE on the final
+            // sample (every guard passes) while the nominal frame end lands
+            // at n+4 — the declared row end must clamp to the capture.
+            var lateStart = new uint[1000];
+            for (int i = 0; i < lateStart.Length; i++) lateStart[i] = 1u;   // idle high
+            for (int i = 904; i < 914; i++) lateStart[i] = 0u;               // start bit at n-96
+            DecoderResult late = uart.Decode(
+                new LogicCapture(lateStart, Fs, ChannelCatalog.DigitalInputCount),
+                UartConfig(0, 100000));
+            SelfTest.Check(late.Error == null && late.Rows.Count == 1
+                && late.Rows[0].Text == "0xFF"
+                && late.Rows[0].StartSeconds == 904e-6
+                && late.Rows[0].EndSeconds == 1000e-6,
+                "R89 regression: stop centre on the last sample -> row end clamps to the capture (was n+4)",
+                late.Error ?? (late.Rows.Count == 1
+                    ? "start " + late.Rows[0].StartSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                        + " end " + late.Rows[0].EndSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                    : "rows " + late.Rows.Count));
+
             // ---- UART baud extremes (valid numbers, extreme physics) -----
             var smallWords = new uint[4000];
             var smallRandom = new Random(4242);
@@ -6385,7 +6405,10 @@ namespace Enf.OcsFFT.Core
                 if (row.StartSeconds < -1e-9 || row.EndSeconds < row.StartSeconds - 1e-9
                     || row.EndSeconds > span + 1e-9)
                 {
-                    return "row " + i + " span";
+                    return "row " + i + " span (start "
+                        + row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                        + " end " + row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                        + " capture " + span.ToString("F6", CultureInfo.InvariantCulture) + ")";
                 }
             }
             for (int i = 0; i < result.Annotations.Count; i++)
@@ -6396,7 +6419,10 @@ namespace Enf.OcsFFT.Core
                     || annotation.EndSeconds < annotation.StartSeconds - 1e-9
                     || annotation.EndSeconds > span + 1e-9)
                 {
-                    return "annotation " + i + " lane/span";
+                    return "annotation " + i + " lane/span (lane " + annotation.Lane
+                        + " start " + annotation.StartSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                        + " end " + annotation.EndSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                        + " capture " + span.ToString("F6", CultureInfo.InvariantCulture) + ")";
                 }
             }
             return null;

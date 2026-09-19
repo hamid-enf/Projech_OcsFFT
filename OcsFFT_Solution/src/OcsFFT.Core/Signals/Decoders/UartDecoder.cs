@@ -191,6 +191,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
                 double startSeconds = start / fs;
                 double frameEnd = start + (1 + dataBits + (hasParity ? 1 : 0) + stopBits) * spb;
+                // R89: the guards above verify bit CENTRES inside the capture
+                // (the last is the stop centre), so a fully verified frame can
+                // still NOMINALLY end half a bit beyond the final sample — the
+                // decoder never observed that time. The declared span stays
+                // inside the capture (the 8.2 fuzz audit caught a row ending
+                // 4 samples past n at 10 samples/bit; the byte itself is real).
+                if (frameEnd > n) frameEnd = n;
                 double endSeconds = frameEnd / fs;
                 string hex = "0x" + value.ToString("X2", CultureInfo.InvariantCulture);
                 if (value >= 0x20 && value <= 0x7E) hex += " '" + (char)value + "'";
