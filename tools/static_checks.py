@@ -886,6 +886,149 @@ def check_localization_strings():
     return problems
 
 
+# ---------------------------------------------------------------------
+# R103 preflight checks — the three compile-failure classes of the
+# R96-R102c stack (Near/Near was test-side; Uri/UriKind was a BCL using;
+# MakeText was static->instance), promoted to permanent checks.
+# ---------------------------------------------------------------------
+
+# BCL type -> the single namespace that owns it in THIS codebase's usage.
+BCL_TYPE_NAMESPACES = {
+    "Uri": "System", "UriKind": "System", "DateTime": "System", "Math": "System",
+    "Action": "System", "ArgumentException": "System", "ArgumentNullException": "System",
+    "ArgumentOutOfRangeException": "System", "FormatException": "System",
+    "BitConverter": "System",
+    "CultureInfo": "System.Globalization", "NumberStyles": "System.Globalization",
+    "DateTimeStyles": "System.Globalization",
+    "Dictionary": "System.Collections.Generic", "List": "System.Collections.Generic",
+    "HashSet": "System.Collections.Generic", "KeyValuePair": "System.Collections.Generic",
+    "File": "System.IO", "FileStream": "System.IO", "FileMode": "System.IO",
+    "FileAccess": "System.IO", "InvalidDataException": "System.IO", "Path": "System.IO",
+    "UTF8Encoding": "System.Text", "Encoding": "System.Text", "StringBuilder": "System.Text",
+    "Application": "System.Windows", "Window": "System.Windows",
+    "ResourceDictionary": "System.Windows", "FlowDirection": "System.Windows",
+    "Rect": "System.Windows", "Point": "System.Windows", "SizeChangedInfo": "System.Windows",
+    "FrameworkElement": "System.Windows",
+    "MouseEventArgs": "System.Windows.Input", "MouseButtonEventArgs": "System.Windows.Input",
+    "XmlLanguage": "System.Windows.Markup",
+    "DrawingContext": "System.Windows.Media", "Brush": "System.Windows.Media",
+    "SolidColorBrush": "System.Windows.Media", "Color": "System.Windows.Media",
+    "Pen": "System.Windows.Media", "Typeface": "System.Windows.Media",
+    "FormattedText": "System.Windows.Media", "VisualTreeHelper": "System.Windows.Media",
+}
+
+
+def check_bcl_type_usings():
+    # R102b's Uri/UriKind failure: check_type_usings only knows PROJECT
+    # types; BCL types were invisible. This check carries the BCL table
+    # for every type the tree actually uses, with the same usage patterns.
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = "".join(c for _kind, c in scan_csharp(code))
+        for type_name, ns in sorted(BCL_TYPE_NAMESPACES.items()):
+            if ("using %s;" % ns) in stripped:
+                continue
+            if type_name == "Path" and "using System.Windows.Shapes;" in stripped:
+                continue   # WPF Shapes.Path, not System.IO.Path
+            t = re.escape(type_name)
+            use = re.compile(
+                r"(?<![\w.])" + t + r"\s*\.[A-Za-z_]"
+                r"|(?<![\w.])new\s+" + t + r"(?![\w.])"
+                r"|(?<![\w.])typeof\s*\(\s*" + t + r"(?![\w.])"
+                r"|(?<![\w.])" + t + r"\s*[\[<]"
+                r"|(?<=[<,])\s*" + t + r"(?=[>,])"
+                r"|(?<![\w.])" + t + r"\s+\w+\s*(?=[;=,)(]|\sin\b)"
+                r"|(?<![\w.])(?:is|as)\s+" + t + r"(?![\w.])"
+                r"|(?<![\w.])\(\s*" + t + r"\s*\)")
+            if use.search(stripped):
+                problems.append("%s uses %s with no 'using %s;'"
+                                % (os.path.relpath(path, ROOT), type_name, ns))
+    return problems
+
+
+def check_static_instance_access():
+    # R102c's failure: a static method body calling an INSTANCE member of
+    # the same class bare (MakeText from static TrimToWidth). Extracts
+    # brace-matched static method bodies and flags bare references to
+    # instance methods/underscore fields of the same file.
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = "".join(c for _kind, c in scan_csharp(code))
+        inst_methods, static_methods = set(), set()
+        for m in re.finditer(
+                r"\b(?:public|private|internal|protected)\s+"
+                r"(?:(?:override|sealed|virtual|new)\s+)*(?:static\s+)?"
+                r"[\w<>\[\],\.\?]+\s+(\w+)\s*\(", stripped):
+            (static_methods if re.search(r"\bstatic\b", m.group(0))
+             else inst_methods).add(m.group(1))
+        if not inst_methods and not static_methods:
+            continue
+        inst_fields = set(re.findall(
+            r"^\s*(?:private|internal|public|protected)\s+(?!static)"
+            r"(?:readonly\s+)?[\w<>\[\],\.\?]+\s+(_\w+)\s*[;=]",
+            stripped, re.M))
+        for m in re.finditer(
+                r"\b(?:public|private|internal|protected)\s+static\s+"
+                r"[\w<>\[\],\.\?]+\s+\w+\s*\(", stripped):
+            open_brace = stripped.find("{", m.end())
+            if open_brace < 0:
+                continue
+            depth, i = 0, open_brace
+            while i < len(stripped):
+                if stripped[i] == "{":
+                    depth += 1
+                elif stripped[i] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                i += 1
+            body = stripped[open_brace:i + 1]
+            rel = os.path.relpath(path, ROOT)
+            for name in sorted(inst_methods - static_methods):
+                if re.search(r"(?<![\w.])" + re.escape(name) + r"\s*\(", body):
+                    problems.append("%s: static method body calls the instance "
+                                    "method %s()" % (rel, name))
+            for field in sorted(inst_fields):
+                if re.search(r"(?<![\w.])" + re.escape(field) + r"\b", body):
+                    problems.append("%s: static method body reads the instance "
+                                    "field %s" % (rel, field))
+    return problems
+
+
+XAML_EVENT_ATTRIBUTES = (
+    "Click", "Checked", "Unchecked", "TextChanged", "SelectionChanged", "Loaded",
+    "Unloaded", "MouseDown", "MouseUp", "MouseLeftButtonDown", "MouseLeftButtonUp",
+    "MouseDoubleClick", "MouseEnter", "MouseLeave", "MouseWheel", "KeyDown", "KeyUp",
+    "Tick", "ValueChanged", "Scroll", "DragDelta", "DragEnded", "GotFocus",
+    "LostFocus", "Closed", "Closing", "Opening", "ManipulationDelta", "Expanded",
+    "Collapsed", "SelectionChangedCommitted",
+)
+
+
+def check_xaml_handlers_resolve():
+    # Every XAML event handler attribute must resolve to a method in the
+    # code-behind (a typo compiles the XAML? no — it fails at load with
+    #.xaml" does not contain a definition; catch it statically).
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
+        text = read_text(path).decode("utf-8-sig")
+        if "x:Class=\"" not in text:
+            continue
+        cs_path = path + ".cs"
+        if not os.path.exists(cs_path):
+            continue
+        cs_code = read_text(cs_path).decode("utf-8-sig")
+        rel = os.path.relpath(path, ROOT)
+        for attr in XAML_EVENT_ATTRIBUTES:
+            for handler in set(re.findall(r"(?<![\w-])" + attr + r'=\"(\w+)\"', text)):
+                if not re.search(r"\bvoid\s+" + re.escape(handler) + r"\s*\(", cs_code):
+                    problems.append("%s wires %s=\"%s\" but the code-behind has "
+                                    "no such handler" % (rel, attr, handler))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -913,6 +1056,9 @@ CHECKS = [
     ("global exception handlers wired", check_global_exception_handlers),
     ("UI-freeze watchdog wired", check_ui_freeze_watchdog_wired),
     ("localization: string keys resolve + dictionaries agree", check_localization_strings),
+    ("BCL type uses carry their using", check_bcl_type_usings),
+    ("no static access to instance members", check_static_instance_access),
+    ("XAML event handlers resolve in code-behind", check_xaml_handlers_resolve),
 ]
 
 

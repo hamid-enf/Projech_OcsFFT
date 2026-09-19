@@ -2492,6 +2492,23 @@ No behaviour change anywhere — compile-only fixes. Static **26/26**, verify71 
 **The R102b build failed again with one root + cascade:** 2 × CS0120 (`An object reference is required for … TimelineStrip.MakeText`) — the R102b refactor moved every `FormattedText` construction into the instance helper `MakeText` (which reads `_pixelsPerDip`), but `TrimToWidth` had been STATIC since R99 and its two internal probe constructions now called the instance helper from a static context. Charting failed to compile → no Charting.dll → the 7 App XAML tag errors (SimpleLineChart ×4, DigitalLaneChart ×2, SimpleHeatmapChart ×1) are the familiar downstream noise. Fix: `TrimToWidth` drops `static` (its only caller is OnRender — an instance context). Lesson recorded: when a refactor moves a construction into an instance helper, EVERY caller's staticness must be re-checked. Static 26/26, verify71 green (tag → R102c). Clean-rebuild guide stands; expecting **1052/0**.
 
 ---
+
+## Session 3.122 — 2026-09-19 — "R103: the preflight audit — three compile-failure classes become machine checks"
+
+**No new product code. Three consecutive rounds (R101b Near, R102b Uri, R102c MakeText) each cost ENF a full build cycle to a compile error the sandbox could not see — so this round closes that gap.**
+
+1. **Three permanent static checks** (25 → **29**):
+   - **#27 BCL type uses carry their using** — check_type_usings only knew PROJECT types; `Uri`/`UriKind` (System) were invisible, exactly the R102b failure. A 44-entry table of every BCL type the tree actually uses (System, Globalization, Collections.Generic, IO, Text, Windows, Windows.Input, Windows.Markup, Windows.Media) with the same usage patterns; Path is exempted when System.Windows.Shapes is imported (WPF Shapes.Path).
+   - **#28 no static access to instance members** — the R102c failure class: brace-matched static method bodies scanned for bare calls to instance methods or `_underscore` instance fields of the same file (names that are also static are exempt — overload resolution); the whole tree passes.
+   - **#29 XAML event handlers resolve** — every event attribute (Click/Checked/TextChanged/SelectionChanged/…, 30 kinds) in every x:Class XAML must match a `void X(` in its code-behind; attribute names word-anchored so `IsChecked="True"` is not read as a handler.
+2. **One-off deep audit over the unverified stack** (git 6940af6..HEAD, the 25 changed source files): C# 7.3 legality on comment/string-stripped code (CLEAN — every apparent `..` range hit was prose in a check name like "[0..999]"); duplicate x:Key in both string dictionaries (clean, 14+14); the x:Name ↔ code-behind contract on the two changed windows (clean — every suspect receiver turned out to be a type, a namespace, or a string literal like "then Capture."); the self-test arithmetic machine-recounted (the R96 run VERIFIED 935; the five new classes machine-count 21+21+17+25+33 = 117; **1052 = 935 + 117**); and the new event wirings (EventClicked, TryGetViewWindow) declared/subscribed/used consistently.
+3. Both new-check false positives found while tuning (Shapes.Path; `Checked="True"` as a substring of `IsChecked="True"`) were checker tunings, not tree findings — the stack itself surfaced ZERO real issues in any pass.
+
+Static **29/29**, verify71 green (tag → R103). The stack is now as compile-clean as machine verification without a C# compiler can establish.
+
+**Next session should:** ENF runs the stack — close the exe, clean bin/obj under all five projects, Rebuild x64, Run self-test; expecting **1052/0**. On green: the UI adoption round (math channel over R100, statistics panel over R101), then 1.5 History/Segmented, 1.6 Session container.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
