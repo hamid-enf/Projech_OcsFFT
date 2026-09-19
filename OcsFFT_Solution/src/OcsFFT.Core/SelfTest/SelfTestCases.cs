@@ -7894,4 +7894,299 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Epoch 1.1: the UNIFIED CAPTURE MODEL — one object carrying analog
+    // channels AND digital groups (mixed-signal, per-block sample rates),
+    // with metadata, annotations and the typed EVENT HOOK. .enfcap schema
+    // v2: same container as v1 (magic + header JSON + payload + FNV-1a-64),
+    // N analog blocks then M digital blocks; v1 files load transparently.
+    // ====================================================================
+    internal static class UnifiedCaptureTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Data/unified capture v2 (E1.1)");
+
+            string dir = Path.Combine(Path.GetTempPath(),
+                "OcsFFT-tests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                // ---- the mixed-signal regression capture -----------------
+                var capture = new UnifiedCapture();
+                capture.CreatedUtc = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);
+                capture.SourceType = "test/mixed";
+                capture.SourceParams["seed"] = 42;
+                capture.SourceParams["board"] = "rev-c";
+                capture.TriggerDescription = "CH1 edge rising @ 0.0 V";
+                capture.Notes = "mixed-signal regression capture";
+
+                var ch1 = new AnalogChannel { Name = "CH1", SampleRateHz = 48000.0, Samples = new double[1000] };
+                for (int i = 0; i < ch1.Samples.Length; i++) ch1.Samples[i] = Math.Sin(i * 0.01) * 2.5;
+                var current = new AnalogChannel
+                {
+                    Name = "Current",
+                    SampleRateHz = 12000.0,
+                    Samples = new double[400],
+                    ProbeScale = 10.0,
+                    Unit = "A"
+                };
+                for (int i = 0; i < current.Samples.Length; i++) current.Samples[i] = i * 0.001;
+                var la = new DigitalGroup
+                {
+                    Name = "LA",
+                    SampleRateHz = 1000000.0,
+                    Words = new uint[500],
+                    LaneCount = 16
+                };
+                for (int i = 0; i < la.Words.Length; i++) la.Words[i] = (uint)(i * 3);
+                capture.Analog.Add(ch1);
+                capture.Analog.Add(current);
+                capture.Digital.Add(la);
+
+                capture.Annotations = new CaptureAnnotations();
+                capture.Annotations.Points.Add(new CaptureAnnotation(0.01, "mark"));
+                capture.Annotations.Regions.Add(new CaptureRegion(0.005, 0.02, "burst"));
+
+                capture.AddEvent(0.001, "decode", "uart", "0x55 'U'");
+                capture.Events[0].Lane = 1;
+                capture.AddEvent(0.002, "measurement", "user", "Vpp 3.2");
+                capture.Events[1].Channel = 0;
+                capture.AddEvent(0.0035, "error", "i2c", "NACK");
+
+                string path = Path.Combine(dir, "mixed.enfcap");
+                CaptureFile.SaveUnified(path, capture);
+                UnifiedCapture loaded = CaptureFile.LoadUnified(path);
+
+                bool dataOk = loaded.Analog.Count == 2 && loaded.Digital.Count == 1
+                    && loaded.Analog[0].Samples.Length == 1000
+                    && loaded.Analog[1].Samples.Length == 400
+                    && loaded.Digital[0].Words.Length == 500;
+                if (dataOk)
+                {
+                    for (int i = 0; i < 1000; i++)
+                    {
+                        if (loaded.Analog[0].Samples[i] != ch1.Samples[i]) { dataOk = false; break; }
+                    }
+                    for (int i = 0; i < 400; i++)
+                    {
+                        if (loaded.Analog[1].Samples[i] != current.Samples[i]) { dataOk = false; break; }
+                    }
+                    for (int i = 0; i < 500; i++)
+                    {
+                        if (loaded.Digital[0].Words[i] != la.Words[i]) { dataOk = false; break; }
+                    }
+                }
+                SelfTest.Check(dataOk
+                    && loaded.Analog[0].Name == "CH1" && loaded.Analog[0].SampleRateHz == 48000.0
+                    && loaded.Analog[1].Name == "Current" && loaded.Analog[1].SampleRateHz == 12000.0
+                    && loaded.Analog[1].ProbeScale == 10.0 && loaded.Analog[1].Unit == "A"
+                    && loaded.Digital[0].Name == "LA" && loaded.Digital[0].LaneCount == 16
+                    && loaded.Digital[0].SampleRateHz == 1000000.0,
+                    "v2 round-trip: 2 analog (different rates/lengths, x10 probe, unit A) + 1 digital group — bit-exact",
+                    "analog " + loaded.Analog.Count + ", digital " + loaded.Digital.Count);
+
+                SelfTest.Check(loaded.SourceType == "test/mixed"
+                    && Dicts.AsInt(loaded.SourceParams, "seed", -1) == 42
+                    && Dicts.AsString(loaded.SourceParams, "board", "") == "rev-c"
+                    && loaded.TriggerDescription == "CH1 edge rising @ 0.0 V"
+                    && loaded.Notes == "mixed-signal regression capture"
+                    && Math.Abs((loaded.CreatedUtc - capture.CreatedUtc).TotalSeconds) < 0.001
+                    && loaded.Annotations != null && loaded.Annotations.Count == 2,
+                    "v2 round-trip: metadata — source type/params, trigger, notes, timestamp, annotations survive",
+                    loaded.SourceType + " / notes '" + loaded.Notes + "'");
+
+                SelfTest.Check(loaded.Events.Count == 3
+                    && loaded.Events[0].TimeSeconds == 0.001 && loaded.Events[0].Kind == "decode"
+                    && loaded.Events[0].Lane == 1
+                    && loaded.Events[1].Kind == "measurement" && loaded.Events[1].Channel == 0
+                    && loaded.Events[2].TimeSeconds == 0.0035 && loaded.Events[2].Label == "NACK",
+                    "v2 round-trip: typed events survive with lane/channel associations");
+
+                SelfTest.Check(loaded.PrimarySampleRateHz == 48000.0
+                    && loaded.DurationSeconds == 400.0 / 12000.0,
+                    "v2 derived: primary rate = first analog (48 kS/s); duration = longest block (400/12000 s)");
+
+                List<CaptureEvent> window = loaded.EventsBetween(0.0015, 0.003);
+                List<CaptureEvent> whole = loaded.EventsBetween(0.001, 0.0035);
+                SelfTest.Check(window.Count == 1 && window[0].Kind == "measurement"
+                    && whole.Count == 3,
+                    "event query: EventsBetween is a closed interval and order-preserving");
+
+                // ---- v1 back-compat: a v1 file loads transparently --------
+                var v1 = new CaptureData
+                {
+                    SampleRateHz = 1000.0,
+                    Samples = new double[100],
+                    CreatedUtc = new DateTime(2026, 9, 19, 10, 0, 0, DateTimeKind.Utc),
+                    SourceType = "synthetic/noise",
+                    SourceParams = new Dictionary<string, object> { { "seed", 7 } }
+                };
+                for (int i = 0; i < v1.Samples.Length; i++) v1.Samples[i] = i * 0.05;
+                v1.Annotations = new CaptureAnnotations();
+                v1.Annotations.Points.Add(new CaptureAnnotation(0.05, "pt"));
+                string v1Path = Path.Combine(dir, "legacy.enfcap");
+                CaptureFile.Save(v1Path, v1);
+                UnifiedCapture fromV1 = CaptureFile.LoadUnified(v1Path);
+                bool v1Ok = fromV1.Analog.Count == 1 && fromV1.Digital.Count == 0
+                    && fromV1.Analog[0].Name == "CH1" && fromV1.Analog[0].SampleRateHz == 1000.0
+                    && fromV1.Analog[0].Samples.Length == 100
+                    && fromV1.Analog[0].ProbeScale == 1.0 && fromV1.Analog[0].Unit == "V"
+                    && Dicts.AsInt(fromV1.SourceParams, "seed", -1) == 7
+                    && fromV1.Annotations != null && fromV1.Annotations.Count == 1;
+                if (v1Ok)
+                {
+                    for (int i = 0; i < 100; i++)
+                    {
+                        if (fromV1.Analog[0].Samples[i] != v1.Samples[i]) { v1Ok = false; break; }
+                    }
+                }
+                SelfTest.Check(v1Ok,
+                    "v1 back-compat: a legacy file loads as a one-channel capture (CH1, defaults, params, annotations)",
+                    "analog " + fromV1.Analog.Count);
+
+                // ---- v1 bridges --------------------------------------------
+                UnifiedCapture bridged = UnifiedCapture.FromAnalog(v1);
+                CaptureData back = bridged.ToAnalog();
+                SelfTest.Check(back.SampleRateHz == v1.SampleRateHz && back.Samples == v1.Samples
+                    && back.SourceType == v1.SourceType && back.Annotations == v1.Annotations,
+                    "bridge: FromAnalog -> ToAnalog preserves the v1 fields (arrays SHARED, not copied)");
+
+                var logic = new LogicCapture(new uint[300], 2000000.0, 16);
+                for (int i = 0; i < 300; i++) logic.Words[i] = (uint)(i % 65536);
+                UnifiedCapture logicWrapped = UnifiedCapture.FromLogic(logic, null);
+                LogicCapture logicBack = logicWrapped.ToLogic();
+                bool logicOk = logicWrapped.Digital[0].Name == "LA"
+                    && logicBack.SampleRateHz == 2000000.0 && logicBack.LaneCount == 16
+                    && logicBack.SampleCount == 300;
+                if (logicOk)
+                {
+                    for (int i = 0; i < 300; i++)
+                    {
+                        if (logicBack.Words[i] != logic.Words[i]) { logicOk = false; break; }
+                    }
+                }
+                SelfTest.Check(logicOk,
+                    "bridge: FromLogic (default name LA) -> ToLogic round-trips words, lanes, rate");
+
+                // ---- event list semantics ----------------------------------
+                var ordered = new UnifiedCapture();
+                ordered.AddEvent(0.003, "user", "a", "third");
+                ordered.AddEvent(0.001, "user", "a", "first");
+                ordered.AddEvent(0.002, "user", "a", "second");
+                ordered.AddEvent(0.002, "user", "a", "second-bis");
+                SelfTest.Check(ordered.Events.Count == 4
+                    && ordered.Events[0].Label == "first" && ordered.Events[1].Label == "second"
+                    && ordered.Events[2].Label == "second-bis" && ordered.Events[3].Label == "third",
+                    "events: AddEvent keeps the list time-sorted and STABLE for equal times",
+                    ordered.Events[0].Label + "/" + ordered.Events[1].Label + "/"
+                        + ordered.Events[2].Label + "/" + ordered.Events[3].Label);
+
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    ordered.AddEvent(-0.001, "user", "a", "negative");
+                }, "events: a negative time is rejected");
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    ordered.AddEvent(double.NaN, "user", "a", "nan");
+                }, "events: a NaN time is rejected");
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    ordered.AddEvent(0.01, "  ", "a", "blank kind");
+                }, "events: a blank kind is rejected");
+
+                // ---- honest projections ------------------------------------
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    logicWrapped.ToAnalog();
+                }, "projection: ToAnalog on a digital-only capture is an honest error");
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    bridged.ToLogic();
+                }, "projection: ToLogic on an analog-only capture is an honest error");
+
+                // ---- save-time validation ----------------------------------
+                var dup = new UnifiedCapture();
+                dup.Analog.Add(new AnalogChannel { Name = "X", SampleRateHz = 1000.0, Samples = new double[] { 1 } });
+                dup.Analog.Add(new AnalogChannel { Name = "X", SampleRateHz = 1000.0, Samples = new double[] { 1 } });
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    CaptureFile.SaveUnified(Path.Combine(dir, "dup.enfcap"), dup);
+                }, "save validation: duplicate channel names are rejected");
+
+                var badRate = new UnifiedCapture();
+                badRate.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 0.0, Samples = new double[] { 1 } });
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    CaptureFile.SaveUnified(Path.Combine(dir, "rate.enfcap"), badRate);
+                }, "save validation: a zero sample rate is rejected");
+
+                var badLanes = new UnifiedCapture();
+                badLanes.Digital.Add(new DigitalGroup { Name = "LA", SampleRateHz = 1000.0, LaneCount = 33, Words = new uint[] { 0 } });
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    CaptureFile.SaveUnified(Path.Combine(dir, "lanes.enfcap"), badLanes);
+                }, "save validation: 33 lanes is rejected (the format bound is 1..32)");
+
+                // ---- file integrity ----------------------------------------
+                var simple = new UnifiedCapture();
+                simple.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[50] });
+                for (int i = 0; i < 50; i++) simple.Analog[0].Samples[i] = i * 0.1;
+                simple.Digital.Add(new DigitalGroup { Name = "LA", SampleRateHz = 1000.0, LaneCount = 16, Words = new uint[20] });
+                string simplePath = Path.Combine(dir, "simple.enfcap");
+                CaptureFile.SaveUnified(simplePath, simple);
+
+                byte[] saved = File.ReadAllBytes(simplePath);
+                saved[saved.Length - 1] ^= 0x01;
+                string tamperedPath = Path.Combine(dir, "tampered.enfcap");
+                File.WriteAllBytes(tamperedPath, saved);
+                SelfTest.CheckThrows<InvalidDataException>(delegate
+                {
+                    CaptureFile.LoadUnified(tamperedPath);
+                }, "integrity: a flipped payload byte fails the checksum");
+
+                byte[] cut = new byte[saved.Length - 5];
+                Buffer.BlockCopy(File.ReadAllBytes(simplePath), 0, cut, 0, cut.Length);
+                string truncatedPath = Path.Combine(dir, "truncated.enfcap");
+                File.WriteAllBytes(truncatedPath, cut);
+                SelfTest.CheckThrows<InvalidDataException>(delegate
+                {
+                    CaptureFile.LoadUnified(truncatedPath);
+                }, "integrity: a truncated file is rejected by the exact length check");
+
+                var futureHeader = new Dictionary<string, object> { { "schema_version", 3 } };
+                byte[] futureBytes = new UTF8Encoding(false).GetBytes(Json.Write(futureHeader));
+                string futurePath = Path.Combine(dir, "future.enfcap");
+                using (var stream = new FileStream(futurePath, FileMode.Create, FileAccess.Write))
+                {
+                    byte[] magic = Encoding.ASCII.GetBytes(CaptureFile.Magic);
+                    stream.Write(magic, 0, magic.Length);
+                    byte[] lenBytes = BitConverter.GetBytes(futureBytes.Length);
+                    stream.Write(lenBytes, 0, 4);
+                    stream.Write(futureBytes, 0, futureBytes.Length);
+                }
+                SelfTest.CheckThrows<InvalidDataException>(delegate
+                {
+                    CaptureFile.LoadUnified(futurePath);
+                }, "integrity: schema v3 is refused with the documented unsupported-version error");
+
+                // ---- the metadata-only capture ------------------------------
+                var empty = new UnifiedCapture();
+                empty.Notes = "metadata only";
+                empty.SourceType = "session/reference";
+                string emptyPath = Path.Combine(dir, "empty.enfcap");
+                CaptureFile.SaveUnified(emptyPath, empty);
+                UnifiedCapture emptyLoaded = CaptureFile.LoadUnified(emptyPath);
+                SelfTest.Check(emptyLoaded.Analog.Count == 0 && emptyLoaded.Digital.Count == 0
+                    && emptyLoaded.Notes == "metadata only" && emptyLoaded.SourceType == "session/reference"
+                    && emptyLoaded.PrimarySampleRateHz == 0.0 && emptyLoaded.DurationSeconds == 0.0,
+                    "edge: a metadata-only capture (zero blocks) round-trips — the session container's shape");
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+    }
+
 }

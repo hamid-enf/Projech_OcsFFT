@@ -52,7 +52,7 @@ namespace Enf.OcsFFT.Core.Capture
         public CaptureAnnotations Annotations;
     }
 
-    public static class CaptureFile
+    public static partial class CaptureFile
     {
         public const string Magic = "ENFCAP1";   // public: DeepRecorder writes the same magic
         public const int SchemaVersion = 1;

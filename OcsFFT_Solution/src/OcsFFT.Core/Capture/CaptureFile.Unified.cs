@@ -1,0 +1,368 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Capture / CaptureFile.Unified.cs
+// ---------------------------------------------------------------------------
+// Epoch 1.1: .enfcap SCHEMA v2 — the unified (mixed-signal) capture.
+// Same container as v1 (magic, header length, JSON header, payload,
+// FNV-1a-64 checksum, atomic save); the header's schema_version is 2 and
+// the payload carries N analog blocks (doubles, little-endian) followed
+// by M digital blocks (uints, little-endian), each block with its OWN
+// sample rate and count declared in the header.
+//
+// Compatibility (the data-integrity rules of v1 carry over):
+//   * v1 files load transparently as one-channel captures ("CH1");
+//   * v1 BUILDS refuse v2 honestly ("unsupported schema version") — the
+//     behaviour documented since round 17;
+//   * checksum covers the whole payload — a single flipped byte is
+//     detected; exact length validation; defensive event parsing skips
+//     invalid entries (the CaptureAnnotations pattern);
+//   * the loaded model is re-VALIDATED on every load (belt and braces).
+// =====================================================================
+
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace Enf.OcsFFT.Core.Capture
+{
+    public static partial class CaptureFile
+    {
+        /// <summary>The unified (mixed-signal) schema this build writes.</summary>
+        public const int UnifiedSchemaVersion = 2;
+
+        /// <summary>Honest payload ceiling for v2 files (1 GiB; keeps offsets in int range).</summary>
+        public const long MaxUnifiedPayloadBytes = 1024L * 1024 * 1024;
+
+        // ------------------------------------------------------------------
+        // Save (schema v2)
+        // ------------------------------------------------------------------
+        /// <summary>Atomically save a unified capture as .enfcap schema v2.</summary>
+        public static void SaveUnified(string path, UnifiedCapture capture)
+        {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            if (capture == null) throw new ArgumentNullException("capture");
+            string problem = capture.Validate();
+            if (problem != null)
+            {
+                throw new ValidationError("Unified capture invalid: " + problem);
+            }
+
+            long payloadLength = 0;
+            foreach (AnalogChannel channel in capture.Analog)
+            {
+                payloadLength += 8L * channel.Samples.Length;
+            }
+            foreach (DigitalGroup group in capture.Digital)
+            {
+                payloadLength += 4L * group.Words.Length;
+            }
+            if (payloadLength > MaxUnifiedPayloadBytes)
+            {
+                throw new ValidationError("Unified capture payload exceeds the "
+                    + MaxUnifiedPayloadBytes + "-byte ceiling.");
+            }
+            var payload = new byte[payloadLength];
+            int offset = 0;
+            foreach (AnalogChannel channel in capture.Analog)
+            {
+                byte[] block = ToLittleEndianBytes(channel.Samples);
+                Buffer.BlockCopy(block, 0, payload, offset, block.Length);
+                offset += block.Length;
+            }
+            foreach (DigitalGroup group in capture.Digital)
+            {
+                byte[] block = WordsToLittleEndianBytes(group.Words);
+                Buffer.BlockCopy(block, 0, payload, offset, block.Length);
+                offset += block.Length;
+            }
+
+            var header = new Dictionary<string, object>
+            {
+                { "schema_version", UnifiedSchemaVersion },
+                { "created_utc", capture.CreatedUtc.ToUniversalTime().ToString("o") },
+                { "source_type", capture.SourceType ?? "" },
+                { "source_params", capture.SourceParams ?? new Dictionary<string, object>() }
+            };
+            if (capture.TriggerDescription != null)
+            {
+                header["trigger"] = capture.TriggerDescription;
+            }
+            if (!string.IsNullOrEmpty(capture.Notes))
+            {
+                header["notes"] = capture.Notes;
+            }
+            var analogList = new List<object>();
+            foreach (AnalogChannel channel in capture.Analog)
+            {
+                analogList.Add(new Dictionary<string, object>
+                {
+                    { "name", channel.Name },
+                    { "sample_count", (long)channel.Samples.Length },
+                    { "sample_rate", channel.SampleRateHz },
+                    { "probe_scale", channel.ProbeScale },
+                    { "unit", channel.Unit }
+                });
+            }
+            header["analog"] = analogList;
+            var digitalList = new List<object>();
+            foreach (DigitalGroup group in capture.Digital)
+            {
+                digitalList.Add(new Dictionary<string, object>
+                {
+                    { "name", group.Name },
+                    { "lane_count", group.LaneCount },
+                    { "sample_count", (long)group.Words.Length },
+                    { "sample_rate", group.SampleRateHz }
+                });
+            }
+            header["digital"] = digitalList;
+            if (capture.Annotations != null && capture.Annotations.Count > 0)
+            {
+                // Data-integrity rule: marks must lie inside the real capture
+                // span — the longest block duration is the honest span.
+                string annotationError = capture.Annotations.Validate(capture.DurationSeconds);
+                if (annotationError != null)
+                {
+                    throw new ValidationError("Capture annotations invalid: " + annotationError);
+                }
+                header["annotations"] = capture.Annotations.ToDict();
+            }
+            if (capture.Events.Count > 0)
+            {
+                header["events"] = EventsToObjects(capture.Events);
+            }
+            header["checksum_fn"] = "fnv1a64";
+            header["payload_checksum"] = Fnv1a64Hex(payload);
+
+            byte[] headerBytes = new UTF8Encoding(false).GetBytes(Json.Write(header));
+            using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write))
+            {
+                stream.Write(Encoding.ASCII.GetBytes(Magic), 0, Magic.Length);
+                byte[] lenBytes = BitConverter.GetBytes(headerBytes.Length);
+                stream.Write(lenBytes, 0, 4);
+                stream.Write(headerBytes, 0, headerBytes.Length);
+                stream.Write(payload, 0, payload.Length);
+            }
+            MoveAtomically(path + ".tmp", path);
+        }
+
+        // ------------------------------------------------------------------
+        // Load (v2, with transparent v1)
+        // ------------------------------------------------------------------
+        /// <summary>
+        /// Load a .enfcap file: schema v2 loads natively; schema v1 loads
+        /// transparently as a one-channel capture. Everything else throws.
+        /// </summary>
+        public static UnifiedCapture LoadUnified(string path)
+        {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            byte[] all = File.ReadAllBytes(path);
+
+            int lengthOffset = Magic.Length;
+            int headerOffset = Magic.Length + 4;
+            if (all.Length < headerOffset) throw Corrupt("file too small for header");
+            if (!StartsWithMagic(all)) throw Corrupt("bad magic");
+
+            int headerLength = BitConverter.ToInt32(all, lengthOffset);
+            if (headerLength <= 0 || headerLength > 1024 * 1024)
+            {
+                throw Corrupt("implausible header length: " + headerLength);
+            }
+            long payloadLength = (long)all.Length - headerOffset - headerLength;
+            if (payloadLength < 0)
+            {
+                throw Corrupt("file is shorter than its header declares");
+            }
+
+            string headerJson = new UTF8Encoding(false).GetString(all, headerOffset, headerLength);
+            object parsed = Json.Read(headerJson);
+            var header = parsed as IDictionary<string, object>;
+            if (header == null) throw Corrupt("header is not a JSON object");
+
+            int version = Dicts.AsInt(header, "schema_version", 0);
+            if (version == SchemaVersion)
+            {
+                return UnifiedCapture.FromAnalog(Load(path));   // v1: transparent
+            }
+            if (version != UnifiedSchemaVersion)
+            {
+                throw new InvalidDataException("Unsupported .enfcap schema version: " + version
+                    + " (this build reads v1 and v2).");
+            }
+
+            string checksumFn = Dicts.AsString(header, "checksum_fn", "");
+            if (checksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + checksumFn);
+            string storedChecksum = Dicts.AsString(header, "payload_checksum", "");
+            byte[] payload = Extract(all, headerOffset + headerLength, (int)payloadLength);
+            if (Fnv1a64Hex(payload) != storedChecksum.ToUpperInvariant())
+            {
+                throw Corrupt("payload checksum mismatch — file is damaged");
+            }
+
+            var capture = new UnifiedCapture();
+            capture.SourceType = Dicts.AsString(header, "source_type", "");
+            capture.SourceParams = Dicts.Get(header, "source_params") as Dictionary<string, object>
+                                   ?? new Dictionary<string, object>();
+            capture.TriggerDescription = Dicts.Get(header, "trigger") as string;
+            capture.Notes = Dicts.Get(header, "notes") as string;
+            string created = Dicts.AsString(header, "created_utc", "");
+            DateTime createdUtc;
+            if (!DateTime.TryParse(created, CultureInfo.InvariantCulture,
+                                   DateTimeStyles.RoundtripKind, out createdUtc))
+            {
+                createdUtc = default(DateTime);   // honest: unknown, never invented
+            }
+            capture.CreatedUtc = createdUtc;
+
+            long expectedLength = 0;
+            int offset = 0;
+            IEnumerable analogRaw = Dicts.Get(header, "analog") as IEnumerable;
+            if (analogRaw != null)
+            {
+                foreach (object item in analogRaw)
+                {
+                    var entry = item as IDictionary<string, object>;
+                    if (entry == null) throw Corrupt("analog channel descriptor is not an object");
+                    int count = Dicts.AsInt(entry, "sample_count", -1);
+                    if (count < 0) throw Corrupt("analog channel declares a negative sample count");
+                    expectedLength += 8L * count;
+                    var channel = new AnalogChannel
+                    {
+                        Name = Dicts.AsString(entry, "name", ""),
+                        SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0),
+                        ProbeScale = Dicts.AsDouble(entry, "probe_scale", 1.0),
+                        Unit = Dicts.AsString(entry, "unit", "V")
+                    };
+                    byte[] block = Extract(payload, offset, 8 * count);
+                    channel.Samples = FromLittleEndianBytes(block, count);
+                    capture.Analog.Add(channel);
+                    offset += 8 * count;
+                }
+            }
+            IEnumerable digitalRaw = Dicts.Get(header, "digital") as IEnumerable;
+            if (digitalRaw != null)
+            {
+                foreach (object item in digitalRaw)
+                {
+                    var entry = item as IDictionary<string, object>;
+                    if (entry == null) throw Corrupt("digital group descriptor is not an object");
+                    int count = Dicts.AsInt(entry, "sample_count", -1);
+                    if (count < 0) throw Corrupt("digital group declares a negative sample count");
+                    expectedLength += 4L * count;
+                    var group = new DigitalGroup
+                    {
+                        Name = Dicts.AsString(entry, "name", ""),
+                        LaneCount = Dicts.AsInt(entry, "lane_count", 0),
+                        SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0)
+                    };
+                    byte[] block = Extract(payload, offset, 4 * count);
+                    group.Words = WordsFromLittleEndianBytes(block, count);
+                    capture.Digital.Add(group);
+                    offset += 4 * count;
+                }
+            }
+            if (expectedLength != payloadLength)
+            {
+                throw Corrupt("payload length mismatch: descriptors declare " + expectedLength
+                    + " bytes, file holds " + payloadLength);
+            }
+
+            capture.Annotations = CaptureAnnotations.FromDict(Dicts.Get(header, "annotations"));
+            foreach (CaptureEvent entry in EventsFromObjects(Dicts.Get(header, "events")))
+            {
+                capture.Events.Add(entry);
+            }
+
+            string modelProblem = capture.Validate();
+            if (modelProblem != null)
+            {
+                throw Corrupt("loaded model is inconsistent: " + modelProblem);
+            }
+            return capture;
+        }
+
+        // ------------------------------------------------------------------
+        // Helpers (v2-private)
+        // ------------------------------------------------------------------
+        private static byte[] WordsToLittleEndianBytes(uint[] words)
+        {
+            byte[] bytes = new byte[words.Length * 4];
+            Buffer.BlockCopy(words, 0, bytes, 0, bytes.Length);
+            if (!BitConverter.IsLittleEndian)
+            {
+                for (int i = 0; i < bytes.Length; i += 4)
+                {
+                    byte swap = bytes[i];
+                    bytes[i] = bytes[i + 3];
+                    bytes[i + 3] = swap;
+                    swap = bytes[i + 1];
+                    bytes[i + 1] = bytes[i + 2];
+                    bytes[i + 2] = swap;
+                }
+            }
+            return bytes;
+        }
+
+        private static uint[] WordsFromLittleEndianBytes(byte[] bytes, int count)
+        {
+            var words = new uint[count];
+            Buffer.BlockCopy(bytes, 0, words, 0, count * 4);
+            if (!BitConverter.IsLittleEndian)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    words[i] = (words[i] << 24) | ((words[i] & 0x00FF0000u) >> 8)
+                             | ((words[i] & 0x0000FF00u) << 8) | (words[i] >> 24);
+                }
+            }
+            return words;
+        }
+
+        private static List<object> EventsToObjects(List<CaptureEvent> events)
+        {
+            var list = new List<object>();
+            foreach (CaptureEvent entry in events)
+            {
+                list.Add(new Dictionary<string, object>
+                {
+                    { "t", entry.TimeSeconds },
+                    { "kind", entry.Kind },
+                    { "source", entry.Source ?? "" },
+                    { "label", entry.Label ?? "" },
+                    { "lane", entry.Lane },
+                    { "channel", entry.Channel }
+                });
+            }
+            return list;
+        }
+
+        /// <summary>Defensive parse: entries without a valid time/kind are SKIPPED
+        /// (the CaptureAnnotations pattern — one bad row never kills a file).</summary>
+        private static List<CaptureEvent> EventsFromObjects(object raw)
+        {
+            var result = new List<CaptureEvent>();
+            IEnumerable list = raw as IEnumerable;
+            if (list == null) return result;
+            foreach (object item in list)
+            {
+                var entry = item as IDictionary<string, object>;
+                if (entry == null) continue;
+                double time = Dicts.AsDouble(entry, "t", -1.0);
+                string kind = Dicts.AsString(entry, "kind", "");
+                if (double.IsNaN(time) || time < 0.0 || string.IsNullOrWhiteSpace(kind)) continue;
+                result.Add(new CaptureEvent
+                {
+                    TimeSeconds = time,
+                    Kind = kind,
+                    Source = Dicts.AsString(entry, "source", ""),
+                    Label = Dicts.AsString(entry, "label", ""),
+                    Lane = Dicts.AsInt(entry, "lane", -1),
+                    Channel = Dicts.AsInt(entry, "channel", -1)
+                });
+            }
+            return result;
+        }
+    }
+}

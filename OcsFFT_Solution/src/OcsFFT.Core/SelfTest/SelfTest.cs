@@ -105,6 +105,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Hardening/error-proofing", ErrorProofingTests.Run);
             RunCase("Hardening/responsiveness", ResponsivenessTests.Run);
             RunCase("Hardening/accuracy audit", AccuracyTests.Run);
+            RunCase("Data/unified capture v2", UnifiedCaptureTests.Run);
 
             var result = new SelfTestResult
             {

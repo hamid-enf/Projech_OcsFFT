@@ -1,0 +1,325 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Capture / UnifiedCapture.cs
+// ---------------------------------------------------------------------------
+// Epoch 1.1: the UNIFIED CAPTURE MODEL — one object that carries analog
+// channels AND digital groups simultaneously (mixed-signal), with
+// metadata, annotations and the EVENT HOOK (the Epoch-1.2 substrate).
+// This is keystone #1 of the platform plan: events, correlation, session
+// files and even the STM32H7 data layout encode what a Capture IS — so
+// the model is designed BEFORE the wire protocol that will carry it.
+//
+// Design rules (the platform doctrine, ROADMAP.md §2):
+//   * every block carries its OWN sample rate — a mixed-rate capture
+//     (analog @ 48 kS/s, digital @ 1 MS/s) is honest, not forced;
+//   * blocks are non-empty; a capture with ZERO blocks is legal (a
+//     metadata-only capture — the session container will use that);
+//   * channel/group names are UNIQUE across the whole capture (UI and
+//     search key on names; duplicates would be silent bugs later);
+//   * the event list is typed and kept time-sorted (stable for equal
+//     times), but deliberately DUMB in 1.1 — the database/timeline is
+//     Epoch 1.2; this is only the hook every consumer can rely on;
+//   * bridges to the v1 models (CaptureData / LogicCapture) share the
+//     sample arrays — migration is incremental, nothing copies;
+//   * honest errors: Validate() returns a plain-language message (the
+//     CaptureAnnotations pattern), never silent defaults.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.Core.Capture
+{
+    /// <summary>One analog channel of a unified capture (volts at the probe tip).</summary>
+    public sealed class AnalogChannel
+    {
+        public string Name;
+        public double[] Samples;
+        public double SampleRateHz;
+        /// <summary>Probe / engineering scale (x1, x10, ...; display multiplies by this).</summary>
+        public double ProbeScale = 1.0;
+        /// <summary>Engineering unit label ("V" default — the unit-engine hook).</summary>
+        public string Unit = "V";
+    }
+
+    /// <summary>One digital group: packed lane words (bit 0 = lane 0).</summary>
+    public sealed class DigitalGroup
+    {
+        public string Name;
+        public uint[] Words;
+        public int LaneCount;
+        public double SampleRateHz;
+    }
+
+    /// <summary>One typed event on the capture timeline (the Epoch-1.2 substrate).</summary>
+    public sealed class CaptureEvent
+    {
+        public double TimeSeconds;
+        /// <summary>"trigger" | "decode" | "measurement" | "annotation" | "error" | "user" (extensible).</summary>
+        public string Kind;
+        /// <summary>What produced it ("uart", "spi", "user", ...).</summary>
+        public string Source;
+        /// <summary>Human-readable text.</summary>
+        public string Label;
+        /// <summary>Digital lane the event belongs to (-1 = none).</summary>
+        public int Lane = -1;
+        /// <summary>Analog channel index the event belongs to (-1 = none).</summary>
+        public int Channel = -1;
+    }
+
+    /// <summary>
+    /// The multi-domain capture: analog channels + digital groups + metadata
+    /// + annotations + events. Immutable by convention after save/load.
+    /// </summary>
+    public sealed class UnifiedCapture
+    {
+        public DateTime CreatedUtc;
+        public string SourceType = "";
+        public Dictionary<string, object> SourceParams = new Dictionary<string, object>();
+        public List<AnalogChannel> Analog = new List<AnalogChannel>();
+        public List<DigitalGroup> Digital = new List<DigitalGroup>();
+        /// <summary>Points/regions (null when absent — the v1 rule).</summary>
+        public CaptureAnnotations Annotations;
+        /// <summary>Time-sorted typed events (never null).</summary>
+        public List<CaptureEvent> Events = new List<CaptureEvent>();
+        /// <summary>How this capture was triggered (human-readable; null = unknown).</summary>
+        public string TriggerDescription;
+        /// <summary>Free-text operator notes.</summary>
+        public string Notes;
+
+        /// <summary>The primary rate: first analog channel, else first digital group, else 0.</summary>
+        public double PrimarySampleRateHz
+        {
+            get
+            {
+                if (Analog.Count > 0) return Analog[0].SampleRateHz;
+                if (Digital.Count > 0) return Digital[0].SampleRateHz;
+                return 0.0;
+            }
+        }
+
+        /// <summary>The longest block duration in seconds (0 for an empty capture).</summary>
+        public double DurationSeconds
+        {
+            get
+            {
+                double best = 0.0;
+                foreach (AnalogChannel channel in Analog)
+                {
+                    if (channel.SampleRateHz > 0)
+                    {
+                        best = Math.Max(best, channel.Samples.Length / channel.SampleRateHz);
+                    }
+                }
+                foreach (DigitalGroup group in Digital)
+                {
+                    if (group.SampleRateHz > 0)
+                    {
+                        best = Math.Max(best, group.Words.Length / group.SampleRateHz);
+                    }
+                }
+                return best;
+            }
+        }
+
+        /// <summary>
+        /// Add a validated event, keeping the list time-sorted (stable for
+        /// equal times — arrival order is preserved). Returns the event.
+        /// </summary>
+        public CaptureEvent AddEvent(double timeSeconds, string kind, string source, string label)
+        {
+            if (double.IsNaN(timeSeconds) || timeSeconds < 0.0)
+            {
+                throw new ValidationError("Event time must be a non-negative number of seconds.");
+            }
+            if (string.IsNullOrWhiteSpace(kind))
+            {
+                throw new ValidationError("Event kind must not be blank.");
+            }
+            var entry = new CaptureEvent
+            {
+                TimeSeconds = timeSeconds,
+                Kind = kind,
+                Source = source ?? "",
+                Label = label ?? ""
+            };
+            int index = Events.Count;
+            while (index > 0 && Events[index - 1].TimeSeconds > timeSeconds)
+            {
+                index--;
+            }
+            Events.Insert(index, entry);
+            return entry;
+        }
+
+        /// <summary>The events inside [fromSeconds, toSeconds] (closed interval, in order).</summary>
+        public List<CaptureEvent> EventsBetween(double fromSeconds, double toSeconds)
+        {
+            var result = new List<CaptureEvent>();
+            foreach (CaptureEvent entry in Events)
+            {
+                if (entry.TimeSeconds >= fromSeconds && entry.TimeSeconds <= toSeconds)
+                {
+                    result.Add(entry);
+                }
+            }
+            return result;
+        }
+
+        /// <summary>Model validation: null when valid, a plain-language message otherwise.</summary>
+        public string Validate()
+        {
+            if (Analog == null || Digital == null || Events == null)
+            {
+                return "The capture's Analog/Digital/Events lists must not be null.";
+            }
+            var names = new HashSet<string>();
+            foreach (AnalogChannel channel in Analog)
+            {
+                if (channel == null) return "An analog channel entry is null.";
+                if (string.IsNullOrWhiteSpace(channel.Name))
+                {
+                    return "Every analog channel needs a name.";
+                }
+                if (!names.Add(channel.Name))
+                {
+                    return "Channel/group names must be unique: '" + channel.Name + "' is used twice.";
+                }
+                if (channel.Samples == null || channel.Samples.Length == 0)
+                {
+                    return "Analog channel '" + channel.Name + "' needs at least one sample.";
+                }
+                if (double.IsNaN(channel.SampleRateHz) || channel.SampleRateHz <= 0)
+                {
+                    return "Analog channel '" + channel.Name + "' needs a positive sample rate.";
+                }
+                if (double.IsNaN(channel.ProbeScale) || channel.ProbeScale <= 0)
+                {
+                    return "Analog channel '" + channel.Name + "' needs a positive probe scale.";
+                }
+                if (string.IsNullOrWhiteSpace(channel.Unit))
+                {
+                    return "Analog channel '" + channel.Name + "' needs a unit label.";
+                }
+                if (channel.Samples.Length > CaptureFile.MaxSamples)
+                {
+                    return "Analog channel '" + channel.Name + "' exceeds the " + CaptureFile.MaxSamples
+                        + "-sample ceiling.";
+                }
+            }
+            foreach (DigitalGroup group in Digital)
+            {
+                if (group == null) return "A digital group entry is null.";
+                if (string.IsNullOrWhiteSpace(group.Name))
+                {
+                    return "Every digital group needs a name.";
+                }
+                if (!names.Add(group.Name))
+                {
+                    return "Channel/group names must be unique: '" + group.Name + "' is used twice.";
+                }
+                if (group.Words == null || group.Words.Length == 0)
+                {
+                    return "Digital group '" + group.Name + "' needs at least one sample.";
+                }
+                if (group.LaneCount < 1 || group.LaneCount > 32)
+                {
+                    return "Digital group '" + group.Name + "' lane count must be 1..32 (got "
+                        + group.LaneCount + ").";
+                }
+                if (double.IsNaN(group.SampleRateHz) || group.SampleRateHz <= 0)
+                {
+                    return "Digital group '" + group.Name + "' needs a positive sample rate.";
+                }
+            }
+            foreach (CaptureEvent entry in Events)
+            {
+                if (entry == null) return "An event entry is null.";
+                if (double.IsNaN(entry.TimeSeconds) || entry.TimeSeconds < 0.0)
+                {
+                    return "Event times must be non-negative seconds.";
+                }
+                if (string.IsNullOrWhiteSpace(entry.Kind))
+                {
+                    return "Every event needs a kind.";
+                }
+            }
+            return null;
+        }
+
+        // ------------------------------------------------------------------
+        // Bridges to the v1 models (arrays are SHARED, never copied)
+        // ------------------------------------------------------------------
+
+        /// <summary>Wrap a v1 analog capture as a one-channel unified capture.</summary>
+        public static UnifiedCapture FromAnalog(CaptureData data)
+        {
+            if (data == null) throw new ArgumentNullException("data");
+            var capture = new UnifiedCapture();
+            capture.CreatedUtc = data.CreatedUtc;
+            capture.SourceType = data.SourceType ?? "";
+            capture.SourceParams = data.SourceParams ?? new Dictionary<string, object>();
+            capture.Annotations = data.Annotations;
+            capture.Analog.Add(new AnalogChannel
+            {
+                Name = "CH1",
+                Samples = data.Samples,
+                SampleRateHz = data.SampleRateHz
+            });
+            return capture;
+        }
+
+        /// <summary>Project to the v1 analog model (the FIRST channel; ValidationError when none).</summary>
+        public CaptureData ToAnalog()
+        {
+            if (Analog == null || Analog.Count == 0)
+            {
+                throw new ValidationError("This capture has no analog channels.");
+            }
+            AnalogChannel channel = Analog[0];
+            return new CaptureData
+            {
+                SampleRateHz = channel.SampleRateHz,
+                Samples = channel.Samples,
+                CreatedUtc = CreatedUtc,
+                SourceType = SourceType,
+                SourceParams = SourceParams,
+                Annotations = Annotations,
+                SchemaVersion = CaptureFile.SchemaVersion
+            };
+        }
+
+        /// <summary>Wrap a logic capture as a one-group unified capture.</summary>
+        public static UnifiedCapture FromLogic(LogicCapture logic, string groupName)
+        {
+            if (logic == null) throw new ArgumentNullException("logic");
+            var capture = new UnifiedCapture();
+            capture.SourceType = "logic";
+            capture.Digital.Add(new DigitalGroup
+            {
+                Name = string.IsNullOrWhiteSpace(groupName) ? "LA" : groupName,
+                Words = logic.Words,
+                LaneCount = logic.LaneCount,
+                SampleRateHz = logic.SampleRateHz
+            });
+            return capture;
+        }
+
+        /// <summary>Project to the v1 logic model (the FIRST group; ValidationError when none
+        /// or when the group carries more lanes than LogicCapture supports).</summary>
+        public LogicCapture ToLogic()
+        {
+            if (Digital == null || Digital.Count == 0)
+            {
+                throw new ValidationError("This capture has no digital groups.");
+            }
+            DigitalGroup group = Digital[0];
+            if (group.LaneCount > LogicCapture.MaxLanes)
+            {
+                throw new ValidationError("Group '" + group.Name + "' carries " + group.LaneCount
+                    + " lanes; LogicCapture supports at most " + LogicCapture.MaxLanes + ".");
+            }
+            return new LogicCapture(group.Words, group.SampleRateHz, group.LaneCount);
+        }
+    }
+}
