@@ -2368,6 +2368,8 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 1. ENF: Rebuild → Run self-test — expect **935/0** — the phase-8 closing run (the BH CG line now reads 0.35875; the flat-top flatness line prints the measured dB).
 2. Arena: **Phase 9 — Transport** (per the roadmap; the FrameCodec from 8.1 is the bridge: SimulatedTransport behind ITransport feeding the tools). Or, if ENF prefers, the UI smoke harness first (the standing candidate for the R73/R74/R83 UI bug class).
 
+**(R96 addendum, same day):** ENF's 934/1 run caught the trigger golden's transcription slip — "falling level 0 at 21" was the falling LEVEL-1 crossing; the falling level-0 crossing is at 29 (0 → −1). The original Python model had computed a different predicate (crossing ABOVE zero) than the transcribed assertion — the derivation and the test must implement the SAME predicate. All four crossings locked (45/5/29/21) with a self-naming detail line; the trigger itself was correct. Expected: 935/0. Phase 8's final catch count: SEVEN (R86, R88, R89, R91, R92, R95-BH, R96).
+
 ---
 
 <!-- Template for future sessions:

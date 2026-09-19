@@ -7759,10 +7759,17 @@ namespace Enf.OcsFFT.Core
             {
                 quantized[i] = Math.Round(Math.Sin(2.0 * Math.PI * 1000 * i / 48000.0));
             }
-            SelfTest.Check(EdgeTrigger.Find(quantized, 1, 0.0, TriggerEdge.Rising) == 45
-                && EdgeTrigger.Find(quantized, 1, 1.0, TriggerEdge.Rising) == 5
-                && EdgeTrigger.Find(quantized, 1, 0.0, TriggerEdge.Falling) == 21,
-                "trigger golden: quantized 1 kHz sine — level 0 rising at 45, level 1 rising at 5, level 0 falling at 21");
+            // R96: ENF's run caught a transcription slip — "falling level 0"
+            // is the 0 -> -1 crossing at 29, not 21 (21 is the FALLING
+            // LEVEL-1 crossing, 1 -> 0). All four crossings now locked, with
+            // a self-naming detail line.
+            int rising0 = EdgeTrigger.Find(quantized, 1, 0.0, TriggerEdge.Rising);
+            int rising1 = EdgeTrigger.Find(quantized, 1, 1.0, TriggerEdge.Rising);
+            int falling0 = EdgeTrigger.Find(quantized, 1, 0.0, TriggerEdge.Falling);
+            int falling1 = EdgeTrigger.Find(quantized, 1, 1.0, TriggerEdge.Falling);
+            SelfTest.Check(rising0 == 45 && rising1 == 5 && falling0 == 29 && falling1 == 21,
+                "trigger golden: quantized 1 kHz sine — rising: 0 @ 45, 1 @ 5; falling: 0 @ 29, 1 @ 21 (all four crossings)",
+                "rising " + rising0 + "/" + rising1 + ", falling " + falling0 + "/" + falling1);
 
             // ---- SPI: a spec-built mode-0 exchange decodes to the bytes --
             var mosiWords = BuildSpiWords(new int[] { 0xA5, 0x3C });
