@@ -2295,6 +2295,22 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.107 — 2026-09-19 — "R92: the decoder was innocent — the test fed it garbage"
+
+**The ENF run of R91: 893/1 — "decoded 1,000,000, corrupt 0, dropped 1000000" on the clean codec soak.** Every frame decoded, every payload verified byte-identical, yet DroppedBytes = exactly the frame count. One dropped byte per frame with perfect data? Impossible — so it was exactly one per frame of something ELSE: the soak allocated `16 × 1M` bytes for frames that are exactly 15 B (7-byte header + 8-byte payload), wrote 15,000,000, and pushed the WHOLE array — 1,000,000 uninitialized tail bytes included (16M − 15M = exactly the reported count). The decoder behaved PERFECTLY: the no-silent-data-loss contract says bytes that belong to no frame are counted as dropped, never silently swallowed — and it counted all one million.
+
+**Fixed in R92:**
+- The clean soak pushes exactly the written bytes (`streamLength = streamOffset`); the fault soak faults exactly the written region too (`faultLength`), so the fault dice only touch real frame bytes.
+- The demonstrated honesty is LOCKED as a check: 3 clean frames + 5 trailing zero bytes → 3 decoded, 0 corrupt, **5 dropped** — the exact behaviour ENF's run caught, now a permanent contract test.
+
+**Ledger:** phase 8's sequence of catches — test constants (R86), audit invariant off-by-one (R88), decoder span bug (R89), 16-bit wrap discovery (R91), and now a test-feeding bug that turned into a contract lock (R92). The diagnostic detail line ("dropped 1000000") is what made this one a two-minute diagnosis. static_checks 23/23; verify71 green; BuildInfo → R92. Expected self-test: **895/0** (19 soak checks).
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **895/0** (the clean codec soak green with zero dropped; the new "codec honesty" line green).
+2. Arena: 8.4 (error-proofing sweep) or the UI smoke harness per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
