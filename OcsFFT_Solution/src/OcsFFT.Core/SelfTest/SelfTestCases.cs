@@ -18,6 +18,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
@@ -9638,6 +9639,401 @@ namespace Enf.OcsFFT.Core
                 if (File.Exists(Path.Combine(candidate, "corpus.txt"))) return candidate;
             }
             return null;
+        }
+    }
+
+    // ====================================================================
+    // Epoch 2.1 (R112): the DEVICE ABSTRACTION BORDER — IAcquisitionDevice
+    // + SimulationBackend (deterministic SignalGenerator channels) +
+    // FileBackend (.enfcap replay, the free-SKU on-ramp). The sensor/units
+    // model (2.7 seed) rides every analog channel: the DEVICE applies the
+    // profile, consumers only see engineering values. Goldens derived in a
+    // Python mirror (shunt scaling; sine chunk values; the mixed_2ch corpus
+    // slicing 60/60/60/20 with the 0xA5 word pattern).
+    // ====================================================================
+    internal static class DeviceBackendTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Devices/acquisition border (E2.1)");
+
+            // ---- sensor profiles ------------------------------------------
+            SensorProfile shunt = SensorProfile.CurrentShunt(100.0, -0.001);
+            SelfTest.Check(Near(shunt.ToEngineering(0.0025), 0.249)
+                && Near(shunt.ToEngineering(-0.01), -1.001)
+                && Near(shunt.ToEngineering(0.0), -0.001),
+                "sensor profile: engineering = slope*raw + offset (100 A/V shunt, -0.001 A zero-cal)");
+            SensorProfile negated = new SensorProfile { Unit = "A", Slope = -50.0 };
+            SelfTest.Check(Near(negated.ToEngineering(0.01), -0.5)
+                && Near(SensorProfile.Volts().ToEngineering(0.7), 0.7),
+                "sensor profile: negative slopes are legal; Volts() is the identity default");
+            SelfTest.Check(shunt.Validate() == null
+                && new SensorProfile { Slope = 0 }.Validate() != null
+                && new SensorProfile { Slope = double.NaN }.Validate() != null
+                && new SensorProfile { Unit = " " }.Validate() != null,
+                "sensor profile validation: zero/NaN slope and blank units are refused");
+
+            // ---- request validation ---------------------------------------
+            var caps = new DeviceCapabilities { DeviceId = "sim:0", Model = "test", SupportsTrigger = false };
+            caps.Channels.Add(new DeviceChannel { Id = "CH1", Name = "CH1", MinRateHz = 1000, MaxRateHz = 100000 });
+            SelfTest.Check(new AcquisitionRequest { SampleRateHz = 1000 }.Validate(caps) != null,
+                "request: an empty channel list is refused");
+            SelfTest.Check(new AcquisitionRequest
+                {
+                    SampleRateHz = 1000,
+                    Channels = { new ChannelRequest { ChannelId = "NOPE" } }
+                }.Validate(caps) != null,
+                "request: an unknown channel is refused");
+            SelfTest.Check(new AcquisitionRequest
+                {
+                    SampleRateHz = 999999,
+                    Channels = { new ChannelRequest { ChannelId = "CH1" } }
+                }.Validate(caps) != null,
+                "request: a rate outside the channel bounds is refused");
+            SelfTest.Check(new AcquisitionRequest
+                {
+                    SampleRateHz = 1000,
+                    Channels = { new ChannelRequest { ChannelId = "CH1" } },
+                    Trigger = new TriggerRequest { Mode = "edge", ChannelId = "CH1", Level = 0.5 }
+                }.Validate(caps) != null,
+                "request: a trigger against a non-trigger device is refused honestly");
+
+            // ---- SimulationBackend: frames, values, units -----------------
+            SimulationBackend sim = BuildSimDevice();
+            sim.Open();
+            SelfTest.Check(sim.State == DeviceState.Idle
+                && sim.Capabilities.FindChannel("CH_VOLT") != null
+                && sim.Capabilities.FindChannel("CH_AMP").Profile.Unit == "A",
+                "simulation: open -> Idle; capabilities carry the channel profiles (CH_AMP in amperes)");
+
+            var frames = new List<DeviceFrame>();
+            var gotThree = new ManualResetEvent(false);
+            sim.DataAvailable += delegate(object sender, DeviceDataEventArgs e)
+            {
+                lock (frames)
+                {
+                    frames.Add(e.Frame);
+                    if (frames.Count == 3) gotThree.Set();
+                }
+            };
+            sim.Configure(new AcquisitionRequest
+            {
+                SampleRateHz = 100000.0,
+                Channels =
+                {
+                    new ChannelRequest { ChannelId = "CH_VOLT" },
+                    new ChannelRequest { ChannelId = "CH_AMP" }
+                }
+            });
+            SelfTest.Check(sim.State == DeviceState.Armed, "simulation: Configure -> Armed");
+            sim.Start();
+            bool collected = gotThree.WaitOne(5000);
+            sim.Stop();
+            SelfTest.Check(collected && sim.State == DeviceState.Idle,
+                "simulation: Start -> Streaming; Stop -> Idle (frames were collected)");
+            lock (frames)
+            {
+                SelfTest.Check(frames.Count >= 3
+                    && frames[0].FirstSampleIndex == 0
+                    && frames[1].FirstSampleIndex == 250
+                    && frames[2].FirstSampleIndex == 500
+                    && frames[0].SampleRateHz == 100000.0
+                    && frames[0].Channels.Count == 2,
+                    "simulation: frames arrive in order (indexes 0/250/500, 250 samples each, 2 channels lockstep)",
+                    frames.Count.ToString(CultureInfo.InvariantCulture) + " frames");
+                double[] f0 = FindChannelData(frames[0], "CH_VOLT");
+                double[] f1 = FindChannelData(frames[1], "CH_VOLT");
+                double[] f2 = FindChannelData(frames[2], "CH_VOLT");
+                SelfTest.Check(f0 != null && f1 != null && f2 != null
+                    && Near(f0[125], 0.7)
+                    && Math.Abs(f1[0]) < 1e-12
+                    && Near(f2[249], 0.0439533636705204),
+                    "simulation: the sine goldens (0.7 @125, zero @250, 0.0439533636705204 @749) — mirror-derived");
+                DeviceChannelData amps = FindChannelData(frames[0], "CH_AMP");
+                SelfTest.Check(amps != null && amps.Unit == "A" && Near(amps.Analog[125], 7.0),
+                    "simulation: the DEVICE applies the sensor profile — raw 0.7 V arrives as 7.0 A");
+            }
+
+            // determinism: a second device with the same seeds replays identically
+            SimulationBackend sim2 = BuildSimDevice();
+            sim2.Open();
+            var firstFrame = new DeviceFrame[1];
+            var gotOne = new ManualResetEvent(false);
+            sim2.DataAvailable += delegate(object sender, DeviceDataEventArgs e)
+            {
+                if (firstFrame[0] == null) { firstFrame[0] = e.Frame; gotOne.Set(); }
+            };
+            sim2.Configure(new AcquisitionRequest
+            {
+                SampleRateHz = 100000.0,
+                Channels = { new ChannelRequest { ChannelId = "CH_VOLT" } }
+            });
+            sim2.Start();
+            gotOne.WaitOne(5000);
+            sim2.Stop();
+            SelfTest.Check(firstFrame[0] != null
+                && Near(FindChannelData(firstFrame[0], "CH_VOLT")[125], 0.7),
+                "simulation: deterministic per seed — a fresh device reproduces the exact stream");
+
+            // state machine honesty
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            {
+                SimulationBackend s = BuildSimDevice();
+                s.Configure(new AcquisitionRequest
+                {
+                    SampleRateHz = 100000.0,
+                    Channels = { new ChannelRequest { ChannelId = "CH_VOLT" } }
+                });
+            }, "simulation: Configure before Open is refused");
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            {
+                SimulationBackend s = BuildSimDevice();
+                s.Open();
+                s.Start();
+            }, "simulation: Start before Configure is refused");
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            {
+                SimulationBackend s = BuildSimDevice();
+                s.Open();
+                s.Configure(new AcquisitionRequest
+                {
+                    SampleRateHz = 100000.0,
+                    Channels = { new ChannelRequest { ChannelId = "CH_VOLT" } }
+                });
+                s.Start();
+                s.Stop();
+                s.Start();   // Idle, not Armed
+            }, "simulation: Start after Stop (Idle) is refused — re-Configure first");
+            sim.Stop();   // already idle: the documented no-op
+            sim.Close();
+            sim2.Close();
+            SelfTest.Check(sim.State == DeviceState.Disconnected,
+                "simulation: Close -> Disconnected; Stop when idle is a safe no-op");
+
+            // ---- the fault path -------------------------------------------
+            var faulted = new SimulationBackend(BuildFaultCaps(),
+                new Dictionary<string, ISampleSource> { { "CH1", new ThrowingSource() } }, 16, 0);
+            faulted.Open();
+            faulted.Configure(new AcquisitionRequest
+            {
+                SampleRateHz = 1000.0,
+                Channels = { new ChannelRequest { ChannelId = "CH1" } }
+            });
+            string faultMessage = null;
+            var faultSeen = new ManualResetEvent(false);
+            faulted.Error += delegate(object sender, DeviceErrorEventArgs e)
+            {
+                faultMessage = e.Message;
+                faultSeen.Set();
+            };
+            faulted.Start();
+            faultSeen.WaitOne(5000);
+            SelfTest.Check(faulted.State == DeviceState.Faulted
+                && faultMessage != null && faultMessage.Contains("source exploded"),
+                "simulation: a failing source faults the device and reports through Error",
+                faultMessage ?? "no error");
+
+            // ---- ctor honesty ----------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                var badCaps = new DeviceCapabilities();
+                badCaps.Channels.Add(new DeviceChannel { Id = "D0", Digital = true, LaneCount = 4 });
+                new SimulationBackend(badCaps, new Dictionary<string, ISampleSource>(), 16, 0);
+            }, "simulation: digital channels are refused (no digital sources — use FileBackend)");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                var badCaps = new DeviceCapabilities();
+                badCaps.Channels.Add(new DeviceChannel { Id = "CH9" });
+                new SimulationBackend(badCaps, new Dictionary<string, ISampleSource>(), 16, 0);
+            }, "simulation: an analog channel without a source is refused");
+
+            // ---- FileBackend: the golden corpus as a device ----------------
+            string corpus = ResolveCorpusDir();
+            SelfTest.Check(corpus != null, "file backend: the corpus is reachable");
+            if (corpus != null)
+            {
+                var file = new FileBackend(Path.Combine(corpus, "mixed_2ch.enfcap"));
+                SelfTest.CheckThrows<InvalidOperationException>(delegate { file.Start(); },
+                    "file backend: Start before Open is refused");
+                file.Open();
+                SelfTest.Check(file.State == DeviceState.Idle
+                    && file.Capabilities.Channels.Count == 3
+                    && file.Capabilities.FindChannel("CH_A").Profile.Unit == "V"
+                    && file.Capabilities.FindChannel("SPI").LaneCount == 8
+                    && file.Capabilities.MemorySamples == 600
+                    && file.Capabilities.DeviceId.StartsWith("file:", StringComparison.Ordinal),
+                    "file backend: capabilities are built FROM the capture (3 channels, units, lanes, 600 samples)");
+
+                var replay = new List<DeviceFrame>();
+                int completions = 0;
+                var replayDone = new ManualResetEvent(false);
+                file.SamplesPerFrame = 60;
+                file.DataAvailable += delegate(object sender, DeviceDataEventArgs e)
+                {
+                    lock (replay) replay.Add(e.Frame);
+                };
+                file.Completed += delegate
+                {
+                    if (Interlocked.Increment(ref completions) == 1) replayDone.Set();
+                };
+                file.Configure(new AcquisitionRequest
+                {
+                    SampleRateHz = 10000.0,
+                    Channels =
+                    {
+                        new ChannelRequest { ChannelId = "CH_A" },
+                        new ChannelRequest { ChannelId = "CH_B" },
+                        new ChannelRequest { ChannelId = "SPI" }
+                    }
+                });
+                file.Start();
+                replayDone.WaitOne(5000);
+                file.Stop();
+                lock (replay)
+                {
+                    SelfTest.Check(completions == 1 && replay.Count == 4
+                        && replay[0].FirstSampleIndex == 0 && replay[0].Channels[0].Analog.Length == 60
+                        && replay[1].FirstSampleIndex == 60
+                        && replay[2].FirstSampleIndex == 120
+                        && replay[3].FirstSampleIndex == 180 && replay[3].Channels[0].Analog.Length == 20,
+                        "file backend: 200 samples in 60-chunks -> 4 frames (60/60/60/20), Completed exactly once");
+                    SelfTest.Check(Near(FindChannelData(replay[0], "CH_A")[5], 0.5)
+                        && FindChannelDataObject(replay[0], "SPI").Digital[0] == 0xA5000000u,
+                        "file backend: frame 0 values (sine 0.5, lane word 0xA5000000)");
+                    // frame 2 = samples 120..179 (CH_B[179] at offset 59);
+                    // frame 3 = 180..199 (word 199 at offset 19).
+                    SelfTest.Check(Near(FindChannelData(replay[2], "CH_B")[59], 0.23776412907378755)
+                        && FindChannelDataObject(replay[3], "SPI").Digital[19] == 0xA50000C7u,
+                        "file backend: tail values (CH_B[179]=0.23776412907378755 in frame 2, word 199=0xA50000C7 in frame 3)");
+                }
+
+                // subset replay
+                var file2 = new FileBackend(Path.Combine(corpus, "mixed_2ch.enfcap"));
+                file2.Open();
+                file2.SamplesPerFrame = 60;
+                var subset = new List<DeviceFrame>();
+                var subsetDone = new ManualResetEvent(false);
+                file2.DataAvailable += delegate(object sender, DeviceDataEventArgs e)
+                {
+                    lock (subset) subset.Add(e.Frame);
+                };
+                file2.Completed += delegate { subsetDone.Set(); };
+                file2.Configure(new AcquisitionRequest
+                {
+                    SampleRateHz = 10000.0,
+                    Channels = { new ChannelRequest { ChannelId = "CH_A" } }
+                });
+                file2.Start();
+                subsetDone.WaitOne(5000);
+                file2.Close();
+                SelfTest.Check(subset.Count == 4 && subset[0].Channels.Count == 1
+                    && subset[0].Channels[0].ChannelId == "CH_A"
+                    && Near(subset[0].Channels[0].Analog[5], 0.5),
+                    "file backend: a channel-subset request replays only that channel");
+
+                // honest refusals
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    var f = new FileBackend(Path.Combine(corpus, "mixed_2ch.enfcap"));
+                    f.Open();
+                    f.Configure(new AcquisitionRequest
+                    {
+                        SampleRateHz = 999999.0,
+                        Channels = { new ChannelRequest { ChannelId = "CH_A" } }
+                    });
+                }, "file backend: a rate that is not the stored rate is refused (replay is never resampled)");
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    var f = new FileBackend(Path.Combine(corpus, "mixed_2ch.enfcap"));
+                    f.Open();
+                    f.Configure(new AcquisitionRequest
+                    {
+                        SampleRateHz = 10000.0,
+                        Channels = { new ChannelRequest { ChannelId = "CH_A" } },
+                        Trigger = new TriggerRequest { Mode = "edge", ChannelId = "CH_A" }
+                    });
+                }, "file backend: trigger requests are refused (replay is not triggerable)");
+                SelfTest.CheckThrows<InvalidDataException>(delegate
+                {
+                    string temp = Path.Combine(Path.GetTempPath(), "enfsim-corrupt-" +
+                        Guid.NewGuid().ToString("N") + ".enfcap");
+                    File.Copy(Path.Combine(corpus, "mixed_2ch.enfcap"), temp);
+                    byte[] bytes = File.ReadAllBytes(temp);
+                    bytes[bytes.Length - 1] ^= 0xFF;
+                    File.WriteAllBytes(temp, bytes);
+                    try
+                    {
+                        new FileBackend(temp).Open();
+                    }
+                    finally
+                    {
+                        try { File.Delete(temp); } catch (IOException) { }
+                    }
+                }, "file backend: a corrupted file refuses to open (checksum, honest InvalidDataException)");
+            }
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Max(1.0, Math.Abs(expected));
+        }
+
+        private static double[] FindChannelData(DeviceFrame frame, string channelId)
+        {
+            foreach (DeviceChannelData data in frame.Channels)
+            {
+                if (data.ChannelId == channelId) return data.Analog;
+            }
+            return null;
+        }
+
+        private static DeviceChannelData FindChannelDataObject(DeviceFrame frame, string channelId)
+        {
+            foreach (DeviceChannelData data in frame.Channels)
+            {
+                if (data.ChannelId == channelId) return data;
+            }
+            return null;
+        }
+
+        /// <summary>The 2-channel mirror device: a raw sine volt channel and
+        /// the SAME sine behind a 10 A/V shunt profile (1 kHz, 0.7 V, 100 kS/s).</summary>
+        private static SimulationBackend BuildSimDevice()
+        {
+            var caps = new DeviceCapabilities { DeviceId = "sim:mirror", Model = "test sim", MaxSampleRateHz = 100000 };
+            caps.Channels.Add(new DeviceChannel
+            {
+                Id = "CH_VOLT", Name = "CH_VOLT", MinRateHz = 1000, MaxRateHz = 100000,
+                Profile = SensorProfile.Volts()
+            });
+            caps.Channels.Add(new DeviceChannel
+            {
+                Id = "CH_AMP", Name = "CH_AMP", MinRateHz = 1000, MaxRateHz = 100000,
+                Profile = SensorProfile.CurrentShunt(10.0, 0.0)
+            });
+            var sources = new Dictionary<string, ISampleSource>();
+            sources["CH_VOLT"] = new SignalGenerator(100000.0, new[] { new Tone(1000.0, 0.7, 0.0) }, 0.0, 0.0, 1);
+            sources["CH_AMP"] = new SignalGenerator(100000.0, new[] { new Tone(1000.0, 0.7, 0.0) }, 0.0, 0.0, 1);
+            return new SimulationBackend(caps, sources, 250, 0);
+        }
+
+        private static DeviceCapabilities BuildFaultCaps()
+        {
+            var caps = new DeviceCapabilities { DeviceId = "sim:fault", Model = "fault test" };
+            caps.Channels.Add(new DeviceChannel { Id = "CH1", Name = "CH1", MinRateHz = 1, MaxRateHz = 100000 });
+            return caps;
+        }
+
+        /// <summary>A source that explodes on Generate — exercises the fault path.</summary>
+        private sealed class ThrowingSource : ISampleSource
+        {
+            public double SampleRateHz { get { return 1000.0; } }
+            public long SamplesEmitted { get { return 0; } }
+            public double[] Generate(int count)
+            {
+                throw new InvalidOperationException("source exploded");
+            }
+            public void Reset() { }
         }
     }
 

@@ -114,6 +114,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Data/segmented acquisition (E1.5)", SegmentedCollectorTests.Run);
             RunCase("Data/session container (E1.6)", SessionFileTests.Run);
             RunCase("Data/golden capture corpus (A2)", GoldenCorpusTests.Run);
+            RunCase("Devices/acquisition border (E2.1)", DeviceBackendTests.Run);
 
             var result = new SelfTestResult
             {

@@ -1,0 +1,246 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Devices / DeviceModel.cs
+// ---------------------------------------------------------------------------
+// Epoch 2.1 (R112): the DEVICE ABSTRACTION BORDER. Everything above this
+// line (instruments, analysis, UI) is device-blind; everything below it is
+// a backend: simulated signals (SimulationBackend), file replay
+// (FileBackend — the free-SKU on-ramp, A5), and later the STM32H7 wire
+// (2.6, over FrameCodec + ITransport).
+//
+// The sensor/units model (roadmap 2.7, R108 scan D1) is designed IN from
+// the first draft: every analog channel carries a SensorProfile and the
+// DEVICE applies it — consumers only ever see engineering values (V, A,
+// ...). "V" is the default profile, not the identity of the model.
+//
+// Events fire on WORKER THREADS — never the UI thread. Backends must keep
+// raising DataAvailable in monotonically increasing FirstSampleIndex order.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Devices
+{
+    /// <summary>Lifecycle of an IAcquisitionDevice.</summary>
+    public enum DeviceState
+    {
+        /// <summary>Not opened (or closed/disposed).</summary>
+        Disconnected,
+        /// <summary>Open, idle — ready to Configure.</summary>
+        Idle,
+        /// <summary>Configured, ready to Start.</summary>
+        Armed,
+        /// <summary>Acquiring — DataAvailable frames are flowing.</summary>
+        Streaming,
+        /// <summary>A backend failure occurred (see the Error event).</summary>
+        Faulted
+    }
+
+    /// <summary>
+    /// The sensor model of an analog channel (the 2.7 seed): a linear
+    /// engineering conversion. <c>engineering = Slope * raw + Offset</c>.
+    /// Slope is the full transducer constant (shunt A/V, probe scale
+    /// included, thermocouple mV/&#176;C after linearization, ...). The
+    /// full catalog (thermocouple curves, RTD tables, TEDS) grows on this
+    /// bone in 2.7 — the FILE and the interface never change shape.
+    /// </summary>
+    public sealed class SensorProfile
+    {
+        /// <summary>Descriptive type ("voltage", "current-shunt", ...).</summary>
+        public string SensorType = "voltage";
+        /// <summary>Engineering unit label ("V", "A", ...).</summary>
+        public string Unit = "V";
+        /// <summary>Engineering units per raw volt (never 0).</summary>
+        public double Slope = 1.0;
+        /// <summary>Zero-calibration offset in engineering units.</summary>
+        public double Offset;
+
+        public static SensorProfile Volts()
+        {
+            return new SensorProfile();
+        }
+
+        /// <summary>A current shunt (amplifier) profile: raw volts to amperes.</summary>
+        public static SensorProfile CurrentShunt(double ampsPerVolt, double offsetAmps)
+        {
+            return new SensorProfile { SensorType = "current-shunt", Unit = "A", Slope = ampsPerVolt, Offset = offsetAmps };
+        }
+
+        public double ToEngineering(double raw)
+        {
+            return Slope * raw + Offset;
+        }
+
+        /// <summary>First problem, or null when the profile is sound.</summary>
+        public string Validate()
+        {
+            if (double.IsNaN(Slope) || double.IsInfinity(Slope) || Slope == 0)
+            {
+                return "Sensor profile slope must be a non-zero finite number (got "
+                    + Slope.ToString("R", CultureInfo.InvariantCulture) + ").";
+            }
+            if (double.IsNaN(Offset) || double.IsInfinity(Offset))
+            {
+                return "Sensor profile offset must be finite.";
+            }
+            if (string.IsNullOrWhiteSpace(Unit))
+            {
+                return "Sensor profile needs a unit label.";
+            }
+            return null;
+        }
+    }
+
+    /// <summary>One acquisition channel a device offers (analog or a digital lane group).</summary>
+    public sealed class DeviceChannel
+    {
+        /// <summary>Stable channel id ("CH1", "SPI").</summary>
+        public string Id;
+        public string Name;
+        /// <summary>True = a digital lane group (Digital words), not an analog channel.</summary>
+        public bool Digital;
+        /// <summary>Lane count of a digital group (0 for analog).</summary>
+        public int LaneCount;
+        /// <summary>Rate bounds (both inclusive; equal for fixed-rate sources).</summary>
+        public double MinRateHz = 1.0;
+        public double MaxRateHz = 1.0;
+        /// <summary>The analog sensor model (null for digital groups).</summary>
+        public SensorProfile Profile;
+    }
+
+    /// <summary>What a device can do — the capability query (2.2 wires Editions on top).</summary>
+    public sealed class DeviceCapabilities
+    {
+        public string DeviceId = "";
+        public string Model = "";
+        public string Firmware = "";
+        public double MaxSampleRateHz;
+        public long MemorySamples;
+        /// <summary>False = trigger requests are refused honestly (both 2.1 backends).</summary>
+        public bool SupportsTrigger;
+        public List<DeviceChannel> Channels = new List<DeviceChannel>();
+
+        public DeviceChannel FindChannel(string id)
+        {
+            foreach (DeviceChannel channel in Channels)
+            {
+                if (channel.Id == id) return channel;
+            }
+            return null;
+        }
+    }
+
+    /// <summary>Requests one channel of an acquisition.</summary>
+    public sealed class ChannelRequest
+    {
+        public string ChannelId;
+    }
+
+    /// <summary>Trigger request. Mode "none" (or null object) = free run; the
+    /// 2.1 backends do not support triggering and refuse anything else
+    /// honestly (protocol triggering arrives with 2.5).</summary>
+    public sealed class TriggerRequest
+    {
+        public string Mode = "none";
+        public string ChannelId;
+        public double Level;
+        /// <summary>+1 rising, -1 falling.</summary>
+        public int Slope = 1;
+    }
+
+    /// <summary>One configured acquisition.</summary>
+    public sealed class AcquisitionRequest
+    {
+        public List<ChannelRequest> Channels = new List<ChannelRequest>();
+        public double SampleRateHz;
+        /// <summary>null = free run.</summary>
+        public TriggerRequest Trigger;
+
+        /// <summary>First problem against these capabilities, or null.</summary>
+        public string Validate(DeviceCapabilities caps)
+        {
+            if (caps == null) return "Capabilities are required to validate a request.";
+            if (Channels == null || Channels.Count == 0)
+            {
+                return "An acquisition needs at least one channel.";
+            }
+            var seen = new HashSet<string>();
+            foreach (ChannelRequest request in Channels)
+            {
+                if (request == null || string.IsNullOrWhiteSpace(request.ChannelId))
+                {
+                    return "Every channel request needs a channel id.";
+                }
+                if (!seen.Add(request.ChannelId))
+                {
+                    return "Channel '" + request.ChannelId + "' is requested twice.";
+                }
+                DeviceChannel channel = caps.FindChannel(request.ChannelId);
+                if (channel == null)
+                {
+                    return "Unknown channel '" + request.ChannelId + "'.";
+                }
+                if (SampleRateHz < channel.MinRateHz || SampleRateHz > channel.MaxRateHz)
+                {
+                    return "Channel '" + request.ChannelId + "' runs "
+                        + channel.MinRateHz.ToString("0.###", CultureInfo.InvariantCulture) + ".."
+                        + channel.MaxRateHz.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " Hz — requested " + SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz.";
+                }
+            }
+            if (Trigger != null && Trigger.Mode != null && Trigger.Mode != "none")
+            {
+                if (!caps.SupportsTrigger)
+                {
+                    return "This device does not support triggering (mode '" + Trigger.Mode + "').";
+                }
+                if (string.IsNullOrWhiteSpace(Trigger.ChannelId) || caps.FindChannel(Trigger.ChannelId) == null)
+                {
+                    return "Trigger channel '" + (Trigger.ChannelId ?? "") + "' is unknown.";
+                }
+            }
+            return null;
+        }
+    }
+
+    /// <summary>One channel's data inside a frame. Analog values are ALREADY
+    /// in engineering units (the device applied the SensorProfile).</summary>
+    public sealed class DeviceChannelData
+    {
+        public string ChannelId;
+        public string Unit;
+        /// <summary>Lane count of a digital group (0 = analog).</summary>
+        public int LaneCount;
+        /// <summary>Engineering-unit samples (analog channels).</summary>
+        public double[] Analog;
+        /// <summary>Packed lane words, bit 0 = lane 0 (digital groups).</summary>
+        public uint[] Digital;
+    }
+
+    /// <summary>One chunk of acquisition data (lockstep across channels).</summary>
+    public sealed class DeviceFrame
+    {
+        /// <summary>Global sample index of the first sample in this frame.</summary>
+        public long FirstSampleIndex;
+        public double SampleRateHz;
+        public List<DeviceChannelData> Channels = new List<DeviceChannelData>();
+    }
+
+    public sealed class DeviceDataEventArgs : EventArgs
+    {
+        public readonly DeviceFrame Frame;
+        public DeviceDataEventArgs(DeviceFrame frame) { Frame = frame; }
+    }
+
+    public sealed class DeviceErrorEventArgs : EventArgs
+    {
+        public readonly string Message;
+        public readonly Exception Exception;
+        public DeviceErrorEventArgs(string message, Exception exception)
+        {
+            Message = message;
+            Exception = exception;
+        }
+    }
+}

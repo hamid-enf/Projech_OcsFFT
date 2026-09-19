@@ -423,8 +423,10 @@ def check_selftest_registration():
     runner_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")
     cases = open(cases_path, "r", encoding="utf-8-sig").read()
     runner = open(runner_path, "r", encoding="utf-8-sig").read()
-    for match in re.finditer(r"class\s+(\w+)", cases):
-        name = match.group(1)
+    for match in re.finditer(r"(?m)^(\s*)class\s+(\w+)", cases):
+        indent, name = match.group(1), match.group(2)
+        if len(indent) > 4:
+            continue   # a private NESTED helper (R112: test-local stubs), not a case
         if name not in runner:
             problems.append("self-test case class %s is not registered in SelfTest.cs" % name)
     return problems

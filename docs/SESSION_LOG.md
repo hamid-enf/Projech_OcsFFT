@@ -2660,6 +2660,19 @@ Static **30/30**, verify71 green (tag → R104c). **If any error remains after a
 The fix follows the loader's own round-17 discipline: the check now DERIVES every offset from `CaptureFile.Magic.Length` (magic end, header-length position, payload start) instead of hardcoding integers — the same bug class cannot recur in the test. Expected run: **1111/0**. No product code touched; the other 12 checks had already proven the fixture and the loader end-to-end (every load re-verifies the checksum).
 
 ---
+
+## Session 3.136 — 2026-09-19 — "R112: Epoch 2 opens — the IAcquisitionDevice border + both backends"
+
+**ENF confirmed the corpus round (1110/1 → catch #14 fixed in R111b; "let's continue"). This round: 2.1, Core-only, mirror-first — the border every future backend (STM32H7 wire, 2.6) plugs into.**
+
+1. **`Core/Devices/DeviceModel.cs` + `IAcquisitionDevice.cs`** — the border and its model: the 2.7 sensor seed rides every analog channel (`SensorProfile`: engineering = slope·raw+offset, applied BY THE DEVICE — "V" is the default profile, not the identity of the model, exactly the scan's D1 doctrine); `DeviceChannel`/`DeviceCapabilities` (capability query with honest trigger refusal until 2.5); `AcquisitionRequest.Validate`; `DeviceFrame` (lockstep, ordered indexes); the state machine with loud InvalidOperationException transitions and a documented Stop-when-idle no-op; DataAvailable/Error/Completed on worker threads.
+2. **`SimulationBackend`** — the existing deterministic SignalGenerators behind the border (fps pacing, 0 = burst mode for tests; the fault path → Faulted + Error). **`FileBackend`** — a .enfcap replaying through the SAME interface: capabilities built from the capture, channel subsets, strict stored-rate matching (never resampled), Completed on exhaustion, corruption refused at Open. The free-SKU on-ramp (A5) is now literally a device.
+3. **Tests — 31 checks** (`DeviceBackendTests`), mirror-derived: shunt scaling (0.0025 V → 0.249 A at 100 A/V), sine frames 0/250/500 with exact sample values, the engineering conversion end-to-end (0.7 V raw arrives as 7.0 A), determinism across two devices, the state machine's honest refusals, the ThrowingSource fault path, and the golden corpus replaying as a device (60/60/60/20 chunks, 0xA5 lane words, subset replay, rate-mismatch/trigger/corruption refusals). Three of my own defects were caught before commit: the frame-boundary math in a value check (sample 179 lives in frame 2, not 3), a finder-typed misuse on digital data, and the missing `using Enf.OcsFFT.Core.Devices` (the static checker caught it — working as designed). The registration check was refined: nested PRIVATE helpers are exempt, namespace-level case classes must still register.
+4. Static **31/31**, verify71 green (tag → R112). **Expected: 1142/0.**
+
+**Next session should:** ENF's run (1142/0). Then 2.2 — capability query + Edition wiring (FreeLimits/FeatureId skeleton meets DeviceCapabilities; the multi-SKU architecture), and the App adoption plan: the scope's TryBuildSources path migrating onto SimulationBackend through the border.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
