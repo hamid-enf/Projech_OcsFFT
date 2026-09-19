@@ -3,7 +3,9 @@
 > **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. ساختار: بنیان‌ها → کنسول سریال → کارگاه سیگنال (تولید سیگنال آزمایشی → اسیلوسکوپ → FFT/ویرایش طیف → STFT) → تحلیل منطقی → و در **آخرین** مرحله طراحی پروتکل سخت‌افزار (اترنت/سریال پرسرعت). هر فاز معیار پذیرش و شرط عبور دارد. سشن‌های بعدی دقیقاً از همین فایل ادامه می‌دهند.
 
 **Last updated:** 2026-09-19 (Session 3.78)
-**Overall status:** Phases 0–6 ✅ ALL ACCEPTED · **Phase 7 Workbench UX NEXT (ENF directive 2026-09-19: knobs, overlay options, tear-off charts, zoom/LOD decodes, touch — per module)** · **Phase 8 Robustness & data-flow hardening (audit-grade real-time tests, decoder fuzz, anti-crash/anti-freeze)** · Phase 9 hardware transports (designed-last) · Phase 10 licensing pending ENF decisions.
+**Overall status:** Phases 0–8 ✅ ALL ACCEPTED (8 closed at R96 — six product-bug catches).
+
+> **2026-09-19:** ENF delivered the 208-item platform roadmap («PC-Based Engineering Measurement, Analysis & Automation Platform»). The full audit — have/partial/missing inventories, the 25-core mapping, six architectural keystones, a five-epoch plan absorbing old phases 9/10, and Arena's own proposals (A1–A10) — lives in **docs/ROADMAP_200_REVIEW.md**. Restructuring this file into the epoch plan is pending ENF's decisions D1–D5 (§10 of the review). · **Phase 7 Workbench UX NEXT (ENF directive 2026-09-19: knobs, overlay options, tear-off charts, zoom/LOD decodes, touch — per module)** · **Phase 8 Robustness & data-flow hardening (audit-grade real-time tests, decoder fuzz, anti-crash/anti-freeze)** · Phase 9 hardware transports (designed-last) · Phase 10 licensing pending ENF decisions.
 **Companion files:** [`SESSION_LOG.md`](SESSION_LOG.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`phases/`](phases/) · [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)
 
 ---
