@@ -204,13 +204,27 @@
             </StackPanel>
         </GroupBox>
 
-        <!-- ======================= Lanes (fills remaining space) ======================= -->
+        <!-- ======================= Lanes + event timeline (R99) ======================= -->
         <Grid Margin="0,10,10,10">
-            <charting:DigitalLaneChart x:Name="LaneChart" />
-            <!-- R66: full navigation (X axis only — lane geometry is fixed). -->
-            <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
-                                  VerticalAlignment="Top" Margin="0,8,8,0"
-                                  VerticalPanEnabled="False" />
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0">
+                <charting:DigitalLaneChart x:Name="LaneChart" />
+                <!-- R66: full navigation (X axis only — lane geometry is fixed). -->
+                <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
+                                      VerticalAlignment="Top" Margin="0,8,8,0"
+                                      VerticalPanEnabled="False" />
+            </Grid>
+            <!-- R99 (Epoch 1.2): the EVENT TIMELINE — this window's EventDatabase
+                 (decode events + annotations) over the chart's visible span;
+                 click selects/zooms the event. Density shows culled events too. -->
+            <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                <TextBlock x:Name="TimelineHeaderText" Text="EVENT TIMELINE" FontSize="10" Margin="2,0,0,3"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <charting:TimelineStrip x:Name="TimelineStrip" Height="52" />
+            </StackPanel>
         </Grid>
 
     </DockPanel>

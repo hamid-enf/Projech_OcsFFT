@@ -561,6 +561,13 @@ namespace Enf.OcsFFT.Charting.Views
             return brush;
         }
 
+        /// <summary>R99: the current visible time window, for synchronized
+        /// strips (the event timeline). False when the axis has no range yet.</summary>
+        public bool TryGetViewWindow(out double minSeconds, out double maxSeconds)
+        {
+            return TryGetVisibleXRange(out minSeconds, out maxSeconds);
+        }
+
         /// <summary>R80: show [min, max] seconds — the decode-table sync zoom.</summary>
         public void SetViewWindow(double minSeconds, double maxSeconds)
         {

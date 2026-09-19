@@ -8384,6 +8384,8 @@ namespace Enf.OcsFFT.Core
 
         /// <summary>Idle-high UART stream: 10 samples/bit, LSB-first, one stop bit
         /// (the 6.2 golden shape — frames at 30..130 us and 130..230 us @1 MS/s).</summary>
+        /// <summary>Idle-high UART stream: 10 samples/bit, LSB-first, one stop bit
+        /// (the 6.2 golden shape — frames at 30..130 us and 130..230 us @1 MS/s).</summary>
         private static uint[] UartStream(int[] bytes, int idlePrefixBits, int idleSuffixBits)
         {
             var bits = new List<int>();
@@ -8398,6 +8400,174 @@ namespace Enf.OcsFFT.Core
             uint[] samples = new uint[bits.Count * 10];
             for (int s = 0; s < samples.Length; s++) samples[s] = (uint)(bits[s / 10] & 1);
             return samples;
+        }
+    }
+
+    // ====================================================================
+    // Epoch 1.2 (R99): TimelineModel — the pure database -> pixel-space
+    // mapping behind the event timeline strip. Every expected number
+    // below is hand-derived from the mapping contract
+    //   x(t) = (t - from) / (to - from) * widthPx
+    // with span clamping, start-based density (last bin closed), the
+    // 400-point cull budget and the 48-px label gate.
+    // ====================================================================
+    internal static class TimelineModelTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Data/event timeline (E1.2)");
+
+            // ---- the 7-event mixed database (the R98 golden set) --------
+            var db = BuildMixedDb();
+            TimelinePrepared p = TimelineModel.Prepare(db, 0.0, 0.005, 1000, 10);
+
+            SelfTest.Check(p.Marks.Count == 7 && !p.PointsCulled
+                && p.Marks[0].Kind == "trigger" && !p.Marks[0].IsSpan && Math.Abs(p.Marks[0].X - 40) < 1e-6
+                && p.Marks[1].Kind == "annotation" && !p.Marks[1].IsSpan && Math.Abs(p.Marks[1].X - 100) < 1e-6
+                && p.Marks[2].IsSpan && Math.Abs(p.Marks[2].X0 - 200) < 1e-6 && Math.Abs(p.Marks[2].X1 - 400) < 1e-6
+                && p.Marks[3].Kind == "measurement" && Math.Abs(p.Marks[3].X - 300) < 1e-6
+                && p.Marks[4].IsSpan && Math.Abs(p.Marks[4].X0 - 500) < 1e-6 && Math.Abs(p.Marks[4].X1 - 700) < 1e-6
+                && p.Marks[5].Kind == "user" && Math.Abs(p.Marks[5].X - 600) < 1e-6
+                && p.Marks[6].IsSpan && Math.Abs(p.Marks[6].X0 - 800) < 1e-6 && Math.Abs(p.Marks[6].X1 - 900) < 1e-6,
+                "golden mapping [0..5 ms] @1000 px: 7 marks in time order at x = 40/100/200-400/300/500-700/600/800-900",
+                p.Marks.Count + " marks, first x " + (p.Marks.Count > 0 ? p.Marks[0].X.ToString("0.##", CultureInfo.InvariantCulture) : "-"));
+
+            SelfTest.Check(p.Marks[2].ShowLabel && p.Marks[4].ShowLabel && p.Marks[6].ShowLabel
+                && !p.Marks[0].ShowLabel && !p.Marks[3].ShowLabel,
+                "labels: the three spans (200/200/100 px wide) pass the 48-px gate; points never carry labels");
+
+            int binSum = 0;
+            foreach (TimelineBin bin in p.Bins) binSum += bin.Count;
+            SelfTest.Check(p.Bins.Count == 100
+                && Math.Abs(p.Bins[4].StartSeconds - 0.0002) < 1e-9
+                && Math.Abs(p.Bins[0].WidthSeconds - 0.00005) < 1e-12
+                && p.Bins[4].Count == 1 && p.Bins[10].Count == 1 && p.Bins[20].Count == 1
+                && p.Bins[30].Count == 1 && p.Bins[50].Count == 1 && p.Bins[60].Count == 1 && p.Bins[80].Count == 1
+                && p.Bins[0].Count == 0 && p.Bins[99].Count == 0
+                && p.Bins[4].Height == 1.0 && binSum == 7,
+                "density: 100 bins of 50 us; the 7 starts land in bins 4/10/20/30/50/60/80; heights normalized to 1",
+                "bins " + p.Bins.Count + ", sum " + binSum);
+
+            SelfTest.Check(p.TotalEvents == 7 && p.PointCount == 4 && p.SpanCount == 3,
+                "totals: 7 intersecting events = 4 points + 3 spans");
+
+            // ---- a partial window: clamping + edge geometry -------------
+            TimelinePrepared part = TimelineModel.Prepare(db, 0.0015, 0.0026, 1000, 100);
+            SelfTest.Check(part.TotalEvents == 3 && part.PointCount == 1 && part.SpanCount == 2
+                && part.Marks.Count == 3
+                && part.Marks[0].IsSpan && part.Marks[0].X0 == 0.0
+                && Math.Abs(part.Marks[0].X1 - 454.545) < 0.01 && part.Marks[0].ShowLabel
+                && !part.Marks[1].IsSpan && part.Marks[1].X == 0.0
+                && part.Marks[2].IsSpan && Math.Abs(part.Marks[2].X0 - 909.091) < 0.01
+                && part.Marks[2].X1 == 1000.0 && part.Marks[2].ShowLabel,
+                "partial window [1.5..2.6 ms]: the decode span clamps to x=0, the error span to x=1000; the measurement point sits at the left edge",
+                part.Marks.Count + " marks");
+
+            int partSum = 0;
+            foreach (TimelineBin bin in part.Bins) partSum += bin.Count;
+            SelfTest.Check(part.Bins.Count == 10 && part.Bins[0].Count == 1 && part.Bins[9].Count == 1
+                && partSum == 2,
+                "partial density: only STARTS inside the window count (the decode start @1 ms does not; starts are start-based)",
+                "sum " + partSum);
+
+            // ---- hit testing ---------------------------------------------
+            CaptureEvent hitA = TimelineModel.HitTest(db, p, 40);
+            CaptureEvent hitB = TimelineModel.HitTest(db, p, 100);
+            SelfTest.Check(hitA != null && hitA.Kind == "trigger"
+                && hitB != null && hitB.Kind == "annotation" && hitB.Label == "mark A",
+                "hit test: x=40 -> the trigger, x=100 -> the point annotation");
+
+            CaptureEvent hitEnd = TimelineModel.HitTest(db, p, 960);
+            SelfTest.Check(hitEnd != null && hitEnd.Kind == "annotation" && hitEnd.TimeSeconds == 0.004
+                && TimelineModel.HitTest(db, p, -0.5) == null
+                && TimelineModel.HitTest(db, p, 1000.5) == null,
+                "hit test: x=960 nearest is the region @4 ms; outside the strip is null",
+                hitEnd == null ? "none" : hitEnd.Label);
+
+            SelfTest.Check(Math.Abs(TimelineModel.TimeAt(p, 500) - 0.0025) < 1e-9,
+                "inverse map: TimeAt(x=500) = 2.5 ms (the exact linear inverse)");
+
+            // ---- the point cull budget ------------------------------------
+            var dense = new UnifiedCapture();
+            dense.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[10] });
+            for (int i = 0; i <= 400; i++)
+            {
+                dense.AddEvent(i * 1e-6, "user", "burst", "p" + i.ToString(CultureInfo.InvariantCulture));
+            }
+            dense.AddSpanEvent(0.0002, 0.0003, "decode", "uart-rx", "0x48 'H'");
+            var denseDb = new EventDatabase(dense);
+            TimelinePrepared culled = TimelineModel.Prepare(denseDb, 0.0, 0.005, 1000, 10);
+            int culledSum = 0;
+            foreach (TimelineBin bin in culled.Bins) culledSum += bin.Count;
+            SelfTest.Check(culled.PointsCulled && culled.PointCount == 401 && culled.SpanCount == 1
+                && culled.TotalEvents == 402 && culled.Marks.Count == 1 && culled.Marks[0].IsSpan
+                && culledSum == 402,
+                "cull: 401 points exceed the 400 budget -> points cull to density (histogram still counts all 402 starts; the span stays drawable)",
+                "marks " + culled.Marks.Count + ", bins sum " + culledSum);
+
+            // ---- the label gate --------------------------------------------
+            var labelled = new UnifiedCapture();
+            labelled.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[10] });
+            labelled.AddSpanEvent(0.0, 0.05, "decode", "uart-rx", "alpha");
+            labelled.AddSpanEvent(0.10, 0.14, "decode", "uart-rx", "beta");
+            TimelinePrepared labelledPrepared = TimelineModel.Prepare(new EventDatabase(labelled), 0.0, 1.0, 1000, 10);
+            SelfTest.Check(labelledPrepared.Marks.Count == 2
+                && labelledPrepared.Marks[0].ShowLabel && !labelledPrepared.Marks[1].ShowLabel,
+                "label gate: a 50-px span carries its label, a 40-px span does not (the 48-px threshold)");
+
+            // ---- empties + defaults -----------------------------------------
+            var emptyDb = new EventDatabase(new UnifiedCapture());
+            TimelinePrepared empty = TimelineModel.Prepare(emptyDb, 0.0, 1.0, 480, 10);
+            bool noNaN = true;
+            foreach (TimelineBin bin in empty.Bins)
+            {
+                if (double.IsNaN(bin.Height)) noNaN = false;
+            }
+            SelfTest.Check(empty.Bins.Count == 48 && empty.Marks.Count == 0 && empty.TotalEvents == 0
+                && noNaN,
+                "empty database: 48 zero bins, no marks, heights 0 (never NaN)");
+
+            TimelinePrepared defaulted = TimelineModel.Prepare(emptyDb, 0.0, 1.0, 480, 0);
+            SelfTest.Check(defaulted.Bins.Count == 40 && defaulted.BinPx == 12.0,
+                "binPx <= 0 falls back to the 12-px default (480 px -> 40 bins)");
+
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                TimelineModel.Prepare(db, 0.001, 0.001, 1000, 10);
+            }, "validation: an empty window is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                TimelineModel.Prepare(db, 0.0, 1.0, 0, 10);
+            }, "validation: a zero pixel width is rejected");
+            SelfTest.CheckThrows<ArgumentNullException>(delegate
+            {
+                TimelineModel.Prepare(null, 0.0, 1.0, 100, 10);
+            }, "validation: a null database is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                TimelineModel.Prepare(db, double.NaN, 1.0, 100, 10);
+            }, "validation: a NaN window bound is rejected");
+        }
+
+        /// <summary>The 7-event golden database (the R98 regression set):
+        /// trigger@0.2 ms · annotation point@0.5 ms · decode span [1..2 ms]
+        /// · measurement@1.5 ms · error span [2.5..3.5 ms] · user@3 ms
+        /// · annotation region [4..4.5 ms].</summary>
+        private static EventDatabase BuildMixedDb()
+        {
+            var capture = new UnifiedCapture();
+            capture.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[100] });
+            capture.AddEvent(0.0002, "trigger", "trigger", "edge rising CH1");
+            CaptureEvent decode = capture.AddSpanEvent(0.001, 0.002, "decode", "uart-rx", "0x48 'H'");
+            decode.Lane = 0;
+            CaptureEvent measured = capture.AddEvent(0.0015, "measurement", "user", "Vpp 3.2");
+            measured.Channel = 0;
+            capture.AddSpanEvent(0.0025, 0.0035, "error", "i2c", "NACK from 0x50");
+            capture.AddEvent(0.003, "user", "user", "note the glitch");
+            capture.Annotations = new CaptureAnnotations();
+            capture.Annotations.Points.Add(new CaptureAnnotation(0.0005, "mark A"));
+            capture.Annotations.Regions.Add(new CaptureRegion(0.004, 0.0045, "hold"));
+            return new EventDatabase(capture);
         }
     }
 

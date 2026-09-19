@@ -474,15 +474,17 @@ def check_charting_tags_resolve():
     problems = []
     charting_views = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views")
     public_classes = {}
+    # R99: Views may also host CODE-ONLY controls (TimelineStrip is a
+    # FrameworkElement with OnRender, no XAML) — discover public classes
+    # from every .cs file, not just the .xaml.cs UserControls.
     for name in sorted(os.listdir(charting_views)):
-        if not name.endswith(".xaml.cs"):
+        if not name.endswith(".cs"):
             continue
         code = open(os.path.join(charting_views, name), "r", encoding="utf-8-sig").read()
-        match = re.search(r"public\s+partial\s+class\s+(\w+)", code)
-        if match:
+        for match in re.finditer(r"public\s+(?:sealed\s+|partial\s+|abstract\s+)*class\s+(\w+)", code):
             public_classes[match.group(1)] = name
     if not public_classes:
-        return ["no public UserControl classes found in OcsFFT.Charting/Views"]
+        return ["no public control classes found in OcsFFT.Charting/Views"]
 
     for path in list(iter_files("OcsFFT_Solution", {".xaml"})):
         if "OcsFFT.Charting" in path:

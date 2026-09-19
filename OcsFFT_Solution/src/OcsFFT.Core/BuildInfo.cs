@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.Core
     public static class BuildInfo
     {
         /// <summary>Human-readable build tag — shown in the UI and the self-test header.</summary>
-        public const string Tag = "R98 · 2026-09-19 · epoch 1.2 · event database + decode events";
+        public const string Tag = "R99 · 2026-09-19 · epoch 1.2 · event timeline (model + strip + LA wiring)";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";

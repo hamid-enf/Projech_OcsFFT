@@ -22,6 +22,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Signals.Decoders;
@@ -42,6 +43,12 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<DecoderRow> _decodeRows = new List<DecoderRow>();
         private readonly List<DecoderRow> _visibleRows = new List<DecoderRow>();
         private bool _rebuildingTable;
+        // R99 (Epoch 1.2): the event pipeline — the capture's events (decode
+        // output via DecodeEvents) in the queryable EventDatabase the
+        // timeline strip renders. Rebuilt whole on Capture/Decode (a decode
+        // REPLACES the previous decode's events, like the bands).
+        private UnifiedCapture _eventCapture;
+        private EventDatabase _events;
 
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
@@ -79,6 +86,10 @@ namespace Enf.OcsFFT.App.Views
             // R80: clicking an inline band selects its decode row (and the
             // row-selection handler zooms the chart to that frame).
             LaneChart.DecoderBandClicked += OnBandClicked;
+            // R99: the timeline follows the chart's window; a click follows
+            // the same contract as the inline bands (select the row, else zoom).
+            LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); };
+            TimelineStrip.EventClicked += OnTimelineEventClicked;
 
             // Pattern trigger qualifiers (6.5): one small combo per lane,
             // X/0/1/↑/↓, built here (the DigitalScope lane-row pattern).
@@ -226,6 +237,7 @@ namespace Enf.OcsFFT.App.Views
             DecodeCountText.Text = "0 rows";
             ExportDecodeButton.IsEnabled = false;
             LaneChart.ClearDecoderBands();
+            RebuildTimeline(null, null);
 
             FillLaneStatistics();
             HintText.Text = "Captured " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
@@ -244,6 +256,7 @@ namespace Enf.OcsFFT.App.Views
         {
             _capture = null;
             LaneChart.ClearAll();
+            RebuildTimeline(null, null);
             DecodeList.Items.Clear();
             _decodeRows.Clear();
             _visibleRows.Clear();
@@ -254,6 +267,82 @@ namespace Enf.OcsFFT.App.Views
             MarkerText.Text = "A @ — · B @ — · Δt = — · 1/Δt = —";
             HintText.Text = "Cleared.";
         }
+        // ==================================================================
+        // R99 (Epoch 1.2): the EVENT TIMELINE pipeline
+        // ==================================================================
+        /// <summary>Rebuild the event capture + database (whole replacement):
+        /// the logic capture bridged to UnifiedCapture, plus the decode
+        /// output as typed events. Null capture clears.</summary>
+        private void RebuildTimeline(IDecoder decoder, DecoderResult result)
+        {
+            _eventCapture = _capture == null ? null : UnifiedCapture.FromLogic(_capture, "LA");
+            if (_eventCapture != null && result != null && result.Error == null)
+            {
+                DecodeEvents.AddTo(_eventCapture, decoder == null ? "decode" : decoder.Name, result);
+            }
+            _events = _eventCapture == null ? null : new EventDatabase(_eventCapture);
+            TimelineStrip.SetEvents(_events);
+            TimelineHeaderText.Text = _events == null
+                ? "EVENT TIMELINE"
+                : "EVENT TIMELINE — " + _events.Summary();
+            SyncTimelineWindow();
+        }
+
+        /// <summary>Push the chart's visible window to the strip.</summary>
+        private void SyncTimelineWindow()
+        {
+            double a, b;
+            if (LaneChart.TryGetViewWindow(out a, out b))
+            {
+                TimelineStrip.SetWindow(a, b);
+            }
+        }
+
+        /// <summary>Timeline click -> the R80 band contract: select the matching
+        /// decode row (its handler zooms the chart); events without a row zoom
+        /// the chart directly around their span.</summary>
+        private void OnTimelineEventClicked(CaptureEvent evt)
+        {
+            int found = -1;
+            for (int i = 0; i < _visibleRows.Count; i++)
+            {
+                if (Math.Abs(_visibleRows[i].StartSeconds - evt.TimeSeconds) < 1e-12)
+                {
+                    found = i;
+                    break;
+                }
+            }
+            if (found < 0)
+            {
+                for (int i = 0; i < _visibleRows.Count; i++)
+                {
+                    DecoderRow row = _visibleRows[i];
+                    if (row.StartSeconds <= evt.TimeSeconds && evt.TimeSeconds <= row.EndSeconds)
+                    {
+                        found = i;
+                        break;
+                    }
+                }
+            }
+            if (found >= 0)
+            {
+                DecodeList.SelectedIndex = found;
+                DecodeList.ScrollIntoView(DecodeList.Items[found]);
+                return;
+            }
+            double a, b;
+            if (!LaneChart.TryGetViewWindow(out a, out b)) return;
+            double viewSpan = Math.Max(b - a, 1e-6);
+            double end = evt.EndSeconds ?? evt.TimeSeconds;
+            double margin = Math.Max((end - evt.TimeSeconds) * 0.25, viewSpan * 0.1);
+            LaneChart.SetViewWindow(evt.TimeSeconds - margin, end + margin);
+            HintText.Text = "Timeline: " + evt.Kind
+                + (string.IsNullOrEmpty(evt.Source) ? "" : " · " + evt.Source)
+                + " @ " + FormatSeconds(evt.TimeSeconds)
+                + (evt.EndSeconds.HasValue ? "…" + FormatSeconds(evt.EndSeconds.Value) : "")
+                + (string.IsNullOrEmpty(evt.Label) ? "" : " — " + evt.Label);
+        }
+
         // ==================================================================
         // Per-lane statistics table
         // ==================================================================
@@ -456,6 +545,7 @@ namespace Enf.OcsFFT.App.Views
                 DecodeCountText.Text = "0 rows";
                 ExportDecodeButton.IsEnabled = false;
                 LaneChart.ClearDecoderBands();
+                RebuildTimeline(null, null);
                 HintText.Text = "Decode: " + result.Error;
                 return;
             }
@@ -492,6 +582,7 @@ namespace Enf.OcsFFT.App.Views
                     annotation.EndSeconds, annotation.Label, color, isError));
             }
             LaneChart.SetDecoderBands(bands);
+            RebuildTimeline(decoder, result);
 
             HintText.Text = "Decoded with " + decoder.Name + ": "
                 + result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows · "
