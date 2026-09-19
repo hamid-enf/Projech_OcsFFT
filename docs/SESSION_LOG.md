@@ -2509,6 +2509,12 @@ Static **29/29**, verify71 green (tag → R103). The stack is now as compile-cle
 **Next session should:** ENF runs the stack — close the exe, clean bin/obj under all five projects, Rebuild x64, Run self-test; expecting **1052/0**. On green: the UI adoption round (math channel over R100, statistics panel over R101), then 1.5 History/Segmented, 1.6 Session container.
 
 ---
+
+## Session 3.123 — 2026-09-19 — "RUN RECORD: 1052/0 — the R96–R103 stack is GREEN"
+
+**The full unverified stack compiled clean and the self-test passed 1052/0 on the user machine** (Measurements section quoted in full: all 33 PASS — the mirror-exact stats/area/pulse/delay/phase goldens, the NaN policies, the OUT-OF-LIMITS event pair, all 11 validations). **Run debt: ZERO.** Verified at R103: the accuracy audit (R95/R96), the unified capture model + .enfcap v2 (R97), the event database + decode events (R98), the event timeline (R99), the math engine (R100/R100b), measurement completion (R101/R101b), the fa-IR localization mechanism (R102/R102b/R102c) — and the preflight audit's 29 static checks. Cumulative catches through this stack: #8 (R100b sqrt golden), #9 (R101b Near), #10 (R102b/c Uri + static/instance). The next round is the promised UI adoption: the math channel over the R100 engine and the statistics panel over the R101 engine, in the oscilloscope.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
