@@ -6575,6 +6575,11 @@ namespace Enf.OcsFFT.Core
                 Buffer.BlockCopy(frame, 0, stream, streamOffset, frame.Length);
                 streamOffset += frame.Length;
             }
+            // R92: the array carries per-frame slack (16 B for a 15 B frame) —
+            // the STREAM ends at streamOffset. ENF's run pushed the whole
+            // array, feeding 1,000,000 uninitialized tail bytes, and the
+            // decoder honestly counted them as dropped ("dropped 1000000").
+            int streamLength = streamOffset;
 
             var decoder = new FrameDecoder();
             var sliceRandom = new Random(20260922);
@@ -6583,9 +6588,9 @@ namespace Enf.OcsFFT.Core
             bool orderOk = true;
             bool payloadOk = true;
             int pos = 0;
-            while (pos < stream.Length)
+            while (pos < streamLength)
             {
-                int take = Math.Min(sliceRandom.Next(1, 998), stream.Length - pos);
+                int take = Math.Min(sliceRandom.Next(1, 998), streamLength - pos);
                 List<DecodedFrame> frames = decoder.Push(stream, pos, take);
                 pos += take;
                 foreach (DecodedFrame frame in frames)
@@ -6618,6 +6623,24 @@ namespace Enf.OcsFFT.Core
                 + ", dropped " + decoder.DroppedBytes);
             SelfTest.Check(orderOk && payloadOk && expectedSeq == CleanFrames && payloadBytes == 8L * CleanFrames,
                 "codec soak: sequences in order modulo the 16-bit field (15 wraps), payloads byte-identical to the originals");
+
+            // ---- R92 regression: trailing garbage is COUNTED --------------
+            // The decoder's behaviour in ENF's run was CORRECT and is the
+            // product contract: bytes that are not part of any frame are
+            // never silently swallowed — they are counted as dropped.
+            var tailBytes = new List<byte>();
+            for (int seq = 0; seq < 3; seq++)
+            {
+                tailBytes.AddRange(FrameCodec.Encode(0x0A, seq, new byte[] { 1, 2, 3, 4 }));
+            }
+            for (int i = 0; i < 5; i++) tailBytes.Add(0);   // trailing garbage
+            var tailDecoder = new FrameDecoder();
+            tailDecoder.Push(tailBytes.ToArray(), 0, tailBytes.Count);
+            SelfTest.Check(tailDecoder.FramesDecoded == 3 && tailDecoder.CorruptFrames == 0
+                && tailDecoder.DroppedBytes == 5,
+                "codec honesty: trailing non-frame bytes are COUNTED as dropped (3 frames + 5 zeros -> 5 dropped)",
+                "decoded " + tailDecoder.FramesDecoded + ", corrupt " + tailDecoder.CorruptFrames
+                    + ", dropped " + tailDecoder.DroppedBytes);
 
             // ---- R91 regression: the 16-bit sequence WRAPS ----------------
             // ENF's run died at frame 65,536: the simulator passed its raw
@@ -6652,16 +6675,19 @@ namespace Enf.OcsFFT.Core
                 streamOffset += frame.Length;
             }
             // Byte-level faults: ~0.1% bit flips, ~0.05% drops, ~0.05% dups.
-            var drop = new bool[faultStream.Length];
-            var dup = new bool[faultStream.Length];
+            // R92: fault exactly the WRITTEN bytes — the array's slack tail is
+            // not part of the stream (same lesson as the clean soak).
+            int faultLength = streamOffset;
+            var drop = new bool[faultLength];
+            var dup = new bool[faultLength];
             for (int i = 0; i < 1600; i++)
             {
-                faultStream[faultBuildRandom.Next(faultStream.Length)] ^= (byte)(1 << faultBuildRandom.Next(8));
+                faultStream[faultBuildRandom.Next(faultLength)] ^= (byte)(1 << faultBuildRandom.Next(8));
             }
-            for (int i = 0; i < 800; i++) drop[faultBuildRandom.Next(faultStream.Length)] = true;
-            for (int i = 0; i < 800; i++) dup[faultBuildRandom.Next(faultStream.Length)] = true;
+            for (int i = 0; i < 800; i++) drop[faultBuildRandom.Next(faultLength)] = true;
+            for (int i = 0; i < 800; i++) dup[faultBuildRandom.Next(faultLength)] = true;
             int faultedLength = 0;
-            for (int i = 0; i < faultStream.Length; i++)
+            for (int i = 0; i < faultLength; i++)
             {
                 if (drop[i]) continue;
                 faultedLength++;
@@ -6669,7 +6695,7 @@ namespace Enf.OcsFFT.Core
             }
             var faulted = new byte[faultedLength];
             int w = 0;
-            for (int i = 0; i < faultStream.Length; i++)
+            for (int i = 0; i < faultLength; i++)
             {
                 if (drop[i]) continue;
                 faulted[w++] = faultStream[i];
