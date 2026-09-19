@@ -738,6 +738,32 @@ def check_global_exception_handlers():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 25. UI-freeze watchdog wired (stage 8.5 responsiveness)
+# ---------------------------------------------------------------------------
+def check_ui_freeze_watchdog_wired():
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App", "App.xaml.cs")
+    code = open(app, "r", encoding="utf-8-sig").read()
+    for needle in ("new UiFreezeWatchdog(",
+                   ".Tick += OnUiHeartbeatTick;",
+                   "FrozenStarted += OnUiFreezeStarted",
+                   "FrozenEnded += OnUiFreezeEnded",
+                   "new System.Threading.Timer"):
+        if needle not in code:
+            problems.append("App.xaml.cs missing watchdog wiring: %s" % needle)
+    wd = os.path.join(SOLUTION, "src", "OcsFFT.Core", "UiFreezeWatchdog.cs")
+    if not os.path.exists(wd):
+        problems.append("Core/UiFreezeWatchdog.cs missing")
+    else:
+        wcode = open(wd, "r", encoding="utf-8-sig").read()
+        for needle in ("public void Heartbeat()", "public void Check()",
+                       "FrozenStarted", "FrozenEnded"):
+            if needle not in wcode:
+                problems.append("UiFreezeWatchdog.cs missing: %s" % needle)
+    return problems
+
+
 def check_readonly_field_assignments():
     """R82: 'A readonly field cannot be assigned to (except in a
     constructor or a variable initializer)'. The R81 SetColormap shipped
@@ -841,6 +867,7 @@ CHECKS = [
     ("no x:Name inside a UserControl host (namescope)", check_namescope_usercontrol_children),
     ("readonly fields assigned only in ctors/declarations", check_readonly_field_assignments),
     ("global exception handlers wired", check_global_exception_handlers),
+    ("UI-freeze watchdog wired", check_ui_freeze_watchdog_wired),
 ]
 
 

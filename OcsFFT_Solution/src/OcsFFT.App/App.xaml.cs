@@ -20,6 +20,13 @@ namespace Enf.OcsFFT.App
         /// <summary>The config store used for load/save/backup/quarantine.</summary>
         public ConfigStore Store { get; private set; }
 
+        // R94 (stage 8.5): the UI-freeze watchdog. The UI thread heartbeats
+        // via a dispatcher timer; a thread-pool timer checks from OUTSIDE —
+        // a frozen UI cannot detect its own freeze.
+        private readonly UiFreezeWatchdog _freezeWatchdog = new UiFreezeWatchdog(1500.0);
+        private System.Windows.Threading.DispatcherTimer _uiHeartbeatTimer;
+        private System.Threading.Timer _freezeMonitorTimer;
+
         public App()
         {
             // Catch UI-thread failures (XAML binding explosions, etc.).
@@ -36,6 +43,21 @@ namespace Enf.OcsFFT.App
 
             AppPaths.EnsureDirs();
             Log.Init(AppPaths.LogDir());
+
+            // R94 (stage 8.5): wire the UI-freeze watchdog — heartbeat on the
+            // UI thread (250 ms), monitor on a thread-pool timer (500 ms,
+            // faster than the 1500 ms threshold so a recovery is always
+            // seen), transitions land in the log.
+            _freezeWatchdog.FrozenStarted += OnUiFreezeStarted;
+            _freezeWatchdog.FrozenEnded += OnUiFreezeEnded;
+            _uiHeartbeatTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(250)
+            };
+            _uiHeartbeatTimer.Tick += OnUiHeartbeatTick;
+            _uiHeartbeatTimer.Start();
+            _freezeMonitorTimer = new System.Threading.Timer(
+                delegate(object state) { _freezeWatchdog.Check(); }, null, 500, 500);
 
             var store = new ConfigStore();
             Store = store;
@@ -105,6 +127,17 @@ namespace Enf.OcsFFT.App
             {
                 Log.Error("Exit save failed", ex);
             }
+            // R94: stop the freeze watchdog's timers (tidy shutdown).
+            if (_freezeMonitorTimer != null)
+            {
+                _freezeMonitorTimer.Dispose();
+                _freezeMonitorTimer = null;
+            }
+            if (_uiHeartbeatTimer != null)
+            {
+                _uiHeartbeatTimer.Stop();
+                _uiHeartbeatTimer = null;
+            }
             base.OnExit(e);
         }
 
@@ -148,6 +181,24 @@ namespace Enf.OcsFFT.App
         {
             Log.Error("Unobserved task exception", e.Exception);
             e.SetObserved();
+        }
+
+        // R94 (stage 8.5): the UI heartbeat — one beat per dispatcher tick.
+        private void OnUiHeartbeatTick(object sender, EventArgs e)
+        {
+            _freezeWatchdog.Heartbeat();
+        }
+
+        private void OnUiFreezeStarted(object sender, UiFreezeEventArgs e)
+        {
+            Log.Warn("UI freeze detected — no UI heartbeat for "
+                + e.DurationMs.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " ms.");
+        }
+
+        private void OnUiFreezeEnded(object sender, UiFreezeEventArgs e)
+        {
+            Log.Warn("UI freeze ended — unresponsive for "
+                + e.DurationMs.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " ms.");
         }
     }
 }

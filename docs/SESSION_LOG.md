@@ -2328,6 +2328,23 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.109 — 2026-09-19 — "R94: stage 8.5 — the UI-freeze watchdog + the benchmark suite"
+
+**ENF approved R93 ("خب اکییه — ادامه") → stage 8.5 per the roadmap.**
+
+**Done:**
+1. **`Core/UiFreezeWatchdog.cs`** — the freeze detector: UI thread heartbeats, a NON-UI monitor calls Check() (a frozen UI cannot detect its own freeze); events fire outside the lock, exactly once per transition; the Ended event carries the TRUE unresponsive interval (last beat before the freeze → recovery beat). The clock is an injectable `Func<long>` (monotonic ms) — production uses Stopwatch, the self-test a virtual `long now`, so everything is deterministic with zero sleeping.
+2. **App wiring** — DispatcherTimer heartbeat (250 ms, handler signature per the R66a tick rule), System.Threading.Timer monitor (500 ms), transitions → `Log.Warn`, both timers stopped in OnExit. Guarded by **static check #25** (suite: 25 checks).
+3. **`Hardening/responsiveness (8.5)` section, 12 checks** — watchdog (6: silence below threshold, freeze fires once, exact 700 ms recovery, an independent second cycle, ctor rejects 0/negative/NaN, 8,000 concurrent heartbeats across 4 threads); frame budgets (2: Drain cap binds with the remainder queued and counted; Tail spends at most the budget plus one chunk with skips accounted); benchmarks (4, generous floors 20–100× below typical, the detail lines print the MEASURED rates as telemetry): FFT 4096 > 25/s, UART 12k > 5/s, codec > 20k frames/s, STFT 102,912 samples = exactly 200 frames > 500k samples/s.
+
+**Design notes:** the frame-count math was hand-checked before writing (102,912 = 1024 + 199×512 → exactly 200 frames); the readonly rule and the tick-handler signature rule were read from the static checks BEFORE writing the App code (the R82/R66a lessons, applied preemptively). Rendered-UI FPS stays App/manual (FpsMeter) — everything deterministically assertable is in Core. static_checks 25/25; verify71 green; BuildInfo → R94. Expected self-test: **909 → 921/0**.
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **921/0** (new section "Hardening/responsiveness (8.5)" — the four bench lines print measured rates; please paste them, they are our first performance telemetry). Also visible on a normal run: nothing (the watchdog is silent unless the UI actually freezes > 1.5 s).
+2. Arena: 8.6 (accuracy audit: golden vectors across the DSP chain — FFT/window/STFT/trigger/decoders, displayed-vs-computed consistency, per-cycle statistics) — the last stage of phase 8.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

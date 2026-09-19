@@ -11,6 +11,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -7401,6 +7402,180 @@ namespace Enf.OcsFFT.Core
             }
             catch (ArgumentException) { return expectEmpty ? "ArgumentException" : null; }
             catch (Exception ex) { return ex.GetType().Name; }
+        }
+    }
+
+    // ====================================================================
+    // Stage 8.5: responsiveness — the UI-freeze watchdog (deterministic,
+    // virtual-clock), the per-frame budgets, and a benchmark smoke suite
+    // with GENEROUS floors (20-100x below typical) whose detail lines are
+    // measured telemetry. Wall-clock FPS of the rendered UI belongs to
+    // the App; everything assertable deterministically lives here.
+    // ====================================================================
+    internal static class ResponsivenessTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Hardening/responsiveness (8.5)");
+
+            // ---- UI-freeze watchdog: deterministic virtual-clock tests ----
+            long now = 0;
+            var watchdog = new UiFreezeWatchdog(500.0, delegate { return now; });
+            int started = 0, ended = 0;
+            double lastEndedDuration = -1.0;
+            watchdog.FrozenStarted += delegate(object sender, UiFreezeEventArgs e) { started++; };
+            watchdog.FrozenEnded += delegate(object sender, UiFreezeEventArgs e)
+            {
+                ended++;
+                lastEndedDuration = e.DurationMs;
+            };
+            watchdog.Check();                    // gap 0
+            now = 400; watchdog.Check();         // gap 400 <= 500
+            SelfTest.Check(started == 0 && ended == 0 && !watchdog.IsFrozen,
+                "watchdog: gaps below the threshold fire nothing");
+
+            now = 600; watchdog.Check();         // gap 600 > 500 -> freeze
+            now = 650; watchdog.Check();         // still frozen — no duplicate
+            SelfTest.Check(started == 1 && watchdog.IsFrozen,
+                "watchdog: a gap past the threshold freezes ONCE (no duplicate events)",
+                "started " + started);
+
+            now = 700; watchdog.Heartbeat();     // the recovery beat at t=700
+            watchdog.Check();
+            SelfTest.Check(ended == 1 && !watchdog.IsFrozen && lastEndedDuration == 700.0,
+                "watchdog: recovery ends the freeze with the exact unresponsive interval (700 ms)",
+                "ended " + ended + ", duration " + lastEndedDuration);
+
+            now = 1300; watchdog.Check();        // refreeze (gap 600)
+            now = 1400; watchdog.Heartbeat(); watchdog.Check();
+            SelfTest.Check(started == 2 && ended == 2 && lastEndedDuration == 700.0,
+                "watchdog: a second freeze/recover cycle reports independently (700 ms again)",
+                "started " + started + ", ended " + ended + ", duration " + lastEndedDuration);
+
+            bool rejectedZero = false, rejectedNegative = false, rejectedNan = false;
+            try { new UiFreezeWatchdog(0.0, null); }
+            catch (ArgumentOutOfRangeException) { rejectedZero = true; }
+            try { new UiFreezeWatchdog(-5.0, null); }
+            catch (ArgumentOutOfRangeException) { rejectedNegative = true; }
+            try { new UiFreezeWatchdog(double.NaN, null); }
+            catch (ArgumentOutOfRangeException) { rejectedNan = true; }
+            SelfTest.Check(rejectedZero && rejectedNegative && rejectedNan,
+                "watchdog: threshold 0 / negative / NaN rejected at the constructor");
+
+            long fixedNow = 123456;
+            var sharedWatchdog = new UiFreezeWatchdog(1000.0, delegate { return fixedNow; });
+            bool threadProblem = false;
+            var threads = new Thread[4];
+            for (int t = 0; t < threads.Length; t++)
+            {
+                threads[t] = new Thread(delegate()
+                {
+                    try
+                    {
+                        for (int beat = 0; beat < 2000; beat++) sharedWatchdog.Heartbeat();
+                    }
+                    catch (Exception) { threadProblem = true; }
+                });
+            }
+            for (int t = 0; t < threads.Length; t++) threads[t].Start();
+            for (int t = 0; t < threads.Length; t++) threads[t].Join();
+            sharedWatchdog.Check();
+            SelfTest.Check(!threadProblem && !sharedWatchdog.IsFrozen,
+                "watchdog: 8,000 concurrent heartbeats across 4 threads — thread-safe, no freeze flagged");
+
+            // ---- frame budgets: the per-frame caps bind ------------------
+            var aggregator = new RxAggregator(1024 * 1024);
+            var flood = new byte[100000];
+            aggregator.Push(flood, flood.Length);
+            RxBatch capped = aggregator.Drain(1000);
+            long pendingAfter = aggregator.Pending;
+            SelfTest.Check(capped.Data.Length == 1000 && pendingAfter == 99000,
+                "frame budget: Drain(1000) returns at most 1000 bytes — the rest stays queued (99,000)",
+                "drained " + capped.Data.Length + ", pending " + pendingAfter);
+
+            var terminal = new TerminalBuffer();
+            var chunk100 = new byte[100];
+            for (int i = 0; i < 100; i++) terminal.Append(Direction.Rx, chunk100, chunk100.Length);
+            long skippedBytes;
+            List<TerminalChunk> tail = terminal.Tail(1000, out skippedBytes);
+            long tailBytes = 0;
+            foreach (TerminalChunk c in tail) tailBytes += c.ByteLength;
+            SelfTest.Check(tailBytes <= 1100 && skippedBytes == 10000 - tailBytes && skippedBytes > 0,
+                "frame budget: Tail(1000) spends at most the budget plus one chunk — the rest skipped and accounted",
+                "tail " + tailBytes + "B, skipped " + skippedBytes + "B");
+
+            // ---- benchmark smoke: generous floors, measured telemetry ------
+            var re = new double[4096];
+            var im = new double[4096];
+            var benchRandom = new Random(20260928);
+            for (int i = 0; i < re.Length; i++) re[i] = benchRandom.NextDouble() * 2.0 - 1.0;
+            for (int warm = 0; warm < 10; warm++) FftEngine.Forward(re, im);
+            var fftClock = Stopwatch.StartNew();
+            const int FftRuns = 100;
+            for (int run = 0; run < FftRuns; run++) FftEngine.Forward(re, im);
+            fftClock.Stop();
+            double fftRate = FftRuns / fftClock.Elapsed.TotalSeconds;
+            SelfTest.Check(fftRate > 25.0,
+                "bench: FFT 4096 > 25 transforms/sec (floor; typical is hundreds+)",
+                fftRate.ToString("F0", CultureInfo.InvariantCulture) + " transforms/sec");
+
+            var benchWords = new uint[12000];
+            var uartRandom = new Random(20260929);
+            for (int i = 0; i < benchWords.Length; i++) benchWords[i] = (uint)uartRandom.Next();
+            var benchCapture = new LogicCapture(benchWords, 1000000.0, ChannelCatalog.DigitalInputCount);
+            var uartBench = new UartDecoder();
+            var uartBenchConfig = new DecoderConfig();
+            uartBenchConfig.MapPin(UartDecoder.RxPin, 0);
+            uartBenchConfig.SetOption(UartDecoder.BaudOption, "100000");
+            uartBench.Decode(benchCapture, uartBenchConfig);   // warmup
+            var uartClock = Stopwatch.StartNew();
+            const int UartRuns = 10;
+            for (int run = 0; run < UartRuns; run++) uartBench.Decode(benchCapture, uartBenchConfig);
+            uartClock.Stop();
+            double uartRate = UartRuns / uartClock.Elapsed.TotalSeconds;
+            SelfTest.Check(uartRate > 5.0,
+                "bench: UART decode of 12k samples > 5 decodes/sec (floor)",
+                uartRate.ToString("F0", CultureInfo.InvariantCulture) + " decodes/sec");
+
+            const int CodecFrames = 20000;
+            var codecPayload = new byte[8];
+            var codecBuffer = new byte[15 * (CodecFrames + 2000)];
+            int codecWarmOffset = 0;
+            for (int seq = 0; seq < 2000; seq++)
+            {
+                byte[] warmFrame = FrameCodec.Encode(0x0A, seq, codecPayload);
+                Buffer.BlockCopy(warmFrame, 0, codecBuffer, codecWarmOffset, warmFrame.Length);
+                codecWarmOffset += warmFrame.Length;
+            }
+            var codecDecoder = new FrameDecoder();
+            codecDecoder.Push(codecBuffer, 0, codecWarmOffset);
+            var codecClock = Stopwatch.StartNew();
+            int codecOffset = 0;
+            for (int seq = 0; seq < CodecFrames; seq++)
+            {
+                byte[] frame = FrameCodec.Encode(0x0A, seq % 65536, codecPayload);
+                Buffer.BlockCopy(frame, 0, codecBuffer, codecOffset, frame.Length);
+                codecOffset += frame.Length;
+            }
+            int codecDecoded = codecDecoder.Push(codecBuffer, 0, codecOffset).Count;
+            codecClock.Stop();
+            double codecRate = CodecFrames / codecClock.Elapsed.TotalSeconds;
+            SelfTest.Check(codecDecoded == CodecFrames && codecRate > 20000.0,
+                "bench: codec encode+decode > 20,000 frames/sec (floor)",
+                codecRate.ToString("N0", CultureInfo.InvariantCulture) + " frames/sec");
+
+            var stftSignal = new double[102912];   // exactly 200 frames @ 1024/512
+            for (int i = 0; i < stftSignal.Length; i++) stftSignal[i] = Math.Sin(i * 0.01);
+            var stftWarm = new StftStreamer(1024, 512, WindowKind.Hann, 48000.0);
+            stftWarm.Feed(stftSignal, 0, stftSignal.Length);
+            var stftBench = new StftStreamer(1024, 512, WindowKind.Hann, 48000.0);
+            var stftClock = Stopwatch.StartNew();
+            stftBench.Feed(stftSignal, 0, stftSignal.Length);
+            stftClock.Stop();
+            double stftRate = stftSignal.Length / stftClock.Elapsed.TotalSeconds;
+            SelfTest.Check(stftBench.FramesEmitted == 200 && stftRate > 500000.0,
+                "bench: STFT 102,912 samples (200 frames) > 500,000 samples/sec (floor)",
+                stftRate.ToString("N0", CultureInfo.InvariantCulture) + " samples/sec");
         }
     }
 

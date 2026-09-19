@@ -103,6 +103,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Hardening/decoder fuzz", DecoderFuzzTests.Run);
             RunCase("Hardening/soak", SoakTests.Run);
             RunCase("Hardening/error-proofing", ErrorProofingTests.Run);
+            RunCase("Hardening/responsiveness", ResponsivenessTests.Run);
 
             var result = new SelfTestResult
             {
