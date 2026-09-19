@@ -303,6 +303,8 @@ All get ARCHITECTURE SLOTS (plugin points, extension enums) but no implementatio
 | D4 | Which of A1–A10 to adopt | **All ten** — each is small, none blocks others |
 | D5 | Ratify FrameCodec as the device link protocol basis | **Yes** (A7) |
 
+**OUTCOME (2026-09-19, ENF): all five decided — D1 data-platform-first · D2 mechanism-now/translation-later · D3 restructure YES (ROADMAP.md is now epoch-structured) · D4 all ten proposals adopted · D5 ratified. Epoch 1 (Data Platform) is next; its stages are the checkboxes in ROADMAP.md §2.**
+
 ---
 
 *Verified against the tree at commit `27904bc` (R96). Self-test 935/0 expected; static 25/25.*

@@ -1,11 +1,11 @@
 ﻿# ENF OcsFFT — Project Roadmap
 
-> **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. ساختار: بنیان‌ها → کنسول سریال → کارگاه سیگنال (تولید سیگنال آزمایشی → اسیلوسکوپ → FFT/ویرایش طیف → STFT) → تحلیل منطقی → و در **آخرین** مرحله طراحی پروتکل سخت‌افزار (اترنت/سریال پرسرعت). هر فاز معیار پذیرش و شرط عبور دارد. سشن‌های بعدی دقیقاً از همین فایل ادامه می‌دهند.
+> **خلاصه (فارسی):** نقشه‌ی راه رسمی و زنده‌ی پروژه. فازهای ۰ تا ۸ کامل و پذیرفته‌شده‌اند (تاریخچه در پایین همین فایل). از ۲۰۲۶-۰۹-۱۹ برنامهٔ آینده به ساختار **پنج اپوک** تبدیل شد: داده‌پلتفرم → اتصال → اتوماسیون/انتگریشن → پک‌ها+لایسنس → سخت‌افزار. ممیزی کامل رودمپ ۲۰۸آیتمی پلتفرم و تصمیم‌های D1–D5 در `ROADMAP_200_REVIEW.md`.
 
-**Last updated:** 2026-09-19 (Session 3.78)
-**Overall status:** Phases 0–8 ✅ ALL ACCEPTED (8 closed at R96 — six product-bug catches).
+**Last updated:** 2026-09-19 (Session 3.111)
+**Overall status:** Phases 0–8 ✅ ALL ACCEPTED (8 closed at R96 — seven product-bug catches across R86–R96). **The forward plan is now EPOCH-STRUCTURED — Epoch 1 (Data Platform) is NEXT.**
 
-> **2026-09-19:** ENF delivered the 208-item platform roadmap («PC-Based Engineering Measurement, Analysis & Automation Platform»). The full audit — have/partial/missing inventories, the 25-core mapping, six architectural keystones, a five-epoch plan absorbing old phases 9/10, and Arena's own proposals (A1–A10) — lives in **docs/ROADMAP_200_REVIEW.md**. Restructuring this file into the epoch plan is pending ENF's decisions D1–D5 (§10 of the review). · **Phase 7 Workbench UX NEXT (ENF directive 2026-09-19: knobs, overlay options, tear-off charts, zoom/LOD decodes, touch — per module)** · **Phase 8 Robustness & data-flow hardening (audit-grade real-time tests, decoder fuzz, anti-crash/anti-freeze)** · Phase 9 hardware transports (designed-last) · Phase 10 licensing pending ENF decisions.
+> **2026-09-19 — the platform reframe (ENF's 208-item roadmap):** the product is a «PC-Based Engineering Measurement, Analysis & Automation Platform», not an oscilloscope. The full audit (have/partial/missing inventories, the 25-core map, six keystones, proposals A1–A10) lives in **docs/ROADMAP_200_REVIEW.md**. ENF decided: **D1** data-platform-first · **D2** fa-IR localization mechanism now (translation later) · **D3** this file restructured into five epochs · **D4** all ten Arena proposals adopted · **D5** FrameCodec ratified as the device link protocol basis.
 **Companion files:** [`SESSION_LOG.md`](SESSION_LOG.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`phases/`](phases/) · [`research/COMPETITOR_SCAN.md`](research/COMPETITOR_SCAN.md)
 
 ---
@@ -48,20 +48,52 @@ Fixed in code: `OcsFFT.Core/Channels/ChannelCatalog.cs` (single source of truth 
 
 ---
 
-## 2. Phase plan (summary)
+## 2. The plan — five epochs (2026-09-19, ENF decisions D1–D5)
 
-| Phase | Name | Depends on | Status |
-| --- | --- | --- | --- |
-| 0 | Foundations & repo hygiene | — | ✅ |
-| 1 | Serial Console (C# port) | 0 | ✅ accepted on user machine (3 build-fix rounds) |
-| 1.x | UI polish rounds (themes, templates) | 1 | 🔶 S1.1–1.4 done · **S1.5 in working tree** |
-| 2 | Charting foundation + performance profiles + research | 1 | ✅ complete (SciChart v8 Pro integrated, licensed to 2030) |
-| 3 | Signal Lab (synthetic sources, capture pipeline, files) | 2 | ✅ complete (two items blocked-by-design: capture-v2 scaffold waits for v2; DAC output = Phase 9) |
-| 4 | Oscilloscope (time domain) | 3 | ✅ complete — 4.1–4.9 all accepted (rolling · triggers · cursors · XY/persistence · DeepMeasure · deep memory · serial tap · export + reference) |
-| 5 | FFT / Spectrum Editor / STFT (FFTA integration) | 4 | ✅ complete — 5.1–5.7 all accepted (engine · editor · native bridge · STFT · export · Q15/Q31 + CMSIS + profiler + native toggle · live waterfall + markers + legend) |
-| 6 | Logic Analyzer + decoders | 5 | 🟨 **NEXT — unlocked 2026-09-17 (the R34 gate cleared: every Phase 3–5 item delivered and accepted)** |
-| 7 | Hardware transports (serial binary framing → Ethernet ≥1 MS/s) — **DESIGNED LAST** | 3–6 verified | 🔲 |
-| 8 | Licensing activation & productization | all | 🔲 decisions pending |
+> Phases 0–8 below are completed history. The forward plan is epoch-structured; the audit
+> behind it (ENF's 208-item platform roadmap vs the tree) is `ROADMAP_200_REVIEW.md`.
+
+**Doctrine (A8):** MEASURE → UNDERSTAND → AUTOMATE → INTEGRATE.
+**Standing rules:** the GUI never touches hardware — a Public API layer sits between every
+consumer and the instrument core · the DATA MODEL is designed before the WIRE PROTOCOL ·
+every new engine lands with deterministic self-test checks (A9) · no silent data loss ·
+raw data → deterministic measurements → evidence → only then interpretation (never AI guessing).
+
+### Epoch 1 — DATA PLATFORM 🔲 **NEXT** (pure software, no hardware dependency)
+- [ ] **1.1 Unified Capture Model v2** — ONE multi-domain capture (analog ×N + digital words + metadata + annotations + the event hook); `.enfcap` schema v2, backward-compatible load. *The keystone: events, correlation, session files and even the STM32H7 data layout encode what a Capture IS.*
+- [ ] **1.2 Event Database + timeline UI** — decode events, measurement violations, annotations as typed events; the substrate for search/correlation/protocol-trigger.
+- [ ] **1.3 Math Engine v1** — CH1±CH2, ×, /, ABS/SQRT/LOG/EXP, MA/LPF/HPF/BPF; capture-domain formula engine (ExpressionEvaluator generalized); math chains.
+- [ ] **1.4 Measurement completion** — measurement gate (CaptureRegion), statistics panel (mean/min/max/std/median/count), overshoot/preshoot/area/delay/phase/AC-RMS.
+- [ ] **1.5 History Mode + Segmented Memory** — software ring over CaptureBuffer; capture browser with timestamps; segmented acquisition for bursts.
+- [ ] **1.6 Session container** — `.enfsession` (captures + config + analysis + annotations + results), load → restore everything; golden capture corpus as regression fixtures (A2).
+- [ ] **1.7 Localization mechanism (A4/D2)** — WPF resource language layer + the no-new-hardcoded-strings rule; fa-IR translation itself is later.
+
+### Epoch 2 — CONNECTIVITY & DEVICE ABSTRACTION 🔲
+- [ ] 2.1 `IAcquisitionDevice` + SimulationBackend (StreamSimulator/FrameCodec behind it) + FileBackend (replay).
+- [ ] 2.2 Capability query + Edition wiring (the multi-SKU architecture).
+- [ ] 2.3 SimulatedTransport end-to-end — CI without hardware.
+- [ ] 2.4 SCPI layer v1 + the in-app SCPI console.
+- [ ] 2.5 Protocol trigger + protocol search (on the Event DB) + smart recognition/auto-detect (A6: baud/PWM/protocol guess).
+- [ ] 2.6 Real transports (old Phase 9 lives here): STM32H7 wire protocol co-designed on **FrameCodec (D5)**; serial first, Ethernet later (lwIP reference in `libs/FFT_lib/platform/`, target ≥ 1 MS/s); H7 roles = ADC streaming + DAC arbitrary playback; loopback/flood/unplug soaks; Win32 overlapped I/O if System.IO.Ports bottlenecks.
+
+### Epoch 3 — AUTOMATION & INTEGRATION 🔲
+- [ ] 3.1 Pass/Fail engine + time-domain waveform mask (A3).
+- [ ] 3.2 Test sequences (YAML) + macro/API recorder.
+- [ ] 3.3 Report generator (HTML → PDF).
+- [ ] 3.4 Python SDK v1 + «Open in Python/MATLAB» + Jupyter notebook generator.
+- [ ] 3.5 Exports: **VCD (A1 — the FPGA/Zynq path)**, MAT, HDF5 (optional) + batch analysis.
+
+### Epoch 4 — APPLICATION PACKS + LICENSING 🔲 (old Phase 10 merges here)
+- [ ] Packs on the plugin points: Power · Motor · Education lab (templates/grading) · Industrial (4–20 mA, Modbus) · CAN.
+- [ ] Activation model (offline signed file / online / hybrid), machine binding, grace, trials; release hardening (installer, signing, `dev_unlock_all=false`).
+- [ ] **Free SKU = the offline analysis suite (A5)** — file replay as the free on-ramp; multi-monitor layouts finished (A10); keyboard-first operation map.
+
+### Epoch 5 — HARDWARE BRING-UP 🔲
+- [ ] STM32H7 firmware: ADC streaming + DAC playback against FrameCodec.
+- [ ] Real AFE bring-up; closed-loop AWG (generate → acquire → measure → decide); live Bode/FRA.
+- [ ] Calibration wizard + device self-test/diagnostics + live performance monitor.
+
+**Park list (architecture slots only, no implementation — post-hardware):** eye diagram, jitter decomposition, ML/anomaly, MQTT/DB backends, audit/permissions, camera sync, multi-device/PTP, IVI, LabVIEW, remote lab, REST/WS server, high-speed serial/TDR. Full list: `ROADMAP_200_REVIEW.md` §9.
 
 ---
 
@@ -275,34 +307,23 @@ Two instruments over one capture spine (channel counts fixed in §1a / ChannelCa
 - [x] Stage 8.5 — UI responsiveness: R94 delivered the assertable core of the stage. **UI-freeze watchdog** (new `Core/UiFreezeWatchdog.cs` + App wiring + static check **#25**): the UI thread heartbeats via a DispatcherTimer (250 ms), a thread-pool timer checks from OUTSIDE (500 ms — a frozen UI cannot detect its own freeze; polling faster than the 1500 ms threshold so a recovery is always seen); freeze/recover transitions land in the log with the TRUE unresponsive interval (last beat before → recovery beat); the clock is injectable, so the self-test is fully deterministic on a virtual clock (below-threshold silence, freeze fired exactly once, exact 700 ms recovery duration, an independent second cycle, ctor validation, 8,000 concurrent heartbeats across 4 threads). **Frame budgets enforced:** Drain(1000) returns at most 1000 bytes with the rest queued and counted; Tail(1000) spends at most the budget plus one chunk with the skipped bytes accounted. **Benchmark regression suite** (`Hardening/responsiveness (8.5)`, generous floors 20–100× below typical so a healthy machine always passes — the detail lines carry the MEASURED rates as telemetry): FFT 4096 > 25 transforms/s, UART decode of 12k samples > 5/s, codec encode+decode > 20,000 frames/s, STFT 102,912 samples (exactly 200 frames @ 1024/512) > 500,000 samples/s. Rendered-UI FPS stays an App/manual concern (FpsMeter). Expected self-test: **921/0**.
 - [x] Stage 8.6 — Accuracy audit: R95 added the `Hardening/accuracy audit (8.6)` section (14 checks, every expectation INDEPENDENTLY derived — published tables, closed-form transforms, exact-IEEE models computed in Python before the test was written). **The audit's catch:** the 4-term Blackman-Harris c0 was 0.35871 — matching NO published source (the Heinzel et al. table says 0.35875); a transcription slip worth 0.0001 dB that an old test had LOCKED as correct. Fixed at the source + the locking test corrected. The flat-top's unusual negative 5th term was re-adjudicated in exact arithmetic: ±0.005 dB flatness across a half bin — BETTER than the classic positive-a4 variant's −0.0098 dB, at the cost of a small negative edge pedestal (w[0] = −0.0143) — the R20-era design confirmed and documented. **Locked goldens:** window coefficient tables (all five kinds, exact); mean = coherent gain for every window; flat-top flatness < 0.02 dB (measured, DTFT at 5 fractional-bin offsets); FFT closed form (DC = 0.25N, tone bins ±0.7N/2, every other bin < 1e-6) + Parseval to 1e-9; STFT exact-bin tone reads 20·log10(0.5) at bin 100 ± 1e-6; the measurement chain (fundamental 100.0 Hz @ 0.7 V, THD = 31.622776601683793 %, RMS = 0.5191338940966964 — closed form); DeepMeasure on a 10-period square (9 cycles, global mean 300/1001, rms √(300/1001); every cycle: 10 ms, 100 Hz, duty 30%, rise = fall = 80 µs interpolated); the trigger on a quantized sine (level-0 rising at 45, level-1 rising at 5, falling at 21); SPI spec-built mode-0 (0xA5, 0x3C '<'; LSB-first reverses 0x0F → 0xF0); I²C spec-built transaction (addr 0x50 W, data 0x2A '*', both ACKed). **R96 (after ENF's 934/1):** the trigger golden's "falling level 0 at 21" was a transcription slip — 21 is the falling LEVEL-1 crossing (1 → 0); the falling level-0 crossing (0 → −1) is at 29 (the original Python model had computed a different predicate than the transcribed assertion). All four crossings are locked now (rising 0 @ 45, rising 1 @ 5, falling 0 @ 29, falling 1 @ 21) with a self-naming detail line. Expected self-test: **935/0** — and with it **PHASE 8 IS COMPLETE** (8.1 harness · 8.2 fuzz · 8.3 soak · 8.4 error-proofing · 8.5 responsiveness · 8.6 accuracy; six product-bug catches along the way: R86/R88/R89/R91/R92 + the BH table value).
 
-## Phase 9 — Hardware transports (serial framing → Ethernet) 🔲 **DESIGNED LAST — by explicit ENF decision**
-
-**Precondition:** Phases 3–6 fully verified on synthetic/file data. Only then is the receive protocol designed.
-
-- [ ] Requirements from measured reality: what rate does the H7 ADC actually produce? What did our benchmarks show we can sustain per tier?
-- [ ] Serial/USB binary framing protocol (length-prefixed, checksummed, resync-capable) — replaces raw console stream for scope data
-- [ ] Ethernet transport (`ITransport` over TCP/UDP, lwIP reference already in `libs/FFT_lib/platform/`); target ≥ 1 MS/s sustained
-- [ ] H7 device roles: DAC arbitrary-waveform playback (from Signal Lab exports) + ADC streaming capture; board-side FFT via FFTA with result streaming
-- [ ] Loopback/flood/stability soak tests; unplug/recovery; exactly-once close events (console patterns reused)
-- [ ] Win32 overlapped-I/O serial if System.IO.Ports bottlenecks
-
-## Phase 10 — Licensing activation & productization 🔲 (decisions pending ENF)
-
-- [ ] Activation model choice: offline signed file / online / hybrid (online activate → cached lease)
-- [ ] Ed25519/RSA signatures, machine binding, grace periods; activation + licence-management UI; trial mode
-- [ ] Release hardening: `license.dev_unlock_all` → **false**, dev banner removed, installer (Inno Setup), code signing, crash reporting policy
-- [ ] Pricing references from the competitor scan (Free core + Pro upgrade — REW-like; attack per-feature pricing of scope vendors)
-
 ---
+
+*(Old Phase 9 «Hardware transports» and Phase 10 «Licensing» were absorbed into the epoch
+plan on 2026-09-19: transport content → Epoch 2.6 + Epoch 5; licensing/productization →
+Epoch 4. Their history and rationale remain in the change log below.)*
+
 
 ## Cross-cutting backlog
 
 - [ ] CI (build + tests) on GitHub Actions `windows-latest`
 - [ ] Installer + semantic versioning; crash/telemetry policy (industrial privacy)
-- [ ] Localization framework (English/Persian) — decide before Phase 4 UI strings multiply
+- [x] Localization framework DECIDED (D2/A4, 2026-09-19): the mechanism lands in Epoch 1.7 — resource language layer + no-new-hardcoded-strings rule; fa-IR translation later
 - [ ] Keyboard-first operation map (industrial users expect shortcuts)
 
 ## Change log (roadmap revisions)
+
+- **2026-09-19 (S3.111 / the platform reframe):** ENF delivered the 208-item platform roadmap («PC-Based Engineering Measurement, Analysis & Automation Platform»); the full audit (have/partial/missing vs the verified tree, the 25-core map, six keystones, proposals A1–A10) is `ROADMAP_200_REVIEW.md`. Decisions: **D1** data-platform-first · **D2** fa-IR mechanism early · **D3** this file restructured into five epochs (old phases 9/10 absorbed: transport → 2.6/5, licensing → 4) · **D4** all ten proposals adopted · **D5** FrameCodec ratified as the device link basis. Doctrine recorded: MEASURE → UNDERSTAND → AUTOMATE → INTEGRATE.
 
 - **2026-09-19 (S3.78 / phase-planning):** ENF directive before transports: two new phases inserted — **Phase 7 Workbench UX** (knobs, overlay options, tear-off charts, zoom/LOD decodes, touch; per module, serial console excluded) and **Phase 8 Robustness & data-flow hardening** (real-time stream simulation, decoder fuzz/audit, overlap soak, crash-safe UX, responsiveness, accuracy). Transports renumbered 7→9, licensing 8→10. Basis: the fresh oscilloscope-software UX scan (`research/OSC_SOFTWARE_UX_SCAN.md`). Also repaired a torn write from 3.77 (two lost ROADMAP header edits + duplicated tail lines).
 - **2026-09-17 (S3.27 / R30):** ENF built Enf.Ffta.dll on Windows (22/22 units clean after the R28 QPC portability patch; deploy gap fixed in R29 — the console test exe needed its own DLL copy). Stage 5.3 closed by directive; stage 5.4 delivered: the STFT spectrogram — FFTA-aligned framing engine, heatmap chart façade (SciChart v8 API verified from shipped metadata), spectrogram window (demo chirp / .enfcap), +12 mirror-verified checks (suite 372 without the DLL, 382 with).
