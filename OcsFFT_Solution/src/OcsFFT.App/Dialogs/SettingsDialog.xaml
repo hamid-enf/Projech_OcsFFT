@@ -102,6 +102,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <Label Grid.Row="0" Content="Theme" />
@@ -117,6 +118,14 @@
                     <Label Grid.Row="2" Content="Touch mode" />
                     <CheckBox Grid.Row="2" Grid.Column="1" x:Name="TouchCheck" VerticalAlignment="Center"
                               Content="Larger hit targets for fingers — buttons, boxes and combos grow to 40 px" />
+
+                    <!-- R102 (Epoch 1.7): the UI language (the fa-IR mechanism).
+                         Applies live on OK — strings + RTL, no restart. -->
+                    <Label Grid.Row="3" Content="Language" />
+                    <ComboBox Grid.Row="3" x:Name="LanguageCombo" HorizontalAlignment="Left" MinWidth="140">
+                        <ComboBoxItem Content="English" />
+                        <ComboBoxItem Content="فارسی (fa-IR)" />
+                    </ComboBox>
                 </Grid>
             </TabItem>
 

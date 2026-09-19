@@ -66,6 +66,10 @@ namespace Enf.OcsFFT.App
             // targets) — its style dictionary merges AFTER the theme.
             ApplyTouchMode(_config.Appearance.TouchMode);
 
+            // R102 (Epoch 1.7): apply the saved UI language — the strings
+            // dictionary + RTL direction (the fa-IR mechanism, decision D2).
+            LanguageHelper.Apply(_config.Appearance.Language);
+
             // ---- send history (owned by the active profile) ----
             _history = new SendHistory(_config.Commands.HistoryLimit);
 
@@ -429,6 +433,9 @@ namespace Enf.OcsFFT.App
             {
                 Source = new Uri("Themes/" + (theme == ThemeMode.Light ? "Light" : "Dark") + ".xaml", UriKind.Relative)
             });
+            // R102: the theme swap cleared the merged dictionaries — the
+            // language strings must ride along on every swap.
+            LanguageHelper.Reapply();
             // R84: touch mode must survive a theme switch — re-merge it on top.
             if (_config.Appearance.TouchMode) ApplyTouchMode(true);
             // Re-render: the terminal carries theme-dependent brushes in its runs.
@@ -735,6 +742,7 @@ namespace Enf.OcsFFT.App
             if (dialog.ShowDialog() == true)
             {
                 ApplyTheme(_config.Appearance.Theme);
+                LanguageHelper.Apply(_config.Appearance.Language);
                 Terminal.ApplyOptions(_config.Terminal, forceRerender: true);
                 Terminal.SetFont(_config.Appearance.TerminalFontFamily, _config.Appearance.TerminalFontSize);
                 _service.EchoTx = _config.Terminal.EchoTx;

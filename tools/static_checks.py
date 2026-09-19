@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -844,6 +844,48 @@ def check_readonly_field_assignments():
     return problems
 
 
+def check_localization_strings():
+    # R102 (Epoch 1.7): localization integrity —
+    #   * Strings.xaml and Strings.fa-IR.xaml carry the IDENTICAL Str.* key
+    #     set (a missing fa-IR key would fall back to English silently);
+    #   * every {DynamicResource Str.X} in XAML and Loc.Get("Str.X") in code
+    #     resolves to a key that EXISTS (a typo would render an empty label).
+    problems = []
+    strings_dir = os.path.join(SOLUTION, "src", "OcsFFT.App", "Strings")
+    en_path = os.path.join(strings_dir, "Strings.xaml")
+    fa_path = os.path.join(strings_dir, "Strings.fa-IR.xaml")
+    if not os.path.exists(en_path) or not os.path.exists(fa_path):
+        return ["App/Strings/Strings.xaml or Strings.fa-IR.xaml is missing"]
+
+    def keys_of(path):
+        text = read_text(path).decode("utf-8-sig")
+        return set(re.findall(r'x:Key="(Str\.[A-Za-z0-9_]+)"', text))
+
+    en_keys = keys_of(en_path)
+    fa_keys = keys_of(fa_path)
+    if not en_keys:
+        problems.append("Strings.xaml declares no Str.* keys")
+    for key in sorted(en_keys - fa_keys):
+        problems.append("Strings.fa-IR.xaml is missing key " + key)
+    for key in sorted(fa_keys - en_keys):
+        problems.append("Strings.fa-IR.xaml has a key Strings.xaml lacks: " + key)
+
+    for path in list(iter_files("OcsFFT_Solution", {".xaml", ".cs"})):
+        rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+        if rel.startswith("OcsFFT_Solution/src/OcsFFT.App/Strings/"):
+            continue
+        text = read_text(path).decode("utf-8-sig")
+        for match in re.finditer(r'DynamicResource (Str\.[A-Za-z0-9_]+)', text):
+            if match.group(1) not in en_keys:
+                problems.append("%s references %s but Strings.xaml lacks it"
+                                % (rel, match.group(1)))
+        for match in re.finditer(r'Loc\.Get\("(Str\.[A-Za-z0-9_]+)"\)', text):
+            if match.group(1) not in en_keys:
+                problems.append('%s calls Loc.Get("%s") but Strings.xaml lacks it'
+                                % (rel, match.group(1)))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -870,6 +912,7 @@ CHECKS = [
     ("readonly fields assigned only in ctors/declarations", check_readonly_field_assignments),
     ("global exception handlers wired", check_global_exception_handlers),
     ("UI-freeze watchdog wired", check_ui_freeze_watchdog_wired),
+    ("localization: string keys resolve + dictionaries agree", check_localization_strings),
 ]
 
 

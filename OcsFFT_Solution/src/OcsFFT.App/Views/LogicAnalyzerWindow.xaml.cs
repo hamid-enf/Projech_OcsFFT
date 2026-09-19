@@ -90,6 +90,9 @@ namespace Enf.OcsFFT.App.Views
             // the same contract as the inline bands (select the row, else zoom).
             LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); };
             TimelineStrip.EventClicked += OnTimelineEventClicked;
+            // R102 (Epoch 1.7): this window is the localization pilot — ride
+            // the applied language (strings via DynamicResource, RTL here).
+            Enf.OcsFFT.App.LanguageHelper.ApplyToNewWindow(this);
 
             // Pattern trigger qualifiers (6.5): one small combo per lane,
             // X/0/1/↑/↓, built here (the DigitalScope lane-row pattern).
@@ -283,8 +286,8 @@ namespace Enf.OcsFFT.App.Views
             _events = _eventCapture == null ? null : new EventDatabase(_eventCapture);
             TimelineStrip.SetEvents(_events);
             TimelineHeaderText.Text = _events == null
-                ? "EVENT TIMELINE"
-                : "EVENT TIMELINE — " + _events.Summary();
+                ? Enf.OcsFFT.App.Loc.Get("Str.EventTimeline")
+                : Enf.OcsFFT.App.Loc.Get("Str.EventTimeline") + " — " + _events.Summary();
             SyncTimelineWindow();
         }
 
