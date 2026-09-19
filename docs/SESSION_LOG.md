@@ -2515,6 +2515,21 @@ Static **29/29**, verify71 green (tag → R103). The stack is now as compile-cle
 **The full unverified stack compiled clean and the self-test passed 1052/0 on the user machine** (Measurements section quoted in full: all 33 PASS — the mirror-exact stats/area/pulse/delay/phase goldens, the NaN policies, the OUT-OF-LIMITS event pair, all 11 validations). **Run debt: ZERO.** Verified at R103: the accuracy audit (R95/R96), the unified capture model + .enfcap v2 (R97), the event database + decode events (R98), the event timeline (R99), the math engine (R100/R100b), measurement completion (R101/R101b), the fa-IR localization mechanism (R102/R102b/R102c) — and the preflight audit's 29 static checks. Cumulative catches through this stack: #8 (R100b sqrt golden), #9 (R101b Near), #10 (R102b/c Uri + static/instance). The next round is the promised UI adoption: the math channel over the R100 engine and the statistics panel over the R101 engine, in the oscilloscope.
 
 ---
+
+## Session 3.124 — 2026-09-19 — "R104: UI adoption — the math channel + the gated statistics panel"
+
+**The R100/R101 engines now have their scope-side UI. First round built on the green 1052/0 stack.**
+
+1. **The MATH CHANNEL (line 5)** — `SimpleLineChart.LineCount` 5 → 6 (line 5 = violet, solid; 0..3 = CH1..CH4, 4 = the dashed reference). The scope's channel deck gained a MATH · STATISTICS section: a formula box (default `CH1 + CH2`) + Apply/Off — the identifiers are CH1..CH4 over RAW VOLTS plus t/n/fs (the R100 engine); the trace is drawn at CH1's V/div (position 0). Wired into ALL display paths: the triggered/static render (after the channel loop, beside DrawReference), the three file/deep single-shot views, the config-change redraw (math shares CH1's V/div), and the ROLLING stream — every `OnStreamTick` collects the tick's raw chunks, evaluates once, and `AppendStream(5, …)` rides the same FIFO. A bad formula clears the line, lands in ConfigHint, and in rolling DISABLES ITSELF once per Apply (no per-tick error spam).
+2. **The gated STATISTICS panel (R101 engine)** — below the math controls: a compact Consolas table (CH · n · mean · min · max · sigma · RMS, one row per channel, code-built like the trigger-qualifier rows) refreshed on every cursor move and every fresh window (hooked in `UpdateCursorReadout`). The gate is the A/B TIME CURSORS: `GateWindow(rate, length, A − t0, B − t0)` over the raw `_deepWindow[ch]` volts, `t0` from the stage-4.9 `_lastWindowT0`. Honest empties: dashes when the window is absent (rolling — 1.5 follows), the mode is not Y-T, or the gate misses every sample.
+3. **Localization rule kept** — 8 new `Str.*` keys in BOTH dictionaries (MathStats/MathFormula/MathApply/MathOff/MathHint/Statistics/StatsHint + scope title untouched); dynamic status lines go to the existing ConfigHint. One mixed-script typo in the fa-IR draft (ترiggered) caught and fixed before commit.
+4. Wiring discipline: every hook anchor verified against the file first (the ctor anchor differed from MainWindow's — the first attempt aborted cleanly and was re-run); post-edit machine verification: 6 DrawMath call sites, 6 new methods, static **29/29** (the R103 checks audited the new code: handlers resolve, BCL usings, Str keys, static/instance). No Core change — the run expectation stays **1052/0** (compile + hands-on only).
+
+**Hands-on after a clean rebuild:** rolling Run with 2+ channels → Apply `CH1 + CH2` → the violet math trace rides the stream; Switch to Triggered → formula `abs(CH1 - CH2)`; enable the A/B cursors and drag them → the statistics rows recompute live over the gated raw volts; Off clears the trace. فارسی: the new section header renders localized.
+
+**Next session should:** ENF rebuilds + runs (expect 1052/0) and hands on the math/stats panel; then 1.5 History Mode + Segmented Memory (rolling stats can ride the same gate then), 1.6 Session container.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

@@ -172,6 +172,9 @@ namespace Enf.OcsFFT.App.Views
         private int _exportGeneration;
         private double _lastWindowT0;
         private double[] _refSamples;
+        // R104 (E1.3/E1.4 UI): the math channel + the gated statistics panel.
+        private string _mathFormula;                       // null = math off
+        private readonly TextBlock[][] _statsCells = new TextBlock[4][];
         private double _refFs;
         private string _refName;
 
@@ -210,6 +213,7 @@ namespace Enf.OcsFFT.App.Views
         public OscilloscopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+            BuildStatsPanel();   // R104: the gated statistics table
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
             ScopeChart.CursorMoved += OnChartCursorMoved;
 
@@ -1073,6 +1077,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateStatus();
             UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
             if (display == 0) DrawReference();   // stage 4.9: overlay on the triggered grid
+            if (display == 0) DrawMath();        // R104: the math channel rides the same grid
         }
 
         private bool TryBuildSources(out string error)
@@ -1193,6 +1198,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_running || _triggerMode) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            var rawTick = new double[_sources.Length][];   // R104: this tick's raw volts, for the math channel
 
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -1201,6 +1207,7 @@ namespace Enf.OcsFFT.App.Views
 
                 double[] chunk = source.Generate(_pointsPerTick);
                 if (chunk.Length == 0) continue;
+                rawTick[ch] = chunk;
 
                 if (_recorder != null && ch == _recChannel)
                 {
@@ -1238,6 +1245,36 @@ namespace Enf.OcsFFT.App.Views
                     _deepBuffer[ch].RemoveRange(0, _deepBuffer[ch].Count - DeepBufferCap);
                 }
                 _fps.AddPoints(chunk.Length);
+            }
+
+            // R104 (E1.3 UI): the math channel rides the rolling stream —
+            // this tick's raw chunks feed the engine; the result is drawn on
+            // line 5 at CH1's V/div. A bad formula disables itself ONCE
+            // (per Apply) instead of erroring on every tick.
+            if (DisplayMode == 0 && _mathFormula != null)
+            {
+                var mathChannels = new Dictionary<string, double[]>();
+                for (int ch = 0; ch < rawTick.Length; ch++)
+                {
+                    if (rawTick[ch] != null) mathChannels["CH" + (ch + 1)] = rawTick[ch];
+                }
+                try
+                {
+                    double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels, _activeSampleRate);
+                    double vdiv = VdivOf(0);
+                    var mathView = new double[mathRaw.Length];
+                    for (int i = 0; i < mathRaw.Length; i++)
+                    {
+                        mathView[i] = mathRaw[i] / vdiv;
+                    }
+                    ScopeChart.AppendStream(5, mathView, _activeSampleRate);
+                }
+                catch (Exception mathEx)
+                {
+                    _mathFormula = null;
+                    ScopeChart.ClearLine(5);
+                    ConfigHint.Text = "MATH: " + mathEx.Message;
+                }
             }
 
             // R67: rolling Y-T = a LIVE window of 10 x s/div pinned to the
@@ -1416,6 +1453,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.SetXRange(t0, t0 + view.Length / fs);
             ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
             DrawReference();
+            DrawMath();
 
             _deepWindow[0] = view;   // stage 4.6/4.7: DeepMeasure analyses the shown window
             for (int ch = 0; ch < _measurements.Length; ch++)
@@ -1568,6 +1606,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateStatus();
             UpdateCursorReadout();
             DrawReference();   // stage 4.9
+            DrawMath();        // R104
         }
 
         /// <summary>Stage 4.7: jump to a sample index — loads just that window.</summary>
@@ -1607,6 +1646,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.SetXRange(t0, t0 + view.Length / fs);
             ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
             DrawReference();
+            DrawMath();
 
             _deepWindow[0] = view;
             for (int ch = 0; ch < _measurements.Length; ch++)
@@ -2314,6 +2354,181 @@ namespace Enf.OcsFFT.App.Views
             if (_triggerMode || !_running)
             {
                 DrawReference();
+                DrawMath();   // R104: math shares CH1's V/div — redraw on config changes
+            }
+        }
+
+        // ==================================================================
+        // R104 (E1.3 UI): the MATH CHANNEL — the R100 engine over raw volts,
+        // drawn on line 5 at CH1's V/div. Formula errors clear the line and
+        // land in the status hint (honest, never a silent blank).
+        // ==================================================================
+        private void OnMathApply(object sender, RoutedEventArgs e)
+        {
+            string formula = MathFormulaBox.Text == null ? "" : MathFormulaBox.Text.Trim();
+            if (formula.Length == 0)
+            {
+                _mathFormula = null;
+                ScopeChart.ClearLine(5);
+                ConfigHint.Text = "MATH: empty formula — math off.";
+                return;
+            }
+            _mathFormula = formula;
+            DrawMath();   // static views redraw now; rolling picks it up next tick
+            if (!_triggerMode && _running && DisplayMode == 0)
+            {
+                ConfigHint.Text = "MATH: " + formula + " — applied from the next rolling tick.";
+            }
+        }
+
+        private void OnMathOff(object sender, RoutedEventArgs e)
+        {
+            _mathFormula = null;
+            ScopeChart.ClearLine(5);
+            ConfigHint.Text = "MATH: off.";
+        }
+
+        /// <summary>Draw the math channel (line 5) over the current static
+        /// windows — raw volts in, CH1's V/div out, window origin from
+        /// _lastWindowT0 (the stage-4.9 origin, same as the reference).</summary>
+        private void DrawMath()
+        {
+            if (_mathFormula == null)
+            {
+                ScopeChart.ClearLine(5);
+                return;
+            }
+            var mathChannels = new Dictionary<string, double[]>();
+            for (int ch = 0; ch < _deepWindow.Length; ch++)
+            {
+                if (_deepWindow[ch] != null && _deepWindow[ch].Length > 0)
+                {
+                    mathChannels["CH" + (ch + 1)] = _deepWindow[ch];
+                }
+            }
+            if (mathChannels.Count == 0)
+            {
+                ScopeChart.ClearLine(5);
+                return;
+            }
+            try
+            {
+                double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels, _activeSampleRate);
+                double vdiv = VdivOf(0);
+                var mathView = new double[mathRaw.Length];
+                for (int i = 0; i < mathRaw.Length; i++)
+                {
+                    mathView[i] = mathRaw[i] / vdiv;
+                }
+                ScopeChart.SetLineData(5, mathView, _activeSampleRate, _lastWindowT0,
+                    _profile.ScopeMaxPointsPerRender);
+            }
+            catch (Exception mathEx)
+            {
+                ScopeChart.ClearLine(5);
+                ConfigHint.Text = "MATH: " + mathEx.Message;
+            }
+        }
+
+        // ==================================================================
+        // R104 (E1.4 UI): the gated STATISTICS panel — the R101 engine over
+        // the raw windows, gated by the A/B time cursors. Rows: CH · n ·
+        // mean · min · max · sigma · RMS (language-neutral symbols).
+        // ==================================================================
+        private void BuildStatsPanel()
+        {
+            var header = new Grid();
+            string[] heads = { "CH", "n", "mean", "min", "max", "sigma", "RMS" };
+            int[] widths = { 30, 44, 52, 52, 52, 52, 52 };
+            for (int c = 0; c < widths.Length; c++)
+            {
+                header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(widths[c]) });
+                var cell = new TextBlock
+                {
+                    Text = heads[c],
+                    FontSize = 10,
+                    FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                    Foreground = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush
+                };
+                Grid.SetColumn(cell, c);
+                header.Children.Add(cell);
+            }
+            StatsRows.Children.Add(header);
+            for (int ch = 0; ch < 4; ch++)
+            {
+                var row = new Grid { Margin = new Thickness(0, 2, 0, 0) };
+                for (int c = 0; c < widths.Length; c++)
+                {
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(widths[c]) });
+                }
+                _statsCells[ch] = new TextBlock[7];
+                for (int c = 0; c < widths.Length; c++)
+                {
+                    var cell = new TextBlock
+                    {
+                        Text = c == 0 ? "CH" + (ch + 1) : "—",
+                        FontSize = 10,
+                        FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                        Foreground = TryFindResource("Brush.Text") as System.Windows.Media.Brush
+                    };
+                    Grid.SetColumn(cell, c);
+                    row.Children.Add(cell);
+                    _statsCells[ch][c] = cell;
+                }
+                StatsRows.Children.Add(row);
+            }
+        }
+
+        /// <summary>Refresh the statistics rows for the A/B gate over the raw
+        /// windows. Dashes when there is no window, no gate, or the gate
+        /// misses every sample — honest empties.</summary>
+        private void UpdateStatsPanel()
+        {
+            if (_statsCells[0] == null) return;   // panel not built yet
+            if (DisplayMode != 0)
+            {
+                for (int ch = 0; ch < 4; ch++) BlankStatsRow(ch);
+                StatsGateText.Text = "gate — (Y-T only)";
+                return;
+            }
+            double a = Math.Min(_cursorTimeA, _cursorTimeB);
+            double b = Math.Max(_cursorTimeA, _cursorTimeB);
+            StatsGateText.Text = "gate " + a.ToString("0.######", CultureInfo.InvariantCulture)
+                + " .. " + b.ToString("0.######", CultureInfo.InvariantCulture) + " s";
+            for (int ch = 0; ch < 4; ch++)
+            {
+                double[] window = _deepWindow[ch];
+                if (window == null || window.Length == 0)
+                {
+                    BlankStatsRow(ch);
+                    continue;
+                }
+                try
+                {
+                    int i0, i1;
+                    MeasurementMath.GateWindow(_activeSampleRate, window.Length,
+                        a - _lastWindowT0, b - _lastWindowT0, out i0, out i1);
+                    MeasurementStats s = MeasurementMath.Statistics(window, i0, i1);
+                    TextBlock[] cells = _statsCells[ch];
+                    cells[1].Text = s.Count.ToString(CultureInfo.InvariantCulture);
+                    cells[2].Text = s.Mean.ToString("0.###", CultureInfo.InvariantCulture);
+                    cells[3].Text = s.Min.ToString("0.###", CultureInfo.InvariantCulture);
+                    cells[4].Text = s.Max.ToString("0.###", CultureInfo.InvariantCulture);
+                    cells[5].Text = s.StdDev.ToString("0.###", CultureInfo.InvariantCulture);
+                    cells[6].Text = s.Rms.ToString("0.###", CultureInfo.InvariantCulture);
+                }
+                catch (ArgumentException)
+                {
+                    BlankStatsRow(ch);   // the gate misses every sample of this channel
+                }
+            }
+        }
+
+        private void BlankStatsRow(int ch)
+        {
+            for (int c = 1; c < _statsCells[ch].Length; c++)
+            {
+                _statsCells[ch][c].Text = "—";
             }
         }
 
@@ -2502,6 +2717,7 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateCursorReadout()
         {
             if (CursorReadoutText == null) return;
+            UpdateStatsPanel();   // R104: the gated statistics ride every cursor/window refresh
             if (DisplayMode != 0)
             {
                 CursorReadoutText.Text = "";   // cursors are a Y-T concept

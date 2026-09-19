@@ -619,6 +619,36 @@
                             </DockPanel>
                     </StackPanel>
                 </GroupBox>
+
+                <!-- R104 (E1.3/E1.4 UI): the MATH channel + the gated STATISTICS
+                     panel. Math runs on the R100 engine over RAW volts (CH1..CH4
+                     identifiers, t/n/fs) and is drawn on line 5 at CH1's V/div;
+                     statistics run on the R101 engine over the A/B cursor gate. -->
+                <GroupBox Header="{DynamicResource Str.MathStats}" Margin="0,10,0,0">
+                    <StackPanel Margin="4">
+                        <TextBlock Text="{DynamicResource Str.MathFormula}" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="MathFormulaBox" Text="CH1 + CH2" Margin="0,4,0,0"
+                                 FontFamily="Consolas" />
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button x:Name="MathApplyButton" Content="{DynamicResource Str.MathApply}"
+                                    MinWidth="76" MinHeight="30" Click="OnMathApply" />
+                            <Button x:Name="MathOffButton" Content="{DynamicResource Str.MathOff}"
+                                    MinWidth="60" MinHeight="30" Margin="6,0,0,0" Click="OnMathOff" />
+                        </StackPanel>
+                        <TextBlock x:Name="MathHint" Text="{DynamicResource Str.MathHint}" FontSize="10.5"
+                                   TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <Separator Margin="0,8,0,6" />
+                        <TextBlock Text="{DynamicResource Str.Statistics}" FontSize="11" FontWeight="SemiBold" />
+                        <TextBlock x:Name="StatsGateText" Text="gate —" FontFamily="Consolas"
+                                   FontSize="10.5" Margin="0,4,0,2" />
+                        <StackPanel x:Name="StatsRows" />
+                        <TextBlock Text="{DynamicResource Str.StatsHint}" FontSize="10.5"
+                                   TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
                             </StackPanel>
                         </ScrollViewer>
                         <ScrollViewer x:Name="TriggerTab" VerticalScrollBarVisibility="Auto"

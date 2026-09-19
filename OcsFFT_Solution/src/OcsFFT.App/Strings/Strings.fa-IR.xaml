@@ -19,4 +19,11 @@
     <sys:String x:Key="Str.Filter">پالایه:</sys:String>
     <sys:String x:Key="Str.MarkersAb">نشانگرهای A/B</sys:String>
     <sys:String x:Key="Str.EventTimeline">خط زمان رویدادها</sys:String>
+    <sys:String x:Key="Str.MathStats">ریاضی · آمار</sys:String>
+    <sys:String x:Key="Str.MathFormula">کانال ریاضی (CH1..CH4، t/n/fs):</sys:String>
+    <sys:String x:Key="Str.MathApply">اعمال</sys:String>
+    <sys:String x:Key="Str.MathOff">خاموش</sys:String>
+    <sys:String x:Key="Str.MathHint">ترسیم ریاضی روی ولت خام محاسبه و با V/div کانال ۱ روی خط ۵ رسم می‌شود؛ خطای فرمول در خط وضعیت دیده می‌شود.</sys:String>
+    <sys:String x:Key="Str.Statistics">آمار — گیت A/B</sys:String>
+    <sys:String x:Key="Str.StatsHint">با نشانگرهای زمانی A/B روی پنجرهٔ خام (نمایش‌های مهارشده/فایل؛ حالت رولینگ در ۱.۵).</sys:String>
 </ResourceDictionary>

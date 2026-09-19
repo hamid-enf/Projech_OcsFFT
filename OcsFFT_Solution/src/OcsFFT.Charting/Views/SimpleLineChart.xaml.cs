@@ -37,10 +37,10 @@ namespace Enf.OcsFFT.Charting.Views
         private bool _streaming;
 
         /// <summary>
-        /// Lines 0..3 = the analog channels (CH1..CH4); line 4 = the
+        /// Lines 0..3 = the analog channels (CH1..CH4); line 4 = the reference (dashed); line 5 = math (R104).
         /// reference waveform overlay (stage 4.9).
         /// </summary>
-        public const int LineCount = 5;
+        public const int LineCount = 6;   // R104: 0..3 = CH1..CH4, 4 = reference, 5 = math
 
         public SimpleLineChart()
         {

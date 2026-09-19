@@ -42,6 +42,8 @@
                      dashed — visually distinct from the live CH1..CH4 colours). -->
                 <s:FastLineRenderableSeries x:Name="Line4" Stroke="#FF9AA0AE" StrokeThickness="1"
                                             StrokeDashArray="2 3" />
+                <!-- R104 (E1.3 UI): line 5 = the MATH channel (violet, solid). -->
+                <s:FastLineRenderableSeries x:Name="Line5" Stroke="#FFB48CFF" StrokeThickness="1" />
             </s:SciChartSurface.RenderableSeries>
             <s:SciChartSurface.ChartModifier>
                 <s:ModifierGroup>
