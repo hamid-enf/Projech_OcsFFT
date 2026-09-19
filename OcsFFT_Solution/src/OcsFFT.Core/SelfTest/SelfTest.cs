@@ -41,6 +41,33 @@ namespace Enf.OcsFFT.Core
         /// Run the whole core self-test suite. Log lines are streamed to
         /// <paramref name="log"/> (never null-safe: a null delegate is fine).
         /// </summary>
+        // R113 (E2.2): sections registered from OTHER assemblies (the App
+        // composes them — Core itself never references those projects).
+        // Registered by name: re-registering replaces, never duplicates.
+        private static readonly object ExternalGate = new object();
+        private static readonly List<KeyValuePair<string, Action>> Externals =
+            new List<KeyValuePair<string, Action>>();
+
+        public static void RegisterExternal(string name, Action run)
+        {
+            if (string.IsNullOrEmpty(name) || run == null)
+            {
+                throw new ArgumentException("External self-test sections need a name and a body.");
+            }
+            lock (ExternalGate)
+            {
+                for (int i = 0; i < Externals.Count; i++)
+                {
+                    if (Externals[i].Key == name)
+                    {
+                        Externals[i] = new KeyValuePair<string, Action>(name, run);
+                        return;
+                    }
+                }
+                Externals.Add(new KeyValuePair<string, Action>(name, run));
+            }
+        }
+
         public static SelfTestResult RunAll(Action<string> log)
         {
             _log = log ?? delegate(string s) { };
@@ -115,6 +142,18 @@ namespace Enf.OcsFFT.Core
             RunCase("Data/session container (E1.6)", SessionFileTests.Run);
             RunCase("Data/golden capture corpus (A2)", GoldenCorpusTests.Run);
             RunCase("Devices/acquisition border (E2.1)", DeviceBackendTests.Run);
+
+            // R113 (E2.2): the registered external sections (Licensing's
+            // policy suite) run under the same per-case crash guard.
+            List<KeyValuePair<string, Action>> externals;
+            lock (ExternalGate)
+            {
+                externals = new List<KeyValuePair<string, Action>>(Externals);
+            }
+            foreach (KeyValuePair<string, Action> external in externals)
+            {
+                RunCase(external.Key, external.Value);
+            }
 
             var result = new SelfTestResult
             {

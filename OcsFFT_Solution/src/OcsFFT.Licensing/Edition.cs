@@ -60,6 +60,7 @@ namespace Enf.OcsFFT.Licensing
         // --- Transports / performance --------------------------------------
         EthernetTransport = 400,       // high-rate link for 1 MHz+ capture
         HighSpeedCapture = 401,        // sustained >1 MS/s pipelines
+        DeviceStreaming = 402,         // live device acquisition (simulation now, the H7 wire in 2.6); replay is free (A5)
 
         // --- Productivity ---------------------------------------------------
         ScriptingAutomation = 500,
@@ -72,6 +73,12 @@ namespace Enf.OcsFFT.Licensing
         public const int CommandButtons = 8;
         public const int ConcurrentAutoRepeat = 1;
         public const int Profiles = 3;
+
+        // R113 (E2.2): the free LIVE-acquisition taste (product-tunable
+        // knobs; replay/file analysis is NOT limited — A5). Free streaming:
+        // up to 100 kS/s on up to 2 channels; Pro unlocks the device.
+        public const double LiveSampleRateHz = 100000.0;
+        public const int LiveChannels = 2;
     }
 
     /// <summary>Which features each edition unlocks.</summary>
@@ -103,6 +110,7 @@ namespace Enf.OcsFFT.Licensing
             FeatureId.LogicAnalyzer,
             FeatureId.EthernetTransport,
             FeatureId.HighSpeedCapture,
+            FeatureId.DeviceStreaming,
             FeatureId.ScriptingAutomation,
             FeatureId.PluginExtensions
         };

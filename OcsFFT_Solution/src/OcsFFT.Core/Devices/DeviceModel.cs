@@ -115,6 +115,11 @@ namespace Enf.OcsFFT.Core.Devices
         public string DeviceId = "";
         public string Model = "";
         public string Firmware = "";
+        /// <summary>True = a stored-data replay device (FileBackend). Replay
+        /// is the free-SKU on-ramp (A5) — the licensing acquisition policy
+        /// never gates it. Live sources (simulation now, hardware in 2.6)
+        /// leave this false.</summary>
+        public bool IsReplayOnly;
         public double MaxSampleRateHz;
         public long MemorySamples;
         /// <summary>False = trigger requests are refused honestly (both 2.1 backends).</summary>

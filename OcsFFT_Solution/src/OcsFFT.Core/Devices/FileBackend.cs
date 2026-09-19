@@ -69,6 +69,7 @@ namespace Enf.OcsFFT.Core.Devices
             {
                 DeviceId = "file:" + System.IO.Path.GetFileName(_path),
                 Model = "File replay (.enfcap)",
+                IsReplayOnly = true,
                 Firmware = "",
                 MaxSampleRateHz = capture.PrimarySampleRateHz,
                 MemorySamples = totalSamples,

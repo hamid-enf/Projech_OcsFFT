@@ -75,6 +75,10 @@ namespace Enf.OcsFFT.App
             // undecided. The dev master-switch comes from config so a release
             // build cannot accidentally ship unlocked.
             LicenseManager.Initialize(new DevLicenseProvider(), Config.License.DevUnlockAll);
+            // R113 (E2.2): the Licensing policy suite joins the core
+            // self-test (the App composes; Core never references Licensing).
+            Enf.OcsFFT.Core.SelfTest.RegisterExternal(
+                "Licensing/acquisition policy (E2.2)", LicensingSelfTest.Run);
             Log.Info("OcsFFT starting. " + LicenseManager.Describe());
 
             // SciChart runtime licence (Phase 2+): must be applied before the
