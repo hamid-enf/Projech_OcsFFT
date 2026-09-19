@@ -104,6 +104,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Hardening/soak", SoakTests.Run);
             RunCase("Hardening/error-proofing", ErrorProofingTests.Run);
             RunCase("Hardening/responsiveness", ResponsivenessTests.Run);
+            RunCase("Hardening/accuracy audit", AccuracyTests.Run);
 
             var result = new SelfTestResult
             {

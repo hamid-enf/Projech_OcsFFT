@@ -2345,6 +2345,31 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.110 — 2026-09-19 — "R95: stage 8.6 — the accuracy audit; PHASE 8 COMPLETE"
+
+**ENF approved R94 ("خب اکییه — ادامه") → stage 8.6, the last stage of phase 8.**
+
+**The audit's catch (before writing a single test):** reading WindowFunctions against the published tables — the 4-term Blackman-Harris c0 was **0.35871**, matching no published source (Heinzel et al.: 0.35875). An R20-era transcription slip worth 0.0001 dB, LOCKED as correct by an old test ("BH CG = 0.35871"). Fixed at the source and in the locking test. The flat-top's unusual negative 5th term (documented as R20-verified) was re-adjudicated independently in exact arithmetic: **±0.005 dB flatness across a half bin — BETTER than the classic positive-a4 variant (−0.0098 dB)**, at the cost of a small negative edge pedestal (w[0] = −0.0143, harmless for spectral analysis) — the design confirmed and now documented with the measured numbers.
+
+**`Hardening/accuracy audit (8.6)`, 14 checks, every expectation derived independently (Python closed-form/IEEE models BEFORE the test was written):**
+1. Window coefficient tables — all five kinds exact vs published; mean = coherent gain for every window (the amplitude-calibration invariant); flat-top flatness < 0.02 dB measured via DTFT at 5 fractional-bin offsets.
+2. FFT closed-form golden: DC bin = 0.25N, tone bins ±0.7N/2, every other bin < 1e-6; Parseval to 1e-9 relative.
+3. STFT golden: an exact-bin 0.5-amplitude tone reads 20·log10(0.5) = −6.020600 dB at bin 100 ± 1e-6.
+4. Measurement chain (displayed vs computed): fundamental 100.0 Hz @ 0.7 V exactly; THD = √(0.21²+0.07²)/0.7 = 31.622776601683793 %; RMS = 0.5191338940966964; DC = 0.
+5. DeepMeasure per-cycle: 10-period square → 9 cycles; global mean 300/1001, rms √(300/1001); EVERY cycle: period 10 ms, 100 Hz, duty 30%, mean 0.3, rms √0.3, rise = fall = 80 µs (the interpolated-edge semantics hand-derived from the algorithm).
+6. Trigger golden on a quantized 1 kHz sine: level-0 rising at sample 45, level-1 rising at 5, level-0 falling at 21 (banker's rounding verified identical C#/Python).
+7. SPI spec-built mode-0 exchange → 0xA5, 0x3C '<'; the same bits LSB-first → 0xF0. I²C spec-built transaction → addr "0x50 W · ACK", data "0x2A '*' · ACK".
+
+**Process note:** the class-append anchor assumed ErrorProofingTests was the file tail — it is not (ResponsivenessTests follows); re-anchored on the real tail. Nothing lost.
+
+**PHASE 8 COMPLETE:** 8.1 stream harness · 8.2 decoder/trigger fuzz · 8.3 switch/overlap soak · 8.4 error-proofing · 8.5 responsiveness · 8.6 accuracy. Six product-bug catches along the way (R86, R88, R89, R91, R92, R95-BH), every one surfaced by ENF's runs. static_checks 25/25; verify71 green; BuildInfo → R95. Expected self-test: **921 → 935/0**.
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **935/0** — the phase-8 closing run (the BH CG line now reads 0.35875; the flat-top flatness line prints the measured dB).
+2. Arena: **Phase 9 — Transport** (per the roadmap; the FrameCodec from 8.1 is the bridge: SimulatedTransport behind ITransport feeding the tools). Or, if ENF prefers, the UI smoke harness first (the standing candidate for the R73/R74/R83 UI bug class).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

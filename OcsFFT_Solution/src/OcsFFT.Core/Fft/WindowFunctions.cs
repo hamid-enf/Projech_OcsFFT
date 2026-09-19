@@ -13,6 +13,12 @@
 // gets wrong: it costs +0.9 dB scalloping instead of the designed
 // < 0.01 dB; caught by the round-20 numeric verification).
 //
+// R95 accuracy audit (stage 8.6), independently recomputed in exact
+// arithmetic: this flat-top measures ±0.005 dB flatness across a half
+// bin (BETTER than the classic positive-a4 variant's -0.0098 dB), at
+// the cost of a small negative edge pedestal (w[0] = -0.0143) — an
+// accepted trade for a spectral-analysis window, now documented.
+//
 // Coherent gain (CG = mean of the window over one period = c0) is
 // exposed so amplitude readings stay calibrated after windowing: the
 // analyzer divides the single-sided magnitudes by CG.
@@ -48,7 +54,11 @@ namespace Enf.OcsFFT.Core.Fft
                     return new[] { 0.54, -0.46 };
                 case WindowKind.BlackmanHarris:
                     // Four-term Blackman-Harris (min-sidelobe classic), -92 dB.
-                    return new[] { 0.35871, -0.48829, 0.14128, -0.01168 };
+                    // R95 accuracy audit: c0 is the PUBLISHED table value
+                    // 0.35875 (Heinzel et al.) — the R20-era 0.35871 matched
+                    // no published source (a transcription slip worth
+                    // 0.0001 dB; found by the stage-8.6 coefficient audit).
+                    return new[] { 0.35875, -0.48829, 0.14128, -0.01168 };
                 case WindowKind.FlatTop:
                     // Five-term flat-top: < 0.01 dB scalloping. NOTE the
                     // negative 5th term (verified — see the file header).

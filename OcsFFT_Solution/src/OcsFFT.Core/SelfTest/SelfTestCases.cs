@@ -1532,7 +1532,7 @@ namespace Enf.OcsFFT.Core
             const int Nw = 4096;
             SelfTest.Check(Math.Abs(WindowFunctions.CoherentGain(WindowKind.Hann) - 0.5) < 1e-12, "Hann CG = 0.5");
             SelfTest.Check(Math.Abs(WindowFunctions.CoherentGain(WindowKind.Hamming) - 0.54) < 1e-12, "Hamming CG = 0.54");
-            SelfTest.Check(Math.Abs(WindowFunctions.CoherentGain(WindowKind.BlackmanHarris) - 0.35871) < 1e-12, "BH CG = 0.35871");
+            SelfTest.Check(Math.Abs(WindowFunctions.CoherentGain(WindowKind.BlackmanHarris) - 0.35875) < 1e-12, "BH CG = 0.35875 (the published 4-term table; the R95 audit corrected 0.35871)");
             SelfTest.Check(Math.Abs(WindowFunctions.CoherentGain(WindowKind.FlatTop) - 0.21557895) < 1e-12, "FlatTop CG = 0.21557895");
             double meanHann = 0;
             for (int i = 0; i < Nw; i++) meanHann += WindowFunctions.Value(WindowKind.Hann, i, Nw);
@@ -7576,6 +7576,314 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(stftBench.FramesEmitted == 200 && stftRate > 500000.0,
                 "bench: STFT 102,912 samples (200 frames) > 500,000 samples/sec (floor)",
                 stftRate.ToString("N0", CultureInfo.InvariantCulture) + " samples/sec");
+        }
+    }
+
+    // ====================================================================
+    // Stage 8.6: the accuracy audit — golden vectors with INDEPENDENTLY
+    // derived expectations (published tables, closed-form transforms,
+    // exact-IEEE models computed before the test was written) across the
+    // DSP chain: windows, FFT, STFT, the measurement chain, per-cycle
+    // statistics, the trigger, and the SPI/I2C decoders (spec-built
+    // signals, not replayed implementation output).
+    // ====================================================================
+    internal static class AccuracyTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Hardening/accuracy audit (8.6)");
+
+            // ---- windows: coefficients vs the PUBLISHED tables -----------
+            bool tablesOk = CoeffsMatch(WindowKind.Hann, new double[] { 0.5, -0.5 })
+                && CoeffsMatch(WindowKind.Hamming, new double[] { 0.54, -0.46 })
+                && CoeffsMatch(WindowKind.BlackmanHarris,
+                    new double[] { 0.35875, -0.48829, 0.14128, -0.01168 })
+                && CoeffsMatch(WindowKind.FlatTop,
+                    new double[] { 0.21557895, -0.41663158, 0.277263158, -0.083578947, -0.006947368 })
+                && CoeffsMatch(WindowKind.Rect, new double[] { 1.0 });
+            SelfTest.Check(tablesOk,
+                "windows: Hann/Hamming/BH/FlatTop/Rect coefficients match the published tables exactly (BH c0 corrected to 0.35875 by this audit)");
+
+            bool meanIsCg = true;
+            for (int kind = 0; kind <= 4; kind++)
+            {
+                double mean = 0;
+                for (int i = 0; i < 4096; i++)
+                {
+                    mean += WindowFunctions.Value((WindowKind)kind, i, 4096);
+                }
+                mean /= 4096.0;
+                if (Math.Abs(mean - WindowFunctions.CoherentGain((WindowKind)kind)) > 1e-12)
+                {
+                    meanIsCg = false;
+                }
+            }
+            SelfTest.Check(meanIsCg,
+                "windows: the mean of every periodic window equals its coherent gain exactly (the amplitude calibration invariant)");
+
+            // ---- flat-top flatness: the designed property, measured ------
+            var flatWindow = new double[4096];
+            for (int i = 0; i < flatWindow.Length; i++)
+            {
+                flatWindow[i] = WindowFunctions.Value(WindowKind.FlatTop, i, flatWindow.Length);
+            }
+            double worstFlatness = 0.0;
+            for (int step = 0; step <= 4; step++)
+            {
+                double db = WindowResponseDb(flatWindow, step * 0.125);
+                if (Math.Abs(db) > worstFlatness) worstFlatness = Math.Abs(db);
+            }
+            SelfTest.Check(worstFlatness < 0.02,
+                "flat-top: response within ±0.02 dB across a half bin (the R95 audit measured ±0.005)",
+                worstFlatness.ToString("F4", CultureInfo.InvariantCulture) + " dB");
+
+            // ---- FFT: closed-form golden (tone + DC, exact bins) ----------
+            const int Nf = 1024;
+            var re = new double[Nf];
+            var im = new double[Nf];
+            for (int n = 0; n < Nf; n++)
+            {
+                re[n] = 0.25 + 0.7 * Math.Cos(2.0 * Math.PI * 100 * n / Nf);
+            }
+            FftEngine.Forward(re, im);
+            double noise = 0.0;
+            for (int k = 0; k < Nf; k++)
+            {
+                if (k == 0 || k == 100 || k == Nf - 100) continue;
+                double magnitude = Math.Sqrt(re[k] * re[k] + im[k] * im[k]);
+                if (magnitude > noise) noise = magnitude;
+            }
+            SelfTest.Check(Math.Abs(re[0] - 256.0) < 1e-6 && Math.Abs(im[0]) < 1e-6
+                && Math.Abs(re[100] - 358.4) < 1e-6 && Math.Abs(im[100]) < 1e-6
+                && Math.Abs(re[Nf - 100] - 358.4) < 1e-6
+                && noise < 1e-6,
+                "fft golden: DC bin = 0.25N, tone bins = ±0.7N/2 exactly, every other bin < 1e-6 (closed form)",
+                "noise bin " + noise.ToString("E2", CultureInfo.InvariantCulture));
+
+            double parsevalSpectrum = 0.0, parsevalTime = 0.0;
+            for (int k = 0; k < Nf; k++)
+            {
+                parsevalSpectrum += re[k] * re[k] + im[k] * im[k];
+            }
+            for (int n = 0; n < Nf; n++)
+            {
+                parsevalTime += (0.25 + 0.7 * Math.Cos(2.0 * Math.PI * 100 * n / Nf))
+                    * (0.25 + 0.7 * Math.Cos(2.0 * Math.PI * 100 * n / Nf));
+            }
+            SelfTest.Check(Math.Abs(parsevalSpectrum - Nf * parsevalTime)
+                < 1e-9 * Nf * parsevalTime,
+                "fft golden: Parseval holds (sum|X|^2 = N·sum|x|^2, relative < 1e-9)");
+
+            // ---- STFT: an exact-bin tone reads its true amplitude ---------
+            var tone = new double[1024];
+            for (int n = 0; n < tone.Length; n++) tone[n] = 0.5 * Math.Cos(2.0 * Math.PI * 100 * n / 1024);
+            var streamer = new StftStreamer(1024, 512, WindowKind.Hann, 48000.0);
+            List<double[]> rows = streamer.Feed(tone, 0, tone.Length);
+            double expectedDb = 20.0 * Math.Log10(0.5);
+            int peakBin = 0;
+            for (int k = 1; k < rows[0].Length; k++)
+            {
+                if (rows[0][k] > rows[0][peakBin]) peakBin = k;
+            }
+            SelfTest.Check(rows.Count == 1 && peakBin == 100
+                && Math.Abs(rows[0][100] - expectedDb) < 1e-6,
+                "stft golden: a 0.5-amplitude tone at bin 100 reads "
+                + expectedDb.ToString("F6", CultureInfo.InvariantCulture) + " dB at bin 100 (±1e-6)",
+                "peak bin " + peakBin + ", "
+                    + rows[0][peakBin].ToString("F6", CultureInfo.InvariantCulture) + " dB");
+
+            // ---- measurement chain: displayed vs closed-form math --------
+            var harmonicSignal = new double[4096];
+            for (int n = 0; n < harmonicSignal.Length; n++)
+            {
+                harmonicSignal[n] = 0.7 * Math.Sin(2.0 * Math.PI * 100 * n / 4096)
+                    + 0.21 * Math.Sin(2.0 * Math.PI * 200 * n / 4096)
+                    + 0.07 * Math.Sin(2.0 * Math.PI * 300 * n / 4096);
+            }
+            SpectrumResult measured = SpectrumAnalyzer.Analyze(
+                harmonicSignal, 4096.0, WindowKind.Rect, 8);
+            SelfTest.Check(Math.Abs(measured.FundamentalHz - 100.0) < 1e-9
+                && Math.Abs(measured.FundamentalAmplitude - 0.7) < 1e-9,
+                "measurements: fundamental = 100.0 Hz @ 0.7 V exactly (displayed == computed)",
+                measured.FundamentalHz.ToString("F6", CultureInfo.InvariantCulture) + " Hz, "
+                    + measured.FundamentalAmplitude.ToString("F9", CultureInfo.InvariantCulture) + " V");
+            SelfTest.Check(Math.Abs(measured.ThdPercent - 31.622776601683793) < 1e-9
+                && Math.Abs(measured.TotalRms - 0.5191338940966964) < 1e-9
+                && Math.Abs(measured.DcOffset) < 1e-12,
+                "measurements: THD = sqrt(0.21^2+0.07^2)/0.7 = 31.6228 %, RMS = 0.519134 (closed form)",
+                "thd " + measured.ThdPercent.ToString("F9", CultureInfo.InvariantCulture)
+                    + "%, rms " + measured.TotalRms.ToString("F9", CultureInfo.InvariantCulture));
+
+            // ---- DeepMeasure: per-cycle statistics on a perfect square ---
+            var square = new double[1001];   // 1 low + 10 x (30 high, 70 low)
+            for (int cycle = 0; cycle < 10; cycle++)
+            {
+                for (int i = 0; i < 30; i++) square[1 + cycle * 100 + i] = 1.0;
+            }
+            DeepMeasureResult deep = DeepMeasure.Analyze(square, 10000.0);
+            bool globalOk = deep.CycleCount == 9
+                && Math.Abs(deep.Vpp - 1.0) < 1e-12
+                && Math.Abs(deep.Mean - 300.0 / 1001.0) < 1e-12
+                && Math.Abs(deep.Rms - Math.Sqrt(300.0 / 1001.0)) < 1e-12;
+            SelfTest.Check(globalOk,
+                "deepmeasure: global stats on a 10-period square — 9 cycles, Vpp 1, mean 300/1001, rms sqrt(300/1001) (closed form)",
+                "cycles " + deep.CycleCount + ", mean "
+                    + deep.Mean.ToString("F9", CultureInfo.InvariantCulture));
+
+            bool cyclesOk = deep.Cycles.Count == 9;
+            if (cyclesOk)
+            {
+                foreach (DeepCycle cycle in deep.Cycles)
+                {
+                    if (cycle.StartIndex % 100 != 1
+                        || Math.Abs(cycle.PeriodSeconds - 0.01) > 1e-12
+                        || Math.Abs(cycle.FrequencyHz - 100.0) > 1e-9
+                        || cycle.Duty == null || Math.Abs(cycle.Duty.Value - 0.3) > 1e-12
+                        || Math.Abs(cycle.Mean - 0.3) > 1e-12
+                        || Math.Abs(cycle.Rms - Math.Sqrt(0.3)) > 1e-12
+                        || cycle.RiseSeconds == null || Math.Abs(cycle.RiseSeconds.Value - 8e-5) > 1e-12
+                        || cycle.FallSeconds == null || Math.Abs(cycle.FallSeconds.Value - 8e-5) > 1e-12)
+                    {
+                        cyclesOk = false;
+                        break;
+                    }
+                }
+            }
+            SelfTest.Check(cyclesOk,
+                "deepmeasure: every cycle reports period 10 ms, 100 Hz, duty 30%, rise = fall = 80 us (interpolated edges)",
+                deep.Cycles.Count + " cycles");
+
+            // ---- trigger: closed-form crossings on a quantized sine ------
+            var quantized = new double[4800];
+            for (int i = 0; i < quantized.Length; i++)
+            {
+                quantized[i] = Math.Round(Math.Sin(2.0 * Math.PI * 1000 * i / 48000.0));
+            }
+            SelfTest.Check(EdgeTrigger.Find(quantized, 1, 0.0, TriggerEdge.Rising) == 45
+                && EdgeTrigger.Find(quantized, 1, 1.0, TriggerEdge.Rising) == 5
+                && EdgeTrigger.Find(quantized, 1, 0.0, TriggerEdge.Falling) == 21,
+                "trigger golden: quantized 1 kHz sine — level 0 rising at 45, level 1 rising at 5, level 0 falling at 21");
+
+            // ---- SPI: a spec-built mode-0 exchange decodes to the bytes --
+            var mosiWords = BuildSpiWords(new int[] { 0xA5, 0x3C });
+            var spiCapture = new LogicCapture(mosiWords, 1000000.0, ChannelCatalog.DigitalInputCount);
+            DecoderResult spi = new SpiDecoder().Decode(spiCapture, SpiGoldenConfig(false));
+            SelfTest.Check(spi.Error == null && spi.Rows.Count == 2
+                && spi.Rows[0].Text == "0xA5" && spi.Rows[1].Text == "0x3C '<'",
+                "spi golden: spec-built mode-0 MSB-first exchange -> 0xA5 then 0x3C '<'",
+                spi.Error ?? ("rows " + spi.Rows.Count
+                    + (spi.Rows.Count > 0 ? " first '" + spi.Rows[0].Text + "'" : "")));
+
+            var lsbWords = BuildSpiWords(new int[] { 0x0F });
+            var lsbCapture = new LogicCapture(lsbWords, 1000000.0, ChannelCatalog.DigitalInputCount);
+            DecoderResult spiLsb = new SpiDecoder().Decode(lsbCapture, SpiGoldenConfig(true));
+            SelfTest.Check(spiLsb.Error == null && spiLsb.Rows.Count == 1
+                && spiLsb.Rows[0].Text == "0xF0",
+                "spi golden: the same bits read LSB-first reverse into 0xF0 (bit-order independence)",
+                spiLsb.Error ?? ("rows " + spiLsb.Rows.Count));
+
+            // ---- I2C: a spec-built write transaction ----------------------
+            var i2cWords = BuildI2cWords();
+            var i2cCapture = new LogicCapture(i2cWords, 1000000.0, ChannelCatalog.DigitalInputCount);
+            var i2cConfig = new DecoderConfig();
+            i2cConfig.MapPin(I2cDecoder.SclPin, 0);
+            i2cConfig.MapPin(I2cDecoder.SdaPin, 1);
+            DecoderResult i2c = new I2cDecoder().Decode(i2cCapture, i2cConfig);
+            SelfTest.Check(i2c.Error == null && i2c.Rows.Count == 2
+                && i2c.Rows[0].Text == "0x50 W · ACK" && i2c.Rows[1].Text == "0x2A '*' · ACK",
+                "i2c golden: spec-built transaction -> addr 0x50 W, data 0x2A '*', both ACKed",
+                i2c.Error ?? ("rows " + i2c.Rows.Count
+                    + (i2c.Rows.Count > 0 ? " first '" + i2c.Rows[0].Text + "'" : "")));
+        }
+
+        // ------------------------------------------------------------------
+        // Helpers
+        // ------------------------------------------------------------------
+
+        private static bool CoeffsMatch(WindowKind kind, double[] expected)
+        {
+            double[] actual = WindowFunctions.Coefficients(kind);
+            if (actual.Length != expected.Length) return false;
+            for (int i = 0; i < expected.Length; i++)
+            {
+                if (actual[i] != expected[i]) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Window DTFT response at a fractional-bin offset, in dB vs coherent gain.</summary>
+        private static double WindowResponseDb(double[] window, double deltaBins)
+        {
+            double re = 0.0, im = 0.0;
+            for (int n = 0; n < window.Length; n++)
+            {
+                double angle = -2.0 * Math.PI * deltaBins * n / window.Length;
+                re += window[n] * Math.Cos(angle);
+                im += window[n] * Math.Sin(angle);
+            }
+            double cg = WindowFunctions.CoherentGain(WindowKind.FlatTop);
+            double amp = Math.Sqrt(re * re + im * im) / (window.Length * cg);
+            return 20.0 * Math.Log10(amp);
+        }
+
+        /// <summary>SPI mode-0 words: sclk lane 0, mosi lane 1, cs lane 3.</summary>
+        private static uint[] BuildSpiWords(int[] bytes)
+        {
+            var words = new List<uint>();
+            for (int i = 0; i < 8; i++) words.Add((1u << 3) | 1u);   // idle: cs high, data high
+            foreach (int value in bytes)
+            {
+                for (int bit = 7; bit >= 0; bit--)
+                {
+                    int data = (value >> bit) & 1;
+                    words.Add((uint)data << 1);                        // clk low,  cs low
+                    words.Add((uint)data << 1);
+                    words.Add(((uint)data << 1) | 1u);                 // rising edge here
+                    words.Add(((uint)data << 1) | 1u);
+                }
+            }
+            for (int i = 0; i < 8; i++) words.Add((1u << 3) | 1u);   // idle again
+            return words.ToArray();
+        }
+
+        private static DecoderConfig SpiGoldenConfig(bool lsb)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(SpiDecoder.SclkPin, 0);
+            config.MapPin(SpiDecoder.MosiPin, 1);
+            config.MapPin(SpiDecoder.CsPin, 3);
+            config.SetOption(SpiDecoder.CpolOption, "0");
+            config.SetOption(SpiDecoder.CphaOption, "0");
+            config.SetOption(SpiDecoder.BitOrderOption, lsb ? "lsb" : "msb");
+            return config;
+        }
+
+        /// <summary>I2C words: scl lane 0, sda lane 1 — START, 0xA0+ACK, 0x2A+ACK, STOP.</summary>
+        private static uint[] BuildI2cWords()
+        {
+            const uint scl = 1u, sda = 2u;
+            var words = new List<uint>();
+            for (int i = 0; i < 4; i++) words.Add(scl | sda);         // bus idle
+            words.Add(scl | sda);                                     // START: sda falls
+            words.Add(scl);                                           // ...while scl high
+            foreach (int bit in new int[] { 1, 0, 1, 0, 0, 0, 0, 0, 0 })   // 0xA0 + ACK(0)
+            {
+                words.Add(bit == 1 ? sda : 0u);                        // clk low
+                words.Add(bit == 1 ? sda : 0u);
+                words.Add((bit == 1 ? sda : 0u) | scl);                // rising edge
+                words.Add((bit == 1 ? sda : 0u) | scl);
+            }
+            foreach (int bit in new int[] { 0, 0, 1, 0, 1, 0, 1, 0, 0 })   // 0x2A + ACK(0)
+            {
+                words.Add(bit == 1 ? sda : 0u);
+                words.Add(bit == 1 ? sda : 0u);
+                words.Add((bit == 1 ? sda : 0u) | scl);
+                words.Add((bit == 1 ? sda : 0u) | scl);
+            }
+            words.Add(scl);                                           // STOP: sda rises
+            words.Add(scl | sda);                                     // ...while scl high
+            for (int i = 0; i < 4; i++) words.Add(scl | sda);         // idle
+            return words.ToArray();
         }
     }
 
