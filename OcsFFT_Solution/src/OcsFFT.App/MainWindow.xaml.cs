@@ -66,9 +66,9 @@ namespace Enf.OcsFFT.App
             // targets) — its style dictionary merges AFTER the theme.
             ApplyTouchMode(_config.Appearance.TouchMode);
 
-            // R102 (Epoch 1.7): apply the saved UI language — the strings
-            // dictionary + RTL direction (the fa-IR mechanism, decision D2).
-            LanguageHelper.Apply(_config.Appearance.Language);
+            // R110: merge the Str.* string table (English-only product —
+            // fa-IR retired by ENF directive); theme swaps re-merge it.
+            LanguageHelper.Reapply();
 
             // ---- send history (owned by the active profile) ----
             _history = new SendHistory(_config.Commands.HistoryLimit);
@@ -741,8 +741,7 @@ namespace Enf.OcsFFT.App
             var dialog = new Dialogs.SettingsDialog(_config) { Owner = this };
             if (dialog.ShowDialog() == true)
             {
-                ApplyTheme(_config.Appearance.Theme);
-                LanguageHelper.Apply(_config.Appearance.Language);
+                ApplyTheme(_config.Appearance.Theme);   // re-merges the string table
                 Terminal.ApplyOptions(_config.Terminal, forceRerender: true);
                 Terminal.SetFont(_config.Appearance.TerminalFontFamily, _config.Appearance.TerminalFontSize);
                 _service.EchoTx = _config.Terminal.EchoTx;

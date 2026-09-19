@@ -78,9 +78,6 @@ namespace Enf.OcsFFT.App.Dialogs
             ThemeCombo.SelectedIndex = config.Appearance.Theme == ThemeMode.Light ? 1 : 0;
             FontBox.Text = config.Appearance.FontSize.ToString(CultureInfo.InvariantCulture);
             TouchCheck.IsChecked = config.Appearance.TouchMode;
-            LanguageCombo.SelectedIndex =
-                Enf.OcsFFT.App.LanguageHelper.Normalize(config.Appearance.Language)
-                    == Enf.OcsFFT.App.LanguageHelper.Farsi ? 1 : 0;
 
             // ---- Performance ----
             HardwareText.Text = _hardware.Describe();
@@ -158,9 +155,6 @@ namespace Enf.OcsFFT.App.Dialogs
             _config.Appearance.Theme = newTheme;
             _config.Appearance.FontSize = ParseDouble(FontBox.Text, _config.Appearance.FontSize, 8, 40);
             _config.Appearance.TouchMode = TouchCheck.IsChecked == true;
-            _config.Appearance.Language = LanguageCombo.SelectedIndex == 1
-                ? Enf.OcsFFT.App.LanguageHelper.Farsi
-                : Enf.OcsFFT.App.LanguageHelper.English;
 
             _config.Performance.Tier = SelectedTier();
 

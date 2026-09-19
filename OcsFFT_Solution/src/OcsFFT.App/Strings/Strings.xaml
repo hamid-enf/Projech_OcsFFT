@@ -1,9 +1,10 @@
 ﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
-    <!-- R102 (Epoch 1.7): the English (default) string table. Keys are the
-         Str.* contract; Strings.fa-IR.xaml carries the SAME key set (the
-         static check enforces parity + that every reference resolves).
+    <!-- The single string table (R110: English-only product — fa-IR
+         retired by ENF directive). Keys are the Str.* contract; the static
+         check enforces that every reference resolves and that NO second
+         string dictionary ships.
          Pilot surface: the Logic Analyzer window (the R99 timeline home). -->
     <sys:String x:Key="Str.LaTitle">Logic Analyzer — D0..D9 (phase 6 · stage 6.2)</sys:String>
     <sys:String x:Key="Str.Capture">CAPTURE</sys:String>

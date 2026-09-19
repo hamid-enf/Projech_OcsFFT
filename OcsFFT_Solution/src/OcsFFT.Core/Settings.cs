@@ -145,10 +145,6 @@ namespace Enf.OcsFFT.Core
         public bool WindowMaximized;
         /// <summary>R84 (stage 7.6): touch mode — larger hit targets app-wide.</summary>
         public bool TouchMode;
-        /// <summary>R102 (Epoch 1.7): UI language — "en" (default) or "fa-IR".
-        /// The MECHANISM (dictionary swap + RTL) ships now; the full fa-IR
-        /// translation follows (decision D2).</summary>
-        public string Language = "en";
 
         public AppearanceSettings Clone()
         {
@@ -172,7 +168,6 @@ namespace Enf.OcsFFT.Core
                 { "window_height", WindowHeight },
                 { "window_maximized", WindowMaximized },
                 { "touch_mode", TouchMode },
-                { "language", Language ?? "en" }
             };
         }
 
@@ -195,7 +190,6 @@ namespace Enf.OcsFFT.Core
             a.WindowHeight = SettingsClamp.Clamp(Dicts.AsDouble(dict, "window_height", 760), 300, 16384);
             a.WindowMaximized = Dicts.AsBool(dict, "window_maximized", false);
             a.TouchMode = Dicts.AsBool(dict, "touch_mode", false);
-            a.Language = Dicts.AsString(dict, "language", "en");
             return a;
         }
     }

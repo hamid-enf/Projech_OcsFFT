@@ -262,7 +262,7 @@ depends on hardware that doesn't exist yet.
   regression fixtures — extends the 935-check discipline from code to DATA (serves #92, #146).
 - **A3 — Time-domain waveform mask.** Natural extension of the existing chart masks into
   pass/fail — the cheapest QC feature we can ship (#13 + #37 together).
-- **A4 — Persian (fa-IR) localization decision EARLY.** NOT in the 208 list, but for the
+- **A4 — Persian (fa-IR) localization decision EARLY.** [REVERSED 2026-09-19, R110: ENF directive — the product is English-only; the fa-IR dictionary, language combo and RTL plumbing were retired. The mechanism's surviving value (the Str.* string table + the theme-swap re-merge) stays.] NOT in the 208 list, but for the
   Iranian market it is a genuine differentiator — and retrofitting hardcoded strings later is
   expensive. A WPF resource-dictionary language layer decided now costs little; deferring
   costs a sweep of every window.

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -845,30 +845,28 @@ def check_readonly_field_assignments():
 
 
 def check_localization_strings():
-    # R102 (Epoch 1.7): localization integrity —
-    #   * Strings.xaml and Strings.fa-IR.xaml carry the IDENTICAL Str.* key
-    #     set (a missing fa-IR key would fall back to English silently);
+    # R110 (ENF directive): the product is ENGLISH-ONLY. Strings.xaml is the
+    # SINGLE string table:
+    #   * it exists and declares Str.* keys;
+    #   * NO other Strings.*.xaml ships (fa-IR retired — nothing half-done);
     #   * every {DynamicResource Str.X} in XAML and Loc.Get("Str.X") in code
     #     resolves to a key that EXISTS (a typo would render an empty label).
     problems = []
     strings_dir = os.path.join(SOLUTION, "src", "OcsFFT.App", "Strings")
     en_path = os.path.join(strings_dir, "Strings.xaml")
-    fa_path = os.path.join(strings_dir, "Strings.fa-IR.xaml")
-    if not os.path.exists(en_path) or not os.path.exists(fa_path):
-        return ["App/Strings/Strings.xaml or Strings.fa-IR.xaml is missing"]
+    if not os.path.exists(en_path):
+        return ["App/Strings/Strings.xaml is missing"]
 
     def keys_of(path):
         text = read_text(path).decode("utf-8-sig")
         return set(re.findall(r'x:Key="(Str\.[A-Za-z0-9_]+)"', text))
 
     en_keys = keys_of(en_path)
-    fa_keys = keys_of(fa_path)
     if not en_keys:
         problems.append("Strings.xaml declares no Str.* keys")
-    for key in sorted(en_keys - fa_keys):
-        problems.append("Strings.fa-IR.xaml is missing key " + key)
-    for key in sorted(fa_keys - en_keys):
-        problems.append("Strings.fa-IR.xaml has a key Strings.xaml lacks: " + key)
+    for name in sorted(os.listdir(strings_dir)):
+        if name.endswith(".xaml") and name != "Strings.xaml":
+            problems.append("English-only product (R110): unexpected string dictionary " + name)
 
     for path in list(iter_files("OcsFFT_Solution", {".xaml", ".cs"})):
         rel = os.path.relpath(path, ROOT).replace(os.sep, "/")

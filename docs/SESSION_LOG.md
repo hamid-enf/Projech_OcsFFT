@@ -2625,6 +2625,19 @@ Static **30/30**, verify71 green (tag → R104c). **If any error remains after a
 **Next session should:** ENF's confirming run (1098/0 + the session round-trip), then the golden capture corpus (A2 — .enfcap fixtures + a loader self-test; needs a csproj Content touch, so it gets its own careful round) to close 1.6, then the fa-IR sweep. Epoch 2 opens with 2.1 IAcquisitionDevice + the sensor-profile model (2.7) designed in from the start.
 
 ---
+
+## Session 3.133 — 2026-09-19 — "R110: English-only — fa-IR retired (ENF directive)"
+
+**ENF: "No Persian is needed and we will not use it at all. The standard language is English." Decision D2 reversed; the product is English-only.**
+
+1. **Removed:** `Strings.fa-IR.xaml` (the whole dictionary), the Settings→Appearance Language combo (XAML + init + save), `AppearanceSettings.Language` (field + ToDict + FromDict — old persisted configs simply ignore their stale "language" key), `LanguageHelper`'s localization surface (Apply/Normalize/Farsi/IsRightToLeft/ApplyToNewWindow — the RTL/XmlLanguage plumbing), the Logic Analyzer pilot hook. The csproj globs .xaml (no explicit entry — verified), so the file deletion is build-safe.
+2. **Kept (structurally required):** `LanguageHelper.Reapply()` — the Str.* string table merge + the re-merge after EVERY theme swap (ApplyTheme clears MergedDictionaries; without this a theme switch drops every label — the R102 lesson), now pinning windows to en-US. `Loc.Get` stays (language-agnostic lookup). **The Str.* rule stands**: new UI code uses resources, not hardcoded strings — Strings.xaml is the single string standard.
+3. **Static check #26 rewritten:** ONE string dictionary (any second `Strings.*.xaml` is a failure — the directive enforced mechanically) + every `DynamicResource Str.*`/`Loc.Get` reference resolves. Static **31/31**, verify71 green (tag → R110), XAML parses, residual grep clean (only intentional retirement comments remain). No Core self-test touched — the pending run expectation stays **1098/0**.
+4. Docs: roadmap status line, the 1.7 item (mechanism history preserved, retirement recorded), the decision ledger entry marked REVERSED, A4 in the 200-review annotated.
+
+**Next session should:** ENF's confirming run (1098/0 + the session round-trip from R109), then the golden capture corpus (A2) to close 1.6. Note for all future UI work: English-only, Str.* resources, no language UI.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

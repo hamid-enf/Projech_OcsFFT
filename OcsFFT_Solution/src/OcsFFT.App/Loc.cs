@@ -1,7 +1,7 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Loc.cs
 // ---------------------------------------------------------------------------
-// R102 (Epoch 1.7): code-side localized strings. XAML uses
+// Code-side string-table lookup (R110: English-only product). XAML uses
 // {DynamicResource Str.<key>}; code that SETS text (hint lines, status bars,
 // headers built at runtime) uses Loc.Get("Str.<key>"). Missing key -> the
 // key itself is returned (honest: a visible key beats an empty label or
