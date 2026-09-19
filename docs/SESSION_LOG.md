@@ -2570,6 +2570,20 @@ Static **30/30**, verify71 green (tag → R104c). **If any error remains after a
 **Next session should:** R106 — the scope-side 1.5 UI: the capture browser (a dockable HISTORY deck listing HistoryStore entries — timestamp, rate, samples, label; click loads the entry into the static view) and the segmented checkbox in the trigger deck (SegmentedCollector wired into the trigger loop, segments landing in the store). ENF runs when convenient (expecting 1077/0).
 
 ---
+
+## Session 3.129 — 2026-09-19 — "R106: the 1.5 scope side — the HISTORY browser + segmented mode"
+
+**Straight continuation after R105 (user: "let's go"). No Core changes — the whole round is the App layer over the R105 engines. Static 31/31, verify71 green (tag → R106), XAML well-formed, braces balanced.**
+
+1. **The HISTORY tab** — a fourth tab in the dockable/resizable options panel (same underline/drag pattern): summary line from `HistoryStore.Summary()`, a ListView (#/time/rate/samples/label, newest first), Load/Clear buttons, bilingual hints (6 new Str.* keys, en + fa-IR). Selecting an entry loads it while the scope is stopped; channels disabled at load time are skipped; rolling mode is documented as not recorded.
+2. **Recording** — `PushCaptureHistory` stores every TRIGGERED window of the normal loop (never the not-triggered tail — history holds acquisitions, not absence); `PushSegmentHistory` stores every segment. Dense channel arrays + App-side id-keyed dictionaries carry the provenance Core's entry cannot: the channel map and the trigger offset (for an honest t0 on reload — ids never recycle, so dropped entries can't be misread).
+3. **Loading** — `LoadHistoryEntry` synthesizes a `TriggeredCaptureResult` and calls the SAME `DisplayTriggered` (now `DisplayTriggered(result, requireRunning)`, the only call-site change), so transform, X ranges, cursors, reference, math and the gated statistics all work on stored windows for free. `_activeSampleRate` is set from the entry; `_captureCount` no longer inflates on loads.
+4. **Segmented mode** — a checkbox + N box in the TRIGGER tab (validated 1..10000 via a new `ParseInt` mirroring `Parse`'s error style). `RunSegmentedCapture` (worker): one `SegmentedCollector` over the configured trigger (edge → `EdgeStreamTrigger`, else `BuildAdvancedTrigger`), fed in 4096-sample lockstep chunks; every OTHER channel rides a bounded (pre+post) queue whose tail is sliced per completed segment (segment length ≤ pre+post is a collector invariant); each segment displays live and lands in history ("seg k/N · T+off · complete/partial"); Stop closes and KEEPS the in-flight segment (partial); the run ends after N with a SEGMENTED status line. `TriggerLoop` split into `CollectTriggeredWindows` + shared `TriggerLoopTail` — zero body re-indentation.
+5. ENF run pending: **expected 1077/0** (no new Core checks — App layer is outside the self-test, per the standing scope). Watch: HISTORY tab lists captures during a free run; segmented run stops after N; loading an entry draws it with stats/math live. Process note: the docs script died on a mis-copied anchor (a phantom `)` from Python quoting — the standing triple-quote lesson) AFTER the code commit; re-applied with the grepped anchor.
+
+**Next session should:** the ENF confirmation of R105+R106, then 1.6 Session container (roadmap E1's last core) — snapshot/save/restore of the whole workbench state.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
