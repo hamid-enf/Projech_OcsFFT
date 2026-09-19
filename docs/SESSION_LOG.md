@@ -2311,6 +2311,23 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.108 — 2026-09-19 — "R93: stage 8.4 — the error-proofing sweep"
+
+**ENF approved R92 ("خب اکییه — ادامه") → stage 8.4 per the roadmap.**
+
+**Done — three deliverables:**
+1. **Global exception handling completed.** The UI-thread handler existed (log + dialog + e.Handled); the two missing edges are wired now: `AppDomain.UnhandledException` (non-UI threads — logged with the terminating flag, crash dialog in a try/catch so shutdown can't kill the handler itself) and `TaskScheduler.UnobservedTaskException` (logged + SetObserved). Log.Write was verified safe before Init (null-dir guarded, try/catch wrapped) so the handlers can log unconditionally.
+2. **Static check #24** ("global exception handlers wired"): all three subscriptions + SetObserved must stay in App.xaml.cs — the suite is 24 checks now.
+3. **`Hardening/error-proofing (8.4)` self-test section, 14 checks.** Recon first (the no-duplication rule): CaptureFile fault injection (corrupt/truncated/magic), Profile repair, and Json round-trips were ALREADY locked by earlier stages — the real gaps were WaveImport (entirely untested!), the JsonDict file edge, and TryEvaluate on malformed input. Now: JSON file edge (null on missing/empty/invalid/non-object — never a throw; valid file reads values); Write→Read scalar round-trip; a valid PCM16 mono WAV parses exactly (16384→0.5, −32768→−1.0, 32767→32767/32768) and 7 malformed WAVs all reject with plain-language ArgumentException; CSV round-trips bit-exact + 4 malformed inputs throw with line numbers + header-only tolerated to empty; TryEvaluate refuses malformed (false + error), evaluates exactly, and 300 seeded fuzz strings cannot make an exception escape; missing .enfcap → the documented FileNotFoundException; null/empty pushes are no-ops on all four flood guards; DecoderConfig programmer errors (blank key, lane −1/16) throw loudly.
+
+**Ledger:** phase 8 quadrants closed in order — 8.1 harness, 8.2 fuzz (4 catches: R86/R88/R89/R91/R92), 8.3 soak, 8.4 error-proofing. Remaining: 8.5 (UI responsiveness) and 8.6 (accuracy audit). static_checks 24/24; verify71 green; BuildInfo → R93. Expected self-test: **895 → 909/0**.
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **909/0** (new section "Hardening/error-proofing (8.4)").
+2. Arena: 8.5 (UI responsiveness: frame-time budgets, heavy work off the UI thread, freeze watchdog, benchmark regression suite) or 8.6 (accuracy audit: golden vectors across the DSP chain) per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

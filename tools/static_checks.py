@@ -722,6 +722,22 @@ def check_namescope_usercontrol_children():
 # ---------------------------------------------------------------------------
 # 23. R82: readonly fields are assigned only in constructors / declarations
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# 24. Global exception handlers wired (stage 8.4 error-proofing)
+# ---------------------------------------------------------------------------
+def check_global_exception_handlers():
+    problems = []
+    path = os.path.join(SOLUTION, "src", "OcsFFT.App", "App.xaml.cs")
+    code = open(path, "r", encoding="utf-8-sig").read()
+    for needle in ("DispatcherUnhandledException += OnDispatcherUnhandledException",
+                   "AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException",
+                   "TaskScheduler.UnobservedTaskException += OnUnobservedTaskException",
+                   "e.SetObserved()"):
+        if needle not in code:
+            problems.append("App.xaml.cs missing global-handler wiring: %s" % needle)
+    return problems
+
+
 def check_readonly_field_assignments():
     """R82: 'A readonly field cannot be assigned to (except in a
     constructor or a variable initializer)'. The R81 SetColormap shipped
@@ -824,6 +840,7 @@ CHECKS = [
     ("WPF Media/Input short-form types carry their using", check_wpf_shortform_usings),
     ("no x:Name inside a UserControl host (namescope)", check_namescope_usercontrol_children),
     ("readonly fields assigned only in ctors/declarations", check_readonly_field_assignments),
+    ("global exception handlers wired", check_global_exception_handlers),
 ]
 
 

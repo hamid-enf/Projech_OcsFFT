@@ -7072,4 +7072,336 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Stage 8.4: error-proofing — every PARSE boundary and every EXTERNAL
+    // edge answers malformed input with an honest, documented outcome
+    // (null / false / ArgumentException with a plain-language message),
+    // never a silent garbage value and never an unexpected exception type.
+    // Companions: App.xaml.cs now wires all three global exception
+    // handlers (UI thread / non-UI threads / unobserved tasks), guarded
+    // by static check #24.
+    // ====================================================================
+    internal static class ErrorProofingTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Hardening/error-proofing (8.4)");
+
+            // ---- JSON file edge: null on every bad state, never a throw --
+            string dir = Path.Combine(Path.GetTempPath(),
+                "OcsFFT-tests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string missing = Path.Combine(dir, "missing.json");
+                string empty = Path.Combine(dir, "empty.json");
+                File.WriteAllText(empty, "", Encoding.UTF8);
+                string invalid = Path.Combine(dir, "invalid.json");
+                File.WriteAllText(invalid, "{not json", Encoding.UTF8);
+                string arrayRoot = Path.Combine(dir, "array.json");
+                File.WriteAllText(arrayRoot, "[1, 2, 3]", Encoding.UTF8);
+                string valid = Path.Combine(dir, "valid.json");
+                File.WriteAllText(valid, "{\"baud\": 115200}", Encoding.UTF8);
+
+                SelfTest.Check(JsonDict.ReadFile(missing) == null
+                    && JsonDict.ReadFile(empty) == null
+                    && JsonDict.ReadFile(invalid) == null
+                    && JsonDict.ReadFile(arrayRoot) == null,
+                    "json file edge: missing/empty/invalid/non-object root -> null (never a throw)");
+                Dictionary<string, object> readBack = JsonDict.ReadFile(valid);
+                SelfTest.Check(readBack != null
+                    && Dicts.AsInt(readBack, "baud", 0) == 115200,
+                    "json file edge: a valid file reads back its values");
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+
+            // ---- JSON primitive: empty -> null; Write/Read symmetric ------
+            SelfTest.Check(Json.Read("") == null && Json.Read(null) == null,
+                "json primitive: empty and null text -> null (documented)");
+            var scalars = new Dictionary<string, object>();
+            scalars["a"] = 0.5;
+            scalars["b"] = 7;
+            scalars["c"] = "text";
+            scalars["d"] = true;
+            var scalarsBack = (Dictionary<string, object>)Json.Read(Json.Write(scalars));
+            SelfTest.Check(scalarsBack != null && scalarsBack.Count == 4
+                && scalarsBack["a"] is double && (double)scalarsBack["a"] == 0.5
+                && scalarsBack["b"] is int && (int)scalarsBack["b"] == 7
+                && Equals(scalarsBack["c"], "text") && Equals(scalarsBack["d"], true),
+                "json round-trip: double/int/string/bool survive Write -> Read unchanged");
+
+            // ---- WAV import: a valid file parses exactly -------------------
+            var wav = new List<byte>();
+            wav.AddRange(Encoding.ASCII.GetBytes("RIFF"));
+            wav.AddRange(BitConverter.GetBytes(4 + 24 + 8 + 8));   // fileSize - 8
+            wav.AddRange(Encoding.ASCII.GetBytes("WAVE"));
+            wav.AddRange(Encoding.ASCII.GetBytes("fmt "));
+            wav.AddRange(BitConverter.GetBytes(16));
+            wav.AddRange(BitConverter.GetBytes((short)1));          // PCM
+            wav.AddRange(BitConverter.GetBytes((short)1));          // mono
+            wav.AddRange(BitConverter.GetBytes(48000));
+            wav.AddRange(BitConverter.GetBytes(96000));             // byte rate
+            wav.AddRange(BitConverter.GetBytes((short)2));          // block align
+            wav.AddRange(BitConverter.GetBytes((short)16));         // bits
+            wav.AddRange(Encoding.ASCII.GetBytes("data"));
+            wav.AddRange(BitConverter.GetBytes(8));
+            foreach (int sample in new int[] { 16384, -32768, 0, 32767 })
+            {
+                wav.AddRange(BitConverter.GetBytes((short)sample));
+            }
+            WaveFile wave = WaveImport.FromWav(wav.ToArray());
+            SelfTest.Check(wave != null && wave.SampleRateHz == 48000 && wave.Channels == 1
+                && wave.BitsPerSample == 16 && !wave.IsFloat && wave.Samples.Length == 4
+                && wave.Samples[0] == 0.5 && wave.Samples[1] == -1.0 && wave.Samples[2] == 0.0
+                && wave.Samples[3] == 32767 / 32768.0,
+                "wav import: valid PCM16 mono 48 kHz parses exactly (int16 -> /32768 normalization)");
+
+            // ---- WAV import: every malformed input -> ArgumentException ---
+            var riffBadTag = new List<byte>();
+            riffBadTag.AddRange(Encoding.ASCII.GetBytes("RIFF"));
+            riffBadTag.AddRange(BitConverter.GetBytes(4));
+            riffBadTag.AddRange(Encoding.ASCII.GetBytes("WAVX"));
+            var truncatedFmt = new List<byte>();
+            truncatedFmt.AddRange(Encoding.ASCII.GetBytes("RIFF"));
+            truncatedFmt.AddRange(BitConverter.GetBytes(4 + 24));
+            truncatedFmt.AddRange(Encoding.ASCII.GetBytes("WAVEfmt "));
+            truncatedFmt.AddRange(BitConverter.GetBytes(100));     // declares 100, holds 0
+            string[] wavNames = { "null", "4 bytes", "bad tag", "truncated chunk",
+                "format 99", "12-bit PCM", "no data chunk" };
+            byte[][] wavCases =
+            {
+                null,
+                new byte[4],
+                riffBadTag.ToArray(),
+                truncatedFmt.ToArray(),
+                BuildWav(99, 1, 48000, 16, 2, new int[] { 0 }),
+                BuildWav(1, 1, 48000, 12, 2, new int[] { 0 }),
+                BuildWav(1, 1, 48000, 16, 2, null),   // fmt only, no data
+            };
+            string wavProblem = null;
+            for (int i = 0; i < wavCases.Length; i++)
+            {
+                string problem = WavProblem(wavCases[i]);
+                if (problem != null && wavProblem == null)
+                {
+                    wavProblem = wavNames[i] + ": " + problem;
+                }
+            }
+            SelfTest.Check(wavProblem == null,
+                "wav import: 7 malformed inputs all rejected with ArgumentException (plain language, no other type)",
+                wavProblem ?? "");
+
+            // ---- CSV import: round-trip + malformed battery ----------------
+            double[] table = { 0.5, -1.25, 0.0, 123.456 };
+            double[] tableBack = WaveImport.FromCsv(WaveImport.ToCsv(table));
+            bool csvRoundTrip = tableBack.Length == table.Length;
+            if (csvRoundTrip)
+            {
+                for (int i = 0; i < table.Length; i++)
+                {
+                    if (table[i] != tableBack[i]) { csvRoundTrip = false; break; }
+                }
+            }
+            SelfTest.Check(csvRoundTrip,
+                "csv import: ToCsv -> FromCsv round-trip bit-exact (invariant R)");
+
+            string[] csvNames = { "3 columns", "index break", "single after two-column",
+                "invalid number", "header-only tolerated" };
+            string[] csvCases =
+            {
+                "1, 2, 3",
+                "0, 1\n2, 3",
+                "0, 1\n5",
+                "0, abc",
+                "abc, def",
+            };
+            string csvProblem = null;
+            for (int i = 0; i < csvCases.Length; i++)
+            {
+                string problem = CsvProblem(csvCases[i], i == 4);
+                if (problem != null && csvProblem == null)
+                {
+                    csvProblem = csvNames[i] + ": " + problem;
+                }
+            }
+            SelfTest.Check(csvProblem == null,
+                "csv import: 4 malformed inputs -> ArgumentException with line numbers; a header-only file -> empty (tolerated)",
+                csvProblem ?? "");
+
+            // ---- expression evaluator: the Try boundary never throws ------
+            string[] badExpressions = { "2*(3+t", "1+", "", "foo(t)" };
+            bool allRefused = true;
+            string firstError = null;
+            foreach (string expression in badExpressions)
+            {
+                double result;
+                string error;
+                if (ExpressionEvaluator.TryEvaluate(expression, 0.0, 0.0, 1.0, out result, out error)
+                    || error == null)
+                {
+                    allRefused = false;
+                    if (firstError == null) firstError = "'" + expression + "' was not refused";
+                }
+                else if (firstError == null)
+                {
+                    firstError = error;
+                }
+            }
+            SelfTest.Check(allRefused,
+                "expression TryEvaluate: malformed expressions -> false + a plain-language error",
+                firstError ?? "");
+            double good;
+            string goodError;
+            SelfTest.Check(
+                ExpressionEvaluator.TryEvaluate("sin(t)", 0.0, 0.0, 1.0, out good, out goodError)
+                    && good == 0.0
+                    && ExpressionEvaluator.TryEvaluate("2+3*4^2", 0.0, 0.0, 1.0, out good, out goodError)
+                    && good == 50.0,
+                "expression TryEvaluate: valid expressions evaluate exactly");
+            var mathRandom = new Random(20260927);
+            var fuzzChars = "()+-*/^, .0123456789abginorst".ToCharArray();
+            var fuzzText = new StringBuilder();
+            int fuzzFailures = 0;
+            string fuzzFirst = null;
+            for (int i = 0; i < 300; i++)
+            {
+                fuzzText.Length = 0;
+                int length = 1 + mathRandom.Next(24);
+                for (int c = 0; c < length; c++)
+                {
+                    fuzzText.Append(fuzzChars[mathRandom.Next(fuzzChars.Length)]);
+                }
+                double result;
+                string error;
+                try
+                {
+                    ExpressionEvaluator.TryEvaluate(fuzzText.ToString(), 0.0, 0.0, 1.0,
+                        out result, out error);
+                }
+                catch (Exception ex)
+                {
+                    fuzzFailures++;
+                    if (fuzzFirst == null) fuzzFirst = "'" + fuzzText + "' -> " + ex.GetType().Name;
+                }
+            }
+            SelfTest.Check(fuzzFailures == 0,
+                "expression fuzz: 300 random strings through TryEvaluate — zero exceptions escape the boundary",
+                fuzzFirst ?? "");
+
+            // ---- capture file: a missing file is the documented exception --
+            string absent = Path.Combine(Path.GetTempPath(),
+                "ocsfft-absent-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".enfcap");
+            bool threwMissing = false;
+            try { CaptureFile.Load(absent); }
+            catch (FileNotFoundException) { threwMissing = true; }
+            catch (Exception) { }
+            SelfTest.Check(threwMissing,
+                "capture file: a missing path -> FileNotFoundException (the documented contract)");
+
+            // ---- defensive edges: null/empty inputs are no-ops -------------
+            var aggregator = new RxAggregator();
+            var terminal = new TerminalBuffer();
+            var frameDecoder = new FrameDecoder();
+            var ring = new CaptureBuffer(10, CaptureOverflowPolicy.DropOldest, 1000.0, "edge", null);
+            bool defensiveOk = true;
+            string defensiveProblem = null;
+            try
+            {
+                aggregator.Push(null, 0);
+                aggregator.Push(new byte[0], 0);
+                if (terminal.Append(Direction.Rx, null, 0) != null || terminal.ChunkCount != 0)
+                {
+                    defensiveOk = false; defensiveProblem = "terminal";
+                }
+                if (frameDecoder.Push(new byte[0], 0, 0).Count != 0)
+                {
+                    defensiveOk = false; defensiveProblem = "decoder";
+                }
+                ring.Append(null);
+                ring.Append(new double[0]);
+            }
+            catch (Exception ex)
+            {
+                defensiveOk = false;
+                defensiveProblem = ex.GetType().Name;
+            }
+            SelfTest.Check(defensiveOk && aggregator.TotalReceived == 0
+                && ring.Snapshot().TotalAppended == 0,
+                "defensive edges: null/empty pushes are no-ops on every flood guard (Rx/Terminal/Decoder/Ring)",
+                defensiveProblem ?? "");
+
+            // ---- config boundaries: programmer errors throw, loudly --------
+            bool configBoundary = false;
+            var config = new DecoderConfig();
+            try { config.SetOption(" ", "x"); }
+            catch (ArgumentException) { configBoundary = true; }
+            try { config.MapPin("rx", 16); configBoundary = false; }
+            catch (ArgumentOutOfRangeException) { }
+            try { config.MapPin("rx", -1); configBoundary = false; }
+            catch (ArgumentOutOfRangeException) { }
+            SelfTest.Check(configBoundary,
+                "config boundaries: blank option key -> ArgumentException; lane -1/16 -> ArgumentOutOfRangeException");
+        }
+
+        // ------------------------------------------------------------------
+        // Helpers
+        // ------------------------------------------------------------------
+
+        /// <summary>Build a minimal WAV; dataNull = fmt only (no data chunk).</summary>
+        private static byte[] BuildWav(int format, int channels, int rate, int bits,
+            int blockAlign, int[] data)
+        {
+            var wav = new List<byte>();
+            wav.AddRange(Encoding.ASCII.GetBytes("RIFF"));
+            wav.AddRange(BitConverter.GetBytes(4 + 24 + (data == null ? 0 : 8 + 2 * data.Length)));
+            wav.AddRange(Encoding.ASCII.GetBytes("WAVE"));
+            wav.AddRange(Encoding.ASCII.GetBytes("fmt "));
+            wav.AddRange(BitConverter.GetBytes(16));
+            wav.AddRange(BitConverter.GetBytes((short)format));
+            wav.AddRange(BitConverter.GetBytes((short)channels));
+            wav.AddRange(BitConverter.GetBytes(rate));
+            wav.AddRange(BitConverter.GetBytes(rate * channels * bits / 8));
+            wav.AddRange(BitConverter.GetBytes((short)blockAlign));
+            wav.AddRange(BitConverter.GetBytes((short)bits));
+            if (data != null)
+            {
+                wav.AddRange(Encoding.ASCII.GetBytes("data"));
+                wav.AddRange(BitConverter.GetBytes(2 * data.Length));
+                foreach (int sample in data)
+                {
+                    wav.AddRange(BitConverter.GetBytes((short)sample));
+                }
+            }
+            return wav.ToArray();
+        }
+
+        /// <summary>Null = rejected with ArgumentException (as documented).</summary>
+        private static string WavProblem(byte[] bytes)
+        {
+            try
+            {
+                WaveImport.FromWav(bytes);
+                return "no exception";
+            }
+            catch (ArgumentException) { return null; }
+            catch (Exception ex) { return ex.GetType().Name; }
+        }
+
+        /// <summary>Null = the documented outcome (reject OR tolerate, per expectEmpty).</summary>
+        private static string CsvProblem(string text, bool expectEmpty)
+        {
+            try
+            {
+                double[] values = WaveImport.FromCsv(text);
+                if (expectEmpty) return values.Length == 0 ? null : "returned " + values.Length + " values";
+                return "no exception";
+            }
+            catch (ArgumentException) { return expectEmpty ? "ArgumentException" : null; }
+            catch (Exception ex) { return ex.GetType().Name; }
+        }
+    }
+
 }

@@ -5,6 +5,7 @@
 // =====================================================================
 
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Licensing;
@@ -23,6 +24,10 @@ namespace Enf.OcsFFT.App
         {
             // Catch UI-thread failures (XAML binding explosions, etc.).
             DispatcherUnhandledException += OnDispatcherUnhandledException;
+            // R93 (stage 8.4): non-UI threads and unobserved tasks must not
+            // die silently either — the log is the record either way.
+            AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+            TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
         }
 
         protected override void OnStartup(StartupEventArgs e)
@@ -112,6 +117,37 @@ namespace Enf.OcsFFT.App
                 "\n\nThe application will try to continue. Details were written to the log.",
                 "ENF OcsFFT", MessageBoxButton.OK, MessageBoxImage.Error);
             e.Handled = true;
+        }
+
+        // R93 (stage 8.4): background threads. The process usually cannot be
+        // saved here, but the failure is LOGGED and the user is told — never a
+        // silent vanishing act.
+        private void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
+        {
+            Exception ex = e.ExceptionObject as Exception
+                ?? new Exception(Convert.ToString(e.ExceptionObject));
+            Log.Error("Unhandled non-UI exception (terminating: " + e.IsTerminating + ")", ex);
+            try
+            {
+                MessageBox.Show(
+                    "A background error occurred:\n\n" + ex.Message +
+                    "\n\nDetails were written to the log. " + (e.IsTerminating
+                        ? "The application must close."
+                        : "The application will try to continue."),
+                    "ENF OcsFFT", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception)
+            {
+                // No interactive session (e.g. during shutdown) — the log has it.
+            }
+        }
+
+        // R93 (stage 8.4): fire-and-forget tasks. Logged and observed — a
+        // background fault must not take the whole bench down unannounced.
+        private void OnUnobservedTaskException(object sender, UnobservedTaskExceptionEventArgs e)
+        {
+            Log.Error("Unobserved task exception", e.Exception);
+            e.SetObserved();
         }
     }
 }
