@@ -413,7 +413,7 @@ n = block.count("SelfTest.Check(")
 check("shipped NavigationModelTests carries 35 checks (mirror71 parity)", n == 35, n)
 
 build = open(BUILDINFO, "rb").read().decode("utf-8-sig")
-check("BuildInfo tag is R100", "R100" in build)
+check("BuildInfo tag is R101", "R101" in build)
 
 print()
 if failures:

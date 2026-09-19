@@ -109,6 +109,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Data/event database (E1.2)", EventDatabaseTests.Run);
             RunCase("Data/event timeline (E1.2)", TimelineModelTests.Run);
             RunCase("Math engine (E1.3)", MathEngineTests.Run);
+            RunCase("Measurements (E1.4)", MeasurementTests.Run);
 
             var result = new SelfTestResult
             {

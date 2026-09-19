@@ -8750,4 +8750,222 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Epoch 1.4 (R101): MEASUREMENT COMPLETION — the gated-measurement
+    // math (statistics/area/top-base/overshoot/preshoot/frequency/delay/
+    // phase + measurement events). Every golden below was derived from a
+    // Python mirror of the EXACT algorithms BEFORE this suite was
+    // written — the R96/R100b rule.
+    // ====================================================================
+    internal static class MeasurementTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Measurements (E1.4)");
+
+            // ---- gate ------------------------------------------------------
+            int gi0, gi1;
+            MeasurementMath.GateWindow(100.0, 1000, 0.02, 0.05, out gi0, out gi1);
+            SelfTest.Check(gi0 == 2 && gi1 == 5, "gate: [20..50 ms] @100 S/s -> samples [2..5]");
+            MeasurementMath.GateWindow(100.0, 1000, -1.0, 100.0, out gi0, out gi1);
+            SelfTest.Check(gi0 == 0 && gi1 == 999,
+                "gate: a gate wider than the capture clamps to [0..999] (never invents samples)",
+                gi0 + ".." + gi1);
+
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                int a0, a1; MeasurementMath.GateWindow(100.0, 1000, 0.02, 0.02, out a0, out a1);
+            }, "gate: a zero-span gate is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                int a0, a1; MeasurementMath.GateWindow(100.0, 1000, double.NaN, 1.0, out a0, out a1);
+            }, "gate: a NaN bound is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                int a0, a1; MeasurementMath.GateWindow(100.0, 1000, 10.0, 11.0, out a0, out a1);
+            }, "gate: a gate starting after the capture end is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                int a0, a1; MeasurementMath.GateWindow(100.0, 1000, 0.005, 0.0055, out a0, out a1);
+            }, "gate: a gate falling between two samples is rejected (no sample inside)");
+
+            // ---- statistics: exact integer bundle ---------------------------
+            MeasurementStats s = MeasurementMath.Statistics(
+                new double[] { 3, 1, 4, 1, 5, 9, 2, 6 }, 0, 7);
+            SelfTest.Check(s.Count == 8 && s.Min == 1 && s.Max == 9
+                && Near(s.Mean, 3.875) && s.Mean == 3.875
+                && s.Median == 3.5
+                && Near(s.Rms, 4.650268809434569)
+                && Near(s.StdDev, 2.5708704751503917)
+                && Near(s.AcRms, 2.5708704751503917),
+                "statistics: [3,1,4,1,5,9,2,6] -> mean 3.875, median 3.5, RMS 4.6502688…, StdDev = AC-RMS = 2.5708704… (mirror-exact)",
+                "mean " + s.Mean.ToString("R", CultureInfo.InvariantCulture)
+                    + " · rms " + s.Rms.ToString("R", CultureInfo.InvariantCulture));
+
+            // ---- statistics: the sine identity -------------------------------
+            const double Fs = 100000.0;
+            var sine = new double[1000];
+            for (int i = 0; i < sine.Length; i++) sine[i] = 1.5 * Math.Sin(2.0 * Math.PI * i / 100.0);
+            MeasurementStats ss = MeasurementMath.Statistics(sine, 0, 999);
+            SelfTest.Check(Near(ss.Rms, 1.0606601717798212) && Near(ss.StdDev, 1.0606601717798212)
+                && Near(ss.AcRms, 1.0606601717798212)
+                && Math.Abs(ss.Mean) < 1e-12 && Math.Abs(ss.Median) < 1e-12,
+                "statistics: 10 exact cycles of a 1.5 V sine -> RMS = StdDev = AC-RMS = 1.5/sqrt(2) = 1.0606601717…, mean = median = 0",
+                "rms " + ss.Rms.ToString("R", CultureInfo.InvariantCulture));
+
+            // ---- area ---------------------------------------------------------
+            SelfTest.Check(Near(MeasurementMath.Area(
+                BuildConstant(2.0, 101), Fs, 0, 100), 0.002),
+                "area: 2 V over a 1 ms gate @100 kS/s = 2 mV·s (trapezoid, exact)");
+
+            SelfTest.Check(Near(MeasurementMath.Area(
+                BuildRamp(1000), 1000.0, 0, 999), 499.0005),
+                "area: the 0..999 ramp over 1 s @1 kS/s = 499.0005 V·s (mirror-exact)");
+
+            SelfTest.Check(MeasurementMath.Area(BuildConstant(2.0, 10), Fs, 3, 3) == 0.0,
+                "area: a single-sample gate integrates to 0 (documented)");
+
+            // ---- pulse metrics (the spike fixture) -----------------------------
+            double[] pulse = BuildPulse();
+            double top, baseLevel;
+            MeasurementMath.TopBase(pulse, 0, 199, out top, out baseLevel);
+            SelfTest.Check(top == 1.0 && baseLevel == 0.0,
+                "top/base: P95/P5 of the pulse fixture -> top 1.0, base 0.0 (spike-robust: the 1.2 V overshoot does not drag Top up)",
+                top.ToString("R", CultureInfo.InvariantCulture) + "/" + baseLevel.ToString("R", CultureInfo.InvariantCulture));
+
+            SelfTest.Check(Near(MeasurementMath.Overshoot(pulse, 0, 199), 20.0),
+                "overshoot: (1.2 - 1.0)/1.0 = 20 % of amplitude",
+                MeasurementMath.Overshoot(pulse, 0, 199).ToString("R", CultureInfo.InvariantCulture));
+
+            SelfTest.Check(Near(MeasurementMath.Preshoot(pulse, 0, 199), 10.0),
+                "preshoot: the 1.1 V excursion before the HELD edge = 10 % (pre-edge ringing is not the edge)",
+                MeasurementMath.Preshoot(pulse, 0, 199).ToString("R", CultureInfo.InvariantCulture));
+
+            var falling = new double[200];
+            for (int i = 0; i < 100; i++) falling[i] = 1.0;
+            SelfTest.Check(MeasurementMath.Preshoot(falling, 0, 199) == 0.0
+                && double.IsNaN(MeasurementMath.Overshoot(falling, 0, 199)) == false,
+                "preshoot: a falling-only edge has no pre-region -> 0; its overshoot is defined (P95/P95 span)",
+                "preshoot " + MeasurementMath.Preshoot(falling, 0, 199).ToString("0.###", CultureInfo.InvariantCulture));
+
+            SelfTest.Check(double.IsNaN(MeasurementMath.Overshoot(BuildConstant(5.0, 50), 0, 49)),
+                "overshoot: a flat signal (Top == Base) is NaN, never a fabricated 0 %");
+
+            // ---- frequency ------------------------------------------------------
+            SelfTest.Check(Near(MeasurementMath.Frequency(sine, Fs, 0, 999), 1000.0),
+                "frequency: mean-period of the 1 kHz sine = 1000.0 Hz exactly (10 crossings, 9 periods)",
+                MeasurementMath.Frequency(sine, Fs, 0, 999).ToString("R", CultureInfo.InvariantCulture));
+
+            SelfTest.Check(double.IsNaN(MeasurementMath.Frequency(BuildConstant(5.0, 50), Fs, 0, 49)),
+                "frequency: fewer than 2 mid-crossings -> NaN (honest, never 0)");
+
+            // ---- delay / phase ----------------------------------------------------
+            var a = new double[600];
+            for (int i = 0; i < a.Length; i++) a[i] = Math.Sin(2.0 * Math.PI * i / 100.0);
+            var bQuarter = new double[600];
+            for (int i = 25; i < 600; i++) bQuarter[i] = a[i - 25];
+            SelfTest.Check(MeasurementMath.Delay(a, bQuarter, Fs, 0, 599, 50) == 25.0 / Fs,
+                "delay: b = a delayed 25 samples -> exactly 250 us (discrete lag; + = b lags a)",
+                MeasurementMath.Delay(a, bQuarter, Fs, 0, 599, 50).ToString("R", CultureInfo.InvariantCulture));
+
+            SelfTest.Check(MeasurementMath.Delay(
+                BuildConstant(5.0, 50), BuildConstant(5.0, 50), 1000.0, 0, 49, 10) == 0.0,
+                "delay: flat channels correlate best at lag 0 (the overlap shrinks away from 0) -> 0");
+
+            SelfTest.Check(Near(MeasurementMath.Phase(a, bQuarter, Fs, 0, 599, 50), 90.0),
+                "phase: a quarter-period delay = 90 degrees",
+                MeasurementMath.Phase(a, bQuarter, Fs, 0, 599, 50).ToString("R", CultureInfo.InvariantCulture));
+
+            var bThreeQuarter = new double[600];
+            for (int i = 75; i < 600; i++) bThreeQuarter[i] = a[i - 75];
+            SelfTest.Check(Near(MeasurementMath.Phase(a, bThreeQuarter, Fs, 0, 599, 100), -90.0),
+                "phase: a three-quarter-period delay (270 deg) wraps to -90 ([-180, 180] convention)",
+                MeasurementMath.Phase(a, bThreeQuarter, Fs, 0, 599, 100).ToString("R", CultureInfo.InvariantCulture));
+
+            SelfTest.Check(double.IsNaN(MeasurementMath.Phase(
+                BuildConstant(5.0, 50), BuildConstant(5.0, 50), Fs, 0, 49, 10)),
+                "phase: an undefined reference frequency -> NaN");
+
+            // ---- measurement events (the gate engine's reporter) -----------------
+            var capture = new UnifiedCapture();
+            capture.Analog.Add(new AnalogChannel { Name = "CH1", SampleRateHz = 1000.0, Samples = new double[100] });
+            CaptureEvent pass = MeasurementMath.AddMeasurement(capture, 0.001, "Vpp", 5.0, 4.5, 5.5);
+            CaptureEvent fail = MeasurementMath.AddMeasurement(capture, 0.002, "Vpp", 6.0, 4.5, 5.5);
+            var db = new EventDatabase(capture);
+            SelfTest.Check(pass.Kind == "measurement" && fail.Kind == "error"
+                && pass.Label == "Vpp = 5 (limits 4.5 .. 5.5)"
+                && fail.Label == "Vpp = 6 (limits 4.5 .. 5.5) — OUT OF LIMITS"
+                && db.CountOfKind("measurement") == 1 && db.CountOfKind("error") == 1
+                && db.Between(0.0, 0.003).Count == 2,
+                "events: in-limit -> kind measurement, out-of-limit -> kind error with the OUT OF LIMITS suffix; both land in the EventDatabase",
+                pass.Kind + "/" + fail.Kind + " · " + db.Summary());
+
+            // ---- honest validations ----------------------------------------------
+            SelfTest.CheckThrows<ArgumentNullException>(delegate
+            {
+                MeasurementMath.Statistics(null, 0, 1);
+            }, "validation: a null array is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MeasurementMath.Statistics(new double[10], 5, 3);
+            }, "validation: i0 > i1 is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MeasurementMath.Statistics(new double[10], 0, 10);
+            }, "validation: i1 beyond the array is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MeasurementMath.Delay(new double[10], new double[9], 1000.0, 0, 8, 4);
+            }, "validation: delay needs two equal-length channels");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MeasurementMath.Delay(new double[10], new double[10], 1000.0, 0, 9, 0);
+            }, "validation: a zero lag bound is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MeasurementMath.Area(new double[10], 0.0, 0, 9);
+            }, "validation: a zero sample rate is rejected");
+            SelfTest.CheckThrows<ArgumentNullException>(delegate
+            {
+                MeasurementMath.AddMeasurement(null, 0.0, "Vpp", 5.0, null, null);
+            }, "validation: a null capture is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MeasurementMath.AddMeasurement(capture, 0.0, "  ", 5.0, null, null);
+            }, "validation: a blank measurement label is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MeasurementMath.AddMeasurement(capture, 0.0, "Vpp", double.NaN, null, null);
+            }, "validation: a NaN measurement value is rejected");
+        }
+
+        private static double[] BuildConstant(double value, int count)
+        {
+            var x = new double[count];
+            for (int i = 0; i < count; i++) x[i] = value;
+            return x;
+        }
+
+        private static double[] BuildRamp(int count)
+        {
+            var x = new double[count];
+            for (int i = 0; i < count; i++) x[i] = i;
+            return x;
+        }
+
+        /// <summary>The pulse fixture (fs = 1 kS/s, 200 samples): base 0, a 1.1 V
+        /// two-sample pre-edge excursion at 85/86, the main edge at 100 (held),
+        /// a 1.2 V overshoot spike, then the 1.0 V plateau. Mirror-derived:
+        /// Top = 1.0, Base = 0.0, overshoot = 20 %, preshoot = 10 %.</summary>
+        private static double[] BuildPulse()
+        {
+            var x = new double[200];
+            x[85] = 1.1;
+            x[86] = 1.1;
+            x[100] = 1.2;
+            for (int i = 101; i < 200; i++) x[i] = 1.0;
+            return x;
+        }
+    }
+
 }

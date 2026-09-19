@@ -1,0 +1,388 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / MeasurementMath.cs
+// ---------------------------------------------------------------------------
+// Epoch 1.4 (R101): MEASUREMENT COMPLETION — the gated-measurement math
+// the statistics panel, the gate engine and the automation core will
+// stand on. Everything here is a pure function over (array, gate):
+//
+//   GATE       GateWindow(fs, count, from, to) -> inclusive [i0..i1].
+//              i0 = first sample at time >= from (ceil), i1 = last
+//              sample at time <= to (floor); a gate that starts after
+//              the capture end, ends before sample 0, falls between two
+//              samples, or has a non-positive span is an ERROR — never
+//              a silently invented sample.
+//   STATS      Statistics: count/mean/min/max/median (even = mean of the
+//              middle pair)/RMS/population StdDev/AC-RMS. (AC-RMS is
+//              mathematically the population StdDev — kept as its own
+//              named field because it is its own scope measurement.)
+//   AREA       Trapezoidal integral in V*s over the gate.
+//   TOP/BASE   Percentile estimate: Top = P95, Base = P5 — robust to
+//              overshoot spikes (a spike above the plateau does not
+//              drag Top up, unlike a max-based estimate). On non-pulse
+//              signals it honestly reports the percentile span.
+//   OVERSHOOT  (Max - Top)/(Top - Base)*100 % of amplitude; NaN when the
+//              signal is flat (Top == Base).
+//   PRESHOOT   The excursion above Top BEFORE the main rising edge: the
+//              edge is the first mid-crossing that HOLDS for >= 5% of
+//              the gate (pre-edge ringing does not count as the edge);
+//              no edge (or an empty pre-region) -> 0.
+//   FREQUENCY  Mean-period estimate from up-crossings of the mid level:
+//              (k-1)/(t_last - t_first); NaN with fewer than 2 crossings.
+//   DELAY      Cross-correlation lag within +/-maxLag samples over the
+//              gated overlap; POSITIVE = b lags a. Ties keep the
+//              smallest lag. Default maxLag = clamp(count/4, 1, 1024).
+//   PHASE      Delay * Frequency(a) * 360, wrapped into [-180, 180];
+//              NaN when the frequency is undefined.
+//   EVENTS     AddMeasurement appends a typed event to a capture: kind
+//              "measurement" when inside the limits (or unlimited),
+//              kind "error" with an OUT OF LIMITS suffix when not — so
+//              gate violations land in the EventDatabase/timeline.
+//
+// Goldens in MeasurementTests were derived from a Python mirror of the
+// EXACT algorithms before the C# was written (the R96/R100b rule).
+// =====================================================================
+
+using System;
+using System.Globalization;
+using Enf.OcsFFT.Core.Capture;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>The gated statistics bundle.</summary>
+    public sealed class MeasurementStats
+    {
+        public int Count;
+        public double Mean;
+        public double Min;
+        public double Max;
+        public double StdDev;
+        public double Median;
+        public double Rms;
+        public double AcRms;
+    }
+
+    /// <summary>Gated measurement math: statistics, area, pulse metrics, delay/phase.</summary>
+    public static class MeasurementMath
+    {
+        // ------------------------------------------------------------------
+        // Gate
+        // ------------------------------------------------------------------
+        /// <summary>Map a time gate to the inclusive sample window [i0..i1].</summary>
+        public static void GateWindow(double sampleRateHz, int count,
+            double fromSeconds, double toSeconds, out int i0, out int i1)
+        {
+            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            {
+                throw new ArgumentException("Sample rate must be positive.");
+            }
+            if (count < 1)
+            {
+                throw new ArgumentException("The capture needs at least one sample.");
+            }
+            if (double.IsNaN(fromSeconds) || double.IsNaN(toSeconds) || !(fromSeconds < toSeconds))
+            {
+                throw new ArgumentException("The gate must be a positive time span (from < to).");
+            }
+            int raw0 = (int)Math.Ceiling(fromSeconds * sampleRateHz);
+            int raw1 = (int)Math.Floor(toSeconds * sampleRateHz);
+            if (raw0 > count - 1)
+            {
+                throw new ArgumentException("The gate starts after the capture end (last sample at "
+                    + ((count - 1) / sampleRateHz).ToString("0.######", CultureInfo.InvariantCulture) + " s).");
+            }
+            if (raw1 < 0)
+            {
+                throw new ArgumentException("The gate ends before the first sample.");
+            }
+            i0 = raw0 < 0 ? 0 : raw0;
+            i1 = raw1 > count - 1 ? count - 1 : raw1;
+            if (i1 < i0)
+            {
+                throw new ArgumentException("The gate falls between two samples (no sample inside).");
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Statistics
+        // ------------------------------------------------------------------
+        /// <summary>Count/mean/min/max/median/StdDev(population)/RMS/AC-RMS over [i0..i1].</summary>
+        public static MeasurementStats Statistics(double[] x, int i0, int i1)
+        {
+            if (x == null) throw new ArgumentNullException("x");
+            CheckGate(i0, i1, x.Length);
+            var result = new MeasurementStats
+            {
+                Count = i1 - i0 + 1,
+                Min = double.PositiveInfinity,
+                Max = double.NegativeInfinity
+            };
+            double sum = 0.0;
+            for (int i = i0; i <= i1; i++)
+            {
+                sum += x[i];
+                if (x[i] < result.Min) result.Min = x[i];
+                if (x[i] > result.Max) result.Max = x[i];
+            }
+            result.Mean = sum / result.Count;
+            double variance = 0.0;
+            double sumSquares = 0.0;
+            for (int i = i0; i <= i1; i++)
+            {
+                double d = x[i] - result.Mean;
+                variance += d * d;
+                sumSquares += x[i] * x[i];
+            }
+            variance /= result.Count;
+            result.StdDev = Math.Sqrt(variance);
+            result.Rms = Math.Sqrt(sumSquares / result.Count);
+            result.AcRms = Math.Sqrt(Math.Max(0.0, result.Rms * result.Rms - result.Mean * result.Mean));
+
+            var segment = new double[result.Count];
+            Array.Copy(x, i0, segment, 0, result.Count);
+            Array.Sort(segment);
+            result.Median = (result.Count % 2 == 1)
+                ? segment[result.Count / 2]
+                : (segment[result.Count / 2 - 1] + segment[result.Count / 2]) / 2.0;
+            return result;
+        }
+
+        /// <summary>Trapezoidal integral of x over the gate, in V*s. A single-sample gate integrates to 0.</summary>
+        public static double Area(double[] x, double sampleRateHz, int i0, int i1)
+        {
+            if (x == null) throw new ArgumentNullException("x");
+            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            {
+                throw new ArgumentException("Sample rate must be positive.");
+            }
+            CheckGate(i0, i1, x.Length);
+            double dt = 1.0 / sampleRateHz;
+            double sum = 0.0;
+            for (int i = i0; i < i1; i++)
+            {
+                sum += 0.5 * (x[i] + x[i + 1]) * dt;
+            }
+            return sum;
+        }
+
+        // ------------------------------------------------------------------
+        // Pulse metrics
+        // ------------------------------------------------------------------
+        /// <summary>Top = P95, Base = P5 of the gated samples (spike-robust).</summary>
+        public static void TopBase(double[] x, int i0, int i1, out double top, out double baseLevel)
+        {
+            if (x == null) throw new ArgumentNullException("x");
+            CheckGate(i0, i1, x.Length);
+            top = Percentile(x, i0, i1, 0.95);
+            baseLevel = Percentile(x, i0, i1, 0.05);
+        }
+
+        /// <summary>Overshoot in % of amplitude: (Max - Top)/(Top - Base)*100; NaN when flat.</summary>
+        public static double Overshoot(double[] x, int i0, int i1)
+        {
+            double top, baseLevel;
+            TopBase(x, i0, i1, out top, out baseLevel);
+            if (top == baseLevel) return double.NaN;
+            double max = double.NegativeInfinity;
+            for (int i = i0; i <= i1; i++)
+            {
+                if (x[i] > max) max = x[i];
+            }
+            return (max - top) / (top - baseLevel) * 100.0;
+        }
+
+        /// <summary>Preshoot in % of amplitude: the excursion above Top before the main
+        /// rising edge (the first mid-crossing that holds for >= 5% of the gate).
+        /// No rising edge or an empty pre-region -> 0; flat signal -> NaN.</summary>
+        public static double Preshoot(double[] x, int i0, int i1)
+        {
+            if (x == null) throw new ArgumentNullException("x");
+            CheckGate(i0, i1, x.Length);
+            int count = i1 - i0 + 1;
+            double min = double.PositiveInfinity, max = double.NegativeInfinity;
+            for (int i = i0; i <= i1; i++)
+            {
+                if (x[i] < min) min = x[i];
+                if (x[i] > max) max = x[i];
+            }
+            double mid = (min + max) / 2.0;
+            int hold = Math.Max(1, count / 20);
+            int edge = -1;
+            for (int i = i0 + 1; i <= i1; i++)
+            {
+                if (x[i - 1] < mid && x[i] >= mid)
+                {
+                    int last = Math.Min(i + hold - 1, i1);
+                    bool stable = true;
+                    for (int j = i; j <= last; j++)
+                    {
+                        if (x[j] < mid) { stable = false; break; }
+                    }
+                    if (stable) { edge = i; break; }
+                }
+            }
+            if (edge < 0 || edge == i0) return 0.0;   // no rising edge / no pre-region
+            double top, baseLevel;
+            TopBase(x, i0, i1, out top, out baseLevel);
+            if (top == baseLevel) return double.NaN;
+            double preMax = double.NegativeInfinity;
+            for (int i = i0; i < edge; i++)
+            {
+                if (x[i] > preMax) preMax = x[i];
+            }
+            return Math.Max(0.0, (preMax - top) / (top - baseLevel) * 100.0);
+        }
+
+        // ------------------------------------------------------------------
+        // Frequency / delay / phase
+        // ------------------------------------------------------------------
+        /// <summary>Mean-period frequency from mid-level up-crossings:
+        /// (k-1)/(t_last - t_first). NaN with fewer than 2 crossings.</summary>
+        public static double Frequency(double[] x, double sampleRateHz, int i0, int i1)
+        {
+            if (x == null) throw new ArgumentNullException("x");
+            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            {
+                throw new ArgumentException("Sample rate must be positive.");
+            }
+            CheckGate(i0, i1, x.Length);
+            double min = double.PositiveInfinity, max = double.NegativeInfinity;
+            for (int i = i0; i <= i1; i++)
+            {
+                if (x[i] < min) min = x[i];
+                if (x[i] > max) max = x[i];
+            }
+            double mid = (min + max) / 2.0;
+            int first = -1, last = -1, crossings = 0;
+            for (int i = i0 + 1; i <= i1; i++)
+            {
+                if (x[i - 1] < mid && x[i] >= mid)
+                {
+                    if (first < 0) first = i;
+                    last = i;
+                    crossings++;
+                }
+            }
+            if (crossings < 2) return double.NaN;
+            return (crossings - 1) / ((last - first) / sampleRateHz);
+        }
+
+        /// <summary>Cross-correlation delay in seconds; POSITIVE = b lags a.
+        /// Ties keep the smallest lag. Default maxLag = clamp(count/4, 1, 1024).</summary>
+        public static double Delay(double[] a, double[] b, double sampleRateHz, int i0, int i1)
+        {
+            return Delay(a, b, sampleRateHz, i0, i1,
+                Math.Min(1024, Math.Max(1, (i1 - i0 + 1) / 4)));
+        }
+
+        /// <summary>Cross-correlation delay with an explicit lag search bound.</summary>
+        public static double Delay(double[] a, double[] b, double sampleRateHz, int i0, int i1,
+            int maxLagSamples)
+        {
+            if (a == null) throw new ArgumentNullException("a");
+            if (b == null) throw new ArgumentNullException("b");
+            if (a.Length != b.Length)
+            {
+                throw new ArgumentException("Both channels must share one length.");
+            }
+            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            {
+                throw new ArgumentException("Sample rate must be positive.");
+            }
+            if (maxLagSamples < 1)
+            {
+                throw new ArgumentException("The lag bound must be at least 1 sample.");
+            }
+            CheckGate(i0, i1, a.Length);
+            double best = double.NegativeInfinity;
+            int bestLag = 0;
+            for (int lag = -maxLagSamples; lag <= maxLagSamples; lag++)
+            {
+                double sum = 0.0;
+                for (int i = i0; i <= i1; i++)
+                {
+                    int j = i + lag;
+                    if (j < i0 || j > i1) continue;
+                    sum += a[i] * b[j];
+                }
+                if (sum > best)
+                {
+                    best = sum;
+                    bestLag = lag;
+                }
+            }
+            return bestLag / sampleRateHz;
+        }
+
+        /// <summary>Phase of b relative to a in degrees, wrapped into [-180, 180];
+        /// NaN when the reference frequency is undefined.</summary>
+        public static double Phase(double[] a, double[] b, double sampleRateHz, int i0, int i1,
+            int maxLagSamples)
+        {
+            double frequency = Frequency(a, sampleRateHz, i0, i1);
+            if (double.IsNaN(frequency)) return double.NaN;
+            double delay = Delay(a, b, sampleRateHz, i0, i1, maxLagSamples);
+            double phase = delay * frequency * 360.0;
+            phase -= 360.0 * Math.Floor(phase / 360.0);
+            if (phase > 180.0) phase -= 360.0;
+            return phase;
+        }
+
+        // ------------------------------------------------------------------
+        // Events (the gate engine's honest reporter)
+        // ------------------------------------------------------------------
+        /// <summary>Append a measurement event to a capture: kind "measurement"
+        /// inside the limits (or unlimited), kind "error" with an OUT OF
+        /// LIMITS suffix outside — gate violations land in the EventDatabase.</summary>
+        public static CaptureEvent AddMeasurement(UnifiedCapture capture, double timeSeconds,
+            string label, double value, double? minLimit, double? maxLimit)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                throw new ArgumentException("The measurement label must not be blank.");
+            }
+            if (double.IsNaN(value))
+            {
+                throw new ArgumentException("The measurement value must be a number.");
+            }
+            bool pass = (minLimit == null || value >= minLimit.Value)
+                     && (maxLimit == null || value <= maxLimit.Value);
+            string text = label + " = " + value.ToString("0.######", CultureInfo.InvariantCulture);
+            if (minLimit != null || maxLimit != null)
+            {
+                text += " (limits "
+                    + (minLimit == null ? "-inf" : minLimit.Value.ToString("0.######", CultureInfo.InvariantCulture))
+                    + " .. "
+                    + (maxLimit == null ? "+inf" : maxLimit.Value.ToString("0.######", CultureInfo.InvariantCulture))
+                    + ")";
+            }
+            if (!pass) text += " — OUT OF LIMITS";
+            return capture.AddEvent(timeSeconds, pass ? "measurement" : "error", "measurement", text);
+        }
+
+        // ------------------------------------------------------------------
+        // internals
+        // ------------------------------------------------------------------
+        private static void CheckGate(int i0, int i1, int length)
+        {
+            if (i0 < 0 || i1 < i0 || i1 >= length)
+            {
+                throw new ArgumentException("The sample window must satisfy 0 <= i0 <= i1 < "
+                    + length.ToString(CultureInfo.InvariantCulture) + ".");
+            }
+        }
+
+        /// <summary>Nearest-rank percentile over [i0..i1]: index ceil(p*count)-1, clamped.</summary>
+        private static double Percentile(double[] x, int i0, int i1, double p)
+        {
+            int count = i1 - i0 + 1;
+            var segment = new double[count];
+            Array.Copy(x, i0, segment, 0, count);
+            Array.Sort(segment);
+            int index = (int)Math.Ceiling(p * count) - 1;
+            if (index < 0) index = 0;
+            if (index > count - 1) index = count - 1;
+            return segment[index];
+        }
+    }
+}
