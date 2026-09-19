@@ -46,6 +46,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private EventDatabase _database;
         private TimelinePrepared _prepared;
+        private double _pixelsPerDip = 1.0;   // R102b: FormattedText needs it (per-monitor DPI)
         private double _fromSeconds = double.NaN;
         private double _toSeconds = double.NaN;
         private double _probeX = -1.0;
@@ -100,6 +101,9 @@ namespace Enf.OcsFFT.Charting.Views
             double width = ActualWidth;
             double height = ActualHeight;
             if (width <= 0 || height <= 0) return;
+            // R102b: refresh the DPI scalar every render (per-monitor DPI
+            // moves are picked up; the 6-arg FormattedText ctor is obsolete).
+            _pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
             dc.DrawRectangle(BackgroundBrush, null, new Rect(0, 0, width, height));
             dc.DrawLine(BorderPen, new Point(0, 0.5), new Point(width, 0.5));
@@ -144,8 +148,7 @@ namespace Enf.OcsFFT.Charting.Views
                         new Rect(mark.X0, spanTop, mark.X1 - mark.X0, spanHeight));
                     if (mark.ShowLabel)
                     {
-                        var text = new FormattedText(TrimToWidth(mark.Label, (mark.X1 - mark.X0) - 6, typeface),
-                            CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                        var text = MakeText(TrimToWidth(mark.Label, (mark.X1 - mark.X0) - 6, typeface),
                             typeface, 9.5, HintBrush);
                         if (text.Width <= (mark.X1 - mark.X0) - 4)
                         {
@@ -179,15 +182,13 @@ namespace Enf.OcsFFT.Charting.Views
         private static string TrimToWidth(string label, double maxWidth, Typeface typeface)
         {
             if (string.IsNullOrEmpty(label)) return "";
-            var probe = new FormattedText(label, CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight, typeface, 9.5, HintBrush);
+            var probe = MakeText(label, typeface, 9.5, HintBrush);
             if (probe.Width <= maxWidth || label.Length <= 4) return label;
             string trimmed = label;
             while (trimmed.Length > 4)
             {
                 trimmed = trimmed.Substring(0, trimmed.Length - 1);
-                probe = new FormattedText(trimmed + "…", CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, typeface, 9.5, HintBrush);
+                probe = MakeText(trimmed + "…", typeface, 9.5, HintBrush);
                 if (probe.Width <= maxWidth) return trimmed + "…";
             }
             return trimmed;
@@ -195,9 +196,16 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void DrawHint(DrawingContext dc, string message, double width, double height)
         {
-            var text = new FormattedText(message, CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight, new Typeface("Consolas"), 11.0, HintBrush);
+            var text = MakeText(message, new Typeface("Consolas"), 11.0, HintBrush);
             dc.DrawText(text, new Point((width - text.Width) / 2, (height - text.Height) / 2));
+        }
+
+        /// <summary>R102b: the ONLY FormattedText constructor — the 7-arg
+        /// PixelsPerDip override (the 6-arg one is obsolete).</summary>
+        private FormattedText MakeText(string text, Typeface typeface, double size, Brush brush)
+        {
+            return new FormattedText(text ?? "", CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, typeface, size, brush, _pixelsPerDip);
         }
 
         private static Brush BrushForKind(string kind)

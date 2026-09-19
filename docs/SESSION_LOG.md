@@ -2476,6 +2476,16 @@ Sandbox discipline: static **25/25**, verify71 green (tag → R98), BOMs on both
 **Next session should:** ENF runs the stack (R96–R102; the R101b fix is in) — close the exe, clean bin/obj under all five projects, Rebuild x64, Run self-test; expecting **1052/0** (unchanged by R102 — no Core test change). Hands-on after green: Settings → Appearance → Language → فارسی → OK → open the Logic Analyzer (Persian + RTL), switch the theme back and forth (the language must survive). Then the UI adoption round (math channel + statistics panel), 1.5 History/Segmented, 1.6 Session container.
 
 ---
+
+## Session 3.120 — 2026-09-19 — "R102b: two compile fixes — Uri and PixelsPerDip"
+
+**The R102 build failed on the user machine with two independent misses, both mine:**
+1. **`Uri`/`UriKind` not found** — `LanguageHelper.cs` carried only the WPF usings; `Uri` lives in `System`. The App project could not compile. Fix: `using System;` added. (The sandbox has no C# compiler — using-audits are the static checks' job and this one predates check coverage for it.)
+2. **`FormattedText` obsolete ×4** — all four constructions in `TimelineStrip.cs` used the 6-argument constructor; WPF marks it obsolete in favour of the PixelsPerDip override (per-monitor DPI correctness). Fix: a single `MakeText(text, typeface, size, brush)` helper carrying the 7-argument form, `_pixelsPerDip` refreshed from `VisualTreeHelper.GetDpi(this)` at every render (picks up per-monitor DPI moves; no OnDpiChanged signature risk). All four call sites now go through the helper — a grep confirms exactly one raw constructor left in the whole tree (inside the helper) and zero FormattedText uses anywhere else.
+
+No behaviour change anywhere — compile-only fixes. Static **26/26**, verify71 green (tag → R102b). **Clean-rebuild guide stands: close the exe → delete bin/obj under all five src projects (or Clean Solution) → Rebuild x64 → Run; expecting 1052/0.**
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
