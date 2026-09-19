@@ -24,6 +24,13 @@
 // Variables: t (seconds), n (sample index), fs (sample rate).
 // Constants: pi, e.   Functions: sin cos tan asin acos atan atan2 abs sign
 // sqrt exp ln log10 pow floor ceil round min max clamp square sinc.
+// R100 (Epoch 1.3): CHANNEL variables — a Parser may carry a channel-name
+// set; an identifier naming a channel (CH1, CH2, ...) resolves to that
+// channel's value at the current sample (MathEngine's formula engine).
+// Without a channel set the old behaviour stands: a channel name is the
+// documented "unknown identifier" error. The reserved names t/n/fs/pi/e
+// always win over a channel of the same name (MathEngine rejects such
+// channel names up front).
 // =====================================================================
 
 using System;
@@ -49,7 +56,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (expression == null) throw new FormatException("Expression is null.");
             List<Token> tokens = Tokenize(expression);
             Node root = new Parser(tokens).ParseRoot();
-            return root.Evaluate(t, n, fs);
+            return root.Evaluate(t, n, fs, null);
         }
 
         /// <summary>Non-throwing variant: false + a plain-language error on failure.</summary>
@@ -71,6 +78,68 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>
+        /// R100 (Epoch 1.3): evaluate with CHANNEL variables — an identifier
+        /// naming a channel resolves to channelValues[index] (the sample the
+        /// caller is standing on). Parse once per call.
+        /// </summary>
+        public static double Evaluate(string expression, double t, double n, double fs,
+            string[] channelNames, double[] channelValues)
+        {
+            if (expression == null) throw new FormatException("Expression is null.");
+            if (channelNames == null || channelValues == null
+                || channelNames.Length != channelValues.Length)
+            {
+                throw new ArgumentException("Channel names and values must be parallel non-null arrays.");
+            }
+            List<Token> tokens = Tokenize(expression);
+            Node root = new Parser(tokens, channelNames).ParseRoot();
+            return root.Evaluate(t, n, fs, channelValues);
+        }
+
+        /// <summary>
+        /// R100: sample an expression over channel DATA — entry i evaluates
+        /// with every channel's i-th sample, t = i/fs, n = i. Every row must
+        /// hold exactly 'count' samples (no silent zero-fill — a short row is
+        /// an error). Parse once, evaluate per sample.
+        /// </summary>
+        public static double[] SampleChannels(string expression, string[] channelNames,
+            double[][] channelData, double sampleRateHz, int count)
+        {
+            if (expression == null) throw new FormatException("Expression is null.");
+            if (channelNames == null || channelData == null
+                || channelNames.Length != channelData.Length)
+            {
+                throw new ArgumentException("Channel names and data must be parallel non-null arrays.");
+            }
+            if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0)
+            {
+                throw new ArgumentException("Sample rate must be positive.");
+            }
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            foreach (double[] row in channelData)
+            {
+                if (row == null || row.Length != count)
+                {
+                    throw new ArgumentException("Every channel row must hold exactly "
+                        + count.ToString(CultureInfo.InvariantCulture) + " samples.");
+                }
+            }
+            List<Token> tokens = Tokenize(expression);
+            Node root = new Parser(tokens, channelNames).ParseRoot();
+            var values = new double[channelData.Length];
+            var table = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                for (int c = 0; c < channelData.Length; c++)
+                {
+                    values[c] = channelData[c][i];
+                }
+                table[i] = root.Evaluate(i / sampleRateHz, i, sampleRateHz, values);
+            }
+            return table;
+        }
+
+        /// <summary>
         /// Sample an expression into a table: entry i is the expression with
         /// t = i/fs and n = i. Sample rate must be positive; count >= 0.
         /// </summary>
@@ -86,7 +155,7 @@ namespace Enf.OcsFFT.Core.Signals
             var table = new double[count];
             for (int i = 0; i < count; i++)
             {
-                table[i] = root.Evaluate(i / sampleRateHz, i, sampleRateHz);
+                table[i] = root.Evaluate(i / sampleRateHz, i, sampleRateHz, null);
             }
             return table;
         }
@@ -189,21 +258,24 @@ namespace Enf.OcsFFT.Core.Signals
         // ------------------------------------------------------------------
         private abstract class Node
         {
-            public abstract double Evaluate(double t, double n, double fs);
+            public abstract double Evaluate(double t, double n, double fs, double[] channels);
         }
 
         private sealed class NumberNode : Node
         {
             private readonly double _value;
             public NumberNode(double value) { _value = value; }
-            public override double Evaluate(double t, double n, double fs) { return _value; }
+            public override double Evaluate(double t, double n, double fs, double[] channels)
+            {
+                return _value;
+            }
         }
 
         private sealed class VarNode : Node
         {
             private readonly int _kind;   // 0 = t, 1 = n, 2 = fs
             public VarNode(int kind) { _kind = kind; }
-            public override double Evaluate(double t, double n, double fs)
+            public override double Evaluate(double t, double n, double fs, double[] channels)
             {
                 switch (_kind)
                 {
@@ -214,13 +286,31 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        private sealed class ChannelNode : Node
+        {
+            private readonly int _index;
+            public ChannelNode(int index) { _index = index; }
+            public override double Evaluate(double t, double n, double fs, double[] channels)
+            {
+                if (channels == null || _index >= channels.Length)
+                {
+                    // Unreachable through the public API (the parser only
+                    // builds this node when a channel set was supplied);
+                    // defensive: never a silent zero.
+                    throw new FormatException("Unknown channel index "
+                        + _index.ToString(CultureInfo.InvariantCulture) + ".");
+                }
+                return channels[_index];
+            }
+        }
+
         private sealed class NegNode : Node
         {
             private readonly Node _child;
             public NegNode(Node child) { _child = child; }
-            public override double Evaluate(double t, double n, double fs)
+            public override double Evaluate(double t, double n, double fs, double[] channels)
             {
-                return -_child.Evaluate(t, n, fs);
+                return -_child.Evaluate(t, n, fs, channels);
             }
         }
 
@@ -230,10 +320,10 @@ namespace Enf.OcsFFT.Core.Signals
             private readonly Node _left;
             private readonly Node _right;
             public BinaryNode(char op, Node left, Node right) { _op = op; _left = left; _right = right; }
-            public override double Evaluate(double t, double n, double fs)
+            public override double Evaluate(double t, double n, double fs, double[] channels)
             {
-                double a = _left.Evaluate(t, n, fs);
-                double b = _right.Evaluate(t, n, fs);
+                double a = _left.Evaluate(t, n, fs, channels);
+                double b = _right.Evaluate(t, n, fs, channels);
                 switch (_op)
                 {
                     case '+': return a + b;
@@ -251,13 +341,13 @@ namespace Enf.OcsFFT.Core.Signals
             private readonly string _name;
             private readonly Node[] _args;
             public CallNode(string name, Node[] args) { _name = name; _args = args; }
-            public override double Evaluate(double t, double n, double fs)
+            public override double Evaluate(double t, double n, double fs, double[] channels)
             {
                 // Arity was validated at parse time; evaluate once per arg.
                 var values = new double[_args.Length];
                 for (int i = 0; i < _args.Length; i++)
                 {
-                    values[i] = _args[i].Evaluate(t, n, fs);
+                    values[i] = _args[i].Evaluate(t, n, fs, channels);
                 }
                 switch (_name)
                 {
@@ -322,8 +412,15 @@ namespace Enf.OcsFFT.Core.Signals
         {
             private readonly List<Token> _tokens;
             private int _pos;
+            private readonly string[] _channels;   // R100: null = no channel variables
 
-            public Parser(List<Token> tokens) { _tokens = tokens; }
+            public Parser(List<Token> tokens) { _tokens = tokens; _channels = null; }
+
+            public Parser(List<Token> tokens, string[] channelNames)
+            {
+                _tokens = tokens;
+                _channels = channelNames;
+            }
 
             private Token Current { get { return _tokens[_pos]; } }
 
@@ -423,6 +520,13 @@ namespace Enf.OcsFFT.Core.Signals
                         case "pi": return new NumberNode(Math.PI);
                         case "e": return new NumberNode(Math.E);
                         default:
+                            if (_channels != null)
+                            {
+                                for (int c = 0; c < _channels.Length; c++)
+                                {
+                                    if (_channels[c] == name) return new ChannelNode(c);
+                                }
+                            }
                             throw new FormatException("Unknown identifier '" + name + "' at position "
                                 + (pos + 1) + ".");
                     }

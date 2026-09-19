@@ -8571,4 +8571,174 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Epoch 1.3 (R100): the MATH ENGINE — channel formulas over the
+    // generalized ExpressionEvaluator (CH identifiers as per-sample
+    // variables) + the MA / one-pole RC LPF / HPF / BPF filters. The RC
+    // goldens below were derived from a Python mirror of the EXACT
+    // recursion (a = 1 - exp(-2*pi*fc/fs), y[0] = x[0]) BEFORE this
+    // suite was written — the R96 rule; MA goldens are hand-derived.
+    // ====================================================================
+    internal static class MathEngineTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Math engine (E1.3)");
+
+            // ---- channel formulas (exact arithmetic goldens) ------------
+            var ch1 = new double[] { 1, 2, 3 };
+            var ch2 = new double[] { 10, 20, 30 };
+            var channels = new Dictionary<string, double[]> { { "CH1", ch1 }, { "CH2", ch2 } };
+            const double Fs = 1000.0;
+
+            double[] sum = MathEngine.Evaluate("CH1 + CH2", channels, Fs);
+            SelfTest.Check(sum.Length == 3 && sum[0] == 11 && sum[1] == 22 && sum[2] == 33,
+                "formula: CH1 + CH2 -> [11, 22, 33] (exact)",
+                string.Join(",", sum));
+
+            double[] diff = MathEngine.Evaluate("abs(CH1 - CH2)", channels, Fs);
+            double[] prod = MathEngine.Evaluate("CH1 * CH2", channels, Fs);
+            double[] ratio = MathEngine.Evaluate("CH1 / CH2", channels, Fs);
+            SelfTest.Check(diff[0] == 9 && diff[1] == 18 && diff[2] == 27
+                && prod[0] == 10 && prod[1] == 40 && prod[2] == 90
+                && ratio[0] == 0.1 && ratio[1] == 0.1 && ratio[2] == 0.1,
+                "formula: abs(CH1-CH2) / CH1*CH2 / CH1/CH2 (the full roadmap op set)",
+                "diff " + string.Join(",", diff) + " · prod " + string.Join(",", prod));
+
+            double[] scal = MathEngine.Evaluate("sqrt(CH1)", channels, Fs);
+            double[] sq = MathEngine.Evaluate("square(CH2)", channels, Fs);
+            SelfTest.Check(scal[0] == 3 && scal[1] == 4 && scal[2] == 5
+                && sq[0] == 100 && sq[1] == 400 && sq[2] == 900,
+                "formula: sqrt(CH1) -> [3, 4, 5] and square(CH2) (functions over channels)");
+
+            double[] mixed = MathEngine.Evaluate("CH1 + n", channels, Fs);
+            SelfTest.Check(mixed[0] == 1 && mixed[1] == 3 && mixed[2] == 5,
+                "formula: CH1 + n — the sample-index variable still works beside channels");
+
+            double[] extremes = MathEngine.Evaluate("max(CH1, CH2) * 2 - min(CH1, CH2)", channels, Fs);
+            SelfTest.Check(extremes[0] == 19 && extremes[1] == 38 && extremes[2] == 57,
+                "formula: max/min over channels compose");
+
+            double[] constant = MathEngine.Evaluate("2", channels, Fs);
+            SelfTest.Check(constant.Length == 3 && constant[0] == 2 && constant[1] == 2 && constant[2] == 2,
+                "formula: a channel-free expression takes the channel length (constant trace)");
+
+            // ---- evaluator back-compat + honest errors ------------------
+            SelfTest.CheckThrows<FormatException>(delegate
+            {
+                ExpressionEvaluator.Evaluate("CH1", 0, 0, 1);
+            }, "back-compat: the 3-arg Evaluate has NO channels — 'CH1' is the documented unknown identifier");
+            SelfTest.CheckThrows<FormatException>(delegate
+            {
+                MathEngine.Evaluate("CH3 + CH1", channels, Fs);
+            }, "error: an unknown channel name (CH3) is a positioned FormatException");
+
+            var reserved = new Dictionary<string, double[]> { { "t", new double[] { 1, 2, 3 } } };
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MathEngine.Evaluate("t", reserved, Fs);
+            }, "error: a channel named 't' is rejected (reserved — it would be shadowed)");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MathEngine.Evaluate("CH1 + CH2",
+                    new Dictionary<string, double[]> { { "CH1", ch1 }, { "CH2", new double[] { 1, 2 } } }, Fs);
+            }, "error: channels must share ONE length (no silent truncation)");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MathEngine.Evaluate("CH1", new Dictionary<string, double[]>(), Fs);
+            }, "error: at least one channel is required");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MathEngine.Evaluate("CH1", channels, 0.0);
+            }, "error: the sample rate must be positive");
+
+            // ---- moving average (hand-derived goldens) -------------------
+            double[] ramp = { 1, 2, 3, 4 };
+            double[] ma3 = MathEngine.MovingAverage(ramp, 3);
+            SelfTest.Check(ma3.Length == 4 && ma3[0] == 1.5 && ma3[1] == 2 && ma3[2] == 3 && ma3[3] == 3.5,
+                "MA: centered w=3 over [1,2,3,4] -> [1.5, 2, 3, 3.5] (partial windows at the edges)",
+                string.Join(",", ma3));
+            double[] ma1 = MathEngine.MovingAverage(ramp, 1);
+            SelfTest.Check(ma1[0] == 1 && ma1[1] == 2 && ma1[2] == 3 && ma1[3] == 4,
+                "MA: w=1 is the identity");
+            double[] ma5 = MathEngine.MovingAverage(new double[] { 1, 2, 3, 4, 5 }, 5);
+            SelfTest.Check(ma5[0] == 2 && ma5[1] == 2.5 && ma5[2] == 3 && ma5[3] == 3.5 && ma5[4] == 4,
+                "MA: w=5 over [1..5] -> [2, 2.5, 3, 3.5, 4]");
+            double[] maWide = MathEngine.MovingAverage(new double[] { 1, 2, 3 }, 9);
+            SelfTest.Check(maWide[0] == 2 && maWide[1] == 2 && maWide[2] == 2,
+                "MA: w >= n yields the whole-array mean everywhere");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MathEngine.MovingAverage(ramp, 0);
+            }, "MA: a zero window is rejected");
+
+            // ---- RC filters (Python-mirror goldens, rel 1e-9) -----------
+            var step = new double[100];
+            for (int i = 1; i < step.Length; i++) step[i] = 1.0;
+            double[] lpf = MathEngine.LowPass(step, 1000.0, 100000.0);
+            SelfTest.Check(lpf[0] == 0.0
+                && Near(lpf[1], 0.06089863257570738) && Near(lpf[2], 0.11808862170182374)
+                && Near(lpf[50], 0.9567860817362276) && Near(lpf[99], 0.9980114577653849),
+                "LPF: one-pole RC step response @1 kHz/100 kS/s matches the mirror (a = 0.06089863…, y[99] = 0.99801…)",
+                "y1=" + lpf[1].ToString("R", CultureInfo.InvariantCulture)
+                    + " y50=" + lpf[50].ToString("R", CultureInfo.InvariantCulture)
+                    + " y99=" + lpf[99].ToString("R", CultureInfo.InvariantCulture));
+
+            var flat = new double[64];
+            for (int i = 0; i < flat.Length; i++) flat[i] = 5.0;
+            double[] lpfFlat = MathEngine.LowPass(flat, 1000.0, 100000.0);
+            double[] hpfFlat = MathEngine.HighPass(flat, 1000.0, 100000.0);
+            double[] bpfFlat = MathEngine.BandPass(flat, 500.0, 2000.0, 100000.0);
+            bool flatOk = true;
+            for (int i = 0; i < flat.Length; i++)
+            {
+                if (lpfFlat[i] != 5.0 || hpfFlat[i] != 0.0 || bpfFlat[i] != 0.0) flatOk = false;
+            }
+            SelfTest.Check(flatOk,
+                "filters: DC passes the LPF EXACTLY (5 -> 5) and is removed to EXACTLY 0 by HPF and BPF");
+
+            double[] hpf = MathEngine.HighPass(step, 1000.0, 100000.0);
+            SelfTest.Check(hpf[0] == 0.0 && Near(hpf[1], 1.0 - 0.06089863257570738),
+                "HPF: the exact complement of the LPF (y[1] = 1 - a = 0.93910136…)",
+                "hpf1=" + hpf[1].ToString("R", CultureInfo.InvariantCulture));
+
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MathEngine.LowPass(step, 50000.0, 100000.0);
+            }, "LPF: a cutoff at Nyquist is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MathEngine.LowPass(step, 0.0, 100000.0);
+            }, "LPF: a zero cutoff is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                MathEngine.BandPass(step, 2000.0, 500.0, 100000.0);
+            }, "BPF: an inverted band is rejected");
+
+            // ---- a composed chain ----------------------------------------
+            double[] chain = MathEngine.MovingAverage(
+                MathEngine.BandPass(MathEngine.Evaluate("CH1 * CH2", channels, Fs), 100.0, 400.0, 1000.0), 3);
+            bool chainOk = chain.Length == 3;
+            for (int i = 0; chainOk && i < chain.Length; i++)
+            {
+                if (double.IsNaN(chain[i]) || double.IsInfinity(chain[i])) chainOk = false;
+            }
+            SelfTest.Check(chainOk,
+                "chain: formula -> BPF -> MA composes; length preserved, every output finite",
+                chainOk ? "len " + chain.Length : "bad output");
+
+            // ---- the defensive row-length check ---------------------------
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                ExpressionEvaluator.SampleChannels("CH1", new[] { "CH1", "CH2" },
+                    new double[][] { new double[] { 1, 2, 3 }, new double[] { 1, 2 } }, 1000.0, 3);
+            }, "defensive: SampleChannels rejects a short row (no silent zero-fill)");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
+
 }
