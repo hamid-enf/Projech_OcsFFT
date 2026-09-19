@@ -2551,6 +2551,12 @@ Static **30/30**, verify71 green (tag → R104b). **Rebuild clean and Run — th
 Static **30/30**, verify71 green (tag → R104c). **If any error remains after a clean rebuild, paste the tail of `%APPDATA%\ENF\OcsFFT\logs\ocsfft-2026-09-19.log` (or the portable `logs\` beside the exe) — the stack trace pinpoints the site in one line.**
 
 ---
+
+## Session 3.127 — 2026-09-19 — "R104d: the overview colour array — catch #13, the real first-Apply error"
+
+**ENF reported the first-Apply error persisted after R104c (one "Index was outside the bounds of the array" dialog, then everything works; the app never dies).** Found by reading the code path unique to the first data ever drawn on line 5: the overview envelope pass (`RedrawOverviewEnvelope`) indexes **`OverviewLineColors[line]` — an array that still held FIVE colours** (CH1..CH4 + the reference); the math channel had none. The one-shot mechanics match every reported detail: the first Apply puts data on line 5 → `UpdateNavRegion`'s signature changes (line 5's totals 0→N) → `_overviewDirty` → the next 250 ms timer tick redraws the envelope → `OverviewLineColors[5]` throws ONCE (global handler → the dialog) → the dirty flag was already consumed → with no new data the signature goes quiet → no further redraws → no further errors; a second Apply changes nothing (same totals → same signature → never dirty). **Fix: the sixth colour — the math violet (B48CFF), matching Line5's stroke.** Permanent check **#31**: in any Charting view with a LineCount/LaneCount constant, every static `*LineColors*`/`*LaneColors*` array must hold exactly that many entries (the DigitalLaneChart passes with its 16-lane array if it has one). Static **31/31**, verify71 green (tag → R104d). Rebuild clean — the dialog is gone; the overview minimap now also shows the violet math envelope.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

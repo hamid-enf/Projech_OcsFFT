@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.Core
     public static class BuildInfo
     {
         /// <summary>Human-readable build tag — shown in the UI and the self-test header.</summary>
-        public const string Tag = "R104c · 2026-09-19 · UI adoption · per-line FIFO fallback + rolling math discipline";
+        public const string Tag = "R104d · 2026-09-19 · UI adoption · overview math colour (catch #13) · checks 31";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";

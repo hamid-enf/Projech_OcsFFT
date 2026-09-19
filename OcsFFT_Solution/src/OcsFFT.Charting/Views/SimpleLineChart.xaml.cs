@@ -680,11 +680,17 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Brush ViewportFill = MakeFrozen(0x30, 0xFF, 0x7A, 0x00);
         private static readonly Brush ViewportStroke = MakeFrozen(0xFF, 0xFF, 0x7A, 0x00);
 
+        // R104d (catch #13): SIX colours — R104 added line 5 (the math
+        // channel) but this array kept five: the FIRST data on line 5 made
+        // the overview envelope pass index OverviewLineColors[5] and throw
+        // exactly ONCE (the signature changed -> one redraw -> throw; then
+        // the signature went quiet -> no more redraws -> "second Apply is
+        // fine"). The sixth entry is the math violet, matching Line5.
         private static readonly Color[] OverviewLineColors =
         {
             Color.FromRgb(0xFF, 0x7A, 0x00), Color.FromRgb(0x00, 0xC8, 0xD8),
             Color.FromRgb(0x7A, 0xC8, 0x20), Color.FromRgb(0xFF, 0x3D, 0xA8),
-            Color.FromRgb(0x9A, 0xA0, 0xAE)
+            Color.FromRgb(0x9A, 0xA0, 0xAE), Color.FromRgb(0xB4, 0x8C, 0xFF)
         };
 
         private static Brush MakeFrozen(byte a, byte r, byte g, byte b)

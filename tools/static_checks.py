@@ -1066,6 +1066,31 @@ def check_chart_line_arrays():
     return problems
 
 
+def check_chart_side_arrays():
+    # R104d's failure: a per-LINE colour array (indexed by the overview's
+    # line loop) kept its old length when LineCount grew. Rule: in a Charting
+    # view with a LineCount/LaneCount constant, every static array whose name
+    # carries LineColors/LaneColors must hold exactly that many entries.
+    problems = []
+    charting_views = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views")
+    for name in sorted(os.listdir(charting_views)):
+        if not name.endswith(".cs"):
+            continue
+        code = read_text(os.path.join(charting_views, name)).decode("utf-8-sig")
+        for kind in ("Line", "Lane"):
+            const = re.search(r"\b" + kind + r"Count\s*=\s*(\d+)", code)
+            if not const:
+                continue
+            count = int(const.group(1))
+            for arr in re.finditer(
+                    r"(\w*" + kind + r"Colors\w*)\s*=\s*\{([^}]*)\}", code):
+                entries = len(re.findall(r"Color\.From\w+\s*\(", arr.group(2)))
+                if entries and entries != count:
+                    problems.append("%s: %s holds %d colours but %sCount = %d"
+                                    % (name, arr.group(1), entries, kind, count))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1097,6 +1122,7 @@ CHECKS = [
     ("no static access to instance members", check_static_instance_access),
     ("XAML event handlers resolve in code-behind", check_xaml_handlers_resolve),
     ("chart line/lane arrays match the XAML declarations", check_chart_line_arrays),
+    ("chart per-line/lane colour arrays match the count constant", check_chart_side_arrays),
 ]
 
 
