@@ -2530,6 +2530,16 @@ Static **29/29**, verify71 green (tag → R103). The stack is now as compile-cle
 **Next session should:** ENF rebuilds + runs (expect 1052/0) and hands on the math/stats panel; then 1.5 History Mode + Segmented Memory (rolling stats can ride the same gate then), 1.6 Session container.
 
 ---
+
+## Session 3.125 — 2026-09-19 — "R104b: the missing Line5 — catch #11, and a sandbox reset weathered"
+
+**ENF reported: Run in the oscilloscope errors heavily (especially Triggered) with repeated "Index was outside the bounds of the array"; self-test 1052/0 clean.** Root cause, fully mine, from R104: `SimpleLineChart.LineCount` was raised 5 → 6 and the `Line5` element added to the XAML — but the constructor's `_lines = new[] { Line0..Line4 }` array was left at FIVE elements. Every LineCount-bounded loop indexing `_lines` (ClearAll on every Run, the 4 Hz overview envelope pass, the math channel's own SetLineData/AppendStream) hit `_lines[5]` and threw; the global handlers kept the app alive, so it looked like an error storm. Triggered mode was worst because ClearAll/window rebuild runs per acquisition. The self-test could not see it: it is the WPF charting layer, outside Core coverage — which is exactly why the compile-class checks exist, and this one was structural, not syntactic.
+
+**Fix (one line):** `_lines` now carries `Line5`. **Check #30** ("chart line/lane arrays match the XAML declarations"): every Charting view declaring Line*/Lane* elements must have a matching LineCount/LaneCount constant AND every `new[]{…}` initializer must cover exactly the declared set — the DigitalLaneChart (16 lanes) passes the same check. Sandbox note: the sandbox reset mid-round (the documented sign: FileNotFoundError + HEAD=adb46fd); the branch was recovered verbatim from origin (`fetch` + `ff-only`, HEAD=9b44209) before the fix — nothing lost, every round had been pushed.
+
+Static **30/30**, verify71 green (tag → R104b). **Rebuild clean and Run — the storm is gone; the math channel and statistics panel should now work as described in 3.124.**
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

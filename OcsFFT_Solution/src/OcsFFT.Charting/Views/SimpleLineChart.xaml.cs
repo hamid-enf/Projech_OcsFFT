@@ -45,7 +45,11 @@ namespace Enf.OcsFFT.Charting.Views
         public SimpleLineChart()
         {
             InitializeComponent();
-            _lines = new[] { Line0, Line1, Line2, Line3, Line4 };
+            // R104b: Line5 INCLUDED — R104 raised LineCount to 6 but left
+            // this array at 5 elements: every LineCount-bounded loop
+            // (ClearAll per Run, the 4 Hz overview) indexed _lines[5] and
+            // threw (catch #11 — the user's 'Run errors heavily' report).
+            _lines = new[] { Line0, Line1, Line2, Line3, Line4, Line5 };
             _streamPosition = new long[LineCount];
 
             // R66: navigation wiring (axis echo detection + overview input)

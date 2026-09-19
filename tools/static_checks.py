@@ -1029,6 +1029,43 @@ def check_xaml_handlers_resolve():
     return problems
 
 
+def check_chart_line_arrays():
+    # R104b's failure: LineCount was raised and a XAML line added, but the
+    # code-behind's line ARRAY initializer was not. Now machine-checked:
+    # every Charting view whose XAML declares Line/Lane elements must have
+    # a matching count constant AND array initializers covering exactly
+    # the declared set.
+    problems = []
+    charting_views = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views")
+    for name in sorted(os.listdir(charting_views)):
+        if not name.endswith(".xaml"):
+            continue
+        xaml = read_text(os.path.join(charting_views, name)).decode("utf-8-sig")
+        declared = set(re.findall(r'x:Name="((?:Line|Lane)\d+)"', xaml))
+        if not declared:
+            continue
+        prefix = "Lane" if "Lane0" in declared else "Line"
+        cs_path = os.path.join(charting_views, name + ".cs")
+        if not os.path.exists(cs_path):
+            problems.append("%s declares %s elements but has no code-behind"
+                            % (name, prefix))
+            continue
+        code = read_text(cs_path).decode("utf-8-sig")
+        const = re.search(prefix + r"Count\s*=\s*(\d+)", code)
+        if const and int(const.group(1)) != len(declared):
+            problems.append("%s: %sCount=%s but the XAML declares %d %s elements"
+                            % (name, prefix, const.group(1), len(declared), prefix))
+        for init in re.finditer(r"new\s*\[\]\s*\{([^}]*\b" + prefix + r"\d+[^}]*)\}", code):
+            listed = set(re.findall(r"\b(" + prefix + r"\d+)\b", init.group(1)))
+            if listed != declared:
+                problems.append("%s: a %s-array initializer lists %s but the XAML "
+                                "declares %s (missing %s / unknown %s)"
+                                % (name, prefix, sorted(listed), sorted(declared),
+                                   sorted(declared - listed) or "-",
+                                   sorted(listed - declared) or "-"))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1059,6 +1096,7 @@ CHECKS = [
     ("BCL type uses carry their using", check_bcl_type_usings),
     ("no static access to instance members", check_static_instance_access),
     ("XAML event handlers resolve in code-behind", check_xaml_handlers_resolve),
+    ("chart line/lane arrays match the XAML declarations", check_chart_line_arrays),
 ]
 
 
