@@ -6104,6 +6104,7 @@ namespace Enf.OcsFFT.Core
             // ---- random fuzz: FuzzSeeds captures x 4 decoders ------------
             int exceptionsOrErrors = 0;
             int boundOrSpanProblems = 0;
+            string firstProblem = null;   // R88: the detail must NAME the failure
             long totalSamples = 0;
             var fuzzRandom = new Random(20260919);
             int firstRunRows = -1, secondRunRows = -1;
@@ -6124,9 +6125,17 @@ namespace Enf.OcsFFT.Core
                 for (int d = 0; d < decoders.Length; d++)
                 {
                     string problem = AuditDecode(decoders[d], capture, configs[d]);
-                    if (problem != null) exceptionsOrErrors++;
-                    if (problem != null && !problem.StartsWith("exception")
-                        && !problem.StartsWith("error"))
+                    if (problem == null) continue;
+                    if (firstProblem == null)
+                    {
+                        firstProblem = "seed " + seed + " " + decoders[d].Name + ": " + problem;
+                    }
+                    if (problem.StartsWith("exception") || problem.StartsWith("error")
+                        || problem.StartsWith("null"))
+                    {
+                        exceptionsOrErrors++;
+                    }
+                    else
                     {
                         boundOrSpanProblems++;
                     }
@@ -6145,10 +6154,12 @@ namespace Enf.OcsFFT.Core
                 "random fuzz: " + (FuzzSeeds * decoders.Length).ToString(CultureInfo.InvariantCulture)
                 + " decodes over " + totalSamples.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples — zero exceptions, zero errors",
-                exceptionsOrErrors.ToString(CultureInfo.InvariantCulture) + " problems");
+                exceptionsOrErrors.ToString(CultureInfo.InvariantCulture) + " problems"
+                + (firstProblem == null ? "" : " — " + firstProblem));
             SelfTest.Check(boundOrSpanProblems == 0,
                 "random fuzz: outputs bounded, spans inside the capture, lanes in range",
-                boundOrSpanProblems.ToString(CultureInfo.InvariantCulture) + " problems");
+                boundOrSpanProblems.ToString(CultureInfo.InvariantCulture) + " problems"
+                + (firstProblem == null ? "" : " — " + firstProblem));
             SelfTest.Check(firstRunRows == secondRunRows && firstRunText == secondRunText,
                 "determinism: the seed-11 capture decodes identically twice");
 
@@ -6274,10 +6285,16 @@ namespace Enf.OcsFFT.Core
                 var words = new uint[4096];
                 for (int i = 0; i < words.Length; i++) words[i] = (uint)triggerRandom.Next();
                 var capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount);
+                // R88: qualify 1..4 random lanes (the rest X) — a 16-lane
+                // random pattern almost never matches, and ENF's run verified
+                // 0 matches (the bit-by-bit check never executed). 1..4 lanes
+                // makes real matches occur so the verifier does its job.
                 var pattern = new LogicPattern();
-                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                int qualified = 1 + triggerRandom.Next(4);
+                for (int q = 0; q < qualified; q++)
                 {
-                    pattern.SetLane(lane, (LogicQualifier)triggerRandom.Next(5));
+                    pattern.SetLane(triggerRandom.Next(ChannelCatalog.DigitalInputCount),
+                        (LogicQualifier)triggerRandom.Next(5));
                 }
                 if (pattern.IsEmpty) pattern.SetLane(0, LogicQualifier.High);
                 try
@@ -6353,7 +6370,13 @@ namespace Enf.OcsFFT.Core
             }
             if (result == null) return "null result";
             if (result.Error != null) return "error: " + result.Error;
-            double span = (capture.SampleCount - 1) / capture.SampleRateHz;
+            // R88: the honest span bound is SampleCount / fs — the capture
+            // covers [0, n/fs) of signal time, and a row whose last bit ends
+            // EXACTLY on the final boundary legitimately carries
+            // EndSeconds = n/fs. The R87 audit used (n-1)/fs (the last
+            // SAMPLE's time) and false-flagged such a frame: ENF's run saw
+            // exactly one "1 problems" across both counters.
+            double span = capture.SampleCount / capture.SampleRateHz;
             if (result.Rows.Count > capture.SampleCount) return "rows unbounded";
             if (result.Annotations.Count > capture.SampleCount) return "annotations unbounded";
             for (int i = 0; i < result.Rows.Count; i++)
@@ -6382,17 +6405,20 @@ namespace Enf.OcsFFT.Core
         /// <summary>Verify a pattern match at sample s directly from the words.</summary>
         private static bool PatternHoldsAt(uint[] words, LogicPattern pattern, int s)
         {
-            if (s <= 0) return false;   // edge qualifiers need a predecessor
+            if (s < 0) return false;
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
                 LogicQualifier q = pattern.QualifierOf(lane);
                 if (q == LogicQualifier.Ignore) continue;
                 int level = (int)((words[s] >> lane) & 1u);
-                int previous = (int)((words[s - 1] >> lane) & 1u);
+                // R88: sample 0 has no predecessor — a LEVEL qualifier may
+                // match there (Find's documented contract: level patterns can
+                // match at the search start) but an EDGE never can.
+                int previous = s > 0 ? (int)((words[s - 1] >> lane) & 1u) : -1;
                 if (q == LogicQualifier.Low && level != 0) return false;
                 if (q == LogicQualifier.High && level != 1) return false;
-                if (q == LogicQualifier.Rising && !(previous == 0 && level == 1)) return false;
-                if (q == LogicQualifier.Falling && !(previous == 1 && level == 0)) return false;
+                if (q == LogicQualifier.Rising && !(s > 0 && previous == 0 && level == 1)) return false;
+                if (q == LogicQualifier.Falling && !(s > 0 && previous == 1 && level == 0)) return false;
             }
             return true;
         }

@@ -2214,6 +2214,24 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.103 — 2026-09-19 — "R88: the audit audits itself — span bound off by one sample"
+
+**The ENF run of R87: 873/2 — both failures in the random fuzz, each showing "1 problems".** The double-count was my own accounting (a span problem incremented both counters), so exactly ONE invariant violation across 96 decodes — and the invariant was MINE, not the decoders': I bounded row spans at `(n−1)/fs` (the last SAMPLE's time), but a frame whose final bit ends exactly on the capture boundary legitimately carries `EndSeconds = n/fs` — e.g. a UART frame starting 100 samples before the end at 10 samples/bit. Off by one sample; probability ~1% per decode; 96 decodes; hit once. The decoders were right.
+
+**Fixed in R88:**
+1. `AuditDecode`: span = `SampleCount / fs` (the capture covers [0, n/fs) of signal time). The (n−1)/fs story is in the comment.
+2. Failure details now NAME the failure: the fuzz loop keeps `firstProblem` ("seed S Decoder: invariant") and both check details print it — the R87 detail printed only a count, which blinded the diagnosis (the failing invariant was not even visible in ENF's paste).
+3. Counter categories are disjoint now (exception/error/null vs bounds/span).
+4. The trigger fuzz was a paper tiger: 16 random lane qualifiers never match (ENF's run: "0 matches" — the bit-by-bit verifier never executed). Now 1..4 random lanes qualify, so real matches occur and get verified. `PatternHoldsAt` correspondingly allows sample-0 LEVEL matches (Find's documented contract: level patterns may match at the search start) while edges still require a predecessor.
+
+**Process notes:** the sandbox reset mid-round (empty tree at the round start — the known recovery: fetch + ff-only; nothing was lost, R87 was already pushed). static_checks 23/23; verify71 green; BuildInfo → R88. Expected self-test: still **875/0** (20 checks, count unchanged).
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **875/0** (the two random-fuzz lines green; the trigger-fuzz line now reports a non-zero verified-match count).
+2. Arena: 8.3 (switch/overlap soak) or the UI smoke harness per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
