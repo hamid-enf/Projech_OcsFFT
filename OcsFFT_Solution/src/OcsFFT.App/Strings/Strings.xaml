@@ -26,4 +26,10 @@
     <sys:String x:Key="Str.MathHint">The math trace is computed on raw volts and drawn on line 5 at CH1's V/div; formula errors show in the status line.</sys:String>
     <sys:String x:Key="Str.Statistics">STATISTICS — A/B gate</sys:String>
     <sys:String x:Key="Str.StatsHint">Gated by the A/B time cursors over the raw window (triggered/file views; rolling follows in 1.5).</sys:String>
+    <sys:String x:Key="Str.Segmented">Segmented (sequence mode)</sys:String>
+    <sys:String x:Key="Str.SegHint">Run collects N trigger-aligned segments (same pre/post as the window) into the history, then stops. A segment cut short by Stop is kept and marked partial.</sys:String>
+    <sys:String x:Key="Str.HistoryBox">HISTORY · CAPTURES</sys:String>
+    <sys:String x:Key="Str.HistoryLoad">Load</sys:String>
+    <sys:String x:Key="Str.HistoryClear">Clear</sys:String>
+    <sys:String x:Key="Str.HistoryHint">Every triggered capture and every collected segment lands here — newest first, bounded ring, drops counted and never silent. Select an entry to load it into the view (stop the acquisition first). Channels that are disabled now are skipped on load. Rolling mode is continuous and is not recorded.</sys:String>
 </ResourceDictionary>

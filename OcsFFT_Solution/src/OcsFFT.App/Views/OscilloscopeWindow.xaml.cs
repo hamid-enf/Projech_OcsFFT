@@ -110,6 +110,16 @@ namespace Enf.OcsFFT.App.Views
         private volatile bool _stopTriggered;
         private volatile int _triggerGeneration;
         private Task _triggerTask;
+
+        // R106 (E1.5): history ring + segmented acquisition state. The two
+        // dictionaries carry per-entry provenance that the dense Core entry
+        // cannot: which scope channels the dense arrays map back to, and the
+        // trigger offset inside the window (for an honest t0 on reload).
+        private readonly HistoryStore _history = new HistoryStore(100);
+        private readonly Dictionary<int, int> _historyTriggerOffsets = new Dictionary<int, int>();
+        private readonly Dictionary<int, int[]> _historyChannelMap = new Dictionary<int, int[]>();
+        private bool _segmented;
+        private int _segmentCount = 8;
         private bool _singleShot;
         private int _captureCount;
         private int _trigChannel;
@@ -669,21 +679,30 @@ namespace Enf.OcsFFT.App.Views
             SelectOptionsTab(2);
         }
 
+        private void OnSelectTabHistory(object sender, RoutedEventArgs e)
+        {
+            SelectOptionsTab(3);
+        }
+
         private void SelectOptionsTab(int index)
         {
-            if (ChannelsTab == null) return;   // during InitializeComponent
+            if (ChannelsTab == null || TabHistory == null) return;   // during InitializeComponent
             ChannelsTab.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
             TriggerTab.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
             MeasureTab.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+            TabHistory.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+            if (index == 3) RefreshHistoryList();   // R106: rebuild on open
             TabChannelsButton.FontWeight = index == 0 ? FontWeights.Bold : FontWeights.Normal;
             TabTriggerButton.FontWeight = index == 1 ? FontWeights.Bold : FontWeights.Normal;
             TabMeasureButton.FontWeight = index == 2 ? FontWeights.Bold : FontWeights.Normal;
+            TabHistoryButton.FontWeight = index == 3 ? FontWeights.Bold : FontWeights.Normal;
             // R75: the themed accent underline (active tab).
             if (TabChannelsUnderline != null)
             {
                 TabChannelsUnderline.BorderBrush = index == 0 ? TabAccentBrush : Brushes.Transparent;
                 TabTriggerUnderline.BorderBrush = index == 1 ? TabAccentBrush : Brushes.Transparent;
                 TabMeasureUnderline.BorderBrush = index == 2 ? TabAccentBrush : Brushes.Transparent;
+                TabHistoryUnderline.BorderBrush = index == 3 ? TabAccentBrush : Brushes.Transparent;
             }
         }
 
@@ -904,6 +923,16 @@ namespace Enf.OcsFFT.App.Views
             _postSamples = (int)(window / 2);
             _preSamples = (int)(window - _postSamples);
 
+            // R106 (E1.5): segmented (sequence) acquisition settings.
+            _segmented = SegmentedCheck.IsChecked == true;
+            error = null;
+            _segmentCount = ParseInt(SegmentCountBox.Text, 8, 1, 10000, ref error, "segment count");
+            if (error != null)
+            {
+                ConfigHint.Text = error;
+                return;
+            }
+
             _triggerMode = true;
             _singleShot = single;
             _stopTriggered = false;
@@ -930,6 +959,22 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private void TriggerLoop(int generation)
+        {
+            if (_segmented)
+            {
+                // R106 (E1.5): sequence mode — one SegmentedCollector run.
+                RunSegmentedCapture(generation);
+            }
+            else
+            {
+                CollectTriggeredWindows(generation);
+            }
+            TriggerLoopTail(generation);
+        }
+
+        /// <summary>Normal triggered mode: one window per crossing, each
+        /// pushed to the history ring and displayed live.</summary>
+        private void CollectTriggeredWindows(int generation)
         {
             while (!_stopTriggered)
             {
@@ -965,11 +1010,13 @@ namespace Enf.OcsFFT.App.Views
 
                 TriggeredCaptureResult captured = result;
                 int capturedGeneration = generation;
+                PushCaptureHistory(result);   // R106: every triggered window lands in history
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (capturedGeneration == _triggerGeneration)
                     {
-                        DisplayTriggered(captured);
+                        DisplayTriggered(captured, true);
+                        RefreshHistoryList();
                     }
                 }));
 
@@ -979,7 +1026,11 @@ namespace Enf.OcsFFT.App.Views
                 }
                 System.Threading.Thread.Sleep(40); // re-arm pacing
             }
+        }
 
+        /// <summary>The shared post-run tail (Run button, status, busy report).</summary>
+        private void TriggerLoopTail(int generation)
+        {
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != _triggerGeneration) return; // a newer run owns the UI
@@ -990,14 +1041,17 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
-        private void DisplayTriggered(TriggeredCaptureResult result)
+        private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning)
         {
-            if (!_running || result == null || result.Windows == null)
+            // requireRunning=false is the R106 history-load path: the same
+            // pipeline (transform, ranges, cursors, math, stats) over a
+            // stored window while the scope is idle.
+            if ((requireRunning && !_running) || result == null || result.Windows == null)
             {
                 return;
             }
 
-            _captureCount++;
+            if (requireRunning) _captureCount++;
             ApplyGraticule();
             int display = DisplayMode;
             if (display == 1) ScopeChart.SetAxisAutoRange(true, true);
@@ -1078,6 +1132,306 @@ namespace Enf.OcsFFT.App.Views
             UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
             if (display == 0) DrawReference();   // stage 4.9: overlay on the triggered grid
             if (display == 0) DrawMath();        // R104: the math channel rides the same grid
+        }
+
+        // ------------------------------------------------------------------
+        // R106 (Epoch 1.5): SEGMENTED ACQUISITION — the scope side of the
+        // Core SegmentedCollector. One collector runs over the trigger
+        // channel; every OTHER channel rides a bounded queue of the last
+        // (pre+post) samples, so a completed segment [start..end] can be
+        // sliced out of each queue's tail (segment length is always <=
+        // pre+post — the collector guarantees that). Segments land in the
+        // history ring AND are displayed live through DisplayTriggered,
+        // so XY/persistence/math/statistics all work on them for free.
+        // ------------------------------------------------------------------
+        private void RunSegmentedCapture(int generation)
+        {
+            double fs = _sources[_trigChannel].SampleRateHz;
+            IStreamTrigger trigger = _trigType == 0
+                ? new EdgeStreamTrigger(_trigLevel, _trigEdge)
+                : BuildAdvancedTrigger(fs);
+            int pre = Math.Max(0, _preSamples);
+            int post = Math.Max(1, _postSamples);
+            var collector = new SegmentedCollector(trigger, pre, post, _segmentCount, 0, 0);
+            int channels = _sources.Length;
+            int windowLength = pre + post;
+            var queues = new Queue<double>[channels];
+            for (int ch = 0; ch < channels; ch++)
+            {
+                queues[ch] = ch == _trigChannel ? null : new Queue<double>(windowLength + 1);
+            }
+            long index = 0;
+            int pushed = 0;
+            const int ChunkSize = 4096;
+            while (!collector.Finished && !_stopTriggered)
+            {
+                var chunks = new double[channels][];
+                bool exhausted = false;
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    chunks[ch] = _sources[ch] != null ? _sources[ch].Generate(ChunkSize) : new double[0];
+                    if (ch == _trigChannel && chunks[ch].Length == 0) exhausted = true;
+                }
+                if (exhausted)
+                {
+                    collector.Stop("source exhausted");
+                    break;
+                }
+                int count = chunks[_trigChannel].Length;
+                for (int i = 0; i < count; i++)
+                {
+                    double sample = chunks[_trigChannel][i];
+                    for (int ch = 0; ch < channels; ch++)
+                    {
+                        if (queues[ch] != null && i < chunks[ch].Length)
+                        {
+                            EnqueueBounded(queues[ch], chunks[ch][i], windowLength);
+                        }
+                    }
+                    if (collector.Feed(index, sample))
+                    {
+                        PushSegmentHistory(collector, queues, pushed, generation);
+                        pushed++;
+                    }
+                    index++;
+                    if (collector.Finished) break;
+                }
+            }
+            if (_stopTriggered && !collector.Finished)
+            {
+                // Stop closes the in-flight segment; the collector KEEPS it
+                // (Complete = false) and the drain below pushes it — the
+                // "no silent loss" rule, end to end.
+                collector.Stop("user");
+            }
+            while (pushed < collector.SegmentCount)
+            {
+                PushSegmentHistory(collector, queues, pushed, generation);
+                pushed++;
+            }
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (generation != _triggerGeneration) return; // a newer run owns the UI
+                _lastTriggerStatus = "SEGMENTED — " + collector.SegmentCount.ToString(CultureInfo.InvariantCulture)
+                    + " segments · examined " + collector.Examined.ToString(CultureInfo.InvariantCulture)
+                    + " samples · " + (collector.StopReason ?? "stopped");
+                UpdateStatus();
+                RefreshHistoryList();
+            }));
+        }
+
+        /// <summary>Push one collected segment to history and display it.</summary>
+        private void PushSegmentHistory(SegmentedCollector collector, Queue<double>[] queues,
+            int segmentIndex, int generation)
+        {
+            AcquisitionSegment segment = collector.Segments()[segmentIndex];
+            int channels = _sources.Length;
+            var windows = new double[channels][];
+            windows[_trigChannel] = segment.Samples;   // exact, straight from the collector
+            for (int ch = 0; ch < channels; ch++)
+            {
+                if (ch == _trigChannel || _sources[ch] == null) continue;
+                double[] tail = QueueTail(queues[ch], segment.Samples.Length);
+                if (tail.Length > 0) windows[ch] = tail;
+            }
+            var dense = new List<double[]>();
+            var map = new List<int>();
+            for (int ch = 0; ch < channels; ch++)
+            {
+                if (windows[ch] != null)
+                {
+                    dense.Add(windows[ch]);
+                    map.Add(ch);
+                }
+            }
+            int offset = (int)Math.Min(int.MaxValue, Math.Max(0, segment.TriggerIndex - segment.StartIndex));
+            double fs = _sources[_trigChannel].SampleRateHz;
+            HistoryEntry entry = _history.Add(dense.ToArray(), fs,
+                "seg " + (segmentIndex + 1).ToString(CultureInfo.InvariantCulture)
+                    + "/" + _segmentCount.ToString(CultureInfo.InvariantCulture),
+                TriggerTypeName() + " CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+                    + " · T+" + offset.ToString(CultureInfo.InvariantCulture)
+                    + " · " + segment.Samples.Length.ToString(CultureInfo.InvariantCulture) + " smp"
+                    + (segment.Complete ? "" : " · partial"));
+            _historyChannelMap[entry.Id] = map.ToArray();
+            _historyTriggerOffsets[entry.Id] = offset;
+
+            var captured = new TriggeredCaptureResult
+            {
+                Windows = windows,
+                Triggered = true,
+                TriggerIndexInWindow = offset,
+                Examined = collector.Examined
+            };
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (generation != _triggerGeneration) return; // a newer run owns the UI
+                DisplayTriggered(captured, true);
+                RefreshHistoryList();
+            }));
+        }
+
+        /// <summary>Normal mode: store one triggered capture (never the
+        /// not-triggered tail — history holds acquisitions, not absence).</summary>
+        private void PushCaptureHistory(TriggeredCaptureResult result)
+        {
+            if (result == null || !result.Triggered || result.Windows == null) return;
+            var dense = new List<double[]>();
+            var map = new List<int>();
+            for (int ch = 0; ch < result.Windows.Length && ch < _sources.Length; ch++)
+            {
+                double[] window = result.Windows[ch];
+                if (window == null || window.Length == 0) continue;
+                dense.Add(window);
+                map.Add(ch);
+            }
+            if (dense.Count == 0 || result.Windows[_trigChannel] == null) return;
+            double fs = _sources[_trigChannel].SampleRateHz;
+            int offset = Math.Max(0, result.TriggerIndexInWindow);
+            HistoryEntry entry = _history.Add(dense.ToArray(), fs,
+                "capture #" + (_history.TotalAdded + 1).ToString(CultureInfo.InvariantCulture),
+                TriggerTypeName() + " CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+                    + " · T+" + offset.ToString(CultureInfo.InvariantCulture)
+                    + " · " + result.Windows[_trigChannel].Length.ToString(CultureInfo.InvariantCulture) + " smp");
+            _historyChannelMap[entry.Id] = map.ToArray();
+            _historyTriggerOffsets[entry.Id] = offset;
+        }
+
+        private static void EnqueueBounded(Queue<double> queue, double sample, int capacity)
+        {
+            queue.Enqueue(sample);
+            while (queue.Count > capacity) queue.Dequeue();
+        }
+
+        /// <summary>The LAST `count` items of the queue (fewer if it holds
+        /// fewer — e.g. a channel that exhausted early).</summary>
+        private static double[] QueueTail(Queue<double> queue, int count)
+        {
+            count = Math.Min(count, queue.Count);
+            var result = new double[count];
+            int skip = queue.Count - count;
+            int i = 0;
+            foreach (double value in queue)
+            {
+                if (skip > 0) { skip--; continue; }
+                if (i >= count) break;
+                result[i++] = value;
+            }
+            return result;
+        }
+
+        private string TriggerTypeName()
+        {
+            switch (_trigType)
+            {
+                case 1: return "pulse";
+                case 2: return "window";
+                case 3: return "runt";
+                default: return "edge";
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // R106 (Epoch 1.5): the HISTORY tab — the capture browser.
+        // ------------------------------------------------------------------
+        private void RefreshHistoryList()
+        {
+            if (HistorySummaryText == null) return;   // during InitializeComponent
+            HistorySummaryText.Text = _history.Summary();
+            if (TabHistory == null || TabHistory.Visibility != Visibility.Visible) return;
+            HistoryList.Items.Clear();
+            foreach (HistoryEntry entry in _history.Entries())
+            {
+                HistoryList.Items.Add(new HistoryRow(entry));
+            }
+        }
+
+        private void LoadHistoryEntry(HistoryEntry entry)
+        {
+            if (_running)
+            {
+                ConfigHint.Text = "Stop the acquisition to load history entries.";
+                return;
+            }
+            var windows = new double[_sources.Length][];
+            int[] map;
+            if (!_historyChannelMap.TryGetValue(entry.Id, out map)) map = new int[0];
+            for (int i = 0; i < entry.Channels.Length && i < map.Length; i++)
+            {
+                int ch = map[i];
+                if (ch >= 0 && ch < windows.Length) windows[ch] = entry.Channels[i];
+            }
+            int offset;
+            if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = 0;
+            _activeSampleRate = entry.SampleRateHz;
+            var result = new TriggeredCaptureResult
+            {
+                Windows = windows,
+                Triggered = true,
+                TriggerIndexInWindow = offset,
+                Examined = entry.Channels[0].Length
+            };
+            DisplayTriggered(result, false);
+            _lastTriggerStatus = "HISTORY #" + entry.Id.ToString(CultureInfo.InvariantCulture)
+                + " · " + entry.Label + " · " + FormatFrequency(entry.SampleRateHz);
+            UpdateStatus();
+        }
+
+        private void OnHistorySelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            HistoryRow row = HistoryList != null ? HistoryList.SelectedItem as HistoryRow : null;
+            if (row == null) return;
+            HistoryEntry entry = _history.ById(int.Parse(row.Id, CultureInfo.InvariantCulture));
+            if (entry == null)
+            {
+                ConfigHint.Text = "That entry has already been dropped by the history ring.";
+                return;
+            }
+            LoadHistoryEntry(entry);
+        }
+
+        private void OnHistoryLoadClick(object sender, RoutedEventArgs e)
+        {
+            HistoryRow row = HistoryList != null ? HistoryList.SelectedItem as HistoryRow : null;
+            if (row == null)
+            {
+                ConfigHint.Text = "Select a history entry first.";
+                return;
+            }
+            HistoryEntry entry = _history.ById(int.Parse(row.Id, CultureInfo.InvariantCulture));
+            if (entry == null)
+            {
+                ConfigHint.Text = "That entry has already been dropped by the history ring.";
+                return;
+            }
+            LoadHistoryEntry(entry);
+        }
+
+        private void OnHistoryClearClick(object sender, RoutedEventArgs e)
+        {
+            _history.Clear();
+            _historyTriggerOffsets.Clear();
+            _historyChannelMap.Clear();
+            RefreshHistoryList();
+            ConfigHint.Text = "History cleared.";
+        }
+
+        private sealed class HistoryRow
+        {
+            public string Id { get; private set; }
+            public string Time { get; private set; }
+            public string Rate { get; private set; }
+            public string Samples { get; private set; }
+            public string Label { get; private set; }
+
+            public HistoryRow(HistoryEntry entry)
+            {
+                Id = entry.Id.ToString(CultureInfo.InvariantCulture);
+                Time = entry.CapturedUtc.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+                Rate = FormatFrequency(entry.SampleRateHz);
+                Samples = entry.Channels[0].Length.ToString(CultureInfo.InvariantCulture) + " smp";
+                Label = entry.Label;
+            }
         }
 
         private bool TryBuildSources(out string error)
@@ -2983,6 +3337,22 @@ namespace Enf.OcsFFT.App.Views
             }
             if (error == null) error = "Invalid number for " + field + ": \"" + (text ?? "").Trim() + "\"";
             return fallback;
+        }
+
+        private static int ParseInt(string text, int fallback, int min, int max, ref string error, string field)
+        {
+            int value;
+            if (!int.TryParse((text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+                || value < min || value > max)
+            {
+                if (error == null)
+                {
+                    error = "Invalid " + field + " (whole number " + min.ToString(CultureInfo.InvariantCulture)
+                        + ".." + max.ToString(CultureInfo.InvariantCulture) + "): \"" + (text ?? "").Trim() + "\"";
+                }
+                return fallback;
+            }
+            return value;
         }
     }
 }
