@@ -138,6 +138,11 @@
                             ToolTip="Export the current data (rolling buffers / last triggered window / opened capture) as CSV or JSON." />
                     <Button x:Name="RefButton" Content="Ref…" MinWidth="60" Margin="6,0,0,0" Click="OnReferenceFile"
                             ToolTip="Overlay a saved .enfcap as the gray dashed reference trace. Click again to remove it." />
+                    <!-- R109 (E1.6): the whole workbench in one portable file. -->
+                    <Button Content="{DynamicResource Str.SessionSave}" MinWidth="104" Margin="12,0,0,0" Click="OnSaveSession"
+                            ToolTip="Save the workbench session (.enfsession): scope config, the whole capture history with provenance, and the measurement snapshot." />
+                    <Button Content="{DynamicResource Str.SessionOpen}" MinWidth="104" Margin="6,0,0,0" Click="OnOpenSession"
+                            ToolTip="Open a session (.enfsession): restores the scope config, refills the capture history and shows the newest capture." />
 
                     <!-- Stage 4.7: big-capture navigation — jump to a sample
                          index and load just that window from disk. -->

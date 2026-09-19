@@ -32,4 +32,6 @@
     <sys:String x:Key="Str.HistoryLoad">Load</sys:String>
     <sys:String x:Key="Str.HistoryClear">Clear</sys:String>
     <sys:String x:Key="Str.HistoryHint">Every triggered capture and every collected segment lands here — newest first, bounded ring, drops counted and never silent. Select an entry to load it into the view (stop the acquisition first). Channels that are disabled now are skipped on load. Rolling mode is continuous and is not recorded.</sys:String>
+<sys:String x:Key="Str.SessionSave">Save session…</sys:String>
+    <sys:String x:Key="Str.SessionOpen">Open session…</sys:String>
 </ResourceDictionary>

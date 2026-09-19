@@ -32,4 +32,6 @@
     <sys:String x:Key="Str.HistoryLoad">بارگذاری</sys:String>
     <sys:String x:Key="Str.HistoryClear">پاک‌کردن</sys:String>
     <sys:String x:Key="Str.HistoryHint">هر کپچرِ تریگرشده و هر سگمنتِ جمع‌شده اینجا می‌آید — جدیدترین اول، حلقهٔ کراندار، افت‌ها شمرده می‌شوند و هرگز خاموش نیست. برای بارگذاری، ورودی را انتخاب کنید (ابتدا اختیاری را متوقف کنید). کانال‌هایی که اکنون خاموش‌اند هنگام بارگذاری رد می‌شوند. حالت رولینگ پیوسته است و ثبت نمی‌شود.</sys:String>
+<sys:String x:Key="Str.SessionSave">ذخیرهٔ سشن…</sys:String>
+    <sys:String x:Key="Str.SessionOpen">بازکردن سشن…</sys:String>
 </ResourceDictionary>

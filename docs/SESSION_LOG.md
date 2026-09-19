@@ -2611,6 +2611,20 @@ Static **30/30**, verify71 green (tag → R104c). **If any error remains after a
 **Next session should:** R109 — the 1.6 App wiring (workbench Save/Open Session over the R107 container), closing Epoch 1. Then fa-IR sweep. ENF's next run confirms 1098/0.
 
 ---
+
+## Session 3.132 — 2026-09-19 — "R109: workbench session save/open — the 1.6 App wiring"
+
+**Straight continuation (user: "continue with precision and power"). App layer over the R107 container; no Core changes.**
+
+1. **Two buttons** in the scope's file-actions row (Save session… / Open session…, Str.* bilingual, tooltips documenting exactly what lands in the file). Both refuse while a run is active — a session is a stopped workbench.
+2. **Save** (`BuildSessionDocument`): config keys by convention (`ch1.enable` … `trig.level` … `math.active`; versioned by name, unknown keys survive round-trips — forward compatible); captures OLDEST-first (the ring is newest-first, the file is a timeline) with provenance riding the container as designed (channel names CH1..CH4 from the App channel map, TriggerIndex from the offset map); a live measurement snapshot (Vpp/mean/rms/frequency per channel, informational rows — deep analyses recompute from the restored data). AppTag = BuildInfo.Tag (verified PUBLIC — the App is a separate assembly).
+3. **Open** (`ApplySessionConfig` + the refill): strict load; config pushed back with per-key guards (a partial or newer-build session leaves defaults untouched); math re-arms via OnMathApply when it was active; history ring refilled under NEW ids (CHn names parsed back into the channel map, honest identity fallback); newest capture displayed through the same LoadHistoryEntry path; SESSION status line.
+4. Safety sweep before commit: all 44 Ch1-4 controls exist in XAML; every handler the XAML names exists (static #29); OnSourceSelectionChanged/OnAcquisitionConfigChanged only call ConfigChanged() — restore-time cascades are cheap and correct; braces 521/521; XAML well-formed; static **31/31**; verify71 green (tag → R109). Self-test unchanged: **expected 1098/0**.
+5. ENF run covers R105+R106+R107 Core checks plus this round's UI: free-run → a few triggered captures → Save session → reopen the app → Open session → config, history and the newest capture restored; history tab lists the session's captures; loading any of them redraws with stats/math.
+
+**Next session should:** ENF's confirming run (1098/0 + the session round-trip), then the golden capture corpus (A2 — .enfcap fixtures + a loader self-test; needs a csproj Content touch, so it gets its own careful round) to close 1.6, then the fa-IR sweep. Epoch 2 opens with 2.1 IAcquisitionDevice + the sensor-profile model (2.7) designed in from the start.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

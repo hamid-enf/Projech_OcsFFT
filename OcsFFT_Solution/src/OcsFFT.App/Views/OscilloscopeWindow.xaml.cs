@@ -1416,6 +1416,306 @@ namespace Enf.OcsFFT.App.Views
             ConfigHint.Text = "History cleared.";
         }
 
+        // ------------------------------------------------------------------
+        // R109 (Epoch 1.6): the App side of the .enfsession container —
+        // Save/Open on the scope workbench. Config keys are versioned by
+        // convention ("ch1.enable", "trig.level", ...); unknown keys survive
+        // round-trips untouched (Core carries, never interprets), and a
+        // session from a NEWER build simply leaves unknown keys alone here.
+        // ------------------------------------------------------------------
+        private void OnSaveSession(object sender, RoutedEventArgs e)
+        {
+            if (_running)
+            {
+                ConfigHint.Text = "Stop the acquisition before saving a session.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save workbench session",
+                Filter = "ENF session (*.enfsession)|*.enfsession|All files|*.*",
+                FileName = "workbench.enfsession"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                SessionFile.Save(dialog.FileName,
+                    BuildSessionDocument(Path.GetFileNameWithoutExtension(dialog.FileName)));
+                ConfigHint.Text = "Session saved: " + dialog.FileName;
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Session save failed: " + ex.Message;
+            }
+        }
+
+        private void OnOpenSession(object sender, RoutedEventArgs e)
+        {
+            if (_running)
+            {
+                ConfigHint.Text = "Stop the acquisition before opening a session.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Open workbench session",
+                Filter = "ENF session (*.enfsession)|*.enfsession|All files|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            SessionDocument document;
+            try
+            {
+                document = SessionFile.Load(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Session open failed: " + ex.Message;
+                return;
+            }
+
+            ApplySessionConfig(document.Config);
+
+            // Refill the history ring oldest-first (so the newest lands at
+            // index 0), rebuilding the App-side provenance under the NEW ids.
+            _history.Clear();
+            _historyTriggerOffsets.Clear();
+            _historyChannelMap.Clear();
+            foreach (SessionCapture capture in document.Captures)
+            {
+                int channels = capture.Channels.Length;
+                var map = new int[channels];
+                for (int c = 0; c < channels; c++)
+                {
+                    map[c] = Math.Min(c, 3);   // honest default: identity
+                    string name = capture.ChannelNames != null && c < capture.ChannelNames.Length
+                        ? capture.ChannelNames[c] : null;
+                    if (name != null && name.Length == 3 && name.StartsWith("CH", StringComparison.Ordinal))
+                    {
+                        int n = name[2] - '1';
+                        if (n >= 0 && n < 4) map[c] = n;
+                    }
+                }
+                HistoryEntry entry = _history.Add(capture.Channels, capture.SampleRateHz, capture.Label,
+                    capture.TriggerIndex >= 0
+                        ? "session · T+" + capture.TriggerIndex.ToString(CultureInfo.InvariantCulture)
+                        : "session");
+                _historyChannelMap[entry.Id] = map;
+                _historyTriggerOffsets[entry.Id] = capture.TriggerIndex;
+            }
+            RefreshHistoryList();
+            HistoryEntry mostRecent = _history.MostRecent;
+            if (mostRecent != null)
+            {
+                LoadHistoryEntry(mostRecent);
+            }
+            _lastTriggerStatus = "SESSION \"" + (document.Name.Length > 0 ? document.Name : "untitled") + "\" · "
+                + document.Captures.Count.ToString(CultureInfo.InvariantCulture) + " captures"
+                + (document.Results.Count > 0
+                    ? " · " + document.Results.Count.ToString(CultureInfo.InvariantCulture) + " results"
+                    : "");
+            UpdateStatus();
+            ConfigHint.Text = "Session loaded: " + dialog.FileName;
+        }
+
+        /// <summary>The whole workbench state, ready for SessionFile.Save.</summary>
+        private SessionDocument BuildSessionDocument(string name)
+        {
+            var document = new SessionDocument
+            {
+                Name = name ?? "",
+                AppTag = BuildInfo.Tag ?? ""
+            };
+            var config = document.Config;
+            SaveChannelConfig(config, 1, Ch1Enable, Ch1Shape, Ch1Freq, Ch1Amp, Ch1Offset, Ch1Duty, Ch1Noise, Ch1Vdiv, Ch1Position);
+            SaveChannelConfig(config, 2, Ch2Enable, Ch2Shape, Ch2Freq, Ch2Amp, Ch2Offset, Ch2Duty, Ch2Noise, Ch2Vdiv, Ch2Position);
+            SaveChannelConfig(config, 3, Ch3Enable, Ch3Shape, Ch3Freq, Ch3Amp, Ch3Offset, Ch3Duty, Ch3Noise, Ch3Vdiv, Ch3Position);
+            SaveChannelConfig(config, 4, Ch4Enable, Ch4Shape, Ch4Freq, Ch4Amp, Ch4Offset, Ch4Duty, Ch4Noise, Ch4Vdiv, Ch4Position);
+            config["sdiv"] = (int)Math.Round(SdivSlider.Value);
+            config["mode"] = ModeCombo.SelectedIndex;
+            config["rate"] = RateCombo.SelectedIndex;
+            config["autoscale"] = AutoScaleCheck.IsChecked == true;
+            config["trig.type"] = TrigTypeCombo.SelectedIndex;
+            config["trig.channel"] = TrigChannelCombo.SelectedIndex;
+            config["trig.edge"] = TrigEdgeCombo.SelectedIndex;
+            config["trig.level"] = ParseScalar(TrigLevelBox.Text);
+            config["trig.pulsecond"] = PulseCondCombo.SelectedIndex;
+            config["trig.pulsemin"] = ParseScalar(PulseMinBox.Text);
+            config["trig.pulsemax"] = ParseScalar(PulseMaxBox.Text);
+            config["trig.lower"] = ParseScalar(TrigLowerBox.Text);
+            config["trig.upper"] = ParseScalar(TrigUpperBox.Text);
+            config["trig.windowevent"] = WindowEventCombo.SelectedIndex;
+            config["trig.runtdir"] = RuntDirCombo.SelectedIndex;
+            config["segmented"] = SegmentedCheck.IsChecked == true;
+            config["segment.count"] = _segmentCount;
+            config["math.formula"] = MathFormulaBox.Text == null ? "" : MathFormulaBox.Text;
+            config["math.active"] = _mathFormula != null;
+
+            // Captures, OLDEST FIRST (the ring is newest-first; the file is a
+            // timeline). Provenance rides the channel names (CH1..CH4) and
+            // the trigger index — the container was designed for this.
+            List<HistoryEntry> entries = _history.Entries();
+            for (int i = entries.Count - 1; i >= 0; i--)
+            {
+                HistoryEntry entry = entries[i];
+                int[] map;
+                if (!_historyChannelMap.TryGetValue(entry.Id, out map))
+                {
+                    map = new int[entry.Channels.Length];
+                    for (int c = 0; c < map.Length; c++) map[c] = Math.Min(c, 3);
+                }
+                var names = new string[map.Length];
+                for (int c = 0; c < map.Length; c++)
+                {
+                    names[c] = "CH" + (map[c] + 1).ToString(CultureInfo.InvariantCulture);
+                }
+                int offset;
+                if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = -1;
+                document.Captures.Add(new SessionCapture
+                {
+                    Label = entry.Label,
+                    SampleRateHz = entry.SampleRateHz,
+                    CreatedUtc = entry.CapturedUtc,
+                    ChannelNames = names,
+                    Channels = entry.Channels,
+                    TriggerIndex = offset
+                });
+            }
+
+            // Results: the live measurement snapshot (informational rows —
+            // the deep analyses recompute from the restored captures).
+            double fs = _activeSampleRate;
+            for (int ch = 0; ch < _measurements.Length; ch++)
+            {
+                RunningMeasurements m = _measurements[ch];
+                if (m == null || m.Count <= 0) continue;
+                string channel = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
+                document.Results.Add(new SessionResult { Name = "Vpp", Channel = channel, Value = m.Vpp, Unit = "V" });
+                document.Results.Add(new SessionResult { Name = "mean", Channel = channel, Value = m.Mean, Unit = "V" });
+                document.Results.Add(new SessionResult { Name = "rms", Channel = channel, Value = m.Rms, Unit = "V" });
+                if (fs > 0)
+                {
+                    double freq = m.FrequencyHz(fs);
+                    if (!double.IsNaN(freq) && freq > 0)
+                    {
+                        document.Results.Add(new SessionResult { Name = "frequency", Channel = channel, Value = freq, Unit = "Hz" });
+                    }
+                }
+            }
+            return document;
+        }
+
+        /// <summary>Push the config back into the controls (unknown/partial
+        /// keys leave the defaults untouched — forward compatibility).</summary>
+        private void ApplySessionConfig(Dictionary<string, object> config)
+        {
+            RestoreChannelConfig(config, 1, Ch1Enable, Ch1Shape, Ch1Freq, Ch1Amp, Ch1Offset, Ch1Duty, Ch1Noise, Ch1Vdiv, Ch1Position);
+            RestoreChannelConfig(config, 2, Ch2Enable, Ch2Shape, Ch2Freq, Ch2Amp, Ch2Offset, Ch2Duty, Ch2Noise, Ch2Vdiv, Ch2Position);
+            RestoreChannelConfig(config, 3, Ch3Enable, Ch3Shape, Ch3Freq, Ch3Amp, Ch3Offset, Ch3Duty, Ch3Noise, Ch3Vdiv, Ch3Position);
+            RestoreChannelConfig(config, 4, Ch4Enable, Ch4Shape, Ch4Freq, Ch4Amp, Ch4Offset, Ch4Duty, Ch4Noise, Ch4Vdiv, Ch4Position);
+            if (config.ContainsKey("sdiv")) SdivSlider.Value = CfgDouble(config, "sdiv", 7);
+            if (config.ContainsKey("mode")) ModeCombo.SelectedIndex = (int)CfgDouble(config, "mode", 0);
+            if (config.ContainsKey("rate")) RateCombo.SelectedIndex = (int)CfgDouble(config, "rate", 1);
+            if (config.ContainsKey("autoscale")) AutoScaleCheck.IsChecked = CfgBool(config, "autoscale", false);
+            if (config.ContainsKey("trig.type")) TrigTypeCombo.SelectedIndex = (int)CfgDouble(config, "trig.type", 0);
+            if (config.ContainsKey("trig.channel")) TrigChannelCombo.SelectedIndex = (int)CfgDouble(config, "trig.channel", 0);
+            if (config.ContainsKey("trig.edge")) TrigEdgeCombo.SelectedIndex = (int)CfgDouble(config, "trig.edge", 0);
+            if (config.ContainsKey("trig.level")) TrigLevelBox.Text = CfgDouble(config, "trig.level", 0).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.pulsecond")) PulseCondCombo.SelectedIndex = (int)CfgDouble(config, "trig.pulsecond", 0);
+            if (config.ContainsKey("trig.pulsemin")) PulseMinBox.Text = CfgDouble(config, "trig.pulsemin", 0.0001).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.pulsemax")) PulseMaxBox.Text = CfgDouble(config, "trig.pulsemax", 0.001).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.lower")) TrigLowerBox.Text = CfgDouble(config, "trig.lower", 0.1).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.upper")) TrigUpperBox.Text = CfgDouble(config, "trig.upper", 0.7).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.windowevent")) WindowEventCombo.SelectedIndex = (int)CfgDouble(config, "trig.windowevent", 0);
+            if (config.ContainsKey("trig.runtdir")) RuntDirCombo.SelectedIndex = (int)CfgDouble(config, "trig.runtdir", 0);
+            if (config.ContainsKey("segmented")) SegmentedCheck.IsChecked = CfgBool(config, "segmented", false);
+            if (config.ContainsKey("segment.count"))
+            {
+                SegmentCountBox.Text = ((int)CfgDouble(config, "segment.count", 8)).ToString(CultureInfo.InvariantCulture);
+            }
+            if (config.ContainsKey("math.formula"))
+            {
+                MathFormulaBox.Text = CfgString(config, "math.formula", "CH1 + CH2");
+            }
+            if (config.ContainsKey("math.active") && CfgBool(config, "math.active", false))
+            {
+                OnMathApply(null, new RoutedEventArgs());   // re-arm the math channel
+            }
+        }
+
+        private static void SaveChannelConfig(Dictionary<string, object> config, int ch,
+            CheckBox enable, ComboBox shape, TextBox freq, TextBox amp, TextBox offset,
+            TextBox duty, TextBox noise, Slider vdiv, Slider position)
+        {
+            string p = "ch" + ch.ToString(CultureInfo.InvariantCulture) + ".";
+            config[p + "enable"] = enable.IsChecked == true;
+            config[p + "shape"] = shape.SelectedIndex;
+            config[p + "freq"] = ParseScalar(freq.Text);
+            config[p + "amp"] = ParseScalar(amp.Text);
+            config[p + "offset"] = ParseScalar(offset.Text);
+            config[p + "duty"] = ParseScalar(duty.Text);
+            config[p + "noise"] = ParseScalar(noise.Text);
+            config[p + "vdiv"] = (int)Math.Round(vdiv.Value);
+            config[p + "position"] = position.Value;
+        }
+
+        private static void RestoreChannelConfig(Dictionary<string, object> config, int ch,
+            CheckBox enable, ComboBox shape, TextBox freq, TextBox amp, TextBox offset,
+            TextBox duty, TextBox noise, Slider vdiv, Slider position)
+        {
+            string p = "ch" + ch.ToString(CultureInfo.InvariantCulture) + ".";
+            if (!config.ContainsKey(p + "enable")) return;   // partial session: keep defaults
+            enable.IsChecked = CfgBool(config, p + "enable", true);
+            shape.SelectedIndex = (int)CfgDouble(config, p + "shape", 0);
+            freq.Text = CfgDouble(config, p + "freq", 1000000).ToString("R", CultureInfo.InvariantCulture);
+            amp.Text = CfgDouble(config, p + "amp", 1.0).ToString("R", CultureInfo.InvariantCulture);
+            offset.Text = CfgDouble(config, p + "offset", 0).ToString("R", CultureInfo.InvariantCulture);
+            duty.Text = CfgDouble(config, p + "duty", 0.5).ToString("R", CultureInfo.InvariantCulture);
+            noise.Text = CfgDouble(config, p + "noise", 0.02).ToString("R", CultureInfo.InvariantCulture);
+            vdiv.Value = CfgDouble(config, p + "vdiv", 8);
+            position.Value = CfgDouble(config, p + "position", 0);
+        }
+
+        private static double ParseScalar(string text)
+        {
+            double value;
+            return double.TryParse((text ?? "").Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value) ? value : 0.0;
+        }
+
+        private static double CfgDouble(Dictionary<string, object> config, string key, double fallback)
+        {
+            object value;
+            if (!config.TryGetValue(key, out value) || value == null) return fallback;
+            if (value is double) return (double)value;
+            if (value is int) return (int)value;
+            if (value is long) return (long)value;
+            if (value is string)
+            {
+                double parsed;
+                if (double.TryParse((string)value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed))
+                {
+                    return parsed;
+                }
+            }
+            return fallback;
+        }
+
+        private static bool CfgBool(Dictionary<string, object> config, string key, bool fallback)
+        {
+            object value;
+            if (!config.TryGetValue(key, out value) || value == null) return fallback;
+            if (value is bool) return (bool)value;
+            return fallback;
+        }
+
+        private static string CfgString(Dictionary<string, object> config, string key, string fallback)
+        {
+            object value;
+            if (!config.TryGetValue(key, out value)) return fallback;
+            string text = value as string;
+            return text ?? fallback;
+        }
+
         private sealed class HistoryRow
         {
             public string Id { get; private set; }
