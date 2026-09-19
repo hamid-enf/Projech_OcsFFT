@@ -2696,6 +2696,19 @@ Fixed the concept, not just the line: the analog pair replays as one acquisition
 Also noted: the run's 1135 passed (not 1142) because the section died mid-run at the throw — the checks after it never executed; the count reconciles exactly.
 
 ---
+
+## Session 3.139 — 2026-09-19 — "R113: the acquisition policy — where devices meet editions"
+
+**ENF confirmed 2.1 green ("خب اکی شد"). This round: 2.2 — the multi-SKU seam.**
+
+1. **`Licensing/AcquisitionPolicy.cs`** — Check(Edition, caps, request) → PolicyDecision (Allowed/Reason/FeatureNeeded). The decision ORDER is the contract: device truth first (denials pass through with FeatureNeeded=null — a device refusal is not an upsell), replay always free (A5), trigger/digital/high-speed feature gates, then the free live limits (2 channels, 100 kS/s — product-tunable FreeLimits knobs, each denial naming the exact limit and the feature that lifts it).
+2. **The Python mirror caught one expectation of its own before any C#:** a trigger against a NON-trigger device is a DEVICE-level refusal (rule 2 fires first) — my test plan had expected the edition gate. Both paths are now goldens (device-honesty AND the edition gate on a trigger-capable device). Same class as catch #16.
+3. **Core additions:** `DeviceCapabilities.IsReplayOnly` (FileBackend sets it) + `SelfTest.RegisterExternal` — the dependency-inversion hook (the App registers Licensing's suite at startup; Core never references Licensing; re-registering replaces by name; externals run under the same per-case crash guard). New `FeatureId.DeviceStreaming = 402` (append-only). DevUnlockAll acts one level up (raising EffectiveEdition), never bypassing the seam.
+4. **`LicensingSelfTest` — 17 checks** (the decision table: Pro/Enterprise allowances, free within limits, both free denials with exact reasons, the trigger pair, digital gating, the A5 replay golden at 10 MS/s × 3 channels, device-truth passthrough, unknown-edition fallback, null defence). Compile-risk pass per the R112b lessons: SelfTest.Check/Section verified PUBLIC (cross-assembly!), one dead `using System` removed, App's using confirmed. Static **31/31**, verify71 green (tag → R113). **Expected: 1161/0.**
+
+**Next session should:** ENF's run (1161/0 — the Licensing section now appears in the self-test window). Then 2.3 SimulatedTransport end-to-end (FrameCodec + ITransport + StreamSimulator behind the device border — CI without hardware), or the App device adoption (the scope running on SimulationBackend through the border + policy).
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
