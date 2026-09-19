@@ -74,11 +74,22 @@ namespace Enf.OcsFFT.Licensing
                 "Pro: digital at 2 MS/s is allowed (logic analyzer + high speed both in the set)");
 
             // ---- replay is free (the A5 golden) -----------------------------
-            SelfTest.Check(AcquisitionPolicy.Check(Edition.Free, fileCaps,
-                Request(10000000.0, "CH_A", "CH_B", "SPI")).Allowed
-                && AcquisitionPolicy.Check(Edition.Free, fileCaps,
-                    Request(100000.0, "SPI")).Allowed,
-                "A5: file replay is NEVER edition-gated (3 channels at 10 MS/s, digital groups — the free on-ramp)");
+            // R113b (catch #17): the first golden "proved" no gating by asking
+            // for 10 MS/s across a 10 k/100 k file — and DEVICE truth refused
+            // it, correctly. Replay freedom is EDITION freedom, not physics
+            // freedom: Free gets every channel the file holds, at the file's
+            // REAL rates; a request that lies about rates is still refused.
+            PolicyDecision replayAnalog = AcquisitionPolicy.Check(Edition.Free, fileCaps,
+                Request(10000.0, "CH_A", "CH_B"));
+            PolicyDecision replayDigital = AcquisitionPolicy.Check(Edition.Free, fileCaps,
+                Request(100000.0, "SPI"));
+            SelfTest.Check(replayAnalog.Allowed && replayDigital.Allowed,
+                "A5: file replay is never edition-gated (Free gets the whole file — analog pair and digital group, at their real rates)");
+            PolicyDecision replayIncoherent = AcquisitionPolicy.Check(Edition.Free, fileCaps,
+                Request(10000000.0, "CH_A", "CH_B", "SPI"));
+            SelfTest.Check(!replayIncoherent.Allowed && replayIncoherent.FeatureNeeded == null,
+                "layer honesty on replay: an incoherent rate is a DEVICE refusal (FeatureNeeded null) — replay freedom is edition freedom, not physics freedom",
+                replayIncoherent.Reason);
 
             // ---- device truth passes through --------------------------------
             PolicyDecision unknownChannel = AcquisitionPolicy.Check(Edition.Pro, sim,
@@ -124,8 +135,16 @@ namespace Enf.OcsFFT.Licensing
         private static DeviceCapabilities DigitalCaps()
         {
             var caps = new DeviceCapabilities { DeviceId = "sim:digital", Model = "policy digital" };
+            // R113b (catch #17): the SPI group MUST declare its rate bounds —
+            // DeviceChannel defaults to 1..1 Hz, so the first build's requests
+            // were refused by DEVICE truth (rule 2) before the edition gates
+            // ever ran. The product was right; the fixture was not.
             caps.Channels.Add(new DeviceChannel { Id = "CH1", Name = "CH1", MinRateHz = 1, MaxRateHz = 10000000 });
-            caps.Channels.Add(new DeviceChannel { Id = "SPI", Name = "SPI", Digital = true, LaneCount = 8 });
+            caps.Channels.Add(new DeviceChannel
+            {
+                Id = "SPI", Name = "SPI", Digital = true, LaneCount = 8,
+                MinRateHz = 1, MaxRateHz = 10000000
+            });
             return caps;
         }
 

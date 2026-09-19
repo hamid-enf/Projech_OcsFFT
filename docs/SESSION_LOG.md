@@ -2709,6 +2709,17 @@ Also noted: the run's 1135 passed (not 1142) because the section died mid-run at
 **Next session should:** ENF's run (1161/0 — the Licensing section now appears in the self-test window). Then 2.3 SimulatedTransport end-to-end (FrameCodec + ITransport + StreamSimulator behind the device border — CI without hardware), or the App device adoption (the scope running on SimulationBackend through the border + policy).
 
 ---
+
+## Session 3.140 — 2026-09-19 — "R113b: catch #17 — replay freedom is edition freedom, not physics freedom"
+
+**ENF's run: 1155/3 — all three failures involving digital channels, all three refusals coming from DEVICE truth (rule 2), exactly as the contract demands. Two fixture bugs, both mine:**
+
+1. **`DigitalCaps`' SPI group never declared rate bounds** — `DeviceChannel` defaults to 1..1 Hz, so every SPI request was refused by `request.Validate` (FeatureNeeded=null) before the edition gates could fire. Fixed: the fixture declares 1..10 MHz like its CH1.
+2. **The A5 golden "proved" no gating by asking for 10 MS/s across a 10 k/100 k file** — and device truth refused it, CORRECTLY. The lesson, now a golden of its own: **replay freedom is EDITION freedom, not physics freedom** — Free gets every channel the file holds at the file's REAL rates; a request that lies about rates is still a device-level refusal (FeatureNeeded null). The rewritten golden proves both halves: the coherent allowances AND the incoherent-rate denial.
+
+**Ledger reconciliation (the run paste settled it):** the Licensing section ran 14 checks (11 PASS + 3 FAIL), so the Core base was exactly 1144 as predicted — but R113's docs claimed "17 checks" (a miscount of mine; 14 were written). The delta-count method stays, with the correction recorded. Now: 14 + 1 new golden = **15 policy checks → expected 1159/0**. Static 31/31, verify71 green (tag → R113b).
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
