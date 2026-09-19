@@ -2720,6 +2720,19 @@ Also noted: the run's 1135 passed (not 1142) because the section died mid-run at
 **Ledger reconciliation (the run paste settled it):** the Licensing section ran 14 checks (11 PASS + 3 FAIL), so the Core base was exactly 1144 as predicted — but R113's docs claimed "17 checks" (a miscount of mine; 14 were written). The delta-count method stays, with the correction recorded. Now: 14 + 1 new golden = **15 policy checks → expected 1159/0**. Static 31/31, verify71 green (tag → R113b).
 
 ---
+
+## Session 3.141 — 2026-09-19 — "R114: the wire — protocol v0, WireDevice, CI without hardware"
+
+**ENF confirmed 2.2 green (1159/0). This round: 2.3 — the full wire-stack rehearsal of the 2.6 STM32H7 link.**
+
+1. **`WireProtocol`** — frame type 0x20 ANALOG_CHUNK over FrameCodec: [u8 ch][u32 first][u8 N<=31][f64s]; payload/encode/decode with honest refusals. **`WireSource`** — the far end (reference encoder for the firmware team) with drop/corrupt/duplicate fault hooks. **`WireDevice`** — IAcquisitionDevice over any ITransport: read pump + FrameDecoder + per-channel first-index accounting. The no-silent-loss rule, wire edition: GapCount/GapSamples on drops AND CRC-corruptions (the stream continues at the right index), duplicates skipped whole.
+2. **Tests — 10 checks, byte-level mirror-first:** the exact 37-byte frame (CRC 0x06) as a golden; clean-stream sine values (0.5910295478514105 @16, 0.17408292101539688 @304); drops -> 4 gaps/64 samples with the exact value at the post-gap index 80; corruption -> 2 CRC rejects, resync, values intact; duplicates -> 3 skipped, no repeats; the state-machine refusal. End-to-end over the shared LoopbackTransport (write -> RX queue -> pump).
+3. **Process honesty:** the static checker caught the missing `using System.Text` before I could ship it (working as designed — twice now). And the R113b miscount lesson RECURRED in my own commit message ("11" checks; the machine says 10) — the correction is recorded in the roadmap; future rounds count with the script BEFORE writing any commit message.
+4. Static **31/31**, verify71 green (tag → R114). **Expected: 1169/0** (1159 verified + 10 wire checks).
+
+**Next session should:** ENF's run (1169/0 — the Transport/wire device section appears in the self-test window). Then the App device adoption (the scope acquiring through the border — SimulationBackend live, FileBackend for opened captures, the policy gating the UI) — after that, 2.4 SCPI or straight to 2.6 transport bring-up on real hardware.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
