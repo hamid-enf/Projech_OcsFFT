@@ -6559,6 +6559,8 @@ namespace Enf.OcsFFT.Core
             // ==============================================================
             // 1. Codec soak: ONE MILLION clean frames through randomly
             //    sliced pushes (the slicing is the transport-switch stress).
+            //    The wire sequence is a 16-bit field: encode and verify
+            //    MODULO 65,536 (15 wraps over a million frames).
             // ==============================================================
             var payloadRandom = new Random(20260921);
             var payload = new byte[8];
@@ -6569,7 +6571,7 @@ namespace Enf.OcsFFT.Core
             {
                 for (int b = 0; b < 8; b++) payload[b] = (byte)payloadRandom.Next(256);
                 Buffer.BlockCopy(payload, 0, originals, seq * 8, 8);
-                byte[] frame = FrameCodec.Encode(0x0A, seq, payload);
+                byte[] frame = FrameCodec.Encode(0x0A, seq % 65536, payload);
                 Buffer.BlockCopy(frame, 0, stream, streamOffset, frame.Length);
                 streamOffset += frame.Length;
             }
@@ -6588,7 +6590,7 @@ namespace Enf.OcsFFT.Core
                 pos += take;
                 foreach (DecodedFrame frame in frames)
                 {
-                    if (frame.Sequence != expectedSeq || frame.Payload.Length != 8)
+                    if (frame.Sequence != expectedSeq % 65536 || frame.Payload.Length != 8)
                     {
                         orderOk = false;
                     }
@@ -6615,7 +6617,24 @@ namespace Enf.OcsFFT.Core
                 + ", corrupt " + decoder.CorruptFrames
                 + ", dropped " + decoder.DroppedBytes);
             SelfTest.Check(orderOk && payloadOk && expectedSeq == CleanFrames && payloadBytes == 8L * CleanFrames,
-                "codec soak: sequences 0..999999 in order, payloads byte-identical to the originals");
+                "codec soak: sequences in order modulo the 16-bit field (15 wraps), payloads byte-identical to the originals");
+
+            // ---- R91 regression: the 16-bit sequence WRAPS ----------------
+            // ENF's run died at frame 65,536: the simulator passed its raw
+            // counter to the codec. The stream policy is wrap (like TCP);
+            // 70,001 frames must flow without a throw.
+            var wrapConfig = new StreamSimulatorConfig();
+            wrapConfig.Seed = 99;
+            wrapConfig.FramesPerSecond = 50000.0;
+            var wrapSimulator = new StreamSimulator(wrapConfig);
+            List<SimulatedEvent> wrapEvents = wrapSimulator.AdvanceTo(1.4);
+            bool wrapOk = wrapSimulator.FramesEmitted == 70001 && wrapEvents.Count == 70001;
+            int seqAtWrap = wrapOk ? wrapEvents[65536].Sequence : -1;
+            int lastWireSeq = wrapOk ? wrapEvents[70000].Sequence : -1;
+            SelfTest.Check(wrapOk && seqAtWrap == 0 && lastWireSeq == 4464,
+                "seq wrap: 70,001 simulated frames — the 16-bit sequence wraps cleanly at 65,536 (frame 65536 -> 0, last -> 4464)",
+                "frames " + wrapSimulator.FramesEmitted + ", events " + wrapEvents.Count
+                    + ", seq@65536 " + seqAtWrap + ", last " + lastWireSeq);
 
             // ==============================================================
             // 2. Fault soak: 100k frames, byte-level flips/drops/dups, then
@@ -6628,7 +6647,7 @@ namespace Enf.OcsFFT.Core
             for (int seq = 0; seq < FaultFrames; seq++)
             {
                 for (int b = 0; b < 8; b++) payload[b] = (byte)faultBuildRandom.Next(256);
-                byte[] frame = FrameCodec.Encode(0x0A, seq, payload);
+                byte[] frame = FrameCodec.Encode(0x0A, seq % 65536, payload);
                 Buffer.BlockCopy(frame, 0, faultStream, streamOffset, frame.Length);
                 streamOffset += frame.Length;
             }
@@ -6986,7 +7005,7 @@ namespace Enf.OcsFFT.Core
                 foreach (DecodedFrame frame in frames)
                 {
                     if (frame.Payload.Length > FrameCodec.MaxPayload
-                        || frame.Sequence < 0 || frame.Sequence >= FaultFrames)
+                        || frame.Sequence < 0 || frame.Sequence > 65535)   // R91: wraps
                     {
                         formatOk = false;
                     }

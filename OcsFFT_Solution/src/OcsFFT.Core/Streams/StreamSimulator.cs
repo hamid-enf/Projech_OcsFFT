@@ -58,7 +58,8 @@ namespace Enf.OcsFFT.Core.Streams
     public sealed class SimulatedEvent
     {
         public readonly double AtSeconds;
-        /// <summary>The frame's sequence number (-1 for control events).</summary>
+        /// <summary>The frame's WIRE sequence number, 0..65535 — it wraps at
+        /// 65,536 (-1 for control events).</summary>
         public readonly int Sequence;
         /// <summary>The encoded frame bytes (null for control events).</summary>
         public readonly byte[] FrameBytes;
@@ -192,7 +193,15 @@ namespace Enf.OcsFFT.Core.Streams
             int length = _rng.Next(_config.PayloadMin, _config.PayloadMax + 1);
             var payload = new byte[length];
             _rng.NextBytes(payload);
-            byte[] frame = FrameCodec.Encode(_config.FrameType, _sequence, payload);
+            // R91: the wire sequence is a 16-bit field — it WRAPS at 65,536
+            // (the stream's policy, like TCP/HDLC). The codec rightly refuses
+            // raw counters > 65535 (programmer error at the encode boundary),
+            // and ENF's soak run crashed at frame 65,536 of a million: the
+            // simulator was passing its raw counter. The internal _sequence
+            // keeps counting (drop-consumes-seq semantics unchanged); only
+            // the WIRE value wraps.
+            int wireSequence = _sequence % 65536;
+            byte[] frame = FrameCodec.Encode(_config.FrameType, wireSequence, payload);
 
             // Fault dice — fixed draw order, independent of the polling pattern.
             if (_rng.NextDouble() < _config.DropRate)
@@ -211,7 +220,7 @@ namespace Enf.OcsFFT.Core.Streams
             bool duplicate = _rng.NextDouble() < _config.DuplicateRate;
             bool reorder = _rng.NextDouble() < _config.ReorderRate;
 
-            var frameEvent = new SimulatedEvent(atSeconds, _sequence, frame,
+            var frameEvent = new SimulatedEvent(atSeconds, wireSequence, frame,
                 false, false, corrupted, false, false);
             _sequence++;
 

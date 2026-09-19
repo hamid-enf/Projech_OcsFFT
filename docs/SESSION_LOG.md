@@ -2274,6 +2274,27 @@ Self-test updates: lane-count rejection 11→17, MapPin 10→16, LogicPattern.Se
 
 ---
 
+## Session 3.106 — 2026-09-19 — "R91: the soak's first catch — the 16-bit sequence must wrap"
+
+**The ENF run of R90: 876/1, an UNCAUGHT `ValidationError: sequence must be 0..65535` from `FrameCodec.Encode` inside the soak** — the section died in its setup loop before any check ran (hence 876, not 893: zero soak checks executed).
+
+**The finding is real and about the FORMAT, not just the test:** the wire sequence field is 16-bit (0..65535). Encode refusing raw counters is CORRECT (programmer error at the encode boundary — the honest-error rule; silent masking in the codec would hide caller bugs). But `StreamSimulator` passed its raw `_sequence` counter straight to Encode — any simulated stream past 65,536 frames (≈22 minutes at 50 fps) threw mid-stream. Phase 9 will feed tools from this simulator for hours; that bug would have surfaced in the field, loudly.
+
+**Fixed in R91:**
+- `StreamSimulator.EmitFrameAt`: the wrap policy lives at the STREAM level (like TCP/HDLC sequence numbers) — `wireSequence = _sequence % 65536`; the internal counter keeps counting so drop-consumes-seq semantics are unchanged; `SimulatedEvent.Sequence` (and its doc) now carries the WIRE value. Downstream fault paths already used `frameEvent.Sequence`, so duplicates/reorders inherit the wire value correctly.
+- The soak encodes and verifies modulo 65,536 — the million-frame run now crosses 15 wraps and the decoder must accept wrapped sequences seamlessly; the fault stream's format bound is the 16-bit field (not "seq < frames built", meaningless under wrap).
+- Deterministic regression: 70,001 simulated frames (fps 50000, AdvanceTo(1.4)) with no throw, frame 65,536 → wire seq 0, frame 70,000 → 4464 (hand-derived: 70000 % 65536).
+
+**Process notes:** an edit round aborted midway on a banner-comment anchor mismatch (78 vs 62 `=` signs — the class of anchor bugs the memory already warns about); the remaining edits were re-applied with text-line anchors and verified by count (18 soak checks, zero raw-seq Encodes left). static_checks 23/23; verify71 green; BuildInfo → R91. Expected self-test: **894/0**.
+
+**Ledger:** phase 8's catches so far — test constants (R86), audit invariant off-by-one (R88), decoder span bug (R89), and now a format-level discovery: the 16-bit sequence wrap (R91). Each came from ENF's run; the loop is the product.
+
+**Next session should**
+1. ENF: Rebuild → Run self-test — expect **894/0** (the whole soak section runs: 18 checks including the wrap regression).
+2. Arena: 8.4 (error-proofing sweep) or the UI smoke harness per ENF's call.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
