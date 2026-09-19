@@ -2584,6 +2584,19 @@ Static **30/30**, verify71 green (tag → R104c). **If any error remains after a
 **Next session should:** the ENF confirmation of R105+R106, then 1.6 Session container (roadmap E1's last core) — snapshot/save/restore of the whole workbench state.
 
 ---
+
+## Session 3.130 — 2026-09-19 — "R107: the .enfsession container — 1.6 core"
+
+**Straight continuation (user: "continue"). Core-only round, mirror-first; no App changes.**
+
+1. **`Core/Capture/SessionFile.cs`** — the 1.6 container: `SessionDocument` (name/created/app_tag + `SessionCapture` list + opaque `Config` dictionary + typed `SessionResult` rows) and `SessionFile.Save/Load`. Layout = the .enfcap house style: magic `ENFSESS1` (8 bytes, schema 1) + int32 header length + JSON header + LE float64 payload (per capture, per channel, contiguous; channels may differ in length — the R106 partial-tail case). Captures EMBED — one portable file; link-by-reference deliberately out of v1. Annotations reuse `CaptureAnnotations` with span re-validation on save AND load. Integrity: fnv1a-64 over the whole payload, counts-must-sum-to-payload, strict `InvalidDataException` loads (never a silent partial restore), atomic saves, 50M-sample ceiling both directions.
+2. **Mirror-first** — the byte layout and the checksum golden (`D8BF10E97F0D63A1` over the 7-sample fixture: [1,2,3]+[-4.5,5.25,6.75]+[0.125]) were computed in Python before any C#; the test also carries the counts-sum rule exercised the honest way (a PATCHED header whose payload checksum is still valid — only the sum rule can catch it).
+3. **Tests — 21 checks** (`SessionFileTests`): round-trips (bit-exact doubles, names, timestamps, trigger offsets, default CH1..CHn names, config double/bool/string/int scalars, result pass tri-state, annotations point+region), byte-layout goldens (magic/offsets/LE-bits), corruption (flip/magic/truncate), counts-sum, atomic overwrite + no temp file, five honest save refusals (zero rate, empty channel, trigger out of range, NaN result, annotation outside span), and the empty-session round-trip. **Expected: 1098/0.**
+4. Discipline: static **31/31** (one BOM re-add after an edit_file pass — the standing lesson), verify71 green (tag → R107). A dead line from drafting was removed before commit.
+
+**Next session should:** R108 — the App side of 1.6: workbench Save/Open Session (scope config → Config dict; history entries + provenance → SessionCaptures; measurement rows → Results), restore path (config → controls, captures → history + view), then the golden capture corpus as regression fixtures (A2) closes 1.6. ENF runs when convenient (expecting 1098/0 — this also covers the still-unconfirmed R105/R106 Core engine checks).
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
