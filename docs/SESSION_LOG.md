@@ -2437,6 +2437,12 @@ Sandbox discipline: static **25/25**, verify71 green (tag → R98), BOMs on both
 **Next session should:** ENF runs the pending build (R96–R100 together — close the exe, clean bin/obj, Rebuild x64, Run self-test; expecting **1019/0** = 994 + 25 math; any FAIL root-caused, never suppressed). Then R101: the scope-side math channel UI (formula box over CH1..CH4 + filter buttons, rendering the engine's trace) — or, if ENF prefers engine-first, 1.4 Measurement completion (gate/statistics/overshoot). The engine is the dependency of both.
 
 ---
+
+## Session 3.116 — 2026-09-19 — "R100b: the sqrt golden — catch #8"
+
+**The R100 run: 1018/1. The one FAIL was a TEST golden, not the engine — catch #8 of the project.** `MathEngineTests` claimed `sqrt(CH1) -> [3, 4, 5]` while CH1 is `[1, 2, 3]`; the engine correctly produced `[1, 1.414, 1.732]`. Root cause: the golden was typed from an imagined input `[9, 16, 25]` instead of being derived from the actual fixture — exactly the R96 class (a golden not derived from the production predicate), this time in test-authoring. Fix: a third channel `CH3 = [9, 16, 25]` makes the intended integers legitimate (`sqrt(CH3) -> [3, 4, 5]`, mirror-derived), the check now also exercises a 3-channel dictionary, and the check carries a self-showing detail line. No production change. Everything else in the R96–R100 stack passed on the user machine — the five-round run debt is one rerun away from clear: expecting **1019/0**.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

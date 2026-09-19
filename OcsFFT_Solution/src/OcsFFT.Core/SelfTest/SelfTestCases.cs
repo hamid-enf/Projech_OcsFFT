@@ -8605,11 +8605,20 @@ namespace Enf.OcsFFT.Core
                 "formula: abs(CH1-CH2) / CH1*CH2 / CH1/CH2 (the full roadmap op set)",
                 "diff " + string.Join(",", diff) + " · prod " + string.Join(",", prod));
 
-            double[] scal = MathEngine.Evaluate("sqrt(CH1)", channels, Fs);
-            double[] sq = MathEngine.Evaluate("square(CH2)", channels, Fs);
+            // R100b: the original golden said sqrt(CH1) -> [3,4,5] but CH1
+            // IS [1,2,3] — the engine was right, the golden was not (the R96
+            // lesson, caught by the first R100 run). Correct derivation: a
+            // third channel [9,16,25] squares to the intended integers.
+            var squares = new Dictionary<string, double[]>
+            {
+                { "CH1", ch1 }, { "CH2", ch2 }, { "CH3", new double[] { 9, 16, 25 } }
+            };
+            double[] scal = MathEngine.Evaluate("sqrt(CH3)", squares, Fs);
+            double[] sq = MathEngine.Evaluate("square(CH2)", squares, Fs);
             SelfTest.Check(scal[0] == 3 && scal[1] == 4 && scal[2] == 5
                 && sq[0] == 100 && sq[1] == 400 && sq[2] == 900,
-                "formula: sqrt(CH1) -> [3, 4, 5] and square(CH2) (functions over channels)");
+                "formula: sqrt(CH3) -> [3, 4, 5] and square(CH2) -> [100, 400, 900] (functions over channels, 3-channel set)",
+                "sqrt " + string.Join(",", scal) + " · square " + string.Join(",", sq));
 
             double[] mixed = MathEngine.Evaluate("CH1 + n", channels, Fs);
             SelfTest.Check(mixed[0] == 1 && mixed[1] == 3 && mixed[2] == 5,
