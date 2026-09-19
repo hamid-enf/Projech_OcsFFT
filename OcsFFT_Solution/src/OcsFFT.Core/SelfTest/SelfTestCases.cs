@@ -8977,4 +8977,257 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // Epoch 1.5 (R105): HISTORY MODE — the bounded, thread-safe ring of
+    // completed captures. Goldens hand-derived: capacity 3 over 5 adds
+    // keeps ids {5,4,3}, drops 2, total 5; ids never recycle.
+    // ====================================================================
+    internal static class HistoryStoreTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Data/history store (E1.5)");
+
+            var store = new HistoryStore(3);
+            var ch1 = new double[] { 1, 2, 3 };
+            for (int i = 1; i <= 5; i++)
+            {
+                store.Add(new double[][] { ch1 }, 1000.0, "win " + i.ToString(CultureInfo.InvariantCulture),
+                    "detail " + i.ToString(CultureInfo.InvariantCulture));
+            }
+            List<HistoryEntry> entries = store.Entries();
+            SelfTest.Check(store.Count == 3 && store.DroppedCount == 2 && store.TotalAdded == 5
+                && entries.Count == 3
+                && entries[0].Id == 5 && entries[1].Id == 4 && entries[2].Id == 3
+                && store.MostRecent == entries[0] && store.MostRecent.Label == "win 5",
+                "ring: capacity 3 over 5 adds keeps the NEWEST three (ids 5, 4, 3), drops 2, counts 5 total",
+                store.Summary());
+
+            SelfTest.Check(store.ById(4) != null && store.ById(4).Detail == "detail 4" && store.ById(2) == null,
+                "lookup: ById finds the retained entry; a DROPPED id is an honest null (ids never recycle)");
+
+            SelfTest.Check(store.Summary() == "3 captures · 2 dropped (ring 3)",
+                "summary line is exact",
+                store.Summary());
+
+            HistoryEntry kept = store.ById(5);
+            SelfTest.Check(kept.Channels[0] == ch1 && kept.SampleRateHz == 1000.0
+                && Math.Abs((DateTime.UtcNow - kept.CapturedUtc).TotalMinutes) < 5.0,
+                "entry: channels are kept BY REFERENCE, rate and timestamp preserved",
+                kept.Label + " / " + kept.Detail);
+
+            store.Clear();
+            SelfTest.Check(store.Count == 0 && store.DroppedCount == 0 && store.TotalAdded == 0
+                && store.MostRecent == null && store.Summary() == "0 captures",
+                "clear: full reset (entries, drop accounting, id sequence)");
+
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new HistoryStore(0);
+            }, "validation: capacity 0 is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new HistoryStore(10001);
+            }, "validation: capacity 10001 is rejected (the bound is 1..10000)");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new HistoryStore(5).Add(null, 1000.0, "x", "");
+            }, "validation: null channels are rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new HistoryStore(5).Add(new double[][] { new double[0] }, 1000.0, "x", "");
+            }, "validation: an empty channel is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new HistoryStore(5).Add(new double[][] { new double[] { 1 } }, 0.0, "x", "");
+            }, "validation: a zero sample rate is rejected");
+
+            // ---- thread smoke: 4 workers x 250 adds on a capacity-10 ring ----
+            var shared = new HistoryStore(10);
+            var threads = new Thread[4];
+            for (int t = 0; t < threads.Length; t++)
+            {
+                threads[t] = new Thread(delegate(object state)
+                {
+                    int worker = (int)state;
+                    for (int i = 0; i < 250; i++)
+                    {
+                        shared.Add(new double[][] { new double[] { worker } }, 1000.0, "w" + worker, "");
+                    }
+                });
+                threads[t].Start(t);
+            }
+            foreach (Thread thread in threads) thread.Join();
+            var ids = new HashSet<int>();
+            foreach (HistoryEntry entry in shared.Entries()) ids.Add(entry.Id);
+            SelfTest.Check(shared.Count == 10 && shared.TotalAdded == 1000 && shared.DroppedCount == 990
+                && ids.Count == 10,
+                "thread safety: 4 workers x 250 adds -> exactly 10 retained, 1000 counted, 990 dropped, 10 DISTINCT ids",
+                shared.Summary());
+        }
+    }
+
+    // ====================================================================
+    // Epoch 1.5 (R105): SEGMENTED ACQUISITION — the trigger-driven
+    // sequence-mode collector over EdgeStreamTrigger. Every golden below
+    // was derived from a Python mirror of the EXACT state machine BEFORE
+    // this suite was written (square wave, period 100, rising crossings
+    // at 100/200/300...; the ring absorbs the sample AFTER the trigger
+    // check — that off-by-one was caught BY the mirror).
+    // ====================================================================
+    internal static class SegmentedCollectorTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Data/segmented acquisition (E1.5)");
+
+            // ---- case A: three 30-sample segments, rearm 0 ----------------
+            SegmentedCollector collector = Build(10, 20, 3, 0, 0);
+            int completions = FeedSquare(collector, 0, 999);
+            List<AcquisitionSegment> segments = collector.Segments();
+            bool geometry = completions == 3 && segments.Count == 3
+                && collector.Finished && collector.StopReason == "segments" && collector.Examined == 320;
+            long[] starts = { 90, 190, 290 };
+            long[] trigs = { 100, 200, 300 };
+            for (int s = 0; geometry && s < 3; s++)
+            {
+                AcquisitionSegment seg = segments[s];
+                geometry = geometry && seg.StartIndex == starts[s] && seg.TriggerIndex == trigs[s]
+                    && seg.Samples.Length == 30 && seg.TriggerIndex - seg.StartIndex == 10
+                    && seg.Complete;
+                if (geometry)
+                {
+                    for (int i = 0; i < 10; i++) geometry = geometry && seg.Samples[i] == 0.0;
+                    for (int i = 10; i < 30; i++) geometry = geometry && seg.Samples[i] == 1.0;
+                }
+            }
+            SelfTest.Check(geometry,
+                "sequence: 3 segments [90..119]/[190..219]/[290..319], trigger at offset 10, ten 0s then twenty 1s, examined 320, stop 'segments'",
+                "segments " + segments.Count + ", examined " + collector.Examined);
+
+            // ---- case B: re-arm dead time swallows the 200 crossing ------
+            collector = Build(10, 20, 2, 150, 0);
+            FeedSquare(collector, 0, 999);
+            segments = collector.Segments();
+            SelfTest.Check(segments.Count == 2 && segments[0].StartIndex == 90
+                && segments[1].StartIndex == 290 && collector.Examined == 320,
+                "re-arm: 150 samples of dead time after segment 1 swallows the 200 crossing -> segments start at 90 and 290",
+                "starts " + segments[0].StartIndex + "/" + segments[1].StartIndex);
+
+            // ---- case C: pre-clamp at the stream start --------------------
+            collector = Build(150, 20, 1, 0, 0);
+            FeedSquare(collector, 0, 999);
+            AcquisitionSegment clamped = collector.Segments()[0];
+            SelfTest.Check(clamped.StartIndex == 0 && clamped.Samples.Length == 120
+                && clamped.TriggerIndex - clamped.StartIndex == 100
+                && clamped.Samples[49] == 1.0 && clamped.Samples[50] == 0.0 && clamped.Samples[99] == 0.0
+                && clamped.Samples[100] == 1.0 && clamped.Samples[119] == 1.0,
+                "pre-clamp: pre=150 with only 100 samples seen -> the segment starts at 0 (trigger at offset 100), 120 samples",
+                "start " + clamped.StartIndex + ", len " + clamped.Samples.Length);
+
+            // ---- case D: the budget keeps the partial segment -------------
+            collector = Build(10, 20, 0, 0, 105);
+            FeedSquare(collector, 0, 999);
+            segments = collector.Segments();
+            bool partial = segments.Count == 1 && segments[0].StartIndex == 90
+                && segments[0].Samples.Length == 15 && !segments[0].Complete
+                && collector.StopReason == "budget" && collector.Examined == 105;
+            if (partial)
+            {
+                for (int i = 0; i < 10; i++) partial = partial && segments[0].Samples[i] == 0.0;
+                for (int i = 10; i < 15; i++) partial = partial && segments[0].Samples[i] == 1.0;
+            }
+            SelfTest.Check(partial,
+                "budget: 105-sample budget cuts the first segment at 15 samples — KEPT with Complete=false (no silent loss)",
+                "len " + (segments.Count > 0 ? segments[0].Samples.Length : 0));
+
+            // ---- case E: post = 1 completes at the trigger sample ---------
+            collector = Build(10, 1, 1, 0, 0);
+            FeedSquare(collector, 0, 999);
+            AcquisitionSegment immediate = collector.Segments()[0];
+            SelfTest.Check(immediate.StartIndex == 90 && immediate.Samples.Length == 11
+                && immediate.Samples[10] == 1.0,
+                "post=1: the segment completes AT the trigger sample (11 samples, trigger last)");
+
+            // ---- case F: Stop mid-fill keeps the partial segment ----------
+            collector = Build(10, 20, 0, 0, 0);
+            FeedSquare(collector, 0, 109);
+            collector.Stop("user");
+            segments = collector.Segments();
+            SelfTest.Check(segments.Count == 1 && segments[0].StartIndex == 90
+                && segments[0].Samples.Length == 20 && !segments[0].Complete
+                && collector.StopReason == "user" && collector.Finished,
+                "stop: Stop mid-fill closes the partial segment (20 samples, Complete=false) and echoes the reason",
+                "len " + segments[0].Samples.Length + ", reason " + collector.StopReason);
+
+            // ---- case G: no trigger at all --------------------------------
+            collector = Build(10, 20, 0, 0, 50);
+            for (long i = 0; i < 50; i++) collector.Feed(i, 0.0);
+            SelfTest.Check(collector.SegmentCount == 0 && collector.Finished
+                && collector.StopReason == "budget" && collector.Examined == 50,
+                "idle: a never-firing trigger with a 50-sample budget stops cleanly with zero segments");
+
+            // ---- snapshot independence ------------------------------------
+            collector = Build(10, 20, 0, 0, 0);
+            FeedSquare(collector, 0, 119);
+            List<AcquisitionSegment> snapshot = collector.Segments();
+            FeedSquare(collector, 120, 219);
+            SelfTest.Check(snapshot.Count == 1 && collector.SegmentCount == 2,
+                "snapshot: Segments() returns a copy — later feeds never mutate an earlier snapshot");
+
+            // ---- stop while idle / running state --------------------------
+            collector = Build(10, 20, 0, 0, 0);
+            collector.Stop("idle");
+            SelfTest.Check(collector.Finished && collector.StopReason == "idle" && collector.SegmentCount == 0,
+                "stop while idle: finished with the echoed reason, zero segments");
+            collector = Build(10, 20, 0, 0, 0);
+            FeedSquare(collector, 0, 50);
+            SelfTest.Check(!collector.Finished && collector.StopReason == null,
+                "running: mid-stream the collector reports not-finished with a null reason");
+
+            // ---- validation ------------------------------------------------
+            SelfTest.CheckThrows<ArgumentNullException>(delegate
+            {
+                new SegmentedCollector(null, 10, 20, 0, 0, 0);
+            }, "validation: a null trigger is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new SegmentedCollector(new EdgeStreamTrigger(0.5, TriggerEdge.Rising), 10, 0, 0, 0, 0);
+            }, "validation: post = 0 is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new SegmentedCollector(new EdgeStreamTrigger(0.5, TriggerEdge.Rising), -1, 20, 0, 0, 0);
+            }, "validation: a negative pre count is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new SegmentedCollector(new EdgeStreamTrigger(0.5, TriggerEdge.Rising), 10, 20, 0, -5, 0);
+            }, "validation: a negative re-arm is rejected");
+        }
+
+        /// <summary>The square fixture: period 100 (50 high, 50 low), so rising
+        /// crossings of level 0.5 sit at samples 100, 200, 300, ...</summary>
+        private static double Sq(long index)
+        {
+            return (index / 50) % 2 == 0 ? 1.0 : 0.0;
+        }
+
+        private static SegmentedCollector Build(int pre, int post, int maxSegments, int rearm, long budget)
+        {
+            return new SegmentedCollector(new EdgeStreamTrigger(0.5, TriggerEdge.Rising),
+                pre, post, maxSegments, rearm, budget);
+        }
+
+        /// <summary>Feed the square fixture [from..to]; returns how many feeds
+        /// COMPLETED a segment (the Feed return contract).</summary>
+        private static int FeedSquare(SegmentedCollector collector, long from, long to)
+        {
+            int completions = 0;
+            for (long i = from; i <= to; i++)
+            {
+                if (collector.Feed(i, Sq(i))) completions++;
+            }
+            return completions;
+        }
+    }
+
 }
