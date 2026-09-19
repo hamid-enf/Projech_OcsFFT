@@ -1,0 +1,255 @@
+﻿// =====================================================================
+// ENF OcsFFT — Transport / WireDevice.cs
+// ---------------------------------------------------------------------------
+// Epoch 2.3 (R114): the near end of the wire — an IAcquisitionDevice over
+// any ITransport. A read pump decodes FrameCodec frames, reassembles
+// WireProtocol analog chunks and raises DataAvailable in index order.
+//
+// HONESTY ACCOUNTING (the no-silent-loss rule, wire edition):
+//   * a dropped or CRC-corrupted frame shows up as a GAP: first-index
+//     accounting per channel -> GapCount / GapSamples say exactly how
+//     many samples were lost, and the stream CONTINUES at the right
+//     index (FirstSampleIndex jumps — consumers always know where they are);
+//   * a duplicated frame is skipped whole (DuplicateFramesSkipped);
+//   * FrameDecoder's own stats (frames/corrupt/dropped-bytes) are exposed.
+// This is the CI-without-hardware rehearsal of the 2.6 H7 wire: the fault
+// hooks of WireSource prove every one of these paths.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Enf.OcsFFT.Core.Devices;
+using Enf.OcsFFT.Core.Streams;
+
+namespace Enf.OcsFFT.Transport
+{
+    public sealed class WireDevice : IAcquisitionDevice
+    {
+        private readonly DeviceCapabilities _caps;
+        private readonly ITransport _transport;
+        private readonly object _gate = new object();
+        private readonly FrameDecoder _decoder = new FrameDecoder();
+        private readonly Dictionary<int, long> _expectedIndex = new Dictionary<int, long>();
+        private Thread _pump;
+        private bool _stopRequested;
+        private DeviceState _state = DeviceState.Disconnected;
+        private AcquisitionRequest _request;
+
+        public WireDevice(DeviceCapabilities caps, ITransport transport)
+        {
+            if (caps == null) throw new ArgumentNullException("caps");
+            if (transport == null) throw new ArgumentNullException("transport");
+            _caps = caps;
+            _transport = transport;
+        }
+
+        public DeviceCapabilities Capabilities { get { return _caps; } }
+        public DeviceState State { get { lock (_gate) { return _state; } } }
+
+        // ---- honesty accounting (read after Stop; lock-free reads of ints
+        //      are fine — they are only mutated by the pump, read after join) ----
+        public int WireFramesDecoded { get { return _decoder.FramesDecoded; } }
+        public int CorruptFrames { get { return _decoder.CorruptFrames; } }
+        public long DroppedBytes { get { return _decoder.DroppedBytes; } }
+        public int GapCount { get; private set; }
+        public long GapSamples { get; private set; }
+        public int DuplicateFramesSkipped { get; private set; }
+
+        public event EventHandler<DeviceDataEventArgs> DataAvailable;
+        public event EventHandler<DeviceErrorEventArgs> Error;
+
+        /// <summary>Never raised — a live wire has no end (the interface
+        /// contract documents this; subscriptions are accepted and never
+        /// invoked — the honest encoding, not a suppression).</summary>
+        public event EventHandler Completed { add { } remove { } }
+
+        public void Open()
+        {
+            lock (_gate)
+            {
+                if (_state != DeviceState.Disconnected)
+                {
+                    throw new InvalidOperationException("Open: the device is already open (" + _state + ").");
+                }
+            }
+            _transport.Open();
+            lock (_gate)
+            {
+                _state = DeviceState.Idle;
+            }
+        }
+
+        public void Configure(AcquisitionRequest request)
+        {
+            if (request == null) throw new ArgumentNullException("request");
+            lock (_gate)
+            {
+                if (_state == DeviceState.Disconnected)
+                {
+                    throw new InvalidOperationException("Configure: open the device first.");
+                }
+                if (_state == DeviceState.Streaming)
+                {
+                    throw new InvalidOperationException("Configure: stop the running acquisition first.");
+                }
+            }
+            string problem = request.Validate(_caps);
+            if (problem != null) throw new ArgumentException(problem);
+            lock (_gate)
+            {
+                _request = request;
+                _state = DeviceState.Armed;
+            }
+        }
+
+        public void Start()
+        {
+            lock (_gate)
+            {
+                if (_state != DeviceState.Armed)
+                {
+                    throw new InvalidOperationException("Start: configure a request first (state " + _state + ").");
+                }
+                AcquisitionRequest request = _request;
+                _stopRequested = false;
+                _pump = new Thread(delegate() { PumpLoop(request); });   // () list: unambiguous ThreadStart (catch #15)
+                _pump.IsBackground = true;
+                _pump.Name = "WireDevice pump";
+                _state = DeviceState.Streaming;
+                _pump.Start();
+            }
+        }
+
+        public void Stop()
+        {
+            Thread pump;
+            lock (_gate)
+            {
+                if (_state != DeviceState.Streaming) return;   // documented no-op
+                _stopRequested = true;
+                pump = _pump;
+            }
+            if (pump != null) pump.Join();
+            lock (_gate)
+            {
+                if (_state == DeviceState.Streaming) _state = DeviceState.Idle;
+                _pump = null;
+            }
+        }
+
+        public void Close()
+        {
+            Stop();
+            lock (_gate)
+            {
+                _request = null;
+                if (_state != DeviceState.Faulted) _state = DeviceState.Disconnected;
+            }
+            try
+            {
+                _transport.Close();
+            }
+            catch (Exception)
+            {
+                // closing a dead transport is not an error worth masking state over
+            }
+        }
+
+        public void Dispose()
+        {
+            Close();
+        }
+
+        private void PumpLoop(AcquisitionRequest request)
+        {
+            var buffer = new byte[4096];
+            try
+            {
+                while (true)
+                {
+                    lock (_gate)
+                    {
+                        if (_stopRequested) return;
+                    }
+                    int available = _transport.BytesAvailable;
+                    if (available <= 0)
+                    {
+                        Thread.Sleep(1);
+                        continue;
+                    }
+                    int read = _transport.Read(buffer, 0, Math.Min(available, buffer.Length));
+                    if (read <= 0) continue;
+                    List<DecodedFrame> frames = _decoder.Push(buffer, 0, read);
+                    foreach (DecodedFrame frame in frames)
+                    {
+                        if (frame.Type != WireProtocol.FrameTypeAnalogChunk) continue;
+                        int channelIndex;
+                        long firstIndex;
+                        double[] samples;
+                        if (!WireProtocol.TryDecodeAnalogChunk(frame.Payload, out channelIndex, out firstIndex, out samples))
+                        {
+                            continue;   // malformed chunk: counted as corrupt by the decoder's CRC already
+                        }
+                        if (channelIndex < 0 || channelIndex >= _caps.Channels.Count) continue;
+                        DeviceChannel channel = _caps.Channels[channelIndex];
+                        string wantedId = ChannelIdFor(request, channelIndex);
+                        if (wantedId == null || channel.Id != wantedId) continue;
+
+                        long expected;
+                        if (!_expectedIndex.TryGetValue(channelIndex, out expected)) expected = 0;
+                        if (firstIndex < expected)
+                        {
+                            DuplicateFramesSkipped++;
+                            continue;
+                        }
+                        if (firstIndex > expected)
+                        {
+                            GapCount++;
+                            GapSamples += firstIndex - expected;
+                        }
+                        _expectedIndex[channelIndex] = firstIndex + samples.Length;
+
+                        var data = new DeviceChannelData
+                        {
+                            ChannelId = channel.Id,
+                            Unit = channel.Profile != null ? channel.Profile.Unit : "V",
+                            Analog = samples
+                        };
+                        var deviceFrame = new DeviceFrame
+                        {
+                            FirstSampleIndex = firstIndex,
+                            SampleRateHz = request.SampleRateHz,
+                            Channels = { data }
+                        };
+                        EventHandler<DeviceDataEventArgs> handler = DataAvailable;
+                        if (handler != null) handler(this, new DeviceDataEventArgs(deviceFrame));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                lock (_gate) { _state = DeviceState.Faulted; }
+                EventHandler<DeviceErrorEventArgs> handler = Error;
+                if (handler != null)
+                {
+                    handler(this, new DeviceErrorEventArgs("Wire read failed: " + ex.Message, ex));
+                }
+            }
+        }
+
+        /// <summary>The requested channel id for a wire channel index — the
+        /// wire channel order is the capability list order; a request that
+        /// does not select this channel gets nothing from it.</summary>
+        private static string ChannelIdFor(AcquisitionRequest request, int channelIndex)
+        {
+            int seen = 0;
+            foreach (ChannelRequest channelRequest in request.Channels)
+            {
+                if (seen == channelIndex) return channelRequest.ChannelId;
+                seen++;
+            }
+            return null;
+        }
+    }
+}
