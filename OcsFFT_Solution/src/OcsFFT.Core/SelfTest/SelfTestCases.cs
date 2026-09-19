@@ -9876,14 +9876,19 @@ namespace Enf.OcsFFT.Core
                 {
                     if (Interlocked.Increment(ref completions) == 1) replayDone.Set();
                 };
+                // R112c (catch #16): the fixture is DELIBERATELY mixed-rate
+                // (analog 10 kHz, SPI 100 kHz) and the 2.1 request model is
+                // one-rate-per-acquisition — so the analog pair replays as
+                // one acquisition and the digital group as its own. The first
+                // build asked for all three at 10 kHz; the per-channel bounds
+                // validation refused it (the system working as designed).
                 file.Configure(new AcquisitionRequest
                 {
                     SampleRateHz = 10000.0,
                     Channels =
                     {
                         new ChannelRequest { ChannelId = "CH_A" },
-                        new ChannelRequest { ChannelId = "CH_B" },
-                        new ChannelRequest { ChannelId = "SPI" }
+                        new ChannelRequest { ChannelId = "CH_B" }
                     }
                 });
                 file.Start();
@@ -9892,19 +9897,64 @@ namespace Enf.OcsFFT.Core
                 lock (replay)
                 {
                     SelfTest.Check(completions == 1 && replay.Count == 4
-                        && replay[0].FirstSampleIndex == 0 && replay[0].Channels[0].Analog.Length == 60
+                        && replay[0].FirstSampleIndex == 0 && replay[0].Channels.Count == 2
+                        && replay[0].Channels[0].Analog.Length == 60
                         && replay[1].FirstSampleIndex == 60
                         && replay[2].FirstSampleIndex == 120
                         && replay[3].FirstSampleIndex == 180 && replay[3].Channels[0].Analog.Length == 20,
-                        "file backend: 200 samples in 60-chunks -> 4 frames (60/60/60/20), Completed exactly once");
+                        "file backend: the analog pair replays in 60-chunks -> 4 frames (60/60/60/20), Completed exactly once");
                     SelfTest.Check(Near(FindChannelData(replay[0], "CH_A")[5], 0.5)
-                        && FindChannelDataObject(replay[0], "SPI").Digital[0] == 0xA5000000u,
-                        "file backend: frame 0 values (sine 0.5, lane word 0xA5000000)");
-                    // frame 2 = samples 120..179 (CH_B[179] at offset 59);
-                    // frame 3 = 180..199 (word 199 at offset 19).
-                    SelfTest.Check(Near(FindChannelData(replay[2], "CH_B")[59], 0.23776412907378755)
-                        && FindChannelDataObject(replay[3], "SPI").Digital[19] == 0xA50000C7u,
-                        "file backend: tail values (CH_B[179]=0.23776412907378755 in frame 2, word 199=0xA50000C7 in frame 3)");
+                        && Near(FindChannelData(replay[0], "CH_B")[0], 0.25),
+                        "file backend: frame 0 values (CH_A 0.5, CH_B 0.25 — lockstep)");
+                    // frame 2 = samples 120..179 (CH_B[179] at offset 59).
+                    SelfTest.Check(Near(FindChannelData(replay[2], "CH_B")[59], 0.23776412907378755),
+                        "file backend: tail value CH_B[179] = 0.23776412907378755 in frame 2");
+                }
+
+                // the honest refusal itself, as a golden (what ENF's run caught)
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    var f = new FileBackend(Path.Combine(corpus, "mixed_2ch.enfcap"));
+                    f.Open();
+                    f.Configure(new AcquisitionRequest
+                    {
+                        SampleRateHz = 10000.0,
+                        Channels =
+                        {
+                            new ChannelRequest { ChannelId = "CH_A" },
+                            new ChannelRequest { ChannelId = "SPI" }
+                        }
+                    });
+                }, "file backend: a mixed-rate request under ONE rate is refused (SPI stores 100 kHz — replay never lies about rates)");
+
+                // the digital group replays as its own acquisition at ITS rate
+                var spiFile = new FileBackend(Path.Combine(corpus, "mixed_2ch.enfcap"));
+                spiFile.Open();
+                spiFile.SamplesPerFrame = 60;
+                var spiFrames = new List<DeviceFrame>();
+                var spiDone = new ManualResetEvent(false);
+                spiFile.DataAvailable += delegate(object sender, DeviceDataEventArgs e)
+                {
+                    lock (spiFrames) spiFrames.Add(e.Frame);
+                };
+                spiFile.Completed += delegate { spiDone.Set(); };
+                spiFile.Configure(new AcquisitionRequest
+                {
+                    SampleRateHz = 100000.0,
+                    Channels = { new ChannelRequest { ChannelId = "SPI" } }
+                });
+                spiFile.Start();
+                spiDone.WaitOne(5000);
+                spiFile.Close();
+                lock (spiFrames)
+                {
+                    SelfTest.Check(spiFrames.Count == 4
+                        && spiFrames[0].SampleRateHz == 100000.0
+                        && spiFrames[0].Channels.Count == 1
+                        && FindChannelDataObject(spiFrames[0], "SPI").Digital[0] == 0xA5000000u
+                        && FindChannelDataObject(spiFrames[0], "SPI").LaneCount == 8
+                        && FindChannelDataObject(spiFrames[3], "SPI").Digital[19] == 0xA50000C7u,
+                        "file backend: the SPI group replays alone at 100 kHz — word 0 = 0xA5000000, word 199 = 0xA50000C7");
                 }
 
                 // subset replay

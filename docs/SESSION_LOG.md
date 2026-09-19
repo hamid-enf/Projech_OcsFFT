@@ -2686,6 +2686,16 @@ The fix follows the loader's own round-17 discipline: the check now DERIVES ever
 Static 31/31, verify71 green (tag → R112b). Expected self-test unchanged: **1142/0** — the checks were right; the C# around them needed the compiler ENF has.
 
 ---
+
+## Session 3.138 — 2026-09-19 — "R112c: catch #16 — the mixed-rate replay rule"
+
+**ENF's run: 1135/1 — the one failure an UNCAUGHT ArgumentException from FileBackend.Configure: "Channel 'SPI' runs 100000..100000 Hz — requested 10000 Hz." The PRODUCT was right; the TEST was wrong.** The mixed_2ch fixture is deliberately mixed-rate (analog 10 kHz, SPI 100 kHz — that is the v2 format's point), and the 2.1 request model is ONE rate per acquisition. The first test asked for all three channels at 10 kHz; the per-channel bounds validation refused it exactly as designed — a replay must never lie about a channel's real rate.
+
+Fixed the concept, not just the line: the analog pair replays as one acquisition (4 frames 60/60/60/20, CH_A/CH_B lockstep goldens kept), the SPI group replays as its own at 100 kHz (words 0xA5000000 → 0xA50000C7 checked), and THE REFUSAL ITSELF became a golden check (the exact scenario ENF's run caught). The one-rate rule is now documented on `AcquisitionRequest` (per-channel rates arrive with the 2.6 wire protocol). 33 device checks (was 31) — expected **1144/0**. Static 31/31, verify71 green (tag → R112c).
+
+Also noted: the run's 1135 passed (not 1142) because the section died mid-run at the throw — the checks after it never executed; the count reconciles exactly.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

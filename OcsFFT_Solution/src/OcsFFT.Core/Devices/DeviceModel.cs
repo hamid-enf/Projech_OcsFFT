@@ -149,7 +149,10 @@ namespace Enf.OcsFFT.Core.Devices
         public int Slope = 1;
     }
 
-    /// <summary>One configured acquisition.</summary>
+    /// <summary>One configured acquisition. ONE rate per acquisition (the
+    /// 2.1 rule): a mixed-rate capture replays its rate groups as separate
+    /// acquisitions — per-channel rates arrive with the 2.6 wire protocol,
+    /// and until then a request never lies about a channel's real rate.</summary>
     public sealed class AcquisitionRequest
     {
         public List<ChannelRequest> Channels = new List<ChannelRequest>();
