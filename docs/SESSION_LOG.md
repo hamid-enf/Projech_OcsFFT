@@ -2486,6 +2486,12 @@ Sandbox discipline: static **25/25**, verify71 green (tag → R98), BOMs on both
 No behaviour change anywhere — compile-only fixes. Static **26/26**, verify71 green (tag → R102b). **Clean-rebuild guide stands: close the exe → delete bin/obj under all five src projects (or Clean Solution) → Rebuild x64 → Run; expecting 1052/0.**
 
 ---
+
+## Session 3.121 — 2026-09-19 — "R102c: static TrimToWidth, instance MakeText — catch #10"
+
+**The R102b build failed again with one root + cascade:** 2 × CS0120 (`An object reference is required for … TimelineStrip.MakeText`) — the R102b refactor moved every `FormattedText` construction into the instance helper `MakeText` (which reads `_pixelsPerDip`), but `TrimToWidth` had been STATIC since R99 and its two internal probe constructions now called the instance helper from a static context. Charting failed to compile → no Charting.dll → the 7 App XAML tag errors (SimpleLineChart ×4, DigitalLaneChart ×2, SimpleHeatmapChart ×1) are the familiar downstream noise. Fix: `TrimToWidth` drops `static` (its only caller is OnRender — an instance context). Lesson recorded: when a refactor moves a construction into an instance helper, EVERY caller's staticness must be re-checked. Static 26/26, verify71 green (tag → R102c). Clean-rebuild guide stands; expecting **1052/0**.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

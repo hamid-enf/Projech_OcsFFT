@@ -179,7 +179,10 @@ namespace Enf.OcsFFT.Charting.Views
             return bin.Count == 0;
         }
 
-        private static string TrimToWidth(string label, double maxWidth, Typeface typeface)
+        // R102c: NOT static — it calls the instance MakeText (the R102b
+        // refactor missed the caller's staticness; catch #10, 2 x CS0120
+        // which took the whole Charting build down with it).
+        private string TrimToWidth(string label, double maxWidth, Typeface typeface)
         {
             if (string.IsNullOrEmpty(label)) return "";
             var probe = MakeText(label, typeface, 9.5, HintBrush);
