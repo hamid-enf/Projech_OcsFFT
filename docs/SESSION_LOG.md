@@ -2861,6 +2861,19 @@ Re-derivation discipline (catch #21): after the fixes, the WHOLE chain was re-mi
 **Next session should:** ENF's run (card R119: self-test only). Then the 3.1 UI adoption (scope mask editor + FFT limit bars) or 3.2 (YAML test sequences).
 
 ---
+
+## Session 3.153 — 2026-09-20 — "R120: E3.2 — YAML test sequences (the ATE loop)"
+
+**R119 user-confirmed. Decision: 3.2 core (the software path; 2.6 H7 waits on the board).**
+
+1. **`Automation/YamlSubset.cs`** — the honest YAML subset: indentation-based mappings/lists, flow forms, scalars; tabs, duplicate keys, bad dedent, unclosed flows, empty documents → plain-language refusals with line numbers. Never a silent misparse.
+2. **`Automation/TestSequence.cs`** — load-time-strict model + runner: acquire (deterministic simulation) / measure (named values) / assert (7 ops, literals, unknown-ref = Error) / mask (the R119 engine, counts + first failure). Fail-continues, stop-on-fail halts with NotRun rows, verdict = no fail AND no error.
+3. **Three catches, none of which reached ENF's machine:** (a) design review — a flow map item ("- {start: …}") contains colons and would be eaten as a mapping entry; flow forms are now checked FIRST; (b) the static checker caught my private `Line` class colliding with the WPF `Line` surface → renamed SourceLine/ParseCursor; (c) my manual grep sweep caught the rename leak `new Line {` (object-initializer, no parens — invisible to the checker's type resolution) that would have been CS0246 on ENF's machine. The layered defense (design review → checker → manual grep) is the R112b doctrine working.
+4. Goldens Python-mirrored BEFORE writing (vpp 6.6 exact coherent; 101 in-mask samples). Machine count BEFORE the commit message: 28. Static 31/31, verify71 green (tag → R120). **Expected: 1294/0.**
+
+**Next session should:** ENF's run (card R120: self-test only). Then 3.3 (HTML report generator — it also feeds 3.2's report step) or the 3.1/3.2 UI adoption round.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

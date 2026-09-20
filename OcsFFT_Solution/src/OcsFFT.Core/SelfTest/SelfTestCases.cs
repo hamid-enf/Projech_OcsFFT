@@ -11094,4 +11094,237 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // SequenceTests — R120 (E3.2): YAML test sequences. Parser goldens and
+    // end-to-end runs; the numeric goldens are Python-mirrored (vpp 6.6
+    // exact on the coherent 1 kHz/100 kHz sine; 101 in-mask samples).
+    // ====================================================================
+
+    internal static class SequenceTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Automation/test sequences (E3.2)");
+
+            // ---- the YAML subset parser ---------------------------------
+            var scalars = (Dictionary<string, object>)YamlSubset.Parse("a: 1\nb: x\nflag: true");
+            SelfTest.Check(scalars.Count == 3 && scalars["a"] is double && (double)scalars["a"] == 1.0
+                && Equals(scalars["b"], "x") && scalars["flag"] is bool && (bool)scalars["flag"],
+                "yaml: scalars — numbers, strings, booleans");
+            var nested = (Dictionary<string, object>)YamlSubset.Parse(
+                "outer:\n  inner: 2.5\n  list:\n    - 1\n    - two");
+            var outer = (Dictionary<string, object>)nested["outer"];
+            var innerList = (List<object>)outer["list"];
+            SelfTest.Check((double)outer["inner"] == 2.5 && innerList.Count == 2
+                && innerList[0] is double && Equals(innerList[1], "two"),
+                "yaml: nested block mapping + block list");
+            var flow = (Dictionary<string, object>)YamlSubset.Parse(
+                "l: [1, a, true]\nm: {x: -4.0, y: b}");
+            var flowList = (List<object>)flow["l"];
+            var flowMap = (Dictionary<string, object>)flow["m"];
+            SelfTest.Check(flowList.Count == 3 && (bool)flowList[2]
+                && (double)flowMap["x"] == -4.0 && Equals(flowMap["y"], "b"),
+                "yaml: flow list and flow map (negative numbers survive)");
+            var commented = (Dictionary<string, object>)YamlSubset.Parse(
+                "# head\n\na: 1 # tail\n");
+            SelfTest.Check(commented.Count == 1 && (double)commented["a"] == 1.0,
+                "yaml: comments and blank lines are ignored");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { YamlSubset.Parse("\ta: 1"); },
+                "yaml: a tab in the indentation is refused (spaces only)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { YamlSubset.Parse("a: 1\na: 2"); },
+                "yaml: duplicate keys are refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { YamlSubset.Parse("l: [1, 2"); },
+                "yaml: an unclosed flow list is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { YamlSubset.Parse("# only a comment"); },
+                "yaml: an empty document is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { YamlSubset.Parse("a:\n  b: 1\n c: 2"); },
+                "yaml: inconsistent indentation is refused");
+
+            // ---- a full passing sequence ----------------------------------
+            const string good = @"
+name: sine-check
+rate: 100000
+samples: 10000
+steps:
+  - acquire:
+      channels: [ch1]
+      ch1.freq: 1000
+      ch1.amp: 3.3
+  - measure: {channel: ch1, metric: vpp, as: vpp1}
+  - assert: {value: vpp1, op: ~=, limit: 6.6, tolerance: 0.001}
+  - mask:
+      channel: ch1
+      segments:
+        - {start: 0.0, end: 0.001, min: -4.0, max: 4.0}
+";
+            TestSequence sequence = TestSequence.Load(good);
+            SequenceReport report = sequence.Run();
+            SelfTest.Check(report.Passed && report.Steps.Count == 4
+                && report.Steps[0].Status == SequenceStatus.Pass
+                && report.Steps[1].Status == SequenceStatus.Pass
+                && report.Steps[2].Status == SequenceStatus.Pass
+                && report.Steps[3].Status == SequenceStatus.Pass,
+                "sequence: acquire -> measure -> assert -> mask all pass",
+                report.Summary());
+            SelfTest.Check(report.Summary() == "sine-check: PASS — 4 step(s), 0 fail, 0 error",
+                "sequence: the summary line is exact",
+                report.Summary());
+            SelfTest.Check(report.Steps[0].Detail == "10000 samples @ 100000 Hz"
+                && report.Steps[1].Detail.StartsWith("vpp1 = 6.6", StringComparison.Ordinal)
+                && report.Steps[3].Detail == "101 in-mask samples pass",
+                "sequence: the step details are exact (vpp 6.6 mirrored; 101 in-mask samples mirrored)",
+                report.Steps[1].Detail + " | " + report.Steps[3].Detail);
+
+            // ---- failures CONTINUE by default -----------------------------
+            const string failing = @"
+name: fail-check
+rate: 100000
+samples: 1000
+steps:
+  - acquire: {channels: [ch1], ch1.freq: 1000, ch1.amp: 1.0}
+  - measure: {channel: ch1, metric: vpp, as: v}
+  - assert: {value: v, op: <=, limit: 1.5}
+  - assert: {value: v, op: >, limit: 0.5}
+";
+            SequenceReport failingReport = TestSequence.Load(failing).Run();
+            SelfTest.Check(!failingReport.Passed && failingReport.FailCount == 1
+                && failingReport.Steps[2].Status == SequenceStatus.Fail
+                && failingReport.Steps[2].Detail.Contains("OUT OF LIMITS")
+                && failingReport.Steps[3].Status == SequenceStatus.Pass,
+                "sequence: a failed assert is recorded and the run CONTINUES (vpp 2.0 <= 1.5 fails; the next assert passes)",
+                failingReport.Summary());
+
+            // ---- stop-on-fail halts ----------------------------------------
+            const string halted = @"
+name: halt-check
+rate: 100000
+samples: 1000
+stop-on-fail: true
+steps:
+  - acquire: {channels: [ch1], ch1.freq: 1000, ch1.amp: 1.0}
+  - measure: {channel: ch1, metric: vpp, as: v}
+  - assert: {value: v, op: <=, limit: 1.5}
+  - assert: {value: v, op: >, limit: 0.5}
+";
+            SequenceReport haltedReport = TestSequence.Load(halted).Run();
+            SelfTest.Check(!haltedReport.Passed && haltedReport.FailCount == 1
+                && haltedReport.Steps[3].Status == SequenceStatus.NotRun
+                && haltedReport.Steps[3].Detail == "halted by stop-on-fail",
+                "sequence: stop-on-fail marks the remaining steps NotRun",
+                haltedReport.Summary());
+
+            // ---- error paths (recorded, never silent) ---------------------
+            const string ghost = @"
+name: ghost
+steps:
+  - acquire: {channels: [ch1], ch1.freq: 1000, ch1.amp: 1.0}
+  - assert: {value: ghost, op: <, limit: 5}
+";
+            SequenceReport ghostReport = TestSequence.Load(ghost).Run();
+            SelfTest.Check(!ghostReport.Passed && ghostReport.ErrorCount == 1
+                && ghostReport.Steps[1].Status == SequenceStatus.Error
+                && ghostReport.Steps[1].Detail.Contains("unknown value"),
+                "sequence: asserting an unknown value is a step Error (never a silent pass)");
+            const string noAcquire = @"
+name: no-acq
+steps:
+  - measure: {channel: ch1, metric: vpp, as: v}
+";
+            SequenceReport noAcquireReport = TestSequence.Load(noAcquire).Run();
+            SelfTest.Check(noAcquireReport.ErrorCount == 1
+                && noAcquireReport.Steps[0].Detail.Contains("no acquisition yet"),
+                "sequence: measuring before any acquisition is a step Error");
+            const string maskFail = @"
+name: mask-fail
+rate: 100000
+samples: 1000
+steps:
+  - acquire: {channels: [ch1], ch1.freq: 1000, ch1.amp: 1.0}
+  - mask:
+      channel: ch1
+      segments:
+        - {start: 0.0, end: 0.001, min: -0.5, max: 0.5}
+";
+            SequenceReport maskReport = TestSequence.Load(maskFail).Run();
+            SelfTest.Check(!maskReport.Passed && maskReport.Steps[1].Status == SequenceStatus.Fail
+                && maskReport.Steps[1].Detail.Contains("OUT OF MASK"),
+                "sequence: a violated mask fails with the counts and the first failure",
+                maskReport.Steps[1].Detail);
+
+            // ---- metrics, literals, channels -------------------------------
+            const string dc = @"
+name: dc-check
+rate: 100000
+samples: 1000
+steps:
+  - acquire: {channels: [ch1], ch1.freq: 1000, ch1.amp: 0, ch1.offset: 2.5}
+  - measure: {channel: ch1, metric: mean, as: m}
+  - assert: {value: m, op: ==, limit: 2.5}
+  - assert: {value: 6.6, op: ==, limit: 6.6}
+";
+            SequenceReport dcReport = TestSequence.Load(dc).Run();
+            SelfTest.Check(dcReport.Passed,
+                "sequence: DC mean is exactly 2.5 and a literal assert (6.6 == 6.6) passes",
+                dcReport.Summary());
+            const string freq = @"
+name: freq-check
+rate: 100000
+samples: 10000
+steps:
+  - acquire: {channels: [ch1], ch1.freq: 1000, ch1.amp: 3.3}
+  - measure: {channel: ch1, metric: frequency, as: f}
+  - assert: {value: f, op: ~=, limit: 1000, tolerance: 1}
+";
+            SelfTest.Check(TestSequence.Load(freq).Run().Passed,
+                "sequence: the frequency metric reads the coherent 1 kHz tone");
+            const string twoChannels = @"
+name: two-ch
+rate: 100000
+samples: 10000
+steps:
+  - acquire: {channels: [ch1, ch2], ch1.freq: 1000, ch1.amp: 3.3, ch2.freq: 1000, ch2.amp: 1.0}
+  - measure: {channel: ch1, metric: vpp, as: v1}
+  - measure: {channel: ch2, metric: vpp, as: v2}
+  - assert: {value: v1, op: ~=, limit: 6.6, tolerance: 0.001}
+  - assert: {value: v2, op: ~=, limit: 2.0, tolerance: 0.001}
+";
+            SelfTest.Check(TestSequence.Load(twoChannels).Run().Passed,
+                "sequence: two channels acquire and measure independently (6.6 and 2.0 Vpp)");
+
+            // ---- load-time validation (strict, plain-language) ------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { TestSequence.Load("foo: 1\nsteps:\n  - acquire: {channels: [ch1]}"); },
+                "load: an unknown top-level key is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { TestSequence.Load("steps:\n  - print: {x: 1}"); },
+                "load: an unknown step kind is refused");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                TestSequence.Load("steps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: peak, as: p}");
+            }, "load: an unknown metric is refused");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                TestSequence.Load("steps:\n  - acquire: {channels: [ch1]}\n  - assert: {value: 1, op: =>, limit: 2}");
+            }, "load: an unknown op is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { TestSequence.Load("steps:\n  - acquire: {channels: [ch9]}"); },
+                "load: a channel outside ch1..ch4 is refused");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                TestSequence.Load("steps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: vpp, as: v}\n  - measure: {channel: ch1, metric: rms, as: v}");
+            }, "load: a duplicate value name is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { TestSequence.Load("name: empty\nsteps: []"); },
+                "load: a sequence with no steps is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { TestSequence.Load("rate: 0\nsteps:\n  - acquire: {channels: [ch1]}"); },
+                "load: a non-positive rate is refused");
+        }
+    }
+
 }

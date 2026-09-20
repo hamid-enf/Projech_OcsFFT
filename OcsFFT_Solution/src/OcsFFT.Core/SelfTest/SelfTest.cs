@@ -156,6 +156,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Automation/SCPI engine (E2.4)", ScpiTests.Run);
             RunCase("Protocols/search + auto-detect (E2.5)", ProtocolTests.Run);
             RunCase("Pass/fail engine (E3.1)", PassFailTests.Run);
+            RunCase("Automation/test sequences (E3.2)", SequenceTests.Run);
 
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite) run under the same per-case crash guard.

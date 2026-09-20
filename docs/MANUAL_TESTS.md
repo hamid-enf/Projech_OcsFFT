@@ -13,7 +13,13 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R118 (2.5 UI: pattern search + auto-detect, ~2 minutes)
+## Current card — R120 (E3.2 core: self-test only)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… | `Failed: 0` → reply "green 1294/0" (or paste the FAILURES block) |
+
+## Open card — R118 (2.5 UI: pattern search + auto-detect, ~2 minutes)
 
 | # | Action | Expected |
 |---|--------|----------|
