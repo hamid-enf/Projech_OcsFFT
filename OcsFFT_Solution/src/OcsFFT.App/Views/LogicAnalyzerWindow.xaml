@@ -48,6 +48,8 @@
 
                     <Button x:Name="CaptureButton" Content="{DynamicResource Str.CaptureButton}" MinWidth="92" Margin="16,0,0,0" Click="OnCapture" />
                     <Button x:Name="ClearButton" Content="{DynamicResource Str.Clear}" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
+                    <Button x:Name="AutoDetectButton" Content="Auto-detect" MinWidth="92" Margin="12,0,0,0" Click="OnAutoDetect"
+                            ToolTip="Recognise what is on the lanes (PWM / I2C / SPI / UART) with suggested settings — an unrecognised capture stays unrecognised." />
                 </StackPanel>
                 <!-- Pattern trigger (stage 6.5): ten per-lane qualifier combos
                      (X/0/1/↑/↓) are generated in the constructor. The checkbox
@@ -155,6 +157,15 @@
                     <Button x:Name="ExportDecodeButton" Content="{DynamicResource Str.Export}" MinWidth="80" Margin="12,0,0,0"
                             Click="OnExportDecode" IsEnabled="False"
                             ToolTip="Export the rows matching the current filter to CSV (all of them, not just the visible page)." />
+                    <TextBlock Text="Pattern" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBox x:Name="PatternBox" MinWidth="110" Margin="6,0,0,0" VerticalAlignment="Center"
+                             KeyDown="OnPatternKeyDown"
+                             ToolTip="Byte-sequence search over the decoded streams — hex (45 4E 46) or text (ENF). Enter / Find jumps through the matches." />
+                    <Button x:Name="PatternFindButton" Content="Find" MinWidth="64" Margin="6,0,0,0" Click="OnFindPattern" />
+                    <TextBlock x:Name="SearchStatus" VerticalAlignment="Center" Margin="10,0,0,0"
+                               FontSize="11" FontFamily="Consolas"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="" />
                 </StackPanel>
                 <Grid Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>

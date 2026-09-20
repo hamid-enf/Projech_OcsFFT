@@ -13,7 +13,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R116d (SCPI console smoke, ~1 minute)
+## Current card — R118 (2.5 UI: pattern search + auto-detect, ~2 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… | `Failed: 0` → reply "green 1241/0" |
+| 2 | Workbench → Logic Analyzer | the LA window opens |
+| 3 | Source = "UART demo ('ENF' D0 / 'OCS' D1)" → Capture | lanes appear; hint silent |
+| 4 | Click **Auto-detect** | hint: "Auto-detect: UART on D0: ~… baud … — decoder mapping applied; press Decode." |
+| 5 | Press **Decode** | rows appear (E N F / O C S bytes) |
+| 6 | Pattern box: `ENF` + Enter | SearchStatus "1/1 @ …s D0"; the row is selected; the chart zooms to it |
+| 7 | Pattern box: `45 4E 46` + Enter | the same match (hex == text) |
+| 8 | Pattern box: `ZZ` + Enter | "0 matches" (read as text, honestly absent) |
+| 9 | Source = "SPI demo (…)" → Capture → **Auto-detect** | hint: an SPI guess (CLK/CS/data) + mapping applied |
+
+If every row matches, reply "card R118 OK"; otherwise the row number + what you saw.
+
+## Previous card — R116d (SCPI console smoke, ~1 minute)
 
 | # | Action | Expected |
 |---|--------|----------|

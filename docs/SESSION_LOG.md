@@ -2836,6 +2836,18 @@ The diagnostic that cracked it: a 10-line Python mirror of the FIXTURE (not the 
 Re-derivation discipline (catch #21): after the fixes, the WHOLE chain was re-mirrored before the commit — 680 samples, rows 20..120 .. 570..670µs, matches Hi [20,230] / ENF [350,670], shortest 10 → baud 100000, FindNext arming semantics. Static 31/31, verify71 green (tag → R117b), machine count 24. **Expected: 1241/0.**
 
 ---
+
+## Session 3.151 — 2026-09-20 — "R118: 2.5 UI — the LA pattern search + auto-detect"
+
+**R117b verified green 1241/0 — 2.5 core closed. Decision: the UI adoption (2.6 H7 waits on the board).**
+
+1. **Pattern search (LA decode panel):** hex or printable-text patterns over the decoded streams (`ProtocolMatcher`); Enter/Find cycles the matches; the status line shows `i/n @ time lane`; selecting the match's row reuses the existing zoom-to-row contract. A new decode invalidates the old matches; searching without a decode says "decode first".
+2. **Auto-detect (capture panel):** one button — ranked guesses in the hint line, and the TOP UART/I2C/SPI guess applies its mapping to the decoder UI (decoder + lane + baud), leaving Decode as the single confirm step. PWM is informational; unrecognised stays unrecognised.
+3. **Process:** a third sandbox reset hit at round start (the known signature: HEAD=adb46fd + the old upload files) — full recovery via fetch + ff-only, zero loss (push-every-round again). The static checker caught a readonly-reassignment before ship. No new checks (an adoption round) — expected stays **1241/0**. Static 31/31, verify71 green (tag → R118).
+
+**Card R118 shipped in MANUAL_TESTS.** Next: 2.6 (the H7 wire bring-up — EOS frame, real transport) when the board is on the bench, or E3 (pass/fail gates + report + Python SDK) as the software path.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

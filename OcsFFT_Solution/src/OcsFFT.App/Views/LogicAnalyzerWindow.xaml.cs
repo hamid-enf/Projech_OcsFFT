@@ -20,6 +20,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
@@ -49,6 +50,11 @@ namespace Enf.OcsFFT.App.Views
         // REPLACES the previous decode's events, like the bands).
         private UnifiedCapture _eventCapture;
         private EventDatabase _events;
+
+        // R118 (E2.5 UI): the pattern-search state — matches of the last
+        // Find, with the jump cursor (Enter / Find cycles through them).
+        private List<ProtocolMatch> _patternMatches = new List<ProtocolMatch>();
+        private int _patternMatchIndex = -1;
 
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
@@ -280,6 +286,9 @@ namespace Enf.OcsFFT.App.Views
                 DecodeEvents.AddTo(_eventCapture, decoder == null ? "decode" : decoder.Name, result);
             }
             _events = _eventCapture == null ? null : new EventDatabase(_eventCapture);
+            _patternMatches.Clear();   // R118: a new decode invalidates the old matches
+            _patternMatchIndex = -1;
+            if (SearchStatus != null) SearchStatus.Text = "";
             TimelineStrip.SetEvents(_events);
             TimelineHeaderText.Text = _events == null
                 ? Enf.OcsFFT.App.Loc.Get("Str.EventTimeline")
@@ -641,6 +650,160 @@ namespace Enf.OcsFFT.App.Views
         {
             return row.Kind.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0
                 || row.Text.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // ------------------------------------------------------------------
+        // R118 (E2.5 UI): pattern search + auto-detect adoption.
+        // ------------------------------------------------------------------
+        private void OnPatternKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                FindPattern();
+            }
+        }
+
+        private void OnFindPattern(object sender, RoutedEventArgs e)
+        {
+            FindPattern();
+        }
+
+        private void FindPattern()
+        {
+            if (_events == null)
+            {
+                SearchStatus.Text = "decode first";
+                return;
+            }
+            string text = PatternBox.Text.Trim();
+            if (text.Length == 0)
+            {
+                _patternMatches.Clear();
+                _patternMatchIndex = -1;
+                SearchStatus.Text = "";
+                return;
+            }
+            ProtocolPattern pattern;
+            try
+            {
+                pattern = ProtocolPattern.Parse(text);
+            }
+            catch (ArgumentException)
+            {
+                // Not hex — accept literal text ("ENF") when printable.
+                bool printable = true;
+                foreach (char c in text)
+                {
+                    if (c < 0x20 || c > 0x7E) { printable = false; break; }
+                }
+                if (!printable)
+                {
+                    SearchStatus.Text = "bad pattern — hex (48 69) or text (Hi)";
+                    return;
+                }
+                try { pattern = ProtocolPattern.Text(text); }
+                catch (ArgumentException ex)
+                {
+                    SearchStatus.Text = "bad pattern: " + ex.Message;
+                    return;
+                }
+            }
+            try { _patternMatches = ProtocolMatcher.Find(_events, pattern); }
+            catch (Exception ex)
+            {
+                SearchStatus.Text = "search failed: " + ex.Message;
+                return;
+            }
+            _patternMatchIndex = -1;
+            if (_patternMatches.Count == 0)
+            {
+                SearchStatus.Text = "0 matches";
+                return;
+            }
+            JumpToNextPatternMatch();
+        }
+
+        private void JumpToNextPatternMatch()
+        {
+            if (_patternMatches.Count == 0) return;
+            _patternMatchIndex = (_patternMatchIndex + 1) % _patternMatches.Count;
+            ProtocolMatch match = _patternMatches[_patternMatchIndex];
+            // Same contract as the timeline click: select the row that
+            // starts the match (the existing handler zooms the chart).
+            for (int i = 0; i < _visibleRows.Count; i++)
+            {
+                if (Math.Abs(_visibleRows[i].StartSeconds - match.StartSeconds) < 1e-12)
+                {
+                    DecodeList.SelectedIndex = i;
+                    DecodeList.ScrollIntoView(DecodeList.Items[i]);
+                    break;
+                }
+            }
+            SearchStatus.Text = (_patternMatchIndex + 1).ToString(CultureInfo.InvariantCulture)
+                + "/" + _patternMatches.Count.ToString(CultureInfo.InvariantCulture) + " @ "
+                + match.StartSeconds.ToString("F6", CultureInfo.InvariantCulture) + " s"
+                + (match.Lane.HasValue
+                    ? " D" + match.Lane.Value.ToString(CultureInfo.InvariantCulture)
+                    : "");
+        }
+
+        private void OnAutoDetect(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null)
+            {
+                HintText.Text = "Capture a signal first — auto-detect reads the lanes.";
+                return;
+            }
+            List<ProtocolGuess> guesses;
+            try { guesses = ProtocolAutoDetect.Detect(_capture); }
+            catch (Exception ex)
+            {
+                HintText.Text = "Auto-detect failed: " + ex.Message;
+                return;
+            }
+            if (guesses.Count == 0)
+            {
+                HintText.Text = "Auto-detect: nothing recognised — no fabricated guesses.";
+                return;
+            }
+            var lines = new StringBuilder("Auto-detect: ");
+            for (int i = 0; i < guesses.Count; i++)
+            {
+                if (i > 0) lines.Append("  |  ");
+                lines.Append(guesses[i].Summary);
+            }
+            HintText.Text = lines.ToString();
+
+            // v1: apply the TOP UART/I2C/SPI guess to the decoder UI (PWM
+            // is informational — the LA has no PWM decoder to configure).
+            ProtocolGuess top = guesses[0];
+            bool applied = false;
+            if (top.Protocol == "UART")
+            {
+                DecoderCombo.SelectedIndex = 1;
+                LaneCombo.SelectedIndex = (int)top.Suggested["lane"];
+                object standard = top.Suggested["standard-baud"];
+                BaudBox.Text = standard is long
+                    ? ((long)standard).ToString(CultureInfo.InvariantCulture)
+                    : ((double)top.Suggested["baud"]).ToString("0.#", CultureInfo.InvariantCulture);
+                applied = true;
+            }
+            else if (top.Protocol == "I2C")
+            {
+                DecoderCombo.SelectedIndex = 2;
+                LaneCombo.SelectedIndex = (int)top.Suggested["scl-lane"];
+                applied = true;
+            }
+            else if (top.Protocol == "SPI")
+            {
+                DecoderCombo.SelectedIndex = 3;
+                LaneCombo.SelectedIndex = (int)top.Suggested["clk-lane"];
+                applied = true;
+            }
+            HintText.Text += applied
+                ? "  —  decoder mapping applied; press Decode."
+                : "  (PWM is informational — nothing to configure)";
         }
 
         private void OnDecodeFilterChanged(object sender, TextChangedEventArgs e)
