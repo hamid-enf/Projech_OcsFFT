@@ -437,7 +437,13 @@ namespace Enf.OcsFFT.Core.Automation
             {
                 string canonical = registration.CanonicalNodes[i];
                 bool suffixSlot = canonical.Length > 0 && canonical[canonical.Length - 1] == '#';
-                string canonicalLong = suffixSlot ? canonical.Substring(0, canonical.Length - 1) : canonical;
+                // The parser upper-cases every input node; the SAME
+                // transform applies to the reference before comparing
+                // (catch #20: the mixed-case canonical made every LONG
+                // form mismatch while short forms accidentally matched).
+                string canonicalUpper = (suffixSlot
+                    ? canonical.Substring(0, canonical.Length - 1)
+                    : canonical).ToUpperInvariant();
 
                 string input = command.Nodes[i];
                 string stem;
@@ -447,7 +453,7 @@ namespace Enf.OcsFFT.Core.Automation
                 if (common)
                 {
                     // Common commands match exactly (no short forms).
-                    if (stem != canonicalLong || suffix != -1) return false;
+                    if (stem != canonicalUpper || suffix != -1) return false;
                     continue;
                 }
                 if (suffixSlot)
@@ -458,7 +464,7 @@ namespace Enf.OcsFFT.Core.Automation
                 {
                     return false;                          // suffix where none is registered
                 }
-                if (!MatchesNode(stem, canonicalLong)) return false;
+                if (!MatchesNode(stem, canonicalUpper)) return false;
                 if (suffixSlot) command.NumericSuffix = suffix;
             }
             return true;

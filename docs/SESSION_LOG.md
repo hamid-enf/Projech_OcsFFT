@@ -2773,6 +2773,16 @@ Fix: the expectation corrected (3/48 + the post-gap value at 80 + `Source.Sample
 **Next session should:** ENF's run (1217/0) + the console smoke test. Then 2.5 (protocol trigger/search on the Event DB) or 2.6 (the H7 wire bring-up — EOS frame lands there; needs the board).
 
 ---
+
+## Session 3.145 — 2026-09-20 — "R116b: catch #20 — the case transform must apply to BOTH sides"
+
+**ENF's run: 1215/25 — the whole SCPI section failed from ONE bug.** The parser upper-cases every input node; the long-form comparison ran against the mixed-case canonical (`"SYSTEM" != "SYSTem"`). So every LONG form mismatched while SHORT forms matched by accident (`ShortForm("SYSTem")` = `"SYST"`) — precisely the observed pass/fail pattern (`MEAS:VOLT:DC? CH2` and `*IDN?` passed; `SYSTem:VERSion?`, `ACQuire:*` in long form failed). The other failures were error-queue contamination (leftover -113s answering checks that expected -121/-222), and one test crash (`Execute(...).StartsWith` on a null response in the FIFO check).
+
+Fix: `Matches` upper-cases the canonical before comparing (the SAME transform as the parser — the general rule: when input is normalised, the reference is normalised identically). The test's FIFO/overflow checks are null-guarded so a future regression FAILS cleanly instead of throwing. 29 of the 31 checks ran (the crash aborted the last two) — 1190 + 25 = 1215 reconciles exactly with the 1217 expectation.
+
+Static 31/31, verify71 green (tag → R116b), check count machine-verified: 31. **Expected: 1217/0.**
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

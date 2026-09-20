@@ -10438,21 +10438,31 @@ namespace Enf.OcsFFT.Core
                 "unknown channels queue -222 (CH9, banana)");
 
             // ---- the error queue: FIFO, drain, *CLS, overflow -------------
-            SelfTest.Check(scpi.Execute("FOO1?") == null && scpi.Execute("ACQuire:SRATe 0") == null
-                && scpi.Execute("SYSTem:ERRor?").StartsWith("-113,", StringComparison.Ordinal)
-                && scpi.Execute("SYSTem:ERRor?").StartsWith("-222,", StringComparison.Ordinal)
-                && scpi.Execute("SYSTem:ERRor?") == "0,\"No error\"",
-                "SYSTem:ERRor? drains FIFO and ends at 0,No error");
+            bool fifoQueued = scpi.Execute("FOO1?") == null && scpi.Execute("ACQuire:SRATe 0") == null;
+            string fifoFirst = scpi.Execute("SYSTem:ERRor?");   // null-guarded (catch #20): a regression FAILS, never crashes
+            string fifoSecond = scpi.Execute("SYSTem:ERRor?");
+            string fifoThird = scpi.Execute("SYSTem:ERRor?");
+            SelfTest.Check(fifoQueued
+                && fifoFirst != null && fifoFirst.StartsWith("-113,", StringComparison.Ordinal)
+                && fifoSecond != null && fifoSecond.StartsWith("-222,", StringComparison.Ordinal)
+                && fifoThird == "0,\"No error\"",
+                "SYSTem:ERRor? drains FIFO and ends at 0,No error",
+                fifoFirst + " | " + fifoSecond + " | " + fifoThird);
             SelfTest.Check(scpi.Execute("FOO?") == null && scpi.Execute("ACQuire:SRATe -1") == null
                 && scpi.Execute("*CLS") == null && fake.LogContains("cls()")
                 && scpi.Execute("SYSTem:ERRor?") == "0,\"No error\"",
                 "*CLS clears the queue and reaches the instrument");
             for (int i = 0; i < 300; i++) scpi.Execute("FOO" + i.ToString(CultureInfo.InvariantCulture) + "?");
             bool overflowOk = scpi.PendingErrorCount == 256;
-            string firstOut = scpi.Execute("SYSTem:ERRor?");
-            overflowOk = overflowOk && firstOut.StartsWith("-113,\"Undefined header: FOO0?", StringComparison.Ordinal);
+            string firstOut = scpi.Execute("SYSTem:ERRor?");   // null-guarded (catch #20)
+            overflowOk = overflowOk && firstOut != null
+                && firstOut.StartsWith("-113,\"Undefined header: FOO0?", StringComparison.Ordinal);
             string lastOut = "";
-            for (int i = 1; i < 256; i++) lastOut = scpi.Execute("SYSTem:ERRor?");
+            for (int i = 1; i < 256; i++)
+            {
+                string drained = scpi.Execute("SYSTem:ERRor?");
+                if (drained != null) lastOut = drained;
+            }
             overflowOk = overflowOk && lastOut == "-350,\"Queue overflow\""
                 && scpi.Execute("SYSTem:ERRor?") == "0,\"No error\"";
             SelfTest.Check(overflowOk,
