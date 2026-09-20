@@ -2796,6 +2796,12 @@ Static 31/31, verify71 green (tag → R116c), machine count 31. **Expected: 1217
 
 ---
 
+## Session 3.148 — 2026-09-20 — "R116 verified: 2.4 CLOSED"
+
+ENF's run: **green 1217/0** (first fully-green run of the SCPI suite; catches #20/#21 confirmed dead). Card R116 passed row by row: SRATe 2.5E6 → 2500000 (the sibling-header fix working live), RUN/STOP drove the scope, MEAS:VOLT:DC? CH1 answered 1.4 µV (a zero-mean sine's residual — exactly right). **Epoch 2.4 closed.** Next: 2.5 (protocol trigger + search on the Event DB + A6 auto-detect) — 2.6 H7 bring-up waits on the board.
+
+---
+
 ## Session 3.147 — 2026-09-20 — "R116d: the FAILURES block + the manual-test protocol"
 
 **Two ENF directives, both standing from now on:**
