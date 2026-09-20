@@ -246,9 +246,12 @@ namespace Enf.OcsFFT.Core.Automation
                         throw new ArgumentException("acquire step " + (index + 1)
                             + ": channels must be a non-empty list.");
                     }
-                    foreach (object channel in channels)
+                    // (catch #23: the loop variable must not share a name
+                    //  with the `channel` local below — C# forbids the
+                    //  enclosing-scope reuse, CS0136.)
+                    foreach (object channelName in channels)
                     {
-                        step.Channels.Add(ParseChannel(AsString(channel, "channels")));
+                        step.Channels.Add(ParseChannel(AsString(channelName, "channels")));
                     }
                     continue;
                 }

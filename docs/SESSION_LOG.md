@@ -2874,6 +2874,16 @@ Re-derivation discipline (catch #21): after the fixes, the WHOLE chain was re-mi
 **Next session should:** ENF's run (card R120: self-test only). Then 3.3 (HTML report generator — it also feeds 3.2's report step) or the 3.1/3.2 UI adoption round.
 
 ---
+## Session 3.154 — 2026-09-20 — "R120b: catch #23 — the compiler-only class"
+
+**ENF's build failed with the full R101b cascade: 6 XAML tag errors + 7 metadata errors + ONE real C# error.** The root: CS0136 in `TestSequence.ParseAcquire` — `foreach (object channel …)` vs a later `int channel` in the same scope chain. Everything else (SimpleLineChart/DigitalLaneChart tags, missing Core/Transport/Licensing DLLs) was the cascade: Core failed -> dependents' metadata missing -> the App's XAML resolution broke.
+
+Fix: the loop variable renamed (`channelName`). A deliberately over-sensitive scope sweep over ALL new files now runs as part of the manual pass (every remaining flag verified as cross-method or sibling-scope — legal). THE NOTE: this error class (scope shadowing) is invisible to the regex checker AND to grep — only the compiler sees it; the sandbox has no C# compiler, so this class will keep reaching ENF's machine first. The defense is the same: paste -> one root -> fix.
+
+Static 31/31, verify71 green (tag → R120b). **Expected: 1294/0.**
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
