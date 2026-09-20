@@ -3008,6 +3008,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.172 — 2026-09-21 — "R127b: catch #30 — the engine refused my fixture (and was right)"
+
+**ENF's run: 1367/1** — the one-sided-state check threw "Bands 'active' and 'tx' overlap". The ENGINE was correct: my fixture placed the new state's band inside 'active' — an invalid band set by the engine's own disjointness rule. Redesigned: the state lives in the GAP ('wake' 100 µA..1 mA, samples at 500 µA; baseline has none in that range). Lesson #30: a test's INPUT built from a model must satisfy the model's own rules first. **Sandbox reset #8 — MID-ROUND** (the first edit batch died on the missing repo; ff-only recovery, zero loss, edits re-applied). **ENF DIRECTIVE recorded: licensing = the LAST stage** (after the packs; with release hardening). Expected: **1367/0**.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

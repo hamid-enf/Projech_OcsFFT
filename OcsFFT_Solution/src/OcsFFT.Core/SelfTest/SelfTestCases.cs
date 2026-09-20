@@ -11481,11 +11481,23 @@ steps:
             SelfTest.Check(ok.OverallPassed && RowOf(ok, "active") != null
                 && Near(RowOf(ok, "active").DeltaPercent, 10.0),
                 "power: +10 % vs 20 % tolerance passes (row +10.0 %)");
-            PowerProfile extra = PowerProfiler.Analyze(WithExtraState(amps, fs, bands).ToArray(),
-                fs, WithTx(bands), 0.0);
+            // catch #30: the first fixture put the new state's band (4..6 mA)
+            // INSIDE 'active' (1 mA..100 mA) — the engine rightly refused the
+            // overlapping band set. A one-sided state must live in a GAP:
+            // 'wake' 100 uA..1 mA, samples at 500 uA.
+            var wakeBands = new[]
+            {
+                new PowerBand("sleep", 0.0, 100e-6),
+                new PowerBand("wake", 100e-6, 1e-3),
+                new PowerBand("active", 1e-3, 100e-3)
+            };
+            var withWake = new List<double>(amps);
+            for (int i = 0; i < 10; i++) withWake.Add(500e-6);
+            PowerProfile extra = PowerProfiler.Analyze(withWake.ToArray(), fs, wakeBands, 0.0);
             PowerCompareResult oneSided = PowerCompare.Compare(profile, extra, 20.0);
             SelfTest.Check(oneSided.CandidateOnlyStates == 1 && oneSided.BaselineOnlyStates == 0
-                && !oneSided.OverallPassed,
+                && !oneSided.OverallPassed
+                && StateOf(extra, "wake") != null,
                 "power: a state that appears on one side only is reported, not judged silently");
         }
 
@@ -11524,20 +11536,6 @@ steps:
             return result;
         }
 
-        private static List<double> WithExtraState(List<double> source, double fs, PowerBand[] bands)
-        {
-            // append a 5 mA run — a "tx" state the baseline never had
-            var result = new List<double>(source);
-            for (int i = 0; i < 10; i++) result.Add(5e-3);
-            return result;
-        }
-
-        private static PowerBand[] WithTx(PowerBand[] bands)
-        {
-            var withTx = new List<PowerBand>(bands);
-            withTx.Add(new PowerBand("tx", 4e-3, 6e-3));
-            return withTx.ToArray();
-        }
     }
 
     // ====================================================================
