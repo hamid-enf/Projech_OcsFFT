@@ -13,7 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R122 (E3.2/E3.3 UI: Test Sequences window, ~3 minutes)
+## Current card — R122c (catch #26: the load path, ~2 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch the app | Clean build |
+| 2 | Instruments → Test _Sequences… → **Load…** → pick the saved `enf-test.html` (use the "All files" filter) → **Validate** | Status turns red: `INVALID — Line 1: not a mapping entry (expected 'key: value' or '- item') — got '<!DOCTYPE html>'.` — a plain-language refusal, NO crash dialog |
+| 3 | Reset the editor to the example (reopen the window), edit anything → **Save sequence…** → `my-seq.yaml` → **Load…** it back → **Validate** | Green `Valid — 5 step(s)…` — the save/load round-trip works |
+| 4 | **Run ▶** on the preloaded example | `PASS — 5 step(s), 0 fail, 0 error` (regression) |
+| 5 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1322/0" (or paste the FAILURES block) |
+
+## Previous card — R122 (E3.2/E3.3 UI: Test Sequences window; steps 1-6 confirmed by ENF's run)
 
 | # | Action | Expected |
 |---|--------|----------|

@@ -11147,6 +11147,25 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { YamlSubset.Parse("a:\n  b: 1\n c: 2"); },
                 "yaml: inconsistent indentation is refused");
+            // catch #26 (ENF's HTML-load repro): a head line that is neither
+            // '- item' nor 'key: value' is refused plain-language — never a
+            // framework ArgumentOutOfRangeException from Substring.
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { YamlSubset.Parse("hello"); },
+                "yaml: a bare scalar document is refused (never a framework crash)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { YamlSubset.Parse("<!DOCTYPE html>"); },
+                "yaml: loading a non-YAML file is refused (ENF's saved-report repro)");
+            try
+            {
+                YamlSubset.Parse("a:\n  hello");
+                SelfTest.Check(false, "yaml: a nested bare line is refused with its line number");
+            }
+            catch (ArgumentException ex)
+            {
+                SelfTest.Check(ex.Message.Contains("Line 2") && ex.Message.Contains("mapping"),
+                    "yaml: a nested bare line is refused with its line number", ex.Message);
+            }
 
             // ---- a full passing sequence ----------------------------------
             const string good = @"

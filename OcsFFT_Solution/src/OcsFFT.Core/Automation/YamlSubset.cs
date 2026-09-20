@@ -12,7 +12,11 @@
 //   * scalars: invariant numbers (1, -2.5, 3e4), true/false, strings;
 //   * comments: '#' to end of line; blank lines ignored;
 //   * duplicate keys in one mapping are an error; inconsistent
-//     indentation is an error; anything else is refused loudly.
+//     indentation is an error; a head line that is neither "- item"
+//     nor "key: value" is refused with its line number (catch #26 —
+//     loading a non-YAML file must be a plain-language refusal, never
+//     a framework ArgumentOutOfRangeException); anything else is
+//     refused loudly.
 //
 // NOT supported (v1, by design — use JSON for rich data): anchors,
 // multi-line strings, quoted strings, tags, flow nesting inside flow
@@ -102,6 +106,17 @@ namespace Enf.OcsFFT.Core.Automation
             {
                 return ParseList(cursor, indent);   // ParseList consumes its own items
             }
+            // Catch #26: a head line that is neither a list item nor a
+            // 'key: value' entry must be refused HERE, plain-language —
+            // ParseMapping's Substring(0, colon) with colon == -1 used to
+            // die as ArgumentOutOfRangeException ("Parameter name: length")
+            // when a non-YAML file (e.g. a saved HTML report) was loaded.
+            if (!IsMappingEntry(head.Text))
+            {
+                throw new ArgumentException("Line " + head.Number
+                    + ": not a mapping entry (expected 'key: value' or '- item') — got '"
+                    + head.Text + "'.");
+            }
             // Catch #24: the head line becomes firstEntry — the cursor MUST
             // advance past it, or the mapping's while-loop re-consumes it
             // and every multi-line mapping dies as a duplicate key.
@@ -160,6 +175,13 @@ namespace Enf.OcsFFT.Core.Automation
             Action<string> consume = delegate(string entry)
             {
                 int colon = entry.IndexOf(':');
+                if (colon <= 0)
+                {
+                    // backstop (catch #26): unreachable while every caller
+                    // validates entries — but the failure stays plain-language
+                    throw new ArgumentException("not a mapping entry (expected 'key: value') — got '"
+                        + entry + "'.");
+                }
                 string key = entry.Substring(0, colon).Trim();
                 string rawValue = entry.Substring(colon + 1).Trim();
                 if (map.ContainsKey(key))

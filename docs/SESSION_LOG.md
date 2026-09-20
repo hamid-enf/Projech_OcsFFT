@@ -2920,6 +2920,16 @@ No self-test changes (pure UI round — count stays 1319). Battery: static 31/31
 
 ---
 
+## Session 3.159 — 2026-09-20 — "R122c: catch #26 — the saved report that crashed the parser"
+
+**ENF's run of the R122 card: steps 1-6 GREEN** — the pasted FAIL report proves the whole chain on the machine (banner, chips, the 4-step in-memory snapshot, the values table, the footer tag). Then: saved the report, loaded it back into the sequence editor, hit `ArgumentOutOfRangeException: Parameter name: length` on Validate.
+
+**Root:** ParseBlock delegated a head line with NO colon to ParseMapping; consume's `Substring(0, colon)` ran with colon == -1 (the only unguarded IndexOf→Substring in the file — flow-map and acquire-dot paths were already guarded). A non-YAML document is now a plain-language refusal with its line number ("Line 1: not a mapping entry — got '<!DOCTYPE html>'"), plus a backstop inside consume, plus the window catches every exception at the UI boundary (the crash escaped `catch (ArgumentException)` — ArgumentOutOfRange is not an Argument exception), plus the "Save sequence…" button (ENF tried the round-trip; only Save HTML report existed).
+
+**THE MIRROR LESSON (extends catch #22):** the Python mirror HID this bug class — `entry[:-1]` silently misparses where C# `Substring(0, -1)` throws. A mirror of a parser must model `IndexOf == -1 → throw`, never rely on slice semantics. The fixed mirror was re-run on the DOCTYPE repro + bare scalar + nested bare line + the 13 regression documents before the C# edit. Regression: +3 checks. **Expected: 1322/0.**
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

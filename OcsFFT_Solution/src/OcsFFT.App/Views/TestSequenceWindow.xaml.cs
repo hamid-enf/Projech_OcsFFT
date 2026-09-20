@@ -76,6 +76,29 @@ steps:
             }
         }
 
+        private void OnSaveSequence(object sender, RoutedEventArgs e)
+        {
+            // R122c: the save half of the round-trip (ENF tried it — the
+            // window only offered Save HTML report before).
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save the sequence",
+                Filter = "YAML sequence (*.yaml)|*.yaml|YAML sequence (*.yml)|*.yml|Text file (*.txt)|*.txt",
+                FileName = "sequence.yaml"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                File.WriteAllText(dialog.FileName, Editor.Text);
+                SetStatus("Sequence saved — " + dialog.FileName, PassBrush);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Cannot save the sequence",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void OnValidate(object sender, RoutedEventArgs e)
         {
             TestSequence sequence;
@@ -83,8 +106,11 @@ steps:
             {
                 sequence = TestSequence.Load(Editor.Text);
             }
-            catch (ArgumentException ex)
+            catch (Exception ex)
             {
+                // the UI boundary never crashes (catch #26): plain-language
+                // refusals AND unexpected engine faults both land here —
+                // root fixes live in Core with regression tests.
                 SetStatus("INVALID — " + ex.Message, FailBrush);
                 return;
             }
@@ -101,7 +127,7 @@ steps:
             {
                 sequence = TestSequence.Load(Editor.Text);
             }
-            catch (ArgumentException ex)
+            catch (Exception ex)
             {
                 SetStatus("INVALID — " + ex.Message, FailBrush);
                 return;

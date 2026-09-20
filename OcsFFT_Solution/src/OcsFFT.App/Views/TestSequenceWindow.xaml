@@ -19,6 +19,8 @@
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
             <Button x:Name="LoadButton" Content="Load…" MinWidth="84" Click="OnLoad"
                     ToolTip="Open a .yaml / .yml / .txt sequence file into the editor." />
+            <Button x:Name="SaveSequenceButton" Content="Save sequence…" MinWidth="112" Margin="8,0,0,0" Click="OnSaveSequence"
+                    ToolTip="Save the editor's text as a .yaml / .yml sequence file." />
             <Button x:Name="ValidateButton" Content="Validate" MinWidth="86" Margin="8,0,0,0" Click="OnValidate"
                     ToolTip="Parse + load-time validation only — every refusal is plain-language, never a silent misparse." />
             <Button x:Name="RunButton" Content="Run ▶" MinWidth="96" Margin="8,0,0,0" Click="OnRun"
