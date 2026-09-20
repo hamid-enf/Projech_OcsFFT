@@ -3020,6 +3020,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.174 — 2026-09-21 — "R128: the Power Profiler window — E3.6 complete, Epoch 3 closed"
+
+**R127c confirmed green 1367/0.** The E3.6 UI: `PowerProfilerWindow` — load (shunt conversion optional), bands editor (plain-language refusals), the trace with state-segment bands (max 400 markers — catch #27 applied), the per-state table (unclassified = its own honest row), the battery event-model form (adaptive uA/mA formatting) and the A/B compare (baseline -> candidate -> per-state deltas + REGRESSION verdicts; one-sided states reported). Registered in rail + menu + factory; **the catalogue pin went 9 -> 10 in the same breath** (catch #25 applied without being bitten). The code commit went out first (708b13b); the docs commit followed after a quoting error in the batch edit script was caught and re-run. Pure-UI round — 1367/0 stands. **EPOCH 3 IS CLOSED** (3.1-3.6 all delivered and confirmed). Next: Epoch 4 — the application packs (Power/Motor/CAN/Education/Audio/Static-IO per the R108 specs), licensing LAST per ENF's directive.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

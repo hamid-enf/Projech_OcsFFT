@@ -13,11 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R127 (E3.6 core: self-test only)
+## Current card — R128 (E3.6 UI: the Power Profiler window, ~4 minutes)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1367/0" (21 new power-profiler checks) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | Clean build; the rail gains a "Power Profiler" row |
+| 2 | Instruments → **IoT _Power Profiler — states · battery · A/B…** | The window opens: bands editor (sleep/active preset), battery form, A/B panel |
+| 3 | **Load .enfcap…** → `GoldenCaptures\sine_1khz.enfcap` | Status: `Loaded — 1,000 samples @ 100 kHz (treated as amps)` |
+| 4 | Replace the bands with two lines: `low, -1, 100m` and `high, 300m, 1` → **Analyze** | The chart shows the sine with alternating segment bands; the table shows 2 states; the summary shows the mean |
+| 5 | **Estimate life** (defaults 10u / 100 / 300u / 1000) | `avg 10.35 uA → life 4026.85 days (11.0 years)` (the mirrored golden) |
+| 6 | **Set current profile as baseline** → **Compare** | `PASS` with both states at `+0.0% ok` |
+| 7 | Change the `high` band's min to `400m` → **Analyze** → **Compare** | The high state shows a real delta — the A/B machinery on live data |
+| 8 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1367/0" (pure UI round — count unchanged) |
 
 ## Previous card — R126 (E3.5: confirmed — self-test 1346/0 + the scipy MAT round-trip on ENF's real export; VCD untried in Vivado yet)
 
