@@ -11481,14 +11481,15 @@ steps:
             SelfTest.Check(ok.OverallPassed && RowOf(ok, "active") != null
                 && Near(RowOf(ok, "active").DeltaPercent, 10.0),
                 "power: +10 % vs 20 % tolerance passes (row +10.0 %)");
-            // catch #30: the first fixture put the new state's band (4..6 mA)
-            // INSIDE 'active' (1 mA..100 mA) — the engine rightly refused the
-            // overlapping band set. A one-sided state must live in a GAP:
-            // 'wake' 100 uA..1 mA, samples at 500 uA.
+            // catch #30 + #31: the one-sided state's band must be disjoint —
+            // #30: 4..6 mA sat INSIDE 'active'. #31: 100 uA..1 mA merely
+            // TOUCHED both neighbours (inclusive bounds -> the boundary
+            // sample would belong to two states). A valid band lives in the
+            // gap WITHOUT touching: 'wake' 200 uA..900 uA, samples at 500 uA.
             var wakeBands = new[]
             {
                 new PowerBand("sleep", 0.0, 100e-6),
-                new PowerBand("wake", 100e-6, 1e-3),
+                new PowerBand("wake", 200e-6, 900e-6),
                 new PowerBand("active", 1e-3, 100e-3)
             };
             var withWake = new List<double>(amps);

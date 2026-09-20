@@ -3014,6 +3014,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.173 — 2026-09-21 — "R127c: catch #31 — touching IS overlapping"
+
+**ENF's run: 1367/1 again** — 'sleep' and 'wake' overlap: the #30 fix's band (100 µA..1 mA) TOUCHED both neighbours (sleep's ceiling 100 µA, active's floor 1 mA). With inclusive bounds a boundary sample belongs to two states — the engine's refusal was correct AGAIN (two fixture bugs, zero engine bugs). Fixed: wake 200 µA..900 µA strictly inside the gap; the new band set verified against a Python mirror of ValidateBands BEFORE the commit (disjoint ✓, 500 µA → wake ✓). **Lesson #31: with inclusive bounds, touching is overlapping — a band placed "in the gap" must clear BOTH edges.** Expected: **1367/0**.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
