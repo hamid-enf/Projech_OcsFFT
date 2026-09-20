@@ -2978,6 +2978,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.167 — 2026-09-20 — "R125c: catch #29 — the emitter is the source of truth"
+
+**ENF's run: 1333/1** — only the forward-slash check failed. The generator is CORRECT (it assigns `CAPTURE = "C:/Data/My Run.enfcap"` and calls `read_capture(CAPTURE)`); my check imagined an inline path the emitter never produces — masked until now because the catch-#28 NRE sat before it. Fix: the expectation is taken from the emitter's own templates, and every literal the notebook suite expects (CAPTURE/SESSION assignment, read_capture(CAPTURE), sys.path.insert, except ImportError) was grepped against PythonNotebook.cs before the commit — the expectation-string mirror. Also this round: ENF's VS-2022 file-lock saga (PID-named devenv holding Enf.OcsFFT.Core.dll — XAML designer tab; cure: kill PID, delete bin/obj, rebuild; habit: Ctrl+F5). Lesson #29 recorded. **Expected: 1334/0 (count unchanged).**
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

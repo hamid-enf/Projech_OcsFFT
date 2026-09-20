@@ -11393,7 +11393,12 @@ steps:
                 var cell = (Dictionary<string, object>)cellObject;
                 allCode += NotebookText(cell);
             }
-            SelfTest.Check(allCode.Contains("read_capture(\"C:/Data/My Run.enfcap\")")
+            // catch #29: the expectation must be DERIVED FROM THE EMITTER —
+            // the generator assigns the path to a variable and calls
+            // read_capture(CAPTURE); the first round imagined an inline call
+            // the emitter never produces (masked by the catch-#28 NRE).
+            SelfTest.Check(allCode.Contains("CAPTURE = \"C:/Data/My Run.enfcap\"")
+                && allCode.Contains("enf.read_capture(CAPTURE)")
                 && !allCode.Contains("C:\\Data"),
                 "notebook: the embedded path uses forward slashes (no raw-string trap)");
             SelfTest.Check(allCode.Contains("sys.path.insert(0, \"D:/repo/sdk/python\")"),

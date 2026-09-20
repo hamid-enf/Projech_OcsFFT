@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.Core
     public static class BuildInfo
     {
         /// <summary>Human-readable build tag — shown in the UI and the self-test header.</summary>
-        public const string Tag = "R125b · 2026-09-20 · catch #28 · notebook suite array cast";
+        public const string Tag = "R125c · 2026-09-20 · catch #29 · the emitter is the source of truth";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
