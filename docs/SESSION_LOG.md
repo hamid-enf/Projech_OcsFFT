@@ -2984,6 +2984,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.168 — 2026-09-20 — "E3.4 confirmed closed — the Open in Python story"
+
+**R125c confirmed green on ENF's machine (verbal: "ارور ها برطرف شد") — Epoch 3.4 (Python SDK + Open in Python) is fully delivered and confirmed.** ENF asked what Open in Python actually IS — walked through the feature end to end in human Persian: Tools → pick a file → the notebook + .py twin land next to the data; the notebook is a starting point (load → summary → numpy stats → guarded plot), not a black box; Jupyter = interactive lab, script = automation; the doctrine step is INTEGRATE (the instrument's data now flows into the research ecosystem). ENF already has Python + NumPy (their 12/12 run) — matplotlib/Jupyter optional. The R125 card steps 2-4 (actually generating a notebook from the app) remain as the hands-on try.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
