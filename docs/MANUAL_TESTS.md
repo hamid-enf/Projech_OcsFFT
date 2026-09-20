@@ -13,7 +13,16 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R124 (E3.4: Python SDK, ~2 minutes)
+## Current card — R125 (E3.4 complete: Open in Python, ~3 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1334/0" (12 new notebook checks) |
+| 2 | **Tools → Open in _Python — generate a notebook…** → pick any `.enfcap` (e.g. `GoldenCaptures\sine_1khz.enfcap`) | A dialog shows the created paths: `sine_1khz.ipynb` + `sine_1khz.enfcap.py` next to the data file |
+| 3 | In the dialog press **No** (skip Jupyter), then in a terminal: `python "…\sine_1khz.enfcap.py"` | Prints the capture summary, rate/min/max/mean/rms — and the matplotlib note if it is not installed (no crash) |
+| 4 | Repeat step 2 with the `.enfsession` file | `session_min.ipynb` created; its script prints both captures, channels and the results |
+
+## Previous card — R124 (confirmed green on ENF's machine: 12/12 Python + 1322/0 C#)
 
 | # | Action | Expected |
 |---|--------|----------|

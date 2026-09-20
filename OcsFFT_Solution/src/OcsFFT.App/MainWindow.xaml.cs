@@ -1058,6 +1058,61 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.ArbEditor);
         }
 
+        private void OnPythonNotebook(object sender, RoutedEventArgs e)
+        {
+            // R125 (E3.4): Open in Python — a Jupyter notebook (plus a plain
+            // .py twin) that loads the chosen file through the enf SDK.
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Open in Python — pick a capture or session",
+                Filter = "ENF capture (*.enfcap)|*.enfcap|ENF session (*.enfsession)|*.enfsession|All files (*.*)|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                string sdk = Enf.OcsFFT.Core.Automation.PythonNotebook.SdkPath() ?? "";
+                bool isSession = dialog.FileName.EndsWith(".enfsession",
+                    StringComparison.OrdinalIgnoreCase);
+                string notebook = isSession
+                    ? Enf.OcsFFT.Core.Automation.PythonNotebook.ForSession(dialog.FileName, sdk)
+                    : Enf.OcsFFT.Core.Automation.PythonNotebook.ForCapture(dialog.FileName, sdk);
+                string script = isSession
+                    ? Enf.OcsFFT.Core.Automation.PythonNotebook.ScriptForSession(dialog.FileName, sdk)
+                    : Enf.OcsFFT.Core.Automation.PythonNotebook.ScriptForCapture(dialog.FileName, sdk);
+                string notebookPath = System.IO.Path.ChangeExtension(dialog.FileName, ".ipynb");
+                string scriptPath = dialog.FileName + ".py";
+                System.IO.File.WriteAllText(notebookPath, notebook,
+                    new System.Text.UTF8Encoding(false));
+                System.IO.File.WriteAllText(scriptPath, script,
+                    new System.Text.UTF8Encoding(false));
+                MessageBoxResult launch = MessageBox.Show(this,
+                    "Notebook: " + notebookPath + "\nScript:  " + scriptPath
+                    + "\n\nLaunch Jupyter now?",
+                    "Open in Python", MessageBoxButton.YesNo, MessageBoxImage.Information);
+                if (launch == MessageBoxResult.Yes)
+                {
+                    try
+                    {
+                        System.Diagnostics.Process.Start("jupyter",
+                            "notebook \"" + notebookPath + "\"");
+                    }
+                    catch (Exception launchEx)
+                    {
+                        MessageBox.Show(this,
+                            "Could not launch Jupyter (" + launchEx.Message + ").\n\nRun one of:\n"
+                            + "  jupyter notebook \"" + notebookPath + "\"\n"
+                            + "  python \"" + scriptPath + "\"",
+                            "Open in Python", MessageBoxButton.OK, MessageBoxImage.Information);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Open in Python",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void OnSelfTest(object sender, RoutedEventArgs e)
         {
             // The Test button (ENF brief): run the core suite in-app.

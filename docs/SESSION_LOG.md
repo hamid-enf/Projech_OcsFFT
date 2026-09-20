@@ -2966,6 +2966,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.165 — 2026-09-20 — "R125: Open in Python — the notebook generator closes E3.4"
+
+**R124 confirmed on ENF's machine: Python 12/12 (incl. NumPy) + C# self-test 1322/0.** R125 delivered the second half of 3.4: `PythonNotebook` (Core/Automation) generates a Jupyter notebook (nbformat 4.5, house Json writer, deterministic, unique cell ids) plus a plain .py twin; Windows paths become forward slashes (no raw-string traps), matplotlib is guarded, a missing SDK folder becomes an honest TODO hint. App: Tools → "Open in Python — generate a notebook…" writes both files next to the chosen data file (UTF-8 no BOM) and offers an optional Jupyter launch (graceful refusal when jupyter is off PATH). `PythonNotebookTests` 12 checks; **the running mirror**: the exact generated code executed against the real enf SDK + corpus fixtures in the sandbox before the commit (capture stats, the guard, the session walk — all green). **Expected: 1334/0.**
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

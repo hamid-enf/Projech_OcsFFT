@@ -11349,6 +11349,128 @@ steps:
         }
     }
 
+
+    // ====================================================================
+    // E3.4 (second half, R125): the Python notebook generator. Structure
+    // (nbformat 4.5), honest paths (forward slashes, no raw-string traps),
+    // graceful degradation (matplotlib guarded), determinism.
+    // ====================================================================
+
+    internal static class PythonNotebookTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Automation/Python notebook (E3.4)");
+
+            const string capturePath = "C:\\Data\\My Run.enfcap";
+            string notebook = PythonNotebook.ForCapture(capturePath, "D:\\repo\\sdk\\python");
+
+            // ---- the notebook is valid nbformat JSON (house round-trip) ----
+            object parsed = Json.Read(notebook);
+            var document = parsed as Dictionary<string, object>;
+            SelfTest.Check(document != null
+                && Dicts.AsInt(document, "nbformat", 0) == 4
+                && Dicts.AsInt(document, "nbformat_minor", 0) == 5,
+                "notebook: parses back and declares nbformat 4.5");
+            var cells = document != null ? document["cells"] as List<object> : null;
+            SelfTest.Check(cells != null && cells.Count == 5,
+                "notebook: markdown header + four code cells");
+            var first = cells != null ? cells[0] as Dictionary<string, object> : null;
+            SelfTest.Check(first != null && "markdown".Equals(first["cell_type"])
+                && NotebookText(first).Contains("My Run.enfcap"),
+                "notebook: the header cell is markdown and names the file");
+
+            // ---- honest paths: forward slashes, never a backslash trap ----
+            string allCode = "";
+            foreach (object cellObject in cells)
+            {
+                var cell = (Dictionary<string, object>)cellObject;
+                allCode += NotebookText(cell);
+            }
+            SelfTest.Check(allCode.Contains("read_capture(\"C:/Data/My Run.enfcap\")")
+                && !allCode.Contains("C:\\Data"),
+                "notebook: the embedded path uses forward slashes (no raw-string trap)");
+            SelfTest.Check(allCode.Contains("sys.path.insert(0, \"D:/repo/sdk/python\")"),
+                "notebook: the SDK hint is embedded when the folder is known");
+
+            // ---- nbformat 4.5 shape: outputs/execution_count/unique ids ----
+            bool codeShape = true, idsUnique = true;
+            var seenIds = new HashSet<string>();
+            foreach (object cellObject in cells)
+            {
+                var cell = (Dictionary<string, object>)cellObject;
+                string id = cell.ContainsKey("id") ? cell["id"] as string : null;
+                if (id == null || !seenIds.Add(id)) idsUnique = false;
+                if ("code".Equals(cell["cell_type"]))
+                {
+                    var outputs = cell.ContainsKey("outputs") ? cell["outputs"] as List<object> : null;
+                    if (outputs == null || outputs.Count != 0
+                        || cell.ContainsKey("execution_count") == false
+                        || cell["execution_count"] != null)
+                    {
+                        codeShape = false;
+                    }
+                }
+            }
+            SelfTest.Check(codeShape && idsUnique,
+                "notebook: code cells carry empty outputs + null execution_count; ids unique");
+
+            // ---- source lines end with \n except each cell's last ----------
+            bool lineShape = true;
+            foreach (object cellObject in cells)
+            {
+                var cell = (Dictionary<string, object>)cellObject;
+                var source = cell["source"] as List<object>;
+                if (source == null) { lineShape = false; continue; }
+                for (int i = 0; i < source.Count; i++)
+                {
+                    string line = (string)source[i];
+                    if (i < source.Count - 1 && !line.EndsWith("\n", StringComparison.Ordinal))
+                    {
+                        lineShape = false;
+                    }
+                }
+            }
+            SelfTest.Check(lineShape, "notebook: source lines keep the nbformat newline convention");
+
+            // ---- graceful degradation + determinism -------------------------
+            SelfTest.Check(allCode.Contains("except ImportError"),
+                "notebook: matplotlib is guarded (the notebook runs without it)");
+            SelfTest.Check(PythonNotebook.ForCapture(capturePath, "D:\\repo\\sdk\\python") == notebook,
+                "notebook: deterministic — same input, byte-identical output");
+
+            // ---- the session variant + the honest TODO ----------------------
+            string sessionNotebook = PythonNotebook.ForSession("C:\\Data\\run.enfsession", "");
+            SelfTest.Check(sessionNotebook.Contains("read_session")
+                && sessionNotebook.Contains("channel_names")
+                && sessionNotebook.Contains("TODO: point sys.path"),
+                "notebook: the session variant iterates channels; a missing SDK folder becomes a TODO, never a guess");
+
+            // ---- the plain-script twin (no Jupyter needed) ------------------
+            string script = PythonNotebook.ScriptForCapture(capturePath, "D:\\repo\\sdk\\python");
+            SelfTest.Check(script.StartsWith("# ENF", StringComparison.Ordinal)
+                && script.Contains("read_capture")
+                && !script.Contains("cell_type"),
+                "script: the .py twin runs the same walk without Jupyter");
+
+            // ---- SdkPath: honest — either found (reader.py exists) or null --
+            string sdk = PythonNotebook.SdkPath();
+            SelfTest.Check(sdk == null
+                || System.IO.File.Exists(System.IO.Path.Combine(sdk, "enf", "reader.py")),
+                "SdkPath: only reports a folder that really holds the SDK");
+        }
+
+        private static string NotebookText(Dictionary<string, object> cell)
+        {
+            var sb = new StringBuilder();
+            foreach (object line in (List<object>)cell["source"])
+            {
+                sb.Append((string)line);
+            }
+            return sb.ToString();
+        }
+    }
+
     // ====================================================================
     // E3.3 — HTML report (R121). The self-contained report document:
     // structure, verdict banner, chips, escaping (hostile names render
