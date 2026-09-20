@@ -197,7 +197,8 @@ namespace Enf.OcsFFT.App.Views
             AddArrow(cx, cy, iTipX, iTipY, AmpBrush, 2.4);
             AddLabel(iTipX + 6, iTipY + 8,
                 "I " + FormatValue(m.Harmonics[0].AmpsRms, "A")
-                + " (" + m.PhaseDeg.ToString("0.#", CultureInfo.InvariantCulture) + "\u00b0"), AmpBrush);
+                + " (" + m.PhaseDeg.ToString("0.#", CultureInfo.InvariantCulture)
+                + "\u00b0" + ")", AmpBrush);
 
             // the angle arc between the two vectors
             double arcRadius = 0.36 * radius;

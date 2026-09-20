@@ -3052,6 +3052,12 @@ The Power pack's limits gate. The six-order v1 subset grew to the FULL Class A t
 
 ---
 
+## Session 3.179 — 2026-09-21 — "R131b: catch #33 — the display paren is a string"
+
+**ENF's build: 4 syntax errors (} expected x2, ; expected x2).** Root cause: the R131 DEG/INF splice-repair replaced the phasor label's display string ")" with a bare code ')' — AddLabel closed one call early and the orphan ", AmpBrush);" cascaded into the four errors. My verification grep had confirmed the replacement HAPPENED, not that the result still BALANCED. Fixed (the paren is a string again) and answered permanently: **`tools/struct_scan.py`** — bracket-balance over every .cs with strings/comments/char-literals/verbatim-strings correctly stripped, catching EARLY mismatch rather than net counts; it localized exactly this one broken line across all 153 files and joins the standard battery (struct_scan + static_checks + verify71 + BOMs). **Lesson #33: textual repairs need structural verification; a display delimiter inside a string is text, not code.** Expected: 1389/0 unchanged; the R131 card steps 4-7 remain to re-run after the clean build.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
