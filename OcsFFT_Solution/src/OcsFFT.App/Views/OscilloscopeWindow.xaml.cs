@@ -31,6 +31,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Automation;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
@@ -1934,6 +1935,107 @@ namespace Enf.OcsFFT.App.Views
                 + " duplicate frame(s) skipped.";
             Log.Info(account);
             return account;
+        }
+
+        // ==================================================================
+        // R116 (E2.4): the SCPI surface. The console drives the scope
+        // through the Core engine; this adapter is the instrument behind
+        // it. UI-thread only (the console runs on the same dispatcher).
+        // ==================================================================
+        public IScpiInstrument CreateScpiInstrument()
+        {
+            return new ScopeScpiInstrument(this);
+        }
+
+        private sealed class ScopeScpiInstrument : IScpiInstrument
+        {
+            private readonly OscilloscopeWindow _owner;
+
+            public ScopeScpiInstrument(OscilloscopeWindow owner)
+            {
+                _owner = owner;
+            }
+
+            public string Identity()
+            {
+                return "ENF,OcsFFT,scope," + BuildInfo.Tag;
+            }
+
+            public void Clear()
+            {
+                // v1: the engine's error queue is the clearable state; the
+                // scope keeps its configuration (a full *RST is a later
+                // round — documented, not silently half-done).
+            }
+
+            public int ChannelCount
+            {
+                get { return ChannelCatalog.AnalogInputCount; }
+            }
+
+            public double GetSampleRate()
+            {
+                return _owner.SelectedSampleRate();
+            }
+
+            public void SetSampleRate(double hz)
+            {
+                // Snap to the nearest ladder rung (log distance) — the
+                // ladder is the honest truth of what this scope can run.
+                int best = 0;
+                double bestDistance = double.MaxValue;
+                for (int i = 0; i < RateLadderValues.Length; i++)
+                {
+                    double distance = Math.Abs(Math.Log(RateLadderValues[i]) - Math.Log(hz));
+                    if (distance < bestDistance)
+                    {
+                        bestDistance = distance;
+                        best = i;
+                    }
+                }
+                _owner.RateCombo.SelectedIndex = best;
+            }
+
+            public void Run()
+            {
+                if (!_owner._running) _owner.StartRolling();
+            }
+
+            public void Stop()
+            {
+                if (_owner._running) _owner.Stop(null);
+            }
+
+            public bool IsRunning()
+            {
+                return _owner._running;
+            }
+
+            public bool IsChannelEnabled(int channel)
+            {
+                return _owner._enable[channel - 1].IsChecked == true;
+            }
+
+            public void SetChannelEnabled(int channel, bool enabled)
+            {
+                _owner._enable[channel - 1].IsChecked = enabled;
+            }
+
+            public ScpiMeasurement Measure(int channel)
+            {
+                RunningMeasurements m = _owner._measurements[channel - 1];
+                double fs = _owner._running ? _owner._activeSampleRate : _owner.SelectedSampleRate();
+                return new ScpiMeasurement
+                {
+                    Count = m.Count,
+                    Mean = m.Mean,
+                    Min = m.Min,
+                    Max = m.Max,
+                    Vpp = m.Vpp,
+                    Rms = m.Rms,
+                    FrequencyHz = m.FrequencyHz(fs)
+                };
+            }
         }
 
         // R70: the full 1-2.5-5 sample-rate ladder (index -> Hz), 1 MHz..10 GS/s.

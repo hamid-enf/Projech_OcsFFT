@@ -2758,6 +2758,21 @@ Fix: the expectation corrected (3/48 + the post-gap value at 80 + `Source.Sample
 **Next session should:** ENF's run (1186/0) + the manual scope check. Then 2.4 SCPI v1 or 2.5/2.6 (the wire on real H7 hardware — the EOS frame lands there).
 
 ---
+
+## Session 3.144 — 2026-09-20 — "R116: SCPI v1 — the platform answers SCPI"
+
+**R115 user-confirmed (verbal). Decision (delegated): 2.4 SCPI — the AUTOMATE pillar's seed, fully verifiable without hardware (2.6 H7 bring-up needs the board in ENF's hands).**
+
+1. **`Core/Automation/ScpiEngine.cs`** — parser (long/short forms by the standard vowel rule, mnemonic suffixes, common commands), `IScpiInstrument`, and the error queue as the no-silent-loss doctrine's SCPI edition: nothing throws past Execute, everything queues FIFO and SYSTem:ERRor? names it; overflow follows IEEE-488.2 (-350 replaces the newest); NaN answers 9.91E+307. 20 commands (identity/system/acquire/measure).
+2. **App** — the View-menu SCPI console (a thin shell; it drives even the error report through SYSTem:ERRor? itself, like a remote controller would) + the scope adapter (rate snaps to the nearest ladder rung; RUN/STOP drive the real acquisition; measurements are the live RunningMeasurements).
+3. **Catch #19 (process, self-inflicted, caught before ship):** mid-round I typed DOUBLE backslashes in one bash-heredoc script — python received literal `\n` text, silently corrupting two files' joints (a 12-char literal "BOM" prefix, a literal `\n}` tail, a literal `\n` inside a RunCase line). Invisible to the regex-based static checker, FATAL to csc. Caught by od/grep inspection of every joint in the same turn, repaired surgically, then verified: real BOM bytes (357 273 277), cat -A real newlines, brace-delta identical to HEAD, the ScpiTests region containing zero literal escapes. THE RULE (now standing): in this environment single backslashes are the escape convention that reaches python correctly; never double them; and after any heredoc that writes source, inspect the joints (od/cat -A), not just the checker.
+4. Machine count BEFORE the commit message: 31 checks. Static **31/31**, verify71 green (tag → R116). **Expected: 1217/0** (1186 base + 31 SCPI).
+
+**ENF's manual check beyond the paste:** View → SCPI Console… → `*IDN?` → `ACQuire:SRATe 2.5E6` → `ACQuire:RUN` → `MEASure:VOLTage:DC? CH1` (needs a running synthetic channel) → `SYSTem:ERRor?`.
+
+**Next session should:** ENF's run (1217/0) + the console smoke test. Then 2.5 (protocol trigger/search on the Event DB) or 2.6 (the H7 wire bring-up — EOS frame lands there; needs the board).
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

@@ -18,6 +18,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Automation;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Fft;
@@ -10317,6 +10318,249 @@ namespace Enf.OcsFFT.Core
             {
                 EventHandler<DeviceDataEventArgs> handler = DataAvailable;
                 if (handler != null) handler(this, new DeviceDataEventArgs(frame));
+            }
+        }
+    }
+
+
+    // ====================================================================
+    // ScpiTests — R116 (E2.4): the SCPI engine. Goldens derive from the
+    // IEEE 488.2 / SCPI-1999 rules documented in ScpiEngine.cs (the short
+    // forms, the error codes, the FIFO queue, the 9.91E+307 NaN encoding).
+    // ====================================================================
+
+    internal static class ScpiTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Automation/SCPI engine (E2.4)");
+
+            // ---- the short-form rule, directly --------------------------
+            SelfTest.Check(
+                ScpiEngine.ShortForm("ERROR") == "ERR" && ScpiEngine.ShortForm("MAXIMUM") == "MAX"
+                && ScpiEngine.ShortForm("MINIMUM") == "MIN" && ScpiEngine.ShortForm("PTPEAK") == "PTP"
+                && ScpiEngine.ShortForm("SRATE") == "SRAT" && ScpiEngine.ShortForm("CHANNEL") == "CHAN"
+                && ScpiEngine.ShortForm("MEASURE") == "MEAS" && ScpiEngine.ShortForm("VERSION") == "VERS"
+                && ScpiEngine.ShortForm("DC") == "DC" && ScpiEngine.ShortForm("STOP") == "STOP",
+                "SCPI short forms: 4 letters, or 3 when the 4th is a vowel (ERRor->ERR, MAXimum->MAX, PTPeak->PTP)",
+                "ERR=" + ScpiEngine.ShortForm("ERROR") + " PTP=" + ScpiEngine.ShortForm("PTPEAK"));
+
+            FakeInstrument fake = new FakeInstrument();
+            ScpiEngine scpi = new ScpiEngine(fake);
+
+            // ---- IEEE 488.2 common commands ------------------------------
+            SelfTest.CheckEqual("ENF,OcsFFT,Fake-01,UT-R116", scpi.Execute("*IDN?"), "*IDN? identity");
+            SelfTest.CheckEqual("1", scpi.Execute("*opc?"), "*OPC? answers 1 (case-insensitive common command)");
+            SelfTest.CheckEqual("1999.0", scpi.Execute("SYSTem:VERSion?"), "SYSTem:VERSion? answers the SCPI version");
+            SelfTest.Check(scpi.Execute("") == null && scpi.PendingErrorCount == 0,
+                "a blank line is a documented no-op (no response, no error)");
+
+            // ---- long/short/case equivalence ------------------------------
+            string longForm = scpi.Execute("ACQuire:SRATe?");
+            string shortForm = scpi.Execute("acq:srat?");
+            string mixedForm = scpi.Execute("ACQUIRE:SRATE?");
+            SelfTest.Check(longForm == "1000000" && longForm == shortForm && longForm == mixedForm,
+                "ACQuire:SRATe? == acq:srat? == ACQUIRE:SRATE? (mnemonics case-insensitive, long/short equal)",
+                longForm + " / " + shortForm + " / " + mixedForm);
+
+            // ---- set/get round-trip + parameter errors --------------------
+            SelfTest.Check(scpi.Execute("ACQuire:SRATe 2.5E6") == null
+                && fake.LogContains("rate(2500000)")
+                && scpi.Execute("ACQuire:SRATe?") == "2500000",
+                "SRATe set/get round-trips (invariant number format, no unit suffixes in v1)");
+            SelfTest.Check(scpi.Execute("ACQuire:SRATe abc") == null
+                && Drains(scpi, "-121,"),
+                "an unparseable number queues -121 (invalid character in number)");
+            SelfTest.Check(scpi.Execute("ACQuire:SRATe") == null && Drains(scpi, "-109,"),
+                "a missing parameter queues -109");
+            SelfTest.Check(scpi.Execute("ACQuire:SRATe 5,6") == null && Drains(scpi, "-108,"),
+                "too many parameters queue -108");
+            SelfTest.Check(scpi.Execute("ACQuire:SRATe 0") == null && Drains(scpi, "-222,"),
+                "a non-positive sample rate queues -222 (out of range)");
+            SelfTest.Check(scpi.Execute("ACQuire:SRATe? 5") == null && Drains(scpi, "-108,"),
+                "a query with a parameter queues -108");
+
+            // ---- undefined headers and query-form mismatches --------------
+            SelfTest.Check(scpi.Execute("FOO:BAR?") == null
+                && DrainsStartsWith(scpi, "-113,\"Undefined header"),
+                "an unknown header queues -113 with the header echoed");
+            SelfTest.Check(scpi.Execute("MEASure:VOLTage:DC CH1") == null
+                && Drains(scpi, "-113,"),
+                "a query-only header without '?' is a DIFFERENT (undefined) header: -113");
+            SelfTest.Check(scpi.Execute(":::") == null && Drains(scpi, "-102,"),
+                "garbage syntax queues -102");
+            SelfTest.Check(scpi.Execute("*") == null && Drains(scpi, "-102,"),
+                "a bare '*' queues -102");
+
+            // ---- run/stop/state -------------------------------------------
+            SelfTest.Check(scpi.Execute("ACQuire:RUN") == null && scpi.Execute("ACQuire:STATe?") == "RUN"
+                && fake.LogContains("run()"),
+                "ACQuire:RUN starts the acquisition, STATe? answers RUN");
+            SelfTest.Check(scpi.Execute("ACQuire:STOP") == null && scpi.Execute("ACQuire:STATe?") == "STOP"
+                && fake.LogContains("stop()"),
+                "ACQuire:STOP stops it, STATe? answers STOP");
+
+            // ---- channel suffix + enable ----------------------------------
+            SelfTest.Check(scpi.Execute("ACQuire:CHANnel3:ENABle ON") == null
+                && fake.LogContains("enable(3,True)")
+                && scpi.Execute("ACQuire:CHAN3:ENAB?") == "1",
+                "the mnemonic suffix selects the channel (CHANnel3 == CHAN3); booleans answer 1/0");
+            SelfTest.Check(scpi.Execute("acq:chan4:enab off") == null
+                && fake.LogContains("enable(4,False)")
+                && scpi.Execute("ACQuire:CHAN4:ENABle?") == "0",
+                "short+casing+ON/OFF all accepted together");
+            SelfTest.Check(scpi.Execute("ACQuire:CHANnel5:ENABle ON") == null && Drains(scpi, "-222,"),
+                "a suffix outside 1..4 queues -222");
+            SelfTest.Check(scpi.Execute("ACQuire:CHAN3:ENAB maybe") == null && Drains(scpi, "-108,"),
+                "a bad boolean queues -108");
+
+            // ---- measurements ---------------------------------------------
+            SelfTest.Check(scpi.Execute("MEASure:VOLTage:DC? CH1") == "0.25"
+                && scpi.Execute("MEAS:VOLT:DC? ch1") == "0.25"
+                && scpi.Execute("MEAS:VOLT:DC? 1") == "0.25",
+                "MEASure:VOLTage:DC? answers the mean (CH1/ch1/1 all accepted)");
+            SelfTest.Check(scpi.Execute("MEAS:VOLT:PTP? CH1") == "2.5"
+                && scpi.Execute("MEAS:VOLT:MIN? CH1") == "-1"
+                && scpi.Execute("MEAS:VOLT:MAX? CH1") == "1.5",
+                "PTPeak/MINimum/MAXimum answer their snapshot values");
+            double acRms;
+            bool acParsed = double.TryParse(scpi.Execute("MEAS:VOLTage:AC? CH1"),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out acRms);
+            SelfTest.Check(acParsed && Near(acRms, Math.Sqrt(0.3 * 0.3 - 0.25 * 0.25)),
+                "MEASure:VOLTage:AC? answers sqrt(rms^2 - mean^2)",
+                acRms.ToString("R", CultureInfo.InvariantCulture));
+            SelfTest.Check(scpi.Execute("MEASure:FREQuency? CH1") == "1000",
+                "MEASure:FREQuency? answers the frequency");
+            SelfTest.Check(scpi.Execute("MEAS:VOLT:DC? CH2") == "9.91E+307",
+                "a channel without data answers 9.91E+307 (the SCPI NaN encoding)");
+            SelfTest.Check(scpi.Execute("MEAS:VOLT:DC? CH9") == null && Drains(scpi, "-222,")
+                && scpi.Execute("MEAS:VOLT:DC? banana") == null && Drains(scpi, "-222,"),
+                "unknown channels queue -222 (CH9, banana)");
+
+            // ---- the error queue: FIFO, drain, *CLS, overflow -------------
+            SelfTest.Check(scpi.Execute("FOO1?") == null && scpi.Execute("ACQuire:SRATe 0") == null
+                && scpi.Execute("SYSTem:ERRor?").StartsWith("-113,", StringComparison.Ordinal)
+                && scpi.Execute("SYSTem:ERRor?").StartsWith("-222,", StringComparison.Ordinal)
+                && scpi.Execute("SYSTem:ERRor?") == "0,\"No error\"",
+                "SYSTem:ERRor? drains FIFO and ends at 0,No error");
+            SelfTest.Check(scpi.Execute("FOO?") == null && scpi.Execute("ACQuire:SRATe -1") == null
+                && scpi.Execute("*CLS") == null && fake.LogContains("cls()")
+                && scpi.Execute("SYSTem:ERRor?") == "0,\"No error\"",
+                "*CLS clears the queue and reaches the instrument");
+            for (int i = 0; i < 300; i++) scpi.Execute("FOO" + i.ToString(CultureInfo.InvariantCulture) + "?");
+            bool overflowOk = scpi.PendingErrorCount == 256;
+            string firstOut = scpi.Execute("SYSTem:ERRor?");
+            overflowOk = overflowOk && firstOut.StartsWith("-113,\"Undefined header: FOO0?", StringComparison.Ordinal);
+            string lastOut = "";
+            for (int i = 1; i < 256; i++) lastOut = scpi.Execute("SYSTem:ERRor?");
+            overflowOk = overflowOk && lastOut == "-350,\"Queue overflow\""
+                && scpi.Execute("SYSTem:ERRor?") == "0,\"No error\"";
+            SelfTest.Check(overflowOk,
+                "a full queue keeps 256 entries, loses the NEWEST (-350 Queue overflow), the oldest survives in FIFO order",
+                "pending " + scpi.PendingErrorCount + " first " + firstOut + " last " + lastOut);
+        }
+
+        /// <summary>Dequeue one error; true when it starts with the expected code.</summary>
+        private static bool Drains(ScpiEngine scpi, string prefix)
+        {
+            string error = scpi.Execute("SYSTem:ERRor?");
+            return error != null && error.StartsWith(prefix, StringComparison.Ordinal);
+        }
+
+        private static bool DrainsStartsWith(ScpiEngine scpi, string prefix)
+        {
+            return Drains(scpi, prefix);
+        }
+
+        private static bool Near(double a, double b)
+        {
+            return Math.Abs(a - b) < 1e-12;
+        }
+
+        /// <summary>A deterministic instrument: records every call, answers
+        /// fixed measurement values (CH1 populated, CH2 empty).</summary>
+        private sealed class FakeInstrument : IScpiInstrument
+        {
+            private readonly List<string> _log = new List<string>();
+            private readonly bool[] _enabled = { true, true, false, false };
+            private double _rate = 1e6;
+            private bool _running;
+
+            public string Identity()
+            {
+                return "ENF,OcsFFT,Fake-01,UT-R116";
+            }
+
+            public void Clear()
+            {
+                _log.Add("cls()");
+            }
+
+            public int ChannelCount
+            {
+                get { return 4; }
+            }
+
+            public double GetSampleRate()
+            {
+                return _rate;
+            }
+
+            public void SetSampleRate(double hz)
+            {
+                _rate = hz;
+                _log.Add("rate(" + hz.ToString("0.#", CultureInfo.InvariantCulture) + ")");
+            }
+
+            public void Run()
+            {
+                _running = true;
+                _log.Add("run()");
+            }
+
+            public void Stop()
+            {
+                _running = false;
+                _log.Add("stop()");
+            }
+
+            public bool IsRunning()
+            {
+                return _running;
+            }
+
+            public bool IsChannelEnabled(int channel)
+            {
+                return _enabled[channel - 1];
+            }
+
+            public void SetChannelEnabled(int channel, bool enabled)
+            {
+                _enabled[channel - 1] = enabled;
+                _log.Add("enable(" + channel.ToString(CultureInfo.InvariantCulture)
+                    + "," + enabled + ")");
+            }
+
+            public ScpiMeasurement Measure(int channel)
+            {
+                if (channel == 1)
+                {
+                    return new ScpiMeasurement
+                    {
+                        Count = 1000, Mean = 0.25, Min = -1, Max = 1.5,
+                        Vpp = 2.5, Rms = 0.3, FrequencyHz = 1000
+                    };
+                }
+                return new ScpiMeasurement
+                {
+                    Count = 0, Mean = double.NaN, Min = double.NaN, Max = double.NaN,
+                    Vpp = double.NaN, Rms = double.NaN, FrequencyHz = double.NaN
+                };
+            }
+
+            public bool LogContains(string entry)
+            {
+                return _log.Contains(entry);
             }
         }
     }

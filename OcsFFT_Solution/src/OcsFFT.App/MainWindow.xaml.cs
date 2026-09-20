@@ -983,6 +983,30 @@ namespace Enf.OcsFFT.App
             }
         }
 
+        private ScpiConsoleWindow _scpiConsole;
+        private Window _scpiConsoleScope;
+
+        private void OnScpiConsole(object sender, RoutedEventArgs e)
+        {
+            // R116 (E2.4): the in-app SCPI console drives the oscilloscope
+            // through the Core engine + the scope's instrument adapter.
+            ShowInstrument(WorkbenchInstruments.Oscilloscope);
+            Window window;
+            if (!_instrumentWindows.TryGetValue(WorkbenchInstruments.Oscilloscope, out window)) return;
+            var scope = window as Enf.OcsFFT.App.Views.OscilloscopeWindow;
+            if (scope == null) return;
+            if (_scpiConsole != null && _scpiConsole.IsLoaded
+                && ReferenceEquals(_scpiConsoleScope, window))
+            {
+                _scpiConsole.Activate();
+                return;
+            }
+            if (_scpiConsole != null && _scpiConsole.IsLoaded) _scpiConsole.Close();
+            _scpiConsoleScope = window;
+            _scpiConsole = new ScpiConsoleWindow(scope.CreateScpiInstrument()) { Owner = this };
+            _scpiConsole.Show();
+        }
+
         private void OnOscilloscope(object sender, RoutedEventArgs e)
         {
             // Phase 4 analog instrument: CH1..CH4 rolling scope with live
