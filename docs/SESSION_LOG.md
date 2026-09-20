@@ -2972,6 +2972,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.166 — 2026-09-20 — "R125b: catch #28 — the array that was not a List"
+
+**ENF's run: 1323/3** — the notebook section: nbformat check PASSED (the JSON round-trips), then two FAILs and an uncaught NRE (`cells was null`). **Root:** my suite's `document["cells"] as List<object>` — Json.Read returns arrays as a non-List enumerable; the proof pattern (`as System.Collections.IEnumerable`) was sitting in SessionFile's own loader. The GENERATOR and the App feature were fine — the bug was the test's cast. Fix: `NotebookList` materializer + early-return guard (no NRE path left); a missing semicolon from my edit was caught by re-reading the diff before the machine (CS1002 class); the static checker also flagged the build-tag wording containing "IEnumerable" as a false BCL-usage positive — reworded. **Sandbox reset #7** at round start (ff-only recovery, zero loss). Lesson #28 recorded. **Expected: 1334/0.**
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

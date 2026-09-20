@@ -11372,10 +11372,16 @@ steps:
                 && Dicts.AsInt(document, "nbformat", 0) == 4
                 && Dicts.AsInt(document, "nbformat_minor", 0) == 5,
                 "notebook: parses back and declares nbformat 4.5");
-            var cells = document != null ? document["cells"] as List<object> : null;
+            // catch #28: Json.Read returns JSON arrays as an IEnumerable that
+            // is NOT List<object> (SessionFile's `as IEnumerable` pattern) —
+            // the first round cast to List<object>, which silently gave null
+            // (two FAILs + an uncaught NRE in the foreach on ENF's machine).
+            // Materialize once, guard, and never leave an NRE path again.
+            var cells = NotebookList(document != null ? document["cells"] : null);
             SelfTest.Check(cells != null && cells.Count == 5,
                 "notebook: markdown header + four code cells");
-            var first = cells != null ? cells[0] as Dictionary<string, object> : null;
+            if (cells == null) return;   // honest early exit — nothing more to check
+            var first = cells[0] as Dictionary<string, object>;
             SelfTest.Check(first != null && "markdown".Equals(first["cell_type"])
                 && NotebookText(first).Contains("My Run.enfcap"),
                 "notebook: the header cell is markdown and names the file");
@@ -11403,7 +11409,7 @@ steps:
                 if (id == null || !seenIds.Add(id)) idsUnique = false;
                 if ("code".Equals(cell["cell_type"]))
                 {
-                    var outputs = cell.ContainsKey("outputs") ? cell["outputs"] as List<object> : null;
+                    var outputs = NotebookList(cell.ContainsKey("outputs") ? cell["outputs"] : null);
                     if (outputs == null || outputs.Count != 0
                         || cell.ContainsKey("execution_count") == false
                         || cell["execution_count"] != null)
@@ -11420,7 +11426,7 @@ steps:
             foreach (object cellObject in cells)
             {
                 var cell = (Dictionary<string, object>)cellObject;
-                var source = cell["source"] as List<object>;
+                var source = NotebookList(cell["source"]);
                 if (source == null) { lineShape = false; continue; }
                 for (int i = 0; i < source.Count; i++)
                 {
@@ -11460,10 +11466,26 @@ steps:
                 "SdkPath: only reports a folder that really holds the SDK");
         }
 
+        /// <summary>Materialize a Json.Read array (IEnumerable, not
+        /// List<object> — catch #28); null when the value is not a list.</summary>
+        private static List<object> NotebookList(object value)
+        {
+            var enumerable = value as System.Collections.IEnumerable;
+            if (enumerable == null) return null;
+            var result = new List<object>();
+            foreach (object item in enumerable)
+            {
+                result.Add(item);
+            }
+            return result;
+        }
+
         private static string NotebookText(Dictionary<string, object> cell)
         {
             var sb = new StringBuilder();
-            foreach (object line in (List<object>)cell["source"])
+            var source = NotebookList(cell["source"]);
+            if (source == null) return "";
+            foreach (object line in source)
             {
                 sb.Append((string)line);
             }
