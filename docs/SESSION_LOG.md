@@ -2743,6 +2743,21 @@ Fix: the expectation corrected (3/48 + the post-gap value at 80 + `Source.Sample
 **Process events:** a sandbox reset hit mid-round (the documented signature: FileNotFoundError + HEAD=adb46fd) — full recovery via fetch + ff-only to b13df69, zero loss (the push-every-round rule paid off again; this is the second reset). One command also ran with a wrong cwd and died harmlessly before touching anything. Static **31/31**, verify71 green (tag → R114b), check count machine-verified (10 — the R113b rule). **Expected: 1169/0.**
 
 ---
+
+## Session 3.143 — 2026-09-20 — "R115: the scope runs on the device border (App adoption)"
+
+**R114b confirmed green (1169/0). Decision (user delegated): App adoption — making 2.1-2.3 user-visible before any new core seam.**
+
+1. **`Core/Devices/DeviceStreamSource.cs`** — the push->pull bridge: devices push frames (worker thread), instruments pull `Generate` (UI tick). Live-stream contract (SerialTapSource precedent): what arrived, in order, nothing invented. Honesty accounting: overflow drops OLDEST and counts; first-index jumps = counted gaps (mid-stream-only semantics inherited from catch #18); overlapping frames skipped whole and counted; Reset never launders counters; thread-safe throughout.
+2. **App adoption** — a per-channel "Device stream" source (index 8, additive): TryBuildSources builds a LOCAL SimulationBackend whose channels generate what the user's freq/amp/offset/noise fields describe, asks THE policy seam first (`AcquisitionPolicy.Check` — refusal text verbatim in the config hint), then Open→Configure→Start; taps bridge each channel. The device is run-owned: rebuilt on Start, closed on Stop/trigger-tail/window-close; losses (gaps/overflow/duplicates) are logged and surfaced at stop — never silent.
+3. **Honest product note:** the scope ladder starts at 1 MS/s, the free live limit is 100 kS/s — free + device mode always names the exact refusal (device streaming is Pro; DevUnlockAll runs the full ladder). This is the shipped R113 contract doing its job in the UI, not a regression.
+4. **Catches of the round (process working):** static checker flagged the missing BOM on both new writes (write_file/edit_file BOM rule confirmed a third time); manual sweep caught `ISampleSource` living in `Enf.OcsFFT.Core.Signals` — invisible to the BCL checker, exactly the R112b class; one draft label left in the race test caught on review. Machine count BEFORE the commit message: 17 checks. Static **31/31**, verify71 green (tag → R115). **Expected: 1186/0** (1169 verified + 17 bridge checks).
+
+**ENF's manual check beyond the paste:** scope → a channel's Waveform = "Device stream" → Run (with the dev unlock or a Pro licence) → the trace streams through the border; with free/no unlock the exact policy refusal appears in the hint.
+
+**Next session should:** ENF's run (1186/0) + the manual scope check. Then 2.4 SCPI v1 or 2.5/2.6 (the wire on real H7 hardware — the EOS frame lands there).
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

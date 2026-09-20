@@ -142,6 +142,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Data/session container (E1.6)", SessionFileTests.Run);
             RunCase("Data/golden capture corpus (A2)", GoldenCorpusTests.Run);
             RunCase("Devices/acquisition border (E2.1)", DeviceBackendTests.Run);
+            RunCase("Devices/stream bridge (R115)", DeviceBridgeTests.Run);
 
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite) run under the same per-case crash guard.

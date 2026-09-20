@@ -10111,4 +10111,214 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // DeviceBridgeTests — R115 (App adoption): DeviceStreamSource, the
+    // push->pull bridge every instrument lives on. Goldens derive from the
+    // stream semantics documented in the class header (mirror-first).
+    // ====================================================================
+
+    internal static class DeviceBridgeTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Devices/stream bridge (R115)");
+
+            // ---- honest refusals ------------------------------------------
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { new DeviceStreamSource(null, "CH1", 1000, 8); },
+                "null device refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new DeviceStreamSource(new FakeDevice(), "", 1000, 8); },
+                "empty channel id refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { new DeviceStreamSource(new FakeDevice(), "CH1", 0, 8); },
+                "non-positive sample-rate hint refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { new DeviceStreamSource(new FakeDevice(), "CH1", 1000, 0); },
+                "zero capacity refused");
+
+            // ---- partial drains: what arrived, in order, nothing invented --
+            FakeDevice device = new FakeDevice();
+            DeviceStreamSource tap = new DeviceStreamSource(device, "CH1", 1000, DeviceStreamSource.DefaultCapacity);
+            device.Push(Frame(0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5));
+            double[] a = tap.Generate(4);
+            double[] b = tap.Generate(4);
+            double[] c = tap.Generate(4);
+            SelfTest.CheckEqual(4, a.Length, "partial drain: first quarter");
+            SelfTest.CheckEqual(4, b.Length, "partial drain: second quarter");
+            SelfTest.CheckEqual(2, c.Length, "underrun returns only what arrived (2 of the remaining 2)");
+            SelfTest.Check(Near(a[0], 0.5) && Near(a[3], 3.5) && Near(b[0], 4.5) && Near(c[0], 8.5) && Near(c[1], 9.5),
+                "values drain strictly in arrival order",
+                "a[0]=" + a[0].ToString(CultureInfo.InvariantCulture) + " c[1]=" + c[1].ToString(CultureInfo.InvariantCulture));
+            SelfTest.CheckEqual(0, tap.Generate(5).Length, "nothing new -> empty chunk (live-stream contract)");
+
+            // ---- only OUR channel: foreign data and channel-less frames ----
+            device.Push(Frame(30, "CH2", -1, -2));
+            device.Push(Frame(30, new DeviceChannelData[0]));
+            SelfTest.Check(tap.BufferedCount == 0 && tap.FramesReceived == 1,
+                "frames for other channels / without our channel change nothing",
+                "buffered " + tap.BufferedCount + " frames " + tap.FramesReceived);
+            tap.Dispose();
+
+            // ---- overflow: the ring drops the OLDEST and counts it --------
+            FakeDevice overflowDevice = new FakeDevice();
+            DeviceStreamSource small = new DeviceStreamSource(overflowDevice, "CH1", 1000, 8);
+            overflowDevice.Push(Frame(0, 0, 1, 2, 3, 4));
+            overflowDevice.Push(Frame(5, 5, 6, 7, 8, 9));
+            double[] kept = small.Generate(100);
+            bool keptOk = kept.Length == 8;
+            for (int i = 0; keptOk && i < 8; i++) keptOk = Near(kept[i], 2 + i);
+            SelfTest.Check(keptOk && small.OverflowDroppedSamples == 2,
+                "ring overflow drops the OLDEST 2 samples, counted — the tail continues 2..9",
+                "dropped " + small.OverflowDroppedSamples + " first " + (kept.Length > 0 ? kept[0].ToString(CultureInfo.InvariantCulture) : "-"));
+            small.Dispose();
+
+            // ---- gaps: the jump is counted AND visible in the data --------
+            FakeDevice gapDevice = new FakeDevice();
+            DeviceStreamSource gapTap = new DeviceStreamSource(gapDevice, "CH1", 1000, 64);
+            gapDevice.Push(Frame(0, 1, 2, 3, 4));
+            gapDevice.Push(Frame(10, 11, 12, 13, 14));
+            double[] jumped = gapTap.Generate(100);
+            SelfTest.Check(jumped.Length == 8 && gapTap.GapCount == 1 && gapTap.GapSamples == 6
+                && Near(jumped[3], 4) && Near(jumped[4], 11),
+                "a first-index jump counts 1 gap / 6 samples and the data itself shows the jump (4 -> 11)",
+                "gaps " + gapTap.GapCount + "/" + gapTap.GapSamples);
+            gapTap.Dispose();
+
+            // ---- duplicates: overlapping frames skipped whole, counted ----
+            FakeDevice dupDevice = new FakeDevice();
+            DeviceStreamSource dupTap = new DeviceStreamSource(dupDevice, "CH1", 1000, 64);
+            dupDevice.Push(Frame(0, 1, 2, 3, 4));
+            dupDevice.Push(Frame(0, 99, 99, 99, 99));
+            double[] original = dupTap.Generate(100);
+            bool origOk = original.Length == 4;
+            for (int i = 0; origOk && i < 4; i++) origOk = Near(original[i], 1 + i);
+            SelfTest.Check(origOk && dupTap.DuplicatesSkipped == 1,
+                "a frame starting below the expected index is skipped whole and counted — the original data stands",
+                "dups " + dupTap.DuplicatesSkipped);
+            dupTap.Dispose();
+
+            // ---- the rate hint holds until a real frame replaces it -------
+            FakeDevice rateDevice = new FakeDevice();
+            DeviceStreamSource rateTap = new DeviceStreamSource(rateDevice, "CH1", 1000, 8);
+            bool hintOk = Near(rateTap.SampleRateHz, 1000);
+            rateDevice.Push(Frame(0, 1));
+            SelfTest.Check(hintOk && Near(rateTap.SampleRateHz, 48000),
+                "SampleRateHz passes the hint through, then tracks the live frames",
+                rateTap.SampleRateHz.ToString(CultureInfo.InvariantCulture));
+            rateTap.Dispose();
+
+            // ---- Reset discards pending, never launders the accounting ----
+            FakeDevice resetDevice = new FakeDevice();
+            DeviceStreamSource resetTap = new DeviceStreamSource(resetDevice, "CH1", 1000, 8);
+            resetDevice.Push(Frame(0, 1, 2, 3, 4));
+            resetTap.Generate(2);
+            resetTap.Reset();
+            SelfTest.Check(resetTap.BufferedCount == 0 && resetTap.SamplesEmitted == 0
+                && resetTap.FramesReceived == 1,
+                "Reset drops pending samples and the emission counter, keeps the honesty counters",
+                "frames " + resetTap.FramesReceived);
+            resetTap.Dispose();
+
+            // ---- Dispose unsubscribes: late frames change nothing ---------
+            FakeDevice lateDevice = new FakeDevice();
+            DeviceStreamSource lateTap = new DeviceStreamSource(lateDevice, "CH1", 1000, 8);
+            lateDevice.Push(Frame(0, 7, 8));
+            lateTap.Dispose();
+            lateDevice.Push(Frame(2, 9, 10));
+            double[] leftover = lateTap.Generate(100);
+            SelfTest.Check(lateTap.FramesReceived == 1 && leftover.Length == 2 && Near(leftover[0], 7),
+                "after Dispose late frames change nothing (already-buffered data may still drain)",
+                "frames " + lateTap.FramesReceived + " leftover " + leftover.Length);
+            lateTap.Dispose();
+
+            // ---- push/pull race: the conservation invariant holds ---------
+            FakeDevice raceDevice = new FakeDevice();
+            DeviceStreamSource raceTap = new DeviceStreamSource(raceDevice, "CH1", 1000, 4096);
+            const int RaceFrames = 200, RaceLen = 100;   // 20000 samples total
+            DeviceStreamSource raceTapRef = raceTap;
+            Thread pusher = new Thread(delegate()
+            {
+                for (int i = 0; i < RaceFrames; i++)
+                {
+                    double[] values = new double[RaceLen];
+                    for (int k = 0; k < RaceLen; k++) values[k] = (i * RaceLen + k) % 97;
+                    raceDevice.Push(Frame(i * RaceLen, values));
+                }
+            });
+            long emittedTotal = 0;
+            int idleSpins = 0;
+            pusher.Start();
+            while (raceTapRef.FramesReceived < RaceFrames || raceTapRef.BufferedCount > 0)
+            {
+                double[] chunk = raceTapRef.Generate(64);
+                emittedTotal += chunk.Length;
+                if (chunk.Length == 0 && ++idleSpins < 5000) Thread.Sleep(1);
+                if (idleSpins >= 5000) break;   // never hang a self-test
+            }
+            pusher.Join(5000);
+            long conserved = emittedTotal + raceTapRef.BufferedCount + raceTapRef.OverflowDroppedSamples;
+            SelfTest.Check(conserved == (long)RaceFrames * RaceLen && emittedTotal > 0,
+                "concurrent push/pull conserves every sample: emitted + buffered + overflow-dropped == pushed",
+                "conserved " + conserved + " of " + ((long)RaceFrames * RaceLen)
+                    + " (dropped " + raceTapRef.OverflowDroppedSamples + ")");
+            raceTapRef.Dispose();
+        }
+
+        private static bool Near(double a, double b)
+        {
+            return Math.Abs(a - b) < 1e-9;
+        }
+
+        private static DeviceFrame Frame(long firstIndex, params double[] analog)
+        {
+            DeviceFrame frame = new DeviceFrame { FirstSampleIndex = firstIndex, SampleRateHz = 48000 };
+            frame.Channels.Add(new DeviceChannelData { ChannelId = "CH1", Unit = "V", Analog = analog });
+            return frame;
+        }
+
+        private static DeviceFrame Frame(long firstIndex, string otherChannel, params double[] analog)
+        {
+            DeviceFrame frame = new DeviceFrame { FirstSampleIndex = firstIndex, SampleRateHz = 48000 };
+            frame.Channels.Add(new DeviceChannelData { ChannelId = otherChannel, Unit = "V", Analog = analog });
+            return frame;
+        }
+
+        private static DeviceFrame Frame(long firstIndex, DeviceChannelData[] channels)
+        {
+            DeviceFrame frame = new DeviceFrame { FirstSampleIndex = firstIndex, SampleRateHz = 48000 };
+            foreach (DeviceChannelData channel in channels) frame.Channels.Add(channel);
+            return frame;
+        }
+
+        /// <summary>The minimal contract holder: pushes frames synchronously
+        /// so every bridge check is deterministic.</summary>
+        private sealed class FakeDevice : IAcquisitionDevice
+        {
+            public DeviceCapabilities Capabilities
+            {
+                get { throw new NotSupportedException("not used by the bridge"); }
+            }
+
+            public DeviceState State { get { return DeviceState.Streaming; } }
+
+            public event EventHandler<DeviceDataEventArgs> DataAvailable;
+            public event EventHandler<DeviceErrorEventArgs> Error { add { } remove { } }
+            public event EventHandler Completed { add { } remove { } }
+
+            public void Open() { }
+            public void Close() { }
+            public void Configure(AcquisitionRequest request) { }
+            public void Start() { }
+            public void Stop() { }
+            public void Dispose() { }
+
+            public void Push(DeviceFrame frame)
+            {
+                EventHandler<DeviceDataEventArgs> handler = DataAvailable;
+                if (handler != null) handler(this, new DeviceDataEventArgs(frame));
+            }
+        }
+    }
+
 }

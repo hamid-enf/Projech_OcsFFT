@@ -290,6 +290,7 @@
                                 <ComboBoxItem Content="DC" />
                                 <ComboBoxItem Content="Serial tap (text)" />
                                 <ComboBoxItem Content="Serial tap (hex)" />
+                                <ComboBoxItem Content="Device stream" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -380,6 +381,7 @@
                                 <ComboBoxItem Content="DC" />
                                 <ComboBoxItem Content="Serial tap (text)" />
                                 <ComboBoxItem Content="Serial tap (hex)" />
+                                <ComboBoxItem Content="Device stream" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -470,6 +472,7 @@
                                 <ComboBoxItem Content="DC" />
                                 <ComboBoxItem Content="Serial tap (text)" />
                                 <ComboBoxItem Content="Serial tap (hex)" />
+                                <ComboBoxItem Content="Device stream" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -560,6 +563,7 @@
                                 <ComboBoxItem Content="DC" />
                                 <ComboBoxItem Content="Serial tap (text)" />
                                 <ComboBoxItem Content="Serial tap (hex)" />
+                                <ComboBoxItem Content="Device stream" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">

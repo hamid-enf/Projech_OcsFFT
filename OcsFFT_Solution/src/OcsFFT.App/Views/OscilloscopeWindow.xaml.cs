@@ -32,12 +32,14 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core.Ui;
 using Enf.OcsFFT.Charting;
+using Enf.OcsFFT.Licensing;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -94,6 +96,13 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock[] _positionReadouts;
 
         private readonly ISampleSource[] _sources = new ISampleSource[ChannelCatalog.AnalogInputCount];
+
+        // R115 (E2 App adoption): the live device behind the current run
+        // (null = every channel is a local synthetic source). Owned by the
+        // run: rebuilt on every Start, closed on Stop/window-close — the
+        // border lifecycle, driven by the UI.
+        private IAcquisitionDevice _runDevice;
+        private readonly List<DeviceStreamSource> _runDeviceTaps = new List<DeviceStreamSource>();
         private readonly RunningMeasurements[] _measurements = new RunningMeasurements[ChannelCatalog.AnalogInputCount];
         private readonly TextBlock[,] _cells = new TextBlock[MetricCount, ChannelCatalog.AnalogInputCount];
 
@@ -1035,6 +1044,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (generation != _triggerGeneration) return; // a newer run owns the UI
                 _running = false;
+                StopRunDevice();   // R115: the border closes with the run
                 RunButton.Content = "Run";
                 UpdateStatus();
                 ReportWorkbenchBusy();
@@ -1737,8 +1747,14 @@ namespace Enf.OcsFFT.App.Views
         private bool TryBuildSources(out string error)
         {
             error = null;
+            StopRunDevice();   // R115: a rebuild closes the previous run's device
             _enabledCount = 0;
             double fs = SelectedSampleRate();
+
+            // R115: the channels this run serves through the device border.
+            var deviceChannels = new List<DeviceChannel>();
+            var deviceSources = new Dictionary<string, ISampleSource>();
+            var deviceChannelIds = new string[_sources.Length];
 
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -1791,6 +1807,37 @@ namespace Enf.OcsFFT.App.Views
                     _sources[ch] = new SerialTapSource(
                         shape == 6 ? SerialTapHub.Text : SerialTapHub.Hex, fs);
                 }
+                else if (shape == 8)
+                {
+                    // R115 (E2 App adoption): this channel is served by the
+                    // OFFICIAL DEVICE BORDER — a local SimulationBackend,
+                    // policy-gated, streamed through DeviceStreamSource. The
+                    // freq/amplitude/offset/noise fields keep their meaning
+                    // (the device generates what they describe).
+                    if (freq <= 0 || freq >= fs / 2)
+                    {
+                        error = name + ": frequency must be > 0 and < " +
+                            (fs / 2).ToString("F0", CultureInfo.InvariantCulture) + " Hz at this sample rate.";
+                        return false;
+                    }
+                    if (duty <= 0 || duty >= 1)
+                    {
+                        error = name + ": duty must be between 0 and 1 (exclusive).";
+                        return false;
+                    }
+                    string deviceId = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
+                    deviceChannels.Add(new DeviceChannel
+                    {
+                        Id = deviceId,
+                        Name = name,
+                        MinRateHz = 1,
+                        MaxRateHz = 1e10,
+                        Profile = SensorProfile.Volts()
+                    });
+                    deviceSources[deviceId] = new SignalGenerator(
+                        fs, new[] { new Tone(freq, amp, 0, WaveShape.Sine, duty) }, noise, off, 0x454E46 + ch);
+                    deviceChannelIds[ch] = deviceId;
+                }
                 else
                 {
                     // DC level from the offset field.
@@ -1805,8 +1852,88 @@ namespace Enf.OcsFFT.App.Views
                 return false;
             }
 
+            if (deviceChannels.Count > 0)
+            {
+                // R115: the acquisition-policy seam (E2.2) — the same pure
+                // decision every acquisition path asks; a refusal names the
+                // exact limit and the feature that lifts it.
+                var caps = new DeviceCapabilities
+                {
+                    DeviceId = "sim:scope",
+                    Model = "ENF Simulation Backend (local)",
+                    Firmware = BuildInfo.Tag,
+                    MaxSampleRateHz = 1e10,
+                    MemorySamples = 1L << 30
+                };
+                caps.Channels.AddRange(deviceChannels);
+                var request = new AcquisitionRequest { SampleRateHz = fs, Trigger = new TriggerRequest() };
+                foreach (DeviceChannel deviceChannel in deviceChannels)
+                {
+                    request.Channels.Add(new ChannelRequest { ChannelId = deviceChannel.Id });
+                }
+                PolicyDecision decision = AcquisitionPolicy.Check(
+                    LicenseManager.CurrentEdition, caps, request);
+                if (!decision.Allowed)
+                {
+                    error = "Device stream: " + decision.Reason;
+                    return false;
+                }
+
+                var device = new SimulationBackend(caps, deviceSources, 2048, 30.0);
+                device.Error += delegate(object sender, DeviceErrorEventArgs ev)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        ConfigHint.Text = "Device stream error: " + ev.Message;
+                    }));
+                };
+                device.Open();
+                device.Configure(request);
+                device.Start();
+                _runDevice = device;
+                _runDeviceTaps.Clear();
+                for (int ch = 0; ch < deviceChannelIds.Length; ch++)
+                {
+                    if (deviceChannelIds[ch] == null) continue;
+                    var tap = new DeviceStreamSource(device, deviceChannelIds[ch], fs,
+                        DeviceStreamSource.DefaultCapacity);
+                    _runDeviceTaps.Add(tap);
+                    _sources[ch] = tap;
+                }
+            }
+
             _activeSampleRate = fs;
             return true;
+        }
+
+        /// <summary>R115: close the run's device border and release the taps.
+        /// Returns a one-line honesty account when anything was lost ("" when
+        /// clean or no device ran) — losses are never silent.</summary>
+        private string StopRunDevice()
+        {
+            if (_runDevice == null) return "";
+            IAcquisitionDevice device = _runDevice;
+            _runDevice = null;
+            int gaps = 0;
+            long gapSamples = 0, dropped = 0, duplicates = 0;
+            foreach (DeviceStreamSource tap in _runDeviceTaps)
+            {
+                gaps += tap.GapCount;
+                gapSamples += tap.GapSamples;
+                dropped += tap.OverflowDroppedSamples;
+                duplicates += tap.DuplicatesSkipped;
+                tap.Dispose();
+            }
+            _runDeviceTaps.Clear();
+            try { device.Stop(); } catch (Exception) { }
+            try { device.Close(); } catch (Exception) { }
+            device.Dispose();
+            if (gaps == 0 && dropped == 0 && duplicates == 0) return "";
+            string account = "Device stream accounting — " + gaps + " gap(s) / " + gapSamples
+                + " sample(s) lost, " + dropped + " overflow-dropped, " + duplicates
+                + " duplicate frame(s) skipped.";
+            Log.Info(account);
+            return account;
         }
 
         // R70: the full 1-2.5-5 sample-rate ladder (index -> Hz), 1 MHz..10 GS/s.
@@ -1835,11 +1962,16 @@ namespace Enf.OcsFFT.App.Views
                 catch (Exception) { }
             }
             _running = false;
+            string deviceAccounting = StopRunDevice();   // R115: the border closes with the run
             RunButton.Content = "Run";
             ScopeChart.EndStream();
             if (reason != null)
             {
                 ConfigHint.Text = reason;
+            }
+            else if (deviceAccounting.Length > 0)
+            {
+                ConfigHint.Text = deviceAccounting;   // R115: losses are never silent
             }
             FinalizeRecording();   // stage 4.7: keep the data, close the file
             UpdateStatus();
@@ -3617,6 +3749,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnWindowClosed(object sender, EventArgs e)
         {
             FinalizeRecording();   // stage 4.7: never lose a recording on close
+            StopRunDevice();       // R115: never leak a device on close
             _running = false;
             _stopTriggered = true;
             _streamTimer.Stop();
