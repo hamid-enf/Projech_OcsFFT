@@ -51,10 +51,17 @@ namespace Enf.OcsFFT.Core.Capture
             while (i < hex.Length)
             {
                 char c = hex[i];
-                if (c == ' ' || c == ',' || c == ';' || c == '\t' || c == 'x' || c == 'X'
-                    || c == '\r' || c == '\n')
+                if (c == ' ' || c == ',' || c == ';' || c == '\t' || c == '\r' || c == '\n')
                 {
                     i++;
+                    continue;
+                }
+                // Catch #22: the 0x/0X PREFIX must be skipped as a unit —
+                // parsing its '0' as a digit produced a phantom 0x00 byte.
+                if (c == '0' && i + 1 < hex.Length
+                    && (hex[i + 1] == 'x' || hex[i + 1] == 'X'))
+                {
+                    i += 2;
                     continue;
                 }
                 if (!IsHex(c))
@@ -62,8 +69,7 @@ namespace Enf.OcsFFT.Core.Capture
                     throw new ArgumentException("Invalid hex digit '" + c + "' in pattern.");
                 }
                 int value = HexValue(c);
-                if (i + 1 < hex.Length && IsHex(hex[i + 1])
-                    && hex[i + 1] != ' ' && hex[i + 1] != ',')
+                if (i + 1 < hex.Length && IsHex(hex[i + 1]))
                 {
                     value = value * 16 + HexValue(hex[i + 1]);
                     i += 2;

@@ -10634,17 +10634,17 @@ namespace Enf.OcsFFT.Core
             var database = new EventDatabase(capture);
 
             List<ProtocolMatch> found = ProtocolMatcher.Find(database, ProtocolPattern.Text("Hi"));
-            SelfTest.Check(found.Count == 1 && found[0].StartSeconds == 0.0
-                && Near(found[0].EndSeconds, 210e-6) && found[0].Source == "uart-rx"
+            SelfTest.Check(found.Count == 1 && found[0].StartSeconds == 20e-6
+                && Near(found[0].EndSeconds, 230e-6) && found[0].Source == "uart-rx"
                 && found[0].Lane == 0 && found[0].ByteCount == 2,
-                "search: 'Hi' spans rows 0..1 (0 .. 210 us, uart-rx, lane 0)",
+                "search: 'Hi' spans rows 0..1 (20 .. 230 us, uart-rx, lane 0)",
                 found.Count == 1
                     ? "end " + found[0].EndSeconds.ToString("F6", CultureInfo.InvariantCulture)
                     : "matches " + found.Count);
             List<ProtocolMatch> enf = ProtocolMatcher.Find(database, ProtocolPattern.Parse("45 4E 46"));
-            SelfTest.Check(enf.Count == 1 && Near(enf[0].StartSeconds, 330e-6)
-                && Near(enf[0].EndSeconds, 650e-6),
-                "search: 'ENF' spans rows 3..5 (330 .. 650 us)",
+            SelfTest.Check(enf.Count == 1 && Near(enf[0].StartSeconds, 350e-6)
+                && Near(enf[0].EndSeconds, 670e-6),
+                "search: 'ENF' spans rows 3..5 (350 .. 670 us)",
                 enf.Count == 1
                     ? "start " + enf[0].StartSeconds.ToString("F6", CultureInfo.InvariantCulture)
                     : "matches " + enf.Count);
@@ -10661,8 +10661,8 @@ namespace Enf.OcsFFT.Core
                 && ProtocolMatcher.FindNext(database, ProtocolPattern.Text("Hi"), 0.0) != null,
                 "trigger: FindNext arms after a time — 'Hi' only exists at t=0");
             ProtocolMatch next = ProtocolMatcher.FindNext(database, ProtocolPattern.Parse("45 4E 46"), 300e-6);
-            SelfTest.Check(next != null && Near(next.StartSeconds, 330e-6),
-                "trigger: FindNext finds 'ENF' at 330 us when armed at 300 us",
+            SelfTest.Check(next != null && Near(next.StartSeconds, 350e-6),
+                "trigger: FindNext finds 'ENF' at 350 us when armed at 300 us",
                 next == null ? "no match" : "start " + next.StartSeconds.ToString("F6", CultureInfo.InvariantCulture));
             SelfTest.Check(ProtocolMatcher.Find(database, ProtocolPattern.Text("Hi"), 200e-6, null).Count == 0,
                 "search: the time window filters by event start ('Hi' starts at 0)");
@@ -10764,17 +10764,27 @@ namespace Enf.OcsFFT.Core
             return Math.Abs(a - b) <= 1e-9 * Math.Max(1.0, Math.Abs(b));
         }
 
-        /// <summary>'Hi ENF' style bytes -> lane levels: start, 8 LSB-first
-        /// data bits, stop, one idle bit (spb samples each).</summary>
+        /// <summary>'Hi ENF' style bytes -> lane levels: two leading IDLE
+        /// bits (the decoder needs the high->low start EDGE — catch #22),
+        /// then per byte: start, 8 LSB-first data bits, stop, one idle bit
+        /// — EVERY slot expanded to spb samples (the original builder
+        /// ignored spb and emitted one sample per slot: 1 sample/bit, which
+        /// the decoder and the auto-detector both honestly refused).</summary>
         private static uint[] BuildUartWords(byte[] bytes, int spb, int lane)
         {
             var levels = new List<bool>();
+            Action<bool> add = delegate(bool level)
+            {
+                for (int s = 0; s < spb; s++) levels.Add(level);
+            };
+            add(true);
+            add(true);
             foreach (byte value in bytes)
             {
-                levels.Add(false);
-                for (int bit = 0; bit < 8; bit++) levels.Add((value >> bit & 1) != 0);
-                levels.Add(true);
-                levels.Add(true);
+                add(false);
+                for (int bit = 0; bit < 8; bit++) add((value >> bit & 1) != 0);
+                add(true);
+                add(true);
             }
             uint[] words = new uint[levels.Count];
             for (int i = 0; i < words.Length; i++)

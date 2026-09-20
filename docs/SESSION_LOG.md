@@ -2826,6 +2826,16 @@ No new checks (output format only) — expected stays **1217/0**. Static 31/31, 
 **Next session should:** ENF's run (card R117: self-test only — this round is core-only; the LA search box + auto-detect panel follow the next green run). Then 2.6 (the H7 wire) when the board is on the bench.
 
 ---
+
+## Session 3.150 — 2026-09-20 — "R117b: catch #22 — mirror the fixture, not just the engine"
+
+**ENF's run: 1232/9 — the FAILURES block (R116d) earned its keep: nine lines told the whole story.** Three roots: (1) the ONE real engine bug — `ProtocolPattern.Parse` consumed the `0x` prefix's '0' as a byte ("0x2A" → [0x00, 0x2A]); (2) the UART test fixture ignored its own `spb` — one sample per bit — which the DECODER honestly refused (0 rows: no 10-sample bit cells) and the AUTO-DETECTOR honestly refused (its >= 2-samples-per-bit gate returned NOTHING rather than fabricate a 1 Mbaud guess — the engine behaving exactly as documented on a malformed waveform; only the fixture was wrong); (3) the timing goldens shifted with the real 20-sample leading idle.
+
+The diagnostic that cracked it: a 10-line Python mirror of the FIXTURE (not the engine) — "total samples: 66, shortest: 1" — the waveform was never what the goldens assumed. THE RULE (standing): a test's waveform is code; mirror-verify it like the engine, or the goldens are confident fiction.
+
+Re-derivation discipline (catch #21): after the fixes, the WHOLE chain was re-mirrored before the commit — 680 samples, rows 20..120 .. 570..670µs, matches Hi [20,230] / ENF [350,670], shortest 10 → baud 100000, FindNext arming semantics. Static 31/31, verify71 green (tag → R117b), machine count 24. **Expected: 1241/0.**
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
