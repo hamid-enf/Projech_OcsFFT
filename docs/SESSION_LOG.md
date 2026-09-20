@@ -2952,6 +2952,14 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.163 — 2026-09-20 — "the explanation directive + the demo's true shape"
+
+**ENF's standing communication directive:** explanations must be HUMAN Persian — natural word order, not machine lists; tie every number to what is actually on their screen. They ran the rail recipes on the DEMO and (correctly) got FAILs — the recipes were sized for a real 3.3 V rail.
+
+**The demo's true shape (scope defaults):** CH1 = Sine, 1 MHz, Amp 1.0 V, offset 0, noise 0.02 — i.e. roughly a ±1 V wave. Their `0, 2m, -0.3, 3.63` → 1126/2500 OUT: at the default 2.5 MS/s the 1 MHz sine aliases to a 5-sample cycle {0, +0.59, −0.95, +0.95, −0.59} — exactly 40 % of samples sit below −0.3 (≈45 % with noise) and the first-failure −0.369 V @ 53 µs fits the aliased pattern. The mask judged correctly; the pocket was cut for different clothes. Demo-fitted recipes given: PASS `0, 1m, -1.2, 1.2`; FAIL `0, 1m, -0.5, 0.5` (peaks poke out); half-wave FAIL `0, 1m, 0, 1.2`. Self-test 1322/0 still pending.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
