@@ -2914,6 +2914,12 @@ No self-test changes (pure UI round — count stays 1319). Battery: static 31/31
 
 ---
 
+## Session 3.158 — 2026-09-20 — "R122b: catch #25 — the pinned catalogue count"
+
+**ENF's run: 1318/1 — the Workbench-shell check `CheckEqual(8, WorkbenchInstruments.All.Length)` refused the ninth instrument.** R122 added Test Sequences to the rail but did not grep the suite for pinned catalogue counts — the one stale expectation (everything else — rail build, menu, 2500-cycle soak — iterates `All` dynamically). Fix: expectation → 9, with a comment explaining the pin. **Lesson #25: growing a registry = grep the self-test suite for the pinned size in the same breath.** Expected back to 1319/0.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

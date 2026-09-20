@@ -3077,7 +3077,10 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Instrument catalogue.
             // --------------------------------------------------------------
-            SelfTest.CheckEqual(8, WorkbenchInstruments.All.Length, "instrument catalogue has 8 entries");
+            // R122b: the catalogue grew to 9 with Test Sequences (the rail,
+            // the menu and the soak tests all iterate dynamically — this
+            // count is the only pinned expectation).
+            SelfTest.CheckEqual(9, WorkbenchInstruments.All.Length, "instrument catalogue has 9 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
