@@ -11327,4 +11327,192 @@ steps:
         }
     }
 
+    // ====================================================================
+    // E3.3 — HTML report (R121). The self-contained report document:
+    // structure, verdict banner, chips, escaping (hostile names render
+    // as text, never code), snapshot semantics of the `report` step,
+    // and the load-time path validation. All expected strings were
+    // mirrored in Python BEFORE the suite was written (catch #22).
+    // ====================================================================
+
+    internal static class ReportTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Automation/HTML report (E3.3)");
+
+            // ---- a full passing run ----------------------------------------
+            const string good = @"
+name: sine-check
+rate: 100000
+samples: 10000
+steps:
+  - acquire:
+      channels: [ch1]
+      ch1.freq: 1000
+      ch1.amp: 3.3
+  - measure: {channel: ch1, metric: vpp, as: vpp1}
+  - assert: {value: vpp1, op: ~=, limit: 6.6, tolerance: 0.001}
+  - mask:
+      channel: ch1
+      segments:
+        - {start: 0.0, end: 0.001, min: -4.0, max: 4.0}
+";
+            string html = HtmlReport.FromRun(TestSequence.Load(good).Run());
+            SelfTest.Check(
+                html.StartsWith("<!DOCTYPE html>", StringComparison.Ordinal)
+                && html.TrimEnd().EndsWith("</html>", StringComparison.Ordinal)
+                && html.Contains("<style>") && html.Contains("<html lang=\"en\">")
+                && html.Contains("<meta charset=\"utf-8\">"),
+                "report: the document is well-formed (doctype, style, lang, charset)");
+            SelfTest.Check(
+                !html.Contains("<script") && !html.Contains("http://")
+                && !html.Contains("https://") && !html.Contains("src="),
+                "report: self-contained — no scripts, no external references");
+            SelfTest.Check(html.Contains("banner-pass") && html.Contains("PASS — sine-check"),
+                "report: a passing run gets the PASS banner");
+            SelfTest.Check(html.Contains("100000 Hz") && html.Contains("10000 samples"),
+                "report: the header shows rate and samples");
+            SelfTest.Check(
+                html.Contains(">4 steps<") && html.Contains(">4 pass<") && html.Contains(">0 fail<")
+                && html.Contains(">0 error<") && html.Contains(">0 not-run<"),
+                "report: the summary chips are exact (4/4/0/0/0)");
+            SelfTest.Check(CountOf(html, "class=\"step\"") == 4 && CountOf(html, ">pass</span>") == 4,
+                "report: every step appears as a row");
+            SelfTest.Check(html.Contains(">vpp1</td>") && html.Contains(">6.6</td>"),
+                "report: the measured-values table carries vpp1 = 6.6");
+            SelfTest.Check(html.Contains("101 in-mask samples pass"),
+                "report: the mask detail is shown verbatim");
+            SelfTest.Check(html.Contains(BuildInfo.Tag) && html.Contains("no external resources"),
+                "report: the footer carries the build tag");
+
+            // ---- a halted run (fail + NotRun) ------------------------------
+            const string halted = @"
+name: halt-check
+rate: 100000
+samples: 1000
+stop-on-fail: true
+steps:
+  - acquire: {channels: [ch1], ch1.freq: 1000, ch1.amp: 1.0}
+  - measure: {channel: ch1, metric: vpp, as: v}
+  - assert: {value: v, op: <=, limit: 1.5}
+  - assert: {value: v, op: >, limit: 0.5}
+";
+            string haltedHtml = HtmlReport.FromRun(TestSequence.Load(halted).Run());
+            SelfTest.Check(haltedHtml.Contains("banner-fail") && haltedHtml.Contains("FAIL — halt-check"),
+                "report: a halted run gets the FAIL banner");
+            SelfTest.Check(
+                haltedHtml.Contains(">4 steps<") && haltedHtml.Contains(">2 pass<")
+                && haltedHtml.Contains(">1 fail<") && haltedHtml.Contains(">0 error<")
+                && haltedHtml.Contains(">1 not-run<"),
+                "report: the halted chips are exact (4 steps: 2 pass, 1 fail, 1 not-run)");
+            SelfTest.Check(haltedHtml.Contains("status-not-run")
+                && haltedHtml.Contains("halted by stop-on-fail")
+                && haltedHtml.Contains("OUT OF LIMITS"),
+                "report: the NotRun row and the failing detail are both shown (no silent loss)");
+
+            // ---- an error run ------------------------------------------------
+            const string broken = @"
+name: broken
+steps:
+  - acquire: {channels: [ch1]}
+  - assert: {value: nope, op: <, limit: 5}
+";
+            string brokenHtml = HtmlReport.FromRun(TestSequence.Load(broken).Run());
+            SelfTest.Check(brokenHtml.Contains("banner-error") && brokenHtml.Contains("ERROR — broken"),
+                "report: an error run gets the ERROR banner (never dressed up as FAIL)");
+            SelfTest.Check(
+                brokenHtml.Contains(">2 steps<") && brokenHtml.Contains(">1 pass<")
+                && brokenHtml.Contains(">0 fail<") && brokenHtml.Contains(">1 error<")
+                && brokenHtml.Contains(">0 not-run<")
+                && brokenHtml.Contains("unknown value 'nope'"),
+                "report: the error chips are exact and the message is shown verbatim");
+
+            // ---- escaping: a hostile sequence name ----------------------------
+            const string hostile = @"
+name: A & B <script>alert(""x"")</script> &amp;
+steps:
+  - acquire: {channels: [ch1]}
+  - measure: {channel: ch1, metric: vpp, as: v<b>""q""}
+";
+            string hostileHtml = HtmlReport.FromRun(TestSequence.Load(hostile).Run());
+            SelfTest.Check(!hostileHtml.Contains("<script") && !hostileHtml.Contains("<b>"),
+                "report: hostile names never inject markup");
+            SelfTest.Check(hostileHtml.Contains(
+                "A &amp; B &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp;amp;"),
+                "report: the hostile name is escaped exactly (mirrored golden)");
+            SelfTest.Check(hostileHtml.Contains("v&lt;b&gt;&quot;q&quot;"),
+                "report: a hostile value name is escaped too");
+            SelfTest.Check(hostileHtml.Contains("banner-pass"),
+                "report: escaping does not disturb the verdict");
+
+            // ---- the report step: snapshot of the run so far -----------------
+            const string snapshot = @"
+name: snapshot-demo
+steps:
+  - acquire:
+      channels: [ch1]
+      ch1.freq: 1000
+      ch1.amp: 3.3
+  - measure: {channel: ch1, metric: vpp, as: vpp1}
+  - report: {}
+  - assert: {value: vpp1, op: ~=, limit: 6.6, tolerance: 0.001}
+";
+            SequenceReport snapshotRun = TestSequence.Load(snapshot).Run();
+            SelfTest.Check(snapshotRun.Passed && snapshotRun.Steps.Count == 4
+                && snapshotRun.GeneratedReports.Count == 1,
+                "report step: the run passes and produces exactly one snapshot");
+            string snap = snapshotRun.GeneratedReports[0];
+            SelfTest.Check(snap.Contains(">2 steps<") && snap.Contains(">2 pass<")
+                && snap.Contains("vpp1 = 6.6") && !snap.Contains("~="),
+                "report step: the snapshot holds the run SO FAR (2 steps; the later assert is not in it)");
+            SelfTest.Check(snapshotRun.Steps[2].Status == SequenceStatus.Pass
+                && snapshotRun.Steps[2].Detail == "report generated — 2 step(s)",
+                "report step: its own row passes with the step count");
+
+            // ---- load-time path validation (no disk I/O in the suite) --------
+            try
+            {
+                TestSequence.Load("name: x\nsteps:\n  - report: {path: reports\\run.html}");
+                SelfTest.Check(false, "report: a relative path is refused at load time");
+            }
+            catch (ArgumentException ex)
+            {
+                SelfTest.Check(ex.Message.Contains("absolute"),
+                    "report: a relative path is refused at load time", ex.Message);
+            }
+            try
+            {
+                TestSequence.Load("name: x\nsteps:\n  - report: {path: D:\\reports\\run.txt}");
+                SelfTest.Check(false, "report: a non-.html path is refused at load time");
+            }
+            catch (ArgumentException ex)
+            {
+                SelfTest.Check(ex.Message.Contains(".html"),
+                    "report: a non-.html path is refused at load time", ex.Message);
+            }
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { TestSequence.Load("name: x\nsteps:\n  - report: {title: x}"); },
+                "report: an unknown report key is refused");
+            TestSequence withPath = TestSequence.Load(
+                "name: x\nsteps:\n  - report: {path: D:\\reports\\run.html}");
+            TestSequence withUpper = TestSequence.Load(
+                "name: x\nsteps:\n  - report: {path: C:\\a\\run.HTML}");
+            SelfTest.Check(withPath.Steps.Count == 1 && withUpper.Steps.Count == 1,
+                "report: absolute .html/.HTML paths load (file write itself is a manual test)");
+        }
+
+        private static int CountOf(string text, string needle)
+        {
+            int count = 0;
+            int at = text.IndexOf(needle, StringComparison.Ordinal);
+            while (at >= 0)
+            {
+                count++;
+                at = text.IndexOf(needle, at + needle.Length, StringComparison.Ordinal);
+            }
+            return count;
+        }
+    }
+
 }

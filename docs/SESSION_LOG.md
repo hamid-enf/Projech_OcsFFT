@@ -2894,6 +2894,18 @@ Static 31/31, verify71 green (tag → R120c). **Expected: 1294/0.**
 
 ---
 
+## Session 3.156 — 2026-09-20 — "R121: pen 3.3 — the HTML report + the report step"
+
+**R120c verbally confirmed green 1294/0** (ENF: "خب اکی شد"). With the parser alive, the full 28-check E3.2 suite ran for the first time on the machine.
+
+**Pen 3.3 delivered (the HTML part; PDF remains):** `HtmlReport.FromRun` — the self-contained report (inline CSS, no scripts, no external refs; OUR escaper &amp;&lt;&gt;&quot;; every step shown incl. NotRun/Error rows; counts DERIVED from rows, never cached — catch #24 applied by design; verdict precedence Error > Fail > Incomplete > Pass). The `report` step joined TestSequence: `{}` = in-memory snapshot of the run SO FAR (`run.GeneratedReports`), `path:` (absolute, .html/.htm, load-time validated) also writes the file. SequenceReport now carries RateHz/Samples + named values.
+
+**Discipline:** every golden mirrored in Python BEFORE the code (chips 4/4/0/0/0; halted 2/1/1; error banner; the exact hostile-name escape; snapshot = 2 steps with the later assert absent; path refusals incl. Windows rooting). 25 runtime checks (27 syntactic — the two try/catch refusals hold one live-or-dead Check each). **Round catch (pre-machine, checker layer):** my class insertion duplicated a `}` — the static brace-balance check refused the commit; fixed on the spot.
+
+Static 31/31, verify71 green (tag → R121). **Expected: 1319/0.** Next: the UI acceptance round for 3.1+3.2+3.3 (mask editor, FFT limit bars, sequence UI + report button), or 3.4 Python SDK.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

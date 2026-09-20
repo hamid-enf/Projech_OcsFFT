@@ -26,6 +26,8 @@
 //         channel: ch1
 //         segments:
 //           - {start: 0.0, end: 0.001, min: -4.0, max: 4.0}
+//     - report: {}                    # snapshot the run so far as HTML
+//       # report: {path: D:\\reports\\run.html}  (absolute, .html/.htm)
 //
 // Semantics (honest, documented):
 //   * LOAD-TIME validation refuses everything the model does not define
@@ -35,7 +37,11 @@
 //     stop-on-fail); the remaining steps of a halted run are NotRun;
 //   * a runner error (unknown value reference) marks that step Error and
 //     the sequence verdict is a failure — nothing silent;
-//   * the overall verdict: Passed == no Fail and no Error steps.
+//   * the overall verdict: Passed == no Fail and no Error steps;
+//   * a `report` step snapshots the run SO FAR (R121): the HTML derives
+//     every count from the rows at that moment — later steps (and its
+//     own row) are not in the snapshot. With `path` it also writes the
+//     file (absolute path, .html/.htm — validated at load time).
 // =====================================================================
 
 using System;
@@ -75,7 +81,14 @@ namespace Enf.OcsFFT.Core.Automation
     public sealed class SequenceReport
     {
         public string Name = "";
+        public double RateHz;
+        public int Samples;
         public List<SequenceStepResult> Steps = new List<SequenceStepResult>();
+        /// <summary>Named measured values, in measurement order (R121).</summary>
+        public List<KeyValuePair<string, double>> Values =
+            new List<KeyValuePair<string, double>>();
+        /// <summary>HTML snapshots produced by `report` steps, in order (R121).</summary>
+        public List<string> GeneratedReports = new List<string>();
         /// <summary>True when no step failed or errored.</summary>
         public bool Passed;
         public int FailCount;
@@ -102,6 +115,7 @@ namespace Enf.OcsFFT.Core.Automation
         internal List<MeasureStep> Measures = new List<MeasureStep>();
         internal List<AssertStep> Asserts = new List<AssertStep>();
         internal List<MaskStep> Masks = new List<MaskStep>();
+        internal List<ReportStep> Reports = new List<ReportStep>();
 
         public sealed class AcquireStep
         {
@@ -131,6 +145,12 @@ namespace Enf.OcsFFT.Core.Automation
         {
             public int Channel;
             public List<MaskSegment> Segments = new List<MaskSegment>();
+        }
+
+        public sealed class ReportStep
+        {
+            /// <summary>Empty = in-memory snapshot only (no disk write).</summary>
+            public string Path = "";
         }
 
         /// <summary>Parse + validate YAML text into a runnable sequence.
@@ -223,13 +243,51 @@ namespace Enf.OcsFFT.Core.Automation
                         case "mask":
                             ParseMask(body, i, sequence);
                             break;
+                        case "report":
+                            ParseReport(body, i, sequence);
+                            break;
                         default:
                             throw new ArgumentException("Step " + (i + 1) + ": unknown step kind '"
-                                + step.Key + "' (allowed: acquire, measure, assert, mask).");
+                                + step.Key + "' (allowed: acquire, measure, assert, mask, report).");
                     }
                     sequence.Steps.Add(step.Key);
                 }
             }
+        }
+
+        private static void ParseReport(Dictionary<string, object> body, int index,
+            TestSequence sequence)
+        {
+            var step = new ReportStep();
+            foreach (KeyValuePair<string, object> entry in body)
+            {
+                if (entry.Key == "path")
+                {
+                    step.Path = AsString(entry.Value, "path").Trim();
+                    continue;
+                }
+                throw new ArgumentException("report step " + (index + 1) + ": unknown key '"
+                    + entry.Key + "' (allowed: path).");
+            }
+            if (step.Path.Length > 0)
+            {
+                // paths are validated at LOAD time (fail fast, honest);
+                // System.IO.Path is fully qualified on purpose — the step's
+                // `Path` field must not shadow the type name.
+                if (!System.IO.Path.IsPathRooted(step.Path))
+                {
+                    throw new ArgumentException("report step " + (index + 1)
+                        + ": path must be absolute (e.g. D:\\reports\\run.html).");
+                }
+                string extension = System.IO.Path.GetExtension(step.Path)
+                    .ToLowerInvariant();
+                if (extension != ".html" && extension != ".htm")
+                {
+                    throw new ArgumentException("report step " + (index + 1)
+                        + ": path must end in .html or .htm.");
+                }
+            }
+            sequence.Reports.Add(step);
         }
 
         private static void ParseAcquire(Dictionary<string, object> body, int index,
@@ -428,10 +486,11 @@ namespace Enf.OcsFFT.Core.Automation
         // ------------------------------------------------------------------
         public SequenceReport Run()
         {
-            var report = new SequenceReport { Name = Name };
+            var report = new SequenceReport { Name = Name, RateHz = RateHz, Samples = Samples };
             var values = new Dictionary<string, double>();
             var acquired = new Dictionary<int, double[]>();
-            int acquireIndex = 0, measureIndex = 0, assertIndex = 0, maskIndex = 0;
+            int acquireIndex = 0, measureIndex = 0, assertIndex = 0, maskIndex = 0,
+                reportIndex = 0;
             bool halted = false;
 
             foreach (object kind in Steps)
@@ -493,6 +552,7 @@ namespace Enf.OcsFFT.Core.Automation
                         measurements.Add(samples);
                         double value = MetricOf(measurements, step.Metric, RateHz);
                         values[step.ValueName] = value;
+                        report.Values.Add(new KeyValuePair<string, double>(step.ValueName, value));
                         row.Status = SequenceStatus.Pass;
                         row.Detail = step.ValueName + " = "
                             + value.ToString("R", CultureInfo.InvariantCulture);
@@ -523,6 +583,33 @@ namespace Enf.OcsFFT.Core.Automation
                             row.Detail = "unknown value '" + step.ValueRef
                                 + "' (measure it first, or use a literal number)";
                         }
+                    }
+                    report.Steps.Add(row);
+                }
+                else if ((string)kind == "report")
+                {
+                    ReportStep step = Reports[reportIndex++];
+                    var row = new SequenceStepResult(index, "report",
+                        step.Path.Length > 0 ? step.Path : "in-memory snapshot");
+                    try
+                    {
+                        // snapshot of the run SO FAR — HtmlReport derives the
+                        // counts from report.Steps at this moment (the step's
+                        // own row is added below, so it is not in the snapshot)
+                        string html = HtmlReport.FromRun(report);
+                        report.GeneratedReports.Add(html);
+                        if (step.Path.Length > 0)
+                        {
+                            System.IO.File.WriteAllText(step.Path, html);
+                        }
+                        row.Status = SequenceStatus.Pass;
+                        row.Detail = "report generated — " + report.Steps.Count + " step(s)"
+                            + (step.Path.Length > 0 ? " — " + step.Path : "");
+                    }
+                    catch (Exception ex)
+                    {
+                        row.Status = SequenceStatus.Error;
+                        row.Detail = ex.Message;
                     }
                     report.Steps.Add(row);
                 }
