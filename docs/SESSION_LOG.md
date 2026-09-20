@@ -2930,6 +2930,14 @@ No self-test changes (pure UI round — count stays 1319). Battery: static 31/31
 
 ---
 
+## Session 3.160 — 2026-09-20 — "R123: pen 3.1 UI — the mask on the main chart + the FFT limit bars"
+
+**R122c verbally confirmed green 1322/0.** The E3.1 UI round, R72's directive ("masks clearly on the main chart"): the Oscilloscope's WAVEFORM MASK deck — segments as plain text (start, end, min, max; n/u/m/k suffixes; # comments; plain-language refusals with line numbers), evaluated against every TRIGGERED window in display units, times relative to the trigger point; the envelope rides chart lines 2/3 (reference=4, math=5 untouched), shaded bands + ✕ fail markers (ClearMarkers before every re-add — annotations accumulate), live PASS/FAIL with counts + first failure. Needs Triggered mode — the rolling FIFO has no trigger origin; the status says so honestly. The FFT Analyzer's HARMONIC LIMITS: the R119 IEC table renders one dB bar per order (line 2, parametric with NaN gaps) and the verdict lists every order — NotMeasured never a silent pass; Y-range extended so bars stay in view; the unit note keeps the comparison honest.
+
+Desk-checked the compiler-invisible classes before commit: WaveformMask takes IEnumerable<MaskSegment>; MaskSampleFailure.TimeSeconds/.Value; _deepWindow double[4][]; handler/x:Name cross-check both windows; static 31/31; verify71 (tag → R123). Pure-UI round — 1322/0 stands. Card R123 (9 steps).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

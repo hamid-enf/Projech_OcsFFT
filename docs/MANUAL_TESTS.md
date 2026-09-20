@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R122c (catch #26: the load path, ~2 minutes)
+## Current card — R123 (E3.1 UI: scope mask + FFT limit bars, ~4 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | Clean build |
+| 2 | Instruments → **Oscilloscope**; in HORIZONTAL/ACQUISITION set Mode = **Triggered** | A trace runs, windows refresh (trigger-centred) |
+| 3 | In the channels tab scroll to **WAVEFORM MASK — pass/fail (E3.1)** → tick **enable** (channel CH1, default segment `-200u, 800u, -4.0, 4.0`) | Status: `PASS — N in-mask samples` (green); the chart shows two envelope lines + a shaded band over the segment span |
+| 4 | Edit the segment to `0, 100u, -0.1, 0.1` → wait one window | Status turns red: `FAIL — n of m in-mask samples OUT (first @ … s, … V)`; ✕ markers appear at the failing samples |
+| 5 | Type a bad line (`foo`) → status | `INVALID — line 2: expected 'start, end, min, max'…` (plain-language, never a crash) |
+| 6 | Untick **enable** | Overlay and markers disappear; status `mask off` |
+| 7 | Instruments → **FFT Analyzer** → **Demo signal** → **Analyze** | The spectrum renders |
+| 8 | In HARMONIC LIMITS pick **IEC 61000-3-2 Class A (H3..H13)** | One dB bar per harmonic order appears on the spectrum; the verdict lists H3..H13 (each ✓ / ✗ / `not measured ·`) + overall PASS/FAIL + the unit note |
+| 9 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1322/0" (pure UI round) |
+
+## Previous card — R122c (catch #26: the load path)
 
 | # | Action | Expected |
 |---|--------|----------|

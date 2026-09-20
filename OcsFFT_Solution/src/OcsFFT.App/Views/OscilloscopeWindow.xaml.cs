@@ -191,6 +191,12 @@ namespace Enf.OcsFFT.App.Views
         // Stage 4.9: export + reference overlay.
         private int _exportGeneration;
         private double _lastWindowT0;
+
+        // R123 (E3.1 UI): the pass/fail waveform mask — parsed from the
+        // options deck, evaluated against every triggered window.
+        private readonly List<MaskSegment> _maskSegments = new List<MaskSegment>();
+        private bool _maskValid;
+        private string _maskParseError = "define at least one segment.";
         private double[] _refSamples;
         // R104 (E1.3/E1.4 UI): the math channel + the gated statistics panel.
         private string _mathFormula;                       // null = math off
@@ -1143,6 +1149,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
             if (display == 0) DrawReference();   // stage 4.9: overlay on the triggered grid
             if (display == 0) DrawMath();        // R104: the math channel rides the same grid
+            if (display == 0) DrawMask();        // R123 (E3.1 UI): the pass/fail mask rides the same grid
         }
 
         // ------------------------------------------------------------------
@@ -2752,6 +2759,7 @@ namespace Enf.OcsFFT.App.Views
             if (ScopeChart == null || ScopeHeatmap == null || DisplayCombo == null) return; // during InitializeComponent
 
             int mode = DisplayMode;
+            if (mode != 0) ClearMaskOverlay("mask needs the YT (time) display");   // R123
             bool xy = mode == 1;
             bool persist = mode == 2;
             XyXCombo.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
@@ -3426,6 +3434,219 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>Draw the reference on line 4 for the current static view.</summary>
+        // ------------------------------------------------------------------
+        // R123 (E3.1 UI): the WAVEFORM MASK — pass/fail overlay on the MAIN
+        // chart (R72: masks live where the signal lives). The R119 engine
+        // (Core/Signals/WaveformMask) evaluates every triggered window in
+        // DISPLAY units; segment times are seconds from the TRIGGER point.
+        // The envelope rides lines 2 (upper) + 3 (lower) — the reference
+        // (4) and math (5) traces keep their own lines.
+        // ------------------------------------------------------------------
+        private void OnMaskSegmentsChanged(object sender, TextChangedEventArgs e)
+        {
+            ParseMaskSegments();
+            UpdateMaskParseStatus();
+        }
+
+        private void OnMaskChanged(object sender, RoutedEventArgs e)
+        {
+            if (MaskStatusText == null) return;   // during InitializeComponent
+            ParseMaskSegments();
+            UpdateMaskParseStatus();
+            if (MaskCheck.IsChecked == true && DisplayMode == 0)
+            {
+                DrawMaskNow();
+            }
+            else if (MaskCheck.IsChecked != true)
+            {
+                ClearMaskOverlay("mask off");
+            }
+        }
+
+        /// <summary>Parse the segment editor (plain-language refusals).</summary>
+        private void ParseMaskSegments()
+        {
+            _maskSegments.Clear();
+            _maskValid = true;
+            if (MaskSegmentsBox == null)
+            {
+                _maskValid = false;
+                return;
+            }
+            int lineNumber = 0;
+            foreach (string rawLine in MaskSegmentsBox.Text.Replace("\r\n", "\n").Split('\n'))
+            {
+                lineNumber++;
+                string line = rawLine.Trim();
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                string[] fields = line.Split(',');
+                double start, end, min, max;
+                if (fields.Length != 4
+                    || !TryParseEngineering(fields[0], out start)
+                    || !TryParseEngineering(fields[1], out end)
+                    || !TryParseEngineering(fields[2], out min)
+                    || !TryParseEngineering(fields[3], out max))
+                {
+                    _maskValid = false;
+                    _maskParseError = "line " + lineNumber
+                        + ": expected 'start, end, min, max' — four comma-separated numbers (u/m/k suffixes ok).";
+                    return;
+                }
+                if (!(start < end) || !(min <= max))
+                {
+                    _maskValid = false;
+                    _maskParseError = "line " + lineNumber + ": start must be < end and min <= max.";
+                    return;
+                }
+                _maskSegments.Add(new MaskSegment
+                {
+                    StartSeconds = start, EndSeconds = end, MinValue = min, MaxValue = max
+                });
+            }
+            if (_maskSegments.Count == 0)
+            {
+                _maskValid = false;
+                _maskParseError = "define at least one segment.";
+            }
+        }
+
+        /// <summary>A number with an optional n/u/m/k engineering suffix.</summary>
+        private static bool TryParseEngineering(string text, out double value)
+        {
+            value = 0.0;
+            if (text == null) return false;
+            string t = text.Trim();
+            if (t.Length == 0) return false;
+            double scale = 1.0;
+            char last = t[t.Length - 1];
+            if (last == 'n') { scale = 1e-9; t = t.Substring(0, t.Length - 1); }
+            else if (last == 'u') { scale = 1e-6; t = t.Substring(0, t.Length - 1); }
+            else if (last == 'm') { scale = 1e-3; t = t.Substring(0, t.Length - 1); }
+            else if (last == 'k') { scale = 1e3; t = t.Substring(0, t.Length - 1); }
+            if (t.Length == 0) return false;
+            if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value)) return false;
+            value *= scale;
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private void UpdateMaskParseStatus()
+        {
+            if (MaskStatusText == null) return;
+            if (!_maskValid)
+            {
+                MaskStatusText.Text = "INVALID — " + _maskParseError;
+                MaskStatusText.Foreground = Brushes.IndianRed;
+                return;
+            }
+            MaskStatusText.Text = _maskSegments.Count + " segment(s) valid — waiting for the next triggered window.";
+            MaskStatusText.Foreground = Brushes.Gray;
+        }
+
+        private void DrawMask()
+        {
+            if (MaskCheck == null || MaskCheck.IsChecked != true) return;   // off — already cleared
+            if (DisplayMode != 0)
+            {
+                ClearMaskOverlay("mask needs the YT (time) display");
+                return;
+            }
+            DrawMaskNow();
+        }
+
+        private void DrawMaskNow()
+        {
+            if (MaskStatusText == null) return;
+            if (!_maskValid)
+            {
+                ClearMaskOverlay("INVALID — " + _maskParseError);
+                return;
+            }
+            int ch = MaskChannelCombo != null ? MaskChannelCombo.SelectedIndex : 0;
+            double[] window = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
+            if (window == null || window.Length == 0)
+            {
+                ClearMaskOverlay("no triggered window on CH" + (ch + 1) + " yet — arm a trigger.");
+                return;
+            }
+            try
+            {
+                double[] view = Transform(ch, window);   // the mask judges DISPLAY units
+                var mask = new WaveformMask(_maskSegments);
+                WaveformMaskResult result = mask.Evaluate(view, _activeSampleRate, _lastWindowT0);
+
+                // envelope staircases (NaN gaps between segments) + bands
+                var upperX = new List<double>(); var upperY = new List<double>();
+                var lowerX = new List<double>(); var lowerY = new List<double>();
+                var starts = new List<double>(); var ends = new List<double>();
+                var labels = new List<string>();
+                for (int i = 0; i < _maskSegments.Count; i++)
+                {
+                    MaskSegment segment = _maskSegments[i];
+                    upperX.Add(segment.StartSeconds); upperY.Add(segment.MaxValue);
+                    upperX.Add(segment.EndSeconds);   upperY.Add(segment.MaxValue);
+                    upperX.Add(double.NaN);           upperY.Add(double.NaN);
+                    lowerX.Add(segment.StartSeconds); lowerY.Add(segment.MinValue);
+                    lowerX.Add(segment.EndSeconds);   lowerY.Add(segment.MinValue);
+                    lowerX.Add(double.NaN);           lowerY.Add(double.NaN);
+                    starts.Add(segment.StartSeconds); ends.Add(segment.EndSeconds);
+                    labels.Add("mask " + (i + 1));
+                }
+                ScopeChart.SetParametricData(2, upperX.ToArray(), upperY.ToArray());
+                ScopeChart.SetParametricData(3, lowerX.ToArray(), lowerY.ToArray());
+                ScopeChart.ClearMarkers();   // annotations accumulate — clear before re-adding
+                ScopeChart.SetRegionMarkers(starts.ToArray(), ends.ToArray(), labels.ToArray());
+
+                int marked = Math.Min(result.Failures.Count, 64);
+                if (marked > 0)
+                {
+                    var times = new double[marked];
+                    var marks = new string[marked];
+                    for (int i = 0; i < marked; i++)
+                    {
+                        times[i] = result.Failures[i].TimeSeconds;
+                        marks[i] = "\u2715";   // ✕
+                    }
+                    ScopeChart.SetPointMarkers(times, marks);
+                }
+
+                if (result.Passed)
+                {
+                    MaskStatusText.Text = "PASS — " + result.PassCount + " in-mask samples"
+                        + (result.OutsideCount > 0
+                            ? " · " + result.OutsideCount + " outside (not judged)" : "");
+                    MaskStatusText.Foreground = Brushes.MediumSeaGreen;
+                }
+                else
+                {
+                    MaskSampleFailure first = result.FirstFailure;
+                    MaskStatusText.Text = "FAIL — " + result.FailCount + " of "
+                        + (result.PassCount + result.FailCount) + " in-mask samples OUT (first @ "
+                        + first.TimeSeconds.ToString("0.######", CultureInfo.InvariantCulture) + " s, "
+                        + first.Value.ToString("0.###", CultureInfo.InvariantCulture) + " V)";
+                    MaskStatusText.Foreground = Brushes.IndianRed;
+                }
+            }
+            catch (Exception ex)
+            {
+                ClearMaskOverlay("mask error — " + ex.Message);
+            }
+        }
+
+        private void ClearMaskOverlay(string note)
+        {
+            if (ScopeChart != null)
+            {
+                ScopeChart.ClearLine(2);
+                ScopeChart.ClearLine(3);
+                ScopeChart.ClearMarkers();
+            }
+            if (MaskStatusText != null)
+            {
+                MaskStatusText.Text = note;
+                MaskStatusText.Foreground = Brushes.Gray;
+            }
+        }
+
         private void DrawReference()
         {
             if (_refSamples == null || _refSamples.Length == 0)

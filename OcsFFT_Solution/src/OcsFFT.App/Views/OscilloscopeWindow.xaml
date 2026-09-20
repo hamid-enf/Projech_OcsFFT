@@ -664,6 +664,38 @@
                                    Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
                 </GroupBox>
+
+                <!-- R123 (E3.1 UI): the pass/fail WAVEFORM MASK — the R119
+                     engine, drawn on the MAIN chart (R72): upper/lower
+                     envelope lines, shaded segment bands and fail markers.
+                     Segment times are seconds from the TRIGGER point; the
+                     mask judges the window in DISPLAY units. -->
+                <GroupBox Header="WAVEFORM MASK — pass/fail (E3.1)" Margin="0,10,0,0">
+                    <StackPanel Margin="4">
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox x:Name="MaskCheck" Content="enable" VerticalAlignment="Center"
+                                      Checked="OnMaskChanged" Unchecked="OnMaskChanged"
+                                      ToolTip="Evaluate every triggered window in display units; segment times are seconds from the trigger point." />
+                            <TextBlock Text="channel:" Margin="12,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="MaskChannelCombo" MinWidth="68" SelectedIndex="0" SelectionChanged="OnMaskChanged">
+                                <ComboBoxItem Content="CH1" />
+                                <ComboBoxItem Content="CH2" />
+                                <ComboBoxItem Content="CH3" />
+                                <ComboBoxItem Content="CH4" />
+                            </ComboBox>
+                        </StackPanel>
+                        <TextBlock Text="segments — one per line: start, end, min, max (u/m/k suffixes ok; # comments)"
+                                   FontSize="10.5" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="MaskSegmentsBox" Margin="0,4,0,0" Height="64" FontFamily="Consolas"
+                                 FontSize="11.5" AcceptsReturn="True" Text="-200u, 800u, -4.0, 4.0"
+                                 TextChanged="OnMaskSegmentsChanged"
+                                 VerticalScrollBarVisibility="Auto" />
+                        <TextBlock x:Name="MaskStatusText" Text="mask off" FontFamily="Consolas" FontSize="10.5"
+                                   TextWrapping="Wrap" Margin="0,6,0,0" />
+                    </StackPanel>
+                </GroupBox>
                             </StackPanel>
                         </ScrollViewer>
                         <ScrollViewer x:Name="TriggerTab" VerticalScrollBarVisibility="Auto"

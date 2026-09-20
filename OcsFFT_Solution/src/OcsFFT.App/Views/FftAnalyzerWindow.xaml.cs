@@ -67,6 +67,8 @@ namespace Enf.OcsFFT.App.Views
         private double _rawVpp;
         private double _lastSpectrumYMin;
         private double _lastSpectrumYMax;
+        // R123 (E3.1 UI): the selected harmonic limit table (null = off).
+        private HarmonicLimitTable _limitTable;
 
         /// <summary>Window guard for the display reconstruction (below it the
         /// window cannot be divided honestly; those samples show as 0).</summary>
@@ -543,10 +545,116 @@ namespace Enf.OcsFFT.App.Views
             }
 
             MeasureText.Text = FormatMeasurements(m);
+            RenderHarmonicLimits(m);   // R123 (E3.1 UI): the limit bars + verdict
             UpdateEditorPanels();
 
             _lastMeasure = m;
             ExportButton.IsEnabled = true;
+        }
+
+        // ==================================================================
+        // R123 (E3.1 UI): HARMONIC LIMITS — the R119 gate (Core/Fft/
+        // HarmonicLimits) on the analyzer. One bar per order rides line 2
+        // (in dB — the same 20·log10 axis as the spectrum); the verdict
+        // text lists every order. Missing orders are NotMeasured, never
+        // silent passes. Limits compare against harmonic amplitudes in
+        // the SIGNAL'S OWN UNIT (a current probe for the IEC table).
+        // ==================================================================
+        private void OnLimitTableChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (LimitTableCombo == null || HarmonicVerdictText == null || SpectrumChart == null)
+            {
+                return;   // during InitializeComponent
+            }
+            _limitTable = LimitTableCombo.SelectedIndex == 1
+                ? HarmonicLimitTable.Iec61000_3_2_ClassA()
+                : null;
+            if (_limitTable == null)
+            {
+                SpectrumChart.ClearLine(2);
+                HarmonicVerdictText.Text = "Harmonic limits off.";
+                return;
+            }
+            if (_editor != null)
+            {
+                RenderEdited();   // re-render over the stored spectrum
+            }
+            else
+            {
+                HarmonicVerdictText.Text = "Analyse a source, then the limits apply.";
+            }
+        }
+
+        private void RenderHarmonicLimits(SpectrumResult m)
+        {
+            if (_limitTable == null)
+            {
+                SpectrumChart.ClearLine(2);
+                return;
+            }
+            if (m == null || !(m.FundamentalHz > 0))
+            {
+                SpectrumChart.ClearLine(2);
+                HarmonicVerdictText.Text = "No fundamental detected — limits not evaluated (never a silent pass).";
+                return;
+            }
+
+            // measured amplitudes per order (absent orders stay NotMeasured)
+            var measured = new Dictionary<int, double>();
+            if (m.HarmonicAmplitudes != null)
+            {
+                foreach (KeyValuePair<int, double> entry in _limitTable.LimitsOfAll())
+                {
+                    int index = entry.Key - 2;
+                    if (index >= 0 && index < m.HarmonicAmplitudes.Length)
+                    {
+                        measured[entry.Key] = m.HarmonicAmplitudes[index];
+                    }
+                }
+            }
+            HarmonicGateResult gate = HarmonicGate.Evaluate(_limitTable, measured);
+
+            var xs = new List<double>();
+            var ys = new List<double>();
+            var text = new StringBuilder();
+            double topDb = double.NegativeInfinity;
+            text.Append(_limitTable.Name).Append(" — ")
+                .Append(gate.Passed ? "PASS" : "FAIL").AppendLine();
+            foreach (HarmonicVerdict verdict in gate.Verdicts)
+            {
+                double frequencyHz = m.FundamentalHz * verdict.Order;
+                double limitDb = 20.0 * Math.Log10(verdict.Limit);
+                double binWidth = m.Frequencies.Length > 1
+                    ? m.Frequencies[1] - m.Frequencies[0]
+                    : frequencyHz * 0.02;
+                double halfWidth = Math.Max(frequencyHz * 0.02, 2.0 * binWidth);
+                xs.Add(frequencyHz - halfWidth); ys.Add(limitDb);
+                xs.Add(frequencyHz + halfWidth); ys.Add(limitDb);
+                xs.Add(double.NaN);              ys.Add(double.NaN);
+                if (limitDb > topDb) topDb = limitDb;
+
+                text.Append("H").Append(verdict.Order).Append(' ');
+                if (verdict.Status == LimitStatus.NotMeasured)
+                {
+                    text.Append("not measured ·");
+                }
+                else
+                {
+                    text.Append(verdict.Measured.ToString("0.###", CultureInfo.InvariantCulture))
+                        .Append(verdict.Status == LimitStatus.Pass ? " \u2264 " : " > ")
+                        .Append(verdict.Limit.ToString("0.###", CultureInfo.InvariantCulture))
+                        .Append(verdict.Status == LimitStatus.Pass ? " \u2713" : " \u2717");
+                }
+                text.AppendLine();
+            }
+            text.Append("(limits compare against harmonic amplitudes in the signal's own unit)");
+            SpectrumChart.SetParametricData(2, xs.ToArray(), ys.ToArray());
+            if (topDb > _lastSpectrumYMax)
+            {
+                _lastSpectrumYMax = topDb + 6.0;   // keep the bars in view
+                SpectrumChart.SetYRange(_lastSpectrumYMin, _lastSpectrumYMax);
+            }
+            HarmonicVerdictText.Text = text.ToString();
         }
 
         // ==================================================================
