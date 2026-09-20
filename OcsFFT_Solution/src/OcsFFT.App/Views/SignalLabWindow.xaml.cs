@@ -567,7 +567,11 @@ namespace Enf.OcsFFT.App.Views
             SaveButton.IsEnabled = false;
             RecordStatus.Text = "Recording…";
 
-            long sampleCount = (long)Math.Ceiling(duration * recipe.SampleRateHz);
+            // R131e: a shaved relative epsilon so float noise never
+            // manufactures an extra sample (1.1 s x 100 Hz must be 110,
+            // not Ceiling(110.00000000000001) = 111).
+            long sampleCount = (long)Math.Ceiling(
+                duration * recipe.SampleRateHz * (1.0 - 1e-9));
             // Hard ceiling: 200 M samples (1.6 GB) — beyond this refuse politely.
             if (sampleCount > 200L * 1000 * 1000)
             {

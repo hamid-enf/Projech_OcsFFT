@@ -3070,6 +3070,12 @@ The Power pack's limits gate. The six-order v1 subset grew to the FULL Class A t
 
 ---
 
+## Session 3.182 — 2026-09-21 — "R131e: ENF caught the card — Signal Lab has no Length field"
+
+**ENF: "there is no input called Length in Signal Lab!" — correct.** My R131 card used Arb Wave Editor's vocabulary (that window has fs/length); Signal Lab generates by **Duration (s) x fs** and the card now speaks its real fields: preset chip Pure sine 1 kHz -> Sample rate 1024 Hz, tone 50/1/0, Duration 1 s -> Record -> Save .enfcap... (1024 samples, 50 full cycles; expected block reads 1,024 @ 1.02 kHz). Honest correction on my float suspicion: 0.2 x 5120 computes to EXACTLY 1024.0 in doubles (I claimed 1025 before verifying — the rounding lands on the integer here), but the CLASS is real: 1.1 s x 100 Hz = 110.00000000000001 and Ceiling manufactured sample 111. Root-hardened in SignalLabWindow: `Ceiling(duration x fs x (1 - 1e-9))` — verified on 4 cases (1024/1024/110/120000). The battery can't cover App-code numerics; documented here.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
