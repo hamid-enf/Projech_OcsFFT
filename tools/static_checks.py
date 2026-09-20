@@ -1091,6 +1091,23 @@ def check_chart_side_arrays():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R131c (catch #34): no Python splice-leak identifiers — authorship slips
+# (EMD/DEG/INF splice variables) that leaked into generated C# as undefined
+# identifiers. These exact tokens are never legit in this tree.
+# ---------------------------------------------------------------------------
+def check_splice_leaks():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        text = read_text(path).decode("utf-8-sig")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for token in ("EMD", "DEG", "INF"):
+                if re.search(r"\b" + token + r"\b", line):
+                    problems.append("leaked %s at line %d: %s"
+                        % (token, lineno, os.path.relpath(path, ROOT)))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1123,6 +1140,7 @@ CHECKS = [
     ("XAML event handlers resolve in code-behind", check_xaml_handlers_resolve),
     ("chart line/lane arrays match the XAML declarations", check_chart_line_arrays),
     ("chart per-line/lane colour arrays match the count constant", check_chart_side_arrays),
+    ("no splice-leak identifiers (EMD/DEG/INF)", check_splice_leaks),
 ]
 
 

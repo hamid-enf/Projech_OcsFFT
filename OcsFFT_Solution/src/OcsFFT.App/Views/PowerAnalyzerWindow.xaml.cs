@@ -272,7 +272,7 @@ namespace Enf.OcsFFT.App.Views
             bool pass = true;
             if (table != null)
             {
-                summary.Append(gate.Passed ? "PASS" : "FAIL").Append(" " + EMD + " ")
+                summary.Append(gate.Passed ? "PASS" : "FAIL").Append(" — ")
                     .Append(table.Name).Append(": ");
                 if (gate.Passed)
                 {

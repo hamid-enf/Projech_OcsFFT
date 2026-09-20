@@ -3058,6 +3058,12 @@ The Power pack's limits gate. The six-order v1 subset grew to the FULL Class A t
 
 ---
 
+## Session 3.180 — 2026-09-21 — "R131c: catch #34 — the splice-leak family is closed permanently"
+
+**ENF's build: 'EMD' does not exist in the current context** — the em-dash splice variable leaked as C# code in the gate-summary Append (the LAST place my R131 rewrite used a splice inside a literal; #33's DEG/INF fix swept the phasor, this one sat in FillHarmonics). Fixed. And the CLASS is now gated: static_checks check #32 'no splice-leak identifiers (EMD/DEG/INF)' scans every .cs for those exact tokens — never legit here — so this family cannot reach the machine again. Battery now: struct_scan (paren-aware balance, #33's answer) + static_checks 32 + verify71 + BOMs. **Lesson #34: a slip-class that appears twice is not fixed by fixing instances — gate the class.** Expected 1389/0 unchanged; the R131 card (steps 1-8) still awaits its clean-build run.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
