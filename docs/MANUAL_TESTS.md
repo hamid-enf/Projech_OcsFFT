@@ -13,7 +13,13 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R128 (E3.6 UI: the Power Profiler window, ~4 minutes)
+## Current card — R129 (E4.1 Power pack core: self-test only)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1381/0" (14 new AC-power checks) |
+
+## Previous card — R128 (E3.6 UI: confirmed on real data — the sine's band charges cancel to ~0, the unclassified row caught the 100 crossing samples, A/B PASS +0 %; self-test 1367/0)
 
 | # | Action | Expected |
 |---|--------|----------|

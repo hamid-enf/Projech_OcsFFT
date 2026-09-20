@@ -11355,6 +11355,116 @@ steps:
 
 
     // ====================================================================
+    // E4.1 (R129): the Power pack — single-phase AC metrology. Goldens are
+    // the Python mirror's output (computed BEFORE the code, catch #22):
+    // fixtures of 1024 samples @ 5120 Hz = exactly 10 cycles of 50 Hz.
+    // ====================================================================
+
+    internal static class PowerAnalysisTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Power/AC analysis (E4.1)");
+
+            const int n = 1024;
+            const double fs = 5120.0;
+            var theta = new double[n];
+            for (int i = 0; i < n; i++) theta[i] = 2.0 * Math.PI * 10.0 * i / n;
+            var volts = new double[n];
+            for (int i = 0; i < n; i++) volts[i] = Math.Sin(theta[i]);
+
+            // ---- A: in phase ----------------------------------------------
+            var ampsA = new double[n];
+            for (int i = 0; i < n; i++) ampsA[i] = Math.Sin(theta[i]);
+            PowerMetrics a = PowerAnalysis.Analyze(volts, ampsA, fs, 40);
+            SelfTest.Check(Near(a.Vrms, 0.7071067811865476)
+                && Near(a.Irms, 0.7071067811865476)
+                && Near(a.ActiveW, 0.5) && Near(a.ApparentVa, 0.5),
+                "power A: in phase — Vrms = Irms = 0.7071, P = S = 0.5 W");
+            SelfTest.Check(Math.Abs(a.NonActiveVar) < 1e-9 && Near(a.PowerFactor, 1.0)
+                && Near(a.DisplacementFactor, 1.0) && Math.Abs(a.PhaseDeg) < 1e-9
+                && Near(a.FundamentalHz, 50.0),
+                "power A: Q = 0, PF = DPF = 1, phi = 0, fundamental 50 Hz");
+            SelfTest.Check(Math.Abs(a.VoltageThdPercent) < 1e-9
+                && Math.Abs(a.CurrentThdPercent) < 1e-9,
+                "power A: both channels clean (THD 0)");
+
+            // ---- B: current lags 60 degrees ---------------------------------
+            var ampsB = new double[n];
+            for (int i = 0; i < n; i++) ampsB[i] = Math.Sin(theta[i] - Math.PI / 3.0);
+            PowerMetrics b = PowerAnalysis.Analyze(volts, ampsB, fs, 40);
+            SelfTest.Check(Near(b.ActiveW, 0.25) && Near(b.ApparentVa, 0.5)
+                && Near(b.NonActiveVar, 0.4330127018922193),
+                "power B: lag 60 deg — P = 0.25 W, Q = +0.4331 VAR (lagging is positive)");
+            SelfTest.Check(Near(b.PowerFactor, 0.5) && Near(b.DisplacementFactor, 0.5)
+                && Near(b.PhaseDeg, -60.0),
+                "power B: PF = DPF = 0.5, phi = -60 deg");
+
+            // ---- C: 30 % third-harmonic distortion ---------------------------
+            var ampsC = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                ampsC[i] = Math.Sin(theta[i]) + 0.3 * Math.Sin(3.0 * theta[i]);
+            }
+            PowerMetrics c = PowerAnalysis.Analyze(volts, ampsC, fs, 40);
+            SelfTest.Check(Near(c.Irms, 0.7382411530116699)
+                && Near(c.ApparentVa, 0.5220153254455274)
+                && Near(c.PowerFactor, 0.9578262852211513),
+                "power C: distortion — Irms 0.7382, S 0.5220, TRUE PF 0.9578");
+            SelfTest.Check(Near(c.ActiveW, 0.5) && Near(c.DisplacementFactor, 1.0)
+                && Near(c.NonActiveVar, 0.15),
+                "power C: P still 0.5 W at DPF = 1 — the missing 0.043 is DISTORTION (Q = 0.15)");
+            SelfTest.Check(Near(c.CurrentThdPercent, 30.0)
+                && Math.Abs(c.VoltageThdPercent) < 1e-9,
+                "power C: current THD 30 %, voltage clean");
+            PowerHarmonicRow h1 = Row(c, 1);
+            PowerHarmonicRow h3 = Row(c, 3);
+            SelfTest.Check(h1 != null && Near(h1.VoltsRms, 0.7071067811865476)
+                && Near(h1.AmpsRms, 0.7071067811865476) && Near(h1.Watts, 0.5)
+                && h3 != null && h3.VoltsRms < 1e-9 && Near(h3.AmpsRms, 0.2121320343559643)
+                && Math.Abs(h3.Watts) < 1e-9,
+                "power C: order 1 carries all 0.5 W; order 3 = 212.1 mA RMS, 0 W");
+            double sumWatts = 0.0;
+            foreach (PowerHarmonicRow row in c.Harmonics) sumWatts += row.Watts;
+            SelfTest.Check(Near(sumWatts, c.ActiveW),
+                "power C: the per-order rows sum back to P (nothing hidden)");
+
+            // ---- plain-language refusals --------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { PowerAnalysis.Analyze(volts, new double[n - 1], fs, 40); },
+                "power: unequal channel lengths are refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var bad = (double[])ampsA.Clone();
+                    bad[7] = double.NaN;
+                    PowerAnalysis.Analyze(volts, bad, fs, 40);
+                },
+                "power: a NaN sample is refused (metrics must be finite)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { PowerAnalysis.Analyze(volts, ampsA, 0.0, 40); },
+                "power: a non-positive sample rate is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { PowerAnalysis.Analyze(volts, new double[1000], fs, 40); },
+                "power: a non-power-of-two block is refused (the spectrum engine's rule)");
+        }
+
+        private static PowerHarmonicRow Row(PowerMetrics metrics, int order)
+        {
+            foreach (PowerHarmonicRow row in metrics.Harmonics)
+            {
+                if (row.Order == order) return row;
+            }
+            return null;
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
+
+    // ====================================================================
     // E3.6 (R127): the IoT power-profiler pack — state classification,
     // charge/energy, battery life, A/B regression. Every golden is the
     // Python mirror's output (computed BEFORE the code, catch #22):

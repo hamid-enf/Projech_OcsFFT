@@ -3026,6 +3026,14 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.175 — 2026-09-21 — "R129: pen E4.1 — the Power pack core (single-phase P/Q/S/PF + harmonics)"
+
+**R128 confirmed on ENF's machine (self-test 1367/0 + the screen numbers):** the 1 kHz golden sine split low 550 samples (mean -400.2 mA) / high 350 (+567.33 mA) / **100 unclassified — exactly the zero-crossings passing through the 100m..300m gap, with their own 215.46 uC row**; the three charges cancel to ~0 (mean 0 nA) — the decomposition sums back to the whole on real data; A/B self-compare PASS +0 %.
+
+**Epoch 4 opened with the Power pack core:** `Core/Power/PowerAnalysis.cs` — single-phase AC metrology. The design decision that matters: **TRUE PF and DPF are separate numbers and the code says why** — with 30 % third-harmonic distortion the true PF reads 0.9578 while the displacement factor stays 1.000 and the missing power is honestly parked as non-active VAR (0.15 = the distortion power). Per-order rows (Vrms/Irms/W/phase) sum back to P. Harmonics inherited from SpectrumAnalyzer (rect window, power-of-two — its guard reused, not duplicated); energetics time-domain. 14 checks, goldens mirrored in Python FIRST (fixtures: 1024 samples @ 5120 Hz = exactly 10 cycles of 50 Hz — the cycle-count trap caught at mirror time: a 1-cycle fixture would have made the fundamental 5 Hz, not 50). Expected: **1381/0** (= 1367 + 14). Next in the pack: limits gate (IEC 61000-4-7/IEEE-519 via the existing HarmonicLimitTable), phasor view, Clarke-Park/3-phase, efficiency, then the window.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
