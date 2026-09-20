@@ -3064,6 +3064,12 @@ The Power pack's limits gate. The six-order v1 subset grew to the FULL Class A t
 
 ---
 
+## Session 3.181 — 2026-09-21 — "R131d: ENF Q&A — the toolbar buttons, pinned to the app standard"
+
+**R131c confirmed green 1389/0.** ENF asked two things: (1) "did you make the AC buttons this big?" — investigated with evidence: the global theme is compact (font 12, padding 10,4), my MinWidths (82-88) were NARROWER than the scope's (88-104), the rail rows are padded 6,5, and the menu follows the house caption style — nothing was custom-enlarged. His ask: "whatever is standard." So the standard is now EXPLICIT: both power toolbars pin Load buttons at MinWidth 104 (the app-wide "Open .enfcap…" width), height exactly 26 (the scope-tab number), margins 8/14, center-aligned — the two sibling windows are pixel-identical. If they still read big on his screen the next suspect is Windows display scaling (125/150 %), which scales every window equally. (2) Where are v50/i50lag? — they don't exist yet; the card asks HIM to build them in Signal Lab (Save capture); default landing folder = next to the exe (bin/Debug/net8.0-windows) unless he navigates — recommended Desktop. Battery: struct_scan 153 balanced + static 32/32 + verify71.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

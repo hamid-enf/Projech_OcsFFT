@@ -16,14 +16,14 @@
 
         <!-- ======================= Toolbar ======================= -->
         <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-            <Button Content="Load V…" MinWidth="82" Click="OnLoadVoltage"
+            <Button Content="Load V…" MinWidth="104" MinHeight="26" VerticalAlignment="Center" Click="OnLoadVoltage"
                     ToolTip="The VOLTAGE channel capture (.enfcap)." />
-            <Button Content="Load I…" MinWidth="82" Margin="8,0,0,0" Click="OnLoadCurrent"
+            <Button Content="Load I…" MinWidth="104" MinHeight="26" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnLoadCurrent"
                     ToolTip="The CURRENT channel capture (.enfcap). With a shunt set, volts convert to amps first (V / ohms)." />
             <TextBlock Text="shunt (ohms, blank = already amps):" VerticalAlignment="Center"
                        Margin="12,0,6,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
             <TextBox x:Name="ShuntBox" MinWidth="60" />
-            <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Margin="12,0,0,0" Click="OnAnalyze"
+            <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" MinHeight="26" Margin="14,0,0,0" VerticalAlignment="Center" Click="OnAnalyze"
                     ToolTip="Analyze the paired block (power-of-two length; the line defines the fundamental)." />
         </StackPanel>
 

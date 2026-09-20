@@ -17,7 +17,7 @@
 
         <!-- ======================= Toolbar ======================= -->
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
-            <Button x:Name="LoadButton" Content="Load .enfcap…" MinWidth="104" Click="OnLoad"
+            <Button x:Name="LoadButton" Content="Load .enfcap…" MinWidth="104" MinHeight="26" VerticalAlignment="Center" Click="OnLoad"
                     ToolTip="Open a CURRENT capture (amps). With a shunt value set, a VOLTAGE capture converts first (V / ohms)." />
             <TextBlock Text="shunt (ohms, blank = already amps):" VerticalAlignment="Center" Margin="12,0,6,0" FontSize="11"
                        Foreground="{DynamicResource Brush.TextDim}" />
@@ -25,7 +25,7 @@
             <TextBlock Text="supply (V):" VerticalAlignment="Center" Margin="12,0,6,0" FontSize="11"
                        Foreground="{DynamicResource Brush.TextDim}" />
             <TextBox x:Name="VoltageBox" MinWidth="52" Text="3.3" />
-            <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Margin="12,0,0,0" Click="OnAnalyze"
+            <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" MinHeight="26" Margin="14,0,0,0" VerticalAlignment="Center" Click="OnAnalyze"
                     ToolTip="Classify every sample into the bands, integrate charge/energy, build the state segments." />
         </StackPanel>
 
