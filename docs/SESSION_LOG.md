@@ -2884,6 +2884,16 @@ Static 31/31, verify71 green (tag → R120b). **Expected: 1294/0.**
 
 ---
 
+## Session 3.155 — 2026-09-20 — "R120c: catch #24 — the head line the cursor never consumed"
+
+**ENF's run: 1266/1 — the UNCAUGHT was the whole story.** `ParseBlock` passed the head line as `firstEntry` but never advanced the cursor; the mapping's while-loop then re-consumed that same line and the duplicate-key guard fired ("Duplicate key 'a'") on the section's FIRST fixture. Every multi-line mapping was broken — the entire SequenceTests section contributed zero checks (1266 + 1 reconciles exactly). My desk trace had assumed the advance; direct byte-inspection of the shipped source (od on the exact fixture line) ruled out a stale build, and then the code read revealed the one-line hole.
+
+Fix: `cursor.Pos++` in ParseBlock before delegating to ParseMapping (list items are consumed by ParseList itself — unchanged). **Proof at the catch-#22 standard:** a full Python port of the FIXED parser executed every suite document — structure goldens, the five refusals, and the complete good-sequence tree — all green BEFORE the commit. The lesson stack: #21 (re-predict the whole suite) + #22 (mirror the fixture) now include #24 (**a cursor abstraction must be advanced exactly where its line is consumed — desk-trace the POSITIONS, not just the values**).
+
+Static 31/31, verify71 green (tag → R120c). **Expected: 1294/0.**
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

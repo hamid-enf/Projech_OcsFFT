@@ -100,8 +100,12 @@ namespace Enf.OcsFFT.Core.Automation
             if (head.Text.StartsWith("- ", StringComparison.Ordinal)
                 || head.Text == "-")
             {
-                return ParseList(cursor, indent);
+                return ParseList(cursor, indent);   // ParseList consumes its own items
             }
+            // Catch #24: the head line becomes firstEntry — the cursor MUST
+            // advance past it, or the mapping's while-loop re-consumes it
+            // and every multi-line mapping dies as a duplicate key.
+            cursor.Pos++;
             return ParseMapping(cursor, indent, head.Text);
         }
 
