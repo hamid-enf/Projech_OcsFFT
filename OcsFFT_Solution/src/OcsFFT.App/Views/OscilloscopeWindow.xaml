@@ -685,9 +685,9 @@
                                 <ComboBoxItem Content="CH4" />
                             </ComboBox>
                         </StackPanel>
-                        <TextBlock Text="segments — one per line: start, end, min, max (u/m/k suffixes ok; # comments)"
-                                   FontSize="10.5" TextWrapping="Wrap" Margin="0,6,0,0"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="A segment is an allowed pocket: between start and end (seconds from the TRIGGER point, t=0) the signal must stay within min..max. Samples outside every segment are not judged. One segment per line: start, end, min, max (n/u/m/k suffixes; # comments). Example: 0, 100u, -0.1, 0.1 — for the first 100 µs after the trigger the signal must stay within ±0.1." />
                         <TextBox x:Name="MaskSegmentsBox" Margin="0,4,0,0" Height="64" FontFamily="Consolas"
                                  FontSize="11.5" AcceptsReturn="True" Text="-200u, 800u, -4.0, 4.0"
                                  TextChanged="OnMaskSegmentsChanged"

@@ -2938,6 +2938,14 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.161 — 2026-09-20 — "R123b: catch #27 — the mask that froze the scope"
+
+**Sandbox reset #5** (HEAD=adb46fd signature) — ff-only recovery to ab1675f, zero loss (every round pushes). **ENF's report:** mask segment `0, 100u, -0.1, 0.1` → app froze, RAM climbing; also asked what the mask and its parameters MEAN (a UX signal — a plain-language hint now ships in the deck); the FFT harmonic table worked (confirmed).
+
+**Root (three defects in the first mask round):** (1) the overlay rebuilt its ENTIRE annotation set (ClearMarkers + ~140 objects: bands + up to 64 ✕ markers) on EVERY triggered window — annotation churn at the window rate freezes the UI thread and climbs RAM; (2) the envelope rode chart lines 2/3 — which are CH3/CH4's traces; (3) ClearMarkers wipes the A/B cursors (cursors are annotations). **The redesign:** dedicated chart line 6 (LineCount 6→7, red #FF1744); static overlay (envelope + bands) redraws ONLY on segment-text change (signature-guarded); per window = evaluate + verdict text + throttled 4 Hz marker refresh (≤8 marks) + cursor restore. **The checker earned its keep twice:** non-integer StrokeThickness refused, and OverviewLineColors (6) vs LineCount (7) — the exact catch-#13 class, an IndexOutOfRange waiting for the first overview redraw. Static 31/31, verify71 (tag → R123b). **1322/0 stands.** Card R123b (retest).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

@@ -40,7 +40,10 @@ namespace Enf.OcsFFT.Charting.Views
         /// Lines 0..3 = the analog channels (CH1..CH4); line 4 = the reference (dashed); line 5 = math (R104).
         /// reference waveform overlay (stage 4.9).
         /// </summary>
-        public const int LineCount = 6;   // R104: 0..3 = CH1..CH4, 4 = reference, 5 = math
+        // R104: 0..3 = CH1..CH4, 4 = reference, 5 = math;
+        // R123b: 6 = the waveform-mask envelope (never a channel trace —
+        // the first mask round put it on lines 2/3 = CH3/CH4).
+        public const int LineCount = 7;
 
         public SimpleLineChart()
         {
@@ -49,7 +52,7 @@ namespace Enf.OcsFFT.Charting.Views
             // this array at 5 elements: every LineCount-bounded loop
             // (ClearAll per Run, the 4 Hz overview) indexed _lines[5] and
             // threw (catch #11 — the user's 'Run errors heavily' report).
-            _lines = new[] { Line0, Line1, Line2, Line3, Line4, Line5 };
+            _lines = new[] { Line0, Line1, Line2, Line3, Line4, Line5, Line6 };
             _streamPosition = new long[LineCount];
 
             // R66: navigation wiring (axis echo detection + overview input)
@@ -680,17 +683,18 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Brush ViewportFill = MakeFrozen(0x30, 0xFF, 0x7A, 0x00);
         private static readonly Brush ViewportStroke = MakeFrozen(0xFF, 0xFF, 0x7A, 0x00);
 
-        // R104d (catch #13): SIX colours — R104 added line 5 (the math
-        // channel) but this array kept five: the FIRST data on line 5 made
-        // the overview envelope pass index OverviewLineColors[5] and throw
-        // exactly ONCE (the signature changed -> one redraw -> throw; then
-        // the signature went quiet -> no more redraws -> "second Apply is
-        // fine"). The sixth entry is the math violet, matching Line5.
+        // R104d (catch #13): the array must carry ONE COLOUR PER LINE —
+        // R104 added line 5 but this array kept five: the FIRST data on
+        // line 5 made the overview envelope pass OverviewLineColors[5] and
+        // throw exactly ONCE. R123b (catch #27, same class): LineCount
+        // rose to 7 with the mask envelope line — the seventh entry is the
+        // mask red, matching Line6.
         private static readonly Color[] OverviewLineColors =
         {
             Color.FromRgb(0xFF, 0x7A, 0x00), Color.FromRgb(0x00, 0xC8, 0xD8),
             Color.FromRgb(0x7A, 0xC8, 0x20), Color.FromRgb(0xFF, 0x3D, 0xA8),
-            Color.FromRgb(0x9A, 0xA0, 0xAE), Color.FromRgb(0xB4, 0x8C, 0xFF)
+            Color.FromRgb(0x9A, 0xA0, 0xAE), Color.FromRgb(0xB4, 0x8C, 0xFF),
+            Color.FromRgb(0xFF, 0x17, 0x44)
         };
 
         private static Brush MakeFrozen(byte a, byte r, byte g, byte b)

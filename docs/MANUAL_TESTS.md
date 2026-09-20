@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R123 (E3.1 UI: scope mask + FFT limit bars, ~4 minutes)
+## Current card — R123b (catch #27 retest: the mask overlay, ~4 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | Clean build |
+| 2 | Instruments → **Oscilloscope**; Mode = **Triggered** | Trace runs, windows refresh |
+| 3 | **WAVEFORM MASK** → tick **enable** (default `-200u, 800u, -4.0, 4.0`) | Status `PASS — N in-mask samples` (green); red envelope + shaded band on the chart — **and the app stays responsive** |
+| 4 | Change the segment to `0, 100u, -0.1, 0.1` and LEAVE IT RUNNING 30+ s | Status `FAIL — n of m … OUT (first @ …)` (red), ✕ markers — **NO freeze, RAM stable in Task Manager** |
+| 5 | While the mask FAILs, drag the A/B cursors | Cursors stay visible (the mask no longer wipes them) |
+| 6 | If CH3/CH4 are enabled: their traces stay visible | The mask envelope no longer replaces CH3/CH4 |
+| 7 | Bad line (`foo`) → status | `INVALID — line 2: …` (plain-language) |
+| 8 | FFT Analyzer → Demo → Analyze → IEC table | Bars + every-order verdict (confirmed working on ENF's machine) |
+| 9 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1322/0" |
+
+## Previous card — R123 (E3.1 UI — steps 1-3 ran; step 4 froze: catch #27)
 
 | # | Action | Expected |
 |---|--------|----------|

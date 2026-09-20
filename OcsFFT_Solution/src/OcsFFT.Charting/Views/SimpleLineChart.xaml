@@ -44,6 +44,10 @@
                                             StrokeDashArray="2 3" />
                 <!-- R104 (E1.3 UI): line 5 = the MATH channel (violet, solid). -->
                 <s:FastLineRenderableSeries x:Name="Line5" Stroke="#FFB48CFF" StrokeThickness="1" />
+                <!-- R123b: the waveform-mask envelope line (pass/fail limits
+                     on the main chart). Red, slightly thicker — it must read
+                     as a LIMIT, never as a trace. -->
+                <s:FastLineRenderableSeries x:Name="Line6" Stroke="#FFFF1744" StrokeThickness="2" />
             </s:SciChartSurface.RenderableSeries>
             <s:SciChartSurface.ChartModifier>
                 <s:ModifierGroup>

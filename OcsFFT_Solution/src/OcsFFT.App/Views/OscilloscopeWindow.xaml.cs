@@ -192,11 +192,18 @@ namespace Enf.OcsFFT.App.Views
         private int _exportGeneration;
         private double _lastWindowT0;
 
-        // R123 (E3.1 UI): the pass/fail waveform mask — parsed from the
-        // options deck, evaluated against every triggered window.
+        // R123b (E3.1 UI): the pass/fail waveform mask — parsed from the
+        // options deck, evaluated against every triggered window. The
+        // overlay is redrawn on segment CHANGE only; per window the scope
+        // does evaluate + verdict text + a throttled marker refresh (the
+        // per-window annotation rebuild was ENF's freeze — catch #27).
         private readonly List<MaskSegment> _maskSegments = new List<MaskSegment>();
         private bool _maskValid;
         private string _maskParseError = "define at least one segment.";
+        private string _maskOverlaySignature = "";
+        private DateTime _lastMaskMarkerRefresh = DateTime.MinValue;
+        private const double MaskMarkerRefreshSeconds = 0.25;   // fail markers at most 4x/s
+        private const int MaskMaxFailMarkers = 8;
         private double[] _refSamples;
         // R104 (E1.3/E1.4 UI): the math channel + the gated statistics panel.
         private string _mathFormula;                       // null = math off
@@ -2760,6 +2767,7 @@ namespace Enf.OcsFFT.App.Views
 
             int mode = DisplayMode;
             if (mode != 0) ClearMaskOverlay("mask needs the YT (time) display");   // R123
+            else if (MaskCheck != null && MaskCheck.IsChecked == true) DrawMaskOverlay();   // R123b
             bool xy = mode == 1;
             bool persist = mode == 2;
             XyXCombo.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
@@ -3435,17 +3443,23 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>Draw the reference on line 4 for the current static view.</summary>
         // ------------------------------------------------------------------
-        // R123 (E3.1 UI): the WAVEFORM MASK — pass/fail overlay on the MAIN
-        // chart (R72: masks live where the signal lives). The R119 engine
-        // (Core/Signals/WaveformMask) evaluates every triggered window in
-        // DISPLAY units; segment times are seconds from the TRIGGER point.
-        // The envelope rides lines 2 (upper) + 3 (lower) — the reference
-        // (4) and math (5) traces keep their own lines.
+        // R123b (E3.1 UI): the WAVEFORM MASK — pass/fail overlay on the MAIN
+        // chart (R72). The R119 engine (Core/Signals/WaveformMask) evaluates
+        // every triggered window in display units; segment times are
+        // seconds from the TRIGGER point. Fixes over the first round
+        // (catch #27 — ENF's freeze + RAM climb): (1) the envelope rides
+        // the DEDICATED chart line 6 — lines 2/3 are CH3/CH4's traces;
+        // (2) the static overlay redraws ONLY when the segment text
+        // changes (signature-guarded) — per-window work is evaluate +
+        // verdict text; (3) band/fail annotations refresh at most 4x/s and
+        // the A/B cursors are RESTORED after every ClearMarkers (it wipes
+        // them — they are annotations too).
         // ------------------------------------------------------------------
         private void OnMaskSegmentsChanged(object sender, TextChangedEventArgs e)
         {
             ParseMaskSegments();
             UpdateMaskParseStatus();
+            DrawMaskOverlay();   // signature-guarded: only when segments changed
         }
 
         private void OnMaskChanged(object sender, RoutedEventArgs e)
@@ -3453,14 +3467,35 @@ namespace Enf.OcsFFT.App.Views
             if (MaskStatusText == null) return;   // during InitializeComponent
             ParseMaskSegments();
             UpdateMaskParseStatus();
-            if (MaskCheck.IsChecked == true && DisplayMode == 0)
+            if (MaskCheck.IsChecked == true)
             {
-                DrawMaskNow();
+                if (DisplayMode == 0)
+                {
+                    DrawMaskOverlay();
+                    if (_maskValid && !HasMaskWindow())
+                    {
+                        MaskStatusText.Text = _maskSegments.Count
+                            + " segment(s) drawn — waiting for a triggered window.";
+                        MaskStatusText.Foreground = Brushes.Gray;
+                    }
+                }
+                else
+                {
+                    ClearMaskOverlay("mask needs the YT (time) display");
+                }
             }
-            else if (MaskCheck.IsChecked != true)
+            else
             {
                 ClearMaskOverlay("mask off");
             }
+        }
+
+        /// <summary>Is there a triggered window on the selected channel?</summary>
+        private bool HasMaskWindow()
+        {
+            int ch = MaskChannelCombo != null ? MaskChannelCombo.SelectedIndex : 0;
+            return ch >= 0 && ch < _deepWindow.Length
+                && _deepWindow[ch] != null && _deepWindow[ch].Length > 0;
         }
 
         /// <summary>Parse the segment editor (plain-language refusals).</summary>
@@ -3542,6 +3577,8 @@ namespace Enf.OcsFFT.App.Views
             MaskStatusText.Foreground = Brushes.Gray;
         }
 
+        /// <summary>The per-window hook: evaluate + verdict text (cheap) +
+        /// a THROTTLED marker refresh — never a full overlay rebuild.</summary>
         private void DrawMask()
         {
             if (MaskCheck == null || MaskCheck.IsChecked != true) return;   // off — already cleared
@@ -3550,64 +3587,21 @@ namespace Enf.OcsFFT.App.Views
                 ClearMaskOverlay("mask needs the YT (time) display");
                 return;
             }
-            DrawMaskNow();
-        }
-
-        private void DrawMaskNow()
-        {
-            if (MaskStatusText == null) return;
             if (!_maskValid)
             {
-                ClearMaskOverlay("INVALID — " + _maskParseError);
+                MaskStatusText.Text = "INVALID — " + _maskParseError;
+                MaskStatusText.Foreground = Brushes.IndianRed;
                 return;
             }
+            DrawMaskOverlay();   // signature-guarded no-op when unchanged
             int ch = MaskChannelCombo != null ? MaskChannelCombo.SelectedIndex : 0;
             double[] window = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
-            if (window == null || window.Length == 0)
-            {
-                ClearMaskOverlay("no triggered window on CH" + (ch + 1) + " yet — arm a trigger.");
-                return;
-            }
+            if (window == null || window.Length == 0) return;   // status already says waiting
             try
             {
                 double[] view = Transform(ch, window);   // the mask judges DISPLAY units
                 var mask = new WaveformMask(_maskSegments);
                 WaveformMaskResult result = mask.Evaluate(view, _activeSampleRate, _lastWindowT0);
-
-                // envelope staircases (NaN gaps between segments) + bands
-                var upperX = new List<double>(); var upperY = new List<double>();
-                var lowerX = new List<double>(); var lowerY = new List<double>();
-                var starts = new List<double>(); var ends = new List<double>();
-                var labels = new List<string>();
-                for (int i = 0; i < _maskSegments.Count; i++)
-                {
-                    MaskSegment segment = _maskSegments[i];
-                    upperX.Add(segment.StartSeconds); upperY.Add(segment.MaxValue);
-                    upperX.Add(segment.EndSeconds);   upperY.Add(segment.MaxValue);
-                    upperX.Add(double.NaN);           upperY.Add(double.NaN);
-                    lowerX.Add(segment.StartSeconds); lowerY.Add(segment.MinValue);
-                    lowerX.Add(segment.EndSeconds);   lowerY.Add(segment.MinValue);
-                    lowerX.Add(double.NaN);           lowerY.Add(double.NaN);
-                    starts.Add(segment.StartSeconds); ends.Add(segment.EndSeconds);
-                    labels.Add("mask " + (i + 1));
-                }
-                ScopeChart.SetParametricData(2, upperX.ToArray(), upperY.ToArray());
-                ScopeChart.SetParametricData(3, lowerX.ToArray(), lowerY.ToArray());
-                ScopeChart.ClearMarkers();   // annotations accumulate — clear before re-adding
-                ScopeChart.SetRegionMarkers(starts.ToArray(), ends.ToArray(), labels.ToArray());
-
-                int marked = Math.Min(result.Failures.Count, 64);
-                if (marked > 0)
-                {
-                    var times = new double[marked];
-                    var marks = new string[marked];
-                    for (int i = 0; i < marked; i++)
-                    {
-                        times[i] = result.Failures[i].TimeSeconds;
-                        marks[i] = "\u2715";   // ✕
-                    }
-                    ScopeChart.SetPointMarkers(times, marks);
-                }
 
                 if (result.Passed)
                 {
@@ -3625,26 +3619,102 @@ namespace Enf.OcsFFT.App.Views
                         + first.Value.ToString("0.###", CultureInfo.InvariantCulture) + " V)";
                     MaskStatusText.Foreground = Brushes.IndianRed;
                 }
+
+                if ((DateTime.UtcNow - _lastMaskMarkerRefresh).TotalSeconds >= MaskMarkerRefreshSeconds)
+                {
+                    _lastMaskMarkerRefresh = DateTime.UtcNow;
+                    ScopeChart.ClearMarkers();
+                    DrawMaskBands();
+                    int marked = Math.Min(result.Failures.Count, MaskMaxFailMarkers);
+                    if (marked > 0)
+                    {
+                        var times = new double[marked];
+                        var marks = new string[marked];
+                        for (int i = 0; i < marked; i++)
+                        {
+                            times[i] = result.Failures[i].TimeSeconds;
+                            marks[i] = "\u2715";   // ✕
+                        }
+                        ScopeChart.SetPointMarkers(times, marks);
+                    }
+                    RestoreMaskCursors();
+                }
             }
             catch (Exception ex)
             {
-                ClearMaskOverlay("mask error — " + ex.Message);
+                MaskStatusText.Text = "mask error — " + ex.Message;
+                MaskStatusText.Foreground = Brushes.IndianRed;
             }
+        }
+
+        /// <summary>The STATIC overlay — envelope (line 6) + bands, redrawn
+        /// only when the segment text changes (the freeze fix).</summary>
+        private void DrawMaskOverlay()
+        {
+            if (MaskCheck == null || MaskCheck.IsChecked != true) return;   // off
+            if (!_maskValid || MaskSegmentsBox == null || ScopeChart == null) return;
+            string signature = MaskSegmentsBox.Text;
+            if (signature == _maskOverlaySignature) return;   // unchanged — nothing to do
+            _maskOverlaySignature = signature;
+
+            var xs = new List<double>();
+            var ys = new List<double>();
+            for (int i = 0; i < _maskSegments.Count; i++)
+            {
+                MaskSegment segment = _maskSegments[i];
+                xs.Add(segment.StartSeconds); ys.Add(segment.MaxValue);
+                xs.Add(segment.EndSeconds);   ys.Add(segment.MaxValue);
+                xs.Add(double.NaN);           ys.Add(double.NaN);
+                xs.Add(segment.StartSeconds); ys.Add(segment.MinValue);
+                xs.Add(segment.EndSeconds);   ys.Add(segment.MinValue);
+                xs.Add(double.NaN);           ys.Add(double.NaN);
+            }
+            ScopeChart.SetParametricData(6, xs.ToArray(), ys.ToArray());   // the DEDICATED mask line
+            ScopeChart.ClearMarkers();
+            DrawMaskBands();
+            RestoreMaskCursors();
+        }
+
+        private void DrawMaskBands()
+        {
+            if (ScopeChart == null || _maskSegments.Count == 0) return;
+            var starts = new double[_maskSegments.Count];
+            var ends = new double[_maskSegments.Count];
+            var labels = new string[_maskSegments.Count];
+            for (int i = 0; i < _maskSegments.Count; i++)
+            {
+                starts[i] = _maskSegments[i].StartSeconds;
+                ends[i] = _maskSegments[i].EndSeconds;
+                labels[i] = "mask " + (i + 1);
+            }
+            ScopeChart.SetRegionMarkers(starts, ends, labels);
+        }
+
+        /// <summary>ClearMarkers wipes the A/B cursor annotations too — put
+        /// them back from the stored cursor state.</summary>
+        private void RestoreMaskCursors()
+        {
+            if (ScopeChart == null || CursorsVerticalCheck == null || CursorsHorizontalCheck == null)
+            {
+                return;   // during InitializeComponent
+            }
+            ApplyCursors();
         }
 
         private void ClearMaskOverlay(string note)
         {
             if (ScopeChart != null)
             {
-                ScopeChart.ClearLine(2);
-                ScopeChart.ClearLine(3);
+                ScopeChart.ClearLine(6);     // the dedicated mask line
                 ScopeChart.ClearMarkers();
             }
+            _maskOverlaySignature = "";
             if (MaskStatusText != null)
             {
                 MaskStatusText.Text = note;
                 MaskStatusText.Foreground = Brushes.Gray;
             }
+            RestoreMaskCursors();
         }
 
         private void DrawReference()
