@@ -11350,6 +11350,172 @@ steps:
     }
 
 
+
+    // ====================================================================
+    // E3.5 (R126): the exports — MAT (the MATLAB Level-5 writer, verified
+    // BYTE-IDENTICAL against scipy.io.savemat in the sandbox before the
+    // code was written) and VCD (the FPGA interchange). Every golden
+    // below is the mirror's output, not an imagination (catch #29).
+    // ====================================================================
+
+    internal static class MatExportTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Exports/MATLAB mat (E3.5)");
+
+            // ---- the 128-byte header ---------------------------------------
+            byte[] file = MatExport.Bytes(new Dictionary<string, double[]>
+            {
+                { "x", new[] { 1.0 } }
+            });
+            SelfTest.Check(file.Length > 128
+                && file[0] == (byte)'M' && file[1] == (byte)'A' && file[2] == (byte)'T'
+                && file[124] == 0 && file[125] == 1
+                && file[126] == (byte)'I' && file[127] == (byte)'M',
+                "mat: the 128-byte header (text + version 0x0100 + the IM endian mark)");
+
+            // ---- the scipy golden: byte-identical payload -------------------
+            var variables = new Dictionary<string, double[]>
+            {
+                { "samples", new[] { 1.0, 2.0, 3.0 } },
+                { "sample_rate", new[] { 1000.0 } }
+            };
+            byte[] goldenFile = MatExport.Bytes(variables);
+            byte[] golden = HexBytes(
+                "0e000000500000000600000008000000060000000000000005000000080000000100000003000000010000000700000073616d706c6573000900000018000000000000000000f03f000000000000004000000000000008400e000000480000000600000008000000060000000000000005000000080000000100000001000000010000000b00000073616d706c655f72617465000000000009000000080000000000000000408f40");
+            SelfTest.Check(goldenFile.Length == 128 + golden.Length
+                && SameBytes(goldenFile, 128, golden),
+                "mat: the payload is byte-identical to scipy.io.savemat (the sandbox oracle)");
+
+            // ---- short names + determinism ----------------------------------
+            var shortNames = new Dictionary<string, double[]>
+            {
+                { "ch1", new[] { 1.0, -2.5, 3.25 } },
+                { "sample_rate", new[] { 2500000.0 } }
+            };
+            byte[] once = MatExport.Bytes(shortNames);
+            byte[] twice = MatExport.Bytes(shortNames);
+            SelfTest.Check(once.Length == twice.Length && SameBytes(once, 0, twice)
+                && once.Length > 128,
+                "mat: deterministic — same variables, byte-identical file");
+
+            // ---- plain-language refusals -------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { MatExport.Bytes(new Dictionary<string, double[]>()); },
+                "mat: an empty variable set is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    MatExport.Bytes(new Dictionary<string, double[]> { { "x", null } });
+                },
+                "mat: a variable with no values is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    MatExport.Bytes(new Dictionary<string, double[]> { { "j\u00e4", new[] { 1.0 } } });
+                },
+                "mat: a non-ASCII variable name is refused");
+        }
+
+        private static byte[] HexBytes(string hex)
+        {
+            var bytes = new byte[hex.Length / 2];
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                bytes[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+            }
+            return bytes;
+        }
+
+        private static bool SameBytes(byte[] left, int offset, byte[] right)
+        {
+            if (left.Length - offset != right.Length) return false;
+            for (int i = 0; i < right.Length; i++)
+            {
+                if (left[offset + i] != right[i]) return false;
+            }
+            return true;
+        }
+    }
+
+    internal static class VcdExportTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Exports/VCD (E3.5)");
+
+            // ---- the exact fixture (the mirror's verbatim output) -----------
+            var capture = new LogicCapture(new uint[] { 0, 1, 0, 5, 5 }, 1000000.0, 3);
+            string expected = "$version ENF OcsFFT " + VcdExport.RoundToken() + " $end\n"
+                + "$timescale 1 us $end\n"
+                + "$scope module enf $end\n"
+                + "$var wire 1 ! D0 $end\n"
+                + "$var wire 1 \" D1 $end\n"
+                + "$var wire 1 # D2 $end\n"
+                + "$upscope $end\n"
+                + "$enddefinitions $end\n"
+                + "#0\n"
+                + "0!\n"
+                + "0\"\n"
+                + "0#\n"
+                + "#1\n"
+                + "1!\n"
+                + "#2\n"
+                + "0!\n"
+                + "#3\n"
+                + "1!\n"
+                + "1#\n";
+            SelfTest.Check(VcdExport.Export(capture) == expected,
+                "vcd: the fixture exports the exact mirrored text (changes only; no #4 — sample 4 changed nothing)");
+
+            // ---- the timescale ladder ----------------------------------------
+            SelfTest.Check(VcdExport.Export(new LogicCapture(
+                    new uint[] { 0, 1 }, 10000000000.0, 1)).Contains("$timescale 100 ps $end"),
+                "vcd: 10 GS/s picks the 100 ps timescale");
+            string quarter = VcdExport.Export(new LogicCapture(
+                new uint[] { 0, 1 }, 2500000.0, 1));
+            SelfTest.Check(quarter.Contains("$timescale 100 ns $end") && quarter.Contains("#4\n"),
+                "vcd: 2.5 MS/s picks 100 ns with an integer step of 4");
+
+            // ---- the quantized fallback ---------------------------------------
+            string odd = VcdExport.Export(new LogicCapture(
+                new uint[] { 0, 1 }, 3000000.0, 1));
+            SelfTest.Check(odd.Contains("$timescale 1 ps $end") && odd.Contains("$comment"),
+                "vcd: a non-integral period quantizes to 1 ps AND SAYS SO in a $comment");
+
+            // ---- a constant capture: exactly one timestamp --------------------
+            string flat = VcdExport.Export(new LogicCapture(
+                new uint[] { 7, 7, 7, 7 }, 1000000.0, 3));
+            SelfTest.Check(CountOf(flat, "\n#") == 1,
+                "vcd: a capture with no changes emits exactly one timestamp (#0)");
+
+            // ---- determinism by construction -----------------------------------
+            SelfTest.Check(VcdExport.Export(capture) == expected && !expected.Contains("$date"),
+                "vcd: deterministic — no $date, same capture, identical file");
+
+            // ---- all 16 bench lanes --------------------------------------------
+            string wide = VcdExport.Export(new LogicCapture(
+                new uint[] { 0, 0xFFFF }, 1000000.0, 16));
+            SelfTest.Check(CountOf(wide, "$var wire 1 ") == 16
+                && wide.Contains("$var wire 1 ! D0 $end")
+                && wide.Contains("$var wire 1 0 D15 $end"),
+                "vcd: 16 lanes with running ids (ASCII 33..48)");
+        }
+
+        private static int CountOf(string text, string needle)
+        {
+            int count = 0;
+            int at = text.IndexOf(needle, StringComparison.Ordinal);
+            while (at >= 0)
+            {
+                count++;
+                at = text.IndexOf(needle, at + needle.Length, StringComparison.Ordinal);
+            }
+            return count;
+        }
+    }
+
     // ====================================================================
     // E3.4 (second half, R125): the Python notebook generator. Structure
     // (nbformat 4.5), honest paths (forward slashes, no raw-string traps),

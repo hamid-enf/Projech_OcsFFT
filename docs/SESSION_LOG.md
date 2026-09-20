@@ -2990,6 +2990,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.169 — 2026-09-21 — "R126: pen 3.5 — MAT byte-identical to scipy, VCD for the FPGA path"
+
+**R125c confirmed green 1334/0; E3.4 closed.** Pen 3.5 (first half): `MatExport` (MATLAB Level 5, doubles, deterministic) — the layout was proven **byte-identical to scipy.io.savemat in the sandbox BEFORE writing the C#** (the 168-byte golden payload is embedded in the suite; short-name readability proven via scipy.loadmat on hand-built bytes); `VcdExport` (IEEE-1364) — coarsest-integral timescale ladder, quantized fallback WITH a $comment, changes-only body, no $date. UI: LA "Export VCD…", the scope's Export… gains the .mat filter (channels + sample_rate + t0). 12 new checks (the VCD fixture asserted verbatim — catch #29's lesson applied). Desk-check caught the missing `using Enf.OcsFFT.Core.Signals` (LogicCapture is in Signals) — the CS0246 class again, this time before the machine. **Expected: 1346/0.** HDF5 + batch analysis remain for 3.5.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

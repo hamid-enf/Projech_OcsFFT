@@ -3134,11 +3134,12 @@ namespace Enf.OcsFFT.App.Views
 
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Filter = "CSV table (*.csv)|*.csv|JSON document (*.json)|*.json|All files|*.*",
+                Filter = "CSV table (*.csv)|*.csv|JSON document (*.json)|*.json|MATLAB matrix (*.mat)|*.mat|All files|*.*",
                 FileName = "scope-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
             };
             if (dialog.ShowDialog(this) != true) return;
             bool json = dialog.FilterIndex == 2;
+            bool mat = dialog.FilterIndex == 3;   // R126 (E3.5): the MATLAB path
 
             // Snapshot copies (the buffers keep moving) + a worker: a full
             // rolling buffer is up to 4 M values — never build the text on
@@ -3159,6 +3160,38 @@ namespace Enf.OcsFFT.App.Views
 
             System.Threading.Tasks.Task.Run(delegate
             {
+                if (mat)
+                {
+                    // R126 (E3.5): MATLAB Level 5 — one variable per channel
+                    // (CH1..) + sample_rate + t0. Doubles only, documented.
+                    try
+                    {
+                        var matVariables = new Dictionary<string, double[]>();
+                        for (int c = 0; c < snapshot.Length; c++)
+                        {
+                            matVariables[namesCopy[c]] = snapshot[c];
+                        }
+                        matVariables["sample_rate"] = new[] { rate };
+                        matVariables["t0"] = new[] { origin };
+                        MatExport.Save(path, matVariables);
+                    }
+                    catch (Exception ex)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (generation != _exportGeneration) return;
+                            ConfigHint.Text = "Export failed: " + ex.Message;
+                        }));
+                        return;
+                    }
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (generation != _exportGeneration) return;
+                        ConfigHint.Text = "Exported " + snapshot.Length + " channel(s) -> "
+                            + System.IO.Path.GetFileName(path) + " (MATLAB Level 5)";
+                    }));
+                    return;
+                }
                 string text;
                 int rows;
                 try

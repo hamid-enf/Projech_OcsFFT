@@ -748,6 +748,37 @@ namespace Enf.OcsFFT.App.Views
                     : "");
         }
 
+        private void OnExportVcd(object sender, RoutedEventArgs e)
+        {
+            // R126 (E3.5): the FPGA interchange — the capture as a standard
+            // VCD (changes only, honest timescale, deterministic).
+            if (_capture == null)
+            {
+                HintText.Text = "VCD export: capture something first.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export the capture as VCD",
+                Filter = "Value Change Dump (*.vcd)|*.vcd|All files|*.*",
+                FileName = "logic-capture.vcd"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                Enf.OcsFFT.Core.Capture.VcdExport.Save(dialog.FileName, _capture);
+                HintText.Text = "VCD saved — " + System.IO.Path.GetFileName(dialog.FileName)
+                    + " (" + _capture.LaneCount + " lanes @ "
+                    + _capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " Hz) — opens in GTKWave / Vivado.";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Cannot save the VCD",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void OnAutoDetect(object sender, RoutedEventArgs e)
         {
             if (_capture == null)

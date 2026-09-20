@@ -50,6 +50,8 @@
                     <Button x:Name="ClearButton" Content="{DynamicResource Str.Clear}" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
                     <Button x:Name="AutoDetectButton" Content="Auto-detect" MinWidth="92" Margin="12,0,0,0" Click="OnAutoDetect"
                             ToolTip="Recognise what is on the lanes (PWM / I2C / SPI / UART) with suggested settings — an unrecognised capture stays unrecognised." />
+                    <Button x:Name="ExportVcdButton" Content="Export VCD…" MinWidth="96" Margin="12,0,0,0" Click="OnExportVcd"
+                            ToolTip="Write the capture as a Value Change Dump (.vcd) — opens in GTKWave, Icarus, ModelSim and Vivado (the FPGA path)." />
                 </StackPanel>
                 <!-- Pattern trigger (stage 6.5): ten per-lane qualifier combos
                      (X/0/1/↑/↓) are generated in the constructor. The checkbox

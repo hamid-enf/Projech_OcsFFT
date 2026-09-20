@@ -13,7 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R125 (E3.4 complete: Open in Python, ~3 minutes)
+## Current card — R126 (E3.5: VCD + MAT exports, ~4 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1346/0" (12 new export checks) |
+| 2 | Instruments → **Logic Analyzer** → Capture (any source) → **Export VCD…** | A `.vcd` file is written; the hint shows "VCD saved — … (N lanes @ … Hz)" |
+| 3 | Open the `.vcd` in GTKWave (or any VCD viewer) — *optional* | The lanes appear as signals D0.. with correct timing |
+| 4 | Instruments → **Oscilloscope** → run/trigger → **Export…** → filter **MATLAB matrix (*.mat)** → save | Hint: "Exported N channel(s) -> ….mat (MATLAB Level 5)" |
+| 5 | *(needs Python)* `python -c "import scipy.io as s; print(s.loadmat(r'D:\path\scope.mat'))"` — or open it in MATLAB | The channels + `sample_rate` + `t0` load cleanly |
+
+## Previous card — R125 (E3.4 complete; card steps 2-4 = the Open in Python hands-on, still untried)
 
 | # | Action | Expected |
 |---|--------|----------|
