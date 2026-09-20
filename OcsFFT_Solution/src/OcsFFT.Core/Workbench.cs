@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core
         public const string FftAnalyzer = "fft-analyzer";
         public const string Spectrogram = "spectrogram";
         public const string LogicAnalyzer = "logic-analyzer";
+        public const string TestSequences = "test-sequences";
 
         /// <summary>One rail entry.</summary>
         public sealed class Instrument
@@ -60,6 +61,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(FftAnalyzer, "FFT Analyzer"),
             new Instrument(Spectrogram, "STFT Spectrogram"),
             new Instrument(LogicAnalyzer, "Logic Analyzer"),
+            new Instrument(TestSequences, "Test Sequences"),
         };
 
         public static bool IsKnown(string id)

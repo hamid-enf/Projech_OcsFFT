@@ -945,6 +945,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.SpectrogramWindow(profile);
                 case WorkbenchInstruments.LogicAnalyzer:
                     return new Enf.OcsFFT.App.Views.LogicAnalyzerWindow(profile);
+                case WorkbenchInstruments.TestSequences:
+                    return new Enf.OcsFFT.App.Views.TestSequenceWindow();
                 default:
                     return null;   // the console lives in this window
             }
@@ -1005,6 +1007,13 @@ namespace Enf.OcsFFT.App
             _scpiConsoleScope = window;
             _scpiConsole = new ScpiConsoleWindow(scope.CreateScpiInstrument()) { Owner = this };
             _scpiConsole.Show();
+        }
+
+        private void OnTestSequences(object sender, RoutedEventArgs e)
+        {
+            // R122 (E3.2/E3.3 UI): the YAML ATE workbench — validate, run,
+            // inspect every step, save the self-contained HTML report.
+            ShowInstrument(WorkbenchInstruments.TestSequences);
         }
 
         private void OnOscilloscope(object sender, RoutedEventArgs e)

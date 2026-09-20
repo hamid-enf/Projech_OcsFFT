@@ -56,6 +56,7 @@
                 <MenuItem Header="Scope _demo — Phase 2 smoke test…" Click="OnScopeDemo" />
                 <Separator />
                 <MenuItem Header="SCPI _Console — script the scope…" Click="OnScpiConsole" />
+                <MenuItem Header="Test _Sequences — YAML ATE · HTML report…" Click="OnTestSequences" />
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Stop all auto-repeats" Click="OnStopAllAutoSend" InputGestureText="Ctrl+Shift+S" />

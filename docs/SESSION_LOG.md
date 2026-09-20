@@ -2906,6 +2906,14 @@ Static 31/31, verify71 green (tag → R121). **Expected: 1319/0.** Next: the UI 
 
 ---
 
+## Session 3.157 — 2026-09-20 — "R122: the Test Sequences window — ATE reachable in the app"
+
+**R121 verbally confirmed green 1319/0.** This round: the E3.2/E3.3 UI acceptance — `TestSequenceWindow`: YAML editor (preloaded with the mirrored sine-check example + the `report` step), Load…/Validate/Run ▶ (Ctrl+Enter), the every-step results table (colour-coded with the R121 palette — Error > Fail > NotRun > Pass), measured-value chips, Save HTML report… (SaveFileDialog → the R121 engine; name sanitised against `GetInvalidFileNameChars`), a resizable splitter (R70). Registered in `WorkbenchInstruments` (auto rail row) + the Instruments menu. English-only literals (R110), C# 7.3-safe, code-behind pattern per ScpiConsole/LogicAnalyzer.
+
+No self-test changes (pure UI round — count stays 1319). Battery: static 31/31, verify71 (tag → R122), BOM on all five touched files, XAML↔code-behind cross-check (every Click/PreviewKeyDown handler exists; every used x:Name exists). Desk-checked the compiler-invisible classes: `??` result type, KeyEventArgs→RoutedEventArgs, private-nested binding type under full trust. Manual card R122 (9 steps) replaces R121's.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

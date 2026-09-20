@@ -13,11 +13,19 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R121 (E3.3 core: self-test only)
+## Current card — R122 (E3.2/E3.3 UI: Test Sequences window, ~3 minutes)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… | `Failed: 0` → reply "green 1319/0" (or paste the FAILURES block) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch the app | Build is clean; the app starts |
+| 2 | **Instruments → Test _Sequences — YAML ATE · HTML report…** | The window opens; the editor is PRELOADED with `sine-check` (5 steps: acquire/measure/assert/mask/report); the instrument rail gains a "Test Sequences" row |
+| 3 | Click **Validate** | Status turns green: `Valid — 5 step(s) · 100,000 Hz · 10,000 samples` |
+| 4 | Click **Run ▶** (or Ctrl+Enter) | Summary: `sine-check: PASS — 5 step(s), 0 fail, 0 error` (green); the table shows 5 rows, all `pass`; a chip `vpp1 = 6.6` |
+| 5 | In the editor change `limit: 6.6` → `limit: 5.0` → **Run ▶** again | Summary: `FAIL — 5 step(s), 1 fail` (red); the assert row is red with `OUT OF LIMITS`; the other rows stay green |
+| 6 | Click **Save HTML report…** → save as `enf-test.html` on the Desktop → open it in a browser | Status: `Report saved — …`; the browser shows the FAIL banner, all 5 step rows and the failing detail — one self-contained file |
+| 7 | Click **Load…** → pick any `.yaml`/`.txt` file | The editor is replaced with the file's text |
+| 8 | Type `bogus: 1` as the FIRST line → **Validate** | Status turns red: `INVALID — Unknown top-level key 'bogus'…` (never a silent misparse) |
+| 9 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1319/0" (pure UI round — count unchanged) |
 
 ## Open card — R118 (2.5 UI: pattern search + auto-detect, ~2 minutes)
 
