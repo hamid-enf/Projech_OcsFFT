@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.Core
     public static class BuildInfo
     {
         /// <summary>Human-readable build tag — shown in the UI and the self-test header.</summary>
-        public const string Tag = "R123b · 2026-09-20 · catch #27 · the mask overlay rebuild throttled + the dedicated line";
+        public const string Tag = "R124 · 2026-09-20 · Python SDK v1 (E3.4) · enf reader";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";

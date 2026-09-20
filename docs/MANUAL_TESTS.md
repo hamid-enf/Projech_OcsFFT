@@ -13,7 +13,15 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R123b (catch #27 retest: the mask overlay, ~4 minutes)
+## Current card — R124 (E3.4: Python SDK, ~2 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1322/0" (the SDK adds no C# checks; only the build tag changed) |
+| 2 | *(needs Python 3.8+)* `cd D:\Projech_OcsFFT\git3` then `python sdk\python\test_reader.py` | `OK` — 12 tests (goldens mirrored from the C# suite; NumPy test skips gracefully without NumPy) |
+| 3 | *(optional)* `set PYTHONPATH=sdk\python` then `python -m enf OcsFFT_Solution\src\OcsFFT.Core\SelfTest\GoldenCaptures\session_min.enfsession` | The full session inspection: name, 2 captures with channels, config, the PASS/informational results, checksum verified |
+
+## Previous card — R123b (confirmed green on ENF's machine: mask verdict + no freeze; self-test confirmed 1322/0)
 
 | # | Action | Expected |
 |---|--------|----------|

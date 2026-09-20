@@ -8,6 +8,7 @@
 #      double for these operations) and proves the expectation is TRUE.
 
 import math
+import os
 import re
 import sys
 
@@ -413,7 +414,9 @@ n = block.count("SelfTest.Check(")
 check("shipped NavigationModelTests carries 35 checks (mirror71 parity)", n == 35, n)
 
 build = open(BUILDINFO, "rb").read().decode("utf-8-sig")
-check("BuildInfo tag is R123b", "R123b" in build)
+check("BuildInfo tag is R124", "R124" in build)
+check("Python SDK ships (E3.4)", os.path.isfile("sdk/python/enf/reader.py")
+     and os.path.isfile("sdk/python/test_reader.py"))
 
 print()
 if failures:

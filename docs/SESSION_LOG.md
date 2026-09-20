@@ -2960,6 +2960,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.164 — 2026-09-20 — "R124: pen 3.4 — the Python SDK, tests live in Git (in Python too)"
+
+**R123b self-test confirmed green 1322/0** (verbal). **Sandbox reset #6** (HEAD=adb46fd) — ff-only recovery to f5584a1, zero loss. Pen 3.4: `sdk/python/` — the `enf` package (stdlib-only, NumPy optional): `read_capture`/`read_session` with the C# engine's exact integrity rules (FNV-1a-64 always verified, strict refusals), a research-friendly API (samples/times/numpy/annotations/channels by name/config/results tri-state) and a CLI (`python -m enf`). **Both-direction format proof:** the test suite mirrors every C# golden (RMS 0.7/√2, ramp LCG floats, session tri-state) AND writes the container byte-level (writer mirror) for the corruption battery — 12/12 green in the sandbox including NumPy. .py files without BOM; verify71 gained an SDK-presence check (and its missing `import os` was caught by running it). The C# self-test untouched — 1322/0 stands. Remaining for 3.4: the App's "Open in Python" button + the Jupyter notebook generator (next UI round).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
