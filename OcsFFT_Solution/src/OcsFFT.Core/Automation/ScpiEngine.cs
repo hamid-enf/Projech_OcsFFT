@@ -268,10 +268,12 @@ namespace Enf.OcsFFT.Core.Automation
                 if (!Matches(registration, command)) continue;
                 if (registration.IsQuery != command.IsQuery)
                 {
-                    // The typed header (with/without '?') is a DIFFERENT,
-                    // unregistered header — the standard's honest answer.
-                    QueueError(-113, "Undefined header: " + line);
-                    return null;
+                    // Same header, the OTHER form (catch #21): a sibling
+                    // registration with this query form may exist later in
+                    // the table (SRATe is registered before SRATe?) — keep
+                    // searching. Only when NO registration matches both the
+                    // nodes and the form is the header truly undefined.
+                    continue;
                 }
                 try
                 {

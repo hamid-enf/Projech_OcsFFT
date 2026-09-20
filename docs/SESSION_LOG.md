@@ -2783,6 +2783,18 @@ Fix: `Matches` upper-cases the canonical before comparing (the SAME transform as
 Static 31/31, verify71 green (tag → R116b), check count machine-verified: 31. **Expected: 1217/0.**
 
 ---
+
+## Session 3.146 — 2026-09-20 — "R116c: catch #21 — query/command siblings share a header"
+
+**ENF's run: 1200/17 — one bug, again the whole story.** The dispatch loop answered -113 ("undefined header") on the FIRST registration whose NODES matched, without checking the query form first. But `ACQuire:SRATe` (command) is registered before `ACQuire:SRATe?` (query) — so every `SRATe?` and `CHANnel<n>:ENABle?` hit its non-query sibling and died, while `VERSion?`/`STATe?`/`MEASure:*?` (no command siblings) worked. The other 15 failures were error-queue contamination: leftover -113s answered the -121/-109/-108/-222 checks; a manual replay of the queue reconciles all 17 exactly (1200 + 17 = 1217, no crash — the R116b null-guards did their job).
+
+Fix: a form mismatch CONTINUES the registration search; -113 only when nothing matches nodes AND form. (SCPI semantics: SRATe and SRATe? are distinct commands over one header — the dispatch table must treat form as part of the key, not as an early-exit rejection.)
+
+**Process lesson (catch #21):** when a fix lands, re-predict the WHOLE suite, not just the previously-failing checks — R116's 25 failures (all -113-shaped) masked this second bug completely; the first green-ish run is what exposed it.
+
+Static 31/31, verify71 green (tag → R116c), machine count 31. **Expected: 1217/0.**
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
