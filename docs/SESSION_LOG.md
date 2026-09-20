@@ -3046,6 +3046,12 @@ The Power pack's limits gate. The six-order v1 subset grew to the FULL Class A t
 
 ---
 
+## Session 3.178 — 2026-09-21 — "R131: the AC Power Analyzer window — the pack becomes visible"
+
+**R130b confirmed (1389/0).** The Power pack UI: `PowerAnalyzerWindow` — paired V/I loading (.enfcap, shunt on the current channel, mismatched sample rates refused), the P/Q/S/PF readout, the hand-drawn PHASOR (Canvas: V the reference, I at phi with the angle arc; lagging below the axis; caption inductive/capacitive/resistive; lengths normalized across units — said so in the header), the harmonics table with the Class A/B + THD gates inline (summary names the first failing order). Rail + menu + factory; **catalogue pin 10 -> 11 in the same breath.** Pure-UI round — 1389/0 stands. Two sandbox slips caught BEFORE any commit, both in file-writing: (a) a unicode_escape round-trip mojibake'd the em-dots/dashes — rewrote the file with real characters; (b) two Python splice variables (DEG/INF) leaked into the C# as undefined identifiers — the first grep filtered them out (a "Cultur" exclusion hid the very lines at fault); the UNFILTERED re-check caught all five. Lessons: never round-trip encodings to inject characters; splice with quotes around the variable or write the character itself; verify greps without exclusions. Card: Signal Lab makes the paired fixtures (1024 @ 5120 Hz, 50 Hz, phase 0 / -60) — expected P 250 mW, S 500 mVA, Q 433 mVAR, PF=DPF=0.5, phi -60.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

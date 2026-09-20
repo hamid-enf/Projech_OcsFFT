@@ -1,0 +1,412 @@
+﻿// =====================================================================
+// ENF OcsFFT — App / Views / PowerAnalyzerWindow.xaml.cs
+// ---------------------------------------------------------------------------
+// R131 (E4.1, the Power pack): the single-phase AC power analyzer — the
+// R129/R130 core made visible: the P/Q/S/PF readout (true PF kept apart
+// from DPF), the PHASOR at the fundamental (V is the reference; I drawn
+// at phi — a lagging current hangs below the axis, inductive), the per-order
+// harmonics table and the compliance gates (IEC 61000-3-2 Class A/B,
+// the THD limit). English-only product (R110).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Power;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class PowerAnalyzerWindow : Window
+    {
+        private const int MaxOrder = 20;
+
+        private double[] _volts;
+        private double[] _amps;
+        private double _voltsFs;
+        private double _ampsFs;
+        private PowerMetrics _metrics;
+
+        public PowerAnalyzerWindow()
+        {
+            InitializeComponent();
+        }
+
+        // ---- loading ------------------------------------------------------
+
+        private void OnLoadVoltage(object sender, RoutedEventArgs e)
+        {
+            CaptureData capture = LoadCapture("Load the VOLTAGE channel");
+            if (capture == null) return;
+            _volts = capture.Samples;
+            _voltsFs = capture.SampleRateHz;
+            _metrics = null;
+            SetStatus("V loaded — " + _volts.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatValue(_voltsFs, "Hz") + ". "
+                + (_amps == null ? "Now load the current channel." : "Ready to Analyze."), null);
+        }
+
+        private void OnLoadCurrent(object sender, RoutedEventArgs e)
+        {
+            CaptureData capture = LoadCapture("Load the CURRENT channel");
+            if (capture == null) return;
+            double shunt;
+            if (double.TryParse(ShuntBox.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out shunt) && shunt > 0)
+            {
+                try
+                {
+                    _amps = PowerProfiler.FromShunt(capture.Samples, shunt);
+                }
+                catch (Exception ex)
+                {
+                    SetStatus("INVALID — " + ex.Message, FailBrush);
+                    return;
+                }
+            }
+            else
+            {
+                _amps = capture.Samples;
+            }
+            _ampsFs = capture.SampleRateHz;
+            _metrics = null;
+            SetStatus("I loaded — " + _amps.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatValue(_ampsFs, "Hz")
+                + (shunt > 0 ? " (shunt " + shunt.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " ohms applied)" : " (treated as amps)") + ". "
+                + (_volts == null ? "Now load the voltage channel." : "Ready to Analyze."), null);
+        }
+
+        private CaptureData LoadCapture(string title)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = title,
+                Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return null;
+            try
+            {
+                CaptureData capture = CaptureFile.Load(dialog.FileName);
+                if (capture == null || capture.Samples == null || capture.Samples.Length == 0)
+                {
+                    SetStatus("Cannot load — the capture is empty.", FailBrush);
+                    return null;
+                }
+                return capture;
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Cannot load — " + ex.Message, FailBrush);
+                return null;
+            }
+        }
+
+        // ---- analysis -----------------------------------------------------
+
+        private void OnAnalyze(object sender, RoutedEventArgs e)
+        {
+            if (_volts == null || _amps == null)
+            {
+                SetStatus("Load BOTH channels first (voltage and current).", FailBrush);
+                return;
+            }
+            if (Math.Abs(_voltsFs - _ampsFs) > 1e-9)
+            {
+                SetStatus("INVALID — the channels were sampled at different rates ("
+                    + FormatValue(_voltsFs, "Hz") + " vs " + FormatValue(_ampsFs, "Hz")
+                    + "); paired analysis needs one clock.", FailBrush);
+                return;
+            }
+            try
+            {
+                _metrics = PowerAnalysis.Analyze(_volts, _amps, _voltsFs, MaxOrder);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("INVALID — " + ex.Message, FailBrush);
+                return;
+            }
+            RenderMetrics(_metrics);
+            SetStatus("Analyzed — fundamental " + FormatValue(_metrics.FundamentalHz, "Hz")
+                + ", P " + FormatValue(_metrics.ActiveW, "W")
+                + ", PF " + _metrics.PowerFactor.ToString("0.####", CultureInfo.InvariantCulture)
+                + (LimitCombo.SelectedIndex > 0 || ThdLimit() > 0 ? " — gates evaluated below." : "."), PassBrush);
+        }
+
+        // ---- rendering ------------------------------------------------------
+
+        private void RenderMetrics(PowerMetrics m)
+        {
+            VrmsValue.Text = FormatValue(m.Vrms, "V");
+            IrmsValue.Text = FormatValue(m.Irms, "A");
+            PValue.Text = FormatValue(m.ActiveW, "W");
+            SValue.Text = FormatValue(m.ApparentVa, "VA");
+            QValue.Text = FormatValue(m.NonActiveVar, "VAR");
+            PfValue.Text = m.PowerFactor.ToString("0.####", CultureInfo.InvariantCulture);
+            DpfValue.Text = m.DisplacementFactor.ToString("0.####", CultureInfo.InvariantCulture);
+            PhiValue.Text = m.PhaseDeg.ToString("0.##", CultureInfo.InvariantCulture);
+            ThdVValue.Text = m.VoltageThdPercent.ToString("0.##", CultureInfo.InvariantCulture) + " %";
+            ThdIValue.Text = m.CurrentThdPercent.ToString("0.##", CultureInfo.InvariantCulture) + " %";
+            F0Value.Text = m.FundamentalHz > 0 ? FormatValue(m.FundamentalHz, "Hz") : "none";
+            BlockValue.Text = m.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                + " @ " + FormatValue(m.SampleRateHz, "Hz");
+            DrawPhasor(m);
+            FillHarmonics(m);
+        }
+
+        /// <summary>The phasor at the fundamental: V is the reference
+        /// (pointing right); I is drawn at phi — a lagging current hangs
+        /// BELOW the axis (inductive). Vector lengths are normalized
+        /// (V and I are different units); the values are labeled.</summary>
+        private void DrawPhasor(PowerMetrics m)
+        {
+            PhasorCanvas.Children.Clear();
+            double w = PhasorCanvas.ActualWidth, h = PhasorCanvas.ActualHeight;
+            if (w < 60 || h < 60) return;
+            if (m.Harmonics.Count == 0 || m.Harmonics[0].VoltsRms <= 0
+                || m.Harmonics[0].AmpsRms <= 0)
+            {
+                PhasorCaption.Text = "No measurable fundamental on both channels — no phasor.";
+                return;
+            }
+
+            double cx = w / 2.0, cy = h / 2.0;
+            double radius = Math.Min(w, h) / 2.0 - 34.0;
+            if (radius < 40) return;
+
+            // the reference circle + axes
+            AddCircle(cx, cy, radius);
+            AddLine(cx - radius - 10, cy, cx + radius + 10, cy, AxisBrush, 1.0);
+            AddLine(cx, cy - radius - 10, cx, cy + radius + 10, AxisBrush, 1.0);
+
+            // V at 0 deg (the reference), I at phi (canvas y grows downward)
+            double length = 0.62 * radius;
+            double vTipX = cx + length, vTipY = cy;
+            AddArrow(cx, cy, vTipX, vTipY, VoltBrush, 2.4);
+            AddLabel(vTipX + 6, vTipY - 20, "V " + FormatValue(m.Harmonics[0].VoltsRms, "V"), VoltBrush);
+
+            double theta = m.PhaseDeg * Math.PI / 180.0;
+            double iTipX = cx + length * Math.Cos(theta);
+            double iTipY = cy - length * Math.Sin(theta);
+            AddArrow(cx, cy, iTipX, iTipY, AmpBrush, 2.4);
+            AddLabel(iTipX + 6, iTipY + 8,
+                "I " + FormatValue(m.Harmonics[0].AmpsRms, "A")
+                + " (" + m.PhaseDeg.ToString("0.#", CultureInfo.InvariantCulture) + "\u00b0"), AmpBrush);
+
+            // the angle arc between the two vectors
+            double arcRadius = 0.36 * radius;
+            var arc = new Polyline { Stroke = AxisBrush, StrokeThickness = 1.2 };
+            const int steps = 28;
+            for (int i = 0; i <= steps; i++)
+            {
+                double a = theta * i / steps;
+                arc.Points.Add(new Point(cx + arcRadius * Math.Cos(a),
+                    cy - arcRadius * Math.Sin(a)));
+            }
+            PhasorCanvas.Children.Add(arc);
+            double mid = theta / 2.0;
+            AddLabel(cx + (arcRadius + 12) * Math.Cos(mid) - 12,
+                cy - (arcRadius + 12) * Math.Sin(mid),
+                Math.Abs(m.PhaseDeg).ToString("0.#", CultureInfo.InvariantCulture) + "\u00b0", AxisBrush);
+
+            double phi = m.PhaseDeg;
+            PhasorCaption.Text = phi < -1e-9
+                ? "I lags V by " + (-phi).ToString("0.#", CultureInfo.InvariantCulture)
+                    + "\u00b0" + " — inductive (Q > 0)"
+                : phi > 1e-9
+                    ? "I leads V by " + phi.ToString("0.#", CultureInfo.InvariantCulture)
+                        + "\u00b0" + " — capacitive (Q < 0)"
+                    : "I is in phase with V — resistive (Q = 0)";
+        }
+
+        private void FillHarmonics(PowerMetrics m)
+        {
+            HarmonicGateResult gate = null;
+            HarmonicLimitTable table = null;
+            if (LimitCombo.SelectedIndex == 1) table = HarmonicLimitTable.Iec61000_3_2_ClassA();
+            else if (LimitCombo.SelectedIndex == 2) table = HarmonicLimitTable.Iec61000_3_2_ClassB();
+            if (table != null) gate = PowerCompliance.EvaluateCurrent(m, table);
+            var verdictByOrder = new Dictionary<int, HarmonicVerdict>();
+            if (gate != null)
+            {
+                foreach (HarmonicVerdict verdict in gate.Verdicts)
+                {
+                    verdictByOrder[verdict.Order] = verdict;
+                }
+            }
+
+            HarmonicsList.Items.Clear();
+            string none = "—";
+            foreach (PowerHarmonicRow row in m.Harmonics)
+            {
+                HarmonicVerdict verdict;
+                string limit = none, verdictText = none;
+                if (gate != null && verdictByOrder.TryGetValue(row.Order, out verdict))
+                {
+                    limit = verdict.Limit.ToString("0.###", CultureInfo.InvariantCulture);
+                    verdictText = verdict.Status == LimitStatus.Pass ? "PASS"
+                        : verdict.Status == LimitStatus.Fail ? "FAIL" : "n/m";
+                }
+                HarmonicsList.Items.Add(new HarmonicRow
+                {
+                    Order = row.Order.ToString(CultureInfo.InvariantCulture),
+                    F = row.FrequencyHz.ToString("0.##", CultureInfo.InvariantCulture),
+                    V = FormatValue(row.VoltsRms, "V"),
+                    I = FormatValue(row.AmpsRms, "A"),
+                    W = FormatValue(row.Watts, "W"),
+                    Phase = row.PhaseDeg.ToString("0.#", CultureInfo.InvariantCulture),
+                    Limit = limit,
+                    Verdict = verdictText
+                });
+            }
+
+            // the gate summary line
+            var summary = new System.Text.StringBuilder();
+            bool pass = true;
+            if (table != null)
+            {
+                summary.Append(gate.Passed ? "PASS" : "FAIL").Append(" " + EMD + " ")
+                    .Append(table.Name).Append(": ");
+                if (gate.Passed)
+                {
+                    summary.Append("every measured order within its limit.");
+                }
+                else
+                {
+                    pass = false;
+                    summary.Append(gate.FailingCount + " order(s) over limit, first H"
+                        + gate.FirstFailingOrder + ".");
+                }
+            }
+            double thdLimit = ThdLimit();
+            if (thdLimit > 0)
+            {
+                if (summary.Length > 0) summary.Append("  |  ");
+                LimitStatus status = PowerCompliance.EvaluateCurrentThd(m, thdLimit);
+                summary.Append("THD I ").Append(m.CurrentThdPercent.ToString("0.##", CultureInfo.InvariantCulture))
+                    .Append(" % vs ").Append(thdLimit.ToString("0.##", CultureInfo.InvariantCulture))
+                    .Append(" % limit: ");
+                if (status == LimitStatus.NotMeasured)
+                {
+                    summary.Append("no fundamental — no verdict (honest).");
+                }
+                else if (status == LimitStatus.Pass)
+                {
+                    summary.Append("PASS.");
+                }
+                else
+                {
+                    pass = false;
+                    summary.Append("FAIL.");
+                }
+            }
+            GateText.Text = summary.Length > 0 ? summary.ToString() : "Limits off.";
+            GateText.Foreground = summary.Length == 0 ? GateText.Foreground
+                : pass ? PassBrush : FailBrush;
+        }
+
+        private double ThdLimit()
+        {
+            double value;
+            return double.TryParse(ThdLimitBox.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value) && value > 0 ? value : 0.0;
+        }
+
+        // ---- phasor drawing helpers ------------------------------------------
+
+        private void AddCircle(double cx, double cy, double radius)
+        {
+            var circle = new Ellipse
+            {
+                Width = 2 * radius, Height = 2 * radius,
+                Stroke = AxisBrush, StrokeThickness = 1.0
+            };
+            PhasorCanvas.Children.Add(circle);
+            Canvas.SetLeft(circle, cx - radius);
+            Canvas.SetTop(circle, cy - radius);
+        }
+
+        private void AddLine(double x1, double y1, double x2, double y2,
+            SolidColorBrush brush, double thickness)
+        {
+            PhasorCanvas.Children.Add(new Line
+            {
+                X1 = x1, Y1 = y1, X2 = x2, Y2 = y2,
+                Stroke = brush, StrokeThickness = thickness
+            });
+        }
+
+        private void AddArrow(double x1, double y1, double x2, double y2,
+            SolidColorBrush brush, double thickness)
+        {
+            AddLine(x1, y1, x2, y2, brush, thickness);
+            double angle = Math.Atan2(y2 - y1, x2 - x1);
+            const double head = 11.0;
+            const double spread = 0.46;
+            AddLine(x2, y2, x2 - head * Math.Cos(angle - spread),
+                y2 - head * Math.Sin(angle - spread), brush, thickness);
+            AddLine(x2, y2, x2 - head * Math.Cos(angle + spread),
+                y2 - head * Math.Sin(angle + spread), brush, thickness);
+        }
+
+        private void AddLabel(double x, double y, string text, SolidColorBrush brush)
+        {
+            var label = new TextBlock { Text = text, FontSize = 11.5, Foreground = brush };
+            PhasorCanvas.Children.Add(label);
+            Canvas.SetLeft(label, x);
+            Canvas.SetTop(label, y);
+        }
+
+        // ---- formatting + status ----------------------------------------------
+
+        /// <summary>Adaptive engineering format: 12.3 uA, 1.04 mA, 405.9 uJ ...</summary>
+        private static string FormatValue(double value, string unit)
+        {
+            if (double.IsInfinity(value)) return "\u221e";
+            double abs = Math.Abs(value);
+            if (abs != 0 && abs < 1e-6) return (value * 1e9).ToString("0.##", CultureInfo.InvariantCulture) + " n" + unit;
+            if (abs != 0 && abs < 1e-3) return (value * 1e6).ToString("0.##", CultureInfo.InvariantCulture) + " u" + unit;
+            if (abs < 1.0) return (value * 1e3).ToString("0.##", CultureInfo.InvariantCulture) + " m" + unit;
+            if (abs < 1e6) return value.ToString("0.##", CultureInfo.InvariantCulture) + " " + unit;
+            return (value / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + " M" + unit;
+        }
+
+        private void SetStatus(string text, SolidColorBrush brush)
+        {
+            StatusText.Text = text;
+            StatusText.Foreground = brush ?? StatusText.Foreground;
+        }
+
+        private static readonly SolidColorBrush PassBrush = MakeBrush(0x1B, 0x5E, 0x20);
+        private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
+        private static readonly SolidColorBrush VoltBrush = MakeBrush(0x15, 0x65, 0xC0);
+        private static readonly SolidColorBrush AmpBrush = MakeBrush(0xE6, 0x51, 0x00);
+        private static readonly SolidColorBrush AxisBrush = MakeBrush(0x90, 0x90, 0x90);
+
+        private static SolidColorBrush MakeBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>One harmonics row (property names bind the GridView).</summary>
+        private sealed class HarmonicRow
+        {
+            public string Order { get; set; }
+            public string F { get; set; }
+            public string V { get; set; }
+            public string I { get; set; }
+            public string W { get; set; }
+            public string Phase { get; set; }
+            public string Limit { get; set; }
+            public string Verdict { get; set; }
+        }
+    }
+}

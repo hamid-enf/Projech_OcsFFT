@@ -949,6 +949,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.TestSequenceWindow();
                 case WorkbenchInstruments.PowerProfiler:
                     return new Enf.OcsFFT.App.Views.PowerProfilerWindow();
+                case WorkbenchInstruments.AcPower:
+                    return new Enf.OcsFFT.App.Views.PowerAnalyzerWindow();
                 default:
                     return null;   // the console lives in this window
             }
@@ -1016,6 +1018,13 @@ namespace Enf.OcsFFT.App
             // R122 (E3.2/E3.3 UI): the YAML ATE workbench — validate, run,
             // inspect every step, save the self-contained HTML report.
             ShowInstrument(WorkbenchInstruments.TestSequences);
+        }
+
+        private void OnAcPower(object sender, RoutedEventArgs e)
+        {
+            // R131 (E4.1): the single-phase AC power analyzer — P/Q/S/PF,
+            // phasor, harmonics + the standard limit gates.
+            ShowInstrument(WorkbenchInstruments.AcPower);
         }
 
         private void OnPowerProfiler(object sender, RoutedEventArgs e)

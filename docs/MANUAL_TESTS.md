@@ -13,11 +13,20 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R130 (E4.1 compliance gate: self-test only)
+## Current card — R131 (E4.1 UI: the AC Power Analyzer, ~6 minutes)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1389/0" (8 new compliance checks) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | Clean build; the rail gains an "AC Power Analyzer" row |
+| 2 | **Signal Lab** → sine, fs **5120 Hz**, length **1024**, amplitude 1, frequency **50 Hz**, phase **0** → Save capture → `v50.enfcap` | Saved |
+| 3 | Same but phase **-60** → Save capture → `i50lag.enfcap` | Saved (the current lags 60°) |
+| 4 | Instruments → **AC _Power Analyzer…** → **Load V…** `v50.enfcap` → **Load I…** `i50lag.enfcap` → **Analyze** | Readout: P **250 mW**, S **500 mVA**, Q **433 mVAR**, PF **0.5**, DPF **0.5**, phi **-60**, THD ~0, fundamental **50 Hz**, block 1,024 @ 5.12 kHz |
+| 5 | Look at the phasor | The I arrow hangs **60° below** the V arrow; caption "I lags V by 60° — inductive (Q > 0)" |
+| 6 | current limits → **IEC 61000-3-2 Class A** → **Analyze** | Gate line: "PASS — …: every measured order within its limit."; the table shows PASS rows for the measured orders |
+| 7 | THD limit (%) → **5** → **Analyze** | Gate line appends "THD I 0 % vs 5 % limit: PASS." |
+| 8 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1389/0" (pure UI round — count unchanged) |
+
+## Previous card — R130/R130b (confirmed — self-test clean per ENF after catch #32)
 
 ## Previous card — R129 (E4.1 core: confirmed — self-test clean per ENF)
 

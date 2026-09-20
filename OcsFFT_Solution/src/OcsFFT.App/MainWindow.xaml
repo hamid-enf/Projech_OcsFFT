@@ -58,6 +58,7 @@
                 <MenuItem Header="SCPI _Console — script the scope…" Click="OnScpiConsole" />
                 <MenuItem Header="Test _Sequences — YAML ATE · HTML report…" Click="OnTestSequences" />
                 <MenuItem Header="IoT _Power Profiler — states · battery · A/B…" Click="OnPowerProfiler" />
+                <MenuItem Header="AC _Power Analyzer — P/Q/S/PF · harmonics · limits…" Click="OnAcPower" />
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Stop all auto-repeats" Click="OnStopAllAutoSend" InputGestureText="Ctrl+Shift+S" />
