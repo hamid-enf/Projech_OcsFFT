@@ -2733,6 +2733,16 @@ Also noted: the run's 1135 passed (not 1142) because the section died mid-run at
 **Next session should:** ENF's run (1169/0 — the Transport/wire device section appears in the self-test window). Then the App device adoption (the scope acquiring through the border — SimulationBackend live, FileBackend for opened captures, the policy gating the UI) — after that, 2.4 SCPI or straight to 2.6 transport bring-up on real hardware.
 
 ---
+
+## Session 3.142 — 2026-09-19 — "R114b: catch #18 — gap detection is mid-stream only"
+
+**ENF's run: 1168/1 — the drops check expected 4 gaps/64 samples, the device reported 3/48. The device was RIGHT.** The 4th dropped frame was the TAIL (frame 20 of 20): gap detection needs a LATER frame carrying a higher index, and a tail loss is indistinguishable from silence until an end marker arrives (v0 has none). From the wire's perspective: 16 frames written, 16 delivered, 3 mid-stream discontinuities — fully honest. The complete truth lives in the SOURCE's accounting (320 pushed vs 256 delivered).
+
+Fix: the expectation corrected (3/48 + the post-gap value at 80 + `Source.SamplesPushed == 320` as the cross-check — the ScenarioResult now carries the source); the WireDevice header documents the precise semantics (mid-stream gaps detected; tail loss needs the future 2.6 EOS frame; until then the far end's counters are the truth). Root-cause note: my Python mirror computed DROPPED FRAMES, not DETECTED GAPS — it modeled the source, not the detector; mirrors must model the OBSERVER, not just the actor.
+
+**Process events:** a sandbox reset hit mid-round (the documented signature: FileNotFoundError + HEAD=adb46fd) — full recovery via fetch + ff-only to b13df69, zero loss (the push-every-round rule paid off again; this is the second reset). One command also ran with a wrong cwd and died harmlessly before touching anything. Static **31/31**, verify71 green (tag → R114b), check count machine-verified (10 — the R113b rule). **Expected: 1169/0.**
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

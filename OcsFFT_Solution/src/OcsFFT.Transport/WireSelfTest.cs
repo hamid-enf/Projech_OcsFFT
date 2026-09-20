@@ -58,14 +58,25 @@ namespace Enf.OcsFFT.Transport
                 && Near(clean.Frames[19].FirstSampleIndex == 304 ? clean.Frames[19].Channels[0].Analog[0] : -1, 0.17408292101539688),
                 "clean wire: 20 frames, no gaps/corruption, sine goldens at indexes 16 and 304");
 
-            // ---- scenario B: drops -> honest gaps ----------------------------
+            // ---- scenario B: drops -> honest gaps (catch #18) ----------------
+            // 4 frames were dropped (numbers 5/10/15/20), but only THREE gaps
+            // are detectable at the wire: gap detection needs a LATER frame
+            // carrying a higher index, and the 4th drop was the TAIL frame —
+            // indistinguishable from silence until an end marker exists (v0
+            // has none). The device is honest: 16 frames written, 16
+            // delivered, 3 mid-stream discontinuities (48 samples). The full
+            // truth lives in the SOURCE's own accounting: 320 pushed vs 256
+            // delivered. (My Python mirror computed dropped frames, not
+            // DETECTED gaps — it modeled the source, not the detector.)
             ScenarioResult drops = RunWireScenario(20, 5, 0, 0);
-            SelfTest.Check(drops.Frames.Count == 16 && drops.Device.GapCount == 4
-                && drops.Device.GapSamples == 64
+            SelfTest.Check(drops.Frames.Count == 16 && drops.Device.GapCount == 3
+                && drops.Device.GapSamples == 48
                 && drops.Frames[4].FirstSampleIndex == 80
-                && Near(drops.Frames[4].Channels[0].Analog[0], -0.6657395614066076),
-                "drops: 4 dropped frames -> 4 gaps / 64 samples ACCOUNTED, stream continues at index 80 with the exact value",
-                "gaps " + drops.Device.GapCount + " / " + drops.Device.GapSamples + " samples");
+                && Near(drops.Frames[4].Channels[0].Analog[0], -0.6657395614066076)
+                && drops.Source.SamplesPushed == 320,
+                "drops: 4 dropped -> 3 DETECTED mid-stream gaps (48 samples), stream continues at index 80 with the exact value; the tail drop is visible only in the source's accounting (320 pushed vs 256 delivered)",
+                "gaps " + drops.Device.GapCount + " / " + drops.Device.GapSamples
+                    + " samples, pushed " + drops.Source.SamplesPushed);
 
             // ---- scenario C: corruption -> CRC reject + resync ---------------
             ScenarioResult corrupt = RunWireScenario(20, 0, 7, 0);
@@ -96,6 +107,7 @@ namespace Enf.OcsFFT.Transport
         private sealed class ScenarioResult
         {
             public WireDevice Device;
+            public WireSource Source;
             public List<DeviceFrame> Frames;
         }
 
@@ -145,7 +157,7 @@ namespace Enf.OcsFFT.Transport
             done.WaitOne(5000);
             device.Stop();
             device.Close();
-            var result = new ScenarioResult { Device = device, Frames = frames };
+            var result = new ScenarioResult { Device = device, Source = source, Frames = frames };
             return result;
         }
 

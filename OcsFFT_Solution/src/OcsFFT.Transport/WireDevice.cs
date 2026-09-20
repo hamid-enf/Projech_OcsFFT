@@ -6,10 +6,14 @@
 // WireProtocol analog chunks and raises DataAvailable in index order.
 //
 // HONESTY ACCOUNTING (the no-silent-loss rule, wire edition):
-//   * a dropped or CRC-corrupted frame shows up as a GAP: first-index
-//     accounting per channel -> GapCount / GapSamples say exactly how
-//     many samples were lost, and the stream CONTINUES at the right
-//     index (FirstSampleIndex jumps — consumers always know where they are);
+//   * a MID-STREAM dropped or CRC-corrupted frame shows up as a GAP:
+//     first-index accounting per channel -> GapCount / GapSamples say
+//     exactly how many samples were lost, and the stream CONTINUES at
+//     the right index (FirstSampleIndex jumps — consumers always know
+//     where they are). A TAIL loss is NOT detectable this way — it is
+//     indistinguishable from silence until a further frame or an end
+//     marker arrives (v0 has no EOS frame; the 2.6 extension adds one,
+//     and until then the far end's own counters are the truth);
 //   * a duplicated frame is skipped whole (DuplicateFramesSkipped);
 //   * FrameDecoder's own stats (frames/corrupt/dropped-bytes) are exposed.
 // This is the CI-without-hardware rehearsal of the 2.6 H7 wire: the fault
