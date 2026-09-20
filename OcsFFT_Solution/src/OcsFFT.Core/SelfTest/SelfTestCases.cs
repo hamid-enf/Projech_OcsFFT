@@ -10575,4 +10575,319 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // ProtocolTests — R117 (E2.5): protocol search + trigger over the
+    // Event DB, and smart recognition (A6). Goldens derive from the
+    // documented matching/detection contracts (mirror-first).
+    // ====================================================================
+
+    internal static class ProtocolTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Protocols/search + trigger (E2.5)");
+
+            // ---- pattern parsing ------------------------------------------
+            ProtocolPattern hi = ProtocolPattern.Parse("48 69");
+            SelfTest.Check(hi.Bytes.Length == 2 && hi.Bytes[0] == 0x48 && hi.Bytes[1] == 0x69,
+                "pattern: Parse('48 69') -> two bytes");
+            ProtocolPattern pair = ProtocolPattern.Parse("0x2A");
+            ProtocolPattern tight = ProtocolPattern.Parse("4869");
+            SelfTest.Check(pair.Bytes.Length == 1 && pair.Bytes[0] == 0x2A
+                && tight.Bytes.Length == 2 && tight.Bytes[0] == 0x48 && tight.Bytes[1] == 0x69,
+                "pattern: Parse('0x2A') one byte; '4869' reads as byte pairs");
+            SelfTest.Check(ProtocolPattern.Text("Hi").Bytes.Length == 2
+                && ProtocolPattern.Text("Hi").Bytes[0] == 0x48,
+                "pattern: Text('Hi') == 48 69");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { ProtocolPattern.Parse("GG"); },
+                "pattern: a non-hex digit is rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { ProtocolPattern.Parse(""); },
+                "pattern: an empty sequence is rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { ProtocolPattern.Text("\u20AC"); },
+                "pattern: a character above byte range is rejected");
+
+            // ---- label bytes ----------------------------------------------
+            SelfTest.Check(ProtocolMatcher.ParseLabelByte("0x48 'H'") == 0x48
+                && ProtocolMatcher.ParseLabelByte("ACK 0x2A") == 0x2A
+                && ProtocolMatcher.ParseLabelByte("0x1F done") == 0x1F
+                && !ProtocolMatcher.ParseLabelByte("no hex").HasValue
+                && !ProtocolMatcher.ParseLabelByte("0x").HasValue
+                && !ProtocolMatcher.ParseLabelByte("0x123").HasValue,
+                "label bytes: the first 0xNN token; no token / bare 0x / 3+ digits -> null");
+
+            // ---- the decoded fixture: 'Hi ENF' @ 100 kbaud on lane 0 ------
+            byte[] message = { 0x48, 0x69, 0x20, 0x45, 0x4E, 0x46 };
+            LogicCapture logic = new LogicCapture(BuildUartWords(message, 10, 0), 1000000.0, 4);
+            var uart = new Enf.OcsFFT.Core.Signals.Decoders.UartDecoder();
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            config.MapPin("rx", 0);
+            config.SetOption("baud", "100000");
+            Enf.OcsFFT.Core.Signals.Decoders.DecoderResult decoded = uart.Decode(logic, config);
+            SelfTest.Check(decoded.Error == null && decoded.Rows.Count == 6,
+                "fixture: 'Hi ENF' decodes to 6 rows",
+                decoded.Error ?? ("rows " + decoded.Rows.Count));
+            UnifiedCapture capture = UnifiedCapture.FromLogic(logic, "LA");
+            DecodeEvents.AddTo(capture, "uart", decoded);
+            var database = new EventDatabase(capture);
+
+            List<ProtocolMatch> found = ProtocolMatcher.Find(database, ProtocolPattern.Text("Hi"));
+            SelfTest.Check(found.Count == 1 && found[0].StartSeconds == 0.0
+                && Near(found[0].EndSeconds, 210e-6) && found[0].Source == "uart-rx"
+                && found[0].Lane == 0 && found[0].ByteCount == 2,
+                "search: 'Hi' spans rows 0..1 (0 .. 210 us, uart-rx, lane 0)",
+                found.Count == 1
+                    ? "end " + found[0].EndSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                    : "matches " + found.Count);
+            List<ProtocolMatch> enf = ProtocolMatcher.Find(database, ProtocolPattern.Parse("45 4E 46"));
+            SelfTest.Check(enf.Count == 1 && Near(enf[0].StartSeconds, 330e-6)
+                && Near(enf[0].EndSeconds, 650e-6),
+                "search: 'ENF' spans rows 3..5 (330 .. 650 us)",
+                enf.Count == 1
+                    ? "start " + enf[0].StartSeconds.ToString("F6", CultureInfo.InvariantCulture)
+                    : "matches " + enf.Count);
+            SelfTest.Check(ProtocolMatcher.Find(database, ProtocolPattern.Parse("48 48")).Count == 0,
+                "search: a non-occurring sequence finds nothing");
+            var scoped = ProtocolPattern.Text("Hi");
+            scoped.Source = "uart-rx";
+            var wrongScope = ProtocolPattern.Text("Hi");
+            wrongScope.Source = "banana";
+            SelfTest.Check(ProtocolMatcher.Find(database, scoped).Count == 1
+                && ProtocolMatcher.Find(database, wrongScope).Count == 0,
+                "search: the source scope filters streams (uart-rx vs banana)");
+            SelfTest.Check(ProtocolMatcher.FindNext(database, ProtocolPattern.Text("Hi"), 100e-6) == null
+                && ProtocolMatcher.FindNext(database, ProtocolPattern.Text("Hi"), 0.0) != null,
+                "trigger: FindNext arms after a time — 'Hi' only exists at t=0");
+            ProtocolMatch next = ProtocolMatcher.FindNext(database, ProtocolPattern.Parse("45 4E 46"), 300e-6);
+            SelfTest.Check(next != null && Near(next.StartSeconds, 330e-6),
+                "trigger: FindNext finds 'ENF' at 330 us when armed at 300 us",
+                next == null ? "no match" : "start " + next.StartSeconds.ToString("F6", CultureInfo.InvariantCulture));
+            SelfTest.Check(ProtocolMatcher.Find(database, ProtocolPattern.Text("Hi"), 200e-6, null).Count == 0,
+                "search: the time window filters by event start ('Hi' starts at 0)");
+
+            // ---- synthetic streams: breaks and interleaving ----------------
+            UnifiedCapture synthetic = new UnifiedCapture();
+            synthetic.AddEvent(0.0, "decode", "synth", "0x01").Lane = 0;
+            synthetic.AddEvent(1.0, "decode", "synth", "no byte here").Lane = 0;
+            synthetic.AddEvent(2.0, "decode", "synth", "0x03").Lane = 0;
+            var synthDb = new EventDatabase(synthetic);
+            SelfTest.Check(ProtocolMatcher.Find(synthDb, ProtocolPattern.Parse("01 03")).Count == 0
+                && ProtocolMatcher.Find(synthDb, ProtocolPattern.Parse("01")).Count == 1
+                && ProtocolMatcher.Find(synthDb, ProtocolPattern.Parse("03")).Count == 1,
+                "search: an event without a byte BREAKS the sequence (01 zz 03 never spans)");
+            UnifiedCapture interleaved = new UnifiedCapture();
+            interleaved.AddEvent(0.0, "decode", "synth", "0x0A").Lane = 0;
+            interleaved.AddEvent(1.0, "decode", "synth", "0x0B").Lane = 1;
+            interleaved.AddEvent(2.0, "decode", "synth", "0x0C").Lane = 0;
+            var interDb = new EventDatabase(interleaved);
+            SelfTest.Check(ProtocolMatcher.Find(interDb, ProtocolPattern.Parse("0A 0C")).Count == 0
+                && ProtocolMatcher.Find(interDb, ProtocolPattern.Parse("0B")).Count == 1,
+                "search: a stream is CONSECUTIVE events of one (source, lane) — interleaving breaks it");
+
+            // ==================================================================
+            SelfTest.Section("Protocols/auto-detect (A6)");
+
+            List<ProtocolGuess> uartGuesses = ProtocolAutoDetect.Detect(logic);
+            ProtocolGuess uartGuess = uartGuesses.Count > 0 ? uartGuesses[0] : null;
+            SelfTest.Check(uartGuess != null && uartGuess.Protocol == "UART"
+                && (int)uartGuess.Suggested["lane"] == 0
+                && Near((double)uartGuess.Suggested["baud"], 100000.0)
+                && (long)uartGuess.Suggested["standard-baud"] == 100000
+                && uartGuess.Confidence >= 0.9,
+                "auto-detect: the UART lane is recognised (baud 100000 exact, standard 100000)",
+                uartGuess == null ? "no guesses" : uartGuess.Summary);
+
+            LogicCapture pwmLogic = new LogicCapture(BuildPwmWords(100, 25, 10, 1), 1000000.0, 4);
+            ProtocolGuess pwmGuess = null;
+            bool pwmUartLeak = false;
+            foreach (ProtocolGuess guess in ProtocolAutoDetect.Detect(pwmLogic))
+            {
+                if (guess.Protocol == "PWM" && (int)guess.Suggested["lane"] == 1) pwmGuess = guess;
+                if (guess.Protocol == "UART" && (int)guess.Suggested["lane"] == 1) pwmUartLeak = true;
+            }
+            SelfTest.Check(pwmGuess != null && Near((double)pwmGuess.Suggested["frequency-hz"], 10000.0)
+                && Math.Abs((double)pwmGuess.Suggested["duty"] - 0.25) < 0.01 && !pwmUartLeak,
+                "auto-detect: PWM recognised (10 kHz, duty 0.25) and the periodic lane is NOT also UART",
+                pwmGuess == null ? "no PWM guess" : pwmGuess.Summary);
+
+            LogicCapture mixedLogic = new LogicCapture(
+                CombineWords(BuildUartWords(message, 10, 0), BuildPwmWords(100, 25, 10, 5)),
+                1000000.0, 8);
+            bool mixedUart = false, mixedPwm = false;
+            foreach (ProtocolGuess guess in ProtocolAutoDetect.Detect(mixedLogic))
+            {
+                if (guess.Protocol == "UART" && (int)guess.Suggested["lane"] == 0) mixedUart = true;
+                if (guess.Protocol == "PWM" && (int)guess.Suggested["lane"] == 5) mixedPwm = true;
+            }
+            SelfTest.Check(mixedUart && mixedPwm,
+                "auto-detect: a mixed capture reports BOTH (UART on D0, PWM on D5)");
+
+            LogicCapture i2cLogic = new LogicCapture(BuildI2cWords(2, 3), 1000000.0, 4);
+            ProtocolGuess i2cGuess = null;
+            foreach (ProtocolGuess guess in ProtocolAutoDetect.Detect(i2cLogic))
+            {
+                if (guess.Protocol == "I2C" && (int)guess.Suggested["scl-lane"] == 2
+                    && (int)guess.Suggested["sda-lane"] == 3) i2cGuess = guess;
+            }
+            SelfTest.Check(i2cGuess != null && i2cGuess.Confidence >= 0.9,
+                "auto-detect: I2C recognised (SCL=D2, SDA=D3)",
+                i2cGuess == null ? "no I2C guess" : i2cGuess.Summary);
+
+            LogicCapture spiLogic = new LogicCapture(BuildSpiWords(0, 1, 2), 1000000.0, 4);
+            ProtocolGuess spiGuess = null;
+            bool spiUartLeak = false;
+            foreach (ProtocolGuess guess in ProtocolAutoDetect.Detect(spiLogic))
+            {
+                if (guess.Protocol == "SPI" && (int)guess.Suggested["clk-lane"] == 0
+                    && (int)guess.Suggested["cs-lane"] == 1) spiGuess = guess;
+                if (guess.Protocol == "UART") spiUartLeak = true;
+            }
+            List<int> spiData = spiGuess != null && spiGuess.Suggested.ContainsKey("data-lanes")
+                ? (List<int>)spiGuess.Suggested["data-lanes"] : null;
+            SelfTest.Check(spiGuess != null && spiData != null && spiData.Contains(2)
+                && spiGuess.Confidence >= 0.95 && !spiUartLeak,
+                "auto-detect: SPI recognised (CLK=D0, CS=D1, data on D2) and no lane masquerades as UART",
+                spiGuess == null ? "no SPI guess" : spiGuess.Summary);
+
+            SelfTest.Check(ProtocolAutoDetect.Detect(
+                new LogicCapture(new uint[500], 1000000.0, 4)).Count == 0,
+                "auto-detect: an unrecognised (quiet) capture returns an EMPTY list — never a fabricated guess");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { ProtocolAutoDetect.Detect(null); },
+                "auto-detect: a null capture is refused");
+        }
+
+        private static bool Near(double a, double b)
+        {
+            return Math.Abs(a - b) <= 1e-9 * Math.Max(1.0, Math.Abs(b));
+        }
+
+        /// <summary>'Hi ENF' style bytes -> lane levels: start, 8 LSB-first
+        /// data bits, stop, one idle bit (spb samples each).</summary>
+        private static uint[] BuildUartWords(byte[] bytes, int spb, int lane)
+        {
+            var levels = new List<bool>();
+            foreach (byte value in bytes)
+            {
+                levels.Add(false);
+                for (int bit = 0; bit < 8; bit++) levels.Add((value >> bit & 1) != 0);
+                levels.Add(true);
+                levels.Add(true);
+            }
+            uint[] words = new uint[levels.Count];
+            for (int i = 0; i < words.Length; i++)
+            {
+                if (levels[i]) words[i] |= (uint)(1 << lane);
+            }
+            return words;
+        }
+
+        private static uint[] BuildPwmWords(int period, int highSamples, int cycles, int lane)
+        {
+            uint[] words = new uint[period * cycles];
+            for (int i = 0; i < words.Length; i++)
+            {
+                if (i % period < highSamples) words[i] |= (uint)(1 << lane);
+            }
+            return words;
+        }
+
+        /// <summary>An I2C-looking pair: idle, START, 0x50 + ack, 0xAA +
+        /// ack, STOP (half-bit = 1 sample here; edge alignment is what the
+        /// detector reads).</summary>
+        private static uint[] BuildI2cWords(int sclLane, int sdaLane)
+        {
+            var scl = new List<bool>();
+            var sda = new List<bool>();
+            Action<int, bool, bool> add = delegate(int count, bool clock, bool data)
+            {
+                for (int i = 0; i < count; i++) { scl.Add(clock); sda.Add(data); }
+            };
+            add(2, true, true);
+            add(1, true, false);
+            foreach (byte value in new byte[] { 0x50, 0xAA })
+            {
+                for (int bit = 7; bit >= 0; bit--)
+                {
+                    bool level = (value >> bit & 1) != 0;
+                    add(1, false, level);
+                    add(1, true, level);
+                }
+                add(1, false, false);
+                add(1, true, false);
+            }
+            add(1, true, true);
+            add(2, true, true);
+            uint[] words = new uint[scl.Count];
+            for (int i = 0; i < words.Length; i++)
+            {
+                if (scl[i]) words[i] |= (uint)(1 << sclLane);
+                if (sda[i]) words[i] |= (uint)(1 << sdaLane);
+            }
+            return words;
+        }
+
+        /// <summary>Mode-0-looking SPI: CS low through two 8-pulse clock
+        /// bursts, MOSI toggling exactly on the falling clock edges.</summary>
+        private static uint[] BuildSpiWords(int clkLane, int csLane, int mosiLane)
+        {
+            const int Half = 5, Pulses = 8, Bursts = 2, Idle = 100;
+            var words = new List<uint>();
+            bool mosi = false;
+            for (int b = 0; b < Bursts; b++)
+            {
+                words.Add(PackSpi(false, false, mosi, clkLane, csLane, mosiLane));
+                for (int pulse = 0; pulse < Pulses; pulse++)
+                {
+                    for (int h = 0; h < Half; h++)
+                    {
+                        words.Add(PackSpi(false, false, mosi, clkLane, csLane, mosiLane));
+                    }
+                    for (int h = 0; h < Half; h++)
+                    {
+                        words.Add(PackSpi(true, false, mosi, clkLane, csLane, mosiLane));
+                    }
+                    mosi = !mosi;
+                }
+                for (int h = 0; h < Half; h++)
+                {
+                    words.Add(PackSpi(false, false, mosi, clkLane, csLane, mosiLane));
+                }
+                words.Add(PackSpi(false, true, mosi, clkLane, csLane, mosiLane));
+                for (int i = 0; i < Idle; i++)
+                {
+                    words.Add(PackSpi(false, true, mosi, clkLane, csLane, mosiLane));
+                }
+            }
+            return words.ToArray();
+        }
+
+        private static uint PackSpi(bool clock, bool chipSelect, bool data,
+            int clkLane, int csLane, int dataLane)
+        {
+            uint word = 0;
+            if (clock) word |= 1u << clkLane;
+            if (chipSelect) word |= 1u << csLane;
+            if (data) word |= 1u << dataLane;
+            return word;
+        }
+
+        /// <summary>OR two lane sets into one capture; the SHORTER one
+        /// holds its last level (no phantom trailing edge).</summary>
+        private static uint[] CombineWords(uint[] first, uint[] second)
+        {
+            int count = Math.Max(first.Length, second.Length);
+            uint[] words = new uint[count];
+            for (int i = 0; i < count; i++)
+            {
+                uint a = i < first.Length ? first[i] : first[first.Length - 1];
+                uint b = i < second.Length ? second[i] : second[second.Length - 1];
+                words[i] = a | b;
+            }
+            return words;
+        }
+    }
+
 }

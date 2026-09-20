@@ -154,6 +154,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Devices/acquisition border (E2.1)", DeviceBackendTests.Run);
             RunCase("Devices/stream bridge (R115)", DeviceBridgeTests.Run);
             RunCase("Automation/SCPI engine (E2.4)", ScpiTests.Run);
+            RunCase("Protocols/search + auto-detect (E2.5)", ProtocolTests.Run);
 
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite) run under the same per-case crash guard.

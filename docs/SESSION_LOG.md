@@ -2814,6 +2814,18 @@ ENF's console session confirmed: *IDN? correct (7x), `jklj` → -113 correct, ba
 No new checks (output format only) — expected stays **1217/0**. Static 31/31, verify71 green (tag → R116d).
 
 ---
+
+## Session 3.149 — 2026-09-20 — "R117: 2.5 core — protocol search/trigger + auto-detect (A6)"
+
+**2.4 closed (green 1217/0 + card passed). Decision: 2.5 — fully verifiable without hardware (2.6 H7 bring-up waits on the board).**
+
+1. **`Capture/ProtocolMatcher.cs`** — byte-sequence search over the Event DB's decoded streams (consecutive same-(source,lane) events; label-without-byte breaks the run; overlaps reported; time windows) + `FindNext` as the trigger primitive (arms against what has been decoded; live streaming re-arm honestly deferred to 2.6+).
+2. **`Signals/ProtocolAutoDetect.cs`** — the A6 delta: ranked guesses with suggested config. The detection ORDER is the contract (PWM claims its lane -> I2C pairs -> SPI claims clock/CS/data -> UART last on unclaimed lanes), because synchronous data lanes are all-integer-multiples by construction and would masquerade as UART. Three design catches caught at the drawing board, before any run: (a) my first I2C coherence formula was VACUOUS (every SDA edge is either data-on-low or start/stop — coherence was always 1.0; the real discriminators are the data-on-low fraction >= 75% and framing rarity <= 20%); (b) a high-frequency-fraction threshold could not separate a busy I2C SDA from a single-burst CS (the exact math: 0.405 vs a 0.3 gate) — the physical rule that works: a real CS has NO edges strictly inside its burst; (c) UART-after-claiming, not UART-first.
+3. Fixtures spec-built: 'Hi ENF' @ 100 kbaud (decodes + searches), PWM 10 kHz/25%, an I2C-looking pair (START, 0x50+ack, 0xAA+ack, STOP), mode-0-looking SPI (two bursts, CS framing, MOSI on falling edges), a mixed capture, a quiet one. Machine count BEFORE the commit message: 24. Static 31/31, verify71 green (tag → R117). **Expected: 1241/0.**
+
+**Next session should:** ENF's run (card R117: self-test only — this round is core-only; the LA search box + auto-detect panel follow the next green run). Then 2.6 (the H7 wire) when the board is on the bench.
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

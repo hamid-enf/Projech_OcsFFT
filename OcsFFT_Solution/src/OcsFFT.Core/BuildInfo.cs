@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.Core
     public static class BuildInfo
     {
         /// <summary>Human-readable build tag — shown in the UI and the self-test header.</summary>
-        public const string Tag = "R116d · 2026-09-20 · self-test FAILURES block · compact paste-back";
+        public const string Tag = "R117 · 2026-09-20 · E2.5 protocol search/trigger + auto-detect (A6)";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
