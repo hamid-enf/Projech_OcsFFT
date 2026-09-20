@@ -2946,6 +2946,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.162 — 2026-09-20 — "R123b confirmed + the کاربرد question"
+
+**ENF confirmed catch #27 fixed on the machine:** mask `0, 100u, -0.1, 0.1` → `FAIL — 242 of 251 in-mask samples OUT (first @ 0.000001 s, 0.138 V)` — the designed verdict, no freeze, RAM stable; other channels similar (demo amplitudes); the `foo` plain-language refusal also confirmed. The self-test run (1322/0) is still pending. ENF asked twice what the mask is FOR — answered with the concrete scenario table (overshoot/settling/ripple/inrush/logic windows, multi-segment gap example); a plain-language hint ships in the deck since R123b, the docs should carry the scenario table too (done: ROADMAP note).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
