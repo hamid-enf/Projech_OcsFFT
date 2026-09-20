@@ -17,6 +17,13 @@
 //
 // Goldens were mirrored in Python BEFORE this file (three fixtures:
 // in-phase, 60-degree lag, 30 % third-harmonic distortion).
+//
+// R130b (catch #32): the harmonic/THD extraction is VOLTAGE-REFERENCED —
+// the line defines the fundamental. The current's own dominant component
+// may be a HARMONIC (I3 > I1 happens on real rectifier/LED loads); the
+// spectrum engine's peak-pick is a display heuristic, never a metrology
+// reference. Every order is read at k = h x f0(binWidth) on BOTH
+// channels directly from the transform bins.
 // =====================================================================
 
 using System;
@@ -129,26 +136,70 @@ namespace Enf.OcsFFT.Core.Power
                 Irms = irms,
                 ApparentVa = s,
                 ActiveW = p,
-                PowerFactor = s > 0 ? p / s : 0.0,
-                VoltageThdPercent = vs.ThdPercent,
-                CurrentThdPercent = @is.ThdPercent
+                PowerFactor = s > 0 ? p / s : 0.0
+                // THDs are set below — VOLTAGE-REFERENCED (catch #32)
             };
 
-            // ---- fundamental displacement ---------------------------------
+            // ---- per-order rows: voltage-referenced bin reads ---------------
+            // The line (voltage) defines the fundamental; every order is read
+            // at k = h x f0 / binWidth on BOTH channels straight from the
+            // transform bins. The current's own peak-picked fundamental is
+            // NEVER used for amplitudes (its dominant component may be a
+            // harmonic — catch #32).
+            double v1Rms = 0.0, i1Rms = 0.0, vHarmSq = 0.0, iHarmSq = 0.0;
             double phiRad = 0.0;
-            if (metrics.FundamentalHz > 0 && vs.FundamentalAmplitude > 0
-                && @is.FundamentalAmplitude > 0)
+            for (int order = 1; order <= maxOrder; order++)
             {
-                int k1 = (int)Math.Round(metrics.FundamentalHz / vs.BinWidthHz);
-                if (k1 >= 1 && k1 < vs.Re.Length && k1 < @is.Re.Length)
+                double voltPeak = 0.0, ampPeak = 0.0, rowPhaseRad = 0.0;
+                if (metrics.FundamentalHz > 0)
                 {
-                    double phiV = Math.Atan2(vs.Im[k1], vs.Re[k1]);
-                    double phiI = Math.Atan2(@is.Im[k1], @is.Re[k1]);
-                    phiRad = phiI - phiV;
-                    if (phiRad > Math.PI) phiRad -= 2.0 * Math.PI;
-                    if (phiRad < -Math.PI) phiRad += 2.0 * Math.PI;
+                    int kh = (int)Math.Round(order * metrics.FundamentalHz
+                        / vs.BinWidthHz);
+                    if (kh >= 1 && kh < vs.Re.Length && kh < @is.Re.Length)
+                    {
+                        voltPeak = 2.0 * Math.Sqrt(vs.Re[kh] * vs.Re[kh]
+                            + vs.Im[kh] * vs.Im[kh]) / n;
+                        ampPeak = 2.0 * Math.Sqrt(@is.Re[kh] * @is.Re[kh]
+                            + @is.Im[kh] * @is.Im[kh]) / n;
+                        if (voltPeak > 0 && ampPeak > 0)
+                        {
+                            double phV = Math.Atan2(vs.Im[kh], vs.Re[kh]);
+                            double phI = Math.Atan2(@is.Im[kh], @is.Re[kh]);
+                            rowPhaseRad = phI - phV;
+                            if (rowPhaseRad > Math.PI) rowPhaseRad -= 2.0 * Math.PI;
+                            if (rowPhaseRad < -Math.PI) rowPhaseRad += 2.0 * Math.PI;
+                            if (order == 1) phiRad = rowPhaseRad;
+                        }
+                    }
                 }
+                double voltRms = voltPeak / Math.Sqrt(2.0);
+                double ampRms = ampPeak / Math.Sqrt(2.0);
+                if (order == 1)
+                {
+                    v1Rms = voltRms;
+                    i1Rms = ampRms;
+                }
+                else
+                {
+                    vHarmSq += voltRms * voltRms;
+                    iHarmSq += ampRms * ampRms;
+                }
+                metrics.Harmonics.Add(new PowerHarmonicRow
+                {
+                    Order = order,
+                    FrequencyHz = order * metrics.FundamentalHz,
+                    VoltsRms = voltRms,
+                    AmpsRms = ampRms,
+                    Watts = voltPeak * ampPeak / 2.0 * Math.Cos(rowPhaseRad),
+                    PhaseDeg = rowPhaseRad * 180.0 / Math.PI
+                });
             }
+
+            // ---- THD (voltage-referenced) + displacement ---------------------
+            metrics.VoltageThdPercent = v1Rms > 0
+                ? 100.0 * Math.Sqrt(vHarmSq) / v1Rms : 0.0;
+            metrics.CurrentThdPercent = i1Rms > 0
+                ? 100.0 * Math.Sqrt(iHarmSq) / i1Rms : 0.0;
             metrics.PhaseDeg = phiRad * 180.0 / Math.PI;
             metrics.DisplacementFactor = Math.Cos(phiRad);
 
@@ -157,41 +208,6 @@ namespace Enf.OcsFFT.Core.Power
             // by convention — its non-active power IS the distortion D).
             double qMagnitude = Math.Sqrt(Math.Max(0.0, s * s - p * p));
             metrics.NonActiveVar = Math.Sin(-phiRad) < -1e-12 ? -qMagnitude : qMagnitude;
-
-            // ---- per-order rows --------------------------------------------
-            for (int order = 1; order <= maxOrder; order++)
-            {
-                double voltPeak = order == 1
-                    ? vs.FundamentalAmplitude
-                    : (order - 2 < vs.HarmonicAmplitudes.Length
-                        ? vs.HarmonicAmplitudes[order - 2] : 0.0);
-                double ampPeak = order == 1
-                    ? @is.FundamentalAmplitude
-                    : (order - 2 < @is.HarmonicAmplitudes.Length
-                        ? @is.HarmonicAmplitudes[order - 2] : 0.0);
-
-                double rowPhaseRad = 0.0;
-                if (metrics.FundamentalHz > 0)
-                {
-                    int kh = (int)Math.Round(order * metrics.FundamentalHz
-                        / vs.BinWidthHz);
-                    if (kh >= 1 && kh < vs.Re.Length && kh < @is.Re.Length)
-                    {
-                        double phV = Math.Atan2(vs.Im[kh], vs.Re[kh]);
-                        double phI = Math.Atan2(@is.Im[kh], @is.Re[kh]);
-                        rowPhaseRad = phI - phV;
-                    }
-                }
-                metrics.Harmonics.Add(new PowerHarmonicRow
-                {
-                    Order = order,
-                    FrequencyHz = order * metrics.FundamentalHz,
-                    VoltsRms = voltPeak / Math.Sqrt(2.0),
-                    AmpsRms = ampPeak / Math.Sqrt(2.0),
-                    Watts = voltPeak * ampPeak / 2.0 * Math.Cos(rowPhaseRad),
-                    PhaseDeg = rowPhaseRad * 180.0 / Math.PI
-                });
-            }
             return metrics;
         }
     }

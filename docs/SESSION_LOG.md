@@ -3040,6 +3040,12 @@ The Power pack's limits gate. The six-order v1 subset grew to the FULL Class A t
 
 ---
 
+## Session 3.177 — 2026-09-21 — "R130b: catch #32 — the line defines the fundamental"
+
+**ENF's run: 1386/4** — all four in the compliance suite. Root cause: a REAL R129 engine bug, not a fixture bug. The fixture's I3 (2.5 A) > I1 (0.707 A RMS) — the spectrum engine's peak-pick crowned 150 Hz as the current's 'fundamental' (a display heuristic) and PowerAnalysis had been reading the current's harmonic amplitudes from that pick: with a harmonic-dominant current every row read ~0 and THD ~0. **Root fix:** the extraction is voltage-referenced — the line defines the fundamental; every order is read at k = h x f0/binWidth from the transform bins of BOTH channels. A Python mirror of the NEW rule verified all four fixtures (A/B/C goldens unchanged — the R129 suite needed no edits; the R130 fixture now reads THD 363.66 %). **Lesson #32: a mirror that computes the INTENDED semantics is not enough — verify the emitter derives its reference the same way; I had checked the THD formula but not where its fundamental came from.** Expected: **1389/0** (count unchanged).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
