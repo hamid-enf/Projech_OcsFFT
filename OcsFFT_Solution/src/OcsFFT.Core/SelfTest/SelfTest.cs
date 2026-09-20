@@ -37,6 +37,13 @@ namespace Enf.OcsFFT.Core
         private static int _failed;
         private static List<string> _failures;
 
+        // R116d (ENF directive): the run-end FAILURES block — only the
+        // failing lines (with their sections and details) so a human can
+        // paste THAT back instead of the whole 1200-line log.
+        private static string _section = "";
+        private static string _failureBlockSection;
+        private static List<string> _failureLines;
+
         /// <summary>
         /// Run the whole core self-test suite. Log lines are streamed to
         /// <paramref name="log"/> (never null-safe: a null delegate is fine).
@@ -74,6 +81,9 @@ namespace Enf.OcsFFT.Core
             _passed = 0;
             _failed = 0;
             _failures = new List<string>();
+            _section = "";
+            _failureBlockSection = null;
+            _failureLines = new List<string>();
 
             _log("ENF OcsFFT — core self-test");
             _log("build " + BuildInfo.Tag);
@@ -165,6 +175,15 @@ namespace Enf.OcsFFT.Core
             };
             _log(new string('=', 60));
             _log("Core self-test — Passed: " + _passed + "   Failed: " + _failed);
+            if (_failed > 0)
+            {
+                // R116d: the compact paste-back block (ENF directive — the
+                // full log costs more tokens than the answer needs).
+                _log(new string('=', 60));
+                _log("FAILURES (" + _failed + ") — copy this block back instead of the whole log");
+                foreach (string line in _failureLines) _log(line);
+                _log(new string('=', 60));
+            }
             return result;
         }
 
@@ -198,7 +217,9 @@ namespace Enf.OcsFFT.Core
             {
                 _failed++;
                 _failures.Add(name);
-                _log("  [FAIL] " + name + (detail == null ? "" : " — " + detail));
+                string line = "  [FAIL] " + name + (detail == null ? "" : " — " + detail);
+                _log(line);
+                RememberFailure(line);
             }
         }
 
@@ -229,13 +250,28 @@ namespace Enf.OcsFFT.Core
         {
             _failed++;
             _failures.Add(name);
-            _log("  [FAIL] " + name + " — " + detail);
+            string line = "  [FAIL] " + name + " — " + detail;
+            _log(line);
+            RememberFailure(line);
         }
 
         public static void Section(string title)
         {
+            _section = title ?? "";
             _log("");
             _log("— " + title);
+        }
+
+        /// <summary>R116d: collect the failure line for the run-end block,
+        /// prefixed by its section header the first time it appears.</summary>
+        private static void RememberFailure(string line)
+        {
+            if (_failureBlockSection != _section)
+            {
+                _failureLines.Add("— " + _section);
+                _failureBlockSection = _section;
+            }
+            _failureLines.Add(line);
         }
     }
 }

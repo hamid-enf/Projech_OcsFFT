@@ -2795,6 +2795,19 @@ Fix: a form mismatch CONTINUES the registration search; -113 only when nothing m
 Static 31/31, verify71 green (tag → R116c), machine count 31. **Expected: 1217/0.**
 
 ---
+
+## Session 3.147 — 2026-09-20 — "R116d: the FAILURES block + the manual-test protocol"
+
+**Two ENF directives, both standing from now on:**
+
+1. **Compact paste-back:** the self-test log now ends with a `FAILURES (n)` block — every failing line with its section header and detail, between two `====` separators. A failing run needs only that block pasted back; a green run needs only "green <n>/0". Implemented in `SelfTest` itself (`RememberFailure` + the run-end block) so every consumer (window, future CLI) gets it automatically. The full log is no longer the unit of communication.
+2. **The manual-test card:** every manual test request comes as a numbered card — exact steps, exact commands, the expected result of each row. Format lives in `docs/MANUAL_TESTS.md` (the current R116d card is in it).
+
+ENF's console session confirmed: *IDN? correct (7x), `jklj` → -113 correct, bare `RUN` → -113 CORRECT SCPI behaviour (the registered command is ACQuire:RUN — headers are hierarchical; the console hint text lists the set).
+
+No new checks (output format only) — expected stays **1217/0**. Static 31/31, verify71 green (tag → R116d).
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
