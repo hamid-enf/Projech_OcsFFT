@@ -161,6 +161,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Automation/Python notebook (E3.4)", PythonNotebookTests.Run);
             RunCase("Exports/MATLAB mat (E3.5)", MatExportTests.Run);
             RunCase("Exports/VCD (E3.5)", VcdExportTests.Run);
+            RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 
             // R113 (E2.2): the registered external sections (Licensing's
             // policy suite) run under the same per-case crash guard.

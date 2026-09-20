@@ -2996,6 +2996,18 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.170 — 2026-09-21 — "R126 confirmed end-to-end + pen 3.6 begins"
+
+**R126 confirmed on ENF's machine: self-test 1346/0 AND the full MAT round-trip** — scipy loaded their real export: CH1/CH2/CH3 + sample_rate 2.5 MHz + t0 = -65.2 µs (the pre-trigger origin travels correctly). ENF has **Vivado 2022.2** (no GTKWave) — the VCD reads in xsim's static-simulation flow; noted for the docs. Pen 3.6 (the IoT power-profiler pack) begins: state classification over current captures, charge/energy integration, the battery-life estimator (avg = sleep + events/day × charge/event ÷ 86400) and the A/B firmware-regression compare — the Otii/Joulescope workflow on our hardware. Core-first (UI window later).
+
+---
+
+## Session 3.171 — 2026-09-21 — "R127: pen 3.6 — the IoT power-profiler core"
+
+**R126 fully confirmed:** self-test 1346/0 + the scipy round-trip on ENF's real 3-channel export (sample_rate 2.5 MHz, t0 = -65.2 µs — the pre-trigger origin travels). ENF runs **Vivado 2022.2** (no GTKWave) — xsim's static-simulation flow reads the VCD. Pen 3.6 CORE: `Core/Power/PowerProfiler.cs` — band classification (unclassified NEVER silently lumped), charge/energy, the battery event model, the A/B regression compare (a rise fails, a decrease always passes; one-sided states reported not judged). 21 checks, every golden Python-mirrored first (fixture: 3 × sleep 10 µA × 0.1 s + 20 mA × 2 ms @ 10 kS/s). Applied this round's own lesson pre-emptively: the `using Enf.OcsFFT.Core.Power;` added BEFORE the compile could miss it; the missing private `Near` copy for the new test class (each suite class carries its own) caught at desk-check; a helper typo (shutambsOk) cleaned. Expected: **1367/0** (= 1346 confirmed + 21). The file-count script prints only Core's share (1182) — the run adds the registered externals; prediction now anchored to the last CONFIRMED run.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

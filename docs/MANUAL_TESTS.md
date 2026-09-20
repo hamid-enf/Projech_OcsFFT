@@ -13,7 +13,13 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R126 (E3.5: VCD + MAT exports, ~4 minutes)
+## Current card — R127 (E3.6 core: self-test only)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1367/0" (21 new power-profiler checks) |
+
+## Previous card — R126 (E3.5: confirmed — self-test 1346/0 + the scipy MAT round-trip on ENF's real export; VCD untried in Vivado yet)
 
 | # | Action | Expected |
 |---|--------|----------|

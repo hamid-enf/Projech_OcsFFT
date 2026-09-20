@@ -18,6 +18,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Power;
 using Enf.OcsFFT.Core.Automation;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
@@ -11350,6 +11351,194 @@ steps:
     }
 
 
+
+
+    // ====================================================================
+    // E3.6 (R127): the IoT power-profiler pack — state classification,
+    // charge/energy, battery life, A/B regression. Every golden is the
+    // Python mirror's output (computed BEFORE the code, catch #22):
+    // 3060 samples, 6 segments, 123 uC total, mean 401.96 uA,
+    // 405.9 uJ @ 3.3 V, avg 1.0347222e-5 A, life 4026.8456 days.
+    // ====================================================================
+
+    internal static class PowerProfilerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Power/IoT profiler (E3.6)");
+
+            // ---- the mirrored fixture --------------------------------------
+            // 3 x (sleep 10 uA x 0.1 s + active 20 mA x 2 ms) @ 10 kS/s
+            const double fs = 10000.0;
+            var amps = new List<double>();
+            for (int cycle = 0; cycle < 3; cycle++)
+            {
+                for (int i = 0; i < 1000; i++) amps.Add(10e-6);
+                for (int i = 0; i < 20; i++) amps.Add(20e-3);
+            }
+            var bands = new[]
+            {
+                new PowerBand("sleep", 0.0, 100e-6),
+                new PowerBand("active", 1e-3, 100e-3)
+            };
+            PowerProfile profile = PowerProfiler.Analyze(amps.ToArray(), fs, bands, 3.3);
+
+            PowerStateStats sleep = StateOf(profile, "sleep");
+            PowerStateStats active = StateOf(profile, "active");
+            SelfTest.Check(profile.SampleCount == 3060
+                && Near(profile.DurationSeconds, 0.306)
+                && profile.Segments.Count == 6 && profile.States.Count == 2
+                && profile.UnclassifiedCount == 0,
+                "power: the fixture profiles into 2 states / 6 segments (0.306 s)");
+            SelfTest.Check(sleep != null && sleep.SampleCount == 3000
+                && Near(sleep.DurationSeconds, 0.3) && Near(sleep.MeanAmps, 10e-6)
+                && Near(sleep.ChargeCoulombs, 3e-6) && sleep.SegmentCount == 3,
+                "power: sleep — 3000 samples, 0.3 s, mean 10 uA, charge 3 uC");
+            SelfTest.Check(active != null && active.SampleCount == 60
+                && Near(active.DurationSeconds, 0.006) && Near(active.MeanAmps, 20e-3)
+                && Near(active.ChargeCoulombs, 120e-6) && active.SegmentCount == 3,
+                "power: active — 60 samples, 6 ms, mean 20 mA, charge 120 uC");
+            SelfTest.Check(Near(profile.TotalChargeCoulombs, 123e-6)
+                && Near(profile.MeanAmps, 0.00040196078431372555),
+                "power: total charge 123 uC, mean current 401.96 uA (the mirrored golden)");
+            SelfTest.Check(Near(profile.EnergyJoules, 0.0004059),
+                "power: energy at 3.3 V = 405.9 uJ");
+            PowerSegment burst = profile.Segments[1];
+            SelfTest.Check(burst.State == "active" && burst.StartIndex == 1000
+                && burst.EndIndexInclusive == 1019 && Near(burst.DurationSeconds, 0.002),
+                "power: the second segment is the first burst (samples 1000..1019, 2 ms)");
+
+            // ---- unclassified: a spike outside every band ------------------
+            var spiked = new List<double>(amps);
+            spiked.Add(5.0);   // 5 A — outside both bands
+            PowerProfile spikedProfile = PowerProfiler.Analyze(spiked.ToArray(), fs, bands, 0.0);
+            PowerStateStats spikedActive = StateOf(spikedProfile, "active");
+            SelfTest.Check(spikedProfile.UnclassifiedCount == 1
+                && Near(spikedProfile.UnclassifiedChargeCoulombs, 5.0 / fs)
+                && spikedActive != null && spikedActive.SampleCount == 60,
+                "power: a sample outside every band is unclassified — counted, never silently lumped");
+
+            // ---- shunt conversion -------------------------------------------
+            double[] shuntAmps = PowerProfiler.FromShunt(new[] { 0.02, 0.04 }, 2.0);
+            SelfTest.Check(shuntAmps.Length == 2 && Near(shuntAmps[0], 0.01)
+                && Near(shuntAmps[1], 0.02),
+                "power: shunt conversion (V / ohms)");
+
+            // ---- plain-language refusals -------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    PowerProfiler.Analyze(amps.ToArray(), fs, new[]
+                    {
+                        new PowerBand("a", 0.0, 0.01), new PowerBand("b", 0.005, 1.0)
+                    }, 0.0);
+                },
+                "power: overlapping bands are refused (a sample must belong to one state)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { PowerProfiler.Analyze(amps.ToArray(), fs, new PowerBand[0], 0.0); },
+                "power: an empty band set is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var withNaN = new[] { 1e-3, double.NaN };
+                    PowerProfiler.Analyze(withNaN, fs, bands, 0.0);
+                },
+                "power: a NaN sample is refused (a profile must be finite)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { PowerProfiler.Analyze(amps.ToArray(), 0.0, bands, 0.0); },
+                "power: a non-positive sample rate is refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { PowerProfiler.FromShunt(new[] { 0.02 }, 0.0); },
+                "power: a non-positive shunt resistance is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { PowerProfiler.Analyze(new double[0], fs, bands, 0.0); },
+                "power: an empty capture is refused");
+
+            // ---- battery life (the event model) ------------------------------
+            double avg = BatteryLife.AverageCurrent(10e-6, 100, 300e-6);
+            SelfTest.Check(Near(avg, 1.0347222222222223e-05),
+                "power: avg = sleep + events/day x charge/event / 86400 (10 uA + 100 x 300 uC)");
+            SelfTest.Check(Near(BatteryLife.EstimateDays(1000.0, avg), 4026.8456375838928),
+                "power: a 1000 mAh cell lasts 4026.85 days at that average");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { BatteryLife.EstimateDays(0.0, avg); },
+                "power: a non-positive capacity is refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { BatteryLife.EstimateDays(1000.0, 0.0); },
+                "power: a non-positive average current is refused");
+
+            // ---- A/B regression compare ----------------------------------------
+            PowerProfile worse = PowerProfiler.Analyze(Scaled(amps, "active", 1.5).ToArray(),
+                fs, bands, 0.0);
+            PowerCompareResult regression = PowerCompare.Compare(profile, worse, 20.0);
+            PowerCompareRow activeRow = RowOf(regression, "active");
+            SelfTest.Check(activeRow != null && Near(activeRow.DeltaPercent, 50.0)
+                && !activeRow.Pass && !regression.OverallPassed,
+                "power: +50 % active current vs 20 % tolerance = a REGRESSION (FAIL)");
+            PowerProfile better = PowerProfiler.Analyze(Scaled(amps, "active", 1.1).ToArray(),
+                fs, bands, 0.0);
+            PowerCompareResult ok = PowerCompare.Compare(profile, better, 20.0);
+            SelfTest.Check(ok.OverallPassed && RowOf(ok, "active") != null
+                && Near(RowOf(ok, "active").DeltaPercent, 10.0),
+                "power: +10 % vs 20 % tolerance passes (row +10.0 %)");
+            PowerProfile extra = PowerProfiler.Analyze(WithExtraState(amps, fs, bands).ToArray(),
+                fs, WithTx(bands), 0.0);
+            PowerCompareResult oneSided = PowerCompare.Compare(profile, extra, 20.0);
+            SelfTest.Check(oneSided.CandidateOnlyStates == 1 && oneSided.BaselineOnlyStates == 0
+                && !oneSided.OverallPassed,
+                "power: a state that appears on one side only is reported, not judged silently");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-12 * Math.Max(1.0, Math.Abs(expected));
+        }
+
+        private static PowerStateStats StateOf(PowerProfile profile, string name)
+        {
+            foreach (PowerStateStats row in profile.States)
+            {
+                if (row.State == name) return row;
+            }
+            return null;
+        }
+
+        private static PowerCompareRow RowOf(PowerCompareResult result, string name)
+        {
+            foreach (PowerCompareRow row in result.Rows)
+            {
+                if (row.State == name) return row;
+            }
+            return null;
+        }
+
+        /// <summary>Scale one state's samples (the A/B variants).</summary>
+        private static List<double> Scaled(List<double> source, string state, double factor)
+        {
+            var result = new List<double>(source.Count);
+            foreach (double value in source)
+            {
+                bool inState = state == "sleep" ? value < 1e-4 : value > 1e-3;
+                result.Add(inState ? value * factor : value);
+            }
+            return result;
+        }
+
+        private static List<double> WithExtraState(List<double> source, double fs, PowerBand[] bands)
+        {
+            // append a 5 mA run — a "tx" state the baseline never had
+            var result = new List<double>(source);
+            for (int i = 0; i < 10; i++) result.Add(5e-3);
+            return result;
+        }
+
+        private static PowerBand[] WithTx(PowerBand[] bands)
+        {
+            var withTx = new List<PowerBand>(bands);
+            withTx.Add(new PowerBand("tx", 4e-3, 6e-3));
+            return withTx.ToArray();
+        }
+    }
 
     // ====================================================================
     // E3.5 (R126): the exports — MAT (the MATLAB Level-5 writer, verified
