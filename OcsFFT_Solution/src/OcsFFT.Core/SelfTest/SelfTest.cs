@@ -162,6 +162,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Exports/MATLAB mat (E3.5)", MatExportTests.Run);
             RunCase("Exports/VCD (E3.5)", VcdExportTests.Run);
             RunCase("Power/AC analysis (E4.1)", PowerAnalysisTests.Run);
+            RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 
             // R113 (E2.2): the registered external sections (Licensing's

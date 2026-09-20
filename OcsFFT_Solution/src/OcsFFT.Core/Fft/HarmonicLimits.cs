@@ -116,18 +116,44 @@ namespace Enf.OcsFFT.Core.Fft
             return _limits.TryGetValue(order, out value) ? value : (double?)null;
         }
 
-        /// <summary>The v1 built-in: IEC 61000-3-2 Class A, the six pinned
-        /// odd harmonics H3..H13 (amperes). The full 15..39 table and the
-        /// other classes land with the power pack (E3.6) — a documented
-        /// subset, never a silent approximation.</summary>
+        /// <summary>The FULL IEC 61000-3-2 Class A table, H2..H40 in
+        /// amperes (the classic 230 V EN values, verified against the
+        /// EPSMA/emcfastpass guides): odd H3..H13 pinned (2.30/1.14/0.77/
+        /// 0.40/0.33/0.21), odd H15..H39 = 2.25/n, even H2/H4/H6 =
+        /// 1.08/0.43/0.30, even H8..H40 = 1.84/n (that is 0.23 x 8/n).
+        /// NOTE the honest scope: this evaluates the steady-state block —
+        /// the formal IEC 61000-4-7 measurement apparatus (200 ms windows,
+        /// 1.5 s smoothing) is NOT emulated; Classes C/D are power/PF
+        /// dependent and land with the power-pack window, as does the
+        /// (230/Vnom) scaling of the newer editions.</summary>
         public static HarmonicLimitTable Iec61000_3_2_ClassA()
         {
-            return new HarmonicLimitTable("IEC 61000-3-2 Class A (H3-H13, v1 subset)",
-                new Dictionary<int, double>
-                {
-                    { 3, 2.30 }, { 5, 1.14 }, { 7, 0.77 },
-                    { 9, 0.40 }, { 11, 0.33 }, { 13, 0.21 }
-                });
+            var limits = new Dictionary<int, double>();
+            limits[2] = 1.08;
+            limits[4] = 0.43;
+            limits[6] = 0.30;
+            for (int h = 8; h <= 40; h += 2) limits[h] = 1.84 / h;
+            limits[3] = 2.30;
+            limits[5] = 1.14;
+            limits[7] = 0.77;
+            limits[9] = 0.40;
+            limits[11] = 0.33;
+            limits[13] = 0.21;
+            for (int h = 15; h <= 39; h += 2) limits[h] = 2.25 / h;
+            return new HarmonicLimitTable("IEC 61000-3-2 Class A (H2-H40)", limits);
+        }
+
+        /// <summary>Class B (portable tools): the Class A limits x 1.5
+        /// (IEC 61000-3-2 Table 1 note).</summary>
+        public static HarmonicLimitTable Iec61000_3_2_ClassB()
+        {
+            HarmonicLimitTable classA = Iec61000_3_2_ClassA();
+            var limits = new Dictionary<int, double>();
+            foreach (KeyValuePair<int, double> entry in classA.LimitsOfAll())
+            {
+                limits[entry.Key] = 1.5 * entry.Value;
+            }
+            return new HarmonicLimitTable("IEC 61000-3-2 Class B (Class A x 1.5)", limits);
         }
     }
 

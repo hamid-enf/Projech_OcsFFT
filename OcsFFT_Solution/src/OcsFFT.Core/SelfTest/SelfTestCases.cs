@@ -11024,31 +11024,35 @@ namespace Enf.OcsFFT.Core
 
             // ---- harmonic limit lines -------------------------------------
             HarmonicLimitTable classA = HarmonicLimitTable.Iec61000_3_2_ClassA();
-            SelfTest.Check(classA.OrderCount == 6
+            SelfTest.Check(classA.OrderCount == 39
                 && Near(classA.LimitOf(3).Value, 2.30) && Near(classA.LimitOf(5).Value, 1.14)
                 && Near(classA.LimitOf(7).Value, 0.77) && Near(classA.LimitOf(9).Value, 0.40)
                 && Near(classA.LimitOf(11).Value, 0.33) && Near(classA.LimitOf(13).Value, 0.21)
-                && !classA.LimitOf(15).HasValue,
-                "limits: the IEC 61000-3-2 Class A v1 subset pins H3..H13 (2.30/1.14/0.77/0.40/0.33/0.21)",
+                && Near(classA.LimitOf(15).Value, 0.15) && Near(classA.LimitOf(8).Value, 0.23)
+                && Near(classA.LimitOf(40).Value, 0.046) && Near(classA.LimitOf(2).Value, 1.08),
+                "limits: the FULL IEC 61000-3-2 Class A table (H2-H40): odd 15-39 = 2.25/n, even 8-40 = 1.84/n",
                 classA.Name);
 
             var passing = new Dictionary<int, double> { { 3, 1.00 }, { 5, 1.14 }, { 7, 0.77 } };
             HarmonicGateResult pass = HarmonicGate.Evaluate(classA, passing);
-            SelfTest.Check(pass.Passed && pass.FailingCount == 0 && pass.Verdicts.Count == 6
-                && CountStatus(pass, LimitStatus.NotMeasured) == 3,
+            SelfTest.Check(pass.Passed && pass.FailingCount == 0 && pass.Verdicts.Count == 39
+                && CountStatus(pass, LimitStatus.NotMeasured) == 36,
                 "limits: on-the-limit values PASS (inclusive); unmeasured table orders are NotMeasured, never failures",
                 pass.FailingCount + " failing, " + CountStatus(pass, LimitStatus.NotMeasured) + " not measured");
 
             var failing = new Dictionary<int, double> { { 3, 1.0 }, { 5, 1.5 }, { 7, 0.2 } };
             HarmonicGateResult fail = HarmonicGate.Evaluate(classA, failing);
             SelfTest.Check(!fail.Passed && fail.FailingCount == 1 && fail.FirstFailingOrder == 5
-                && fail.Verdicts[0].Order == 3 && fail.Verdicts[5].Order == 13,
+                && fail.Verdicts[0].Order == 2 && fail.Verdicts[5].Order == 7,
                 "limits: H5 = 1.5 A fails against 1.14 (first failing order 5); verdicts ascend by order",
                 fail.FirstFailingOrder.HasValue ? fail.FirstFailingOrder.Value.ToString(CultureInfo.InvariantCulture) : "none");
 
             var nanMeasured = new Dictionary<int, double> { { 3, double.NaN } };
             HarmonicGateResult nanResult = HarmonicGate.Evaluate(classA, nanMeasured);
-            SelfTest.Check(nanResult.Verdicts[0].Status == LimitStatus.NotMeasured && nanResult.Passed,
+            HarmonicVerdict nanH3 = nanResult.Verdicts.Find(
+                delegate(HarmonicVerdict v) { return v.Order == 3; });
+            SelfTest.Check(nanH3 != null && nanH3.Status == LimitStatus.NotMeasured
+                && nanResult.Passed,
                 "limits: a NaN measurement is NotMeasured (honest), not a failure");
 
             HarmonicLimitTable custom = new HarmonicLimitTable("custom H2",
@@ -11353,6 +11357,107 @@ steps:
 
 
 
+
+    // ====================================================================
+    // E4.1 (R130): the compliance gate — PowerMetrics vs the standard
+    // limit tables. Goldens are the Python mirror's output (computed
+    // BEFORE the code): a 50 Hz block with designed currents (I2 = 0.3,
+    // I3 = 2.5, I5 = 0.5, I17 = 0.15 A RMS) vs the full Class A table
+    // -> 2 failures (H3, H17), 20 NotMeasured (orders beyond the
+    // analysis range); vs Class B (x 1.5) every measured order passes.
+    // ====================================================================
+
+    internal static class PowerComplianceTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Power/compliance gate (E4.1)");
+
+            // ---- the tables ---------------------------------------------
+            HarmonicLimitTable classA = HarmonicLimitTable.Iec61000_3_2_ClassA();
+            HarmonicLimitTable classB = HarmonicLimitTable.Iec61000_3_2_ClassB();
+            SelfTest.Check(classB.OrderCount == 39
+                && Near(classB.LimitOf(3).Value, 3.45)
+                && Near(classB.LimitOf(17).Value, 0.1985294117647059),
+                "compliance: Class B is the full Class A table x 1.5 (H3 3.45 A, H17 0.1985 A)");
+
+            // ---- the fixture: a 50 Hz block with designed harmonics -------
+            const int n = 1024;
+            const double fs = 5120.0;
+            var theta = new double[n];
+            for (int i = 0; i < n; i++) theta[i] = 2.0 * Math.PI * 10.0 * i / n;
+            var volts = new double[n];
+            var amps = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                volts[i] = Math.Sin(theta[i]);
+                amps[i] = Math.Sin(theta[i])
+                    + 0.3 * Math.Sqrt(2.0) * Math.Sin(2.0 * theta[i])
+                    + 2.5 * Math.Sqrt(2.0) * Math.Sin(3.0 * theta[i])
+                    + 0.5 * Math.Sqrt(2.0) * Math.Sin(5.0 * theta[i])
+                    + 0.15 * Math.Sqrt(2.0) * Math.Sin(17.0 * theta[i]);
+            }
+            PowerMetrics metrics = PowerAnalysis.Analyze(volts, amps, fs, 20);
+
+            // ---- vs Class A: two failures, twenty honestly not measured ----
+            HarmonicGateResult a = PowerCompliance.EvaluateCurrent(metrics, classA);
+            SelfTest.Check(a.Verdicts.Count == 39 && !a.Passed && a.FailingCount == 2
+                && a.FirstFailingOrder == 3 && CountNotMeasured(a) == 20,
+                "compliance: vs Class A — H3 and H17 fail (first failing 3); orders 21..40 are NotMeasured, never failures");
+            SelfTest.Check(Verdict(a, 2) != null && Verdict(a, 2).Status == LimitStatus.Pass
+                && Verdict(a, 3) != null && Verdict(a, 3).Status == LimitStatus.Fail
+                && Near(Verdict(a, 3).Measured, 2.5)
+                && Verdict(a, 5) != null && Verdict(a, 5).Status == LimitStatus.Pass
+                && Verdict(a, 17) != null && Verdict(a, 17).Status == LimitStatus.Fail
+                && Near(Verdict(a, 17).Measured, 0.15),
+                "compliance: the verdicts read back (H2 0.3<=1.08 pass, H3 2.5>2.30 fail, H5 pass, H17 0.15>0.1324 fail)");
+
+            // ---- vs Class B: the same current passes -----------------------
+            HarmonicGateResult b = PowerCompliance.EvaluateCurrent(metrics, classB);
+            SelfTest.Check(b.Passed && b.FailingCount == 0,
+                "compliance: vs Class B (x 1.5) the same current passes (H3 2.5 <= 3.45)");
+
+            // ---- the THD gate ------------------------------------------------
+            SelfTest.Check(Near(metrics.CurrentThdPercent, 363.6619309193637),
+                "compliance: the fixture's current THD = 363.66 % (the mirrored golden)");
+            SelfTest.Check(PowerCompliance.EvaluateCurrentThd(metrics, 365.0) == LimitStatus.Pass
+                && PowerCompliance.EvaluateCurrentThd(metrics, 363.0) == LimitStatus.Fail
+                && PowerCompliance.EvaluateCurrentThd(metrics, metrics.CurrentThdPercent) == LimitStatus.Pass,
+                "compliance: the THD gate — 365 % passes, 363 % fails, ON the limit passes (inclusive)");
+
+            // ---- honesty: no fundamental current -> no THD verdict ------------
+            var dcAmps = new double[n];
+            for (int i = 0; i < n; i++) dcAmps[i] = 1.0;
+            PowerMetrics dc = PowerAnalysis.Analyze(volts, dcAmps, fs, 20);
+            SelfTest.Check(PowerCompliance.EvaluateCurrentThd(dc, 5.0) == LimitStatus.NotMeasured,
+                "compliance: a current with no measurable fundamental gets NO THD verdict (NotMeasured, never a silent pass)");
+
+            // ---- refusals -----------------------------------------------------
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { PowerCompliance.EvaluateCurrent(null, classA); },
+                "compliance: null metrics are refused");
+        }
+
+        private static HarmonicVerdict Verdict(HarmonicGateResult result, int order)
+        {
+            return result.Verdicts.Find(delegate(HarmonicVerdict v) { return v.Order == order; });
+        }
+
+        private static int CountNotMeasured(HarmonicGateResult result)
+        {
+            int count = 0;
+            foreach (HarmonicVerdict verdict in result.Verdicts)
+            {
+                if (verdict.Status == LimitStatus.NotMeasured) count++;
+            }
+            return count;
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
 
     // ====================================================================
     // E4.1 (R129): the Power pack — single-phase AC metrology. Goldens are

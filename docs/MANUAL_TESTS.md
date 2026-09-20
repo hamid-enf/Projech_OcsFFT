@@ -13,11 +13,13 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R129 (E4.1 Power pack core: self-test only)
+## Current card — R130 (E4.1 compliance gate: self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1381/0" (14 new AC-power checks) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1389/0" (8 new compliance checks) |
+
+## Previous card — R129 (E4.1 core: confirmed — self-test clean per ENF)
 
 ## Previous card — R128 (E3.6 UI: confirmed on real data — the sine's band charges cancel to ~0, the unclassified row caught the 100 crossing samples, A/B PASS +0 %; self-test 1367/0)
 

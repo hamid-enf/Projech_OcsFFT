@@ -3034,6 +3034,12 @@ Desk-checked the compiler-invisible classes before commit: WaveformMask takes IE
 
 ---
 
+## Session 3.176 — 2026-09-21 — "R130: the compliance gate — full IEC 61000-3-2 A + B wired to the power metrics"
+
+The Power pack's limits gate. The six-order v1 subset grew to the FULL Class A table (H2..H40; odd 15-39 = 2.25/n, even 8-40 = 1.84/n) — **the standard values verified against external guides (EPSMA PFC guide, emcfastpass), never from memory** — plus Class B (= A x 1.5, both sources agree). `PowerCompliance` feeds a PowerMetrics to the existing HarmonicGate untouched (inclusive on-limit pass and NotMeasured semantics inherited). Honest guards: beyond-range table orders read NotMeasured; a current with no measurable fundamental gets NO THD verdict (a 1e-9 relative floor catches DC/noise captures). Scope documented in the code: the formal 61000-4-7 apparatus (200 ms windows, 1.5 s smoothing) is not emulated; Classes C/D are power/PF dependent — they land with the pack window. The four old subset pins were updated in the same breath (catch #25, greped BEFORE the growth — no bite this time). 8 checks, goldens mirrored first (fixture I2 0.3 / I3 2.5 / I5 0.5 / I17 0.15 A RMS: vs A two failures H3+H17 with 20 NotMeasured, vs B all pass, THD 363.66 % with the gate trio 365/363/on-limit). Expected: **1389/0** (= 1381 + 8).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
