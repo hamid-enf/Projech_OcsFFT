@@ -10900,4 +10900,198 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    // ====================================================================
+    // PassFailTests — R119 (E3.1): the time-domain waveform mask (A3) and
+    // the standard harmonic limit lines (D5). Goldens derive from the
+    // documented contracts; every fixture is an explicit array.
+    // ====================================================================
+
+    internal static class PassFailTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Pass/fail engine (E3.1)");
+
+            // ---- mask construction ----------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new WaveformMask(new MaskSegment[0]); },
+                "mask: an empty mask is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new WaveformMask(new[]
+                {
+                    Seg(0.0, 0.002, -1, 1),
+                    Seg(0.001, 0.003, -1, 1)   // overlaps the first
+                });
+            }, "mask: overlapping segments are rejected");
+            WaveformMask touching = new WaveformMask(new[]
+            {
+                Seg(0.0, 0.001, -1, 1),
+                Seg(0.001, 0.002, -0.5, 0.5)
+            });
+            SelfTest.Check(touching.SegmentCount == 2,
+                "mask: touching segments (Start == previous End) are legal");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new WaveformMask(new[] { Seg(0.002, 0.001, -1, 1) }); },
+                "mask: End <= Start is rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new WaveformMask(new[] { Seg(0.0, 0.001, 1, -1) }); },
+                "mask: Max < Min is rejected");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                new WaveformMask(new[] { Seg(0.0, 0.001, double.NaN, 1) });
+            }, "mask: a non-finite bound is rejected");
+
+            // ---- the main fixture: A [0,1ms]x[-1,1], gap, B [2,3ms]x[-0.5,0.5]
+            WaveformMask mask = new WaveformMask(new[]
+            {
+                Seg(0.0, 0.001, -1.0, 1.0),
+                Seg(0.002, 0.003, -0.5, 0.5)
+            });
+            // fs 10 kHz, 30 samples: i0..10 inside A (i10 at A's INCLUSIVE
+            // end passes), i11..19 the gap (outside), i20 the B start
+            // boundary (0.5 == Max passes), i21 0.75 FAILS (first), i22..29
+            // in B with i26 -0.6 FAILING and i29 0.5 == Max passing.
+            // (The Python mirror caught the original 18/2/10 — i10 is NOT
+            // in the gap: A's end is inclusive. Catch #22 discipline.)
+            double[] wave = new double[30];
+            double[] head = { 0.9, -0.9, 0, 0.5, -0.5, 0.99, -0.99, 0.3, -0.3, 0.1 };
+            for (int i = 0; i < 10; i++) wave[i] = head[i];
+            for (int i = 10; i < 20; i++) wave[i] = 0.0;   // the gap
+            wave[20] = 0.5;
+            wave[21] = 0.75;
+            double[] tail = { 0.1, -0.1, 0.25, -0.25, -0.6, -0.49, 0.0, 0.5 };
+            for (int k = 0; k < 8; k++) wave[22 + k] = tail[k];
+
+            WaveformMaskResult main = mask.Evaluate(wave, 10000.0, 0.0);
+            SelfTest.Check(main.PassCount == 19 && main.FailCount == 2 && main.OutsideCount == 9
+                && !main.Passed,
+                "mask: exact accounting — 19 pass / 2 fail / 9 outside (the inclusive segment end; gaps never judged; value==Max passes)",
+                main.PassCount + "/" + main.FailCount + "/" + main.OutsideCount);
+            SelfTest.Check(main.FirstFailure != null
+                && Near(main.FirstFailure.TimeSeconds, 0.0021)
+                && main.FirstFailure.SampleIndex == 21
+                && Near(main.FirstFailure.Value, 0.75)
+                && main.Failures.Count == 2,
+                "mask: the first failure is exact (t=2.1 ms, index 21, 0.75 V) and the list carries both",
+                main.FirstFailure == null ? "none" : main.FirstFailure.SampleIndex.ToString(CultureInfo.InvariantCulture));
+
+            // ---- boundary ownership ---------------------------------------
+            double[] boundaryWave = new double[11];
+            boundaryWave[10] = 0.9;   // t = 1 ms: the shared A|B boundary
+            WaveformMaskResult boundary = touching.Evaluate(boundaryWave, 10000.0, 0.0);
+            SelfTest.Check(boundary.PassCount == 11 && boundary.FailCount == 0,
+                "mask: a sample at a shared boundary belongs to the EARLIER segment (0.9 vs [-1,1] passes, not [-0.5,0.5])",
+                boundary.PassCount + "/" + boundary.FailCount);
+            double[] endWave = new double[31];
+            endWave[30] = 0.4;   // t = 3 ms: the last segment's End
+            WaveformMaskResult end = mask.Evaluate(endWave, 10000.0, 0.0);
+            SelfTest.Check(end.OutsideCount == 9 && end.PassCount == 22 && end.FailCount == 0,
+                "mask: the last segment's End is INCLUSIVE (t=End is judged — 22 pass / 9 gap-outside; an exclusive end would say 21/10)",
+                end.PassCount + "/" + end.OutsideCount);
+
+            // ---- NaN policies ---------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                mask.Evaluate(new double[] { 0.0, double.NaN, 0.0 }, 10000.0, 0.0);
+            }, "mask: a NaN sample INSIDE a segment is a hard error (never judged)");
+            double[] gapNan = new double[16];
+            gapNan[15] = double.NaN;   // t = 1.5 ms: in the gap
+            WaveformMaskResult gapResult = mask.Evaluate(gapNan, 10000.0, 0.0);
+            SelfTest.Check(gapResult.OutsideCount == 5 && gapResult.FailCount == 0,
+                "mask: a NaN sample in a gap is never evaluated (outside, no throw)");
+
+            // ---- the failure cap ------------------------------------------
+            WaveformMask capMask = new WaveformMask(new[] { Seg(0.0, 1.0, -1.0, 1.0) });
+            double[] alwaysFail = new double[5000];
+            for (int i = 0; i < alwaysFail.Length; i++) alwaysFail[i] = 2.0;
+            WaveformMaskResult capped = capMask.Evaluate(alwaysFail, 5000.0, 0.0);
+            SelfTest.Check(capped.FailCount == 5000 && capped.Failures.Count == WaveformMask.FailureCap
+                && capped.FirstFailure.SampleIndex == 0,
+                "mask: the failure list is capped at 4096 — FailCount stays the truth (5000)",
+                capped.Failures.Count + " of " + capped.FailCount);
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { mask.Evaluate(null, 10000.0, 0.0); },
+                "mask: null samples are rejected");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { mask.Evaluate(wave, 0.0, 0.0); },
+                "mask: a non-positive sample rate is rejected");
+
+            // ---- harmonic limit lines -------------------------------------
+            HarmonicLimitTable classA = HarmonicLimitTable.Iec61000_3_2_ClassA();
+            SelfTest.Check(classA.OrderCount == 6
+                && Near(classA.LimitOf(3).Value, 2.30) && Near(classA.LimitOf(5).Value, 1.14)
+                && Near(classA.LimitOf(7).Value, 0.77) && Near(classA.LimitOf(9).Value, 0.40)
+                && Near(classA.LimitOf(11).Value, 0.33) && Near(classA.LimitOf(13).Value, 0.21)
+                && !classA.LimitOf(15).HasValue,
+                "limits: the IEC 61000-3-2 Class A v1 subset pins H3..H13 (2.30/1.14/0.77/0.40/0.33/0.21)",
+                classA.Name);
+
+            var passing = new Dictionary<int, double> { { 3, 1.00 }, { 5, 1.14 }, { 7, 0.77 } };
+            HarmonicGateResult pass = HarmonicGate.Evaluate(classA, passing);
+            SelfTest.Check(pass.Passed && pass.FailingCount == 0 && pass.Verdicts.Count == 6
+                && CountStatus(pass, LimitStatus.NotMeasured) == 3,
+                "limits: on-the-limit values PASS (inclusive); unmeasured table orders are NotMeasured, never failures",
+                pass.FailingCount + " failing, " + CountStatus(pass, LimitStatus.NotMeasured) + " not measured");
+
+            var failing = new Dictionary<int, double> { { 3, 1.0 }, { 5, 1.5 }, { 7, 0.2 } };
+            HarmonicGateResult fail = HarmonicGate.Evaluate(classA, failing);
+            SelfTest.Check(!fail.Passed && fail.FailingCount == 1 && fail.FirstFailingOrder == 5
+                && fail.Verdicts[0].Order == 3 && fail.Verdicts[5].Order == 13,
+                "limits: H5 = 1.5 A fails against 1.14 (first failing order 5); verdicts ascend by order",
+                fail.FirstFailingOrder.HasValue ? fail.FirstFailingOrder.Value.ToString(CultureInfo.InvariantCulture) : "none");
+
+            var nanMeasured = new Dictionary<int, double> { { 3, double.NaN } };
+            HarmonicGateResult nanResult = HarmonicGate.Evaluate(classA, nanMeasured);
+            SelfTest.Check(nanResult.Verdicts[0].Status == LimitStatus.NotMeasured && nanResult.Passed,
+                "limits: a NaN measurement is NotMeasured (honest), not a failure");
+
+            HarmonicLimitTable custom = new HarmonicLimitTable("custom H2",
+                new Dictionary<int, double> { { 2, 0.05 } });
+            SelfTest.Check(!HarmonicGate.Evaluate(custom,
+                new Dictionary<int, double> { { 2, 0.06 } }).Passed
+                && HarmonicGate.Evaluate(custom,
+                new Dictionary<int, double> { { 2, 0.05 } }).Passed,
+                "limits: a custom table works — 0.06 fails, 0.05 on the limit passes");
+
+            SelfTest.Check(HarmonicGate.EvaluateThd(5.0, 4.9) == LimitStatus.Pass
+                && HarmonicGate.EvaluateThd(5.0, 5.0) == LimitStatus.Pass
+                && HarmonicGate.EvaluateThd(5.0, 5.1) == LimitStatus.Fail
+                && HarmonicGate.EvaluateThd(5.0, double.NaN) == LimitStatus.NotMeasured,
+                "limits: the IEEE-519 style THD gate — 4.9% and 5.0% pass, 5.1% fails, NaN is NotMeasured");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { HarmonicGate.EvaluateThd(0.0, 1.0); },
+                "limits: a non-positive THD limit is rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new HarmonicLimitTable(" ", new Dictionary<int, double> { { 3, 1.0 } }); },
+                "limits: a blank table name is rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new HarmonicLimitTable("x", new Dictionary<int, double> { { 0, 1.0 } }); },
+                "limits: order 0 is rejected");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new HarmonicLimitTable("x", new Dictionary<int, double> { { 3, 0.0 } }); },
+                "limits: a non-positive limit is rejected");
+        }
+
+        private static int CountStatus(HarmonicGateResult result, LimitStatus status)
+        {
+            int count = 0;
+            foreach (HarmonicVerdict verdict in result.Verdicts)
+            {
+                if (verdict.Status == status) count++;
+            }
+            return count;
+        }
+
+        private static MaskSegment Seg(double start, double end, double min, double max)
+        {
+            return new MaskSegment { StartSeconds = start, EndSeconds = end, MinValue = min, MaxValue = max };
+        }
+
+        private static bool Near(double a, double b)
+        {
+            return Math.Abs(a - b) < 1e-9;
+        }
+    }
+
 }

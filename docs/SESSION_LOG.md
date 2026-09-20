@@ -2848,6 +2848,19 @@ Re-derivation discipline (catch #21): after the fixes, the WHOLE chain was re-mi
 **Card R118 shipped in MANUAL_TESTS.** Next: 2.6 (the H7 wire bring-up — EOS frame, real transport) when the board is on the bench, or E3 (pass/fail gates + report + Python SDK) as the software path.
 
 ---
+
+## Session 3.152 — 2026-09-20 — "R119: E3.1 — the pass/fail engine (waveform mask + limit lines)"
+
+**Decision: Epoch 3 opens (2.6 H7 still waits on the board). A FOURTH sandbox reset hit at round start — same signature, same one-command recovery, zero loss.**
+
+1. **`Signals/WaveformMask.cs`** — the A3 time-domain envelope: non-overlapping (touching legal) segments, both ends and both bounds INCLUSIVE, gaps legal and never judged, NaN-inside is a hard error, failure list capped at 4096 with FailCount the truth.
+2. **`Fft/HarmonicLimits.cs`** — the D5 limit lines: per-order tables (IEC 61000-3-2 Class A H3..H13 as an HONEST v1 subset — the 15..39 orders/classes/per-kW normalisation documented as landing with E3.6, never silently approximated) + the IEEE-519-style THD gate; NaN/absent orders are NotMeasured, never silent passes.
+3. **The catch-#22 discipline paid for itself BEFORE any run:** the pre-commit Python mirror of the fixtures caught TWO wrong goldens in my own test — (a) the main counts 18/2/10 ignored that A's END is inclusive (i10 at t=1ms is judged, not gap: 19/2/9), and (b) the End-inclusivity fixture used the touching mask, which has no gap at all (the mirror said 21/0/0). Both fixtures redesigned and mirror-verified. Mirror the fixture, ALWAYS.
+4. Machine count BEFORE the commit message: 25. Static 31/31, verify71 green (tag → R119). **Expected: 1266/0.**
+
+**Next session should:** ENF's run (card R119: self-test only). Then the 3.1 UI adoption (scope mask editor + FFT limit bars) or 3.2 (YAML test sequences).
+
+---
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
