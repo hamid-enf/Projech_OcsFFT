@@ -947,6 +947,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.LogicAnalyzerWindow(profile);
                 case WorkbenchInstruments.TestSequences:
                     return new Enf.OcsFFT.App.Views.TestSequenceWindow();
+                case WorkbenchInstruments.PowerProfiler:
+                    return new Enf.OcsFFT.App.Views.PowerProfilerWindow();
                 default:
                     return null;   // the console lives in this window
             }
@@ -1014,6 +1016,13 @@ namespace Enf.OcsFFT.App
             // R122 (E3.2/E3.3 UI): the YAML ATE workbench — validate, run,
             // inspect every step, save the self-contained HTML report.
             ShowInstrument(WorkbenchInstruments.TestSequences);
+        }
+
+        private void OnPowerProfiler(object sender, RoutedEventArgs e)
+        {
+            // R128 (E3.6 UI): the IoT power-profiler workbench — states,
+            // battery life, firmware A/B power regression.
+            ShowInstrument(WorkbenchInstruments.PowerProfiler);
         }
 
         private void OnOscilloscope(object sender, RoutedEventArgs e)
