@@ -13,11 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R144c (catch #39: the object[] fix, self-test only)
+## Current card — R145 (E4.4 UI: the Lab Player, ~6 minutes)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1486**/0" (the 6 checks that passed + the round-trip + the 8 that never ran) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | The rail gains a "Lab Player" row (15 instruments) |
+| 2 | Instruments → **Lab _Player…** → **Load lab…** `docs\fixtures\rlc_lab.enflab` | The step list: 5 rows (1 instruction, 2 questions, 2 measurements); the instruction text shows; status "Lab loaded — 5 step(s)" |
+| 3 | Step 2 → pick **"equal magnitude, opposite phase"** → Next; step 3 → pick **"1.0"** → Next; step 4 → type **0.700** → Next; step 5 → type **440** | Navigation works; the measurement steps show the unit + "±1 % / ±0.5 % of the reference" notes (never the expected value) |
+| 4 | **Submit answers** | Verdicts: Info / Pass / Pass / Pass / **Fail**; Score line: **"Score: 40 / 60 · 66.67 % · Pass 3 · Fail 1 · NotAnswered 0"**; selecting step 5 now shows the red hint **"Hint: Q = V x I x sin(phi)."** |
+| 5 | *(optional)* Reopen step 4, clear the box, Submit again | Its verdict flips to **NotAnswered** and the score drops — unanswered is never a silent zero-fail |
+| 6 | **Tools → Run self-test…** | `Failed: 0` → reply "green **1486**/0" (pure UI round — count unchanged) |
+
+## Previous card — R144c (confirmed green by ENF — 1486/0)
 
 ## Previous card — R143 (the CAN pack's closing bridge; awaiting its green number)
 

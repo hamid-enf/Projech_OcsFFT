@@ -62,6 +62,7 @@
                 <MenuItem Header="3-_Phase &amp; Efficiency — sequence · unbalance · dq · eta…" Click="OnPolyPhase" />
                 <MenuItem Header="Motor _Analyzer — RPM · orders · probe…" Click="OnMotor" />
                 <MenuItem Header="CAN _Analyzer — DBC · decode · log…" Click="OnCan" />
+                <MenuItem Header="Lab _Player — course mode · graded labs…" Click="OnLabPlayer" />
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Stop all auto-repeats" Click="OnStopAllAutoSend" InputGestureText="Ctrl+Shift+S" />

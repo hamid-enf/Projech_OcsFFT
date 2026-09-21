@@ -41,6 +41,7 @@ namespace Enf.OcsFFT.Core
         public const string PolyPhase = "poly-phase";
         public const string Motor = "motor";
         public const string Can = "can";
+        public const string LabPlayer = "lab-player";
 
         /// <summary>One rail entry.</summary>
         public sealed class Instrument
@@ -72,6 +73,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(PolyPhase, "3-Phase & Efficiency"),
             new Instrument(Motor, "Motor Analyzer"),
             new Instrument(Can, "CAN Analyzer"),
+            new Instrument(LabPlayer, "Lab Player"),
         };
 
         public static bool IsKnown(string id)

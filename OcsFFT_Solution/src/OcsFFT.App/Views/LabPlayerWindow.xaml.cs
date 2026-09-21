@@ -1,0 +1,341 @@
+﻿// =====================================================================
+// ENF OcsFFT - App / Views / LabPlayerWindow.xaml.cs
+// ---------------------------------------------------------------------------
+// R145 (E4.4, the Education pack UI): the student workbench - load a lab
+// (.enflab via LabTemplate), step through it (instruction text / choice
+// radios / measurement entry with unit + tolerance), submit, and read the
+// graded card (verdicts, score, hints for failed measurements AFTER
+// grading - the hint never leaks before submission). Unanswered steps
+// read NotAnswered, never a silent zero. English-only (R110).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Enf.OcsFFT.Core.Education;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class LabPlayerWindow : Window
+    {
+        private LabTemplate _lab;
+        private LabAnswer[] _answers;
+        private int _index = -1;
+        private bool _graded;
+        private LabGrade _grade;
+
+        public LabPlayerWindow()
+        {
+            InitializeComponent();
+        }
+
+        // ---- loading ------------------------------------------------------
+
+        private void OnLoadLab(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Load the lab assignment",
+                Filter = "ENF lab (*.enflab)|*.enflab|JSON (*.json)|*.json|All files (*.*)|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            string text;
+            try
+            {
+                text = File.ReadAllText(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Cannot read the file - " + ex.Message, FailBrush);
+                return;
+            }
+            LabTemplate lab;
+            try
+            {
+                lab = LabTemplate.Load(text);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("INVALID LAB - " + ex.Message, FailBrush);
+                return;
+            }
+            _lab = lab;
+            _answers = new LabAnswer[lab.Steps.Count];
+            _graded = false;
+            _grade = null;
+            LabNameText.Text = lab.Name;
+            LabDescText.Text = lab.Description;
+            StepList.Items.Clear();
+            for (int i = 0; i < lab.Steps.Count; i++)
+            {
+                StepList.Items.Add(new StepRow
+                {
+                    Num = (i + 1).ToString(CultureInfo.InvariantCulture),
+                    Kind = lab.Steps[i].Kind,
+                    Prompt = ShortPrompt(lab.Steps[i].Prompt),
+                    Verdict = ""
+                });
+            }
+            SetStatus("Lab loaded - " + lab.Steps.Count + " step(s). Work through them, "
+                + "then Submit answers.", PassBrush);
+            _index = -1;
+            SelectStep(0);
+        }
+
+        private static string ShortPrompt(string prompt)
+        {
+            if (prompt == null) return "";
+            return prompt.Length <= 48 ? prompt
+                : prompt.Substring(0, 48) + "…";
+        }
+
+        // ---- step rendering -----------------------------------------------
+
+        private void SelectStep(int index)
+        {
+            if (_lab == null || index < 0 || index >= _lab.Steps.Count) return;
+            _index = index;
+            StepList.SelectedIndex = index;
+            ShowStep();
+        }
+
+        private void OnStepSelected(object sender, SelectionChangedEventArgs e)
+        {
+            if (StepList.SelectedItem == null) return;
+            int wanted = StepList.SelectedIndex;
+            if (wanted != _index)
+            {
+                if (!CommitCurrent()) return;
+                _index = wanted;
+                ShowStep();
+            }
+        }
+
+        private void ShowStep()
+        {
+            LabStep step = _lab.Steps[_index];
+            PromptText.Text = "Step " + (_index + 1) + " of " + _lab.Steps.Count
+                + "  ·  " + step.Kind + (step.Kind == "instruction" ? ""
+                    : "  ·  " + step.Points.ToString("0.#",
+                        CultureInfo.InvariantCulture) + " point(s)");
+            AnswerPanel.Children.Clear();
+
+            if (step.Kind == "instruction")
+            {
+                AnswerPanel.Children.Add(new TextBlock
+                {
+                    Text = step.Prompt,
+                    TextWrapping = TextWrapping.Wrap,
+                    FontSize = 12.5,
+                    Margin = new Thickness(0, 4, 0, 0)
+                });
+            }
+            else if (step.Kind == "question")
+            {
+                for (int i = 0; i < step.Choices.Count; i++)
+                {
+                    var radio = new RadioButton
+                    {
+                        Content = step.Choices[i],
+                        GroupName = "q" + _index.ToString(CultureInfo.InvariantCulture),
+                        Margin = new Thickness(0, 4, 0, 0),
+                        Tag = i
+                    };
+                    if (_answers[_index] != null
+                        && _answers[_index].ChoiceIndex == i)
+                    {
+                        radio.IsChecked = true;
+                    }
+                    AnswerPanel.Children.Add(radio);
+                }
+            }
+            else
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                var box = new TextBox
+                {
+                    MinWidth = 140,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Name = "ValueBox"
+                };
+                if (_answers[_index] != null
+                    && _answers[_index].MeasuredValue.HasValue)
+                {
+                    box.Text = _answers[_index].MeasuredValue.Value.ToString("0.###",
+                        CultureInfo.InvariantCulture);
+                }
+                row.Children.Add(box);
+                row.Children.Add(new TextBlock
+                {
+                    Text = string.IsNullOrEmpty(step.Unit) ? "" : " " + step.Unit,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(6, 0, 0, 0)
+                });
+                AnswerPanel.Children.Add(row);
+                AnswerPanel.Children.Add(new TextBlock
+                {
+                    Text = "Accepted within ±" + step.TolerancePercent.ToString("0.###",
+                        CultureInfo.InvariantCulture) + " % of the reference"
+                        + (step.TolerancePercent == 0 ? " (exact match)." : "."),
+                    FontSize = 10.5,
+                    Margin = new Thickness(0, 6, 0, 0),
+                    Foreground = DimBrush
+                });
+            }
+
+            // after grading: show the hint on a FAILED measurement
+            if (_graded && _grade != null && _grade.Rows[_index].Verdict == "Fail"
+                && step.Kind == "measurement" && !string.IsNullOrEmpty(step.Hint))
+            {
+                AnswerPanel.Children.Add(new TextBlock
+                {
+                    Text = "Hint: " + step.Hint,
+                    FontSize = 11,
+                    Margin = new Thickness(0, 10, 0, 0),
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = FailBrush
+                });
+            }
+        }
+
+        /// <summary>Persist the visible widgets into the answer slot.
+        /// Returns false (with a red status) on an invalid number.</summary>
+        private bool CommitCurrent()
+        {
+            if (_lab == null || _index < 0) return true;
+            LabStep step = _lab.Steps[_index];
+            if (step.Kind == "question")
+            {
+                int? picked = null;
+                foreach (object child in AnswerPanel.Children)
+                {
+                    var radio = child as RadioButton;
+                    if (radio != null && radio.IsChecked == true)
+                    {
+                        picked = (int)radio.Tag;
+                        break;
+                    }
+                }
+                _answers[_index] = picked.HasValue
+                    ? new LabAnswer { ChoiceIndex = picked } : null;
+            }
+            else if (step.Kind == "measurement")
+            {
+                string typed = null;
+                foreach (object child in AnswerPanel.Children)
+                {
+                    var row = child as StackPanel;
+                    if (row == null) continue;
+                    foreach (object part in row.Children)
+                    {
+                        var box = part as TextBox;
+                        if (box != null) { typed = box.Text; break; }
+                    }
+                    if (typed != null) break;
+                }
+                if (string.IsNullOrWhiteSpace(typed))
+                {
+                    _answers[_index] = null;
+                }
+                else
+                {
+                    double value;
+                    if (!double.TryParse(typed.Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out value)
+                        || double.IsNaN(value) || double.IsInfinity(value))
+                    {
+                        SetStatus("INVALID - enter a number (got '" + typed.Trim()
+                            + "') or leave the box empty.", FailBrush);
+                        return false;
+                    }
+                    _answers[_index] = new LabAnswer { MeasuredValue = value };
+                }
+            }
+            return true;
+        }
+
+        // ---- navigation ------------------------------------------------------
+
+        private void OnPrevious(object sender, RoutedEventArgs e)
+        {
+            if (!CommitCurrent()) return;
+            if (_index > 0) SelectStep(_index - 1);
+        }
+
+        private void OnNext(object sender, RoutedEventArgs e)
+        {
+            if (!CommitCurrent()) return;
+            if (_lab != null && _index < _lab.Steps.Count - 1) SelectStep(_index + 1);
+        }
+
+        // ---- grading -----------------------------------------------------------
+
+        private void OnSubmit(object sender, RoutedEventArgs e)
+        {
+            if (_lab == null)
+            {
+                SetStatus("Load a lab first.", FailBrush);
+                return;
+            }
+            if (!CommitCurrent()) return;
+            try
+            {
+                _grade = LabGrader.Grade(_lab, _answers);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("INVALID - " + ex.Message, FailBrush);
+                return;
+            }
+            _graded = true;
+            for (int i = 0; i < StepList.Items.Count; i++)
+            {
+                var row = (StepRow)StepList.Items[i];
+                row.Verdict = _grade.Rows[i].Verdict;
+            }
+            StepList.Items.Refresh();
+            string percent = double.IsNaN(_grade.PercentScore) ? "no graded steps"
+                : _grade.PercentScore.ToString("0.##", CultureInfo.InvariantCulture) + " %";
+            ScoreText.Text = "Score: " + _grade.EarnedPoints.ToString("0.#",
+                CultureInfo.InvariantCulture) + " / " + _grade.TotalPoints.ToString("0.#",
+                CultureInfo.InvariantCulture) + "  ·  " + percent
+                + "  ·  Pass " + _grade.PassCount
+                + "  ·  Fail " + _grade.FailCount
+                + "  ·  NotAnswered " + _grade.NotAnsweredCount;
+            SetStatus("Graded. Select a step to review; failed measurements show "
+                + "their hints.", PassBrush);
+            ShowStep();
+        }
+
+        // ---- status -------------------------------------------------------------
+
+        private void SetStatus(string text, SolidColorBrush brush)
+        {
+            StatusText.Text = text;
+            StatusText.Foreground = brush ?? StatusText.Foreground;
+        }
+
+        private static readonly SolidColorBrush PassBrush = MakeBrush(0x1B, 0x5E, 0x20);
+        private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
+        private static readonly SolidColorBrush DimBrush = MakeBrush(0x77, 0x77, 0x77);
+
+        private static SolidColorBrush MakeBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        private sealed class StepRow
+        {
+            public string Num { get; set; }
+            public string Kind { get; set; }
+            public string Verdict { get; set; }
+            public string Prompt { get; set; }
+        }
+    }
+}

@@ -3196,6 +3196,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.203 — 2026-09-21 — "R145: the Lab Player — the student workbench"
+
+**R144c confirmed green (1486/0).** The Education UI: `LabPlayerWindow` — load (.enflab), the step list with verdicts, the current-step panel (radios / measurement entry with unit + tolerance note; the expected value never displayed), Previous/Next/Submit, the graded Score line, and hints that unlock for failed measurements only AFTER submission. The shipped fixture `docs/fixtures/rlc_lab.enflab` (no hand-typing — the .dbc lesson applied; mirrored first: the 5 steps + the 40/60 student session). Instrument 15, pin 14 → 15 same breath. Honest disclosure in the tooltip: the lab file is plain JSON — exam files stay on the instructor's machine. Expected: **1486/0** unchanged. Remaining in the pack: the auto-filled HTML report (reuses HtmlReport) + course-mode lock-down.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

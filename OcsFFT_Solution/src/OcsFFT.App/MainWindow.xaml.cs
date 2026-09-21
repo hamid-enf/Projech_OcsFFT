@@ -957,6 +957,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.MotorAnalyzerWindow();
                 case WorkbenchInstruments.Can:
                     return new Enf.OcsFFT.App.Views.CanAnalyzerWindow();
+                case WorkbenchInstruments.LabPlayer:
+                    return new Enf.OcsFFT.App.Views.LabPlayerWindow();
                 default:
                     return null;   // the console lives in this window
             }
@@ -1024,6 +1026,12 @@ namespace Enf.OcsFFT.App
             // R122 (E3.2/E3.3 UI): the YAML ATE workbench — validate, run,
             // inspect every step, save the self-contained HTML report.
             ShowInstrument(WorkbenchInstruments.TestSequences);
+        }
+
+        private void OnLabPlayer(object sender, RoutedEventArgs e)
+        {
+            // R145 (E4.4): the student workbench - labs, grading, hints.
+            ShowInstrument(WorkbenchInstruments.LabPlayer);
         }
 
         private void OnCan(object sender, RoutedEventArgs e)
