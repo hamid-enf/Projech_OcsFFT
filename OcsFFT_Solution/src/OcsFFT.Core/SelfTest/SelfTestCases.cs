@@ -18,6 +18,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Motor;
 using Enf.OcsFFT.Core.Power;
 using Enf.OcsFFT.Core.Automation;
 using Enf.OcsFFT.Core.Devices;
@@ -11358,6 +11359,109 @@ steps:
 
 
 
+
+    // ====================================================================
+    // E4.2 (R137): the Motor pack opens \u2014 tachometer RPM + steady-state
+    // order analysis. Goldens are the Python mirror's output (computed
+    // BEFORE the code): the 1920 RPM fixture (4 PPR @ 4096 Hz, 127 honest
+    // edges, 31 complete revolutions) and the order rows (1/3/5 with
+    // phases +90/0/+60; the non-synchronous 137 Hz probe reads 0.4 and
+    // never leaks into an order slot).
+    // ====================================================================
+
+    internal static class MotorTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Motor/tach + orders (E4.2)");
+
+            const int n = 4096;
+            const double fs = 4096.0;
+            // tach: 128 Hz square (16 high / 16 low) = 32 rev/s @ 4 PPR
+            var tach = new double[n];
+            for (int i = 0; i < n; i++) tach[i] = (i % 32) < 16 ? 1.0 : 0.0;
+
+            // ---- edges + the RPM profile -----------------------------------
+            int[] edges = RpmAnalysis.DetectRisingEdges(tach, 0.2, 0.8);
+            SelfTest.Check(edges.Length == 127 && edges[0] == 32 && edges[1] == 64
+                && edges[2] == 96 && edges[126] == 4064,
+                "tach: 127 rising edges (the tach starts high \u2014 no invented edge at 0; first at 32, last at 4064)");
+            RpmProfile profile = RpmAnalysis.FromEdges(edges, fs, 4);
+            SelfTest.Check(profile.CompleteRevolutions == 31
+                && Near(profile.MeanRpm, 1920.0) && Near(profile.MinRpm, 1920.0)
+                && Near(profile.MaxRpm, 1920.0)
+                && profile.RpmPerRevolution.Length == 31
+                && Near(profile.RpmPerRevolution[30], 1920.0),
+                "tach: 31 complete revolutions, mean = min = max = 1920 RPM");
+            SelfTest.Check(Near(RpmAnalysis.Analyze(tach, fs, 0.2, 0.8, 4).MeanRpm,
+                profile.MeanRpm), "tach: the one-call Analyze matches FromEdges");
+
+            // ---- the vibration signal + orders ------------------------------
+            var signal = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double t = i;
+                signal[i] = 0.3 * Math.Sin(2.0 * Math.PI * 32.0 * t / fs)
+                    + 0.5 * Math.Cos(2.0 * Math.PI * 96.0 * t / fs)
+                    + 0.2 * Math.Sin(2.0 * Math.PI * 160.0 * t / fs + Math.PI / 6.0)
+                    + 0.4 * Math.Sin(2.0 * Math.PI * 137.0 * t / fs)
+                    + 0.1;
+            }
+            double rotationHz = profile.MeanRpm / 60.0;
+            OrderRow[] rows = OrderAnalysis.AmplitudesAtOrders(signal, fs,
+                rotationHz, new[] { 1, 3, 5 });
+            SelfTest.Check(rows.Length == 3 && Near(rows[0].FrequencyHz, 32.0)
+                && Near(rows[1].FrequencyHz, 96.0) && Near(rows[2].FrequencyHz, 160.0),
+                "orders: order N sits at N x rotation (32 / 96 / 160 Hz at 1920 RPM)");
+            SelfTest.Check(Near(rows[0].PeakAmplitude, 0.3000000000000001)
+                && Near(rows[1].PeakAmplitude, 0.4999999999999999)
+                && Near(rows[2].PeakAmplitude, 0.2)
+                && Near(rows[0].RmsAmplitude, 0.2121320343559643)
+                && Near(rows[1].RmsAmplitude, 0.3535533905932737),
+                "orders: the 1x/3x/5x amplitudes read 0.300 / 0.500 / 0.200 (the mirrored goldens)");
+            SelfTest.Check(Near(rows[0].PhaseDeg, 90.00000000000001)
+                && Math.Abs(rows[1].PhaseDeg) < 1e-9
+                && Near(rows[2].PhaseDeg, 59.99999999999928),
+                "orders: phases +90 / 0 / +60 deg (the A*cos(2*pi*f*t - phi) convention)");
+            SelfTest.Check(Near(OrderAnalysis.PeakAmplitudeAt(signal, fs, 137.0),
+                0.4000000000000001),
+                "orders: the non-synchronous 137 Hz probe reads 0.400 \u2014 and never leaks into an order slot");
+
+            // ---- refusals ------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { RpmAnalysis.DetectRisingEdges(tach, 0.8, 0.2); },
+                "tach: hysteresis with low >= high is refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { RpmAnalysis.FromEdges(edges, fs, 0); },
+                "tach: pulses-per-revolution < 1 is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { RpmAnalysis.FromEdges(new[] { 10, 50 }, fs, 4); },
+                "tach: fewer than one complete revolution is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var bad = (double[])tach.Clone();
+                    bad[7] = double.NaN;
+                    RpmAnalysis.DetectRisingEdges(bad, 0.2, 0.8);
+                },
+                "tach: a NaN sample is refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate
+                {
+                    OrderAnalysis.AmplitudesAtOrders(signal, fs, rotationHz,
+                        new[] { 1, 100 });
+                },
+                "orders: order 100 (3200 Hz) is at/above Nyquist \u2014 refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { OrderAnalysis.PeakAmplitudeAt(signal, fs, 0.0); },
+                "orders: a non-positive frequency is refused");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
 
     // ====================================================================
     // E4.1 (R135): Classes C + D \u2014 the measurement-relative limit

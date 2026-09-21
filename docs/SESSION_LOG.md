@@ -3112,6 +3112,12 @@ ENF uploaded the test-status photo to the branch (web upload, commits c4470eb/bc
 
 ---
 
+## Session 3.189 — 2026-09-21 — "R137: the Motor pack opens — tach RPM + orders; count arithmetic corrected"
+
+**R136 confirmed on screen** (every golden exact; the optional over-unity step not run — fine). **ENF: licensing stays parked for now** — it was always the last stage; nothing changes. The Motor pack opener: `Core/Motor/MotorAnalysis.cs` — hysteresis tach edges (no invented edge for a start-high tach; partial trailing revolutions never counted), per-rev RPM, and order amplitudes+phases by direct projection (exact at any frequency; the A·cos(2πft−φ) convention documented) with the arbitrary-frequency probe for non-synchronous components. 13 checks, goldens mirrored first (1920 RPM fixture: 127 edges / 31 revs / mean=min=max=1920; orders 0.300/0.500/0.200 pk, phases +90/0/+60; probe 0.400). **Sandbox reset #10 mid-round** (the same signature as #9: base repo + only this round's untracked files; fetch + reset --hard restored everything, the untracked MotorAnalysis.cs survived, the suite edits re-applied). **Count arithmetic corrected:** the R135/R136 predictions double-applied the +1 (1411 was already a machine total); the anchored chain — 1410 file (R134b confirmed) + 8 + 13 = 1431 file → expected machine **1432/0**.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
