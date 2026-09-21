@@ -3118,6 +3118,12 @@ ENF uploaded the test-status photo to the branch (web upload, commits c4470eb/bc
 
 ---
 
+## Session 3.190 — 2026-09-21 — "R138: the Motor Analyzer window"
+
+The Motor pack UI: `MotorAnalyzerWindow` — tach slot (levels + ppr), vibration slot (orders measured THERE at N×rotation; different sample rates allowed — RPM is physical; documented), the RPM readout (mean/min/max, 'complete of total' revolutions, pulses, rotation Hz + rad/s), the orders table and the non-synchronous probe box. RPM-only path works (no vibration → status says so). Instrument 13; pin 12 -> 13 same breath; R132/R136 layout lessons applied at birth. **Sandbox reset #11 at the very start of the round** (base repo, nothing untracked survived; fetch + reset --hard — the standard two-step). Pure-UI round — 1432/0 expectation unchanged (R137's green number still not reported; the anchor awaits its first confirmation).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

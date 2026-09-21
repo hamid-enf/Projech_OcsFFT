@@ -3079,12 +3079,12 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Instrument catalogue.
             // --------------------------------------------------------------
-            // R122b/R128/R131/R136: the catalogue grew 9 -> 10 (Power
+            // R122b/R128/R131/R136/R138: the catalogue grew 9 -> 10 (Power
             // Profiler) -> 11 (AC Power Analyzer) -> 12 (3-Phase & Efficiency)
-            // — the rail, the menu and the soak tests all iterate dynamically;
-            // this count is the only pinned expectation (grep it whenever a
-            // registry grows — catch #25).
-            SelfTest.CheckEqual(12, WorkbenchInstruments.All.Length, "instrument catalogue has 12 entries");
+            // -> 13 (Motor Analyzer) — the rail, the menu and the soak tests
+            // all iterate dynamically; this count is the only pinned
+            // expectation (grep it whenever a registry grows — catch #25).
+            SelfTest.CheckEqual(13, WorkbenchInstruments.All.Length, "instrument catalogue has 13 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)

@@ -953,6 +953,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.PowerAnalyzerWindow();
                 case WorkbenchInstruments.PolyPhase:
                     return new Enf.OcsFFT.App.Views.PolyPhaseAnalyzerWindow();
+                case WorkbenchInstruments.Motor:
+                    return new Enf.OcsFFT.App.Views.MotorAnalyzerWindow();
                 default:
                     return null;   // the console lives in this window
             }
@@ -1020,6 +1022,12 @@ namespace Enf.OcsFFT.App
             // R122 (E3.2/E3.3 UI): the YAML ATE workbench — validate, run,
             // inspect every step, save the self-contained HTML report.
             ShowInstrument(WorkbenchInstruments.TestSequences);
+        }
+
+        private void OnMotor(object sender, RoutedEventArgs e)
+        {
+            // R138 (E4.2): the tach + order workbench - RPM, orders, probe.
+            ShowInstrument(WorkbenchInstruments.Motor);
         }
 
         private void OnPolyPhase(object sender, RoutedEventArgs e)

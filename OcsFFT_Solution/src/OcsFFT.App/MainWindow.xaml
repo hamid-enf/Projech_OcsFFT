@@ -60,6 +60,7 @@
                 <MenuItem Header="IoT _Power Profiler — states · battery · A/B…" Click="OnPowerProfiler" />
                 <MenuItem Header="AC _Power Analyzer — P/Q/S/PF · harmonics · limits…" Click="OnAcPower" />
                 <MenuItem Header="3-_Phase &amp; Efficiency — sequence · unbalance · dq · eta…" Click="OnPolyPhase" />
+                <MenuItem Header="Motor _Analyzer — RPM · orders · probe…" Click="OnMotor" />
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Stop all auto-repeats" Click="OnStopAllAutoSend" InputGestureText="Ctrl+Shift+S" />

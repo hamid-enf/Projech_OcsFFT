@@ -13,11 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R137 (E4.2 Motor core: self-test only)
+## Current card — R138 (E4.2 UI: the Motor Analyzer, ~6 minutes)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1432**/0" (13 new motor checks; the count arithmetic was re-anchored — the R135/R136 predictions had double-applied the +1) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | The rail gains a "Motor Analyzer" row (13 instruments) |
+| 2 | **Signal Lab** → preset **Pure sine 1 kHz** → **Sample rate = 4096**, the tone: **Frequency = 128, Amplitude = 1, Phase = 0, Shape = square** → **Duration (s) = 1** → Record → Save `tach128.enfcap` | 4,096 samples saved (the tach: 128 pulses/s) |
+| 3 | Same but **Frequency = 32, Shape = sine** → Save `vib32.enfcap` | 4,096 samples saved (order-1 vibration at 1 V peak) |
+| 4 | Instruments → **Motor _Analyzer…** → Load tach… `tach128.enfcap` → Load vibration… `vib32.enfcap` → **Analyze** | mean = min = max **1920 RPM**; revolutions ≈ **31 of 32**; rotation **32 Hz**; orders: order 1 = **32 Hz, 1.00 peak, 707.11 m rms, +90** deg; orders 3/5 ≈ 0 |
+| 5 | probe (Hz) → **64** → **Analyze** | probe line: `64 Hz: ≈ 0 n…` (nothing there — the honest empty probe) |
+| 6 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1432/0" (pure UI round — count unchanged) |
+
+## Previous card — R137 (self-test clean per ENF; the 1432 anchor still awaits its first confirmed number)
 
 ## Previous card — R136 (confirmed by ENF — every 3-phase golden on screen: P 1.5 W, I1 707.11 mA, unbalance 0 %, order ABC, id 707 mA / iq 0; licensing stays parked per ENF)
 
