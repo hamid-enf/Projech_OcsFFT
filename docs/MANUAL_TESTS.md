@@ -13,11 +13,16 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R139b (catch #36: the sparse-fixture fix, self-test only)
+## Current card — R140 (E4.2 UI: the waterfall view, ~5 minutes)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1445**/0" (count unchanged — the failed run's total was already 1445) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch → Instruments → Motor _Analyzer… | A second tab: "Waterfall — the RPM sweep" |
+| 2 | Load tach… `tach128.enfcap` + Load vibration… `vib32.enfcap` (from the R138 card) → **Waterfall tab** → block **1024**, hop **1024** → **Analyze sweep** | "4 block(s), 4 measured, 0 without a tach reference"; the RPM strip ≈ 1905–1935 (flat, with the 1-sample quantization); the heat map: row **o1** four bright columns, rows o3/o5 dark |
+| 3 | Resize the window | Both canvases redraw live (R132's lesson) |
+| 4 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1445/0" (pure UI round — count unchanged) |
+
+## Previous card — R139b (confirmed green by ENF — 1445/0, the +1 rule held even through the failure)
 
 ## Previous card — R138 (confirmed by ENF — and the quantization story: mean 1919.52 = the 1-sample edge quantization, min/max ±15 RPM = the 127/129-sample revolutions, the 189 uV order-3 leakage = the 0.024 Hz detune — every number the honest engine)
 

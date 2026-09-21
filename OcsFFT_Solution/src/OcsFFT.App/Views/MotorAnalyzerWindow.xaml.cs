@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.App.Views
         private double _tachFs;
         private double[] _vibration;
         private double _vibFs;
+        private OrderWaterfallResult _waterfall;
 
         public MotorAnalyzerWindow()
         {
@@ -185,6 +186,223 @@ namespace Enf.OcsFFT.App.Views
                 + rotationHz.ToString("0.###", CultureInfo.InvariantCulture)
                 + " Hz; " + rows.Length + " order(s) measured on the vibration channel.",
                 PassBrush);
+        }
+
+        // ---- the waterfall (the RPM sweep) -----------------------------------
+
+        private void OnAnalyzeSweep(object sender, RoutedEventArgs e)
+        {
+            if (_tach == null || _vibration == null)
+            {
+                SetStatus("The waterfall needs BOTH the tach and the vibration "
+                    + "channel.", FailBrush);
+                return;
+            }
+            if (_tachFs != _vibFs)
+            {
+                SetStatus("INVALID - the waterfall needs both channels on ONE "
+                    + "clock (tach " + FormatValue(_tachFs, "Hz") + ", vibration "
+                    + FormatValue(_vibFs, "Hz") + "). Capture them together; the "
+                    + "steady-state tab is the cross-rate tool.", FailBrush);
+                return;
+            }
+            double low, high;
+            int ppr, blockSamples, hopSamples;
+            if (!TryParseNumber(LowBox.Text, out low) || !TryParseNumber(HighBox.Text, out high)
+                || !int.TryParse(PprBox.Text, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out ppr)
+                || !int.TryParse(BlockBox.Text, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out blockSamples)
+                || !int.TryParse(HopBox.Text, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out hopSamples))
+            {
+                SetStatus("INVALID - the levels, pulses/rev, block and hop must "
+                    + "be numbers.", FailBrush);
+                return;
+            }
+            int[] orders;
+            if (!TryParseOrders(OrdersBox.Text, out orders)) return;
+            try
+            {
+                int[] edges = RpmAnalysis.DetectRisingEdges(_tach, low, high);
+                _waterfall = OrderWaterfall.Analyze(_vibration, _vibFs, edges,
+                    ppr, orders, blockSamples, hopSamples);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("INVALID - " + ex.Message, FailBrush);
+                return;
+            }
+            RenderWaterfall();
+
+            int measured = _waterfall.Blocks.Count - _waterfall.SkippedBlocks;
+            double minRpm = double.PositiveInfinity, maxRpm = double.NegativeInfinity;
+            foreach (WaterfallBlock block in _waterfall.Blocks)
+            {
+                if (block.OrderPeaks == null) continue;
+                if (block.Rpm < minRpm) minRpm = block.Rpm;
+                if (block.Rpm > maxRpm) maxRpm = block.Rpm;
+            }
+            WaterfallStat.Text = _waterfall.Blocks.Count + " block(s), "
+                + measured + " measured, " + _waterfall.SkippedBlocks
+                + " without a tach reference";
+            if (measured == 0)
+            {
+                SetStatus("INVALID - no block holds a measurable revolution; "
+                    + "check the tach levels and pulses/rev.", FailBrush);
+                return;
+            }
+            SetStatus("Sweep analyzed - RPM " + minRpm.ToString("0.#",
+                CultureInfo.InvariantCulture) + " to " + maxRpm.ToString("0.#",
+                CultureInfo.InvariantCulture) + " over " + measured
+                + " block(s); brighter = stronger.", PassBrush);
+        }
+
+        private void OnWaterfallSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            RenderWaterfall();   // R132's lesson: a canvas redraws on resize
+        }
+
+        private void RenderWaterfall()
+        {
+            RpmCanvas.Children.Clear();
+            HeatCanvas.Children.Clear();
+            OrderWaterfallResult w = _waterfall;
+            if (w == null) return;
+            const double LeftPad = 52, RightPad = 10, TopPad = 6, BottomPad = 20;
+            double heatW = HeatCanvas.ActualWidth, heatH = HeatCanvas.ActualHeight;
+            double rpmH = RpmCanvas.ActualHeight;
+            if (heatW < LeftPad + RightPad + 20 || heatH < TopPad + BottomPad + 20
+                || RpmCanvas.ActualWidth < LeftPad + RightPad + 20 || rpmH < 12) return;
+
+            int blocks = w.Blocks.Count;
+            double colW = (heatW - LeftPad - RightPad) / blocks;
+            double plotH = heatH - TopPad - BottomPad;
+            int orderCount = w.Orders.Length;
+            double rowH = plotH / orderCount;
+
+            double maxAmp = 0;
+            foreach (WaterfallBlock block in w.Blocks)
+            {
+                if (block.OrderPeaks == null) continue;
+                foreach (double amp in block.OrderPeaks)
+                {
+                    if (amp > maxAmp) maxAmp = amp;
+                }
+            }
+
+            for (int c = 0; c < blocks; c++)
+            {
+                WaterfallBlock block = w.Blocks[c];
+                double x = LeftPad + c * colW;
+                if (block.OrderPeaks == null)
+                {
+                    AddRect(HeatCanvas, x, TopPad, Math.Max(colW - 0.5, 0.5), plotH,
+                        Color.FromArgb(40, 128, 128, 128));   // no reference
+                    continue;
+                }
+                for (int r = 0; r < orderCount; r++)
+                {
+                    double t = maxAmp > 0 ? block.OrderPeaks[r] / maxAmp : 0;
+                    byte alpha = (byte)(235 * Math.Pow(t, 0.6));
+                    if (alpha > 0)
+                    {
+                        AddRect(HeatCanvas, x, TopPad + r * rowH,
+                            Math.Max(colW - 0.5, 0.5), Math.Max(rowH - 0.5, 0.5),
+                            Color.FromArgb(alpha, 0x1E, 0x88, 0xE5));
+                    }
+                }
+            }
+            for (int r = 0; r < orderCount; r++)
+            {
+                AddText(HeatCanvas, "o" + w.Orders[r].ToString(
+                    CultureInfo.InvariantCulture), 6,
+                    TopPad + r * rowH + Math.Max(rowH / 2 - 9, 0), 11);
+            }
+            int step = Math.Max(1, blocks / 10);
+            for (int c = 0; c < blocks; c += step)
+            {
+                AddText(HeatCanvas, w.Blocks[c].TimeSec.ToString("0.##",
+                    CultureInfo.InvariantCulture) + " s",
+                    LeftPad + c * colW, heatH - BottomPad + 2, 10);
+            }
+            if (maxAmp <= 0)
+            {
+                AddText(HeatCanvas, "no amplitude in the measured blocks",
+                    LeftPad + 4, TopPad + 2, 11);
+            }
+
+            // the RPM strip (a gap wherever a block has no reference)
+            double minRpm = double.PositiveInfinity, maxRpm = double.NegativeInfinity;
+            foreach (WaterfallBlock block in w.Blocks)
+            {
+                if (block.OrderPeaks == null) continue;
+                if (block.Rpm < minRpm) minRpm = block.Rpm;
+                if (block.Rpm > maxRpm) maxRpm = block.Rpm;
+            }
+            AddText(RpmCanvas, "RPM", 6, rpmH / 2 - 9, 10);
+            if (minRpm == double.PositiveInfinity)
+            {
+                AddText(RpmCanvas, "no measured blocks", LeftPad + 4, 2, 11);
+                return;
+            }
+            double span = Math.Max(maxRpm - minRpm, 1e-9);
+            double lo = minRpm - span * 0.15, hi = maxRpm + span * 0.15;
+            AddText(RpmCanvas, maxRpm.ToString("0.#", CultureInfo.InvariantCulture),
+                28, 0, 10);
+            AddText(RpmCanvas, minRpm.ToString("0.#", CultureInfo.InvariantCulture),
+                28, rpmH - 14, 10);
+
+            System.Windows.Shapes.Polyline line = null;
+            for (int c = 0; c < blocks; c++)
+            {
+                WaterfallBlock block = w.Blocks[c];
+                if (block.OrderPeaks == null) { line = null; continue; }
+                if (line == null)
+                {
+                    var brush = new SolidColorBrush(Color.FromRgb(0x1B, 0x5E, 0x20));
+                    brush.Freeze();
+                    line = new System.Windows.Shapes.Polyline
+                    {
+                        Stroke = brush,
+                        StrokeThickness = 1.4
+                    };
+                    RpmCanvas.Children.Add(line);
+                }
+                double px = LeftPad + (c + 0.5) * colW;
+                double py = rpmH - 4 - (block.Rpm - lo) / (hi - lo) * (rpmH - 18);
+                line.Points.Add(new Point(px, py));
+            }
+        }
+
+        private static void AddRect(System.Windows.Controls.Canvas canvas,
+            double x, double y, double width, double height, Color color)
+        {
+            var rect = new System.Windows.Shapes.Rectangle
+            {
+                Width = width,
+                Height = height
+            };
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            rect.Fill = brush;
+            System.Windows.Controls.Canvas.SetLeft(rect, x);
+            System.Windows.Controls.Canvas.SetTop(rect, y);
+            canvas.Children.Add(rect);
+        }
+
+        private static void AddText(System.Windows.Controls.Canvas canvas,
+            string text, double x, double y, double size)
+        {
+            var label = new TextBlock
+            {
+                Text = text,
+                FontSize = size,
+                FontFamily = new FontFamily("Consolas")
+            };
+            System.Windows.Controls.Canvas.SetLeft(label, x);
+            System.Windows.Controls.Canvas.SetTop(label, y);
+            canvas.Children.Add(label);
         }
 
         // ---- parsing ---------------------------------------------------------

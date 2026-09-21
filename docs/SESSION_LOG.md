@@ -3136,6 +3136,12 @@ The Motor pack UI: `MotorAnalyzerWindow` — tach slot (levels + ppr), vibration
 
 ---
 
+## Session 3.193 — 2026-09-21 — "R140: the waterfall view — the Motor pack closes"
+
+**R139b confirmed green (1445/0).** The waterfall view: the Motor Analyzer's second tab — block/hop inputs, the RPM strip (polyline with gaps at no-reference blocks, min/max labels), the order×time heat map (alpha = 235·(amp/max)^0.6 gamma; gray column = no reference; o-labels + time axis), the one-clock refusal pointing to the steady-state tab as the cross-rate tool, and SizeChanged redraws on both canvases (R132's lesson at birth). The bottom area became a TabControl (steady state / waterfall) — all existing names preserved. Pure UI on the R139 core; expected 1445/0 unchanged. **The Motor pack is COMPLETE** (R137→R140: tach RPM, steady-state orders, the window, the waterfall core+view). Next: the CAN pack (DBC load, symbolic decode, Event DB).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
