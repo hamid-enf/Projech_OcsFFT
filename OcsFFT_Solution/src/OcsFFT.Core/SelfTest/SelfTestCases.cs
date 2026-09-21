@@ -18,6 +18,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Can;
 using Enf.OcsFFT.Core.Motor;
 using Enf.OcsFFT.Core.Power;
 using Enf.OcsFFT.Core.Automation;
@@ -11359,6 +11360,161 @@ steps:
 
 
 
+
+    // ====================================================================
+    // E4.3 (R141): the CAN pack opens \u2014 the DBC database + symbolic
+    // decode. Goldens are the Python mirror's output (computed BEFORE the
+    // code): the J1939 EEC1 fixture (EngineSpeed 24|16@1+ scale 0.125;
+    // raw 17200 -> 2150 rpm \u2014 the mirror corrected my hand-picked 0x10
+    // byte to 0x30 for the round 2150), the Motorola sawtooth decode, the
+    // signed two's complement, and the VAL_ enumerations.
+    // ====================================================================
+
+    internal static class CanTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Can/DBC + decode (E4.3)");
+
+            const string dbc = @"VERSION ""
+
+NS_ :
+
+BS_:
+
+BU_: EEC SRC
+
+BO_ 2364540158 EEC1: 8 EEC
+ SG_ EngineTorque : 0|8@1+ (0.5,0) [0|100] ""%"" SRC
+ SG_ EngineSpeed : 24|16@1+ (0.125,0) [0|8031.875] ""rpm"" SRC
+ SG_ EngineState : 16|4@1+ (1,0) [0|15] """" SRC
+
+BO_ 123 MSGB: 8 SRC
+ SG_ BigEndianSig : 7|16@0+ (0.1,-10) [-100|100] ""m/s"" EEC
+ SG_ SignedSig : 40|16@1- (0.01,0) [-327.68|327.67] ""deg"" EEC
+
+VAL_ 2364540158 EngineState 0 ""Off"" 1 ""Run"" 15 ""Fault"" ;
+";
+
+            CanDatabase database = CanDatabase.Parse(dbc);
+            CanMessage eec1;
+            SelfTest.Check(database.MessageCount == 2
+                && database.TryGetMessage(2364540158, out eec1)
+                && eec1.Name == "EEC1" && eec1.Length == 8
+                && eec1.Sender == "EEC" && eec1.Signals.Count == 3
+                && eec1.Signals[0].Name == "EngineTorque"
+                && eec1.Signals[1].Name == "EngineSpeed"
+                && eec1.Signals[2].Name == "EngineState",
+                "dbc: two messages; EEC1 (id 2364540158, DLC 8, sender EEC) with three signals in order");
+            CanSignal speed = eec1.Signals[1];
+            SelfTest.Check(speed.StartBit == 24 && speed.BitLength == 16
+                && speed.IsIntel && !speed.IsSigned && Near(speed.Scale, 0.125)
+                && Near(speed.Max, 8031.875) && speed.Unit == "rpm",
+                "dbc: EngineSpeed = 24|16@1+ scale 0.125, max 8031.875, unit rpm (the J1939 SPN 190 layout)");
+
+            var frame = new byte[] { 100, 0, 0x01, 0x30, 0x43, 0, 0, 0 };
+            System.Collections.Generic.List<CanDecodedSignal> rows =
+                CanDecoder.Decode(eec1, frame);
+            SelfTest.Check(rows.Count == 3
+                && rows[0].SignalName == "EngineTorque" && rows[0].RawValue == 100
+                && Near(rows[0].PhysicalValue, 50) && rows[0].Unit == "%"
+                && rows[1].SignalName == "EngineSpeed" && rows[1].RawValue == 17200
+                && Near(rows[1].PhysicalValue, 2150.0) && rows[1].Unit == "rpm"
+                && rows[1].Label == null,
+                "decode: EEC1 -> EngineTorque 100 raw = 50 %, EngineSpeed 17200 raw = 2150 rpm (the mirrored goldens)");
+            SelfTest.Check(rows[2].RawValue == 1 && Near(rows[2].PhysicalValue, 1.0)
+                && rows[2].Label == "Run" && eec1.Signals[2].Choices.Count == 3,
+                "decode: EngineState raw 1 -> label 'Run' (the VAL_ table, 3 entries)");
+
+            var fault = CanDecoder.Decode(eec1,
+                new byte[] { 100, 0, 0x0F, 0x30, 0x43, 0, 0, 0 });
+            SelfTest.Check(fault[2].RawValue == 15 && fault[2].Label == "Fault",
+                "decode: EngineState raw 15 -> label 'Fault'");
+            var unlabeled = CanDecoder.Decode(eec1,
+                new byte[] { 100, 0, 0x02, 0x30, 0x43, 0, 0, 0 });
+            SelfTest.Check(unlabeled[2].RawValue == 2 && unlabeled[2].Label == null,
+                "decode: a raw value missing from the VAL_ table -> label null (never an invented label)");
+
+            CanMessage msgb;
+            database.TryGetMessage(123, out msgb);
+            var be = CanDecoder.Decode(msgb,
+                new byte[] { 0x01, 0x02, 0, 0, 0, 0x00, 0x80, 0 });
+            SelfTest.Check(be[0].SignalName == "BigEndianSig" && be[0].RawValue == 258
+                && Near(be[0].PhysicalValue, 15.800000000000001) && be[0].Unit == "m/s",
+                "decode: Motorola sawtooth 7|16@0+ -> raw 258, 15.8 m/s (0.1 x 258 - 10)");
+            SelfTest.Check(be[1].RawValue == -32768
+                && Near(be[1].PhysicalValue, -327.68000000000001),
+                "decode: signed two's complement 0x8000 -> -32768 raw = -327.68 deg");
+            var pos = CanDecoder.Decode(msgb,
+                new byte[] { 0x01, 0x02, 0, 0, 0, 0x34, 0x12, 0 });
+            SelfTest.Check(pos[1].RawValue == 4660
+                && Near(pos[1].PhysicalValue, 46.600000000000001),
+                "decode: signed 0x1234 -> 4660 raw = 46.6 deg");
+
+            SelfTest.Check(CanDecoder.DecodeFrame(database, 999, frame) == null,
+                "decode: an id missing from the database -> null (an honest 'not in the database')");
+            System.Collections.Generic.List<CanDecodedSignal> byId =
+                CanDecoder.DecodeFrame(database, 2364540158, frame);
+            SelfTest.Check(byId != null && byId.Count == 3,
+                "decode: DecodeFrame by id -> the three EEC1 signals");
+
+            bool shortRefused = false;
+            try { CanDecoder.Decode(eec1, new byte[] { 1, 2, 3, 4 }); }
+            catch (ArgumentException ex)
+            {
+                shortRefused = ex.Message.Contains("needs 8");
+            }
+            SelfTest.Check(shortRefused,
+                "decode: a frame shorter than the DLC is refused ('needs 8')");
+            System.Collections.Generic.List<CanDecodedSignal> padded =
+                CanDecoder.Decode(msgb,
+                    new byte[] { 0x01, 0x02, 0, 0, 0, 0x34, 0x12, 0, 0xFF });
+            SelfTest.Check(padded.Count == 2 && Near(padded[1].PhysicalValue,
+                    46.600000000000001),
+                "decode: bytes beyond the DLC are ignored (a padded log frame decodes normally)");
+
+            bool line4 = false;
+            try
+            {
+                CanDatabase.Parse(@"VERSION ""
+
+BO_ 100 X: 8 E
+ SG_ Broken : abc|8@1+ (1,0) [0|1] """" E
+");
+            }
+            catch (ArgumentException ex) { line4 = ex.Message.Contains("line 4"); }
+            SelfTest.Check(line4,
+                "dbc: a malformed signal line is refused WITH ITS LINE NUMBER (line 4)");
+
+            bool muxed = false;
+            try
+            {
+                CanDatabase.Parse(@"BO_ 200 Y: 8 E
+ SG_ Selector M : 0|8@1+ (1,0) [0|255] """" E
+");
+            }
+            catch (ArgumentException ex) { muxed = ex.Message.Contains("multiplexed"); }
+            SelfTest.Check(muxed,
+                "dbc: multiplexed signals (the M/m markers) are refused honestly \u2014 not supported yet, never a wrong decode");
+
+            bool badVal = false;
+            try
+            {
+                CanDatabase.Parse(@"BO_ 300 Z: 8 E
+ SG_ Aaa : 0|8@1+ (1,0) [0|255] """" E
+VAL_ 300 Bbb 0 ""x"" ;
+");
+            }
+            catch (ArgumentException ex) { badVal = ex.Message.Contains("unknown signal Bbb"); }
+            SelfTest.Check(badVal,
+                "dbc: a VAL_ naming an unknown signal is refused with the signal name");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
 
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the

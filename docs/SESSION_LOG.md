@@ -3154,6 +3154,12 @@ ENF uploaded the waterfall screenshot (77569a0, now `docs/renders/R140_waterfall
 
 ---
 
+## Session 3.196 — 2026-09-21 — "R141: the CAN pack opens — DBC + symbolic decode"
+
+The Motor pack closed (R140 green + screenshot verified); the CAN pack opens with the numeric core: `CanDatabase` (a documented DBC subset: BO_/SG_/VAL_; Intel + Motorola bit numbering; signed; scale/offset; line-numbered errors; multiplexed refused honestly) and `CanDecoder` (raw -> physical + unit + enum label; short frames refused; padded frames tolerated; unknown ids -> null). 16 checks, goldens mirrored first on the J1939 EEC1 fixture. **The mirror corrected me AGAIN:** my hand-picked frame bytes gave 2146 rpm, not the round 2150 I intended — 17200 raw is 0x4330, so byte 3 is 0x30, not 0x10 (fourth time the mirror-first doctrine has caught a number before the machine did). Expected: **1461/0** (1460 file + 1). Next: the CAN window (DBC load + decode + log replay) and the Event DB bridge.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

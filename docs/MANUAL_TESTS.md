@@ -13,7 +13,13 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R140 (E4.2 UI: the waterfall view, ~5 minutes)
+## Current card — R141 (E4.3 CAN core: self-test only)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1461**/0" (16 new DBC + decode checks; 1460 file + the +1) |
+
+## Previous card — R140 (confirmed by ENF — green 1445/0 AND the waterfall screenshot pixel-verified; the Motor pack complete)
 
 | # | Action | Expected |
 |---|--------|----------|
