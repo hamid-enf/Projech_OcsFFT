@@ -3214,6 +3214,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.206 — 2026-09-21 — "R148: the Audio pack opens — A/C weighting + octave (CPB)"
+
+**R146/R147 verbally confirmed (numbers not yet pasted — the 1512 below covers the stack).** The Audio core: `AudioAnalysis.cs` — IEC 61672-1 A/C weighting (exact 1 kHz normalization; the published-table validation caught MY MEMORY being wrong on mid-band C values — the formula was right, again the doctrine) + IEC 61260 base-10 fractional-octave analysis (per-bin frequency-domain weighting, the SLM practice; DC/Nyquist/out-of-range → OutOfBandRms, never dropped; dB deferred to a mic-calibration UI setting — not hidden). 14 checks, goldens mirrored first (three-tone fixture + edge ownership 707/710). Expected: **1512/0** (1498 + 14). Next: the Audio Analyzer window.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

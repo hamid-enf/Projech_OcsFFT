@@ -13,7 +13,13 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R147 (E4.4 exam mode: the Education pack closes, ~4 minutes)
+## Current card — R148 (E4.5 Audio core: self-test only)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1512**/0" (14 new audio checks; stacks the unconfirmed R146 1496 + R147 1498) |
+
+## Previous card — R147 (exam mode delivered; the Education pack complete)
 
 | # | Action | Expected |
 |---|--------|----------|

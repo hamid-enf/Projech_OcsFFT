@@ -18,6 +18,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Can;
 using Enf.OcsFFT.Core.Education;
 using Enf.OcsFFT.Core.Motor;
@@ -11952,6 +11953,134 @@ VAL_ 300 Bbb 0 ""x"" ;
             catch (ArgumentException) { badChoice = true; }
             SelfTest.Check(badChoice,
                 "report: an answer picking a choice outside the offered ones is refused (never a guessed row)");
+        }
+    }
+
+    // ====================================================================
+    // E4.5 (R148): the Audio pack opens \u2014 IEC 61672-1 A/C weighting +
+    // IEC 61260 base-10 octave (CPB) analysis. Goldens are the Python
+    // mirror's output (computed BEFORE the code; the formula itself was
+    // validated against the published octave table first): A(1000)=0
+    // exactly, A(100)=-19.1428, A(63)=-26.2198; the 1/1 band set [20,20000]
+    // = 10 bands, first center 31.6228 with edges [22.3872, 44.6684],
+    // the 1000-band [707.9458, 1412.5375]; the three-tone fixture (63 Hz
+    // 1 Vrms + 1000 Hz 0.5 Vrms + 20 Hz 0.25 Vrms @ 8192/8192): unweighted
+    // 1.0 / 0.5 with OOB 0.25, A-weighted 63-band 0.048866, C 0.909854;
+    // edge ownership 707 Hz -> the 501-band, 710 Hz -> the 1000-band.
+    // ====================================================================
+
+    internal static class AudioTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Audio/weighting + octave (E4.5)");
+
+            // ---- the weighting curves ------------------------------------
+            SelfTest.Check(Math.Abs(AudioWeighting.AGainDb(1000.0)) < 1e-12
+                && Near(AudioWeighting.AGainDb(100.0), -19.14277694408349)
+                && Near(AudioWeighting.AGainDb(63.0), -26.21980117027921)
+                && Near(AudioWeighting.AGainDb(31.5), -39.5249943259976)
+                && Near(AudioWeighting.AGainDb(8000.0), -1.147126340590202),
+                "weight A: 0 dB at 1 kHz exactly; -19.14 @ 100 Hz, -26.22 @ 63 Hz, -39.52 @ 31.5 Hz, -1.15 @ 8 kHz (the mirrored IEC pins)");
+            SelfTest.Check(Math.Abs(AudioWeighting.CGainDb(1000.0)) < 1e-12
+                && Near(AudioWeighting.CGainDb(63.0), -0.82056213527363964)
+                && Near(AudioWeighting.CGainDb(100.0), -0.29963583893660378)
+                && Near(AudioWeighting.CGainDb(31.5), -3.0304866424937087),
+                "weight C: 0 dB at 1 kHz exactly; -0.82 @ 63 Hz, -0.30 @ 100 Hz, -3.03 @ 31.5 Hz");
+            SelfTest.Check(AudioWeighting.GainDb(SoundWeighting.None, 5000.0) == 0.0
+                && Near(AudioWeighting.GainDb(SoundWeighting.A, 63.0),
+                    AudioWeighting.AGainDb(63.0)),
+                "weight: the dispatcher \u2014 None is exactly 0 (Z-weighting), A matches AGainDb");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { AudioWeighting.AGainDb(0.0); },
+                "weight: a non-positive frequency is refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { AudioWeighting.GainDb((SoundWeighting)99, 1000.0); },
+                "weight: an unknown weighting value is refused");
+
+            // ---- the band sets ---------------------------------------------
+            System.Collections.Generic.List<OctaveBand> bands11 =
+                OctaveAnalysis.BuildBands(20.0, 20000.0, 1);
+            SelfTest.Check(bands11.Count == 10
+                && Near(bands11[0].CenterHz, 31.6227766016838)
+                && Near(bands11[0].LowerHz, 22.3872113856834)
+                && Near(bands11[0].UpperHz, 44.66835921509632)
+                && bands11[5].CenterHz == 1000.0
+                && Near(bands11[5].LowerHz, 707.9457843841378)
+                && Near(bands11[5].UpperHz, 1412.537544622754),
+                "octave: 10 x 1/1 bands in [20, 20000]; first 31.6228 [22.3872..44.6684]; the 1 kHz band [707.9458..1412.5375] (base-10, IEC 61260)");
+            System.Collections.Generic.List<OctaveBand> bands13 =
+                OctaveAnalysis.BuildBands(20.0, 20000.0, 3);
+            SelfTest.Check(bands13.Count == 30
+                && Near(bands13[0].CenterHz, 25.11886431509578)
+                && Near(bands13[29].CenterHz, 19952.62314968881),
+                "octave: 30 x 1/3 bands in [20, 20000] (25.1189 .. 19952.62)");
+
+            // ---- the three-tone fixture --------------------------------------
+            const int n = 8192;
+            const double fs = 8192.0;
+            var signal = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                signal[i] = Math.Sqrt(2.0) * 1.0 * Math.Sin(2.0 * Math.PI * 63.0 * i / fs)
+                    + Math.Sqrt(2.0) * 0.5 * Math.Sin(2.0 * Math.PI * 1000.0 * i / fs)
+                    + Math.Sqrt(2.0) * 0.25 * Math.Sin(2.0 * Math.PI * 20.0 * i / fs);
+            }
+            OctaveResult flat = OctaveAnalysis.Analyze(signal, fs, 20.0, 20000.0, 1,
+                SoundWeighting.None);
+            SelfTest.Check(Near(flat.Bands[1].Rms, 1.000000000000005)
+                && Near(flat.Bands[5].Rms, 0.4999999999999993)
+                && flat.Bands[0].Rms < 1e-9 && flat.Bands[2].Rms < 1e-9
+                && Near(flat.OutOfBandRms, 0.2499999999999997)
+                && Near(flat.TotalInBandRms, 1.118033988749899),
+                "octave: the 63 Hz tone lands 1.0 Vrms in its band, 1 kHz 0.5 Vrms; the 20 Hz tone is OUT OF BAND 0.25 Vrms (reported, never dropped)");
+            OctaveResult aWeighted = OctaveAnalysis.Analyze(signal, fs, 20.0, 20000.0, 1,
+                SoundWeighting.A);
+            SelfTest.Check(Near(aWeighted.Bands[1].WeightedRms, 0.04886635452694665)
+                && Near(aWeighted.Bands[5].WeightedRms, 0.4999999999999993)
+                && aWeighted.Bands[1].WeightedRms < aWeighted.Bands[1].Rms,
+                "octave A: the 63 Hz band attenuates to 0.048866 (A(63) = -26.22 dB); the 1 kHz band is untouched (A(1 kHz) = 0)");
+            OctaveResult cWeighted = OctaveAnalysis.Analyze(signal, fs, 20.0, 20000.0, 1,
+                SoundWeighting.C);
+            SelfTest.Check(Near(cWeighted.Bands[1].WeightedRms, 0.90985438657490236),
+                "octave C: the 63 Hz band reads 0.909854 (C(63) = -0.82 dB \u2014 the flat curve)");
+
+            // ---- edge ownership ------------------------------------------------
+            var low = new double[n];
+            var high = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                low[i] = Math.Sqrt(2.0) * 0.5 * Math.Sin(2.0 * Math.PI * 707.0 * i / fs);
+                high[i] = Math.Sqrt(2.0) * 0.5 * Math.Sin(2.0 * Math.PI * 710.0 * i / fs);
+            }
+            OctaveResult lowResult = OctaveAnalysis.Analyze(low, fs, 20.0, 20000.0, 1,
+                SoundWeighting.None);
+            OctaveResult highResult = OctaveAnalysis.Analyze(high, fs, 20.0, 20000.0, 1,
+                SoundWeighting.None);
+            SelfTest.Check(Near(lowResult.Bands[4].Rms, 0.5) && lowResult.Bands[5].Rms < 1e-9
+                && highResult.Bands[5].Rms > 0.4999 && highResult.Bands[4].Rms < 1e-9,
+                "octave: the edge rule \u2014 707 Hz sits in the 501-band (below the 707.95 edge), 710 Hz in the 1 kHz band");
+
+            // ---- refusals --------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { OctaveAnalysis.BuildBands(20.0, 20000.0, 2); },
+                "octave: fraction 2 is refused (1 or 3 only)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { OctaveAnalysis.BuildBands(500.0, 100.0, 1); },
+                "octave: an inverted range is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var bad = new double[1000];
+                    OctaveAnalysis.Analyze(bad, 1000.0, 20.0, 20000.0, 1,
+                        SoundWeighting.None);
+                },
+                "octave: a non-power-of-two capture is refused (the spectrum engine's rule)");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
         }
     }
 

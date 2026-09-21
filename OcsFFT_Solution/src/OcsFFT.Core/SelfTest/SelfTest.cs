@@ -171,6 +171,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Can/Event DB bridge (E4.3)", CanEventBridgeTests.Run);
             RunCase("Education/lab template + grader (E4.4)", EducationTests.Run);
             RunCase("Education/lab report card (E4.4)", LabReportTests.Run);
+            RunCase("Audio/weighting + octave (E4.5)", AudioTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 
