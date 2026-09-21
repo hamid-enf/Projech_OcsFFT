@@ -3148,6 +3148,12 @@ A session-condensation first: the R140 turn (the waterfall view) was LOST from t
 
 ---
 
+## Session 3.195 — 2026-09-21 — "R140c: reading ENF's waterfall screenshot — and the Motor pack closes"
+
+ENF uploaded the waterfall screenshot (77569a0, now `docs/renders/R140_waterfall_first_look.png`). PIL was gone with the sandbox reset and pip is PEP-668-locked — so the PNG was decoded with a hand-rolled STDLIB decoder (zlib + IHDR/IDAT walk + all five PNG filters; ~40 lines). Findings, all matching the card: the maximized Motor Analyzer's Waterfall tab shows (1) the o1 heat row as FOUR equal bright columns (x 89..1876 with single-pixel seams at exactly 535/982/1429 — the 4×1024-sample block boundaries), (2) the o3/o5 rows completely silent (leakage below the gamma threshold), (3) the RPM strip as ONE FLAT GREEN LINE at y=434 spanning the four block centers (x 313..1653) — the constant-speed signature. **R140 visually confirmed; the Motor pack is COMPLETE** (R137 core, R138 window, R139/b waterfall core, R140 view). Bookkeeping this round: the lost-turn tag bump (R140b), the rebase over ENF's upload (his image commit and my tag commit had diverged — rebase, then push, linear history). ENF asked for the concept in human terms — delivered: rows = orders (once/twice per revolution), columns = time, brightness = energy, the RPM strip below; a bright row that follows the sweep = a healthy motor order; a bright VERTICAL band at one moment = crossing a resonance (the RPM strip says at which speed); a silent row = that order has no problem. Next: the CAN pack.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

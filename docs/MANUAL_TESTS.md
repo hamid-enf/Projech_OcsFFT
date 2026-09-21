@@ -22,6 +22,8 @@ and what appeared instead.
 | 3 | Resize the window | Both canvases redraw live (R132's lesson) |
 | 4 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1445/0" (pure UI round — count unchanged) |
 
+## Previous card — R140 (confirmed by ENF's screenshot — pixel-verified: the o1 row four equal bright columns with seams at exactly the 4-block boundaries, o3/o5 silent, the RPM strip one flat green line at the block centers — the healthy constant-speed signature; the view works)
+
 ## Previous card — R139b (confirmed green by ENF — 1445/0, the +1 rule held even through the failure)
 
 ## Previous card — R138 (confirmed by ENF — and the quantization story: mean 1919.52 = the 1-sample edge quantization, min/max ±15 RPM = the 127/129-sample revolutions, the 189 uV order-3 leakage = the 0.024 Hz detune — every number the honest engine)
