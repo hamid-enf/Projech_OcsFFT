@@ -13,12 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R135 (E4.1 Classes C + D: self-test only)
+## Current card — R136 (E4.1 UI: 3-Phase & Efficiency, ~6 minutes)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1420/0" (1411 + 8 new + the empirical +1) |
-| 2 | *(optional, 30 s)* AC Power Analyzer → the current-limits combo | It now offers Classes A, B, C (lighting) and D (75-600 W) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | The rail gains a "3-Phase & Efficiency" row (12 instruments) |
+| 2 | **Signal Lab** → preset **Pure sine 1 kHz** → **Sample rate = 1024**, tone **50 / 1 / 0** → **Record** → **Save .enfcap…** → `va.enfcap`; repeat with phase **-120** → `vb.enfcap`, phase **+120** → `vc.enfcap` | Three files saved (1,024 samples each) |
+| 3 | Instruments → **3-_Phase & Efficiency…** → load `va/vb/vc` into the three V slots AND the same three files into the Ia/Ib/Ic slots (V = I here) → **Analyze 3-phase** | P **1.50 W**, S **1.50 VA**, PF **1**, I1 **707.11 mA**, unbalance **0 %**, order **ABC** (green), id **707.11 mA**, iq ≈ 0; the per-phase table shows a/b/c each P **500 mW** |
+| 4 | *(optional)* Efficiency → method **3V3I** → load `v50.enfcap` + `i50lag.enfcap` as the 1-AC pair (from the R131 card) → **Measure eta** | Pin **250 mW** \| Pout **1.50 W** → eta **600 %** with the red OVER-UNITY warning — honest: the input and output captures are from different experiments, exactly what the flag exists for |
+| 5 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1421/0" (pure UI round — count unchanged + the +1) |
+
+## Previous card — R135 (confirmed by ENF — all four classes exercised on screen: A/B formula values correct to H20, Class C's % of I1 with even orders honestly unlimited, Class D's 0.25 W refusal)
 
 ## Previous card — R134b (confirmed green by ENF)
 

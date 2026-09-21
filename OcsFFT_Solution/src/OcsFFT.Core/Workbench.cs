@@ -38,6 +38,7 @@ namespace Enf.OcsFFT.Core
         public const string TestSequences = "test-sequences";
         public const string PowerProfiler = "power-profiler";
         public const string AcPower = "ac-power";
+        public const string PolyPhase = "poly-phase";
 
         /// <summary>One rail entry.</summary>
         public sealed class Instrument
@@ -66,6 +67,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(TestSequences, "Test Sequences"),
             new Instrument(PowerProfiler, "Power Profiler"),
             new Instrument(AcPower, "AC Power Analyzer"),
+            new Instrument(PolyPhase, "3-Phase & Efficiency"),
         };
 
         public static bool IsKnown(string id)

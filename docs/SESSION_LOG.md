@@ -3106,6 +3106,12 @@ ENF uploaded the test-status photo to the branch (web upload, commits c4470eb/bc
 
 ---
 
+## Session 3.188 — 2026-09-21 — "R136: the 3-Phase & Efficiency window — the Power pack closes"
+
+**R135 confirmed on screen (ENF pasted all four class tables):** A/B limits correct through H20 (0.184 = 1.84/n at H10 … 0.092 at H20; B exactly x 1.5); Class C built its limits from the fixture's own I1 (0.035 = 5 % x 0.707; 0.021 = 3 % x 0.707) with even orders honestly unlimited; Class D refused the 0.25 W measurement with the exact plain-language message. The pack's capstone UI: `PolyPhaseAnalyzerWindow` — six explicit slots, the totals/sequence/unbalance/dq readout, the per-phase table, the efficiency group (2V2I/3V3I with the over-unity warning). R132's layout lessons applied at birth (every docked child carries its Dock; all rows Auto; the resize-safe patterns). Instrument 12; pin 11 -> 12 same breath. Two raw-'&' XML slips (Title + the menu header) caught by the battery's XAML well-formedness check in the sandbox — the gate class working (catch #34's philosophy: gate the class, not the instance). Expected: **1421/0**. **The Power pack is COMPLETE** (R129-R136: P/Q/S/PF + harmonics + 4 IEC classes + Vnom + 3-phase/sequence/dq + efficiency + 3 windows). Next: the Motor pack (order tracking, RPM) — its substrate is already in place.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

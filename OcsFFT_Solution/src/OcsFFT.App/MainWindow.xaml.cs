@@ -951,6 +951,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.PowerProfilerWindow();
                 case WorkbenchInstruments.AcPower:
                     return new Enf.OcsFFT.App.Views.PowerAnalyzerWindow();
+                case WorkbenchInstruments.PolyPhase:
+                    return new Enf.OcsFFT.App.Views.PolyPhaseAnalyzerWindow();
                 default:
                     return null;   // the console lives in this window
             }
@@ -1018,6 +1020,13 @@ namespace Enf.OcsFFT.App
             // R122 (E3.2/E3.3 UI): the YAML ATE workbench — validate, run,
             // inspect every step, save the self-contained HTML report.
             ShowInstrument(WorkbenchInstruments.TestSequences);
+        }
+
+        private void OnPolyPhase(object sender, RoutedEventArgs e)
+        {
+            // R136 (E4.1): the three-phase workbench - sequence, unbalance,
+            // Clarke-Park, per-phase table + the efficiency methods.
+            ShowInstrument(WorkbenchInstruments.PolyPhase);
         }
 
         private void OnAcPower(object sender, RoutedEventArgs e)
