@@ -11361,6 +11361,125 @@ steps:
 
 
     // ====================================================================
+    // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
+    // Python mirror's output (computed BEFORE the code): the 10->20 Hz
+    // linear sweep (4096 Hz, 4 s, 4 PPR, blocks of 1024) \u2014 239 edges,
+    // 16 blocks all measured, RPM 619.91 -> 1180.28 strictly increasing,
+    // order-2 smeared 0.487..0.512 by the sweep itself (the short-block
+    // resolution physics a Campbell diagram shows).
+    // ====================================================================
+
+    internal static class MotorWaterfallTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Motor/order waterfall (E4.2)");
+
+            const int n = 16384;
+            const double fs = 4096.0;
+            const int ppr = 4;
+
+            // the fixture: rotation 10 + 2.5t Hz; rev-phase 10t + 1.25t^2
+            var edges = new System.Collections.Generic.List<int>();
+            for (int k = 1; ; k++)
+            {
+                double t = (-10.0 + Math.Sqrt(100.0 + 1.25 * k)) / 2.5;
+                if (t >= 4.0) break;
+                edges.Add((int)Math.Round(t * fs));
+            }
+            var signal = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double t = i / fs;
+                signal[i] = 0.5 * Math.Sin(2.0 * 2.0 * Math.PI * (10.0 * t + 1.25 * t * t));
+            }
+            SelfTest.Check(edges.Count == 239 && edges[0] == 102 && edges[238] == 16333,
+                "waterfall fixture: 239 tach edges, first at 102, last at 16333 (the mirrored sweep)");
+
+            int[] orders = { 1, 2 };
+            OrderWaterfallResult result = OrderWaterfall.Analyze(signal, fs,
+                edges.ToArray(), ppr, orders, 1024, 1024);
+            SelfTest.Check(result.Blocks.Count == 16 && result.SkippedBlocks == 0
+                && result.Orders.Length == 2 && result.BlockSamples == 1024,
+                "waterfall: 16 blocks of 1024, none skipped, orders {1, 2}");
+            SelfTest.Check(Near(result.Blocks[0].Rpm, 619.9103139013453)
+                && Near(result.Blocks[0].TimeSec, 0.0)
+                && Near(result.Blocks[0].OrderPeaks[0], 0.07068636068478187)
+                && Near(result.Blocks[0].OrderPeaks[1], 0.4895194137632842),
+                "waterfall block 0: RPM 619.91, order-1 leakage 70.7 m, order-2 0.4895 (the mirrored goldens)");
+            SelfTest.Check(Near(result.Blocks[7].Rpm, 880.6174200661521)
+                && Near(result.Blocks[7].TimeSec, 1.75)
+                && Near(result.Blocks[7].OrderPeaks[1], 0.5052529256249336),
+                "waterfall block 7 (t = 1.75 s): RPM 880.62, order-2 0.5053");
+            SelfTest.Check(Near(result.Blocks[15].Rpm, 1180.277481323373)
+                && Near(result.Blocks[15].TimeSec, 3.75)
+                && Near(result.Blocks[15].OrderPeaks[1], 0.5036279566654321),
+                "waterfall block 15 (t = 3.75 s): RPM 1180.28, order-2 0.5036");
+
+            bool increasing = true;
+            double previous = double.NegativeInfinity;
+            double minOrder2 = double.MaxValue, maxOrder2 = double.MinValue;
+            foreach (WaterfallBlock block in result.Blocks)
+            {
+                if (block.Rpm <= previous) increasing = false;
+                previous = block.Rpm;
+                if (block.OrderPeaks[1] < minOrder2) minOrder2 = block.OrderPeaks[1];
+                if (block.OrderPeaks[1] > maxOrder2) maxOrder2 = block.OrderPeaks[1];
+            }
+            SelfTest.Check(increasing, "waterfall: the RPM profile is strictly increasing (the run-up)");
+            SelfTest.Check(Near(minOrder2, 0.4869972830020439)
+                && Near(maxOrder2, 0.5121883361537412),
+                "waterfall: order-2 smears 0.487..0.512 across the sweep (the short-block resolution physics)");
+
+            // ---- skipped blocks: no reference, no verdict ---------------------
+            OrderWaterfallResult sparse = OrderWaterfall.Analyze(signal, fs,
+                new[] { 200, 500, 900, 1500 }, ppr, orders, 1024, 1024);
+            SelfTest.Check(sparse.Blocks.Count == 16 && sparse.SkippedBlocks == 15
+                && !double.IsNaN(sparse.Blocks[0].Rpm)
+                && double.IsNaN(sparse.Blocks[1].Rpm)
+                && sparse.Blocks[1].OrderPeaks == null,
+                "waterfall: a block without a measurable revolution is skipped (Rpm NaN, no orders) \u2014 never a guess");
+
+            // ---- overlap -------------------------------------------------------
+            OrderWaterfallResult overlap = OrderWaterfall.Analyze(signal, fs,
+                edges.ToArray(), ppr, orders, 1024, 512);
+            SelfTest.Check(overlap.Blocks.Count == 31 && overlap.SkippedBlocks == 0,
+                "waterfall: hop 512 overlaps \u2014 31 blocks");
+
+            // ---- refusals --------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate
+                {
+                    OrderWaterfall.Analyze(signal, fs, edges.ToArray(), ppr, orders, 1024, 0);
+                },
+                "waterfall: a hop < 1 is refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate
+                {
+                    OrderWaterfall.Analyze(signal, fs, edges.ToArray(), ppr, orders, 1, 1);
+                },
+                "waterfall: a block size < 2 is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    OrderWaterfall.Analyze(signal, fs, new[] { 500, 400 }, ppr, orders, 1024, 1024);
+                },
+                "waterfall: non-increasing edges are refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate
+                {
+                    OrderWaterfall.Analyze(signal, fs, new[] { n + 5 }, ppr, orders, 1024, 1024);
+                },
+                "waterfall: an edge outside the vibration capture is refused (one clock)");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
+
+    // ====================================================================
     // E4.2 (R137): the Motor pack opens \u2014 tachometer RPM + steady-state
     // order analysis. Goldens are the Python mirror's output (computed
     // BEFORE the code): the 1920 RPM fixture (4 PPR @ 4096 Hz, 127 honest

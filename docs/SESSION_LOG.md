@@ -3124,6 +3124,12 @@ The Motor pack UI: `MotorAnalyzerWindow` — tach slot (levels + ppr), vibration
 
 ---
 
+## Session 3.191 — 2026-09-21 — "R139: the order waterfall core — the mirror caught two fixture bugs first"
+
+**R138 confirmed + the 1432 anchor CONFIRMED.** ENF's screen also carried a beautiful physics lesson: the Signal Lab square's 1-sample edge quantization showed up honestly — mean 1919.52 (one extra sample in the 3968-span), min/max 1905.12/1935.12 (127/129-sample revolutions), order-3 leakage 189.19 uV (the 0.024 Hz detune from using the measured rotation), phase +88.5 (the 0.008-cycle slip). The waterfall core: `OrderWaterfall` — blocks + hop, local rotation from in-block tach edges (one clock, documented), orders via OrderAnalysis reuse, skipped blocks = no reference = no verdict. 13 checks, goldens mirrored first on a 10→20 Hz run-up (16 blocks, RPM 619.91→1180.28, order-2 smeared 0.487..0.512 — the resolution physics). **The mirror earned its keep twice:** my first edge equation had the wrong quadratic coefficient (5k vs 1.25k — a 227 RPM 'sweep' with 13/16 blocks skipped) and the last edge landed exactly on index N (out of array). Both fixed before a line of C#. A desk-check also caught my own static-field `previousRpm` in the suite (state leaking across runs) — replaced with a local before the battery. Expected: **1445/0** (1444 file + 1).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
