@@ -3202,6 +3202,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.204 — 2026-09-21 — "R146: the graded lab card — the report generator goes to school"
+
+**R145 confirmed.** The Education pack's report: `LabReport.BuildHtml` — the 3.3 design (self-contained, escaper, no scripts) applied to the graded lab: score banner, derived chips, per-step rows with the student's answers verbatim, hints only on failed measurements, and the DESIGN DECISION kept from the player: the reference values never print. The Lab Player gained the student-name box + Save report… (enabled after grading). 9 checks, the content contract mirrored first — the mirror caught a tuple-unpacking bug in MY OWN mirror fixture before it could produce a wrong contract (the mirror guards even itself). Expected: **1496/0** (1495 file + 1). Remaining in the pack: course-mode lock-down.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

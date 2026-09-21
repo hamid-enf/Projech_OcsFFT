@@ -13,7 +13,16 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R145 (E4.4 UI: the Lab Player, ~6 minutes)
+## Current card — R146 (E4.4: the graded lab card, ~6 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | **Rebuild** → Lab Player → Load lab… `docs\fixtures\rlc_lab.enflab` → student: type your name | The name box sits beside the lab title |
+| 2 | Answer as in the R145 card (2 / 2 / 0.700 / 440) → **Submit answers** | Score: 40 / 60 · 66.67 % · Pass 3 · Fail 1 |
+| 3 | **Save report…** → `lab-card.html` → open it in a browser | A self-contained card: banner **SCORED 66.67 %**, chips **3 pass · 1 fail · 0 not answered**, your name, all 5 rows (the answers verbatim — "answered: 440 VAR"), the red hint on step 5 only; **the reference values 0.707 / 433.01 appear NOWHERE** |
+| 4 | **Tools → Run self-test…** | `Failed: 0` → reply "green **1496**/0" (9 new report checks) |
+
+## Previous card — R145 (confirmed by ENF — the Lab Player works)
 
 | # | Action | Expected |
 |---|--------|----------|

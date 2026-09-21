@@ -292,6 +292,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _graded = true;
+            SaveReportButton.IsEnabled = true;
             for (int i = 0; i < StepList.Items.Count; i++)
             {
                 var row = (StepRow)StepList.Items[i];
@@ -309,6 +310,48 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("Graded. Select a step to review; failed measurements show "
                 + "their hints.", PassBrush);
             ShowStep();
+        }
+
+        // ---- the graded card as HTML (R146) -------------------------------
+
+        private void OnSaveReport(object sender, RoutedEventArgs e)
+        {
+            if (_lab == null || _grade == null)
+            {
+                SetStatus("Grade the lab first (Submit answers).", FailBrush);
+                return;
+            }
+            string html;
+            try
+            {
+                html = LabReport.BuildHtml(_lab, _grade, _answers,
+                    StudentNameBox.Text);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("INVALID - " + ex.Message, FailBrush);
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save the graded lab card",
+                Filter = "HTML report (*.html)|*.html|All files (*.*)|*.*",
+                FileName = "lab-card.html"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                File.WriteAllText(dialog.FileName, html,
+                    new System.Text.UTF8Encoding(false));
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Cannot write the file - " + ex.Message, FailBrush);
+                return;
+            }
+            SetStatus("Lab card saved - " + dialog.FileName
+                + " (self-contained HTML; the reference values never print).",
+                PassBrush);
         }
 
         // ---- status -------------------------------------------------------------

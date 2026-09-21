@@ -11855,6 +11855,93 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // E4.4 (R146): the graded lab card as self-contained HTML. Goldens are
+    // the Python mirror's content contract (computed BEFORE the code): the
+    // 40/60 session -> "Score: 40 / 60", "66.67 %", chips 3/1/0, the
+    // student's answers verbatim ("answered: 440 VAR"), the hint ONLY on
+    // the failed measurement, the REFERENCE VALUES never printed, the
+    // hostile student name escaped, DOCTYPE + inline style and no scripts.
+    // ====================================================================
+
+    internal static class LabReportTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Education/lab report card (E4.4)");
+
+            LabTemplate lab = EducationTests.RlcLab();
+            var answers = new System.Collections.Generic.List<LabAnswer>
+            {
+                null,
+                new LabAnswer { ChoiceIndex = 2 },
+                new LabAnswer { ChoiceIndex = 2 },
+                new LabAnswer { MeasuredValue = 0.700 },
+                new LabAnswer { MeasuredValue = 440.0 }
+            };
+            LabGrade grade = LabGrader.Grade(lab, answers);
+            string html = LabReport.BuildHtml(lab, grade, answers, "Ali");
+
+            SelfTest.Check(html.StartsWith("<!DOCTYPE html>",
+                    System.StringComparison.Ordinal)
+                && html.Contains("<style>") && !html.Contains("<script")
+                && html.Contains("Score: 40 / 60")
+                && html.Contains("66.67 %") && html.Contains("SCORED 66.67 %"),
+                "report: the card opens self-contained (DOCTYPE + inline style, no scripts) with the banner and score line 40 / 60 = 66.67 %");
+            SelfTest.Check(html.Contains("3 pass") && html.Contains("1 fail")
+                && html.Contains("0 not answered"),
+                "report: the chips carry the derived counts (3 pass / 1 fail / 0 not answered)");
+            SelfTest.Check(html.Contains("verdict-Pass") && html.Contains("verdict-Fail")
+                && html.Contains("verdict-Info")
+                && html.Contains("answered: 440 VAR")
+                && html.Contains("answered: 0.7 V")
+                && html.Contains("answered: equal magnitude, opposite phase"),
+                "report: every step row carries its verdict and the student's answer verbatim (0.### formatting)");
+            SelfTest.Check(html.Contains("Hint: Q = V x I x sin(phi).")
+                && !html.Contains("Hint: Scope input coupling"),
+                "report: the hint appears ONLY on the failed measurement (the passed one stays silent)");
+            SelfTest.Check(!html.Contains("0.707") && !html.Contains("433.01"),
+                "report: the REFERENCE VALUES never print (the player's rule, kept in the card)");
+
+            string hostile = LabReport.BuildHtml(lab, grade, answers,
+                "<script>alert(\"x\")</script>");
+            SelfTest.Check(hostile.Contains("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;")
+                && !hostile.Contains("<script>"),
+                "report: a hostile student name renders as text (the documented escaper)");
+
+            LabTemplate infoOnly = new LabTemplate
+            {
+                Name = "Info only",
+                Steps = { new LabStep { Kind = "instruction", Prompt = "Read." } }
+            };
+            LabGrade infoGrade = LabGrader.Grade(infoOnly,
+                new LabAnswer[] { null });
+            string infoHtml = LabReport.BuildHtml(infoOnly, infoGrade,
+                new LabAnswer[] { null }, "S");
+            SelfTest.Check(infoHtml.Contains("no graded steps")
+                && infoHtml.Contains("LAB CARD"),
+                "report: an instruction-only lab reads 'no graded steps' (no invented verdict)");
+
+            bool misaligned = false;
+            try { LabReport.BuildHtml(lab, grade, new LabAnswer[] { null }, "S"); }
+            catch (ArgumentException) { misaligned = true; }
+            SelfTest.Check(misaligned,
+                "report: answers that do not align with the lab are refused");
+            bool badChoice = false;
+            try
+            {
+                LabReport.BuildHtml(lab, grade,
+                    new LabAnswer[]
+                    {
+                        null, new LabAnswer { ChoiceIndex = 9 }, null, null, null
+                    }, "S");
+            }
+            catch (ArgumentException) { badChoice = true; }
+            SelfTest.Check(badChoice,
+                "report: an answer picking a choice outside the offered ones is refused (never a guessed row)");
+        }
+    }
+
+    // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz
     // linear sweep (4096 Hz, 4 s, 4 PPR, blocks of 1024) \u2014 239 edges,

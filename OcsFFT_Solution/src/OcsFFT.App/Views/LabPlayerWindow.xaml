@@ -22,6 +22,9 @@
                 <Button Content="Load lab…" MinWidth="96" MinHeight="26" VerticalAlignment="Center" Click="OnLoadLab"
                         ToolTip="ENF lab (*.enflab). Plain JSON — for graded exams keep the file on the instructor's machine." />
                 <TextBlock x:Name="LabNameText" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="Bold" Text="—" />
+                <TextBlock Text="student:" VerticalAlignment="Center" Margin="18,0,6,0" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <TextBox x:Name="StudentNameBox" MinWidth="140" VerticalAlignment="Center" Text="" />
                 <TextBlock x:Name="LabDescText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11" Text=""
                            Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
             </StackPanel>
@@ -60,6 +63,9 @@
                         <Button x:Name="PrevButton" Content="◀ Previous" MinWidth="92" MinHeight="26" Click="OnPrevious" />
                         <Button x:Name="NextButton" Content="Next ▶" MinWidth="92" MinHeight="26" Margin="8,0,0,0" Click="OnNext" />
                         <Button x:Name="SubmitButton" Content="Submit answers" MinWidth="112" MinHeight="26" Margin="18,0,0,0" Click="OnSubmit" />
+                        <Button x:Name="SaveReportButton" Content="Save report\u2026" MinWidth="104" MinHeight="26" Margin="8,0,0,0"
+                                Click="OnSaveReport" IsEnabled="False"
+                                ToolTip="The graded card as a self-contained HTML file (print or e-mail for the instructor)." />
                     </StackPanel>
                     <StackPanel x:Name="AnswerPanel" VerticalAlignment="Top" />
                 </DockPanel>
