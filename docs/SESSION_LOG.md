@@ -3190,6 +3190,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.202 — 2026-09-21 — "R144c: catch #39 — Json arrays arrive as object[]"
+
+**ENF's run: 1477/1** — the round-trip check crashed in FromJson: my code demanded `is List<object>` for the steps array, but the repo's Json stack (JavaScriptSerializer) returns arrays as **object[]** — already the documented house convention (CaptureAnnotations.cs line 115) that every other consumer follows. Fix: AsObjectList() normalizes both shapes ('steps' and 'choices'). **Lesson #39 (extends #22/#26): a Python mirror models JSON, not the .NET runtime's return shapes; before consuming an existing platform API, grep the house pattern first — the repo had already paid this tuition.** The failed run's arithmetic was self-describing: 1477 = 1471 + exactly the 6 education checks before the crash; + 1 crash + 8 never-ran = 1486. Expected: **1486/0**.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

@@ -199,6 +199,19 @@ namespace Enf.OcsFFT.Core.Education
             };
         }
 
+        /// <summary>Normalize a JSON array from the reader. Catch #39:
+        /// the JavaScriptSerializer stack returns arrays as object[] (the
+        /// repo's own convention — see CaptureAnnotations); List&lt;object&gt;
+        /// is accepted defensively.</summary>
+        private static List<object> AsObjectList(object value)
+        {
+            var list = value as List<object>;
+            if (list != null) return list;
+            var array = value as object[];
+            if (array != null) return new List<object>(array);
+            return null;
+        }
+
         private static LabTemplate FromJson(object tree)
         {
             var map = tree as Dictionary<string, object>;
@@ -212,12 +225,13 @@ namespace Enf.OcsFFT.Core.Education
                 Description = Dicts.AsString(map, "description", "")
             };
             object stepsObj;
+            List<object> steps;
             if (!map.TryGetValue("steps", out stepsObj)
-                || !(stepsObj is List<object>))
+                || (steps = AsObjectList(stepsObj)) == null)
             {
                 throw new ArgumentException("the lab file has no steps array.");
             }
-            foreach (object stepObj in (List<object>)stepsObj)
+            foreach (object stepObj in steps)
             {
                 var stepMap = stepObj as Dictionary<string, object>;
                 if (stepMap == null)
@@ -234,10 +248,14 @@ namespace Enf.OcsFFT.Core.Education
                 {
                     step.Choices = new List<string>();
                     object choicesObj;
-                    if (stepMap.TryGetValue("choices", out choicesObj)
-                        && choicesObj is List<object>)
+                    List<object> choices = null;
+                    if (stepMap.TryGetValue("choices", out choicesObj))
                     {
-                        foreach (object choice in (List<object>)choicesObj)
+                        choices = AsObjectList(choicesObj);
+                    }
+                    if (choices != null)
+                    {
+                        foreach (object choice in choices)
                         {
                             step.Choices.Add(Convert.ToString(choice,
                                 CultureInfo.InvariantCulture));
