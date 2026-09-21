@@ -3142,6 +3142,12 @@ The Motor pack UI: `MotorAnalyzerWindow` — tach slot (levels + ppr), vibration
 
 ---
 
+## Session 3.194 — 2026-09-21 — "R140b: the round that survived its own loss"
+
+A session-condensation first: the R140 turn (the waterfall view) was LOST from the conversation memory, but the workspace — the source of truth — held it complete: commit 4a93244 (two-tab Motor Analyzer, RpmCanvas + HeatCanvas, SizeChanged redraws, all three docs, the card with exact expectations). The next turn almost re-built it from a stale mental model; the anchor assertions refused (the real XAML is tab-based, not the remembered single-grid layout) and HEAD told the truth. Recovery: reverted the stray one-line window-size edit, bumped the BuildInfo tag the lost turn had missed (R139b → R140b), battery green. **Lesson: when memory and the workspace disagree, the workspace wins — and the anchor-assertion discipline is what catches the divergence before a duplicate round lands on top of a real one.** ENF's R139b green (1445/0) registered; the waterfall explanation delivered in Persian; his screenshot of the view is expected via the upload channel.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
