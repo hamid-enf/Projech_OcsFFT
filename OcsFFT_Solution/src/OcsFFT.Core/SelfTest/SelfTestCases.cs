@@ -11432,10 +11432,16 @@ steps:
                 "waterfall: order-2 smears 0.487..0.512 across the sweep (the short-block resolution physics)");
 
             // ---- skipped blocks: no reference, no verdict ---------------------
+            // catch #36: the first sparse fixture was head-invented (3 edges
+            // in block 0) and wrongly demanded a measured block — one
+            // revolution needs ppr+1 = 5 edges. The mirrored fixture: five
+            // edges inside block 0 (RPM exactly 307.2), none elsewhere.
             OrderWaterfallResult sparse = OrderWaterfall.Analyze(signal, fs,
-                new[] { 200, 500, 900, 1500 }, ppr, orders, 1024, 1024);
+                new[] { 100, 300, 500, 700, 900 }, ppr, orders, 1024, 1024);
             SelfTest.Check(sparse.Blocks.Count == 16 && sparse.SkippedBlocks == 15
-                && !double.IsNaN(sparse.Blocks[0].Rpm)
+                && Near(sparse.Blocks[0].Rpm, 307.2)
+                && sparse.Blocks[0].OrderPeaks != null
+                && sparse.Blocks[0].OrderPeaks.Length == 2
                 && double.IsNaN(sparse.Blocks[1].Rpm)
                 && sparse.Blocks[1].OrderPeaks == null,
                 "waterfall: a block without a measurable revolution is skipped (Rpm NaN, no orders) \u2014 never a guess");

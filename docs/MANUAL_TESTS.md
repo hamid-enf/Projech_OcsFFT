@@ -13,11 +13,11 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R139 (E4.2 waterfall core: self-test only)
+## Current card — R139b (catch #36: the sparse-fixture fix, self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1445**/0" (13 new waterfall checks; 1444 file + the +1) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1445**/0" (count unchanged — the failed run's total was already 1445) |
 
 ## Previous card — R138 (confirmed by ENF — and the quantization story: mean 1919.52 = the 1-sample edge quantization, min/max ±15 RPM = the 127/129-sample revolutions, the 189 uV order-3 leakage = the 0.024 Hz detune — every number the honest engine)
 

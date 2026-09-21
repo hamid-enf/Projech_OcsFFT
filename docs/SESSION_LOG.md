@@ -3130,6 +3130,12 @@ The Motor pack UI: `MotorAnalyzerWindow` — tach slot (levels + ppr), vibration
 
 ---
 
+## Session 3.192 — 2026-09-21 — "R139b: catch #36 — the check I never mirrored"
+
+**ENF's run: 1444/1** — the skipped-block check. Root cause: the MAIN waterfall fixture was mirrored, but the sparse refusal-path fixture was head-invented: 3 edges in block 0, while a complete revolution needs ppr+1 = 5 edges — the engine honestly skipped ALL 16 blocks; my check demanded a measured one. Textbook violation of the house doctrine (mirror BEFORE code) on the one path I treated as an afterthought. Fixed with the properly mirrored fixture (5 edges in block 0: RPM exactly 307.2; blocks 1-15 skipped, OrderPeaks null). **Lesson #36: every pinned expectation is mirrored — the happy path is never the only path.** Bonus confirmation: the failed run's total (1444 + 1 = 1445) matched the prediction exactly — the +1 rule held even in failure. Expected: **1445/0**.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
