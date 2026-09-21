@@ -168,6 +168,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Motor/tach + orders (E4.2)", MotorTests.Run);
             RunCase("Motor/order waterfall (E4.2)", MotorWaterfallTests.Run);
             RunCase("Can/DBC + decode (E4.3)", CanTests.Run);
+            RunCase("Can/Event DB bridge (E4.3)", CanEventBridgeTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

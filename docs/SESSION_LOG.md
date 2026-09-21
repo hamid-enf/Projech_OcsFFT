@@ -3172,6 +3172,12 @@ The Motor pack closed (R140 green + screenshot verified); the CAN pack opens wit
 
 ---
 
+## Session 3.199 — 2026-09-21 — "R143: the CAN → Event DB bridge — the CAN pack closes"
+
+The pack's closing item: `CanEventBridge` — decoded frames become typed events on a UnifiedCapture (decode/error kinds, Source 'can', unknown ids = error events), served by the same EventDatabase the Logic Analyzer uses (Query/CountOfKind/Search, stable sort). Describe() is the single source of the human text (window rows and event labels cannot drift). The window gained the optional leading-timestamp log format ('0.500 0x7B 01 02'; no timestamp → frame ordinal) and the EVENT TIMELINE group. 10 checks, goldens mirrored first (labels pinned verbatim: 'EEC1: EngineTorque = 50 %; EngineSpeed = 2150 rpm; EngineState = 1 [Run]'). Mid-round self-inflicted wound: a sloppy fixture-sharing edit broke SelfTestCases syntactically — repaired by moving the DBC to a class-level shared const (CanTests.DemoDbc); the battery's balance check confirmed the repair. Expected: **1471/0** (1470 file + 1). **The CAN pack is COMPLETE — three packs closed in Epoch 4 (Power, Motor, CAN). Next: Education.**
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

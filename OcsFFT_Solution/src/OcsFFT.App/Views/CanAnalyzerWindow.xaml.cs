@@ -16,12 +16,14 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Enf.OcsFFT.Core.Can;
+using Enf.OcsFFT.Core.Capture;
 
 namespace Enf.OcsFFT.App.Views
 {
     public partial class CanAnalyzerWindow : Window
     {
         private CanDatabase _database;
+        private readonly List<CanLogFrame> _logFrames = new List<CanLogFrame>();
 
         public CanAnalyzerWindow()
         {
@@ -163,16 +165,32 @@ namespace Enf.OcsFFT.App.Views
                     skipped++;
                     continue;
                 }
+                // R143: an optional LEADING TIMESTAMP (a token with a '.',
+                // e.g. "0.500 0x7B 01 02") positions the frame on the event
+                // timeline; without one the frame ordinal is the time.
+                double timeSeconds = _logFrames.Count;
+                int idIndex = 0;
+                if (parts[0].IndexOf('.') >= 0 && parts.Length >= 3)
+                {
+                    double explicitTime;
+                    if (double.TryParse(parts[0], NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out explicitTime))
+                    {
+                        timeSeconds = explicitTime;
+                        idIndex = 1;
+                    }
+                }
                 uint id;
                 byte[] data;
                 string dataError;
-                if (!TryParseId(parts[0], out id))
+                if (!TryParseId(parts[idIndex], out id))
                 {
-                    AddLogRow(i + 1, parts[0], "", "", "SKIPPED - bad id");
+                    AddLogRow(i + 1, parts[idIndex], "", "", "SKIPPED - bad id");
                     skipped++;
                     continue;
                 }
-                string joined = string.Join(" ", parts, 1, parts.Length - 1);
+                string joined = string.Join(" ", parts, idIndex + 1,
+                    parts.Length - idIndex - 1);
                 if (!TryParseHexBytes(joined, out data, out dataError))
                 {
                     AddLogRow(i + 1, "0x" + id.ToString("X8"), "", "",
@@ -180,6 +198,14 @@ namespace Enf.OcsFFT.App.Views
                     skipped++;
                     continue;
                 }
+                _logFrames.Add(new CanLogFrame
+                {
+                    TimeSeconds = timeSeconds,
+                    Id = id,
+                    Data = data
+                });
+                CanMessage message;
+                _database.TryGetMessage(id, out message);
                 List<CanDecodedSignal> rows = CanDecoder.DecodeFrame(_database, id, data);
                 if (rows == null)
                 {
@@ -188,20 +214,49 @@ namespace Enf.OcsFFT.App.Views
                     unknown++;
                     continue;
                 }
-                var summary = new List<string>();
-                foreach (CanDecodedSignal row in rows)
-                {
-                    summary.Add(row.SignalName + " = "
-                        + FormatPhysical(row.PhysicalValue, row.Unit)
-                        + (string.IsNullOrEmpty(row.Label) ? "" : " [" + row.Label + "]"));
-                }
                 AddLogRow(i + 1, "0x" + id.ToString("X8"),
-                    MessageNameOf(id), string.Join("; ", summary), "OK");
+                    message.Name, CanEventBridge.Describe(message, rows), "OK");
                 ok++;
             }
             LogStat.Text = ok + " ok · " + unknown + " unknown · " + skipped + " skipped";
             SetStatus("Log replayed - " + ok + " decoded, " + unknown
                 + " not in the database, " + skipped + " skipped.", PassBrush);
+        }
+
+        // ---- the Event DB bridge (R143) ----------------------------------
+
+        private void OnBuildEventTimeline(object sender, RoutedEventArgs e)
+        {
+            if (_database == null)
+            {
+                SetStatus("Load a DBC first.", FailBrush);
+                return;
+            }
+            if (_logFrames.Count == 0)
+            {
+                SetStatus("Load a log first (the timeline is built from its frames).",
+                    FailBrush);
+                return;
+            }
+            UnifiedCapture capture;
+            try
+            {
+                capture = CanEventBridge.Build(_database, _logFrames);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("INVALID - " + ex.Message, FailBrush);
+                return;
+            }
+            var events = new EventDatabase(capture);
+            int decodes = events.CountOfKind("decode");
+            int errors = events.CountOfKind("error");
+            EventStat.Text = events.Count + " event(s) · " + decodes
+                + " decode · " + errors + " error — " + events.Summary();
+            SetStatus("Event timeline built — " + events.Count
+                + " typed event(s) on the CAN log capture (query by kind/source, "
+                + "search by text — the same Event DB the Logic Analyzer uses).",
+                PassBrush);
         }
 
         private string MessageNameOf(uint id)

@@ -51,6 +51,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <GroupBox Grid.Row="0" Header="DECODE ONE FRAME — id + hex data → symbolic">
@@ -98,6 +99,16 @@
                             </ListView.View>
                         </ListView>
                     </DockPanel>
+                </GroupBox>
+
+                <GroupBox Grid.Row="2" Margin="0,8,0,0"
+                          Header="EVENT TIMELINE — decoded frames as typed events (the Event DB)">
+                    <StackPanel Orientation="Horizontal" Margin="4">
+                        <Button Content="Build event timeline" MinWidth="140" MinHeight="26" Click="OnBuildEventTimeline"
+                                ToolTip="The replayed frames become typed events (decode / error) — queryable and filterable exactly like the Logic Analyzer's decode output." />
+                        <TextBlock x:Name="EventStat" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text="—" TextWrapping="Wrap" />
+                    </StackPanel>
                 </GroupBox>
             </Grid>
         </Grid>

@@ -11373,11 +11373,9 @@ steps:
 
     internal static class CanTests
     {
-        public static void Run()
-        {
-            SelfTest.Section("Can/DBC + decode (E4.3)");
 
-            const string dbc = @"VERSION ""
+        /// <summary>The shared demo DBC (the R141/R143 fixture carrier).</summary>
+        internal const string DemoDbc = @"VERSION ""
 
 NS_ :
 
@@ -11396,6 +11394,12 @@ BO_ 123 MSGB: 8 SRC
 
 VAL_ 2364539904 EngineState 0 ""Off"" 1 ""Run"" 15 ""Fault"" ;
 ";
+
+        public static void Run()
+        {
+            SelfTest.Section("Can/DBC + decode (E4.3)");
+
+            string dbc = DemoDbc;
 
             CanDatabase database = CanDatabase.Parse(dbc);
             // catch #37: an 'out' argument inside a && chain leaves the
@@ -11512,6 +11516,95 @@ VAL_ 300 Bbb 0 ""x"" ;
             catch (ArgumentException ex) { badVal = ex.Message.Contains("unknown signal Bbb"); }
             SelfTest.Check(badVal,
                 "dbc: a VAL_ naming an unknown signal is refused with the signal name");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
+
+    // ====================================================================
+    // E4.3 (R143): the CAN -> Event DB bridge. Goldens are the Python
+    // mirror's output (computed BEFORE the code): three frames (EEC1 at
+    // t=0, MSGB at t=0.5, an unknown id at t=2) -> three typed events,
+    // decode x2 + error x1, labels pinned verbatim; the EventDatabase
+    // sorts unsorted frames and serves Query/CountOfKind/Search.
+    // ====================================================================
+
+    internal static class CanEventBridgeTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Can/Event DB bridge (E4.3)");
+
+            CanDatabase database = CanDatabase.Parse(CanTests.DemoDbc);
+            var frames = new System.Collections.Generic.List<CanLogFrame>
+            {
+                new CanLogFrame { TimeSeconds = 0.0, Id = 2364539904,
+                    Data = new byte[] { 0x64, 0, 0x01, 0x30, 0x43, 0, 0, 0 } },
+                new CanLogFrame { TimeSeconds = 0.5, Id = 123,
+                    Data = new byte[] { 0x01, 0x02, 0, 0, 0, 0x34, 0x12, 0 } },
+                new CanLogFrame { TimeSeconds = 2.0, Id = 0x111,
+                    Data = new byte[] { 0x01, 0x02 } }
+            };
+            UnifiedCapture capture = CanEventBridge.Build(database, frames);
+            EventDatabase events = new EventDatabase(capture);
+            SelfTest.Check(events.Count == 3 && events.Kinds.Contains("decode")
+                && events.Kinds.Contains("error") && events.CountOfSource("can") == 3,
+                "bridge: 3 typed events on the CAN log capture (source 'can', kinds decode+error)");
+            System.Collections.Generic.List<CaptureEvent> all = events.All();
+            SelfTest.Check(all[0].Kind == "decode" && Near(all[0].TimeSeconds, 0.0)
+                && all[0].Source == "can" && all[0].Lane == -1 && all[0].Channel == -1
+                && all[0].Label == "EEC1: EngineTorque = 50 %; EngineSpeed = 2150 rpm; EngineState = 1 [Run]",
+                "bridge: the EEC1 decode event carries the symbolic label verbatim (the mirrored golden)");
+            SelfTest.Check(all[1].Kind == "decode" && Near(all[1].TimeSeconds, 0.5)
+                && all[1].Label == "MSGB: BigEndianSig = 15.8 m/s; SignedSig = 46.6 deg",
+                "bridge: the MSGB decode event at t = 0.5 s");
+            SelfTest.Check(all[2].Kind == "error" && Near(all[2].TimeSeconds, 2.0)
+                && all[2].Label == "id 0x00000111 \u2014 not in the database",
+                "bridge: an unknown id becomes an 'error' event \u2014 never dropped, never guessed");
+            SelfTest.Check(events.Query("decode", "can", null, null, null, null).Count == 2
+                && events.CountOfKind("error") == 1,
+                "bridge: Query(decode, can) -> 2; CountOfKind(error) -> 1 (the Event DB filters)");
+            SelfTest.Check(events.Search("2150").Count == 1
+                && events.Search("not in the database").Count == 1,
+                "bridge: Search finds the events by label text (the Event DB text search)");
+
+            var unsorted = new System.Collections.Generic.List<CanLogFrame>
+            {
+                frames[2], frames[0], frames[1]
+            };
+            EventDatabase sorted = new EventDatabase(
+                CanEventBridge.Build(database, unsorted));
+            SelfTest.Check(sorted.Count == 3 && Near(sorted.First.TimeSeconds, 0.0)
+                && Near(sorted.Last.TimeSeconds, 2.0),
+                "bridge: unsorted frames land time-sorted (the EventDatabase's stable order)");
+
+            bool nullDb = false;
+            try { CanEventBridge.Build(null, frames); }
+            catch (ArgumentNullException) { nullDb = true; }
+            SelfTest.Check(nullDb, "bridge: a null database is refused");
+            bool noFrames = false;
+            try
+            {
+                CanEventBridge.Build(database,
+                    new System.Collections.Generic.List<CanLogFrame>());
+            }
+            catch (ArgumentException) { noFrames = true; }
+            SelfTest.Check(noFrames, "bridge: an empty frame list is refused");
+            bool badTime = false;
+            try
+            {
+                CanEventBridge.Build(database,
+                    new System.Collections.Generic.List<CanLogFrame>
+                    {
+                        new CanLogFrame { TimeSeconds = double.NaN, Id = 123,
+                            Data = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 } }
+                    });
+            }
+            catch (ArgumentException) { badTime = true; }
+            SelfTest.Check(badTime, "bridge: a NaN frame time is refused");
         }
 
         private static bool Near(double actual, double expected)

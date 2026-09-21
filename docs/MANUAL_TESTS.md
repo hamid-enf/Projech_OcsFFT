@@ -13,7 +13,16 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R142 (E4.3 UI: the CAN Analyzer, ~8 minutes)
+## Current card — R143 (E4.3 bridge: the Event DB, ~4 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch → CAN Analyzer | A new group under the log: "EVENT TIMELINE — decoded frames as typed events" |
+| 2 | Load DBC… `docs\fixtures\demo.dbc` → Load log… `docs\fixtures\can_frames.txt` | As before: 2 ok · 1 unknown; the OK summaries now carry the message name ("EEC1: EngineTorque = 50 %; …") |
+| 3 | **Build event timeline** | The event line: **"3 event(s) · 2 decode · 1 error"** + the Event DB summary; status confirms the typed events |
+| 4 | **Tools → Run self-test…** | `Failed: 0` → reply "green **1471**/0" (10 new bridge checks; 1470 file + the +1) |
+
+## Previous card — R142/R142b (confirmed by ENF — the CAN Analyzer window with the shipped fixtures)
 
 | # | Action | Expected |
 |---|--------|----------|
