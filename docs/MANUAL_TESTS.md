@@ -13,11 +13,11 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R134 (E4.1 efficiency core: self-test only)
+## Current card — R134b (catch #35: the fixture fix, self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1410/0" (6 new efficiency checks) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1411/0" (the machine runs one check more than the file count — the empirical +1, observed twice) |
 
 ## Previous card — R133 (E4.1 three-phase core: confirmed green by ENF)
 

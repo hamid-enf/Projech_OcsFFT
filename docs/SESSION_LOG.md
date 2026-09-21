@@ -3094,6 +3094,12 @@ ENF uploaded the test-status photo to the branch (web upload, commits c4470eb/bc
 
 ---
 
+## Session 3.186 — 2026-09-21 — "R134b: catch #35 — the clone that lied, and the +1 rule"
+
+**ENF's run: 1410/1** — the 3V3I check failed. Root cause: transcribing the mirrored fixture, the output currents were CLONED FROM THE VOLTAGES (ia = va.Clone(): 5 A instead of 1 A). The engine measured the wrong fixture honestly: Pout 37.5 W, eta 375 %, OverUnity true — all correct for what it was given. The check pinned the mirror's goldens (7.5 W / 75 %) -> FAIL. The joke: my pre-mirror head-number 37.5 % was the right answer for the fixture AS TYPED; the mirror was right for the INTENDED one. Fixed: explicit per-channel amplitudes (never a cross-channel clone). Re-mirrored: Pin 10.00000000000001, Pout 7.5, eta 74.99999999999991 — exactly the pins. **Lesson #35: explicit amplitudes, never clones; and an engine-vs-golden mismatch sometimes means the FIXTURE is lying.** **The +1 rule:** ENF's total (1411) = file count (1410) + 1 — second observation (1390 = 1389 + 1 at R130); expectations are now file_count + 1. Expected: **1411/0**.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

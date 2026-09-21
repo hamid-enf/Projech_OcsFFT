@@ -11396,12 +11396,18 @@ steps:
                 "eff 2V2I: 48 W DC in, 20 W AC out — loss 28 W, eta 41.667 %");
 
             // ---- 3V3I: 1-phase 10 Vpk x 2 Apk in; 3-phase 5 Vpk x 1 Apk out --
+            // catch #35: the first transcription CLONED THE VOLTAGES as the
+            // currents (5 A instead of 1 A -> Pout 37.5 W, eta 375 %) — the
+            // engine honestly measured the wrong fixture. Channels get
+            // EXPLICIT amplitudes now, never a clone of another channel.
             var vin = new double[n];
             var iin = new double[n];
             var va = new double[n];
             var vb = new double[n];
             var vc = new double[n];
-            var vo = new double[n];
+            var ia = new double[n];
+            var ib = new double[n];
+            var ic = new double[n];
             for (int i = 0; i < n; i++)
             {
                 vin[i] = 10.0 * Math.Sin(theta[i]);
@@ -11410,11 +11416,10 @@ steps:
                 va[i] = 5.0 * Math.Sin(t);
                 vb[i] = 5.0 * Math.Sin(t - 2.0 * Math.PI / 3.0);
                 vc[i] = 5.0 * Math.Sin(t + 2.0 * Math.PI / 3.0);
-                vo[i] = va[i];
+                ia[i] = 1.0 * Math.Sin(t);
+                ib[i] = 1.0 * Math.Sin(t - 2.0 * Math.PI / 3.0);
+                ic[i] = 1.0 * Math.Sin(t + 2.0 * Math.PI / 3.0);
             }
-            var ia = (double[])va.Clone();
-            var ib = (double[])vb.Clone();
-            var ic = (double[])vc.Clone();
             EfficiencyResult e3 = EfficiencyAnalysis.Measure3V3I(vin, iin,
                 va, vb, vc, ia, ib, ic, fs, 5);
             SelfTest.Check(Near(e3.PinW, 10.00000000000001) && Near(e3.PoutW, 7.5)
