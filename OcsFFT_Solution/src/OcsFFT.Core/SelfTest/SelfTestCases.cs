@@ -11957,16 +11957,27 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
-    // E4.5 (R148): the Audio pack opens \u2014 IEC 61672-1 A/C weighting +
-    // IEC 61260 base-10 octave (CPB) analysis. Goldens are the Python
-    // mirror's output (computed BEFORE the code; the formula itself was
-    // validated against the published octave table first): A(1000)=0
-    // exactly, A(100)=-19.1428, A(63)=-26.2198; the 1/1 band set [20,20000]
-    // = 10 bands, first center 31.6228 with edges [22.3872, 44.6684],
-    // the 1000-band [707.9458, 1412.5375]; the three-tone fixture (63 Hz
-    // 1 Vrms + 1000 Hz 0.5 Vrms + 20 Hz 0.25 Vrms @ 8192/8192): unweighted
-    // 1.0 / 0.5 with OOB 0.25, A-weighted 63-band 0.048866, C 0.909854;
-    // edge ownership 707 Hz -> the 501-band, 710 Hz -> the 1000-band.
+    // ====================================================================
+    // E4.5 (R148 + R148b): the Audio pack opens — IEC 61672-1 A/C
+    // weighting + IEC 61260 base-10 octave (CPB) analysis. Goldens are
+    // the Python mirror's output (computed BEFORE the code; the formula
+    // itself was validated against the published octave table first):
+    // A(1000)=0 exactly, A(100)=-19.1428, A(63)=-26.2198; the 1/1 band
+    // set [20,20000] = 10 bands, first center 31.6228 with edges
+    // [22.3872, 44.6684], the 1000-band [707.9458, 1412.5375]; the
+    // three-tone fixture (63 Hz 1 Vrms + 1000 Hz 0.5 Vrms + 20 Hz
+    // 0.25 Vrms @ 8192/8192): unweighted 1.0 / 0.5 with OOB 0.25,
+    // A-weighted 63-band 0.048866, C 0.909854; edge ownership 707 Hz
+    // -> the 501-band, 710 Hz -> the 1000-band.
+    // R148b catch #40 (the machine run 1510/1): the engine's Re/Im are
+    // the FULL N-bin transform — the first sweep read the conjugate
+    // half as positive frequencies and doubled every tone (the fixture
+    // total read sqrt(2.5625) = 1.6008, not 1.1180 — the ONLY number
+    // that broke; every other sub-condition and the A/C checks passed
+    // under the bug, which is why exactly one check failed). Now swept
+    // one-sided; DC/Nyquist reported in OutOfBandRms Parseval-exact.
+    // Pins: conservation 1.3125 (the bug read 2.625), DC mix 0.790569,
+    // Nyquist 0.5 counted once.
     // ====================================================================
 
     internal static class AudioTests
@@ -12044,6 +12055,32 @@ VAL_ 300 Bbb 0 ""x"" ;
                 SoundWeighting.C);
             SelfTest.Check(Near(cWeighted.Bands[1].WeightedRms, 0.90985438657490236),
                 "octave C: the 63 Hz band reads 0.909854 (C(63) = -0.82 dB \u2014 the flat curve)");
+
+            // ---- R148b (catch #40): the books balance ---------------------
+            SelfTest.Check(Near(flat.TotalInBandRms * flat.TotalInBandRms
+                    + flat.OutOfBandRms * flat.OutOfBandRms, 1.3125),
+                "octave: the books balance — in-band RMS² + out-of-band RMS² = the capture's own RMS² (1.3125; the R148 sweep doubled the conjugate half and read 2.625)");
+            var offsetSignal = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                offsetSignal[i] = 0.75 + Math.Sqrt(2.0) * 0.25
+                    * Math.Sin(2.0 * Math.PI * 20.0 * i / fs);
+            }
+            OctaveResult offsetResult = OctaveAnalysis.Analyze(offsetSignal, fs,
+                20.0, 20000.0, 1, SoundWeighting.None);
+            SelfTest.Check(Near(offsetResult.OutOfBandRms, 0.7905694150420949)
+                && offsetResult.TotalInBandRms < 1e-9,
+                "octave: a DC offset is not sound but is never dropped — 0.75 V DC + the 0.25 Vrms rumble both report in OutOfBandRms = 0.790569 (sqrt(0.75² + 0.25²))");
+            var nyquistSignal = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                nyquistSignal[i] = 0.5 * Math.Cos(Math.PI * i);
+            }
+            OctaveResult nyquistResult = OctaveAnalysis.Analyze(nyquistSignal, fs,
+                20.0, 20000.0, 1, SoundWeighting.None);
+            SelfTest.Check(Near(nyquistResult.OutOfBandRms, 0.5)
+                && nyquistResult.TotalInBandRms < 1e-9,
+                "octave: a Nyquist tone is out of band, counted once — 0.5 Vrms (the R148 sweep read it as a 4096 Hz in-band tone)");
 
             // ---- edge ownership ------------------------------------------------
             var low = new double[n];

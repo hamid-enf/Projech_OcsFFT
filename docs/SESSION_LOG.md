@@ -3220,6 +3220,14 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.207 — 2026-09-21 — "R148b: catch #40 — the one-sided octave sweep"
+
+**ENF's run: 1510/1** — the machine caught what the mirror couldn't, and the run was self-describing twice over. (1) The count: 1511 total = 1497 + 14 — my R146/R147 expectations each carried a phantom "+1" ("1495 file + 1", "1497 file + 1"); the true stack is R146 1495/0, R147 1497/0, R148 1511 with one fail. Nothing was skipped — a Check(false) does not abort its section. (2) The failure: exactly ONE check failed, and only its TOTAL sub-condition — the arithmetic forced the diagnosis. `SpectrumResult.Re/Im` hold the FULL N-bin transform (the file's own header: "The result keeps the FULL transform for the editor"); my Python mirror had modeled numpy's half-spectrum, and the R148 loop swept k to Re.Length - 1 = N - 1, reading the conjugate half as POSITIVE frequencies 4097..8190 Hz. Every tone counted twice: the three-tone TotalInBandRms read sqrt(2.5625) = 1.6008 instead of sqrt(1.25) = 1.1180 (the 63 Hz mirror landed in the 8 kHz band, which read 1.1456 Vrms) — while bands 1/5, OOB 0.25 and the A/C-weighted checks all stayed right, which is precisely why exactly one check redlined. **Lesson #40 (extends #39): a Python mirror models the math, not the platform's array layouts — before sweeping an existing engine's output, read ITS contract; PowerAnalysis reads single bins, this was the repo's first one-sided sweep, and the layout was documented in the XML doc all along.**
+
+**The fix (root, not suppress):** the sweep now runs the one-sided prefix k = 1..N/2-1, and DC + Nyquist are REPORTED in OutOfBandRms with the sample-domain (Parseval-exact) power — making the header's own promise ("never silently dropped") true and testable: TotalInBandRms² + OutOfBandRms² = the capture's own RMS². Three new pins: the conservation identity (1.3125 on the fixture — the doubled sweep read 2.625), a DC-offset mix (0.75 V + the 0.25 Vrms rumble → OutOfBandRms = 0.790569), and a Nyquist tone (out of band, counted once — the old sweep read it as a 4096 Hz in-band tone). Exactly ONE number changes on the machine: the flat total 1.6008 → 1.1180. The mirror was rebuilt pure-Python (no numpy in the sandbox — the FFT transcribed 1:1 from FftEngine) and runs BOTH variants: the fixed semantics reproduce every golden at 1e-13, the buggy variant reproduces the machine's exact symptom. The R148 heredoc's literal \uXXXX comment escapes in AudioAnalysis.cs were converted to real UTF-8 (house style). Expected: **1514/0** (1511 + 3). Next: the Audio Analyzer window (R149).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

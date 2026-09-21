@@ -13,11 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R148 (E4.5 Audio core: self-test only)
+## Current card — R148b (catch #40 fix: self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1512**/0" (14 new audio checks; stacks the unconfirmed R146 1496 + R147 1498) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1514**/0" (the R148 run was 1510/1: the octave sweep read the spectrum's conjugate half as positive frequencies — every tone doubled; 3 new pins: Parseval balance, DC-offset honesty, Nyquist honesty) |
+
+## Previous card — R148 (E4.5 Audio core: self-test only)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Rebuild → Tools → Run self-test… | ran **1510/1** on ENF's machine — the single FAIL is root-caused as catch #40 (fixed in R148b); the original 1512 expectation also carried a phantom +1 — the true stack was R146 1495 + R147 1497 + 14 = 1511 |
 
 ## Previous card — R147 (exam mode delivered; the Education pack complete)
 
