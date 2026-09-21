@@ -3184,6 +3184,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.201 — 2026-09-21 — "R144b: catch #38 — the collection initializer that was only half a syntax"
+
+**ENF's run: 1471/1** — NRE in RlcLab(). Root cause: `Choices = { "in phase", … }` is the C# collection-initializer-WITHOUT-new: it never constructs — it only Add()s to the existing property. LabTemplate.Steps is initialized (why `Steps = { … }` worked); LabStep.Choices was null → null.Add. The 15 education checks never ran (the section's crash = its single recorded failure). Fix: Choices (and by audit, every public collection in the packs) starts non-null. **Lesson #38: `Prop = { … }` is Add-only — it silently requires a pre-initialized collection.** Bonus: the 1471 passing checks CONFIRM R143's Event DB bridge green. Expected: **1486/0**.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

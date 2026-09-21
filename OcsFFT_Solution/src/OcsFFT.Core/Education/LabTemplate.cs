@@ -30,8 +30,12 @@ namespace Enf.OcsFFT.Core.Education
         public string Kind;
         public string Prompt;
         public double Points;
-        /// <summary>Question: the answer choices.</summary>
-        public List<string> Choices;
+        /// <summary>Question: the answer choices. Initialized (catch #38:
+        /// the C# collection-initializer-without-new syntax, Choices = { .. },
+        /// only CALLS Add on the existing list — a null here crashed the
+        /// first R144 run on ENF's machine; every collection property in a
+        /// public model starts life non-null).</summary>
+        public List<string> Choices = new List<string>();
         /// <summary>Question: the index of the correct choice.</summary>
         public int CorrectIndex = -1;
         /// <summary>Measurement: the expected value.</summary>

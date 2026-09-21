@@ -13,11 +13,11 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R144 (E4.4 Education core: self-test only)
+## Current card — R144b (catch #38: the null-collection fix, self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1486**/0" (15 new lab checks; stacks on R143's 1471 + 15) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1486**/0" (R143's 10 checks confirmed inside the failed run's 1471; + the 15 education checks that never got to run) |
 
 ## Previous card — R143 (the CAN pack's closing bridge; awaiting its green number)
 
