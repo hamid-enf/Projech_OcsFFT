@@ -11806,6 +11806,20 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { LabTemplate.Load("{}"); },
                 "json: a lab document without steps is refused");
+            SelfTest.Check(!RlcLab().Exam
+                && !LabTemplate.Load(RlcLab().Save()).Exam,
+                "exam: the flag defaults to false and stays false through a round-trip (the key is absent)");
+            SelfTest.Check(LabTemplate.Load(
+                    "{\"name\": \"E\", \"exam\": true, \"steps\": "
+                    + "[{\"kind\": \"question\", \"prompt\": \"?\", "
+                    + "\"points\": 5, \"choices\": [\"a\", \"b\"], "
+                    + "\"correct\": 0}]}").Exam
+                && LabTemplate.Load(LabTemplate.Load(
+                        "{\"name\": \"E\", \"exam\": true, \"steps\": "
+                        + "[{\"kind\": \"question\", \"prompt\": \"?\", "
+                        + "\"points\": 5, \"choices\": [\"a\", \"b\"], "
+                        + "\"correct\": 0}]}").Save()).Exam,
+                "exam: the flag parses and round-trips true (the instructor's lock travels in the file)");
             SelfTest.CheckThrows<ArgumentException>(
                 delegate
                 {

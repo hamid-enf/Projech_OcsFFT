@@ -3208,6 +3208,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.205 — 2026-09-21 — "R147: exam mode — the Education pack closes"
+
+**R146 confirmed.** The pack's last item: exam mode — the flag rides the lab file (`exam: true`, additive key; the INSTRUCTOR sets it), the player locks closing (OnClosing cancel) until a successful Submit, then releases permanently. Honest scoping documented everywhere: a soft lock against accidental closes, not a proctoring vault — the OS exit paths stay open (pretending otherwise would sell a false sense of security). Fixture `rlc_exam.enflab` shipped (mirrored). 2 core checks (the flag round-trips both ways). Expected: **1498/0** (1497 file + 1). **The Education pack is COMPLETE — four packs closed in Epoch 4 (Power, Motor, CAN, Education). Next: the small packs (Audio, Static I/O), then the ENF-directed finale: licensing + release hardening.**
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

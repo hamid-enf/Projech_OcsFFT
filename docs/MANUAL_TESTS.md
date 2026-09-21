@@ -13,7 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R146 (E4.4: the graded lab card, ~6 minutes)
+## Current card — R147 (E4.4 exam mode: the Education pack closes, ~4 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | **Rebuild** → Lab Player → Load lab… `docs\fixtures\rlc_exam.enflab` | The title reads **"EXAM MODE (locked until you submit)"**; the status warns in red |
+| 2 | Try to close the window (the X / Alt+F4) | Refused — red status: "the window stays locked until you submit" |
+| 3 | Answer + **Submit answers** | Graded as before AND the title returns to "course mode" + status: **"EXAM LOCK RELEASED — you may close the window"** |
+| 4 | Close the window | It closes normally |
+| 5 | **Tools → Run self-test…** | `Failed: 0` → reply "green **1498**/0" (2 new exam-flag checks) |
+
+## Previous card — R146 (confirmed by ENF — the graded card works)
 
 | # | Action | Expected |
 |---|--------|----------|

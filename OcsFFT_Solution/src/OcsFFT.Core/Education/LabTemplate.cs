@@ -55,6 +55,11 @@ namespace Enf.OcsFFT.Core.Education
     {
         public string Name;
         public string Description = "";
+        /// <summary>R147: exam mode — the Lab Player locks itself against
+        /// accidental closes until the student submits (a SOFT lock, not a
+        /// proctoring vault; documented). Absent in the file = false (the
+        /// additive-key rule).</summary>
+        public bool Exam;
         public List<LabStep> Steps = new List<LabStep>();
 
         /// <summary>Validate the template; every rule speaks plainly.</summary>
@@ -191,12 +196,17 @@ namespace Enf.OcsFFT.Core.Education
                 }
                 stepList.Add(stepMap);
             }
-            return new Dictionary<string, object>
+            var root = new Dictionary<string, object>
             {
                 { "name", Name },
                 { "description", Description ?? "" },
                 { "steps", stepList }
             };
+            if (Exam)
+            {
+                root["exam"] = true;   // additive: written only when set
+            }
+            return root;
         }
 
         /// <summary>Normalize a JSON array from the reader. Catch #39:
@@ -222,7 +232,8 @@ namespace Enf.OcsFFT.Core.Education
             var template = new LabTemplate
             {
                 Name = Dicts.AsString(map, "name", null),
-                Description = Dicts.AsString(map, "description", "")
+                Description = Dicts.AsString(map, "description", ""),
+                Exam = Dicts.AsBool(map, "exam", false)
             };
             object stepsObj;
             List<object> steps;

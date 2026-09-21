@@ -27,6 +27,7 @@ namespace Enf.OcsFFT.App.Views
         private int _index = -1;
         private bool _graded;
         private LabGrade _grade;
+        private bool _examLocked;
 
         public LabPlayerWindow()
         {
@@ -67,6 +68,12 @@ namespace Enf.OcsFFT.App.Views
             _answers = new LabAnswer[lab.Steps.Count];
             _graded = false;
             _grade = null;
+            // R147: exam mode — a SOFT lock against accidental closes until
+            // the student submits (not a proctoring vault; documented).
+            _examLocked = lab.Exam;
+            Title = lab.Exam
+                ? "Lab Player — EXAM MODE (locked until you submit)"
+                : "Lab Player — course mode";
             LabNameText.Text = lab.Name;
             LabDescText.Text = lab.Description;
             StepList.Items.Clear();
@@ -81,7 +88,9 @@ namespace Enf.OcsFFT.App.Views
                 });
             }
             SetStatus("Lab loaded - " + lab.Steps.Count + " step(s). Work through them, "
-                + "then Submit answers.", PassBrush);
+                + "then Submit answers."
+                + (lab.Exam ? "  EXAM MODE: the window stays open until you submit."
+                            : ""), lab.Exam ? FailBrush : PassBrush);
             _index = -1;
             SelectStep(0);
         }
@@ -293,6 +302,14 @@ namespace Enf.OcsFFT.App.Views
             }
             _graded = true;
             SaveReportButton.IsEnabled = true;
+            if (_examLocked)
+            {
+                _examLocked = false;
+                Title = "Lab Player — course mode";
+                SetStatus("Graded. EXAM LOCK RELEASED — you may close the window. "
+                    + "Select a step to review; failed measurements show their hints.",
+                    PassBrush);
+            }
             for (int i = 0; i < StepList.Items.Count; i++)
             {
                 var row = (StepRow)StepList.Items[i];
@@ -352,6 +369,27 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("Lab card saved - " + dialog.FileName
                 + " (self-contained HTML; the reference values never print).",
                 PassBrush);
+        }
+
+        // ---- the exam lock (R147) -------------------------------------------
+
+        /// <summary>Exam mode: a SOFT lock — closing is refused while an
+        /// exam session is unsubmitted (accidental closes, Alt+F4). After a
+        /// successful Submit the lock releases permanently. This is NOT a
+        /// proctoring vault: the OS-level exit paths stay open (documented
+        /// in the lab-file tooltip; honest scoping over a false sense of
+        /// security).</summary>
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            if (_examLocked && !_graded)
+            {
+                e.Cancel = true;
+                SetStatus("EXAM MODE — the window stays locked until you submit "
+                    + "your answers (a soft guard against accidental closes, not a "
+                    + "proctoring vault).", FailBrush);
+                return;
+            }
+            base.OnClosing(e);
         }
 
         // ---- status -------------------------------------------------------------
