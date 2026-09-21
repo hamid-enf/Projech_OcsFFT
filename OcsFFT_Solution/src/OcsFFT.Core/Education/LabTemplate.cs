@@ -1,0 +1,397 @@
+﻿// =====================================================================
+// ENF OcsFFT \u2014 Core / Education / LabTemplate.cs
+// ---------------------------------------------------------------------------
+// R144 (E4.4, the Education pack opens): the LAB TEMPLATE + GRADER \u2014
+// the core of course mode. A lab is a sequence of steps:
+//   \u00b7 instruction  \u2014 shown to the student, not graded (Points 0);
+//   \u00b7 question     \u2014 multiple choice (Choices + CorrectIndex);
+//   \u00b7 measurement  \u2014 the student enters THEIR measured/computed
+//     value; graded by RELATIVE tolerance, INCLUSIVE on the boundary:
+//     |value \u2212 expected| <= tolerancePercent/100 \u00d7 |expected|
+//     (tolerance 0 = exact match only; documented).
+// Grading: Pass / Fail / NotAnswered (an unanswered step is NEVER a
+// silent zero-fail \u2014 it is counted separately); instructions grade
+// "Info". Score = earned/total over GRADED steps only; a template with
+// no graded steps has PercentScore = NaN (no verdict, never 0 %).
+// Persistence: the repo's own Json (round-trippable; hostile strings
+// ride the documented escaper). Every refusal is plain-language.
+// Goldens mirrored in Python BEFORE this code (the RLC fixture).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Education
+{
+    /// <summary>One lab step (instruction / question / measurement).</summary>
+    public sealed class LabStep
+    {
+        public string Kind;
+        public string Prompt;
+        public double Points;
+        /// <summary>Question: the answer choices.</summary>
+        public List<string> Choices;
+        /// <summary>Question: the index of the correct choice.</summary>
+        public int CorrectIndex = -1;
+        /// <summary>Measurement: the expected value.</summary>
+        public double ExpectedValue;
+        /// <summary>Measurement: the relative tolerance in percent
+        /// (0 = exact match only).</summary>
+        public double TolerancePercent;
+        /// <summary>Measurement: the engineering unit ("V", "VAR", ...).</summary>
+        public string Unit;
+        /// <summary>Measurement: an optional hint shown after a wrong
+        /// answer.</summary>
+        public string Hint;
+    }
+
+    /// <summary>A lab definition.</summary>
+    public sealed class LabTemplate
+    {
+        public string Name;
+        public string Description = "";
+        public List<LabStep> Steps = new List<LabStep>();
+
+        /// <summary>Validate the template; every rule speaks plainly.</summary>
+        public void Validate()
+        {
+            if (string.IsNullOrWhiteSpace(Name))
+            {
+                throw new ArgumentException("the lab needs a name.");
+            }
+            if (Steps == null || Steps.Count == 0)
+            {
+                throw new ArgumentException("the lab needs at least one step.");
+            }
+            for (int i = 0; i < Steps.Count; i++)
+            {
+                LabStep step = Steps[i];
+                if (step == null)
+                {
+                    throw new ArgumentException("step " + (i + 1) + " is null.");
+                }
+                if (string.IsNullOrWhiteSpace(step.Prompt))
+                {
+                    throw new ArgumentException("step " + (i + 1)
+                        + " needs a prompt.");
+                }
+                if (step.Kind == "instruction")
+                {
+                    if (step.Points != 0)
+                    {
+                        throw new ArgumentException("step " + (i + 1)
+                            + " is an instruction \u2014 instructions carry no points.");
+                    }
+                    continue;
+                }
+                if (double.IsNaN(step.Points) || step.Points <= 0)
+                {
+                    throw new ArgumentException("step " + (i + 1) + " needs "
+                        + "points > 0 (graded steps are worth something).");
+                }
+                if (step.Kind == "question")
+                {
+                    if (step.Choices == null || step.Choices.Count < 2)
+                    {
+                        throw new ArgumentException("step " + (i + 1)
+                            + " is a question and needs at least two choices.");
+                    }
+                    if (step.CorrectIndex < 0
+                        || step.CorrectIndex >= step.Choices.Count)
+                    {
+                        throw new ArgumentException("step " + (i + 1)
+                            + " has CorrectIndex " + step.CorrectIndex
+                            + " outside its " + step.Choices.Count + " choice(s).");
+                    }
+                    foreach (string choice in step.Choices)
+                    {
+                        if (string.IsNullOrWhiteSpace(choice))
+                        {
+                            throw new ArgumentException("step " + (i + 1)
+                                + " has an empty choice.");
+                        }
+                    }
+                }
+                else if (step.Kind == "measurement")
+                {
+                    if (double.IsNaN(step.ExpectedValue)
+                        || double.IsInfinity(step.ExpectedValue))
+                    {
+                        throw new ArgumentException("step " + (i + 1)
+                            + " needs a finite expected value.");
+                    }
+                    if (double.IsNaN(step.TolerancePercent)
+                        || step.TolerancePercent < 0)
+                    {
+                        throw new ArgumentException("step " + (i + 1)
+                            + " needs a tolerance >= 0 percent.");
+                    }
+                }
+                else
+                {
+                    throw new ArgumentException("step " + (i + 1) + " has an "
+                        + "unknown kind '" + step.Kind
+                        + "' (instruction / question / measurement).");
+                }
+            }
+        }
+
+        // ---- persistence (the repo's own Json) --------------------------
+
+        /// <summary>Serialize to a JSON document string (round-trippable
+        /// by <see cref="Load"/>).</summary>
+        public string Save()
+        {
+            Validate();
+            return Json.Write(ToJson());
+        }
+
+        /// <summary>Parse a JSON document back into a validated template.</summary>
+        public static LabTemplate Load(string json)
+        {
+            object tree = Json.Read(json);
+            if (tree == null)
+            {
+                throw new ArgumentException("the lab file is empty.");
+            }
+            LabTemplate template = FromJson(tree);
+            template.Validate();
+            return template;
+        }
+
+        internal Dictionary<string, object> ToJson()
+        {
+            var stepList = new List<object>();
+            foreach (LabStep step in Steps)
+            {
+                var stepMap = new Dictionary<string, object>
+                {
+                    { "kind", step.Kind },
+                    { "prompt", step.Prompt },
+                    { "points", step.Points }
+                };
+                if (step.Kind == "question")
+                {
+                    var choices = new List<object>();
+                    foreach (string choice in step.Choices) choices.Add(choice);
+                    stepMap["choices"] = choices;
+                    stepMap["correct"] = step.CorrectIndex;
+                }
+                else if (step.Kind == "measurement")
+                {
+                    stepMap["expected"] = step.ExpectedValue;
+                    stepMap["tolerance"] = step.TolerancePercent;
+                    stepMap["unit"] = step.Unit ?? "";
+                    stepMap["hint"] = step.Hint ?? "";
+                }
+                stepList.Add(stepMap);
+            }
+            return new Dictionary<string, object>
+            {
+                { "name", Name },
+                { "description", Description ?? "" },
+                { "steps", stepList }
+            };
+        }
+
+        private static LabTemplate FromJson(object tree)
+        {
+            var map = tree as Dictionary<string, object>;
+            if (map == null)
+            {
+                throw new ArgumentException("the lab file is not a JSON object.");
+            }
+            var template = new LabTemplate
+            {
+                Name = Dicts.AsString(map, "name", null),
+                Description = Dicts.AsString(map, "description", "")
+            };
+            object stepsObj;
+            if (!map.TryGetValue("steps", out stepsObj)
+                || !(stepsObj is List<object>))
+            {
+                throw new ArgumentException("the lab file has no steps array.");
+            }
+            foreach (object stepObj in (List<object>)stepsObj)
+            {
+                var stepMap = stepObj as Dictionary<string, object>;
+                if (stepMap == null)
+                {
+                    throw new ArgumentException("a step is not a JSON object.");
+                }
+                var step = new LabStep
+                {
+                    Kind = Dicts.AsString(stepMap, "kind", null),
+                    Prompt = Dicts.AsString(stepMap, "prompt", null),
+                    Points = Dicts.AsDouble(stepMap, "points", double.NaN)
+                };
+                if (step.Kind == "question")
+                {
+                    step.Choices = new List<string>();
+                    object choicesObj;
+                    if (stepMap.TryGetValue("choices", out choicesObj)
+                        && choicesObj is List<object>)
+                    {
+                        foreach (object choice in (List<object>)choicesObj)
+                        {
+                            step.Choices.Add(Convert.ToString(choice,
+                                CultureInfo.InvariantCulture));
+                        }
+                    }
+                    // never cast a missing/NaN 'correct' to int (NaN -> 0
+                    // would silently bless choice 0); -1 -> Validate refuses.
+                    double correct = Dicts.AsDouble(stepMap, "correct",
+                        double.NaN);
+                    step.CorrectIndex = double.IsNaN(correct) ? -1 : (int)correct;
+                }
+                else if (step.Kind == "measurement")
+                {
+                    step.ExpectedValue = Dicts.AsDouble(stepMap, "expected",
+                        double.NaN);
+                    step.TolerancePercent = Dicts.AsDouble(stepMap, "tolerance",
+                        double.NaN);
+                    step.Unit = Dicts.AsString(stepMap, "unit", "");
+                    step.Hint = Dicts.AsString(stepMap, "hint", "");
+                }
+                template.Steps.Add(step);
+            }
+            return template;
+        }
+    }
+
+    /// <summary>One student answer (both null = unanswered).</summary>
+    public sealed class LabAnswer
+    {
+        /// <summary>Question answers: the chosen index.</summary>
+        public int? ChoiceIndex;
+        /// <summary>Measurement answers: the student's value.</summary>
+        public double? MeasuredValue;
+    }
+
+    /// <summary>One graded step row.</summary>
+    public sealed class LabGradeRow
+    {
+        public int StepIndex;
+        /// <summary>"Info" | "Pass" | "Fail" | "NotAnswered".</summary>
+        public string Verdict;
+        public double EarnedPoints;
+    }
+
+    /// <summary>The graded result.</summary>
+    public sealed class LabGrade
+    {
+        public List<LabGradeRow> Rows = new List<LabGradeRow>();
+        public double EarnedPoints;
+        public double TotalPoints;
+        /// <summary>100 x earned/total over graded steps; NaN when the
+        /// template has no graded steps (no verdict, never 0 %).</summary>
+        public double PercentScore;
+        public int PassCount;
+        public int FailCount;
+        public int NotAnsweredCount;
+    }
+
+    /// <summary>Grade a session against a lab template.</summary>
+    public static class LabGrader
+    {
+        /// <summary>Grade the answers. The answers list must align with
+        /// the steps (one per step; null entries = unanswered).</summary>
+        public static LabGrade Grade(LabTemplate template, IList<LabAnswer> answers)
+        {
+            if (template == null) throw new ArgumentNullException("template");
+            template.Validate();
+            if (answers == null) throw new ArgumentNullException("answers");
+            if (answers.Count != template.Steps.Count)
+            {
+                throw new ArgumentException("the session has " + answers.Count
+                    + " answer(s) but the lab has " + template.Steps.Count
+                    + " step(s).");
+            }
+
+            var grade = new LabGrade();
+            for (int i = 0; i < template.Steps.Count; i++)
+            {
+                LabStep step = template.Steps[i];
+                LabAnswer answer = answers[i];
+                var row = new LabGradeRow { StepIndex = i };
+
+                if (step.Kind == "instruction")
+                {
+                    row.Verdict = "Info";
+                    grade.Rows.Add(row);
+                    continue;
+                }
+                grade.TotalPoints += step.Points;
+
+                bool answered;
+                bool correct;
+                if (step.Kind == "question")
+                {
+                    answered = answer != null && answer.ChoiceIndex.HasValue;
+                    if (answered)
+                    {
+                        int choice = answer.ChoiceIndex.Value;
+                        if (choice < 0 || choice >= step.Choices.Count)
+                        {
+                            throw new ArgumentException("the answer to step "
+                                + (i + 1) + " picks choice " + choice
+                                + " outside the " + step.Choices.Count
+                                + " offered.");
+                        }
+                        correct = choice == step.CorrectIndex;
+                    }
+                    else
+                    {
+                        correct = false;
+                    }
+                }
+                else
+                {
+                    answered = answer != null && answer.MeasuredValue.HasValue;
+                    if (answered)
+                    {
+                        double value = answer.MeasuredValue.Value;
+                        if (double.IsNaN(value))
+                        {
+                            throw new ArgumentException("the answer to step "
+                                + (i + 1) + " is NaN \u2014 enter a number "
+                                + "or leave it unanswered.");
+                        }
+                        // relative tolerance, INCLUSIVE on the boundary
+                        correct = Math.Abs(value - step.ExpectedValue)
+                            <= step.TolerancePercent / 100.0
+                               * Math.Abs(step.ExpectedValue);
+                    }
+                    else
+                    {
+                        correct = false;
+                    }
+                }
+
+                if (!answered)
+                {
+                    row.Verdict = "NotAnswered";
+                    grade.NotAnsweredCount++;
+                }
+                else if (correct)
+                {
+                    row.Verdict = "Pass";
+                    row.EarnedPoints = step.Points;
+                    grade.EarnedPoints += step.Points;
+                    grade.PassCount++;
+                }
+                else
+                {
+                    row.Verdict = "Fail";
+                    grade.FailCount++;
+                }
+                grade.Rows.Add(row);
+            }
+            grade.PercentScore = grade.TotalPoints > 0
+                ? 100.0 * grade.EarnedPoints / grade.TotalPoints
+                : double.NaN;
+            return grade;
+        }
+    }
+}

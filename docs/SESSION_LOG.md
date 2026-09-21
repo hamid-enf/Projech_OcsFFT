@@ -3178,6 +3178,12 @@ The pack's closing item: `CanEventBridge` — decoded frames become typed events
 
 ---
 
+## Session 3.200 — 2026-09-21 — "R144: the Education pack opens — lab template + grader"
+
+The Education core: `LabTemplate` (instruction/question/measurement steps, plain-language validation) + `LabGrader` (relative tolerance INCLUSIVE; NotAnswered never a silent zero-fail; instruction-only labs score NaN) + round-trip persistence on the repo's Json (a missing 'correct' stays -1 — casting NaN→0 would silently bless choice 0, caught at desk-check while fixing the Dicts helper signatures). 15 checks, goldens mirrored first. **The mirror rejected my boundary fixture:** 0.707×0.99 (the -1 % point) carries 5e-17 float dust and FAILS the inclusive comparison — the inclusivity golden uses exact binary numbers instead (2.0, 50 %, 1.0). Expected: **1486/0** (R143's 1471 not yet confirmed + 15). Next: the Lab Player window + the auto-filled HTML report (reuses 3.3).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

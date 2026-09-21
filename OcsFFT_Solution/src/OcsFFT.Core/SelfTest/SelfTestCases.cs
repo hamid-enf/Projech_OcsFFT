@@ -19,6 +19,7 @@ using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Can;
+using Enf.OcsFFT.Core.Education;
 using Enf.OcsFFT.Core.Motor;
 using Enf.OcsFFT.Core.Power;
 using Enf.OcsFFT.Core.Automation;
@@ -11605,6 +11606,246 @@ VAL_ 300 Bbb 0 ""x"" ;
             }
             catch (ArgumentException) { badTime = true; }
             SelfTest.Check(badTime, "bridge: a NaN frame time is refused");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
+
+    // ====================================================================
+    // E4.4 (R144): the Education pack opens \u2014 the lab template +
+    // grader. Goldens are the Python mirror's output (computed BEFORE the
+    // code): the RLC fixture session [null, 2, 2, 0.700, 440.0] ->
+    // Info/Pass/Pass/Pass/Fail, earned 40 of 60, 66.666...7 %; the exact
+    // binary boundary (expected 2.0, tol 50 %, answer 1.0 -> Pass); the
+    // all-unanswered session; the instruction-only NaN score. The mirror
+    // also REJECTED my first boundary fixture (0.707 x 0.99 carries
+    // float dust and fails) \u2014 the inclusivity golden uses exact
+    // binary numbers instead.
+    // ====================================================================
+
+    internal static class EducationTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Education/lab template + grader (E4.4)");
+
+            LabTemplate lab = RlcLab();
+            var answers = new System.Collections.Generic.List<LabAnswer>
+            {
+                null,
+                new LabAnswer { ChoiceIndex = 2 },
+                new LabAnswer { ChoiceIndex = 2 },
+                new LabAnswer { MeasuredValue = 0.700 },
+                new LabAnswer { MeasuredValue = 440.0 }
+            };
+            LabGrade grade = LabGrader.Grade(lab, answers);
+            SelfTest.Check(grade.Rows.Count == 5
+                && grade.Rows[0].Verdict == "Info"
+                && grade.Rows[1].Verdict == "Pass" && grade.Rows[2].Verdict == "Pass"
+                && grade.Rows[3].Verdict == "Pass" && grade.Rows[4].Verdict == "Fail"
+                && grade.PassCount == 3 && grade.FailCount == 1
+                && grade.NotAnsweredCount == 0,
+                "grade: the RLC session reads Info/Pass/Pass/Pass/Fail (counts 3/1/0)");
+            SelfTest.Check(Near(grade.EarnedPoints, 40) && Near(grade.TotalPoints, 60)
+                && Near(grade.PercentScore, 66.666666666666671),
+                "grade: earned 40 of 60 points = 66.667 % (the mirrored golden)");
+
+            // ---- the exact binary boundary (inclusive) ---------------------
+            LabTemplate boundary = new LabTemplate
+            {
+                Name = "Boundary",
+                Steps =
+                {
+                    new LabStep { Kind = "measurement", Prompt = "Enter V.",
+                        ExpectedValue = 2.0, TolerancePercent = 50.0,
+                        Unit = "V", Points = 10 }
+                }
+            };
+            LabGrade onEdge = LabGrader.Grade(boundary,
+                new LabAnswer[] { new LabAnswer { MeasuredValue = 1.0 } });
+            LabGrade offEdge = LabGrader.Grade(boundary,
+                new LabAnswer[] { new LabAnswer { MeasuredValue = 0.9 } });
+            SelfTest.Check(onEdge.Rows[0].Verdict == "Pass"
+                && offEdge.Rows[0].Verdict == "Fail",
+                "grade: the tolerance is INCLUSIVE on the boundary (|1.0-2.0| = 1.0 = 50 % -> Pass; 0.9 -> Fail)");
+
+            // ---- zero tolerance = exact match only ------------------------
+            LabTemplate exact = new LabTemplate
+            {
+                Name = "Exact",
+                Steps =
+                {
+                    new LabStep { Kind = "measurement", Prompt = "RPM?",
+                        ExpectedValue = 2150.0, TolerancePercent = 0.0,
+                        Unit = "rpm", Points = 10 }
+                }
+            };
+            SelfTest.Check(
+                LabGrader.Grade(exact,
+                    new LabAnswer[] { new LabAnswer { MeasuredValue = 2150.0 } })
+                    .Rows[0].Verdict == "Pass"
+                && LabGrader.Grade(exact,
+                    new LabAnswer[] { new LabAnswer { MeasuredValue = 2150.1 } })
+                    .Rows[0].Verdict == "Fail",
+                "grade: tolerance 0 = exact match only (2150.0 Pass, 2150.1 Fail)");
+
+            // ---- the all-unanswered session ---------------------------------
+            LabGrade blank = LabGrader.Grade(lab,
+                new LabAnswer[] { null, null, null, null, null });
+            SelfTest.Check(blank.NotAnsweredCount == 4 && blank.PassCount == 0
+                && blank.FailCount == 0 && Near(blank.EarnedPoints, 0)
+                && Near(blank.PercentScore, 0.0),
+                "grade: an all-unanswered session reads 4 x NotAnswered, 0 of 60 = 0 % (never silent zero-fails)");
+
+            // ---- an instruction-only lab: no verdict ------------------------
+            LabTemplate infoOnly = new LabTemplate
+            {
+                Name = "Info only",
+                Steps =
+                {
+                    new LabStep { Kind = "instruction", Prompt = "Read the manual." }
+                }
+            };
+            LabGrade info = LabGrader.Grade(infoOnly,
+                new LabAnswer[] { null });
+            SelfTest.Check(info.Rows[0].Verdict == "Info"
+                && Near(info.TotalPoints, 0) && double.IsNaN(info.PercentScore),
+                "grade: an instruction-only lab scores NaN (no verdict, never 0 %)");
+
+            // ---- the JSON round-trip (incl. hostile strings) ---------------
+            LabTemplate hostile = RlcLab();
+            hostile.Name = "Lab \"<1>\" \u2014 'quotes' & <script>";
+            hostile.Description = "snowman: \u2603";
+            string json = hostile.Save();
+            LabTemplate back = LabTemplate.Load(json);
+            bool stepsEqual = back.Steps.Count == 5;
+            if (stepsEqual)
+            {
+                stepsEqual = back.Steps[1].Choices.Count == 3
+                    && back.Steps[1].Choices[0] == "in phase"
+                    && back.Steps[1].CorrectIndex == 2
+                    && Near(back.Steps[3].ExpectedValue, 0.707)
+                    && Near(back.Steps[3].TolerancePercent, 1.0)
+                    && back.Steps[3].Unit == "V"
+                    && back.Steps[3].Hint == "Scope input coupling: DC."
+                    && back.Steps[4].Kind == "measurement";
+            }
+            SelfTest.Check(back.Name == hostile.Name
+                && back.Description == hostile.Description && stepsEqual,
+                "json: the lab round-trips through the repo's Json (hostile name/description + every step field intact)");
+
+            // ---- refusals ------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new LabTemplate { Name = "Empty" }.Validate(); },
+                "lab: a template with no steps is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    new LabTemplate
+                    {
+                        Name = "Q",
+                        Steps =
+                        {
+                            new LabStep { Kind = "question", Prompt = "?",
+                                Choices = { "only" }, CorrectIndex = 0, Points = 5 }
+                        }
+                    }.Validate();
+                },
+                "lab: a question with one choice is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    new LabTemplate
+                    {
+                        Name = "Q",
+                        Steps =
+                        {
+                            new LabStep { Kind = "question", Prompt = "?",
+                                Choices = { "a", "b" }, CorrectIndex = 2, Points = 5 }
+                        }
+                    }.Validate();
+                },
+                "lab: CorrectIndex outside the choices is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    new LabTemplate
+                    {
+                        Name = "M",
+                        Steps =
+                        {
+                            new LabStep { Kind = "measurement", Prompt = "V?",
+                                ExpectedValue = 1.0, TolerancePercent = -1.0,
+                                Unit = "V", Points = 5 }
+                        }
+                    }.Validate();
+                },
+                "lab: a negative tolerance is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    LabGrader.Grade(lab,
+                        new LabAnswer[] { null, null, null });
+                },
+                "grade: an answer count mismatch is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    LabGrader.Grade(lab,
+                        new LabAnswer[]
+                        {
+                            null,
+                            new LabAnswer { ChoiceIndex = 7 },
+                            null, null, null
+                        });
+                },
+                "grade: an answer picking a choice outside the offered ones is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { LabTemplate.Load("{}"); },
+                "json: a lab document without steps is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    LabTemplate.Load("{\"name\": \"X\", \"steps\": "
+                        + "[{\"kind\": \"essay\", \"prompt\": \"?\", "
+                        + "\"points\": 5}]}");
+                },
+                "json: an unknown step kind is refused (never a silent misparse)");
+        }
+
+        /// <summary>The mirrored RLC fixture lab.</summary>
+        internal static LabTemplate RlcLab()
+        {
+            return new LabTemplate
+            {
+                Name = "RLC resonance",
+                Description = "Series RLC at resonance: measure and compute.",
+                Steps =
+                {
+                    new LabStep { Kind = "instruction",
+                        Prompt = "Build the series RLC circuit (R = 1 k, L = 10 m, C = 1 u)." },
+                    new LabStep { Kind = "question",
+                        Prompt = "At resonance, VL and VC are:",
+                        Choices = { "in phase", "180 deg out of phase",
+                            "equal magnitude, opposite phase" },
+                        CorrectIndex = 2, Points = 10 },
+                    new LabStep { Kind = "question",
+                        Prompt = "The power factor at resonance is:",
+                        Choices = { "0", "0.5", "1.0" }, CorrectIndex = 2,
+                        Points = 10 },
+                    new LabStep { Kind = "measurement",
+                        Prompt = "Measure Vrms across R at resonance.",
+                        ExpectedValue = 0.707, TolerancePercent = 1.0,
+                        Unit = "V", Hint = "Scope input coupling: DC.", Points = 20 },
+                    new LabStep { Kind = "measurement",
+                        Prompt = "Compute the reactive power Q.",
+                        ExpectedValue = 433.01, TolerancePercent = 0.5,
+                        Unit = "VAR", Hint = "Q = V x I x sin(phi).", Points = 20 }
+                }
+            };
         }
 
         private static bool Near(double actual, double expected)
