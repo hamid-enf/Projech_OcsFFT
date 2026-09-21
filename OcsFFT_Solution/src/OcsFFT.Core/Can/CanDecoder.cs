@@ -89,7 +89,12 @@ namespace Enf.OcsFFT.Core.Can
                             + " reaches byte " + bit / 8 + " - outside the "
                             + dlc + "-byte frame");
                     }
-                    value |= (long)((data[bit / 8] >> (bit % 8)) & 1) << i;
+                    // CS0675-clean: no sign-extended casts - set bits via
+                    // the 1L constant instead of casting an int to long.
+                    if (((data[bit / 8] >> (bit % 8)) & 1) != 0)
+                    {
+                        value |= 1L << i;
+                    }
                 }
             }
             else
@@ -107,8 +112,11 @@ namespace Enf.OcsFFT.Core.Can
                             + " reaches byte " + bit / 8 + " - outside the "
                             + dlc + "-byte frame");
                     }
-                    value = (value << 1)
-                        | ((data[bit / 8] >> (7 - bit % 8)) & 1);
+                    value <<= 1;
+                    if (((data[bit / 8] >> (7 - bit % 8)) & 1) != 0)
+                    {
+                        value |= 1L;
+                    }
                 }
             }
             if (signal.IsSigned && value >= (1L << (signal.BitLength - 1)))

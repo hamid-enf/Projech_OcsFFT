@@ -11397,9 +11397,12 @@ VAL_ 2364540158 EngineState 0 ""Off"" 1 ""Run"" 15 ""Fault"" ;
 ";
 
             CanDatabase database = CanDatabase.Parse(dbc);
+            // catch #37: an 'out' argument inside a && chain leaves the
+            // variable unassigned when the chain short-circuits - CS0165.
+            // Assign in its own statement, THEN assert.
             CanMessage eec1;
-            SelfTest.Check(database.MessageCount == 2
-                && database.TryGetMessage(2364540158, out eec1)
+            bool eec1Found = database.TryGetMessage(2364540158, out eec1);
+            SelfTest.Check(database.MessageCount == 2 && eec1Found
                 && eec1.Name == "EEC1" && eec1.Length == 8
                 && eec1.Sender == "EEC" && eec1.Signals.Count == 3
                 && eec1.Signals[0].Name == "EngineTorque"

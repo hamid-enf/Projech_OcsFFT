@@ -3160,6 +3160,12 @@ The Motor pack closed (R140 green + screenshot verified); the CAN pack opens wit
 
 ---
 
+## Session 3.197 — 2026-09-21 — "R141b: catch #37 — one root error, eleven echoes"
+
+**ENF pasted a build failure** (the compile-round equivalent of a FAILURES block): 8 'SimpleLineChart does not exist' XAML errors, 6 'metadata file could not be found', one CS0165 and one CS0675. Root: exactly ONE — my R141 test assigned a LOCAL via `out` inside a && chain (`A && TryGet(..., out eec1) && eec1.Name...`): definite assignment says the local may be unassigned when the chain short-circuits. Core failed \u2192 no DLLs \u2192 Transport/Licensing/Charting failed \u2192 App XAML could not resolve the charting tags \u2192 the whole cascade. Fix: assign in its own statement, then assert. CS0675 (sign-extended bitwise-or) also fixed — cast-free bit setting via `1L << i`. A repo-wide out-in-short-circuit lint found 10 older spots — all fields (safe, long green); the unassigned local was only mine. **Lesson #37: no compiler in the sandbox \u2014 this error class is invisible to the battery and only ENF's machine can catch it; paste = the FAILURES block.** (Discovery for the next round: `Core/Capture/EventDatabase.cs` already exists — the CAN\u2192Event DB bridge has a home.) Expected: **1461/0** unchanged.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
