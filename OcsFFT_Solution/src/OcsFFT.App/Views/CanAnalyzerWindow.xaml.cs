@@ -1,0 +1,327 @@
+﻿// =====================================================================
+// ENF OcsFFT - App / Views / CanAnalyzerWindow.xaml.cs
+// ---------------------------------------------------------------------------
+// R142 (E4.3, the CAN pack UI): DBC load (the frame dictionary), one-frame
+// symbolic decode (id + hex bytes -> named values, units, enum labels)
+// and a simple text-log replay ("id byte byte ..." per line). Unknown
+// ids show as 'not in the database' - an honest verdict, never a guess.
+// English-only product (R110).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Enf.OcsFFT.Core.Can;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class CanAnalyzerWindow : Window
+    {
+        private CanDatabase _database;
+
+        public CanAnalyzerWindow()
+        {
+            InitializeComponent();
+        }
+
+        // ---- the database ---------------------------------------------------
+
+        private void OnLoadDbc(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Load the DBC (the frame dictionary)",
+                Filter = "DBC database (*.dbc)|*.dbc|All files (*.*)|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            string text;
+            try
+            {
+                text = File.ReadAllText(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Cannot read the file - " + ex.Message, FailBrush);
+                return;
+            }
+            CanDatabase database;
+            try
+            {
+                database = CanDatabase.Parse(text);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("INVALID DBC - " + ex.Message, FailBrush);
+                return;
+            }
+            _database = database;
+            int signals = 0;
+            MessageList.Items.Clear();
+            foreach (CanMessage message in database.Messages)
+            {
+                signals += message.Signals.Count;
+                MessageList.Items.Add(new MessageListRow
+                {
+                    IdHex = "0x" + message.Id.ToString("X8"),
+                    Name = message.Name,
+                    Dlc = message.Length.ToString(CultureInfo.InvariantCulture),
+                    Sender = message.Sender,
+                    Signals = message.Signals.Count.ToString(CultureInfo.InvariantCulture)
+                });
+            }
+            DbcStat.Text = database.MessageCount + " message(s) · "
+                + signals + " signal(s)";
+            DbcStat.Foreground = PassBrush;
+            SetStatus("DBC loaded - " + database.MessageCount + " message(s), "
+                + signals + " signal(s).", PassBrush);
+        }
+
+        // ---- one frame -------------------------------------------------------
+
+        private void OnDecodeFrame(object sender, RoutedEventArgs e)
+        {
+            if (_database == null)
+            {
+                SetStatus("Load a DBC first.", FailBrush);
+                return;
+            }
+            uint id;
+            if (!TryParseId(IdBox.Text, out id))
+            {
+                SetStatus("INVALID - the id must be 0x-hex or decimal.", FailBrush);
+                return;
+            }
+            byte[] data;
+            string dataError;
+            if (!TryParseHexBytes(DataBox.Text, out data, out dataError))
+            {
+                SetStatus("INVALID - " + dataError, FailBrush);
+                return;
+            }
+            DecodeList.Items.Clear();
+            List<CanDecodedSignal> rows = CanDecoder.DecodeFrame(_database, id, data);
+            if (rows == null)
+            {
+                SetStatus("id 0x" + id.ToString("X8") + " is not in the database "
+                    + "- an honest 'not in the database', never a guess.", FailBrush);
+                return;
+            }
+            foreach (CanDecodedSignal row in rows)
+            {
+                DecodeList.Items.Add(new DecodeListRow
+                {
+                    Signal = row.SignalName,
+                    Raw = row.RawValue.ToString(CultureInfo.InvariantCulture),
+                    Value = FormatPhysical(row.PhysicalValue, row.Unit),
+                    Label = row.Label ?? ""
+                });
+            }
+            SetStatus("Decoded id 0x" + id.ToString("X8") + " - "
+                + rows.Count + " signal(s).", PassBrush);
+        }
+
+        // ---- the log replay ----------------------------------------------------
+
+        private void OnLoadLog(object sender, RoutedEventArgs e)
+        {
+            if (_database == null)
+            {
+                SetStatus("Load a DBC first (the log decodes against it).", FailBrush);
+                return;
+            }
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Load a CAN log (one frame per line: id byte byte ...)",
+                Filter = "CAN log (*.txt;*.log)|*.txt;*.log|All files (*.*)|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Cannot read the file - " + ex.Message, FailBrush);
+                return;
+            }
+            LogList.Items.Clear();
+            int ok = 0, unknown = 0, skipped = 0;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim();
+                if (line.Length == 0) continue;
+                string[] parts = line.Split(
+                    new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 2)
+                {
+                    AddLogRow(i + 1, "?", "", "", "SKIPPED - no data bytes");
+                    skipped++;
+                    continue;
+                }
+                uint id;
+                byte[] data;
+                string dataError;
+                if (!TryParseId(parts[0], out id))
+                {
+                    AddLogRow(i + 1, parts[0], "", "", "SKIPPED - bad id");
+                    skipped++;
+                    continue;
+                }
+                string joined = string.Join(" ", parts, 1, parts.Length - 1);
+                if (!TryParseHexBytes(joined, out data, out dataError))
+                {
+                    AddLogRow(i + 1, "0x" + id.ToString("X8"), "", "",
+                        "SKIPPED - " + dataError);
+                    skipped++;
+                    continue;
+                }
+                List<CanDecodedSignal> rows = CanDecoder.DecodeFrame(_database, id, data);
+                if (rows == null)
+                {
+                    AddLogRow(i + 1, "0x" + id.ToString("X8"),
+                        "(not in the database)", "", "UNKNOWN");
+                    unknown++;
+                    continue;
+                }
+                var summary = new List<string>();
+                foreach (CanDecodedSignal row in rows)
+                {
+                    summary.Add(row.SignalName + " = "
+                        + FormatPhysical(row.PhysicalValue, row.Unit)
+                        + (string.IsNullOrEmpty(row.Label) ? "" : " [" + row.Label + "]"));
+                }
+                AddLogRow(i + 1, "0x" + id.ToString("X8"),
+                    MessageNameOf(id), string.Join("; ", summary), "OK");
+                ok++;
+            }
+            LogStat.Text = ok + " ok · " + unknown + " unknown · " + skipped + " skipped";
+            SetStatus("Log replayed - " + ok + " decoded, " + unknown
+                + " not in the database, " + skipped + " skipped.", PassBrush);
+        }
+
+        private string MessageNameOf(uint id)
+        {
+            CanMessage message;
+            return _database.TryGetMessage(id, out message) ? message.Name : "";
+        }
+
+        private void AddLogRow(int line, string idHex, string message,
+            string summary, string verdict)
+        {
+            LogList.Items.Add(new LogListRow
+            {
+                Line = line.ToString(CultureInfo.InvariantCulture),
+                IdHex = idHex,
+                Message = message,
+                Summary = summary,
+                Verdict = verdict
+            });
+        }
+
+        // ---- parsing ----------------------------------------------------------
+
+        private static bool TryParseId(string text, out uint id)
+        {
+            id = 0;
+            if (text == null) return false;
+            string t = text.Trim();
+            if (t.Length == 0) return false;
+            if (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            {
+                return uint.TryParse(t.Substring(2), NumberStyles.HexNumber,
+                    CultureInfo.InvariantCulture, out id);
+            }
+            return uint.TryParse(t, NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out id);
+        }
+
+        private static bool TryParseHexBytes(string text, out byte[] data,
+            out string error)
+        {
+            data = null;
+            error = null;
+            if (text == null || text.Trim().Length == 0)
+            {
+                error = "no data bytes.";
+                return false;
+            }
+            string[] tokens = text.Split(
+                new[] { ' ', '\t', ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length > 8)
+            {
+                error = "a classic CAN frame carries at most 8 bytes (got "
+                    + tokens.Length + ").";
+                return false;
+            }
+            var bytes = new List<byte>();
+            foreach (string token in tokens)
+            {
+                byte value;
+                if (token.Length > 2 || !byte.TryParse(token,
+                    NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value))
+                {
+                    error = "'" + token + "' is not a hex byte.";
+                    return false;
+                }
+                bytes.Add(value);
+            }
+            data = bytes.ToArray();
+            return true;
+        }
+
+        private static string FormatPhysical(double value, string unit)
+        {
+            string text = value.ToString("0.###", CultureInfo.InvariantCulture);
+            return unit.Length > 0 ? text + " " + unit : text;
+        }
+
+        // ---- status -------------------------------------------------------------
+
+        private void SetStatus(string text, SolidColorBrush brush)
+        {
+            StatusText.Text = text;
+            StatusText.Foreground = brush ?? StatusText.Foreground;
+        }
+
+        private static readonly SolidColorBrush PassBrush = MakeBrush(0x1B, 0x5E, 0x20);
+        private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
+
+        private static SolidColorBrush MakeBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        private sealed class MessageListRow
+        {
+            public string IdHex { get; set; }
+            public string Name { get; set; }
+            public string Dlc { get; set; }
+            public string Sender { get; set; }
+            public string Signals { get; set; }
+        }
+
+        private sealed class DecodeListRow
+        {
+            public string Signal { get; set; }
+            public string Raw { get; set; }
+            public string Value { get; set; }
+            public string Label { get; set; }
+        }
+
+        private sealed class LogListRow
+        {
+            public string Line { get; set; }
+            public string IdHex { get; set; }
+            public string Message { get; set; }
+            public string Summary { get; set; }
+            public string Verdict { get; set; }
+        }
+    }
+}

@@ -3080,12 +3080,13 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Instrument catalogue.
             // --------------------------------------------------------------
-            // R122b/R128/R131/R136/R138: the catalogue grew 9 -> 10 (Power
-            // Profiler) -> 11 (AC Power Analyzer) -> 12 (3-Phase & Efficiency)
-            // -> 13 (Motor Analyzer) — the rail, the menu and the soak tests
-            // all iterate dynamically; this count is the only pinned
-            // expectation (grep it whenever a registry grows — catch #25).
-            SelfTest.CheckEqual(13, WorkbenchInstruments.All.Length, "instrument catalogue has 13 entries");
+            // R122b/R128/R131/R136/R138/R142: the catalogue grew 9 -> 10
+            // (Power Profiler) -> 11 (AC Power Analyzer) -> 12 (3-Phase &
+            // Efficiency) -> 13 (Motor Analyzer) -> 14 (CAN Analyzer) — the
+            // rail, the menu and the soak tests all iterate dynamically;
+            // this count is the only pinned expectation (grep it whenever a
+            // registry grows — catch #25).
+            SelfTest.CheckEqual(14, WorkbenchInstruments.All.Length, "instrument catalogue has 14 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -11384,7 +11385,7 @@ BS_:
 
 BU_: EEC SRC
 
-BO_ 2364540158 EEC1: 8 EEC
+BO_ 2364539904 EEC1: 8 EEC
  SG_ EngineTorque : 0|8@1+ (0.5,0) [0|100] ""%"" SRC
  SG_ EngineSpeed : 24|16@1+ (0.125,0) [0|8031.875] ""rpm"" SRC
  SG_ EngineState : 16|4@1+ (1,0) [0|15] """" SRC
@@ -11393,7 +11394,7 @@ BO_ 123 MSGB: 8 SRC
  SG_ BigEndianSig : 7|16@0+ (0.1,-10) [-100|100] ""m/s"" EEC
  SG_ SignedSig : 40|16@1- (0.01,0) [-327.68|327.67] ""deg"" EEC
 
-VAL_ 2364540158 EngineState 0 ""Off"" 1 ""Run"" 15 ""Fault"" ;
+VAL_ 2364539904 EngineState 0 ""Off"" 1 ""Run"" 15 ""Fault"" ;
 ";
 
             CanDatabase database = CanDatabase.Parse(dbc);
@@ -11401,14 +11402,14 @@ VAL_ 2364540158 EngineState 0 ""Off"" 1 ""Run"" 15 ""Fault"" ;
             // variable unassigned when the chain short-circuits - CS0165.
             // Assign in its own statement, THEN assert.
             CanMessage eec1;
-            bool eec1Found = database.TryGetMessage(2364540158, out eec1);
+            bool eec1Found = database.TryGetMessage(2364539904, out eec1);
             SelfTest.Check(database.MessageCount == 2 && eec1Found
                 && eec1.Name == "EEC1" && eec1.Length == 8
                 && eec1.Sender == "EEC" && eec1.Signals.Count == 3
                 && eec1.Signals[0].Name == "EngineTorque"
                 && eec1.Signals[1].Name == "EngineSpeed"
                 && eec1.Signals[2].Name == "EngineState",
-                "dbc: two messages; EEC1 (id 2364540158, DLC 8, sender EEC) with three signals in order");
+                "dbc: two messages; EEC1 (id 2364539904, DLC 8, sender EEC) with three signals in order");
             CanSignal speed = eec1.Signals[1];
             SelfTest.Check(speed.StartBit == 24 && speed.BitLength == 16
                 && speed.IsIntel && !speed.IsSigned && Near(speed.Scale, 0.125)
@@ -11457,7 +11458,7 @@ VAL_ 2364540158 EngineState 0 ""Off"" 1 ""Run"" 15 ""Fault"" ;
             SelfTest.Check(CanDecoder.DecodeFrame(database, 999, frame) == null,
                 "decode: an id missing from the database -> null (an honest 'not in the database')");
             System.Collections.Generic.List<CanDecodedSignal> byId =
-                CanDecoder.DecodeFrame(database, 2364540158, frame);
+                CanDecoder.DecodeFrame(database, 2364539904, frame);
             SelfTest.Check(byId != null && byId.Count == 3,
                 "decode: DecodeFrame by id -> the three EEC1 signals");
 

@@ -955,6 +955,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.PolyPhaseAnalyzerWindow();
                 case WorkbenchInstruments.Motor:
                     return new Enf.OcsFFT.App.Views.MotorAnalyzerWindow();
+                case WorkbenchInstruments.Can:
+                    return new Enf.OcsFFT.App.Views.CanAnalyzerWindow();
                 default:
                     return null;   // the console lives in this window
             }
@@ -1022,6 +1024,12 @@ namespace Enf.OcsFFT.App
             // R122 (E3.2/E3.3 UI): the YAML ATE workbench — validate, run,
             // inspect every step, save the self-contained HTML report.
             ShowInstrument(WorkbenchInstruments.TestSequences);
+        }
+
+        private void OnCan(object sender, RoutedEventArgs e)
+        {
+            // R142 (E4.3): the CAN workbench - DBC, decode, log replay.
+            ShowInstrument(WorkbenchInstruments.Can);
         }
 
         private void OnMotor(object sender, RoutedEventArgs e)

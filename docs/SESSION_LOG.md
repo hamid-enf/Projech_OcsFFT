@@ -3166,6 +3166,12 @@ The Motor pack closed (R140 green + screenshot verified); the CAN pack opens wit
 
 ---
 
+## Session 3.198 — 2026-09-21 — "R142: the CAN Analyzer window + the id I mistyped in hex"
+
+**R141b confirmed green (1461/0).** The CAN UI: `CanAnalyzerWindow` — the DBC pane (catalog with hex ids), the one-frame decode (0x-hex or decimal id + hex bytes → signal/raw/value/label), and the text-log replay (per-line verdicts OK/UNKNOWN/SKIPPED + counters). Instrument 14, pin 13 → 14. **Designing the id entry box caught a real slip:** the R141 fixture id 2364540158 was my hex→dec arithmetic error (= 0x8CF004FE); the canonical J1939 EEC1 extended id is **0x8CF00400 = 2364539904** — corrected in the fixture and its 5 pins (decode goldens were id-independent). Lesson: a number that will become USER-VISIBLE gets re-derived from the standard, not from memory. Expected: **1461/0** unchanged (pure UI). Next: the CAN → Event DB bridge.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

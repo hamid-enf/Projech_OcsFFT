@@ -13,11 +13,20 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R141b (catch #37: the CS0165 fix, self-test only)
+## Current card — R142 (E4.3 UI: the CAN Analyzer, ~8 minutes)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | A CLEAN build (0 errors, 0 warnings) → `Failed: 0` → reply "green **1461**/0" (count unchanged) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | The rail gains a "CAN Analyzer" row (14 instruments) |
+| 2 | In Notepad create **`demo.dbc`** with exactly this text (then save):<br><br>`VERSION ""`<br>`NS_ :`<br>`BS_:`<br>`BU_: EEC SRC`<br>`BO_ 2364539904 EEC1: 8 EEC`<br>` SG_ EngineTorque : 0\|8@1+ (0.5,0) [0\|100] "%" SRC`<br>` SG_ EngineSpeed : 24\|16@1+ (0.125,0) [0\|8031.875] "rpm" SRC`<br>` SG_ EngineState : 16\|4@1+ (1,0) [0\|15] "" SRC`<br>`BO_ 123 MSGB: 8 SRC`<br>` SG_ BigEndianSig : 7\|16@0+ (0.1,-10) [-100\|100] "m/s" EEC`<br>` SG_ SignedSig : 40\|16@1- (0.01,0) [-327.68\|327.67] "deg" EEC`<br>`VAL_ 2364539904 EngineState 0 "Off" 1 "Run" 15 "Fault" ;` | — |
+| 3 | Instruments → **CAN _Analyzer…** → **Load DBC…** `demo.dbc` | Status: "2 message(s), 5 signal(s)"; the catalog: **EEC1 · 0x8CF00400** (dlc 8, sender EEC, 3 signals) and **MSGB · 0x0000007B** |
+| 4 | id `0x8CF00400`, data `64 00 01 30 43 00 00 00` → **Decode** | EngineTorque raw 100 = **50 %**; EngineSpeed raw 17200 = **2150 rpm**; EngineState raw 1 = **1 · label Run** |
+| 5 | id `0x7B`, data `01 02 00 00 00 34 12 00` → **Decode** | BigEndianSig raw 258 = **15.8 m/s**; SignedSig raw 4660 = **46.6 deg** |
+| 6 | id `0x111`, data `01 02` → **Decode** | Status: "not in the database — never a guess" (red) |
+| 7 | In Notepad create **`frames.txt`** with three lines:<br>`0x8CF00400 64 00 01 30 43 00 00 00`<br>`0x7B 01 02 00 00 00 34 12 00`<br>`0x111 01 02`<br>then **Load log…** `frames.txt` | 3 rows: two **OK** (with the signal summaries from steps 4-5) and one **UNKNOWN** "(not in the database)"; LogStat: "2 ok · 1 unknown · 0 skipped" |
+| 8 | **Tools → Run self-test…** | `Failed: 0` → reply "green **1461**/0" (pure UI round — count unchanged) |
+
+## Previous card — R141b (confirmed green by ENF — 1461/0; catch #37 was the out-in-&&-chain CS0165, one root + eleven cascade echoes)
 
 ## Previous card — R140 (confirmed by ENF — green 1445/0 AND the waterfall screenshot pixel-verified; the Motor pack complete)
 
