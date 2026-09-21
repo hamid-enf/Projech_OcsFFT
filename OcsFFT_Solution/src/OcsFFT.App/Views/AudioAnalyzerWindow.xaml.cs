@@ -1,0 +1,467 @@
+﻿// =====================================================================
+// ENF OcsFFT — App / Views / AudioAnalyzerWindow.xaml.cs
+// ---------------------------------------------------------------------------
+// R149 (E4.5, the Audio pack UI): the sound-meter workbench — load a
+// channel (.enfcap), choose the band set (1/1 or 1/3 octave, IEC 61260
+// base-10) and the weighting (Z/A/C, IEC 61672-1), read the bars. The
+// math lives in Core/Audio/AudioAnalysis.cs (pinned by AudioTests, 17
+// checks); this window only renders it. Honest notes, kept in the
+// user's face:
+//   * the FFT block is the LARGEST POWER-OF-TWO PREFIX of the capture —
+//     any remainder is reported in the status line, never silently
+//     dropped (the spectrum engine's power-of-two rule);
+//   * the Y axis is dB re 1 V RMS — an ELECTRICAL reference; an acoustic
+//     dB(SPL) needs a microphone calibration (a settings pane later,
+//     not a hidden constant);
+//   * out-of-band energy (DC · Nyquist · beyond-range) draws as a gray
+//     bar and reads in the READOUT — reported, never dropped;
+//   * the energy check shows the Parseval identity live: in-band² +
+//     out-of-band² = the analyzed block's own RMS².
+// English-only (R110).
+// =====================================================================
+
+using System;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Enf.OcsFFT.Core.Audio;
+using Enf.OcsFFT.Core.Capture;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class AudioAnalyzerWindow : Window
+    {
+        private double[] _samples;
+        private double _fs;
+        private OctaveResult _result;
+        private double[] _block;        // the power-of-two prefix actually analyzed
+        private string _truncationNote; // honest: what the FFT block did NOT see
+
+        public AudioAnalyzerWindow()
+        {
+            InitializeComponent();
+        }
+
+        // ---- loading ------------------------------------------------------
+
+        private void OnLoadChannel(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Load the sound channel",
+                Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            CaptureData capture;
+            try
+            {
+                capture = CaptureFile.Load(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Cannot load — " + ex.Message, FailBrush);
+                return;
+            }
+            if (capture == null || capture.Samples == null || capture.Samples.Length == 0)
+            {
+                SetStatus("Cannot load — the capture is empty.", FailBrush);
+                return;
+            }
+            _samples = capture.Samples;
+            _fs = capture.SampleRateHz;
+            double seconds = _samples.Length / _fs;
+            SourceStat.Text = _samples.Length.ToString("N0",
+                CultureInfo.InvariantCulture) + " @ " + FormatValue(_fs, "Hz")
+                + " · " + seconds.ToString("0.###", CultureInfo.InvariantCulture) + " s";
+            RunAnalysis();
+        }
+
+        // ---- analysis -----------------------------------------------------
+
+        private void OnAnalyze(object sender, RoutedEventArgs e)
+        {
+            RunAnalysis();
+        }
+
+        // NOTE: these also fire once during InitializeComponent (the XAML
+        // SelectedIndex="0") — the _samples guard keeps them harmless.
+        private void OnFractionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_samples != null) RunAnalysis();
+        }
+
+        private void OnWeightingChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_samples != null) RunAnalysis();
+        }
+
+        private void RunAnalysis()
+        {
+            if (_samples == null)
+            {
+                SetStatus("Load a channel first.", FailBrush);
+                return;
+            }
+            double minHz, maxHz;
+            if (!TryParseNumber(MinBox.Text, out minHz) || !TryParseNumber(MaxBox.Text, out maxHz))
+            {
+                SetStatus("INVALID — the range must be two numbers (Hz).", FailBrush);
+                return;
+            }
+            // The spectrum engine's rule: a power-of-two block. The honest
+            // cut: the largest prefix, with the remainder REPORTED here —
+            // never a silent drop, never a padded invention.
+            int block = 2;
+            while ((long)block * 2 <= _samples.Length) block *= 2;
+            if (_block == null || _block.Length != block)
+            {
+                _block = new double[block];
+            }
+            Array.Copy(_samples, _block, block);
+            _truncationNote = block == _samples.Length ? null
+                : "FFT block: the first " + block.ToString("N0", CultureInfo.InvariantCulture)
+                    + " of " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples (a power of two — the spectrum engine's rule); the remainder is unused, reported here.";
+
+            int fraction = FractionCombo.SelectedIndex == 1 ? 3 : 1;
+            SoundWeighting weighting = ReadWeighting();
+            try
+            {
+                _result = OctaveAnalysis.Analyze(_block, _fs, minHz, maxHz,
+                    fraction, weighting);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("INVALID — " + ex.Message, FailBrush);
+                return;
+            }
+            RenderAll(fraction, minHz, maxHz);
+        }
+
+        private SoundWeighting ReadWeighting()
+        {
+            switch (WeightingCombo.SelectedIndex)
+            {
+                case 1: return SoundWeighting.A;
+                case 2: return SoundWeighting.C;
+                default: return SoundWeighting.None;
+            }
+        }
+
+        // ---- rendering ------------------------------------------------------
+
+        private void RenderAll(int fraction, double minHz, double maxHz)
+        {
+            OctaveResult r = _result;
+
+            BandList.Items.Clear();
+            foreach (OctaveBand band in r.Bands)
+            {
+                BandList.Items.Add(new BandRow
+                {
+                    Band = NominalLabel(band.CenterHz),
+                    Range = band.LowerHz.ToString("0.##", CultureInfo.InvariantCulture)
+                        + " – " + band.UpperHz.ToString("0.##", CultureInfo.InvariantCulture),
+                    Rms = FormatValue(band.Rms, "V"),
+                    Weighted = FormatValue(band.WeightedRms, "V")
+                });
+            }
+
+            InBandValue.Text = FormatValue(r.TotalInBandRms, "Vrms")
+                + "  (" + DbText(r.TotalInBandRms) + ")";
+            OutOfBandValue.Text = FormatValue(r.OutOfBandRms, "Vrms")
+                + "  (" + DbText(r.OutOfBandRms) + ")";
+            BandsValue.Text = r.Bands.Count + " × " + (fraction == 1 ? "1/1" : "1/3")
+                + " in [" + minHz.ToString("0.##", CultureInfo.InvariantCulture)
+                + " .. " + maxHz.ToString("0.##", CultureInfo.InvariantCulture) + "] Hz";
+
+            // The energy check, live: Parseval over the analyzed block —
+            // in-band² + out-of-band² must equal the block's own RMS²
+            // (the core's no-silent-loss promise, verified at the surface).
+            double sumSquares = 0;
+            for (int i = 0; i < _block.Length; i++)
+            {
+                sumSquares += _block[i] * _block[i];
+            }
+            double captureRms = Math.Sqrt(sumSquares / _block.Length);
+            double sumPowers = r.TotalInBandRms * r.TotalInBandRms
+                + r.OutOfBandRms * r.OutOfBandRms;
+            double capturePower = captureRms * captureRms;
+            bool balanced = Math.Abs(sumPowers - capturePower)
+                <= 1e-6 * Math.Max(capturePower, 1e-30);
+            EnergyCheckValue.Text = balanced
+                ? "✓ in² + out² = capture RMS² (" + FormatValue(captureRms, "Vrms") + ")"
+                : "✗ books do NOT balance — " + sumPowers.ToString("0.######",
+                    CultureInfo.InvariantCulture) + " vs " + capturePower.ToString("0.######",
+                    CultureInfo.InvariantCulture);
+            EnergyCheckValue.Foreground = balanced ? PassBrush : FailBrush;
+
+            RenderBands();
+
+            string weightingName = "Z (flat)";
+            if (r.Weighting == SoundWeighting.A) weightingName = "A-weighted";
+            if (r.Weighting == SoundWeighting.C) weightingName = "C-weighted";
+            string note = "Analyzed — " + r.Bands.Count + " " + (fraction == 1 ? "1/1" : "1/3")
+                + "-octave band(s), " + weightingName + ": in-band "
+                + FormatValue(r.TotalInBandRms, "Vrms") + " · out-of-band "
+                + FormatValue(r.OutOfBandRms, "Vrms")
+                + " (DC · Nyquist · beyond-range — reported, never dropped).";
+            if (_truncationNote != null) note += "  " + _truncationNote;
+            if (maxHz > _fs / 2.0)
+            {
+                note += "  Bands above Nyquist (fs/2 = " + FormatValue(_fs / 2.0, "Hz")
+                    + ") are empty — the capture cannot contain them.";
+            }
+            SetStatus(note, PassBrush);
+        }
+
+        private void OnCanvasSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            RenderBands();   // R132's lesson: a canvas redraws on resize
+        }
+
+        private void RenderBands()
+        {
+            System.Windows.Controls.Canvas canvas = BandCanvas;
+            if (canvas == null) return;
+            canvas.Children.Clear();
+            OctaveResult r = _result;
+            if (r == null)
+            {
+                AddText(canvas, "load a channel, then Analyze", 14, 12, 12);
+                return;
+            }
+            double w = canvas.ActualWidth, h = canvas.ActualHeight;
+            const double LeftPad = 46, RightPad = 12, TopPad = 10, BottomPad = 34;
+            if (w < LeftPad + RightPad + 60 || h < TopPad + BottomPad + 60) return;
+            double plotW = w - LeftPad - RightPad;
+            double plotH = h - TopPad - BottomPad;
+
+            int count = r.Bands.Count;
+            if (count == 0)
+            {
+                AddText(canvas, "no bands in the requested range", LeftPad + 4, TopPad + 4, 12);
+                return;
+            }
+            bool hasOob = r.OutOfBandRms > 1e-12;
+            double colW = plotW / (count + (hasOob ? 1.7 : 0.0));
+
+            // The displayed value per band (weighted per the selection) in
+            // dB re 1 V RMS; a 120 dB display floor keeps the axis finite.
+            const double DbFloor = -120.0;
+            double[] dbs = new double[count];
+            double maxDb = double.NegativeInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                double value = r.Weighting == SoundWeighting.None
+                    ? r.Bands[i].Rms : r.Bands[i].WeightedRms;
+                double db = value > 0 ? 20.0 * Math.Log10(value) : DbFloor;
+                if (db < DbFloor) db = DbFloor;
+                if (db > maxDb) maxDb = db;
+                dbs[i] = db;
+            }
+            double oobDb = DbFloor;
+            if (hasOob)
+            {
+                oobDb = 20.0 * Math.Log10(r.OutOfBandRms);
+                if (oobDb < DbFloor) oobDb = DbFloor;
+                if (oobDb > maxDb) maxDb = oobDb;
+            }
+            if (maxDb <= DbFloor)
+            {
+                AddText(canvas, "no energy above " + DbFrame(DbFloor) + " dB re 1 V",
+                    LeftPad + 4, TopPad + 4, 12);
+                return;
+            }
+
+            double top = Math.Ceiling((maxDb + 10.0) / 20.0) * 20.0;
+            double bottom = top - 120.0;
+            if (bottom < DbFloor) bottom = DbFloor;
+
+            // grid lines + dB labels (every 20 dB)
+            for (double db = top; db >= bottom - 1e-9; db -= 20.0)
+            {
+                double y = TopPad + (top - db) / (top - bottom) * plotH;
+                AddRect(canvas, LeftPad, y, plotW, 1.0,
+                    Color.FromArgb(0x30, 0x80, 0x80, 0x80));
+                AddText(canvas, DbFrame(db), 8, y - 8, 10);
+            }
+            AddText(canvas, "dB re 1 V", 2, 2, 9);
+
+            double barW = Math.Max(colW * 0.62, 2.0);
+            int labelStep = colW < 18 ? 3 : (colW < 32 ? 2 : 1);
+            for (int i = 0; i < count; i++)
+            {
+                // the unweighted tick (only meaningful under a weighting —
+                // under Z the bar and the tick are the same number)
+                if (r.Weighting != SoundWeighting.None && r.Bands[i].Rms > 0)
+                {
+                    double raw = 20.0 * Math.Log10(r.Bands[i].Rms);
+                    if (raw > bottom)
+                    {
+                        double y = TopPad + plotH - (raw - bottom) / (top - bottom) * plotH;
+                        AddRect(canvas, LeftPad + i * colW + colW * 0.07, y - 1.0,
+                            colW * 0.86, 2.0, Color.FromArgb(0xA0, 0x60, 0x60, 0x60));
+                    }
+                }
+                if (dbs[i] > bottom)
+                {
+                    double x = LeftPad + i * colW + (colW - barW) / 2;
+                    double barH = (dbs[i] - bottom) / (top - bottom) * plotH;
+                    AddRect(canvas, x, TopPad + plotH - barH, barW, Math.Max(barH, 1.0),
+                        Color.FromArgb(0xEB, 0x1E, 0x88, 0xE5));
+                }
+                if (i % labelStep == 0)
+                {
+                    string label = NominalLabel(r.Bands[i].CenterHz);
+                    AddText(canvas, label,
+                        LeftPad + i * colW + (colW - label.Length * 6.2) / 2,
+                        h - BottomPad + 8, 10);
+                }
+            }
+
+            // the out-of-band marker: separated, gray, labeled — energy
+            // that is REPORTED, never dropped (DC · Nyquist · beyond-range).
+            if (hasOob && oobDb > bottom)
+            {
+                double x = LeftPad + (count + 0.7) * colW + (colW - barW) / 2;
+                double barH = (oobDb - bottom) / (top - bottom) * plotH;
+                AddRect(canvas, LeftPad + count * colW + colW * 0.35, TopPad, 1.0,
+                    plotH, Color.FromArgb(0x60, 0x80, 0x80, 0x80));
+                AddRect(canvas, x, TopPad + plotH - barH, barW, Math.Max(barH, 1.0),
+                    Color.FromArgb(0xC0, 0x9E, 0x9E, 0x9E));
+                AddText(canvas, "OOB", x + barW / 2 - 10, h - BottomPad + 8, 10);
+            }
+        }
+
+        // ---- helpers ---------------------------------------------------------
+
+        /// <summary>The R80 nominal label of an exact base-10 center
+        /// (31.62 Hz → "31.5", 1258.9 Hz → "1.25k").</summary>
+        private static readonly double[] R80Series =
+            { 1.0, 1.25, 1.6, 2.0, 2.5, 3.15, 4.0, 5.0, 6.3, 8.0 };
+
+        private static string NominalLabel(double centerHz)
+        {
+            if (centerHz <= 0 || double.IsNaN(centerHz)) return "?";
+            int decade = (int)Math.Floor(Math.Log10(centerHz));
+            double mantissa = centerHz / Math.Pow(10.0, decade);
+            double best = R80Series[0];
+            foreach (double candidate in R80Series)
+            {
+                if (Math.Abs(Math.Log(mantissa / candidate))
+                    < Math.Abs(Math.Log(mantissa / best)))
+                {
+                    best = candidate;
+                }
+            }
+            double value = best * Math.Pow(10.0, decade);
+            if (decade >= 3)
+            {
+                return (value / 1000.0).ToString("0.###",
+                    CultureInfo.InvariantCulture) + "k";
+            }
+            return value.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        private static string DbText(double rms)
+        {
+            return rms > 0
+                ? (20.0 * Math.Log10(rms)).ToString("0.##",
+                    CultureInfo.InvariantCulture) + " dB"
+                : "-∞ dB";
+        }
+
+        private static string DbFrame(double db)
+        {
+            return db.ToString("0", CultureInfo.InvariantCulture);
+        }
+
+        private static string FormatValue(double value, string unit)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) return "—";
+            double magnitude = Math.Abs(value);
+            if (magnitude >= 1e9) return (value / 1e9).ToString("0.###",
+                CultureInfo.InvariantCulture) + " G" + unit;
+            if (magnitude >= 1e6) return (value / 1e6).ToString("0.###",
+                CultureInfo.InvariantCulture) + " M" + unit;
+            if (magnitude >= 1e3) return (value / 1e3).ToString("0.###",
+                CultureInfo.InvariantCulture) + " k" + unit;
+            if (magnitude >= 1.0) return value.ToString("0.###",
+                CultureInfo.InvariantCulture) + " " + unit;
+            if (magnitude >= 1e-3) return (value / 1e-3).ToString("0.###",
+                CultureInfo.InvariantCulture) + " m" + unit;
+            if (magnitude >= 1e-6) return (value / 1e-6).ToString("0.###",
+                CultureInfo.InvariantCulture) + " u" + unit;
+            if (magnitude >= 1e-9) return (value / 1e-9).ToString("0.###",
+                CultureInfo.InvariantCulture) + " n" + unit;
+            return value.ToString("0.###", CultureInfo.InvariantCulture) + " " + unit;
+        }
+
+        private static bool TryParseNumber(string text, out double value)
+        {
+            value = 0.0;
+            if (text == null) return false;
+            if (!double.TryParse(text.Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value)) return false;
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static void AddRect(System.Windows.Controls.Canvas canvas,
+            double x, double y, double width, double height, Color color)
+        {
+            var rect = new System.Windows.Shapes.Rectangle
+            {
+                Width = width,
+                Height = height
+            };
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            rect.Fill = brush;
+            System.Windows.Controls.Canvas.SetLeft(rect, x);
+            System.Windows.Controls.Canvas.SetTop(rect, y);
+            canvas.Children.Add(rect);
+        }
+
+        private static void AddText(System.Windows.Controls.Canvas canvas,
+            string text, double x, double y, double size)
+        {
+            var label = new TextBlock
+            {
+                Text = text,
+                FontSize = size,
+                FontFamily = new FontFamily("Consolas")
+            };
+            System.Windows.Controls.Canvas.SetLeft(label, x);
+            System.Windows.Controls.Canvas.SetTop(label, y);
+            canvas.Children.Add(label);
+        }
+
+        // ---- status -----------------------------------------------------------
+
+        private void SetStatus(string text, SolidColorBrush brush)
+        {
+            StatusText.Text = text;
+            StatusText.Foreground = brush ?? StatusText.Foreground;
+        }
+
+        private static readonly SolidColorBrush PassBrush = MakeBrush(0x1B, 0x5E, 0x20);
+        private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
+
+        private static SolidColorBrush MakeBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        private sealed class BandRow
+        {
+            public string Band { get; set; }
+            public string Range { get; set; }
+            public string Rms { get; set; }
+            public string Weighted { get; set; }
+        }
+    }
+}

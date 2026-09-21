@@ -13,7 +13,19 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R148b (catch #40 fix: self-test only)
+## Current card — R149 (E4.5 Audio UI: the Audio Analyzer window)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | The rail gains an "Audio Analyzer" row (16 instruments) and the Instruments menu gains "Audio Analyzer — octave bands · A/C/Z…" |
+| 2 | Audio Analyzer → **Load channel…** `docs\fixtures\audio_three_tone.enfcap` | Auto-analyzes (Z · 1/1 · 20..20000). Source: "8,192 @ 8.192 kHz · 1 s". Bars: **63 → 0.0 dB (1 V)**, **1k → -6.02 dB (500 mV)**, no other band bars; the **gray OOB bar -12.04 dB (250 mV** — the 20 Hz rumble, out of band and REPORTED). Readout: in-band **1.118 Vrms (0.97 dB)** · out-of-band **250 mVrms (-12.04 dB)** · energy check **"✓ … capture RMS² (1.146 Vrms)"**. The status carries the Nyquist note (fs/2 = 4.096 kHz < 20 kHz → the top bands are empty) |
+| 3 | BANDS table | Row "63 \| 44.67 – 89.09 \| 1 V \| 1 V" and row "1k \| 707.95 – 1412.54 \| 500 mV \| 500 mV" (exact base-10 centers, R80 labels) |
+| 4 | weighting → **A — IEC 61672-1** | The 63-bar drops to ≈ **48.9 mV (-26.22 dB)** while its gray tick stays at 0 dB (the unweighted value); the 1k bar is unchanged (A(1k) = 0 exactly) |
+| 5 | bands → **1/3 octave** | 30 bands; the tones land in the 63 band [56.23 – 70.79] and the 1k band [891.25 – 1122.0] |
+| 6 | Resize the window / reopen it | The canvas redraws correctly at any size (bars, ticks, labels, OOB marker) |
+| 7 | **Tools → Run self-test…** | `Failed: 0` → reply "green **1514**/0" (UI-pure round — count unchanged; also covers the unconfirmed R148b) |
+
+## Previous card — R148b (catch #40 fix: self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|

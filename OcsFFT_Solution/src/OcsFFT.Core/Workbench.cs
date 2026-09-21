@@ -42,6 +42,7 @@ namespace Enf.OcsFFT.Core
         public const string Motor = "motor";
         public const string Can = "can";
         public const string LabPlayer = "lab-player";
+        public const string AudioAnalyzer = "audio-analyzer";
 
         /// <summary>One rail entry.</summary>
         public sealed class Instrument
@@ -74,6 +75,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(Motor, "Motor Analyzer"),
             new Instrument(Can, "CAN Analyzer"),
             new Instrument(LabPlayer, "Lab Player"),
+            new Instrument(AudioAnalyzer, "Audio Analyzer"),
         };
 
         public static bool IsKnown(string id)

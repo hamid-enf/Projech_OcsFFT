@@ -959,6 +959,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.CanAnalyzerWindow();
                 case WorkbenchInstruments.LabPlayer:
                     return new Enf.OcsFFT.App.Views.LabPlayerWindow();
+                case WorkbenchInstruments.AudioAnalyzer:
+                    return new Enf.OcsFFT.App.Views.AudioAnalyzerWindow();
                 default:
                     return null;   // the console lives in this window
             }
@@ -1032,6 +1034,12 @@ namespace Enf.OcsFFT.App
         {
             // R145 (E4.4): the student workbench - labs, grading, hints.
             ShowInstrument(WorkbenchInstruments.LabPlayer);
+        }
+
+        private void OnAudioAnalyzer(object sender, RoutedEventArgs e)
+        {
+            // R149 (E4.5): the sound-meter workbench - octave bars, A/C/Z.
+            ShowInstrument(WorkbenchInstruments.AudioAnalyzer);
         }
 
         private void OnCan(object sender, RoutedEventArgs e)

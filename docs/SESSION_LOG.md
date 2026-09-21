@@ -3228,6 +3228,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.208 — 2026-09-21 — "R149: the Audio Analyzer window"
+
+**R148b verbally acknowledged (number not yet pasted — the 1514 below covers it).** The Audio pack's UI: `AudioAnalyzerWindow` — load a channel (.enfcap), pick the band set (1/1 or 1/3 octave, IEC 61260 base-10) and the weighting (Z/A/C, IEC 61672-1), read the BARS (a Canvas redrawn on every resize — the R132 lesson; the Motor-waterfall pattern). The math is entirely `Core/Audio/AudioAnalysis.cs` (17 pinned checks); the window renders. Honest notes kept in the user's face: (1) the FFT block is the largest power-of-two PREFIX of the capture — any remainder is reported in the status line, never silently dropped; (2) the Y axis is dB re 1 V RMS, an ELECTRICAL reference — an acoustic dB(SPL) needs a mic calibration (a settings pane later, not a hidden constant); (3) the out-of-band energy (DC · Nyquist · beyond-range) draws as a separated gray bar labeled OOB and reads in the READOUT; (4) the energy check shows the Parseval identity LIVE: in-band² + out-of-band² = the analyzed block's RMS² — the core's no-silent-loss promise verified at the surface, every render. Under a weighting, each band also carries a gray tick at its UNWEIGHTED level (the A-attenuation is visible as the gap between tick and bar). Fixture shipped: `docs/fixtures/audio_three_tone.enfcap` — the SELF-TEST's exact three-tone signal (63 Hz 1 V + 1 kHz 0.5 V + 20 Hz 0.25 V @ 8192/8192) written by a Python transcription of the .enfcap layout (magic + JSON header + FNV-1a-64-checked LE doubles), so the manual card and the battery goldens are the same numbers by construction; the generator self-verifies with the loader's rules before writing. Instrument 16 (pin 15 → 16 grepped FIRST — catch #25's discipline; the count of checks unchanged, so the expectation stays 1514/0). Caught in passing: LabPlayerWindow's "Save report" button still carried a literal `\u2026` escape from the R146 heredoc — XAML renders escapes VERBATIM, so the button read "Save report\u2026"; fixed to a real ellipsis. Expected: **1514/0 unchanged** (UI-pure). Next: the Static I/O pack (the last small pack), then the ENF-directed finale: licensing + release hardening.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

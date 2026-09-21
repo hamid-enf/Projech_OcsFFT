@@ -1,0 +1,121 @@
+﻿<Window x:Class="Enf.OcsFFT.App.Views.AudioAnalyzerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Audio Analyzer — octave bands · A/C/Z weighting"
+        Width="1040" Height="660" MinWidth="900" MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Style="{DynamicResource WindowStyle}">
+    <!-- R149 (E4.5, the Audio pack UI): the sound-meter workbench — load a
+         channel (.enfcap), pick the band set (1/1 or 1/3 octave, IEC 61260
+         base-10) and the weighting (Z/A/C, IEC 61672-1), read the band
+         bars. The Y axis is dB re 1 V RMS — an ELECTRICAL reference; an
+         acoustic dB(SPL) needs a microphone calibration (a settings pane
+         later, not a hidden constant). Out-of-band energy (DC · Nyquist ·
+         beyond-range) draws as a gray bar and reads in the READOUT —
+         reported, never dropped; the energy check shows the Parseval
+         identity live (in-band² + out-of-band² = the capture's RMS²). -->
+    <DockPanel Margin="10">
+
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Text="Load a sound channel (.enfcap), then Analyze — the octave bands render as bars." />
+
+        <GroupBox DockPanel.Dock="Top" Header="SOUND CHANNEL — the capture to analyze">
+            <StackPanel Orientation="Horizontal" Margin="4">
+                <Button Content="Load channel…" MinWidth="104" MinHeight="26" VerticalAlignment="Center" Click="OnLoadChannel"
+                        ToolTip="ENF capture (*.enfcap). Levels read in the capture's own unit (volts for an electrical tap)." />
+                <TextBlock x:Name="SourceStat" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" Text="—" />
+            </StackPanel>
+        </GroupBox>
+
+        <GroupBox DockPanel.Dock="Top" Margin="0,8,0,0"
+                  Header="ANALYSIS — IEC 61260 base-10 fractional octaves (CPB) · weighting IEC 61672-1">
+            <StackPanel Orientation="Horizontal" Margin="4">
+                <TextBlock Text="bands:" VerticalAlignment="Center" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <ComboBox x:Name="FractionCombo" MinWidth="100" Margin="6,0,0,0" VerticalAlignment="Center"
+                          SelectedIndex="0" SelectionChanged="OnFractionChanged">
+                    <ComboBoxItem Content="1/1 octave" />
+                    <ComboBoxItem Content="1/3 octave" />
+                </ComboBox>
+                <TextBlock Text="weighting:" VerticalAlignment="Center" Margin="14,0,6,0" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <ComboBox x:Name="WeightingCombo" MinWidth="150" VerticalAlignment="Center"
+                          SelectedIndex="0" SelectionChanged="OnWeightingChanged">
+                    <ComboBoxItem Content="Z — flat" />
+                    <ComboBoxItem Content="A — IEC 61672-1" />
+                    <ComboBoxItem Content="C — IEC 61672-1" />
+                </ComboBox>
+                <TextBlock Text="range (Hz):" VerticalAlignment="Center" Margin="14,0,6,0" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <TextBox x:Name="MinBox" MinWidth="52" Text="20" VerticalAlignment="Center" />
+                <TextBlock Text="…" VerticalAlignment="Center" Margin="4,0,4,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <TextBox x:Name="MaxBox" MinWidth="64" Text="20000" VerticalAlignment="Center" />
+                <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="96" MinHeight="26" Margin="14,0,0,0"
+                        VerticalAlignment="Center" Click="OnAnalyze"
+                        ToolTip="One FFT block — the largest power-of-two prefix of the capture; any remainder is reported in the status line, never silently dropped." />
+            </StackPanel>
+        </GroupBox>
+
+        <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="352" MinWidth="300" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="380" />
+            </Grid.ColumnDefinitions>
+
+            <DockPanel Grid.Column="0">
+                <GroupBox DockPanel.Dock="Top" Header="READOUT — the energy books">
+                    <Grid Margin="6,4,6,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="112" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="in-band total" VerticalAlignment="Center" FontSize="11" />
+                        <TextBlock Grid.Column="1" x:Name="InBandValue" Text="—" FontFamily="Consolas"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" Text="out of band" VerticalAlignment="Center" FontSize="11" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="OutOfBandValue" Text="—" FontFamily="Consolas"
+                                   VerticalAlignment="Center" TextWrapping="Wrap"
+                                   ToolTip="DC · Nyquist · beyond the requested range — reported, never dropped." />
+                        <TextBlock Grid.Row="2" Text="bands" VerticalAlignment="Center" FontSize="11" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="BandsValue" Text="—" FontFamily="Consolas"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="3" Text="energy check" VerticalAlignment="Center" FontSize="11" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="EnergyCheckValue" Text="—" FontFamily="Consolas"
+                                   VerticalAlignment="Center" TextWrapping="Wrap"
+                                   ToolTip="in-band RMS² + out-of-band RMS² must equal the capture's own RMS² (Parseval) — the no-silent-loss promise, shown live." />
+                    </Grid>
+                </GroupBox>
+                <GroupBox Margin="0,8,0,0" Header="BANDS — exact base-10 centers">
+                    <ListView x:Name="BandList" Margin="2" FontFamily="Consolas">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="band" Width="52" DisplayMemberBinding="{Binding Band}" />
+                                <GridViewColumn Header="range (Hz)" Width="106" DisplayMemberBinding="{Binding Range}" />
+                                <GridViewColumn Header="RMS" Width="78" DisplayMemberBinding="{Binding Rms}" />
+                                <GridViewColumn Header="weighted" Width="78" DisplayMemberBinding="{Binding Weighted}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </GroupBox>
+            </DockPanel>
+
+            <GridSplitter Grid.Column="1" Width="6" Margin="2,0,2,0" HorizontalAlignment="Center"
+                          VerticalAlignment="Stretch" Background="{DynamicResource Brush.Border}" />
+
+            <GroupBox Grid.Column="2"
+                      Header="OCTAVE BANDS — dB re 1 V RMS (solid = selected weighting · gray tick = unweighted · gray bar = out of band)">
+                <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" SnapsToDevicePixels="True">
+                    <Canvas x:Name="BandCanvas" SizeChanged="OnCanvasSizeChanged" />
+                </Border>
+            </GroupBox>
+        </Grid>
+    </DockPanel>
+</Window>
