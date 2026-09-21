@@ -141,6 +141,14 @@ namespace Enf.OcsFFT.App.Views
 
         // ---- rendering ------------------------------------------------------
 
+        private void OnPhasorSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            // R132: Canvas children keep their coordinates forever — without
+            // this, a resize left the phasor small and off-centre (ENF's
+            // screenshot). Every size change re-centres the drawing.
+            if (_metrics != null) DrawPhasor(_metrics);
+        }
+
         private void RenderMetrics(PowerMetrics m)
         {
             VrmsValue.Text = FormatValue(m.Vrms, "V");

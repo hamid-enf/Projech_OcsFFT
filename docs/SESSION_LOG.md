@@ -3076,6 +3076,12 @@ The Power pack's limits gate. The six-order v1 subset grew to the FULL Class A t
 
 ---
 
+## Session 3.183 — 2026-09-21 — "R132: reading ENF's screenshot without eyes — the AC window layout fixed"
+
+ENF uploaded the test-status photo to the branch (web upload, commits c4470eb/bcb9c75; moved to `docs/renders/R131_ac_window_issue.png`). No vision in this sandbox — so the image was read by pixel forensics: ClearType-aware text-line extraction, color clustering (the 'red' fragments were ClearType fringes, not error text), width matching against the known readout labels, and the phasor's arrow geometry (blue line + head, orange blob at -60 deg). VERDICT: the analysis itself PASSED — the readout held every golden (P 250 mW, S 500 mVA, Q 433 mVAR, PF=DPF 0.5, phi -60, f0 50 Hz, block '1,024 @ 1.02 kHz', caption 'I lags V by 60 deg — inductive'). The GUI was broken by three real bugs, all mine: **(1) the toolbar StackPanel had no DockPanel.Dock — undocked children default to LEFT** (the profiler window, built correctly, has Dock=Top — the asymmetry was visible in the files all along); **(2) twelve bare RowDefinitions = STAR rows** — the readout split the window height into ~73 px rows, values floating ~28 px above their labels (the exact offset between top-aligned values and centred labels); **(3) no SizeChanged redraw** — Canvas children keep stale coordinates, so the maximized window showed the phasor drawn for the old, smaller canvas: small, off-centre, clipped. Fixes: Dock=Top; Height="Auto" x12 + VerticalAlignment=Center on the 12 values; PhasorCanvas SizeChanged -> DrawPhasor(_metrics); plus ENF's explicit ask: **Load V / Load I now stack vertically**. Derived fact: his display is at ~125 % scaling (toolbar 712 px physical = 570 logical) — explains the earlier 'buttons are big' impression; every window scales equally. Sandbox reset #9 mid-round (repo came back at the base commit; recovered with fetch + reset --hard FETCH_HEAD; the user's uploaded image rode in on the same fetch). Battery: struct_scan 153 + static 32/32 + verify71. Expected 1389/0 unchanged.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

@@ -13,7 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R131 (E4.1 UI: the AC Power Analyzer, ~6 minutes)
+## Current card — R132 (the AC window layout fix, ~3 minutes)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | Clean build |
+| 2 | Instruments → **AC _Power Analyzer…** | Toolbar: **Load V… and Load I… stacked vertically**, shunt + Analyze beside them; the status line visible under the toolbar |
+| 3 | Load V… `v50.enfcap` → Load I… `i50lag.enfcap` → **Analyze** | The READOUT is a COMPACT list at top-left — every value on its label's line (no giant spread); P **250 mW**, Q **433 mVAR**, phi **-60** |
+| 4 | Resize the window (drag an edge) | The phasor **re-centres and resizes live** — never left behind small/off-centre |
+| 5 | **Tools → Run self-test…** | `Failed: 0` → reply "green 1389/0" (pure UI round — count unchanged) |
+
+## Previous card — R131 (E4.1 UI: confirmed by ENF's screenshot — all readout goldens correct; the layout bugs are what R132 fixes)
 
 | # | Action | Expected |
 |---|--------|----------|

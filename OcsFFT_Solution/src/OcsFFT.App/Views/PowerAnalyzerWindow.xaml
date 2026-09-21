@@ -15,14 +15,19 @@
     <DockPanel Margin="10">
 
         <!-- ======================= Toolbar ======================= -->
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-            <Button Content="Load V…" MinWidth="104" MinHeight="26" VerticalAlignment="Center" Click="OnLoadVoltage"
-                    ToolTip="The VOLTAGE channel capture (.enfcap)." />
-            <Button Content="Load I…" MinWidth="104" MinHeight="26" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnLoadCurrent"
-                    ToolTip="The CURRENT channel capture (.enfcap). With a shunt set, volts convert to amps first (V / ohms)." />
+        <!-- R132: Dock=Top was MISSING (an undocked DockPanel child
+             defaults to Left — the layout chaos ENF photographed). The
+             two Load buttons now stack VERTICALLY per his request. -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+            <StackPanel>
+                <Button Content="Load V…" MinWidth="104" MinHeight="26" HorizontalAlignment="Left" Click="OnLoadVoltage"
+                        ToolTip="The VOLTAGE channel capture (.enfcap)." />
+                <Button Content="Load I…" MinWidth="104" MinHeight="26" HorizontalAlignment="Left" Margin="0,6,0,0" Click="OnLoadCurrent"
+                        ToolTip="The CURRENT channel capture (.enfcap). With a shunt set, volts convert to amps first (V / ohms)." />
+            </StackPanel>
             <TextBlock Text="shunt (ohms, blank = already amps):" VerticalAlignment="Center"
-                       Margin="12,0,6,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
-            <TextBox x:Name="ShuntBox" MinWidth="60" />
+                       Margin="14,0,6,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+            <TextBox x:Name="ShuntBox" MinWidth="60" VerticalAlignment="Center" />
             <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" MinHeight="26" Margin="14,0,0,0" VerticalAlignment="Center" Click="OnAnalyze"
                     ToolTip="Analyze the paired block (power-of-two length; the line defines the fundamental)." />
         </StackPanel>
@@ -47,34 +52,38 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
-                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
-                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
-                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                            <!-- R132: Height="Auto" was MISSING — a bare
+                                 RowDefinition is STAR and split the whole
+                                 window height into 12 giant rows (the
+                                 left-side mess ENF photographed). -->
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <TextBlock Text="Vrms" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Column="1" x:Name="VrmsValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Column="1" x:Name="VrmsValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="1" Text="Irms" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="IrmsValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="IrmsValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="2" Text="P (active)" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="PValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="PValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="3" Text="S (apparent)" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="4" Text="Q (non-active)" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="4" Grid.Column="1" x:Name="QValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" x:Name="QValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="5" Text="PF (true)" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="5" Grid.Column="1" x:Name="PfValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="5" Grid.Column="1" x:Name="PfValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="6" Text="DPF (fund.)" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="6" Grid.Column="1" x:Name="DpfValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="6" Grid.Column="1" x:Name="DpfValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="7" Text="phi (deg)" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="7" Grid.Column="1" x:Name="PhiValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="7" Grid.Column="1" x:Name="PhiValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="8" Text="THD V" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="8" Grid.Column="1" x:Name="ThdVValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="8" Grid.Column="1" x:Name="ThdVValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="9" Text="THD I" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="9" Grid.Column="1" x:Name="ThdIValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="9" Grid.Column="1" x:Name="ThdIValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="10" Text="fundamental" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="10" Grid.Column="1" x:Name="F0Value" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="10" Grid.Column="1" x:Name="F0Value" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                         <TextBlock Grid.Row="11" Text="block" VerticalAlignment="Center" FontSize="11" />
-                        <TextBlock Grid.Row="11" Grid.Column="1" x:Name="BlockValue" Text="—" FontFamily="Consolas" />
+                        <TextBlock Grid.Row="11" Grid.Column="1" x:Name="BlockValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                     </Grid>
                 </ScrollViewer>
             </GroupBox>
@@ -95,7 +104,7 @@
                         <TextBlock x:Name="PhasorCaption" DockPanel.Dock="Bottom" Margin="4,4,4,2"
                                    FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" Text="—" />
                         <Border ClipToBounds="True">
-                            <Canvas x:Name="PhasorCanvas" />
+                            <Canvas x:Name="PhasorCanvas" SizeChanged="OnPhasorSizeChanged" />
                         </Border>
                     </DockPanel>
                 </GroupBox>
