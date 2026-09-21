@@ -3082,6 +3082,12 @@ ENF uploaded the test-status photo to the branch (web upload, commits c4470eb/bc
 
 ---
 
+## Session 3.184 — 2026-09-21 — "R133: pen 3-phase + Clarke-Park — the motor-drive door opens"
+
+**R132 confirmed (ENF's readout: every golden on screen — P 250 mW, S 500 mVA, Q 433.01 mVAR, PF=DPF 0.5, phi -60, THD 0, block 1,024 @ 1024 Hz; his '06-' was just RTL copy-paste of -60).** The three-phase core: `PolyPhaseAnalysis` — per-phase reuse of the single-phase engine, totals, symmetrical components (I1/I2/I0) with the IEC unbalance factor, sequence-order detection (ABC/ACB), and Clarke-Park with the conventions FIXED in the header (amplitude-invariant; d along Va; RMS-equivalent means; iq<0 = lagging). Goldens mirrored first, four fixtures; the pretty ones: unbalance reads EXACTLY 20 % on the Ib-at-half fixture; id == I1 on the zero-sequence fixture (dq is zero-seq-immune); the swapped fixture returns order ACB with unbalance NaN (no positive sequence = no verdict, never 0). 15 checks. Expected: **1404/0** (= 1389 + 15). Next in the pack: efficiency, Classes C/D, then the 3-phase UI.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

@@ -11359,6 +11359,135 @@ steps:
 
 
     // ====================================================================
+    // E4.1 (R133): three-phase + Clarke-Park. Goldens are the Python
+    // mirror's output (computed BEFORE the code): four fixtures at
+    // 1024 samples / 1024 Hz / 50 Hz — A balanced unity, B balanced 60-deg
+    // lag, C unbalanced (Ib at half) + zero-sequence, D negative sequence.
+    // ====================================================================
+
+    internal static class PolyPhaseTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Power/three-phase + Clarke-Park (E4.1)");
+
+            const int n = 1024;
+            const double fs = 1024.0;
+            var theta = new double[n];
+            for (int i = 0; i < n; i++) theta[i] = 2.0 * Math.PI * 50.0 * i / fs;
+            var va = new double[n];
+            var vb = new double[n];
+            var vc = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                va[i] = Math.Sin(theta[i]);
+                vb[i] = Math.Sin(theta[i] - 2.0 * Math.PI / 3.0);
+                vc[i] = Math.Sin(theta[i] + 2.0 * Math.PI / 3.0);
+            }
+
+            // ---- A: balanced, unity power factor ----------------------------
+            PolyPhaseMetrics a = PolyPhaseAnalysis.Analyze(va, vb, vc,
+                (double[])va.Clone(), (double[])vb.Clone(), (double[])vc.Clone(), fs, 5);
+            SelfTest.Check(Near(a.TotalActiveW, 1.5) && Near(a.TotalApparentVa, 1.5)
+                && Near(a.TotalPowerFactor, 1.0) && Math.Abs(a.TotalNonActiveVar) < 1e-9,
+                "poly A: balanced unity — P = S = 1.5 W, PF 1, Q 0");
+            SelfTest.Check(Near(a.I1Rms, 0.7071067811865469)
+                && a.I2Rms < 1e-12 && a.I0Rms < 1e-12 && Math.Abs(a.UnbalancePercent) < 1e-9,
+                "poly A: I1 707.1 mA, I2 = I0 = 0, unbalance 0 %");
+            SelfTest.Check(Near(a.IdRms, 0.7071067811865475) && Math.Abs(a.IqRms) < 1e-12,
+                "poly A: dq view — id 707.1 mA, iq 0 (d aligned with the voltage)");
+            SelfTest.Check(a.SequenceOrder == "ABC" && a.PerPhase.Count == 3
+                && Near(a.PerPhase[0].ActiveW, 0.5) && Near(a.PerPhase[1].ActiveW, 0.5)
+                && Near(a.PerPhase[2].ActiveW, 0.5),
+                "poly A: order ABC; three per-phase sets, each P 0.5 W");
+
+            // ---- B: balanced, current lags 60 degrees ------------------------
+            var ibB = new double[n];
+            var icB = new double[n];
+            var iaB = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                iaB[i] = Math.Sin(theta[i] - Math.PI / 3.0);
+                ibB[i] = Math.Sin(theta[i] - Math.PI / 3.0 - 2.0 * Math.PI / 3.0);
+                icB[i] = Math.Sin(theta[i] - Math.PI / 3.0 + 2.0 * Math.PI / 3.0);
+            }
+            PolyPhaseMetrics b = PolyPhaseAnalysis.Analyze(va, vb, vc, iaB, ibB, icB, fs, 5);
+            SelfTest.Check(Near(b.TotalActiveW, 0.75) && Near(b.TotalApparentVa, 1.5)
+                && Near(b.TotalPowerFactor, 0.5)
+                && Near(b.TotalNonActiveVar, 1.299038105676658),
+                "poly B: lag 60 — P 0.75 W, S 1.5 VA, PF 0.5, Q +1.299 VAR");
+            SelfTest.Check(Near(b.IdRms, 0.3535533905932736)
+                && Near(b.IqRms, -0.6123724356957857),
+                "poly B: id 353.6 mA, iq -612.4 mA (negative = lagging, inductive)");
+
+            // ---- C: unbalanced (Ib half) + zero-sequence ---------------------
+            var iaC = new double[n];
+            var ibC = new double[n];
+            var icC = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                iaC[i] = va[i] + 0.2 * Math.Sin(theta[i]);
+                ibC[i] = 0.5 * vb[i] + 0.2 * Math.Sin(theta[i]);
+                icC[i] = vc[i] + 0.2 * Math.Sin(theta[i]);
+            }
+            PolyPhaseMetrics c = PolyPhaseAnalysis.Analyze(va, vb, vc, iaC, ibC, icC, fs, 5);
+            SelfTest.Check(Near(c.UnbalancePercent, 20.0),
+                "poly C: the IEC unbalance factor reads exactly 20 % (I2/I1)");
+            SelfTest.Check(Near(c.I1Rms, 0.5892556509887901)
+                && Near(c.I2Rms, 0.1178511301977593)
+                && Near(c.I0Rms, 0.224845626053866),
+                "poly C: sequence currents I1/I2/I0 (589.3 / 117.9 / 224.8 mA)");
+            SelfTest.Check(Near(c.TotalActiveW, 1.25)
+                && Near(c.TotalApparentVa, 1.276202516672616)
+                && Near(c.TotalPowerFactor, 0.9794683709440308),
+                "poly C: totals — P 1.25 W, S 1.2762 VA, PF 0.9795");
+            SelfTest.Check(Near(c.IdRms, c.I1Rms) && Math.Abs(c.IqRms) < 1e-12,
+                "poly C: id still equals I1 — the dq view is immune to zero-sequence");
+
+            // ---- D: negative sequence (b/c swapped) ---------------------------
+            PolyPhaseMetrics d = PolyPhaseAnalysis.Analyze(va, vb, vc,
+                (double[])va.Clone(), (double[])vc.Clone(), (double[])vb.Clone(), fs, 5);
+            SelfTest.Check(d.SequenceOrder == "ACB"
+                && Near(d.I2Rms, 0.7071067811865469) && d.I1Rms < 1e-12
+                && double.IsNaN(d.UnbalancePercent),
+                "poly D: swapped phases — order ACB, pure negative sequence, unbalance NaN (no verdict, never 0)");
+
+            // ---- refusals ------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    PolyPhaseAnalysis.Analyze(va, vb, new double[n - 1],
+                        va, vb, vc, fs, 5);
+                },
+                "poly: unequal channel lengths are refused (all six must match)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var bad = (double[])va.Clone();
+                    bad[9] = double.NaN;
+                    PolyPhaseAnalysis.Analyze(va, vb, vc, bad, vb, vc, fs, 5);
+                },
+                "poly: a NaN sample is refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { PolyPhaseAnalysis.Analyze(va, vb, vc, va, vb, vc, 0.0, 5); },
+                "poly: a non-positive sample rate is refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var shortVa = new double[1000];
+                    PolyPhaseAnalysis.Analyze(shortVa, shortVa, shortVa,
+                        shortVa, shortVa, shortVa, fs, 5);
+                },
+                "poly: a non-power-of-two block is refused");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
+
+    // ====================================================================
     // E4.1 (R130): the compliance gate — PowerMetrics vs the standard
     // limit tables. Goldens are the Python mirror's output (computed
     // BEFORE the code): a 50 Hz block with designed currents (I2 = 0.3,
