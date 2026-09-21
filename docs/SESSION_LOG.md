@@ -3100,6 +3100,12 @@ ENF uploaded the test-status photo to the branch (web upload, commits c4470eb/bc
 
 ---
 
+## Session 3.187 — 2026-09-21 — "R135: Classes C + D — the measurement-relative tables close the numeric core"
+
+**R134b confirmed green (1411/0).** Classes C/D are a different SHAPE from A/B: their limits are derived from the measurement itself (% of the fundamental current with the circuit PF / mA per watt), so they live in PowerCompliance (EvaluateClassC/EvaluateClassD \u2192 a derived-limits gate) rather than in the fixed-ampere HarmonicLimitTable. The standard values were verified against external sources first \u2014 the sources DISAGREE on the Class D H11 cap (0.33 in EPSMA/Spitzenberger-Spies vs 0.22 in two lecture slides); chose the 2005+A1+A2 consolidated form (H11 0.33, odd 13-39 = 3.85/n / 2.25/n) and documented the variant IN the code. Free insight from the mirror: inside 75-600 W the mA/W column always governs (H3 crossover at 676 W) \u2014 the caps are a 600-W-edge formality. A/B gained (230/Vnom) scaling (default 230 pins unchanged). The AC window's combo now lists all four classes; a refusal (no fundamental / out-of-range power) shows INVALID in the gate line with the per-order table still visible. 8 checks, goldens mirrored first (\u03bb 0.9394746048180171 \u2192 H3 limit 0.2818423814454051 vs measured 0.35 FAIL; D: P exactly 100.0000000000001 W, limits 0.34/0.19, two fails). One mid-script anchor miss (the em-dash was a real character, not an escape) caught by the script's own assertion and re-applied cleanly. Expected: **1420/0** (1411 + 8 + 1).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

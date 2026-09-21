@@ -238,9 +238,39 @@ namespace Enf.OcsFFT.App.Views
         {
             HarmonicGateResult gate = null;
             HarmonicLimitTable table = null;
-            if (LimitCombo.SelectedIndex == 1) table = HarmonicLimitTable.Iec61000_3_2_ClassA();
-            else if (LimitCombo.SelectedIndex == 2) table = HarmonicLimitTable.Iec61000_3_2_ClassB();
-            if (table != null) gate = PowerCompliance.EvaluateCurrent(m, table);
+            string gateName = null;
+            string gateRefusal = null;
+            if (LimitCombo.SelectedIndex == 1) table = HarmonicLimitTable.Iec61000_3_2_ClassA(230.0);
+            else if (LimitCombo.SelectedIndex == 2) table = HarmonicLimitTable.Iec61000_3_2_ClassB(230.0);
+            if (table != null)
+            {
+                gate = PowerCompliance.EvaluateCurrent(m, table);
+                gateName = table.Name;
+            }
+            else if (LimitCombo.SelectedIndex == 3 || LimitCombo.SelectedIndex == 4)
+            {
+                // R135: Class C/D limits are MEASUREMENT-RELATIVE (percent
+                // of the fundamental current / mA per watt). An honest
+                // refusal (no fundamental; active power outside 75..600 W)
+                // is reported in the gate line \u2014 never a silent pass.
+                try
+                {
+                    if (LimitCombo.SelectedIndex == 3)
+                    {
+                        gate = PowerCompliance.EvaluateClassC(m);
+                        gateName = "IEC 61000-3-2 Class C (lighting)";
+                    }
+                    else
+                    {
+                        gate = PowerCompliance.EvaluateClassD(m);
+                        gateName = "IEC 61000-3-2 Class D (75-600 W)";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    gateRefusal = ex.Message;
+                }
+            }
             var verdictByOrder = new Dictionary<int, HarmonicVerdict>();
             if (gate != null)
             {
@@ -278,10 +308,16 @@ namespace Enf.OcsFFT.App.Views
             // the gate summary line
             var summary = new System.Text.StringBuilder();
             bool pass = true;
-            if (table != null)
+            if (gateRefusal != null)
+            {
+                GateText.Text = "INVALID — " + gateRefusal;
+                GateText.Foreground = FailBrush;
+                return;   // the per-order table above stays visible
+            }
+            if (gate != null)
             {
                 summary.Append(gate.Passed ? "PASS" : "FAIL").Append(" — ")
-                    .Append(table.Name).Append(": ");
+                    .Append(gateName).Append(": ");
                 if (gate.Passed)
                 {
                     summary.Append("every measured order within its limit.");

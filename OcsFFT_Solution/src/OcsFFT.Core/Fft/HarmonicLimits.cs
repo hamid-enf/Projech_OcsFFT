@@ -126,8 +126,17 @@ namespace Enf.OcsFFT.Core.Fft
         /// 1.5 s smoothing) is NOT emulated; Classes C/D are power/PF
         /// dependent and land with the power-pack window, as does the
         /// (230/Vnom) scaling of the newer editions.</summary>
-        public static HarmonicLimitTable Iec61000_3_2_ClassA()
+        /// <param name="vNomVolts">The network nominal phase voltage the
+        /// (230/Vnom) scaling of the newer editions is applied for
+        /// (default 230 -> factor 1.0, the classic EN table).</param>
+        public static HarmonicLimitTable Iec61000_3_2_ClassA(double vNomVolts)
         {
+            if (!(vNomVolts > 0) || double.IsInfinity(vNomVolts))
+            {
+                throw new ArgumentOutOfRangeException("vNomVolts",
+                    "The nominal voltage must be > 0.");
+            }
+            double scale = 230.0 / vNomVolts;
             var limits = new Dictionary<int, double>();
             limits[2] = 1.08;
             limits[4] = 0.43;
@@ -140,14 +149,26 @@ namespace Enf.OcsFFT.Core.Fft
             limits[11] = 0.33;
             limits[13] = 0.21;
             for (int h = 15; h <= 39; h += 2) limits[h] = 2.25 / h;
-            return new HarmonicLimitTable("IEC 61000-3-2 Class A (H2-H40)", limits);
+            if (Math.Abs(scale - 1.0) > 1e-12)
+            {
+                int[] keys = new int[limits.Count];
+                limits.Keys.CopyTo(keys, 0);
+                foreach (int h in keys) limits[h] *= scale;
+            }
+            string name = "IEC 61000-3-2 Class A (H2-H40)";
+            if (Math.Abs(scale - 1.0) > 1e-12)
+            {
+                name += " @ " + vNomVolts.ToString("0.#",
+                    System.Globalization.CultureInfo.InvariantCulture) + " V";
+            }
+            return new HarmonicLimitTable(name, limits);
         }
 
         /// <summary>Class B (portable tools): the Class A limits x 1.5
         /// (IEC 61000-3-2 Table 1 note).</summary>
-        public static HarmonicLimitTable Iec61000_3_2_ClassB()
+        public static HarmonicLimitTable Iec61000_3_2_ClassB(double vNomVolts)
         {
-            HarmonicLimitTable classA = Iec61000_3_2_ClassA();
+            HarmonicLimitTable classA = Iec61000_3_2_ClassA(vNomVolts);
             var limits = new Dictionary<int, double>();
             foreach (KeyValuePair<int, double> entry in classA.LimitsOfAll())
             {

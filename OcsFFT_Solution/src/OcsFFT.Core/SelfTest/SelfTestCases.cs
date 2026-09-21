@@ -11023,7 +11023,7 @@ namespace Enf.OcsFFT.Core
                 "mask: a non-positive sample rate is rejected");
 
             // ---- harmonic limit lines -------------------------------------
-            HarmonicLimitTable classA = HarmonicLimitTable.Iec61000_3_2_ClassA();
+            HarmonicLimitTable classA = HarmonicLimitTable.Iec61000_3_2_ClassA(230.0);
             SelfTest.Check(classA.OrderCount == 39
                 && Near(classA.LimitOf(3).Value, 2.30) && Near(classA.LimitOf(5).Value, 1.14)
                 && Near(classA.LimitOf(7).Value, 0.77) && Near(classA.LimitOf(9).Value, 0.40)
@@ -11359,6 +11359,117 @@ steps:
 
 
     // ====================================================================
+    // E4.1 (R135): Classes C + D \u2014 the measurement-relative limit
+    // tables. Goldens are the Python mirror's output (computed BEFORE the
+    // code): Class C fixture (I1 1 Arms + H3 0.35) -> lambda 0.939475,
+    // H3 limit 0.2818423814454051, 1 fail, first H3; Class D fixture
+    // (P 100 W, H3 0.6 Apk, H5 0.5 Apk) -> limits 0.34 / 0.19, 2 fails.
+    // ====================================================================
+
+    internal static class PowerClassCDTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Power/Class C+D (E4.1)");
+
+            const int n = 1024;
+            const double fs = 1024.0;
+            var theta = new double[n];
+            for (int i = 0; i < n; i++) theta[i] = 2.0 * Math.PI * 50.0 * i / fs;
+            var volts = new double[n];
+            for (int i = 0; i < n; i++) volts[i] = Math.Sin(theta[i]);
+
+            // ---- Class C: limits are % of I1 (H3 = 30 x lambda %) ----------
+            var ampsC = new double[n];   // I1 1 Arms, H3 .35, H5 .08, H7 .06, H2 .01, H11 .02
+            for (int i = 0; i < n; i++)
+            {
+                double t = theta[i];
+                ampsC[i] = Math.Sqrt(2.0) * (
+                    1.00 * Math.Sin(t) + 0.35 * Math.Sin(3.0 * t)
+                    + 0.08 * Math.Sin(5.0 * t) + 0.06 * Math.Sin(7.0 * t)
+                    + 0.01 * Math.Sin(2.0 * t) + 0.02 * Math.Sin(11.0 * t));
+            }
+            PowerMetrics mc = PowerAnalysis.Analyze(volts, ampsC, fs, 20);
+            HarmonicGateResult gc = PowerCompliance.EvaluateClassC(mc);
+            SelfTest.Check(Near(mc.PowerFactor, 0.9394746048180171)
+                && gc.Verdicts.Count == 20 && gc.FailingCount == 1
+                && gc.FirstFailingOrder == 3 && !gc.Passed,
+                "class C: lambda 0.9395 -> 20 verdicts, one failure at H3");
+            HarmonicVerdict ch2 = Verdict(gc, 2), ch3 = Verdict(gc, 3), ch5 = Verdict(gc, 5);
+            SelfTest.Check(ch2 != null && Near(ch2.Limit, 0.02) && ch2.Status == LimitStatus.Pass
+                && ch3 != null && Near(ch3.Limit, 0.2818423814454051)
+                && ch3.Status == LimitStatus.Fail && Near(ch3.Measured, 0.35)
+                && ch5 != null && Near(ch5.Limit, 0.1) && ch5.Status == LimitStatus.Pass,
+                "class C: H2 limit 20 mA (pass), H3 limit 281.8 mA = 30 x lambda % of I1 (FAIL), H5 100 mA (pass)");
+
+            // ---- Class D: limits = min(mA/W x P, cap) -----------------------
+            var voltsD = new double[n];
+            var ampsD = new double[n];   // V 200 Vpk; I1 1 Apk, H3 0.6 Apk, H5 0.5 Apk
+            for (int i = 0; i < n; i++)
+            {
+                double t = theta[i];
+                voltsD[i] = 200.0 * Math.Sin(t);
+                ampsD[i] = 1.0 * Math.Sin(t) + 0.6 * Math.Sin(3.0 * t)
+                    + 0.5 * Math.Sin(5.0 * t);
+            }
+            PowerMetrics md = PowerAnalysis.Analyze(voltsD, ampsD, fs, 20);
+            SelfTest.Check(Near(md.ActiveW, 100.0),
+                "class D fixture: P = 100 W (inside the 75..600 W applicability)");
+            HarmonicGateResult gd = PowerCompliance.EvaluateClassD(md);
+            SelfTest.Check(gd.Verdicts.Count == 19 && gd.FailingCount == 2
+                && gd.FirstFailingOrder == 3,
+                "class D: 19 verdicts, two failures (H3, H5), first H3");
+            HarmonicVerdict dh3 = Verdict(gd, 3), dh5 = Verdict(gd, 5), dh7 = Verdict(gd, 7);
+            SelfTest.Check(dh3 != null && Near(dh3.Limit, 0.34)
+                && dh3.Status == LimitStatus.Fail && Near(dh3.Measured, 0.4242640687119285)
+                && dh5 != null && Near(dh5.Limit, 0.19) && dh5.Status == LimitStatus.Fail
+                && dh7 != null && Near(dh7.Limit, 0.1) && dh7.Status == LimitStatus.Pass,
+                "class D: H3 limit 0.34 A = 3.4 mA/W x 100 W (measured 0.424 FAIL); H5 0.19 A (FAIL); H7 0.1 A (pass)");
+
+            // ---- Vnom scaling ------------------------------------------------
+            HarmonicLimitTable a400 = HarmonicLimitTable.Iec61000_3_2_ClassA(400.0);
+            HarmonicLimitTable b400 = HarmonicLimitTable.Iec61000_3_2_ClassB(400.0);
+            SelfTest.Check(Near(a400.LimitOf(3).Value, 1.3225)
+                && Near(b400.LimitOf(3).Value, 1.98375)
+                && a400.Name.Contains("400 V")
+                && Near(HarmonicLimitTable.Iec61000_3_2_ClassA(230.0).LimitOf(3).Value, 2.30),
+                "class A/B Vnom scaling: 230/400 x 2.30 = 1.3225 A (B 1.98375); default 230 V unchanged");
+
+            // ---- refusals ------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var low = new double[n];   // 50 W -> below Class D
+                    var vLow = new double[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        vLow[i] = 100.0 * Math.Sin(theta[i]);
+                        low[i] = 1.0 * Math.Sin(theta[i]);
+                    }
+                    PowerCompliance.EvaluateClassD(PowerAnalysis.Analyze(vLow, low, fs, 20));
+                },
+                "class D: P = 50 W is outside 75..600 W \u2014 refused (use Class A)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var dc = new double[n];
+                    PowerCompliance.EvaluateClassC(PowerAnalysis.Analyze(volts, dc, fs, 20));
+                },
+                "class C: a capture with no measurable fundamental is refused (limits are relative to I1)");
+        }
+
+        private static HarmonicVerdict Verdict(HarmonicGateResult result, int order)
+        {
+            return result.Verdicts.Find(delegate(HarmonicVerdict v) { return v.Order == order; });
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
+
+    // ====================================================================
     // E4.1 (R134): drive efficiency (2V2I / 3V3I). Goldens are the Python
     // mirror's output (computed BEFORE the code): 41.6667 % (DC 48 W in,
     // 1-AC 20 W out), 75 % (1-AC 10 W in, 3-AC 7.5 W out) and an honest
@@ -11612,8 +11723,8 @@ steps:
             SelfTest.Section("Power/compliance gate (E4.1)");
 
             // ---- the tables ---------------------------------------------
-            HarmonicLimitTable classA = HarmonicLimitTable.Iec61000_3_2_ClassA();
-            HarmonicLimitTable classB = HarmonicLimitTable.Iec61000_3_2_ClassB();
+            HarmonicLimitTable classA = HarmonicLimitTable.Iec61000_3_2_ClassA(230.0);
+            HarmonicLimitTable classB = HarmonicLimitTable.Iec61000_3_2_ClassB(230.0);
             SelfTest.Check(classB.OrderCount == 39
                 && Near(classB.LimitOf(3).Value, 3.45)
                 && Near(classB.LimitOf(17).Value, 0.1985294117647059),

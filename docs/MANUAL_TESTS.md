@@ -13,11 +13,14 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R134b (catch #35: the fixture fix, self-test only)
+## Current card — R135 (E4.1 Classes C + D: self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1411/0" (the machine runs one check more than the file count — the empirical +1, observed twice) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green 1420/0" (1411 + 8 new + the empirical +1) |
+| 2 | *(optional, 30 s)* AC Power Analyzer → the current-limits combo | It now offers Classes A, B, C (lighting) and D (75-600 W) |
+
+## Previous card — R134b (confirmed green by ENF)
 
 ## Previous card — R133 (E4.1 three-phase core: confirmed green by ENF)
 

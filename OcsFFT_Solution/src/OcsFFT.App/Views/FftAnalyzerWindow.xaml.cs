@@ -567,7 +567,7 @@ namespace Enf.OcsFFT.App.Views
                 return;   // during InitializeComponent
             }
             _limitTable = LimitTableCombo.SelectedIndex == 1
-                ? HarmonicLimitTable.Iec61000_3_2_ClassA()
+                ? HarmonicLimitTable.Iec61000_3_2_ClassA(230.0)
                 : null;
             if (_limitTable == null)
             {

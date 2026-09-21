@@ -121,6 +121,8 @@
                                 <ComboBoxItem Content="Off" />
                                 <ComboBoxItem Content="IEC 61000-3-2 Class A" />
                                 <ComboBoxItem Content="IEC 61000-3-2 Class B" />
+                                <ComboBoxItem Content="IEC 61000-3-2 Class C (lighting)" />
+                                <ComboBoxItem Content="IEC 61000-3-2 Class D (75-600 W)" />
                             </ComboBox>
                             <TextBlock Text="THD limit (%):" VerticalAlignment="Center" Margin="12,0,6,0"
                                        FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
