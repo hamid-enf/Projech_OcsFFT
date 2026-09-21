@@ -11359,6 +11359,110 @@ steps:
 
 
     // ====================================================================
+    // E4.1 (R134): drive efficiency (2V2I / 3V3I). Goldens are the Python
+    // mirror's output (computed BEFORE the code): 41.6667 % (DC 48 W in,
+    // 1-AC 20 W out), 75 % (1-AC 10 W in, 3-AC 7.5 W out) and an honest
+    // over-unity 200 % (flagged, never clamped).
+    // ====================================================================
+
+    internal static class EfficiencyTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Power/efficiency (E4.1)");
+
+            const int n = 1024;
+            const double fs = 1024.0;
+            var theta = new double[n];
+            for (int i = 0; i < n; i++) theta[i] = 2.0 * Math.PI * 50.0 * i / fs;
+
+            // ---- 2V2I: DC 48 V x 1 A in; 1-phase 20 Vpk x 2 Apk out --------
+            var vdc = new double[n];
+            var idc = new double[n];
+            var vac = new double[n];
+            var iac = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                vdc[i] = 48.0;
+                idc[i] = 1.0;
+                vac[i] = 20.0 * Math.Sin(theta[i]);
+                iac[i] = 2.0 * Math.Sin(theta[i]);
+            }
+            EfficiencyResult e2 = EfficiencyAnalysis.Measure2V2I(vdc, idc, vac, iac, fs, 5);
+            SelfTest.Check(Near(e2.PinW, 48.0) && Near(e2.PoutW, 20.00000000000002)
+                && Near(e2.LossW, 27.99999999999998)
+                && Near(e2.EfficiencyPercent, 41.66666666666671)
+                && !e2.OverUnity && e2.Mode == "2V2I (DC in, 1-AC out)",
+                "eff 2V2I: 48 W DC in, 20 W AC out — loss 28 W, eta 41.667 %");
+
+            // ---- 3V3I: 1-phase 10 Vpk x 2 Apk in; 3-phase 5 Vpk x 1 Apk out --
+            var vin = new double[n];
+            var iin = new double[n];
+            var va = new double[n];
+            var vb = new double[n];
+            var vc = new double[n];
+            var vo = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                vin[i] = 10.0 * Math.Sin(theta[i]);
+                iin[i] = 2.0 * Math.Sin(theta[i]);
+                double t = theta[i];
+                va[i] = 5.0 * Math.Sin(t);
+                vb[i] = 5.0 * Math.Sin(t - 2.0 * Math.PI / 3.0);
+                vc[i] = 5.0 * Math.Sin(t + 2.0 * Math.PI / 3.0);
+                vo[i] = va[i];
+            }
+            var ia = (double[])va.Clone();
+            var ib = (double[])vb.Clone();
+            var ic = (double[])vc.Clone();
+            EfficiencyResult e3 = EfficiencyAnalysis.Measure3V3I(vin, iin,
+                va, vb, vc, ia, ib, ic, fs, 5);
+            SelfTest.Check(Near(e3.PinW, 10.00000000000001) && Near(e3.PoutW, 7.5)
+                && Near(e3.LossW, 2.500000000000011)
+                && Near(e3.EfficiencyPercent, 74.99999999999991)
+                && !e3.OverUnity && e3.Mode == "3V3I (1-AC in, 3-AC out)",
+                "eff 3V3I: 10 W 1-AC in, 7.5 W 3-AC out — eta 75 %");
+
+            // ---- over-unity: reported and flagged, never clamped -------------
+            // 1 W in (1 V x 1 A DC), 20 W out -> 2000 %
+            var oneV = new double[n];
+            var oneA = new double[n];
+            for (int i = 0; i < n; i++) { oneV[i] = 1.0; oneA[i] = 1.0; }
+            EfficiencyResult overUnity = EfficiencyAnalysis.Measure2V2I(oneV, oneA,
+                vac, iac, fs, 5);
+            SelfTest.Check(Near(overUnity.PinW, 1.0) && Near(overUnity.PoutW, 20.00000000000002)
+                && Near(overUnity.EfficiencyPercent, 2000.000000000002)
+                && overUnity.OverUnity && overUnity.LossW < 0,
+                "eff: a Pout > Pin reading is reported at 2000 % with the OverUnity flag — never clamped");
+
+            // ---- refusals -------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var zeros = new double[n];
+                    EfficiencyAnalysis.Measure2V2I(zeros, zeros, vac, iac, fs, 5);
+                },
+                "eff: an input drawing no power is refused (efficiency undefined)");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { EfficiencyAnalysis.Measure2V2I(vdc, new double[n - 1], vac, iac, fs, 5); },
+                "eff: mismatched DC channel lengths are refused");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    var bad = (double[])idc.Clone();
+                    bad[3] = double.NaN;
+                    EfficiencyAnalysis.Measure2V2I(vdc, bad, vac, iac, fs, 5);
+                },
+                "eff: a NaN input sample is refused");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
+
+    // ====================================================================
     // E4.1 (R133): three-phase + Clarke-Park. Goldens are the Python
     // mirror's output (computed BEFORE the code): four fixtures at
     // 1024 samples / 1024 Hz / 50 Hz — A balanced unity, B balanced 60-deg
