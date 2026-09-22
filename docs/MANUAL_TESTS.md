@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Manual Test Protocol
+# ENF OcsFFT — Manual Test Protocol
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -13,11 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R152 (E4.7 opener: the waveform rules engine — self-test only)
+## Current card — R153 (E4.7 scope adoption: rule streams, A-then-B combo, zones, Search & Mark — self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1566**/0" (21 new waveform-rules checks: edges/hysteresis, width/glitch/timeout/runt/nth-edge, the honest 4096 cap; also closes the unconfirmed R150 stack) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1597**/0" (31 new checks: every rule family as a LIVE stream trigger with holdoff + chunk invariance, the A-then-B sequence combo with the inclusive-window/holdoff pins, zone-qualified triggering from the mask vocabulary incl. the clipped-by-gate pin, and Search & Mark landing on the EventDatabase timeline with the 4096 cap + Clear-leaves-decode pin) |
+
+## Previous card — R152 (E4.7 opener: the waveform rules engine — self-test only)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1566**/0" (21 new waveform-rules checks: edges/hysteresis, width/glitch/timeout/runt/nth-edge, the honest 4096 cap; also closes the unconfirmed R150 stack) — **CONFIRMED GREEN 1566/0 by ENF** |
 
 ## Previous card — R150c (D13 Static I/O — the pin buttons on the house style)
 

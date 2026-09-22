@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Session Log (continuity file)
+# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3260,6 +3260,26 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.213 — 2026-09-22 — "R152 green 1566/0 confirmed · R153: the scope adoption delivered"
+
+**ENF's machine:** green **1566/0** pasted — R152 closed AND the unconfirmed R150/R150b/R150c stack (1545) with it. The card-1-only protocol worked exactly as designed.
+
+**Done — R153 (core, mirror-first).** The R152 engine becomes the scope's trigger system, one engine where competitors ship three features with three vocabularies:
+
+1. **`Core/Signals/TriggerCombo.cs`** — `WaveformRuleStream` (IStreamTrigger): every rule family (edge/width/glitch/timeout/runt/nth-edge, hysteresis included) as a stateful stream trigger + HOLDOFF (fires at the sample that COMPLETES the condition — the Stage 4.3 house rule; the search engine anchors at the pulse START; both documented; suppressed candidates are LOST, never queued). `SequenceTrigger`: A-then-B over ANY two stream triggers (a glitch armed the next rising @400 in the golden), the inclusive window pinned by the 0.95/0.94 ms deadline pair, sequencer holdoff skipping real candidates (150/450/750), children fed every sample so their state stays coherent. `ZoneTrigger` + `ZoneCondition`: zone-qualified triggering FROM THE R123 MASK VOCABULARY — every MaskSegment doubles as a zone, times RELATIVE to the candidate (the mask tab's own convention), AND across zones, a zone clipped by the gate judged on its VISIBLE part (the @900 pin: 100..250 windows all see a later 1.5 V pulse, only candidate 900's clipped window is clean).
+2. **`Core/Capture/SearchAndMark.cs`** — Search & Mark lands on the EVENT DATABASE TIMELINE: kind "search", source "rules", the channel index set, events entering through capture.AddEvent (the capture's own time-sorted invariant + .enfcap round-trip), the 4096 cap honored on a 20 000-sample chatter capture, `Nearest` = the click-to-zoom primitive, Clear removes ONLY marks (the decode event survives).
+3. **`WaveformRules.Evaluate` private→internal** — the zone composition hook (candidates uncapped; the 4096 cap remains a PUBLIC FindAll guarantee).
+
+**The mirror earned its keep AGAIN (twice).** mirror_r153.py caught, before any C# existed: (a) my zone times were written in microseconds while the fixture pulses are 500 µs wide (50 samples at 100 kHz) — two zone checks red until the arithmetic was recomputed; (b) the array-side pulse pairing in the mirror's evaluate_all paired two risings (fixed to opening/closing pairs, R152 AppendPulses parity). Plus a latent stream bug: on a fire the pulse opener was not advanced, corrupting the machine after every fire — the goldens happened to self-heal on these fixtures, but the C# got the CLEAN unconditional state advance. Lesson repeated (R152, now R153): hand-computed fixtures are the bug, the mirror is the spec.
+
+**Process note:** two edit_file calls on the mirror reported success but did not persist (zone constants stayed old while the run stayed red) — caught by re-grepping the file after the edit; both patched via a direct python replace. The standing rule from R152 (verify the edit landed) now extends to mirror scripts.
+
+**Battery:** mirror 31/31 green · struct_scan 173 files balanced (+2) · static_checks 32/32 · verify71 green (tag → R153) · check count 1380 → **1411** (Check 1097→1118, CheckThrows 283→293; ScopeTriggerTests 24 + SearchAndMarkTests 7).
+
+**Expected: 1597/0** (1566 + 31). **NEXT:** on ENF's green — R154 the LA adoption (width/timeout/glitch on lanes + the digital measurement panel), with the R153 UI wiring (scope trigger combo → the stream/sequence engine, zone toggle on the Mask tab, Search & Mark panel) queued as its own UI round on the same engine.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
@@ -3277,3 +3297,4 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ...
 
 -->
+

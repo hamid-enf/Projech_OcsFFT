@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.Core
     public static class BuildInfo
     {
         /// <summary>Human-readable build tag — shown in the UI and the self-test header.</summary>
-        public const string Tag = "R152 · 2026-09-22 · E4.7 PARITY+ opener · the waveform rules engine";
+        public const string Tag = "R153 · 2026-09-22 · E4.7 scope adoption · rule streams, A-then-B combo, zones & search marks";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";

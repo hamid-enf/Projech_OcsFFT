@@ -1,0 +1,660 @@
+﻿// =====================================================================
+// ENF OcsFFT - Core / Signals / TriggerCombo.cs
+// ---------------------------------------------------------------------------
+// R153 (Epoch 4.7): the SCOPE ADOPTION of the R152 waveform-rules engine.
+// The 50-device scan (docs/research/SCOPE_SUITE_FEATURE_SCAN.md) showed the
+// bench scope pattern: advanced triggers, an A-then-B combo and zone
+// triggers shipped as three separate features with three separate
+// vocabularies. Ours are ONE engine:
+//
+//   * WAVEFORM RULE STREAM - every rule family (edge, width, glitch,
+//     timeout, runt, nth-edge - hysteresis included) as a STATEFUL stream
+//     trigger (IStreamTrigger), plus the HOLDOFF rearm discipline, so the
+//     live acquisition path (TriggeredAcquisition.CaptureMultiAdvanced)
+//     can trigger on anything the search engine can find.
+//     Anchor honesty: the stream fires at the sample that COMPLETES the
+//     condition (one sample in, one decision out - the Stage 4.3 house
+//     rule), while WaveformRules.FindAll anchors the SEARCH at the pulse
+//     START (where the event began). Holdoff counts from the fire
+//     POSITION; a suppressed candidate is LOST, never queued - the
+//     classic scope behavior, not a deferred one.
+//
+//   * SEQUENCE TRIGGER - the A-then-B combo over ANY two stream triggers
+//     (bench scopes hard-code which trigger types may be A and B; ours
+//     compose freely - a glitch can arm a runt, a timeout can arm an
+//     edge). B fires only when its EVENT index lies in the INCLUSIVE
+//     window [a, a + window]; the LATEST A re-arms the window; expiry
+//     happens when the ARRIVAL index passes the deadline (a fire index
+//     from before the expiry is ignored - the window was already gone);
+//     after a fire the whole sequencer ignores fires until the arrival
+//     index reaches fire + holdoff; both children are fed EVERY sample
+//     regardless, so their state machines stay coherent with the stream.
+//
+//   * ZONE TRIGGER - zone-qualified triggering FROM THE R123 MASK
+//     VOCABULARY: every MaskSegment is a rectangle (time span x value
+//     span) and its times are RELATIVE TO THE CANDIDATE trigger sample -
+//     exactly the mask tab's own convention (seconds from the trigger
+//     point), so the envelope the user already drew for pass/fail
+//     doubles as the trigger zone (Keysight needs a separate
+//     zone-drawing mode; ours reuse the drawing). A zone CLIPPED by the
+//     gate is judged over its visible part - never a guess about samples
+//     that are not there. MustEnter = EVERY zone intersected (AND across
+//     zones); MustNotEnter = NONE intersected. FindFirst iterates the
+//     rule's matches WITHOUT the public FindAll cap (the 4096 cap is a
+//     PUBLIC memory guarantee; this composition returns the first
+//     qualifier and so needs no cap of its own).
+//
+// Mirrored in Python BEFORE this file (mirror_r153.py); goldens identical.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>
+    /// Any WaveformRule as a stateful stream trigger with holdoff: feed
+    /// samples (any chunking), receive the absolute index of the sample
+    /// that COMPLETES the trigger condition, or -1.
+    /// </summary>
+    public sealed class WaveformRuleStream : IStreamTrigger
+    {
+        private readonly WaveformRule _rule;
+        private readonly double _sampleRateHz;
+        private readonly long _holdoffSamples;
+
+        // ---- stream state (Reset returns here) ----
+        private bool _seeded;
+        private bool _high;          // the Level machine (Edge/Width/Glitch/Timeout/NthEdge)
+        private bool _highLow;       // the Runt Low machine
+        private bool _highHigh;      // the Runt High machine
+        private bool _hasLastCross;  // Width/Glitch: the pulse opener
+        private long _lastCrossIndex;
+        private bool _lastCrossRising;
+        private long _nthCount;      // NthEdge: directed crossings so far
+        private long _lastActivity;  // Timeout: the anchor of the quiet interval
+        private bool _firedInterval; // Timeout: one fire per interval, never a refire
+        private bool _runtOpen;
+        private bool _runtReached;
+        private bool _runtTooDeep;
+        private bool _hasLastFire;
+        private long _lastFire;
+
+        /// <summary>Build the stream trigger. holdoffSeconds = 0 disables holdoff.</summary>
+        public WaveformRuleStream(WaveformRule rule, double sampleRateHz,
+            double holdoffSeconds)
+        {
+            if (rule == null)
+            {
+                throw new ArgumentNullException("rule");
+            }
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)
+                || sampleRateHz <= 0)
+            {
+                throw new ArgumentException("the sample rate must be > 0.");
+            }
+            if (double.IsNaN(holdoffSeconds) || double.IsInfinity(holdoffSeconds)
+                || holdoffSeconds < 0)
+            {
+                throw new ArgumentException("the holdoff must be >= 0 and finite.");
+            }
+            ValidateRule(rule);
+            _rule = rule;
+            _sampleRateHz = sampleRateHz;
+            _holdoffSamples = SamplesFrom(holdoffSeconds, sampleRateHz);
+            Reset();
+        }
+
+        public void Reset()
+        {
+            _seeded = false;
+            _high = false;
+            _highLow = false;
+            _highHigh = false;
+            _hasLastCross = false;
+            _lastCrossIndex = 0;
+            _lastCrossRising = true;
+            _nthCount = 0;
+            _lastActivity = 0;
+            _firedInterval = false;
+            _runtOpen = false;
+            _runtReached = false;
+            _runtTooDeep = false;
+            _hasLastFire = false;
+            _lastFire = 0;
+        }
+
+        /// <summary>One sample in, one decision out; chunk boundaries are
+        /// invisible by construction (the state depends only on the
+        /// already-seen sample sequence).</summary>
+        public long Feed(long index, double sample)
+        {
+            long fire = FeedCore(index, sample);
+            if (fire < 0)
+            {
+                return -1;
+            }
+            if (_hasLastFire && fire - _lastFire < _holdoffSamples)
+            {
+                return -1;   // suppressed by holdoff: LOST, never queued
+            }
+            _hasLastFire = true;
+            _lastFire = fire;
+            return fire;
+        }
+
+        // ------------------------------------------------------------------
+
+        private long FeedCore(long index, double sample)
+        {
+            if (!_seeded)
+            {
+                _seeded = true;
+                _high = sample >= _rule.Level;
+                _highLow = sample >= _rule.LowLevel;
+                _highHigh = sample >= _rule.HighLevel;
+                _lastActivity = index;
+                return -1;
+            }
+
+            switch (_rule.Kind)
+            {
+                case WaveformRuleKind.Edge:
+                {
+                    bool rising = !_high && sample >= _rule.Level + _rule.Hysteresis;
+                    bool falling = _high && sample <= _rule.Level - _rule.Hysteresis;
+                    if (rising)
+                    {
+                        _high = true;
+                        return _rule.Rising ? index : -1;
+                    }
+                    if (falling)
+                    {
+                        _high = false;
+                        return _rule.Rising ? -1 : index;
+                    }
+                    return -1;
+                }
+                case WaveformRuleKind.NthEdge:
+                {
+                    // A live trigger re-arms forever: this fires at EVERY
+                    // Nth crossing (the search view takes just the Nth in a
+                    // gate - both documented, both honest).
+                    bool rising = !_high && sample >= _rule.Level + _rule.Hysteresis;
+                    bool falling = _high && sample <= _rule.Level - _rule.Hysteresis;
+                    if (rising)
+                    {
+                        _high = true;
+                        if (_rule.Rising)
+                        {
+                            _nthCount++;
+                            if (_nthCount % _rule.NthEdge == 0) return index;
+                        }
+                    }
+                    else if (falling)
+                    {
+                        _high = false;
+                        if (!_rule.Rising)
+                        {
+                            _nthCount++;
+                            if (_nthCount % _rule.NthEdge == 0) return index;
+                        }
+                    }
+                    return -1;
+                }
+                case WaveformRuleKind.Width:
+                case WaveformRuleKind.Glitch:
+                {
+                    bool rising = !_high && sample >= _rule.Level + _rule.Hysteresis;
+                    bool falling = _high && sample <= _rule.Level - _rule.Hysteresis;
+                    if (rising) _high = true;
+                    else if (falling) _high = false;
+                    else return -1;
+                    // A crossing at `index` closes the pulse the previous
+                    // crossing opened AND opens the next one - the state
+                    // advances unconditionally, a fire never corrupts it.
+                    long fire = -1;
+                    if (_hasLastCross)
+                    {
+                        bool familyMatch = _rule.Kind == WaveformRuleKind.Glitch
+                            || _rule.Polarity == WaveformPolarity.Either
+                            || (_rule.Polarity == WaveformPolarity.Positive && _lastCrossRising)
+                            || (_rule.Polarity == WaveformPolarity.Negative && !_lastCrossRising);
+                        if (familyMatch)
+                        {
+                            double width = (index - _lastCrossIndex) / _sampleRateHz;
+                            bool hit;
+                            if (_rule.Kind == WaveformRuleKind.Glitch)
+                            {
+                                hit = width <= _rule.MaxSeconds;
+                            }
+                            else if (_rule.Mode == WaveformWidthMode.Inside)
+                            {
+                                hit = width >= _rule.MinSeconds && width <= _rule.MaxSeconds;
+                            }
+                            else
+                            {
+                                hit = width < _rule.MinSeconds || width > _rule.MaxSeconds;
+                            }
+                            if (hit)
+                            {
+                                fire = index;   // fires at the CLOSING sample
+                            }
+                        }
+                    }
+                    _hasLastCross = true;
+                    _lastCrossIndex = index;
+                    _lastCrossRising = rising;
+                    return fire;
+                }
+                case WaveformRuleKind.Timeout:
+                {
+                    bool rising = !_high && sample >= _rule.Level + _rule.Hysteresis;
+                    bool falling = _high && sample <= _rule.Level - _rule.Hysteresis;
+                    if (rising || falling)
+                    {
+                        _high = rising;
+                        _lastActivity = index;
+                        _firedInterval = false;
+                        return -1;
+                    }
+                    long limit = SamplesFrom(_rule.MinSeconds, _sampleRateHz);
+                    if (!_firedInterval && index - _lastActivity >= limit)
+                    {
+                        _firedInterval = true;
+                        return _lastActivity > long.MaxValue - limit
+                            ? long.MaxValue
+                            : _lastActivity + limit;   // the completion POINT
+                    }
+                    return -1;
+                }
+                case WaveformRuleKind.Runt:
+                {
+                    if (_rule.Polarity == WaveformPolarity.Negative)
+                    {
+                        bool riseHigh = !_highHigh
+                            && sample >= _rule.HighLevel + _rule.Hysteresis;
+                        bool fallHigh = _highHigh
+                            && sample <= _rule.HighLevel - _rule.Hysteresis;
+                        if (fallHigh)
+                        {
+                            _highHigh = false;
+                            _runtOpen = true;
+                            _runtTooDeep = sample <= _rule.LowLevel;
+                        }
+                        else if (riseHigh)
+                        {
+                            _highHigh = true;
+                            if (_runtOpen)
+                            {
+                                long fire = !_runtTooDeep ? index : -1;
+                                _runtOpen = false;
+                                return fire;
+                            }
+                        }
+                        else if (_runtOpen && !_runtTooDeep
+                            && sample <= _rule.LowLevel)
+                        {
+                            _runtTooDeep = true;
+                        }
+                    }
+                    else
+                    {
+                        bool riseLow = !_highLow
+                            && sample >= _rule.LowLevel + _rule.Hysteresis;
+                        bool fallLow = _highLow
+                            && sample <= _rule.LowLevel - _rule.Hysteresis;
+                        if (riseLow)
+                        {
+                            _highLow = true;
+                            _runtOpen = true;
+                            _runtReached = sample >= _rule.HighLevel;
+                        }
+                        else if (fallLow)
+                        {
+                            _highLow = false;
+                            if (_runtOpen)
+                            {
+                                long fire = !_runtReached ? index : -1;
+                                _runtOpen = false;
+                                return fire;
+                            }
+                        }
+                        else if (_runtOpen && !_runtReached
+                            && sample >= _rule.HighLevel)
+                        {
+                            _runtReached = true;
+                        }
+                    }
+                    return -1;
+                }
+            }
+            return -1;
+        }
+
+        /// <summary>seconds x sampleRate -> a sample count, guarded against
+        /// overflow (never a cast of an out-of-range double).</summary>
+        private static long SamplesFrom(double seconds, double sampleRateHz)
+        {
+            double d = seconds * sampleRateHz;
+            if (d >= long.MaxValue) return long.MaxValue;
+            if (d <= 0) return 0;
+            return (long)Math.Round(d);   // half-to-even, like every round count
+        }
+
+        // ---- the R152 rule contract, enforced on the stream path too ------
+
+        private static void ValidateRule(WaveformRule rule)
+        {
+            if (double.IsNaN(rule.Level) || double.IsInfinity(rule.Level))
+            {
+                throw new ArgumentException("the level must be a finite number.");
+            }
+            if (double.IsNaN(rule.Hysteresis) || double.IsInfinity(rule.Hysteresis)
+                || rule.Hysteresis < 0)
+            {
+                throw new ArgumentException("the hysteresis must be >= 0 and finite.");
+            }
+            switch (rule.Kind)
+            {
+                case WaveformRuleKind.Width:
+                    if (double.IsNaN(rule.MinSeconds) || double.IsNaN(rule.MaxSeconds)
+                        || rule.MinSeconds < 0 || rule.MinSeconds > rule.MaxSeconds)
+                    {
+                        throw new ArgumentException("the width bounds must be "
+                            + "0 <= min <= max.");
+                    }
+                    break;
+                case WaveformRuleKind.Glitch:
+                    if (double.IsNaN(rule.MaxSeconds) || rule.MaxSeconds <= 0)
+                    {
+                        throw new ArgumentException("the glitch limit must be > 0.");
+                    }
+                    break;
+                case WaveformRuleKind.Timeout:
+                    if (double.IsNaN(rule.MinSeconds) || rule.MinSeconds <= 0)
+                    {
+                        throw new ArgumentException("the timeout must be > 0.");
+                    }
+                    break;
+                case WaveformRuleKind.Runt:
+                    if (double.IsNaN(rule.LowLevel) || double.IsNaN(rule.HighLevel)
+                        || !(rule.LowLevel < rule.HighLevel))
+                    {
+                        throw new ArgumentException("the runt thresholds must satisfy "
+                            + "low < high.");
+                    }
+                    break;
+                case WaveformRuleKind.NthEdge:
+                    if (rule.NthEdge < 1)
+                    {
+                        throw new ArgumentException("n must be >= 1.");
+                    }
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The A-then-B combo over ANY two stream triggers (any type may arm,
+    /// any type may fire - the composition competitors do not offer). B
+    /// fires only when its event index lies in the inclusive window
+    /// [a, a + window] after an A fire.
+    /// </summary>
+    public sealed class SequenceTrigger : IStreamTrigger
+    {
+        private const long Unbounded = long.MaxValue;
+
+        private readonly IStreamTrigger _armTrigger;
+        private readonly IStreamTrigger _fireTrigger;
+        private readonly long _windowSamples;
+        private readonly long _holdoffSamples;
+        private bool _armed;
+        private long _deadline;
+        private long _holdoffUntil;
+
+        /// <summary>Build the combo. windowSeconds =
+        /// double.PositiveInfinity means no window; 0 means B must fire on
+        /// the same sample as A.</summary>
+        public SequenceTrigger(IStreamTrigger armTrigger, IStreamTrigger fireTrigger,
+            double windowSeconds, double sampleRateHz, double holdoffSeconds)
+        {
+            if (armTrigger == null)
+            {
+                throw new ArgumentNullException("armTrigger");
+            }
+            if (fireTrigger == null)
+            {
+                throw new ArgumentNullException("fireTrigger");
+            }
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)
+                || sampleRateHz <= 0)
+            {
+                throw new ArgumentException("the sample rate must be > 0.");
+            }
+            if (double.IsNaN(windowSeconds) || windowSeconds < 0)
+            {
+                throw new ArgumentException("the window must be >= 0 (pass "
+                    + "double.PositiveInfinity for no window).");
+            }
+            if (double.IsNaN(holdoffSeconds) || double.IsInfinity(holdoffSeconds)
+                || holdoffSeconds < 0)
+            {
+                throw new ArgumentException("the holdoff must be >= 0 and finite.");
+            }
+            _armTrigger = armTrigger;
+            _fireTrigger = fireTrigger;
+            _windowSamples = double.IsPositiveInfinity(windowSeconds)
+                ? Unbounded
+                : SamplesFrom(windowSeconds, sampleRateHz);
+            _holdoffSamples = SamplesFrom(holdoffSeconds, sampleRateHz);
+            Reset();
+        }
+
+        public void Reset()
+        {
+            _armed = false;
+            _deadline = 0;
+            _holdoffUntil = long.MinValue;
+            _armTrigger.Reset();
+            _fireTrigger.Reset();
+        }
+
+        public long Feed(long index, double sample)
+        {
+            // Both children are fed EVERY sample - their state machines
+            // must stay coherent with the stream even while the sequencer
+            // ignores their fires.
+            long a = _armTrigger.Feed(index, sample);
+            long b = _fireTrigger.Feed(index, sample);
+            if (index < _holdoffUntil)
+            {
+                return -1;   // the sequencer is busy: fires ignored
+            }
+            if (_armed && index > _deadline)
+            {
+                _armed = false;   // expiry happens on the ARRIVAL index
+            }
+            if (a >= 0)
+            {
+                _armed = true;   // the LATEST A re-arms the window
+                _deadline = AddClamped(a, _windowSamples);
+            }
+            if (_armed && b >= 0 && a <= b && b <= _deadline)
+            {
+                _holdoffUntil = AddClamped(b, _holdoffSamples);
+                _armed = false;
+                return b;
+            }
+            return -1;
+        }
+
+        private static long AddClamped(long value, long span)
+        {
+            if (span == long.MaxValue || value > long.MaxValue - span)
+            {
+                return long.MaxValue;
+            }
+            return value + span;
+        }
+
+        /// <summary>seconds x sampleRate -> a sample count, guarded against
+        /// overflow (never a cast of an out-of-range double).</summary>
+        private static long SamplesFrom(double seconds, double sampleRateHz)
+        {
+            double d = seconds * sampleRateHz;
+            if (d >= long.MaxValue) return long.MaxValue;
+            if (d <= 0) return 0;
+            return (long)Math.Round(d);
+        }
+    }
+
+    /// <summary>What the waveform must do with every zone.</summary>
+    public enum ZoneCondition
+    {
+        /// <summary>Every zone must be intersected by at least one sample.</summary>
+        MustEnter,
+        /// <summary>No zone may be intersected by any sample.</summary>
+        MustNotEnter
+    }
+
+    /// <summary>
+    /// Zone-qualified triggering from the R123 mask vocabulary: every
+    /// MaskSegment is a trigger zone whose times are relative to the
+    /// candidate trigger sample (the mask tab's own convention - seconds
+    /// from the trigger point). The envelope the user already drew for
+    /// pass/fail doubles as the trigger zone.
+    /// </summary>
+    public static class ZoneTrigger
+    {
+        /// <summary>
+        /// Does the candidate qualify? The zone [Start..End] seconds after
+        /// the candidate is judged over the samples that lie inside BOTH
+        /// the zone and the gate - a zone clipped by the gate is judged on
+        /// its visible part, never a guess about samples that are not
+        /// there. MustEnter: every zone intersected; MustNotEnter: none.
+        /// </summary>
+        public static bool Qualifies(double[] samples, double sampleRateHz,
+            IList<MaskSegment> zones, ZoneCondition condition,
+            int candidateIndex, int i0, int i1)
+        {
+            if (samples == null || samples.Length == 0)
+            {
+                throw new ArgumentException("the capture is empty.");
+            }
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)
+                || sampleRateHz <= 0)
+            {
+                throw new ArgumentException("the sample rate must be > 0.");
+            }
+            if (zones == null || zones.Count == 0)
+            {
+                throw new ArgumentException("at least one zone is required.");
+            }
+            for (int z = 0; z < zones.Count; z++)
+            {
+                MaskSegment zone = zones[z];
+                if (zone == null)
+                {
+                    throw new ArgumentException("zone " + z + " is null.");
+                }
+                if (double.IsNaN(zone.StartSeconds) || double.IsInfinity(zone.StartSeconds)
+                    || double.IsNaN(zone.EndSeconds) || double.IsInfinity(zone.EndSeconds)
+                    || double.IsNaN(zone.MinValue) || double.IsInfinity(zone.MinValue)
+                    || double.IsNaN(zone.MaxValue) || double.IsInfinity(zone.MaxValue))
+                {
+                    throw new ArgumentException("zone " + z
+                        + " has a non-finite bound.");
+                }
+                if (zone.EndSeconds <= zone.StartSeconds)
+                {
+                    throw new ArgumentException("zone " + z
+                        + " must end after it starts.");
+                }
+                if (zone.MaxValue < zone.MinValue)
+                {
+                    throw new ArgumentException("zone " + z
+                        + " must have max >= min.");
+                }
+            }
+            if (i0 < 0 || i1 >= samples.Length || i0 > i1)
+            {
+                throw new ArgumentOutOfRangeException("i0/i1",
+                    "the gate must be 0 <= i0 <= i1 < length (got " + i0 + ".." + i1
+                    + " of " + samples.Length + ").");
+            }
+            if (candidateIndex < i0 || candidateIndex > i1)
+            {
+                throw new ArgumentOutOfRangeException("candidateIndex",
+                    "the candidate must lie inside the gate (got " + candidateIndex
+                    + " of " + i0 + ".." + i1 + ").");
+            }
+            foreach (MaskSegment zone in zones)
+            {
+                // Zone times are relative to the CANDIDATE; the judged
+                // window is clamped to the gate (visible part only). The
+                // 1e-9 tolerance absorbs double noise so a sample exactly
+                // ON a zone boundary belongs to the zone (the WaveformMask
+                // both-ends-inclusive convention).
+                double kMin = candidateIndex + zone.StartSeconds * sampleRateHz;
+                double kMax = candidateIndex + zone.EndSeconds * sampleRateHz;
+                int kStart;
+                int kEnd;
+                if (double.IsInfinity(kMin) || kMin > i1) kStart = i1 + 1;
+                else if (kMin < i0) kStart = i0;
+                else kStart = (int)Math.Ceiling(kMin - 1e-9);
+                if (double.IsInfinity(kMax) || kMax < i0) kEnd = i0 - 1;
+                else if (kMax > i1) kEnd = i1;
+                else kEnd = (int)Math.Floor(kMax + 1e-9);
+                bool intersected = false;
+                for (int k = kStart; k <= kEnd && !intersected; k++)
+                {
+                    if (zone.MinValue <= samples[k] && samples[k] <= zone.MaxValue)
+                    {
+                        intersected = true;
+                    }
+                }
+                if (condition == ZoneCondition.MustEnter && !intersected)
+                {
+                    return false;
+                }
+                if (condition == ZoneCondition.MustNotEnter && intersected)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The first rule match that also satisfies the zone condition, or
+        /// null. Candidates come from the engine WITHOUT the public FindAll
+        /// cap (the 4096 cap is a public memory guarantee; this composition
+        /// returns the first qualifier and so needs no cap of its own).
+        /// </summary>
+        public static WaveformMatch FindFirst(double[] samples, double sampleRateHz,
+            WaveformRule rule, IList<MaskSegment> zones, ZoneCondition condition,
+            int i0, int i1)
+        {
+            if (rule == null)
+            {
+                throw new ArgumentNullException("rule");
+            }
+            if (zones == null || zones.Count == 0)
+            {
+                throw new ArgumentException("at least one zone is required.");
+            }
+            List<WaveformMatch> candidates = WaveformRules.Evaluate(
+                samples, sampleRateHz, rule, i0, i1);
+            foreach (WaveformMatch candidate in candidates)
+            {
+                if (Qualifies(samples, sampleRateHz, zones, condition,
+                    candidate.SampleIndex, i0, i1))
+                {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+    }
+}

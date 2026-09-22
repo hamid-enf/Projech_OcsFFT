@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # verify71 - the SECOND verification pass for R66 (the navigation model).
 # R63a lesson: transcribe the SHIPPED C# test text with its real values,
 # not the mirror's design scenarios. For every expectation the shipped
@@ -414,7 +414,7 @@ n = block.count("SelfTest.Check(")
 check("shipped NavigationModelTests carries 35 checks (mirror71 parity)", n == 35, n)
 
 build = open(BUILDINFO, "rb").read().decode("utf-8-sig")
-check("BuildInfo tag is R152", "R152" in build)
+check("BuildInfo tag is R153", "R153" in build)
 check("Python SDK ships (E3.4)", os.path.isfile("sdk/python/enf/reader.py")
      and os.path.isfile("sdk/python/test_reader.py"))
 

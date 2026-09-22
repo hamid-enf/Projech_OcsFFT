@@ -147,7 +147,11 @@ namespace Enf.OcsFFT.Core.Signals
 
         // ------------------------------------------------------------------
 
-        private static List<WaveformMatch> Evaluate(double[] samples, double sampleRateHz,
+        // R153: internal (was private). The zone-qualified trigger iterates
+        // candidates WITHOUT the public FindAll cap - the 4096 cap is a
+        // PUBLIC memory guarantee, and this composition returns the first
+        // qualifier, so it needs no cap of its own.
+        internal static List<WaveformMatch> Evaluate(double[] samples, double sampleRateHz,
             WaveformRule rule, int i0, int i1)
         {
             Validate(samples, sampleRateHz, rule, i0, i1);

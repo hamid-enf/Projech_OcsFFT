@@ -12494,6 +12494,363 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R153): the SCOPE ADOPTION tests. Goldens are the Python
+    // mirror's output, computed BEFORE the code (mirror_r153.py - the
+    // mirror caught two of my own fixture mistakes first: the zone times
+    // were written in microseconds while the fixture pulses are 500 us
+    // wide, and the array-side pulse pairing). The anchor contract under
+    // test: a STREAM trigger fires at the sample that COMPLETES the
+    // condition; the search engine anchors at the pulse START.
+    // ====================================================================
+
+    internal static class ScopeTriggerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Scope triggers - rule streams, the combo & zones (E4.7)");
+
+            const double fs = 100000.0;
+            double[] square = new double[1000];
+            for (int i = 0; i < square.Length; i++)
+            {
+                square[i] = (i % 100) < 50 ? 1.0 : -1.0;
+            }
+            double[] glitched = (double[])square.Clone();
+            for (int i = 305; i < 350; i++) glitched[i] = -1.0;
+            double[] flatTail = new double[1500];
+            Array.Copy(square, flatTail, square.Length);
+            for (int i = 1000; i < flatTail.Length; i++) flatTail[i] = 1.0;
+            double[] runts = new double[400];
+            for (int i = 0; i < runts.Length; i++) runts[i] = -1.0;
+            for (int i = 50; i < 150; i++) runts[i] = 1.5;
+            for (int i = 250; i < 300; i++) runts[i] = 0.5;
+            double[] chatter = new double[100];
+            for (int i = 0; i < chatter.Length; i++)
+            {
+                chatter[i] = (i % 2 == 0) ? 0.05 : -0.05;
+            }
+            double[] lowDip = new double[200];
+            for (int i = 0; i < lowDip.Length; i++) lowDip[i] = 1.0;
+            for (int i = 60; i < 66; i++) lowDip[i] = -1.0;
+            // ten 100-sample pulses; even pulses 1.5 V, odd pulses 0.5 V
+            double[] heights = new double[1000];
+            for (int i = 0; i < heights.Length; i++) heights[i] = -1.0;
+            for (int p = 0; p < 10; p++)
+            {
+                double h = (p % 2 == 0) ? 1.5 : 0.5;
+                for (int i = p * 100; i < p * 100 + 50; i++) heights[i] = h;
+            }
+
+            var edge = new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = true };
+
+            // ---- the rule stream: every family as a live trigger -----------
+            SelfTest.Check(Indices(RunStream(square, fs, edge),
+                100, 200, 300, 400, 500, 600, 700, 800, 900),
+                "rs edge: 9 rising fires at 100..900 (stream parity with the R152 engine)");
+            SelfTest.Check(RunStream(chatter, fs, edge).Count == 49
+                && RunStream(chatter, fs, new WaveformRule
+                {
+                    Kind = WaveformRuleKind.Edge, Level = 0.0, Hysteresis = 0.1, Rising = true
+                }).Count == 0,
+                "rs hysteresis parity: +-50 mV chatter = 49 fires at H=0, ZERO at H=100 mV");
+            SelfTest.Check(Indices(RunStream(glitched, fs, new WaveformRule
+                {
+                    Kind = WaveformRuleKind.Width, Level = 0.0,
+                    MinSeconds = 0.0004, MaxSeconds = 0.0006,
+                    Polarity = WaveformPolarity.Positive, Mode = WaveformWidthMode.Inside
+                }), 150, 250, 450, 550, 650, 750, 850, 950),
+                "rs width: fires at the CLOSING samples of the 8 clean 0.5 ms pulses (the stream anchor; the search engine anchors at the pulse start - both documented)");
+            SelfTest.Check(Indices(RunStream(glitched, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0, MaxSeconds = 0.0001 }), 305)
+                && Indices(RunStream(lowDip, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0, MaxSeconds = 0.0001 }), 66),
+                "rs glitch: the 50 us pulse completes at 305; the polarity-free low dip at 66");
+            SelfTest.Check(Indices(RunStream(flatTail, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Timeout, Level = 0.0, MinSeconds = 0.001 }), 1100),
+                "rs timeout: the flat tail completes at 1100 - the exact point the R152 search pinned");
+            SelfTest.Check(Indices(RunStream(runts, fs, new WaveformRule
+                {
+                    Kind = WaveformRuleKind.Runt, LowLevel = 0.0, HighLevel = 1.0,
+                    Polarity = WaveformPolarity.Positive
+                }), 300)
+                && RunStream(runts, fs, new WaveformRule
+                {
+                    Kind = WaveformRuleKind.Runt, LowLevel = 0.0, HighLevel = 1.0,
+                    Polarity = WaveformPolarity.Negative
+                }).Count == 0,
+                "rs runt: fires at the closing fall 300 (the clean pulse never fires); negative finds nothing");
+            SelfTest.Check(Indices(RunStream(square, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.NthEdge, Level = 0.0, NthEdge = 3, Rising = true }),
+                300, 600, 900),
+                "rs nth-edge n=3: re-fires at every 3rd rising -> 300, 600, 900 (a live trigger re-arms forever; the search view takes just the Nth)");
+            SelfTest.Check(Indices(RunStream(square, fs, edge, 0.0015),
+                100, 300, 500, 700, 900),
+                "rs holdoff: 1.5 ms on a 1 ms-period square skips every other edge (suppressed candidates are LOST, never queued)");
+            SelfTest.Check(SameFires(RunStream(square, fs, edge, 0.0015, 1),
+                    RunStream(square, fs, edge, 0.0015, 7),
+                    RunStream(square, fs, edge, 0.0015, 100),
+                    RunStream(square, fs, edge, 0.0015))
+                && Indices(RunStream(glitched, fs, new WaveformRule
+                {
+                    Kind = WaveformRuleKind.Width, Level = 0.0,
+                    MinSeconds = 0.0004, MaxSeconds = 0.0006,
+                    Polarity = WaveformPolarity.Positive, Mode = WaveformWidthMode.Inside
+                }, 0.0, 13), 150, 250, 450, 550, 650, 750, 850, 950),
+                "rs chunk invariance: chunks 1/7/100/whole give the same fires (edge+holdoff AND width) - the state never sees chunk boundaries");
+
+            // ---- the sequence: A then B over any two triggers ---------------
+            var armGlitch = new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0, MaxSeconds = 0.0001 };
+            var fireNextRising = new WaveformRule { Kind = WaveformRuleKind.NthEdge, Level = 0.0, NthEdge = 1, Rising = true };
+            SelfTest.Check(Indices(RunSequence(glitched, armGlitch, fireNextRising, 0.001, 0.0), 400),
+                "seq A-then-B: arm on the glitch (completes at 305), B = the next rising inside 1 ms -> fire at 400");
+            SelfTest.Check(Indices(RunSequence(glitched, armGlitch, fireNextRising, 0.00095, 0.0), 400)
+                && RunSequence(glitched, armGlitch, fireNextRising, 0.00094, 0.0).Count == 0,
+                "seq window edges: 0.95 ms (deadline exactly 400) still fires - the window is INCLUSIVE; 0.94 ms (deadline 399) expires empty");
+            SelfTest.Check(Indices(RunSequence(square, edge,
+                    new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = false },
+                    double.PositiveInfinity, 0.0025),
+                150, 450, 750),
+                "seq holdoff: arm=rising fire=falling, no window, holdoff 2.5 ms -> 150, 450, 750 (the sequencer skips real candidates while busy)");
+
+            // ---- zone-qualified triggering from the mask vocabulary ---------
+            var hiZone = new MaskSegment { StartSeconds = 0.0, EndSeconds = 0.00004, MinValue = 1.0, MaxValue = 2.0 };
+            SelfTest.Check(!ZoneTrigger.Qualifies(heights, fs, Zones(hiZone), ZoneCondition.MustEnter, 100, 0, 999)
+                && ZoneTrigger.Qualifies(heights, fs, Zones(hiZone), ZoneCondition.MustEnter, 200, 0, 999),
+                "zone MustEnter: candidate 100 (a 0.5 V pulse) fails, 200 (1.5 V) passes - the segment the user drew for the mask IS the zone");
+            SelfTest.Check(ZoneTrigger.FindFirst(heights, fs, edge, Zones(hiZone),
+                    ZoneCondition.MustEnter, 0, 999).SampleIndex == 200
+                && ZoneTrigger.FindFirst(heights, fs, edge, Zones(hiZone),
+                    ZoneCondition.MustNotEnter, 0, 999).SampleIndex == 100,
+                "zone FindFirst: MustEnter lands on the first tall pulse 200; MustNotEnter on the first short one 100");
+            var loZone = new MaskSegment { StartSeconds = 0.0005, EndSeconds = 0.0009, MinValue = -1.5, MaxValue = -0.5 };
+            var neverZone = new MaskSegment { StartSeconds = 0.0, EndSeconds = 0.00004, MinValue = -0.2, MaxValue = 0.2 };
+            SelfTest.Check(ZoneTrigger.FindFirst(heights, fs, edge, Zones(hiZone, loZone),
+                    ZoneCondition.MustEnter, 0, 999).SampleIndex == 200
+                && ZoneTrigger.FindFirst(heights, fs, edge, Zones(hiZone, neverZone),
+                    ZoneCondition.MustEnter, 0, 999) == null,
+                "zone AND: hi+lo -> 200 (both entered); an unsatisfiable second zone -> no candidate (every zone must qualify)");
+            var wideZone = new MaskSegment { StartSeconds = 0.0, EndSeconds = 0.0015, MinValue = 1.0, MaxValue = 2.0 };
+            SelfTest.Check(ZoneTrigger.FindFirst(heights, fs, edge, Zones(wideZone),
+                    ZoneCondition.MustNotEnter, 0, 999).SampleIndex == 900,
+                "zone clipped by the gate: candidate 900's 150-sample window is cut at 999 and judged on the VISIBLE part - MustNotEnter finds 900");
+
+            // ---- refusals -----------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new WaveformRuleStream(edge, 0.0, 0.0); },
+                "rs refusal: the sample rate must be > 0");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { new WaveformRuleStream(edge, fs, -0.001); },
+                "rs refusal: a negative holdoff");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { new WaveformRuleStream(null, fs, 0.0); },
+                "rs refusal: a null rule");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    new WaveformRuleStream(new WaveformRule
+                    {
+                        Kind = WaveformRuleKind.Width,
+                        MinSeconds = 0.001, MaxSeconds = 0.0005
+                    }, fs, 0.0);
+                },
+                "rs refusal: width min > max (the R152 rule contract holds on the stream path too)");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate
+                {
+                    new SequenceTrigger(null, new WaveformRuleStream(edge, fs, 0.0),
+                        0.001, fs, 0.0);
+                },
+                "seq refusal: a null arm trigger");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    new SequenceTrigger(new WaveformRuleStream(edge, fs, 0.0),
+                        new WaveformRuleStream(edge, fs, 0.0), -0.001, fs, 0.0);
+                },
+                "seq refusal: a negative window");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { ZoneTrigger.Qualifies(heights, fs, new List<MaskSegment>(), ZoneCondition.MustEnter, 200, 0, 999); },
+                "zone refusal: an empty zone list");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { ZoneTrigger.Qualifies(heights, fs, Zones(hiZone), ZoneCondition.MustEnter, 2000, 0, 999); },
+                "zone refusal: a candidate outside the gate");
+        }
+
+        // ---- helpers ---------------------------------------------------------
+
+        private static List<long> RunStream(double[] x, double fs, WaveformRule rule)
+        {
+            return RunStream(x, fs, rule, 0.0, 0);
+        }
+
+        private static List<long> RunStream(double[] x, double fs, WaveformRule rule,
+            double holdoffSeconds)
+        {
+            return RunStream(x, fs, rule, holdoffSeconds, 0);
+        }
+
+        private static List<long> RunStream(double[] x, double fs, WaveformRule rule,
+            double holdoffSeconds, int chunk)
+        {
+            var stream = new WaveformRuleStream(rule, fs, holdoffSeconds);
+            var fires = new List<long>();
+            int step = chunk > 0 ? chunk : x.Length;
+            for (int start = 0; start < x.Length; start += step)
+            {
+                int end = Math.Min(start + step, x.Length);
+                for (int k = start; k < end; k++)
+                {
+                    long fire = stream.Feed(k, x[k]);
+                    if (fire >= 0) fires.Add(fire);
+                }
+            }
+            return fires;
+        }
+
+        private static List<long> RunSequence(double[] x, WaveformRule arm,
+            WaveformRule fire, double windowSeconds, double holdoffSeconds)
+        {
+            var sequence = new SequenceTrigger(
+                new WaveformRuleStream(arm, 100000.0, 0.0),
+                new WaveformRuleStream(fire, 100000.0, 0.0),
+                windowSeconds, 100000.0, holdoffSeconds);
+            var fires = new List<long>();
+            for (int k = 0; k < x.Length; k++)
+            {
+                long hit = sequence.Feed(k, x[k]);
+                if (hit >= 0) fires.Add(hit);
+            }
+            return fires;
+        }
+
+        private static List<MaskSegment> Zones(params MaskSegment[] segments)
+        {
+            return new List<MaskSegment>(segments);
+        }
+
+        private static bool Indices(List<long> fires, params int[] expected)
+        {
+            if (fires == null || fires.Count != expected.Length) return false;
+            for (int i = 0; i < expected.Length; i++)
+            {
+                if (fires[i] != expected[i]) return false;
+            }
+            return true;
+        }
+
+        private static bool SameFires(params List<long>[] lists)
+        {
+            for (int l = 1; l < lists.Length; l++)
+            {
+                if (lists[l].Count != lists[0].Count) return false;
+                for (int i = 0; i < lists[0].Count; i++)
+                {
+                    if (lists[l][i] != lists[0][i]) return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    // ====================================================================
+    // E4.7 (R153): SEARCH & MARK - rule hits as events on the EventDatabase
+    // timeline. The goldens are the Python mirror's output (computed
+    // BEFORE the code): one glitch mark at 3 ms, nine edge marks, the
+    // 4096 cap on a 20 000-sample chatter capture, and Clear removing
+    // ONLY the marks while the decode event survives.
+    // ====================================================================
+
+    internal static class SearchAndMarkTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Search & Mark - rule hits land on the event timeline (E4.7)");
+
+            const double fs = 100000.0;
+            var capture = new UnifiedCapture();
+            double[] glitched = new double[1000];
+            for (int i = 0; i < glitched.Length; i++)
+            {
+                glitched[i] = (i % 100) < 50 ? 1.0 : -1.0;
+            }
+            for (int i = 305; i < 350; i++) glitched[i] = -1.0;
+            double[] lowDip = new double[200];
+            for (int i = 0; i < lowDip.Length; i++) lowDip[i] = 1.0;
+            for (int i = 60; i < 66; i++) lowDip[i] = -1.0;
+            capture.Analog.Add(new AnalogChannel { Name = "CH1", Samples = glitched, SampleRateHz = fs });
+            capture.Analog.Add(new AnalogChannel { Name = "CH2", Samples = lowDip, SampleRateHz = fs });
+
+            List<CaptureEvent> marks = SearchAndMark.Run(capture, 0,
+                new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0, MaxSeconds = 0.0001 },
+                "glitch <= 100 us");
+            SelfTest.Check(marks.Count == 1 && Near(marks[0].TimeSeconds, 0.003)
+                && marks[0].Kind == SearchAndMark.EventKind
+                && marks[0].Source == SearchAndMark.EventSource
+                && marks[0].Channel == 0
+                && marks[0].Label == "glitch <= 100 us",
+                "mark run: one glitch mark at t=3 ms, kind search, source rules, channel 0");
+            EventDatabase db = new EventDatabase(capture);
+            SelfTest.Check(db.CountOfKind(SearchAndMark.EventKind) == 1
+                && db.Search("glitch").Count == 1
+                && db.Nearest(0.00305) == marks[0],
+                "mark timeline: the EventDatabase indexes the marks - Search finds them, Nearest(3.05 ms) lands on the mark (the click-to-zoom primitive)");
+
+            List<CaptureEvent> edges = SearchAndMark.Run(capture, 0,
+                new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = true }, null);
+            bool sorted = true;
+            for (int i = 1; i < capture.Events.Count; i++)
+            {
+                if (capture.Events[i].TimeSeconds < capture.Events[i - 1].TimeSeconds)
+                {
+                    sorted = false;
+                }
+            }
+            SelfTest.Check(edges.Count == 9
+                && edges[0].Label == SearchAndMark.DefaultLabel
+                && sorted,
+                "mark run 2: 9 rising-edge marks (t=1..9 ms), the default label applied, the event list stays time-sorted");
+
+            capture.AddEvent(0.002, "decode", "uart", "frame");
+            EventDatabase mixed = new EventDatabase(capture);
+            SelfTest.Check(mixed.CountOfKind(SearchAndMark.EventKind) == 10
+                && mixed.CountOfKind("decode") == 1
+                && SearchAndMark.Clear(capture) == 10
+                && new EventDatabase(capture).CountOfKind(SearchAndMark.EventKind) == 0
+                && new EventDatabase(capture).CountOfKind("decode") == 1,
+                "mark coexistence: 10 marks + 1 decode event; Clear removes ONLY the marks (the decode event survives)");
+
+            double[] chatter = new double[20000];
+            for (int i = 0; i < chatter.Length; i++)
+            {
+                chatter[i] = (i % 2 == 0) ? 0.05 : -0.05;
+            }
+            var big = new UnifiedCapture();
+            big.Analog.Add(new AnalogChannel { Name = "CH1", Samples = chatter, SampleRateHz = fs });
+            SelfTest.Check(SearchAndMark.Run(big, 0,
+                    new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = true },
+                    "chatter").Count == WaveformRules.MaxMatches,
+                "mark cap honesty: 20 000 samples of +-50 mV chatter yield exactly 4096 marks (the FindAll memory convention)");
+
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate
+                {
+                    SearchAndMark.Run(big, 5,
+                        new WaveformRule { Kind = WaveformRuleKind.Edge }, "x");
+                },
+                "mark refusal: a channel index out of range");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { SearchAndMark.Run(big, 0, null, "x"); },
+                "mark refusal: a null rule");
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz
