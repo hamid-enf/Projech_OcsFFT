@@ -3405,6 +3405,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.222 — 2026-09-22 — "R157a: the check that could never pass"
+
+**ENF's machine:** 1701/1 on R157 — the failed check: "list sweep: the frequency table is defensively copied".
+
+**Root cause — a TEST bug; the implementation was right.** Reproduced by simulation BEFORE any edit: the check compared `Generate(10)[9]` of chunk 1 (absolute sample 9, sin = 0.5878) with `Generate(10)[9]` of chunk 2 (absolute sample **19**, sin = 0.9511) — the source is STATEFUL (the ISampleSource contract, the very property the neighboring chunk-continuity check pins), so the second chunk's [9] is a different sample 12 mrad further in phase. The check could never pass. Worse, it never probed the mutated point: the first 10 samples live in dwell 0 (100 Hz), so even an ALIASED table would have passed it — the check had no teeth in either direction. The constructor's `(double[])Clone()` was correct all along (ListSweepGenerator.cs:55). The fixed check: one full run of 1051 samples (landing INSIDE the third dwell at sample 1050), mutate the third frequency to 999 Hz, `Reset()`, regenerate, compare the same absolute sample — an aliased table would bend the third dwell and differ; the copied table reproduces bit-identically.
+
+**The process root (now a rule):** the broken check was a C#-only extra I added BEYOND the mirror — violating the standing "goldens from the mirror BEFORE the code". A 30-second mirror run would have failed it (the mirror's own stateful ListSweep shows 0.5878 ≠ 0.9511). Every check goes through the mirror from now on, no exceptions — the R155b lesson was about mirror COMPLETENESS; this one is about mirror COVERAGE.
+
+**Battery:** struct_scan 183 balanced · static_checks 34/34 · verify71 green (tag → R157a) · check count 1516 unchanged (one check replaced, nothing added). **Expected: 1702/0** (the R157 card's UI steps stand).
+
+**NEXT:** R158 — the spectrum markers, then R159 (sequence/burst).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

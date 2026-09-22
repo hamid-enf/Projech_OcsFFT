@@ -14287,9 +14287,19 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "list sweep: deterministic + chunk-continuous (700+1300 == 2000, exact)");
             double[] mutable = { 100.0, 200.0, 400.0 };
             var protect = new ListSweepGenerator(10000, mutable, 0.05, 1, 0);
-            double before = protect.Generate(10)[9];
+            // R157a: probe INSIDE the mutated point's dwell (sample 1050;
+            // dwell = 500). The first draft compared chunk 2's [9] with
+            // chunk 1's [9] - forgetting the source is STATEFUL (the very
+            // property the previous check pins), so those were DIFFERENT
+            // absolute samples (9 vs 19, 12 mrad apart) and the check could
+            // never pass. Here: one full run, mutate, Reset, regenerate -
+            // an aliased table would bend the third dwell and differ.
+            double[] run1 = protect.Generate(1051);
+            double before = run1[1050];
             mutable[2] = 999.0;
-            SelfTest.Check(protect.Generate(10)[9] == before,
+            protect.Reset();
+            double[] run2 = protect.Generate(1051);
+            SelfTest.Check(run2[1050] == before,
                 "list sweep: the frequency table is defensively copied (mutation cannot reach the source)");
 
             // ---- PM chunk continuity ------------------------------------------------------------
