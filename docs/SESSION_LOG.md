@@ -3385,6 +3385,8 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Battery:** mirror 14/14 · struct_scan 181 files balanced (+1) · static_checks 34/34 (the ParseOutcome design dodges the out-param class entirely) · verify71 green (tag → R156) · check count 1479 → **1495** (CanWireTests 16). **Expected: 1681/0** (1665 + 16).
 
+**Process note (post-round):** the R156 push initially failed — the GitHub token had expired (the first auth failure of the project; ENF reconnected GitHub in Arena and the push went through unchanged as d1ec5f2; remote and local verified identical via ls-remote). The local commit was never at risk.
+
 **NEXT:** R157 — the signal-generator modulation + sweep (the siggen scan gaps: Sum/modulation from the SDG7000A/33600A scans), then R158 (the spectrum markers).
 
 ---
