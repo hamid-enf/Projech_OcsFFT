@@ -13,7 +13,7 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R150 (D13 Static I/O: the virtual GPIO bench)
+## Current card — R150b (D13 Static I/O — the HoldButton fix; same card)
 
 | # | Action | Expected |
 |---|--------|----------|

@@ -94,7 +94,7 @@ namespace Enf.OcsFFT.App.Views
             StaticIoMode mode = _board.ModeOf(pin);
             if (mode == StaticIoMode.Button)
             {
-                var button = new Button
+                var button = new HoldButton
                 {
                     Content = "PUSH",
                     MinWidth = 92,
@@ -102,9 +102,14 @@ namespace Enf.OcsFFT.App.Views
                     Margin = new Thickness(0, 6, 0, 2),
                     Tag = pin
                 };
-                button.PreviewMouseLeftButtonDown += OnPushButtonDown;
-                button.PreviewMouseLeftUp += OnPushButtonUp;
-                button.LostMouseCapture += OnPushLostCapture;
+                // catch #41: the PROVEN surface (the KnobControl idiom) —
+                // the R150 build subscribed "PreviewMouseLeftUp", a member
+                // my memory invented (the real name carries "Button" in
+                // the middle). The protected overrides inside HoldButton
+                // are members this repo has already compiled on the
+                // machine; nothing here rides on API spelling again.
+                button.Pressed += OnPushButtonDown;
+                button.Released += OnPushButtonUp;
                 return button;
             }
             if (mode == StaticIoMode.Toggle)
@@ -175,9 +180,9 @@ namespace Enf.OcsFFT.App.Views
 
         // ---- driving -----------------------------------------------------------
 
-        private void OnPushButtonDown(object sender, MouseButtonEventArgs e)
+        private void OnPushButtonDown(object sender, EventArgs e)
         {
-            var button = sender as Button;
+            var button = sender as HoldButton;
             if (button == null) return;
             int pin = (int)button.Tag;
             try { _board.Press(pin); }
@@ -185,19 +190,9 @@ namespace Enf.OcsFFT.App.Views
             RefreshNow();
         }
 
-        private void OnPushButtonUp(object sender, MouseButtonEventArgs e)
+        private void OnPushButtonUp(object sender, EventArgs e)
         {
-            ReleasePush(sender);
-        }
-
-        private void OnPushLostCapture(object sender, MouseEventArgs e)
-        {
-            ReleasePush(sender);
-        }
-
-        private void ReleasePush(object sender)
-        {
-            var button = sender as Button;
+            var button = sender as HoldButton;
             if (button == null) return;
             int pin = (int)button.Tag;
             try { _board.Release(pin); }
@@ -473,6 +468,43 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_timer != null) _timer.Stop();
             base.OnClosing(e);
+        }
+
+        // ---- the momentary button (catch #41) --------------------------------------
+
+        /// <summary>The momentary PUSH button on the PROVEN surface — the
+        /// KnobControl idiom (protected On* overrides), not CLR-event
+        /// subscription: the R150 build bet on "PreviewMouseLeftUp", a
+        /// member my memory invented — the real name carries "Button" in
+        /// the middle (PreviewMouseLeftButtonUp); the DOWN line compiled
+        /// because that one was spelled right, which is exactly why only
+        /// ONE error appeared on the machine. ButtonBase captures the
+        /// mouse on press, so the release arrives even outside the button
+        /// — honest momentary semantics, no stuck drives.</summary>
+        private sealed class HoldButton : Button
+        {
+            /// <summary>Raised while the button is held (left button down).</summary>
+            public event EventHandler Pressed;
+            /// <summary>Raised on release (left button up — anywhere, captured).</summary>
+            public event EventHandler Released;
+            private bool _held;
+
+            protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+            {
+                base.OnMouseLeftButtonDown(e);   // ButtonBase captures the mouse
+                _held = true;
+                EventHandler pressed = Pressed;
+                if (pressed != null) pressed(this, EventArgs.Empty);
+            }
+
+            protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+            {
+                base.OnMouseLeftButtonUp(e);
+                if (!_held) return;
+                _held = false;
+                EventHandler released = Released;
+                if (released != null) released(this, EventArgs.Empty);
+            }
         }
 
         // ---- the palette --------------------------------------------------------------------

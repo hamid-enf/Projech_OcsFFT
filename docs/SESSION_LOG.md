@@ -3240,6 +3240,14 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.210 — 2026-09-22 — "R150b: catch #41 — an API name my memory invented"
+
+**ENF's build: one compile error** — `'Button' does not contain a definition for 'PreviewMouseLeftUp'`. The root is exactly the C-weighting lesson in API form: **the WPF member is `PreviewMouseLeftButtonUp` — with "Button" in the middle**; I wrote `PreviewMouseLeftUp`. The tell was in the single-error paste itself: the DOWN line one row earlier compiled, because there I spelled `PreviewMouseLeftButtonDown` right — one spelling right, one invented, exactly one CS1061. The repo grep would have caught it (catch #39's own rule, not applied to member SPELLING): every shipped mouse-event use in the codebase carries "Button" — the chips' `MouseLeftButtonUp +=` (three windows) and KnobControl's `OnMouseLeftButtonDown/Up` overrides. **Lesson #41: platform-API memory invents member names as confidently as standard constants — grep the repo for the EXACT member spelling before subscribing to anything with zero precedent; when the pattern exists, adopt the house idiom wholesale.**
+
+**The fix (root, and a surface migration):** the momentary PUSH no longer subscribes CLR events at all — `HoldButton : Button` (a private nested class in the window, the BandRow/StepRow precedent) overrides the PROTECTED methods `OnMouseLeftButtonDown`/`OnMouseLeftButtonUp` and exposes plain `Pressed`/`Released` — the KnobControl idiom, members the machine has compiled and run for many rounds. Bonus honesty: ButtonBase captures the mouse on press, so the release arrives even when the finger leaves the button (no stuck drives), and the third unproven member (`LostMouseCapture`) is gone entirely. No Core change; the model and all 31 StaticIoTests stand; the manual card's steps behave identically (momentary press = LED on while held). Expected: **1545/0** unchanged (also still covers the unconfirmed R149 1514).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
