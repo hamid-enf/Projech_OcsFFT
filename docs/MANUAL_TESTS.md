@@ -13,11 +13,11 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R155a (E4.7 decoder wave 1 + the CS0177 catch)
+## Current card — R155b (E4.7 decoder wave 1 + the error-kind catch)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1644**/0" (22 new checks: the shared UART byte engine + the refactor regression, CRC-16/LRC goldens incl. the 0x4B37 standard check, RTU silence framing with the 385/384 gap pin, ASCII framing error paths, the parallel bus free-running/clocked/formats/cap). The first R155 build failed on ONE root — ParseSerial's early returns left out params unassigned (CS0177); every other error in the paste (the missing-dll CS0006s, the Charting tag MC3074s) was that failure cascading. Fixed by definite assignment at method entry, and static check #34 now rejects the whole class |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1644**/0" (22 checks; the first R155 run failed on one contract field — every Modbus ERROR row carried the lane kind instead of `error` while all TEXTS were exact — plus a test crash: mapping a lane > 15 is refused by the config layer itself, so the clock-range guard is now tested the established way, on a narrower capture) |
 | 2 | Workbench → Logic Analyzer → Source = **Modbus RTU demo (query + response, D0)** → depth 10,000 → **Capture** | Hint names the source; the decoder combo pre-selects **Modbus RTU**, baud 100000, the serial options panel is visible |
 | 3 | Press **Decode** | Exactly 2 rows: `RTU addr 1 · read holding registers (0x03) · 8 bytes · CRC OK` and `RTU addr 1 · read holding registers (0x03) · 25 bytes · CRC OK`; amber bands on D0 labeled `01 03`; hint "2 rows · 2 annotations" |
 | 4 | Type `CRC` in the decode filter box | Both rows stay (the search narrows the table; the L1 "with search" angle rides the R80 filter) |

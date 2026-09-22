@@ -3339,6 +3339,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.218 — 2026-09-22 — "R155b: the error-kind catch + the third sandbox reset"
+
+**ENF's machine:** 1637/5 on R155a. **Process event first:** a sandbox reset hit MID-ROUND (the documented signature: `/home/user/Projech_OcsFFT` replaced by the original upload archives, `.git` reinitialized at the upload commit) — full recovery, zero loss: fetch + `checkout -B arena/... FETCH_HEAD` back to `f21f4ce`; every mirror/apply script in `/home/user` was lost but all goldens live in the shipped tests (the push-every-round rule paid off again — third reset, third clean recovery).
+
+**Root cause 1 — the four "text" failures were never texts.** A line-by-line Python simulation of the SHIPPED C# (UartBytes.Extract + JudgeRtu/JudgeAscii, transcribed from the files) reproduced every expected string EXACTLY — texts, spans, counts all correct. The failing term in each of the four checks was `Kind == "error"`: the C# passed the LANE kind ("rtu"/"ascii") to every row, while the mirror contract (and the tests, and the EventDatabase's documented vocabulary) tag error rows `error`. The proof by isolation: the error-path checks WITHOUT Kind assertions (odd digits, non-hex, unterminated) all passed on the same run. My transcription from mirror to C# simply dropped one field — and my simulation did too (it tracked texts only), which is why the first debug pass looked "impossible". Fix: all 8 error rows (split note, too-short, CRC-error × RTU; non-hex, odd, too-short, LRC-error, unterminated × ASCII) carry `error`; OK rows keep the lane kind. The Stage-6.2 UART framing-error rows are untouched (their own convention, pinned by their own tests).
+
+**Root cause 2 — the fifth failure was a test crash of mine.** `badConfig.MapPin(ParallelBusDecoder.ClkPin, 99)` — `DecoderConfig.MapPin` itself refuses lanes > 15, so the crash is in the test, not the decoder. The decoder's clock-range guard is real but only reachable the established way (the 6.2 focus-lane pattern): map a LEGAL lane onto a NARROWER capture — `LogicCapture(busWords, fs, 2)` with clk=2 → the decoder's own Error. The two checks after the crash (modbus refusals, fuzz) never ran — the arithmetic closes: 1644 − 1637 = 4 failed + 1 crash + 2 never-run.
+
+**Lesson recorded:** when a simulation "proves" the code right but the machine disagrees, simulate the WHOLE contract — I verified Text and skipped Kind, the exact field that was broken. The next mirror template carries (kind, text) tuples for every row, not bare strings.
+
+**Battery:** struct_scan 178 balanced · static_checks 34/34 · verify71 green (tag → R155b) · check count 1458 unchanged · the kind-aware sim green on all 8 rows. **Expected: 1644/0** (the R155 card stands: self-test + the 5 UI steps).
+
+**NEXT:** R155c — LIN + 1-Wire (the wave-1 remainder), then R156 (CAN from lanes).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

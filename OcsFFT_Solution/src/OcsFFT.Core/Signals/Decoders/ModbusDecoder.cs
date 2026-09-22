@@ -257,7 +257,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (count > 256)
             {
                 result.Rows.Add(new DecoderRow(startSeconds,
-                    items[from + 255].EndSample / fs, kind,
+                    items[from + 255].EndSample / fs, "error",
                     "RTU frame exceeds 256 bytes — split"));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds,
                     items[from + 255].EndSample / fs, lane, "ERR"));
@@ -270,7 +270,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 + " · " + count + " bytes · ";
             if (count < 4)
             {
-                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
                     "RTU frame too short (" + count + " bytes)"));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                 return;
@@ -292,7 +292,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             else
             {
-                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
                     head + "CRC error (want 0x" + want.ToString("X4", CultureInfo.InvariantCulture)
                     + ", got 0x" + got.ToString("X4", CultureInfo.InvariantCulture) + ")"));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
@@ -412,7 +412,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if (!closed)
                 {
                     result.Rows.Add(new DecoderRow(items[startIdx].StartSample / fs,
-                        items[items.Count - 1].EndSample / fs, kind,
+                        items[items.Count - 1].EndSample / fs, "error",
                         "ASCII frame: missing CRLF (unterminated)"));
                     result.Annotations.Add(new DecoderAnnotation(
                         items[startIdx].StartSample / fs,
@@ -439,7 +439,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     string printable = digit >= 0x20 && digit <= 0x7E
                         ? " '" + (char)digit + "'" : "";
-                    result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
+                    result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
                         "ASCII frame: non-hex byte 0x"
                         + digit.ToString("X2", CultureInfo.InvariantCulture) + printable));
                     result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
@@ -448,7 +448,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             if (digits.Count % 2 != 0)
             {
-                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
                     "ASCII frame: odd hex digit count (" + digits.Count + ")"));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                 return;
@@ -460,7 +460,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             if (data.Count < 3)
             {
-                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
                     "ASCII frame too short (" + data.Count + " bytes)"));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                 return;
@@ -486,7 +486,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             else
             {
-                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
                     head + "LRC error (want 0x" + want.ToString("X2", CultureInfo.InvariantCulture)
                     + ", got 0x" + got.ToString("X2", CultureInfo.InvariantCulture) + ")"));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));

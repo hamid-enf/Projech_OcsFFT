@@ -13335,16 +13335,23 @@ VAL_ 300 Bbb 0 ""x"" ;
                     case 1: badConfig.SetOption(ParallelBusDecoder.WidthOption, "17"); break;
                     case 2: badConfig.MapPin(ParallelBusDecoder.D0Pin, 14); break;   // 14+8 > 16
                     case 3: badConfig.SetOption(ParallelBusDecoder.FormatOption, "oct"); break;
-                    case 4: badConfig.MapPin(ParallelBusDecoder.ClkPin, 99); break;
-                    case 5: badConfig.SetOption(ParallelBusDecoder.EdgeOption, "both"); break;
+                    case 4: badConfig.SetOption(ParallelBusDecoder.EdgeOption, "both"); break;
                 }
                 if (bus.Decode(new LogicCapture(busWords, fs, lanes), badConfig).Error != null)
                 {
                     refusals++;
                 }
             }
-            SelfTest.Check(refusals == 6,
-                "parallel refusals: width 0/17, d0+width beyond the lanes, bad format, clock lane out of range, bad edge -> plain-language errors");
+            // The clock-range guard, tested the only reachable way: lane 2 is
+            // LEGAL to map (0..15) but sits outside a NARROWER capture - the
+            // decoder's own range check fires. (Mapping a lane > 15 is refused
+            // by DecoderConfig.MapPin itself - the R155b crash.)
+            var narrowConfig = new DecoderConfig();
+            narrowConfig.MapPin(ParallelBusDecoder.D0Pin, 0);
+            narrowConfig.MapPin(ParallelBusDecoder.ClkPin, 2);
+            DecoderResult narrow = bus.Decode(new LogicCapture(busWords, fs, 2), narrowConfig);
+            SelfTest.Check(refusals == 5 && narrow.Error != null,
+                "parallel refusals: width 0/17, d0+width beyond the lanes, bad format, bad edge -> plain-language errors; a clock lane outside a NARROWER capture's lanes -> the decoder's own guard");
 
             // ---- config refusals + fuzz -----------------------------------------
             SelfTest.Check(rtu.Decode(rtuCapture, new DecoderConfig()).Error != null
