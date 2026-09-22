@@ -3292,6 +3292,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.215 — 2026-09-22 — "R153a green 1597/0 · R154: the LA adoption delivered"
+
+**ENF's machine:** green **1597/0** — the ampersand catch closed, R153 fully confirmed on the second build.
+
+**Done — R154 (core, mirror-first).** The LA is the THIRD instrument the one R152/R153 engine serves:
+
+1. **`Core/Signals/LaneRules.cs`** — packed words (uint per sample, bit k = lane k) → the engine's 0/1 waveform view, GATE-BOUNDED (only the judged span materializes). Width/glitch/timeout/Nth-edge triggers ON LANES. The LEVEL CONVENTION ENFORCED: a lane rule needs a level strictly inside (0,1) — the analog default Level=0 would silently call every sample of a 0/1 lane high; refused in plain language (tested as a refusal). Match indices are ABSOLUTE (the gate only bounds the search). Find = the LogicTrigger.Find role (trigger at capture time), FindAll honors the 4096 cap.
+2. **`Core/Signals/LaneMeasurements.cs`** — the L4 measurement core on Stage 6.1's OWN transition layer (LogicAnalyzer.Edges): edge counts, COMPLETE high/low widths and rise-to-rise periods with min/max/mean/population-SD in SECONDS (6.1 shipped min/max in samples only — mean/sd/seconds are the L4 gap), frequency (the 6.1 formula verbatim, 0.0 under two rises), duty = highMean/periodMean × 100, NaN = not measurable (never a fabricated zero), deterministic InvariantCulture one-liner for the panel.
+3. **The cross-engine pin** — the round's thesis, now a standing self-test: LogicAnalyzer.Edges' rising indices EQUAL the engine's rising crossings on the same pseudo-random lane, so a width-trigger hit and the width statistics can never disagree.
+
+**Mirror note:** mirror_r154.py went green on the FIRST run (24 checks) — the R152/R153 lessons about fixture arithmetic paid off. The only post-fact change was a contract decision (ABSOLUTE vs gate-relative match indices) applied to BOTH sides before any C# was written. One logic bug in the test's cross-engine comparison loop (comparing against total edge count instead of rising count) was caught in manual review before the insert.
+
+**Battery:** mirror 24/24 · struct_scan 175 files balanced (+2) · static_checks 33/33 (the R153a HTML-safe tag guard automatically validated the new R154 tag) · verify71 green (tag → R154) · check count 1411 → **1436** (LaneRulesTests 25).
+
+**Expected: 1622/0** (1597 + 25). **NEXT:** R155 — the decoder wave 1 (L1: Modbus-ASCII/RTU framing over the UART decoder, LIN, 1-Wire, parallel bus, with search). The UI round (scope trigger combo → the engine, zone toggle on the Mask tab, Search & Mark panel, LA rule-trigger row + measurement panel) stays queued on the same engine.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

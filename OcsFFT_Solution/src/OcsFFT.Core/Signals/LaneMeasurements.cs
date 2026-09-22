@@ -1,0 +1,239 @@
+﻿// =====================================================================
+// ENF OcsFFT - Core / Signals / LaneMeasurements.cs
+// ---------------------------------------------------------------------------
+// R154 (Epoch 4.7): the DIGITAL MEASUREMENT PANEL core (the L4 gap from
+// the 50-device scan: pulse-width/period statistics + edge counts). The
+// beyond-competitors angle: the statistics are built on Stage 6.1's own
+// transition layer (LogicAnalyzer.Edges) - the SAME crossings the R152
+// engine's lane view produces (pinned by a cross-engine self-test) - so
+// a width-trigger hit and the width statistics can never disagree; bench
+// LAs keep two engines that drift.
+//
+// What Stage 6.1 already ships (LaneStats): edge counts, min/max pulse
+// widths IN SAMPLES, frequency. What L4 adds here: MEAN and POPULATION
+// STANDARD DEVIATION of the complete high/low widths and rise-to-rise
+// periods, everything in SECONDS, the DUTY CYCLE, first/last edge times
+// in seconds, and a deterministic one-line summary for the panel.
+//
+// Honesty rules (documented, tested):
+//   * only COMPLETE pulses are judged - the leading level before the
+//     first edge and any trailing pulse cut by the capture end are never
+//     invented (the Stage 6.1 rule, kept verbatim); the counts say so;
+//   * NaN = not measurable, never a fabricated zero (every min/max/
+//     mean/std is NaN when its count is 0; the duty cycle is NaN when
+//     there is no complete high pulse or no complete period);
+//   * frequency follows the 6.1 formula exactly -
+//     (risingCount - 1) / (lastRising - firstRising) / fs - and is 0.0
+//     when fewer than two rising edges exist (the established
+//     convention, not changed here);
+//   * the duty cycle = highMeanSeconds / periodMeanSeconds * 100 (the
+//     ratio-of-means estimator, documented; a clean square reads 50.0).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>The per-lane timing report (NaN = not measurable).</summary>
+    public sealed class LaneMeasurementReport
+    {
+        /// <summary>Total edges (rises + falls).</summary>
+        public int EdgeCount;
+        /// <summary>Rising edges (0 -> 1).</summary>
+        public int RisingCount;
+        /// <summary>Falling edges (1 -> 0).</summary>
+        public int FallingCount;
+        /// <summary>Complete high pulses (rising -> next falling).</summary>
+        public int HighCount;
+        /// <summary>Complete low pulses (falling -> next rising).</summary>
+        public int LowCount;
+        /// <summary>Complete rise-to-rise periods.</summary>
+        public int PeriodCount;
+        /// <summary>Shortest complete high pulse (NaN when HighCount == 0).</summary>
+        public double HighMinSeconds;
+        /// <summary>Longest complete high pulse (NaN when HighCount == 0).</summary>
+        public double HighMaxSeconds;
+        /// <summary>Mean complete high pulse (NaN when HighCount == 0).</summary>
+        public double HighMeanSeconds;
+        /// <summary>Population standard deviation of the high widths.</summary>
+        public double HighStdSeconds;
+        /// <summary>Shortest complete low pulse (NaN when LowCount == 0).</summary>
+        public double LowMinSeconds;
+        /// <summary>Longest complete low pulse (NaN when LowCount == 0).</summary>
+        public double LowMaxSeconds;
+        /// <summary>Mean complete low pulse (NaN when LowCount == 0).</summary>
+        public double LowMeanSeconds;
+        /// <summary>Population standard deviation of the low widths.</summary>
+        public double LowStdSeconds;
+        /// <summary>Shortest rise-to-rise period (NaN when PeriodCount == 0).</summary>
+        public double PeriodMinSeconds;
+        /// <summary>Longest rise-to-rise period (NaN when PeriodCount == 0).</summary>
+        public double PeriodMaxSeconds;
+        /// <summary>Mean rise-to-rise period (NaN when PeriodCount == 0).</summary>
+        public double PeriodMeanSeconds;
+        /// <summary>Population standard deviation of the periods.</summary>
+        public double PeriodStdSeconds;
+        /// <summary>(risingCount - 1) / (lastRising - firstRising) / fs; 0.0
+        /// when fewer than two rising edges (the Stage 6.1 convention).</summary>
+        public double FrequencyHz;
+        /// <summary>highMeanSeconds / periodMeanSeconds * 100 (NaN when
+        /// HighCount == 0 or PeriodCount == 0 - never invented).</summary>
+        public double DutyCyclePercent;
+        /// <summary>First edge time (NaN when the lane never toggles).</summary>
+        public double FirstEdgeSeconds;
+        /// <summary>Last edge time (NaN when the lane never toggles).</summary>
+        public double LastEdgeSeconds;
+
+        /// <summary>The deterministic one-line panel summary, e.g.
+        /// "D3: 19 edges · 1000.0 Hz · duty 50.0 % · high 0.500 ms (mean
+        /// 0.500, sd 0.000)". InvariantCulture; n/a when not measurable.</summary>
+        public string Summary(string laneName)
+        {
+            string name = string.IsNullOrWhiteSpace(laneName) ? "lane" : laneName;
+            return name + ": " + EdgeCount + " edges · "
+                + FrequencyHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz · duty "
+                + Format(DutyCyclePercent, "F1") + " % · high "
+                + FormatMs(HighMinSeconds) + ".." + FormatMs(HighMaxSeconds)
+                + " ms (mean " + FormatMs(HighMeanSeconds) + ", sd "
+                + FormatMs(HighStdSeconds) + ")";
+        }
+
+        private static string FormatMs(double seconds)
+        {
+            if (double.IsNaN(seconds)) return "n/a";
+            return (seconds * 1000.0).ToString("F3", CultureInfo.InvariantCulture);
+        }
+
+        private static string Format(double value, string format)
+        {
+            if (double.IsNaN(value)) return "n/a";
+            return value.ToString(format, CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>The digital measurement panel core (L4), built on Stage
+    /// 6.1's transition layer.</summary>
+    public static class LaneMeasurements
+    {
+        /// <summary>Measure one lane of a logic capture. Only COMPLETE
+        /// pulses are judged; NaN = not measurable (see the class
+        /// header). The lane bounds follow LogicAnalyzer.Edges.</summary>
+        public static LaneMeasurementReport Measure(LogicCapture capture, int lane)
+        {
+            if (capture == null)
+            {
+                throw new ArgumentNullException("capture");
+            }
+            EdgeList edges = LogicAnalyzer.Edges(capture, lane);
+            double fs = capture.SampleRateHz;
+
+            var report = new LaneMeasurementReport
+            {
+                EdgeCount = edges.Count
+            };
+            foreach (bool rising in edges.Rising)
+            {
+                if (rising) report.RisingCount++;
+            }
+            report.FallingCount = edges.Count - report.RisingCount;
+
+            var highs = new List<double>();
+            var lows = new List<double>();
+            for (int e = 0; e + 1 < edges.Count; e++)
+            {
+                double width = (edges.Indices[e + 1] - edges.Indices[e]) / fs;
+                if (edges.Rising[e]) highs.Add(width);   // rising -> falling
+                else lows.Add(width);                    // falling -> rising
+            }
+
+            var periods = new List<double>();
+            long firstRising = -1, lastRising = -1;
+            for (int e = 0; e < edges.Count; e++)
+            {
+                if (!edges.Rising[e]) continue;
+                if (firstRising < 0) firstRising = edges.Indices[e];
+                if (lastRising >= 0)
+                {
+                    periods.Add((edges.Indices[e] - lastRising) / fs);
+                }
+                lastRising = edges.Indices[e];
+            }
+
+            report.HighCount = highs.Count;
+            report.LowCount = lows.Count;
+            report.PeriodCount = periods.Count;
+            report.HighMinSeconds = MinOf(highs);
+            report.HighMaxSeconds = MaxOf(highs);
+            report.HighMeanSeconds = MeanOf(highs);
+            report.HighStdSeconds = StdOf(highs);
+            report.LowMinSeconds = MinOf(lows);
+            report.LowMaxSeconds = MaxOf(lows);
+            report.LowMeanSeconds = MeanOf(lows);
+            report.LowStdSeconds = StdOf(lows);
+            report.PeriodMinSeconds = MinOf(periods);
+            report.PeriodMaxSeconds = MaxOf(periods);
+            report.PeriodMeanSeconds = MeanOf(periods);
+            report.PeriodStdSeconds = StdOf(periods);
+            report.FrequencyHz = report.RisingCount >= 2 && lastRising > firstRising
+                ? (report.RisingCount - 1)
+                    / ((double)(lastRising - firstRising) / fs)
+                : 0.0;
+            report.DutyCyclePercent = report.HighCount > 0 && report.PeriodCount > 0
+                ? report.HighMeanSeconds / report.PeriodMeanSeconds * 100.0
+                : double.NaN;
+            report.FirstEdgeSeconds = edges.Count > 0
+                ? edges.Indices[0] / fs : double.NaN;
+            report.LastEdgeSeconds = edges.Count > 0
+                ? edges.Indices[edges.Count - 1] / fs : double.NaN;
+            return report;
+        }
+
+        // ---- NaN-honest statistics ---------------------------------------
+
+        private static double MinOf(List<double> values)
+        {
+            if (values.Count == 0) return double.NaN;
+            double best = values[0];
+            for (int i = 1; i < values.Count; i++)
+            {
+                if (values[i] < best) best = values[i];
+            }
+            return best;
+        }
+
+        private static double MaxOf(List<double> values)
+        {
+            if (values.Count == 0) return double.NaN;
+            double best = values[0];
+            for (int i = 1; i < values.Count; i++)
+            {
+                if (values[i] > best) best = values[i];
+            }
+            return best;
+        }
+
+        private static double MeanOf(List<double> values)
+        {
+            if (values.Count == 0) return double.NaN;
+            double sum = 0;
+            foreach (double value in values) sum += value;
+            return sum / values.Count;
+        }
+
+        /// <summary>Population standard deviation (divide by N).</summary>
+        private static double StdOf(List<double> values)
+        {
+            if (values.Count == 0) return double.NaN;
+            double mean = MeanOf(values);
+            double sumSquares = 0;
+            foreach (double value in values)
+            {
+                double delta = value - mean;
+                sumSquares += delta * delta;
+            }
+            return Math.Sqrt(sumSquares / values.Count);
+        }
+    }
+}

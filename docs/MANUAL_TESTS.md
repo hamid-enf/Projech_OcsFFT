@@ -13,7 +13,13 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R153a (the ampersand catch — self-test only)
+## Current card — R154 (E4.7 LA adoption: lane rules + the measurement panel — self-test only)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1622**/0" (25 new checks: the lane adapter to the one rules engine — width/glitch/timeout triggers ON LANES with the enforced level-in-(0,1) convention, the cross-engine pin LogicAnalyzer.Edges == the engine's crossings, and the L4 measurement core — mean/sd of complete high/low widths and periods in seconds, frequency, duty, the NaN-honest dead-lane conventions) |
+
+## Previous card — R153a (the ampersand catch — self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|

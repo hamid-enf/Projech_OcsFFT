@@ -12851,6 +12851,276 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R154): the LA ADOPTION tests. Goldens are the Python mirror's
+    // output, computed BEFORE the code (mirror_r154.py - green on its
+    // first run this time; the only contract change after the fact was
+    // the ABSOLUTE match-index decision, applied to both sides). The
+    // cross-engine pin below is the round's thesis: LogicAnalyzer.Edges
+    // (6.1) and the waveform-rules engine on the lane view produce the
+    // SAME crossings - trigger and statistics share one truth.
+    // ====================================================================
+
+    internal static class LaneRulesTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("LA adoption - lane rules + measurements (E4.7)");
+
+            const double fs = 100000.0;
+            const int lanes = 16;
+            uint[] squareWords = WordStream();
+            uint[] glitchWords = GlitchStream();
+            uint[] timeoutWords = TimeoutStream();
+            uint[] irregularWords = IrregularStream();
+
+            // ---- the adapter --------------------------------------------------
+            double[] lane3 = LaneRules.Extract(squareWords, lanes, 3, 0, 999);
+            bool extractClean = lane3.Length == 1000
+                && lane3[0] == 1.0 && lane3[50] == 0.0 && lane3[100] == 1.0;
+            foreach (double v in lane3)
+            {
+                if (v != 0.0 && v != 1.0) extractClean = false;
+            }
+            double[] laneDead = LaneRules.Extract(squareWords, lanes, 1, 0, 999);
+            double[] laneHigh = LaneRules.Extract(squareWords, lanes, 0, 0, 999);
+            foreach (double v in laneDead) { if (v != 0.0) extractClean = false; }
+            foreach (double v in laneHigh) { if (v != 1.0) extractClean = false; }
+            SelfTest.Check(extractClean,
+                "lane extract: lane 3 is the 0/1 square (1 at 0, 0 at 50, 1 at 100); other bits never leak (lane 1 all low, lane 0 all high)");
+            double[] gated = LaneRules.Extract(squareWords, lanes, 3, 100, 199);
+            SelfTest.Check(gated.Length == 100 && gated[0] == 1.0 && gated[50] == 0.0,
+                "lane extract: the gate is honored (100..199 -> 100 samples, 1 at 100, 0 at 150)");
+
+            // ---- the engine on lanes ------------------------------------------
+            SelfTest.Check(Indices(LaneRules.FindAll(squareWords, lanes, fs, 3,
+                    new WaveformRule
+                    {
+                        Kind = WaveformRuleKind.Width, Level = 0.5,
+                        MinSeconds = 0.0004, MaxSeconds = 0.0006,
+                        Polarity = WaveformPolarity.Positive, Mode = WaveformWidthMode.Inside
+                    }, 0, 999), 100, 200, 300, 400, 500, 600, 700, 800, 900),
+                "lane width trigger: the 9 clean 0.5 ms high pulses (one engine, three instruments)");
+            SelfTest.Check(Indices(LaneRules.FindAll(glitchWords, lanes, fs, 7,
+                    new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.5, MaxSeconds = 0.0001 },
+                    0, 1499), 200),
+                "lane glitch trigger: only the 3-sample pulse at 200 (30 us <= 100 us); the normal 50-sample pulse is not a glitch");
+            SelfTest.Check(Indices(LaneRules.FindAll(timeoutWords, lanes, fs, 2,
+                    new WaveformRule { Kind = WaveformRuleKind.Timeout, Level = 0.5, MinSeconds = 0.006 },
+                    0, 1499), 1150),
+                "lane timeout trigger: the quiet tail after the last crossing (550) trips at 550 + 600 = 1150");
+            WaveformMatch first = LaneRules.Find(squareWords, lanes, fs, 3,
+                new WaveformRule
+                {
+                    Kind = WaveformRuleKind.Width, Level = 0.5,
+                    MinSeconds = 0.0004, MaxSeconds = 0.0006
+                }, 0, 999);
+            SelfTest.Check(first != null && first.SampleIndex == 100
+                && LaneRules.Find(squareWords, lanes, fs, 1,
+                    new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.5, Rising = true }, 0, 999) == null,
+                "lane Find: the first width match is 100 (FindAll parity, ABSOLUTE index); a lane that never toggles finds nothing");
+            EdgeList edges61 = LogicAnalyzer.Edges(new LogicCapture(squareWords, fs, lanes), 9);
+            List<WaveformMatch> engineHits = LaneRules.FindAll(squareWords, lanes, fs, 9,
+                new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.5, Rising = true }, 0, 999);
+            bool crossEngine = edges61.Count > 0 && engineHits.Count > 0;
+            int risingSeen = 0;
+            for (int e = 0; e < edges61.Count && crossEngine; e++)
+            {
+                if (!edges61.Rising[e]) continue;
+                risingSeen++;
+                if (risingSeen > engineHits.Count
+                    || engineHits[risingSeen - 1].SampleIndex != edges61.Indices[e])
+                {
+                    crossEngine = false;
+                }
+            }
+            SelfTest.Check(crossEngine && risingSeen == engineHits.Count,
+                "lane cross-engine pin: LogicAnalyzer.Edges (6.1) == the engine's rising crossings on the SAME pseudo-random lane - trigger and statistics share one truth");
+
+            // ---- the measurements ---------------------------------------------
+            LaneMeasurementReport square = LaneMeasurements.Measure(
+                new LogicCapture(squareWords, fs, lanes), 3);
+            SelfTest.Check(square.EdgeCount == 19 && square.RisingCount == 9
+                && square.FallingCount == 10 && square.HighCount == 9
+                && square.LowCount == 9 && square.PeriodCount == 8,
+                "measure square: 19 edges (9 rising, 10 falling), 9 complete highs, 9 complete lows, 8 periods (the leading high and the trailing low are cut - never judged)");
+            SelfTest.Check(Near(square.HighMinSeconds, 0.0005) && Near(square.HighMaxSeconds, 0.0005)
+                && Near(square.HighMeanSeconds, 0.0005) && Near(square.HighStdSeconds, 0.0)
+                && Near(square.LowMeanSeconds, 0.0005) && Near(square.LowStdSeconds, 0.0)
+                && Near(square.PeriodMeanSeconds, 0.001) && Near(square.PeriodStdSeconds, 0.0),
+                "measure square: every high/low is exactly 0.5 ms (min = max = mean, sd 0), every period exactly 1 ms");
+            SelfTest.Check(Near(square.FrequencyHz, 1000.0) && Near(square.DutyCyclePercent, 50.0)
+                && Near(square.FirstEdgeSeconds, 0.0005) && Near(square.LastEdgeSeconds, 0.0095),
+                "measure square: 1.000 kHz, duty 50.0 %, first edge 0.5 ms, last edge 9.5 ms");
+
+            LaneMeasurementReport irregular = LaneMeasurements.Measure(
+                new LogicCapture(irregularWords, fs, lanes), 5);
+            SelfTest.Check(irregular.EdgeCount == 7 && irregular.HighCount == 3
+                && irregular.LowCount == 3 && irregular.PeriodCount == 3,
+                "measure irregular: 7 edges, 3 complete highs (30/40/50 samples), 3 lows (40/50/50), 3 periods (70/90/100) - the trailing low is cut, never judged");
+            SelfTest.Check(Near(irregular.HighMinSeconds, 0.0003)
+                && Near(irregular.HighMaxSeconds, 0.0005)
+                && Near(irregular.HighMeanSeconds, 0.0004)
+                && Near(irregular.HighStdSeconds, StdOf(30, 40, 50) / fs),
+                "measure irregular highs: min 0.30 ms, max 0.50 ms, mean 0.40 ms, population sd 0.0816 ms");
+            SelfTest.Check(Near(irregular.LowMinSeconds, 0.0004)
+                && Near(irregular.LowMaxSeconds, 0.0005)
+                && Near(irregular.LowMeanSeconds, MeanOf(40, 50, 50) / fs)
+                && Near(irregular.LowStdSeconds, StdOf(40, 50, 50) / fs),
+                "measure irregular lows: min 0.40 ms, max 0.50 ms, mean 0.4667 ms, sd 0.0471 ms");
+            SelfTest.Check(Near(irregular.PeriodMinSeconds, 0.0007)
+                && Near(irregular.PeriodMaxSeconds, 0.001)
+                && Near(irregular.PeriodMeanSeconds, MeanOf(70, 90, 100) / fs)
+                && Near(irregular.PeriodStdSeconds, StdOf(70, 90, 100) / fs),
+                "measure irregular periods: min 0.70 ms, max 1.00 ms, mean 0.8667 ms, sd 0.1247 ms");
+            SelfTest.Check(Near(irregular.FrequencyHz, 3.0 / (260.0 / fs))
+                && Near(irregular.DutyCyclePercent,
+                    MeanOf(30, 40, 50) / MeanOf(70, 90, 100) * 100.0)
+                && Near(irregular.FirstEdgeSeconds, 0.001)
+                && Near(irregular.LastEdgeSeconds, 0.0036),
+                "measure irregular: frequency 1153.846 Hz (the 6.1 formula), duty 46.15 % (highMean/periodMean), first edge 1.0 ms, last 3.6 ms");
+
+            LaneMeasurementReport dead = LaneMeasurements.Measure(
+                new LogicCapture(squareWords, fs, lanes), 4);
+            SelfTest.Check(dead.EdgeCount == 0 && dead.HighCount == 0 && dead.PeriodCount == 0
+                && double.IsNaN(dead.HighMeanSeconds) && double.IsNaN(dead.PeriodStdSeconds)
+                && dead.FrequencyHz == 0.0 && double.IsNaN(dead.DutyCyclePercent)
+                && double.IsNaN(dead.FirstEdgeSeconds),
+                "measure a dead lane: 0 edges, every stat NaN, frequency 0.0 (the 6.1 convention), duty NaN - never invented");
+            LaneMeasurementReport constant = LaneMeasurements.Measure(
+                new LogicCapture(squareWords, fs, lanes), 0);
+            SelfTest.Check(constant.EdgeCount == 0 && constant.HighCount == 0
+                && constant.FrequencyHz == 0.0 && double.IsNaN(constant.DutyCyclePercent),
+                "measure a constant-high lane: no complete pulse, frequency 0.0, duty NaN (honest: no rising edge was ever observed)");
+            string summary = square.Summary("D3");
+            SelfTest.Check(summary.StartsWith("D3: ", StringComparison.Ordinal)
+                && summary.Contains("19 edges")
+                && summary.Contains("1000.0 Hz")
+                && summary.Contains("duty 50.0 %")
+                && summary.Contains("0.500"),
+                "measure summary: the deterministic one-liner carries the edges, the frequency, the duty and the width scale");
+
+            // ---- refusals ------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { LaneRules.Extract(new uint[0], lanes, 3, 0, 0); },
+                "lane refusal: an empty word stream");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { LaneRules.Extract(squareWords, lanes, lanes, 0, 999); },
+                "lane refusal: the lane out of range");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { LaneRules.Extract(squareWords, lanes, 3, 500, 100); },
+                "lane refusal: an inverted gate");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    LaneRules.FindAll(squareWords, lanes, fs, 3,
+                        new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = true },
+                        0, 999);
+                },
+                "lane refusal: the ANALOG default level 0 on a lane (would silently call every sample high) - refused in plain language");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    LaneRules.FindAll(squareWords, lanes, fs, 3,
+                        new WaveformRule
+                        {
+                            Kind = WaveformRuleKind.Width, Level = 0.5,
+                            MinSeconds = 0.001, MaxSeconds = 0.0005
+                        }, 0, 999);
+                },
+                "lane refusal: width min > max through the lane path");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { LaneRules.FindAll(squareWords, lanes, fs, 3, null, 0, 999); },
+                "lane refusal: a null rule");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { LaneMeasurements.Measure(new LogicCapture(squareWords, fs, lanes), 20); },
+                "lane refusal: measure with the lane out of range");
+        }
+
+        // ---- fixtures (the mirror's builders, transcribed 1:1) ----------------
+
+        private static uint[] WordStream()
+        {
+            var words = new uint[1000];
+            for (int i = 0; i < words.Length; i++)
+            {
+                uint w = 0;
+                if ((i % 100) < 50) w |= 1u << 3;      // lane 3: the square
+                w |= 1u << 0;                           // lane 0: constant high
+                if ((i % 10) < 5) w |= 1u << 5;         // lane 5: fast square
+                if (((i * 7 + 3) % 13) < 6) w |= 1u << 9;   // lane 9: pseudo-random
+                words[i] = w;
+            }
+            return words;
+        }
+
+        private static uint[] GlitchStream()
+        {
+            var words = new uint[1500];
+            words[200] |= 1u << 7;
+            words[201] |= 1u << 7;
+            words[202] |= 1u << 7;                      // the 3-sample glitch
+            for (int i = 500; i < 550; i++) words[i] |= 1u << 7;   // the normal pulse
+            return words;
+        }
+
+        private static uint[] TimeoutStream()
+        {
+            var words = new uint[1500];
+            for (int i = 500; i < 550; i++) words[i] |= 1u << 2;
+            return words;
+        }
+
+        private static uint[] IrregularStream()
+        {
+            var words = new uint[500];
+            int[][] pulses = { new[] { 100, 130 }, new[] { 170, 210 },
+                new[] { 260, 310 }, new[] { 360, 500 } };
+            foreach (int[] pulse in pulses)
+            {
+                for (int i = pulse[0]; i < pulse[1]; i++) words[i] |= 1u << 5;
+            }
+            return words;
+        }
+
+        // ---- helpers -----------------------------------------------------------
+
+        private static bool Indices(List<WaveformMatch> matches, params int[] expected)
+        {
+            if (matches == null || matches.Count != expected.Length) return false;
+            for (int i = 0; i < expected.Length; i++)
+            {
+                if (matches[i].SampleIndex != expected[i]) return false;
+            }
+            return true;
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Max(1.0, Math.Abs(expected));
+        }
+
+        private static double MeanOf(params double[] values)
+        {
+            double sum = 0;
+            foreach (double value in values) sum += value;
+            return sum / values.Length;
+        }
+
+        private static double StdOf(params double[] values)
+        {
+            double mean = MeanOf(values);
+            double sumSquares = 0;
+            foreach (double value in values)
+            {
+                double delta = value - mean;
+                sumSquares += delta * delta;
+            }
+            return Math.Sqrt(sumSquares / values.Length);
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz
