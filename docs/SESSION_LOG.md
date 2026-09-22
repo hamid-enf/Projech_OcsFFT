@@ -3329,6 +3329,16 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.217 — 2026-09-22 — "R155a: the CS0177 catch — one root behind nineteen errors"
+
+**ENF's machine:** 19 build errors on the first R155 build. The paste decomposed cleanly: **one real bug, everything else cascade.** The root: CS0177 ×3 in `ModbusDecoder.ParseSerial` — the early failure returns (`return false;` after a bad baud/bits/stops/parity) left `dataBits`/`stopBits`/`parity` never assigned; C# requires EVERY out parameter assigned on EVERY return path. With Core failing to compile, `Enf.OcsFFT.Core.dll` was never produced → CS0006 in Charting/Licensing/Transport/Tests → with Charting's dll missing, every Charting tag in the App XAML died as MC3074 (SimpleLineChart, SimpleHeatmapChart, DigitalLaneChart across 8 windows). The compiler-only error class again (R88's scope-shadowing lesson): invisible to grep and to the regex checker; the sandbox has no compiler and the manual review missed it.
+
+**Fix (root + class):** (1) definite assignment at method entry in ParseSerial (`baud = 0; dataBits = 8; stopBits = 1; parity = "none";` — the parsers overwrite on success); (2) **static check #34 `check_out_params_assigned`** — the first textual guard for the class: in a method declaring out parameters, every out param needs an assignment (`name =` or an `out name` pass-through) at-or-before the FIRST return statement, with the return statement's own pass-throughs (`return Other(out a);`) honored via its terminating `;`. Built as a prototype first, validated BOTH directions (the synthetic buggy pattern flags — the exact ParseSerial shape; zero false positives across all 178 .cs files, after the refinement that fixed 7 false pass-through positives), then promoted into tools/static_checks.py. Nothing about the R155 semantics changed — the 22 checks and the 1458 count stand.
+
+**Battery:** struct_scan 178 balanced · static_checks **34/34** (the new guard) · verify71 green · mirror 18/18 · check count 1458 unchanged. **Expected: 1644/0** (the R155 card stands: self-test + the 5 UI steps). NEXT: unchanged — R155b (LIN + 1-Wire), then R156 (CAN from lanes).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

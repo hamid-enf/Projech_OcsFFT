@@ -178,7 +178,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         internal static bool ParseSerial(DecoderConfig config, out string error,
             out long baud, out int dataBits, out int stopBits, out string parity)
         {
+            // R155a (ENF's catch): C# requires EVERY out parameter assigned on
+            // EVERY return path - the early failure returns below were CS0177
+            // on ENF's machine (the compiler-only error class; the sandbox has
+            // no compiler and the manual review missed it). Definite
+            // assignment up front; the parsers overwrite on success.
             error = null;
+            baud = 0;
+            dataBits = 8;
+            stopBits = 1;
+            parity = "none";
             string baudText = config.Option(BaudOption, "9600").Trim();
             if (!long.TryParse(baudText, NumberStyles.Integer, CultureInfo.InvariantCulture, out baud)
                 || baud <= 0)

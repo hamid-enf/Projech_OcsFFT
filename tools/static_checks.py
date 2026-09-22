@@ -1133,6 +1133,116 @@ def check_build_tag_html_safe():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R155a: out-parameter definite assignment. ENF's machine hit CS0177 three
+# times - ParseSerial's early failure returns left dataBits/stopBits/parity
+# unassigned, and the cascade (Core dll missing -> Charting/Licensing/
+# Transport -> the App XAML namespace errors) buried 19 errors behind it.
+# The class is compiler-only (the sandbox has no compiler), so this guard
+# approximates the rule textually: in a method that DECLARES out
+# parameters, every out param needs an assignment ('name =' or an
+# 'out name' pass-through) at-or-before the FIRST return statement. A
+# return statement may itself assign via pass-through ('return Other(out
+# a);') - the eligible zone extends to that return's terminating ';'.
+# Validated against the repo: the buggy pattern flags, zero false
+# positives across all 178 .cs files.
+# ---------------------------------------------------------------------------
+def _strip_noise(code):
+    """Blank out comments and string/char literals (length preserved)."""
+    out = list(code)
+    i, n = 0, len(code)
+    while i < n:
+        c = code[i]
+        nxt = code[i + 1] if i + 1 < n else ""
+        if c == "/" and nxt == "/":
+            while i < n and code[i] != "\n":
+                out[i] = " "
+                i += 1
+        elif c == "/" and nxt == "*":
+            out[i] = out[i + 1] = " "
+            i += 2
+            while i + 1 < n and not (code[i] == "*" and code[i + 1] == "/"):
+                out[i] = " "
+                i += 1
+            if i + 1 < n:
+                out[i] = out[i + 1] = " "
+                i += 2
+        elif c == '"':
+            out[i] = " "
+            i += 1
+            while i < n:
+                if code[i] == "\\":
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                    continue
+                if code[i] == '"':
+                    out[i] = " "
+                    i += 1
+                    break
+                out[i] = " " if code[i] != "\n" else "\n"
+                i += 1
+        elif c == "'":
+            out[i] = " "
+            i += 1
+            while i < n:
+                if code[i] == "\\":
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                    continue
+                if code[i] == "'":
+                    out[i] = " "
+                    i += 1
+                    break
+                out[i] = " "
+                i += 1
+        else:
+            i += 1
+    return "".join(out)
+
+
+_OUT_KEYWORDS = {"if", "for", "foreach", "while", "switch", "catch", "using",
+                 "lock", "return", "new", "in", "out", "ref", "do", "else", "try"}
+
+
+def check_out_params_assigned():
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        rel = os.path.relpath(path, ROOT).replace("\\", "/")
+        if "/obj/" in rel or "/bin/" in rel:
+            continue   # generated code, not ours
+        code = _strip_noise(open(path, "r", encoding="utf-8-sig").read())
+        for m in re.finditer(r'\b([A-Za-z_]\w*)\s*\(([^()]*)\)\s*\{', code):
+            name, params = m.group(1), m.group(2)
+            if name in _OUT_KEYWORDS or " out " not in (" " + params + " "):
+                continue
+            outs = re.findall(r'\bout\s+[\w.<>\[\]?]+\s+([A-Za-z_]\w*)\b', params)
+            if not outs:
+                continue
+            start = m.end() - 1
+            depth, j = 0, start
+            while j < len(code):
+                if code[j] == "{":
+                    depth += 1
+                elif code[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            body = code[start:j]
+            first_return = re.search(r'\breturn\b', body)
+            if not first_return:
+                continue
+            semi = body.find(";", first_return.start())
+            zone_end = semi if semi != -1 else len(body)
+            for param in outs:
+                if not re.search(r'\b' + re.escape(param) + r'\s*=[^=]|\bout\s+'
+                                 + re.escape(param) + r'\b', body[:zone_end]):
+                    problems.append(rel + ": method " + name + ": out param '"
+                                    + param + "' has no assignment before the "
+                                    "first return (the CS0177 class)")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1167,6 +1277,7 @@ CHECKS = [
     ("chart per-line/lane colour arrays match the count constant", check_chart_side_arrays),
     ("no splice-leak identifiers (EMD/DEG/INF)", check_splice_leaks),
     ("BuildInfo.Tag is HTML-safe plain text (R153a)", check_build_tag_html_safe),
+    ("out params assigned before the first return (R155a)", check_out_params_assigned),
 ]
 
 
