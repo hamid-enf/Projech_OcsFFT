@@ -29,6 +29,16 @@ namespace Enf.OcsFFT.Core.Signals
         Am,
         /// <summary>Frequency modulation of a carrier by a sub-recipe.</summary>
         Fm,
+        /// <summary>Phase modulation of a carrier by a sub-recipe (R157).</summary>
+        Pm,
+        /// <summary>Continuous-phase 2-FSK keyed by a sub-recipe (R157).</summary>
+        Fsk,
+        /// <summary>Binary phase shift keying by a sub-recipe (R157).</summary>
+        Bpsk,
+        /// <summary>Amplitude shift keying by a sub-recipe (R157).</summary>
+        Ask,
+        /// <summary>A sine carrier plus a weighted sub-recipe (R157).</summary>
+        Sum,
         /// <summary>Digital 0/1 PWM train (PwmGenerator).</summary>
         Pwm
     }
@@ -43,6 +53,11 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Arbitrary: return "arbitrary";
                 case SignalRecipeKind.Am: return "am";
                 case SignalRecipeKind.Fm: return "fm";
+                case SignalRecipeKind.Pm: return "pm";
+                case SignalRecipeKind.Fsk: return "fsk";
+                case SignalRecipeKind.Bpsk: return "bpsk";
+                case SignalRecipeKind.Ask: return "ask";
+                case SignalRecipeKind.Sum: return "sum";
                 case SignalRecipeKind.Pwm: return "pwm";
                 default: return "tones";
             }
@@ -56,6 +71,11 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Arbitrary: return "Arbitrary";
                 case SignalRecipeKind.Am: return "AM";
                 case SignalRecipeKind.Fm: return "FM";
+                case SignalRecipeKind.Pm: return "PM";
+                case SignalRecipeKind.Fsk: return "FSK";
+                case SignalRecipeKind.Bpsk: return "BPSK";
+                case SignalRecipeKind.Ask: return "ASK";
+                case SignalRecipeKind.Sum: return "Sum";
                 case SignalRecipeKind.Pwm: return "PWM";
                 default: return "Tones";
             }
@@ -101,12 +121,14 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public static string ConfigValue(this SweepMode value)
         {
-            return value == SweepMode.Exponential ? "exponential" : "linear";
+            if (value == SweepMode.Exponential) return "exponential";
+            return value == SweepMode.List ? "list" : "linear";
         }
 
         public static string Label(this SweepMode value)
         {
-            return value == SweepMode.Exponential ? "Exponential" : "Linear";
+            if (value == SweepMode.Exponential) return "Exponential";
+            return value == SweepMode.List ? "List" : "Linear";
         }
 
         public static SweepMode Coerce(object raw, SweepMode fallback)
@@ -181,8 +203,15 @@ namespace Enf.OcsFFT.Core.Signals
         public double CarrierHz;
         public double CarrierAmplitude;
         public SignalRecipe Modulator;
-        public double Depth;        // AM
+        public double Depth;        // AM / ASK
         public double DeviationHz;  // FM
+        public double MarkHz;               // FSK mark (space = CarrierHz)
+        public double PhaseDeviationDeg;    // PM (degrees — the instrument convention)
+        public double SumWeight;            // Sum (gain on the modulator)
+
+        // Sweep list (SweepMode.List)
+        public double[] SweepListHz;
+        public double SweepDwellSec;
 
         // PWM
         public double PwmFrequencyHz;
@@ -196,6 +225,8 @@ namespace Enf.OcsFFT.Core.Signals
             Tones = new List<ToneRecipe>();
             SweepMode = SweepMode.Linear;
             Table = new double[0];
+            SweepListHz = new double[0];
+            SumWeight = 0.5;
         }
 
         // ------------------------------------------------------------------
@@ -232,8 +263,18 @@ namespace Enf.OcsFFT.Core.Signals
                 { "depth", Depth },
                 { "deviation_hz", DeviationHz },
                 { "pwm_frequency_hz", PwmFrequencyHz },
-                { "pwm_duty", PwmDuty }
+                { "pwm_duty", PwmDuty },
+                { "mark_hz", MarkHz },
+                { "phase_deviation_deg", PhaseDeviationDeg },
+                { "sum_weight", SumWeight },
+                { "sweep_dwell_sec", SweepDwellSec }
             };
+            var sweepList = new List<object>();
+            if (SweepListHz != null)
+            {
+                foreach (double v in SweepListHz) sweepList.Add(v);
+            }
+            dict["sweep_list_hz"] = sweepList;
             if (Modulator != null) dict["modulator"] = Modulator.ToDict();
             return dict;
         }
@@ -259,6 +300,10 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.DeviationHz = Dicts.AsDouble(dict, "deviation_hz", 0);
             recipe.PwmFrequencyHz = Dicts.AsDouble(dict, "pwm_frequency_hz", 0);
             recipe.PwmDuty = Dicts.AsDouble(dict, "pwm_duty", 0.5);
+            recipe.MarkHz = Dicts.AsDouble(dict, "mark_hz", 0);
+            recipe.PhaseDeviationDeg = Dicts.AsDouble(dict, "phase_deviation_deg", 0);
+            recipe.SumWeight = Dicts.AsDouble(dict, "sum_weight", 0.5);
+            recipe.SweepDwellSec = Dicts.AsDouble(dict, "sweep_dwell_sec", 0);
 
             var tones = Dicts.Get(dict, "tones") as System.Collections.IList;
             if (tones != null)
@@ -283,6 +328,24 @@ namespace Enf.OcsFFT.Core.Signals
                 }
                 recipe.Table = values.ToArray();
             }
+            var sweepList = Dicts.Get(dict, "sweep_list_hz") as System.Collections.IList;
+            if (sweepList != null)
+            {
+                var freqs = new List<double>();
+                foreach (object v in sweepList)
+                {
+                    if (v is double) freqs.Add((double)v);
+                    else if (v is int) freqs.Add((int)v);
+                    else if (v is long) freqs.Add((long)v);
+                    else if (v is decimal) freqs.Add((double)(decimal)v);
+                    else if (v is string)
+                    {
+                        double parsed;
+                        if (double.TryParse((string)v, out parsed)) freqs.Add(parsed);
+                    }
+                }
+                recipe.SweepListHz = freqs.ToArray();
+            }
             object modulator = Dicts.Get(dict, "modulator");
             if (modulator is IDictionary<string, object>)
             {
@@ -297,6 +360,12 @@ namespace Enf.OcsFFT.Core.Signals
             switch (Kind)
             {
                 case SignalRecipeKind.Sweep:
+                    if (SweepMode == SweepMode.List)
+                    {
+                        int points = SweepListHz == null ? 0 : SweepListHz.Length;
+                        return "Sweep list " + points + " points, " + SweepDwellSec.ToString("0.###") +
+                               " s dwell @ " + SampleRateHz.ToString("0.##") + " Hz";
+                    }
                     return "Sweep " + SweepStartHz.ToString("0.###") + "→" + SweepEndHz.ToString("0.###") +
                            " Hz (" + SweepMode.Label() + ", " + SweepPeriodSec.ToString("0.###") + " s) @ " +
                            SampleRateHz.ToString("0.##") + " Hz";
@@ -308,6 +377,21 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Fm:
                     return "FM " + CarrierHz.ToString("0.###") + " Hz carrier, ±" + DeviationHz.ToString("0.##") +
                            " Hz @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Pm:
+                    return "PM " + CarrierHz.ToString("0.###") + " Hz carrier, ±" +
+                           PhaseDeviationDeg.ToString("0.##") + "° @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Fsk:
+                    return "FSK " + CarrierHz.ToString("0.###") + "/" + MarkHz.ToString("0.###") +
+                           " Hz @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Bpsk:
+                    return "BPSK " + CarrierHz.ToString("0.###") + " Hz carrier @ " +
+                           SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Ask:
+                    return "ASK " + CarrierHz.ToString("0.###") + " Hz carrier, depth " +
+                           Depth.ToString("0.##") + " @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Sum:
+                    return "Sum " + CarrierHz.ToString("0.###") + " Hz carrier + " +
+                           SumWeight.ToString("0.##") + "x signal @ " + SampleRateHz.ToString("0.##") + " Hz";
                 case SignalRecipeKind.Pwm:
                     return "PWM " + PwmFrequencyHz.ToString("0.###") + " Hz @ " + (PwmDuty * 100).ToString("0.#") +
                            "% duty";
@@ -331,6 +415,19 @@ namespace Enf.OcsFFT.Core.Signals
             switch (Kind)
             {
                 case SignalRecipeKind.Sweep:
+                    if (SweepMode == SweepMode.List)
+                    {
+                        if (SweepListHz == null || SweepListHz.Length == 0)
+                            return "Sweep list needs at least one frequency.";
+                        if (SweepDwellSec <= 0) return "Sweep dwell must be positive.";
+                        foreach (double f in SweepListHz)
+                        {
+                            if (f <= 0 || f >= nyquist)
+                                return "Sweep list frequency must be > 0 and below Nyquist (" +
+                                       nyquist.ToString("0.##") + " Hz).";
+                        }
+                        return null;
+                    }
                     if (SweepPeriodSec <= 0) return "Sweep period must be positive.";
                     if (SweepStartHz <= 0 || SweepStartHz >= nyquist) return "Sweep start must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
                     if (SweepEndHz <= 0 || SweepEndHz >= nyquist) return "Sweep end must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
@@ -342,8 +439,19 @@ namespace Enf.OcsFFT.Core.Signals
 
                 case SignalRecipeKind.Am:
                 case SignalRecipeKind.Fm:
+                case SignalRecipeKind.Pm:
+                case SignalRecipeKind.Fsk:
+                case SignalRecipeKind.Bpsk:
+                case SignalRecipeKind.Ask:
+                case SignalRecipeKind.Sum:
                     if (CarrierHz <= 0 || CarrierHz >= nyquist) return "Carrier must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
-                    if (Modulator == null) return "AM/FM needs a modulator signal.";
+                    if (Kind == SignalRecipeKind.Fsk && (MarkHz <= 0 || MarkHz >= nyquist))
+                        return "FSK mark must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
+                    if (Kind == SignalRecipeKind.Ask && (Depth < 0 || Depth > 1))
+                        return "ASK depth must be between 0 and 1.";
+                    if (Kind == SignalRecipeKind.Sum && SumWeight < 0)
+                        return "Sum weight cannot be negative.";
+                    if (Modulator == null) return "The modulation needs a modulator signal.";
                     if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
                     return Modulator.Validate();
 
@@ -382,6 +490,11 @@ namespace Enf.OcsFFT.Core.Signals
             switch (recipe.Kind)
             {
                 case SignalRecipeKind.Sweep:
+                    if (recipe.SweepMode == SweepMode.List)
+                    {
+                        return new ListSweepGenerator(recipe.SampleRateHz, recipe.SweepListHz,
+                                                      recipe.SweepDwellSec, 1.0, recipe.DcOffset);
+                    }
                     return new SweepGenerator(recipe.SampleRateHz, recipe.SweepStartHz, recipe.SweepEndHz,
                                               recipe.SweepPeriodSec, 1.0, recipe.DcOffset, recipe.SweepMode);
 
@@ -395,6 +508,26 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Fm:
                     return ModulatedSignal.Fm(recipe.SampleRateHz, recipe.CarrierHz, recipe.CarrierAmplitude,
                                               Create(recipe.Modulator), recipe.DeviationHz);
+
+                case SignalRecipeKind.Pm:
+                    return ModulatedSignal.Pm(recipe.SampleRateHz, recipe.CarrierHz, recipe.CarrierAmplitude,
+                                              Create(recipe.Modulator), recipe.PhaseDeviationDeg);
+
+                case SignalRecipeKind.Fsk:
+                    return ModulatedSignal.Fsk(recipe.SampleRateHz, recipe.CarrierHz, recipe.MarkHz,
+                                               recipe.CarrierAmplitude, Create(recipe.Modulator));
+
+                case SignalRecipeKind.Bpsk:
+                    return ModulatedSignal.Bpsk(recipe.SampleRateHz, recipe.CarrierHz, recipe.CarrierAmplitude,
+                                                Create(recipe.Modulator));
+
+                case SignalRecipeKind.Ask:
+                    return ModulatedSignal.Ask(recipe.SampleRateHz, recipe.CarrierHz, recipe.CarrierAmplitude,
+                                               Create(recipe.Modulator), recipe.Depth);
+
+                case SignalRecipeKind.Sum:
+                    return new SumSignal(recipe.SampleRateHz, recipe.CarrierHz, recipe.CarrierAmplitude,
+                                         Create(recipe.Modulator), recipe.SumWeight);
 
                 case SignalRecipeKind.Pwm:
                     return new PwmGenerator(recipe.SampleRateHz, recipe.PwmFrequencyHz, recipe.PwmDuty);

@@ -84,6 +84,11 @@
                                 <ComboBoxItem Content="AM (amplitude mod.)" />
                                 <ComboBoxItem Content="FM (frequency mod.)" />
                                 <ComboBoxItem Content="PWM (digital 0/1)" />
+                                <ComboBoxItem Content="PM (phase mod.)" />
+                                <ComboBoxItem Content="FSK (2-frequency)" />
+                                <ComboBoxItem Content="BPSK (phase key)" />
+                                <ComboBoxItem Content="ASK (amplitude key)" />
+                                <ComboBoxItem Content="Sum (carrier + signal)" />
                             </ComboBox>
                         </Grid>
 
@@ -186,7 +191,7 @@
 
                         <!-- =========== Sweep panel =========== -->
                         <StackPanel x:Name="SweepPanel" Visibility="Collapsed" Margin="0,10,0,0">
-                            <Grid>
+                            <Grid x:Name="SweepStartRow">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />
                                     <ColumnDefinition Width="*" />
@@ -194,7 +199,7 @@
                                 <Label Content="Start (Hz)" />
                                 <TextBox Grid.Column="1" x:Name="SweepStartBox" Text="100" TextChanged="OnParameterTextChanged" />
                             </Grid>
-                            <Grid Margin="0,6,0,0">
+                            <Grid x:Name="SweepEndRow" Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />
                                     <ColumnDefinition Width="*" />
@@ -202,7 +207,7 @@
                                 <Label Content="End (Hz)" />
                                 <TextBox Grid.Column="1" x:Name="SweepEndBox" Text="1000" TextChanged="OnParameterTextChanged" />
                             </Grid>
-                            <Grid Margin="0,6,0,0">
+                            <Grid x:Name="SweepPeriodRow" Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />
                                     <ColumnDefinition Width="*" />
@@ -219,7 +224,21 @@
                                 <ComboBox Grid.Column="1" x:Name="SweepModeCombo" SelectionChanged="OnParameterSelectionChanged">
                                     <ComboBoxItem Content="Linear" IsSelected="True" />
                                     <ComboBoxItem Content="Exponential" />
+                                    <ComboBoxItem Content="List (points)" />
                                 </ComboBox>
+                            </Grid>
+                            <Grid x:Name="SweepListRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="90" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="List (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="SweepListBox" Text="100, 200, 400"
+                                         TextChanged="OnParameterTextChanged"
+                                         ToolTip="Frequencies, comma or space separated" />
+                                <TextBox Grid.Column="2" Margin="6,0,0,0" x:Name="SweepDwellBox" Text="0.05"
+                                         TextChanged="OnParameterTextChanged" ToolTip="Dwell per point (s)" />
                             </Grid>
                         </StackPanel>
 
@@ -254,21 +273,45 @@
                                 <Label Content="Carrier amp" />
                                 <TextBox Grid.Column="1" x:Name="CarrierAmpBox" Text="1" TextChanged="OnParameterTextChanged" />
                             </Grid>
-                            <Grid Margin="0,6,0,0">
+                            <Grid x:Name="DepthRow" Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Label Content="Depth (AM)" />
+                                <Label Content="Depth (AM/ASK)" />
                                 <TextBox Grid.Column="1" x:Name="DepthBox" Text="0.5" TextChanged="OnParameterTextChanged" />
                             </Grid>
-                            <Grid Margin="0,6,0,0">
+                            <Grid x:Name="DeviationRow" Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Label Content="Deviation (FM Hz)" />
                                 <TextBox Grid.Column="1" x:Name="DeviationBox" Text="100" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid x:Name="MarkRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Mark (FSK Hz)" />
+                                <TextBox Grid.Column="1" x:Name="MarkBox" Text="1000" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid x:Name="PhaseDevRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Phase dev (PM &#176;)" />
+                                <TextBox Grid.Column="1" x:Name="PhaseDevBox" Text="90" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid x:Name="SumWeightRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Sum weight" />
+                                <TextBox Grid.Column="1" x:Name="SumWeightBox" Text="0.5" TextChanged="OnParameterTextChanged" />
                             </Grid>
                             <Grid Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>

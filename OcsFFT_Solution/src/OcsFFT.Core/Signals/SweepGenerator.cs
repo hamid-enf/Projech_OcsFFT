@@ -19,7 +19,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>f(t) = f0 + (f1 - f0) · (t / T)</summary>
         Linear,
         /// <summary>f(t) = f0 · (f1 / f0)^(t / T)</summary>
-        Exponential
+        Exponential,
+        /// <summary>A table of frequencies, one dwell per point (R157;
+        /// ListSweepGenerator — phase-continuous across the steps).</summary>
+        List
     }
 
     public sealed class SweepGenerator : ISampleSource

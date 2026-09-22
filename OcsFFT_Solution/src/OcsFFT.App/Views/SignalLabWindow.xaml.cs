@@ -193,7 +193,10 @@ namespace Enf.OcsFFT.App.Views
                     SweepStartBox.Text = Num(recipe.SweepStartHz);
                     SweepEndBox.Text = Num(recipe.SweepEndHz);
                     SweepPeriodBox.Text = Num(recipe.SweepPeriodSec);
-                    SweepModeCombo.SelectedIndex = recipe.SweepMode == SweepMode.Exponential ? 1 : 0;
+                    SweepModeCombo.SelectedIndex = recipe.SweepMode == SweepMode.Exponential ? 1
+                        : recipe.SweepMode == SweepMode.List ? 2 : 0;
+                    SweepListBox.Text = FormatTable(recipe.SweepListHz);
+                    SweepDwellBox.Text = Num(recipe.SweepDwellSec);
                     break;
 
                 case SignalRecipeKind.Arbitrary:
@@ -202,10 +205,18 @@ namespace Enf.OcsFFT.App.Views
 
                 case SignalRecipeKind.Am:
                 case SignalRecipeKind.Fm:
+                case SignalRecipeKind.Pm:
+                case SignalRecipeKind.Fsk:
+                case SignalRecipeKind.Bpsk:
+                case SignalRecipeKind.Ask:
+                case SignalRecipeKind.Sum:
                     CarrierBox.Text = Num(recipe.CarrierHz);
                     CarrierAmpBox.Text = Num(recipe.CarrierAmplitude);
                     DepthBox.Text = Num(recipe.Depth);
                     DeviationBox.Text = Num(recipe.DeviationHz);
+                    MarkBox.Text = Num(recipe.MarkHz);
+                    PhaseDevBox.Text = Num(recipe.PhaseDeviationDeg);
+                    SumWeightBox.Text = Num(recipe.SumWeight);
                     if (recipe.Modulator != null && recipe.Modulator.Tones.Count > 0)
                     {
                         ModFreqBox.Text = Num(recipe.Modulator.Tones[0].FrequencyHz);
@@ -251,6 +262,11 @@ namespace Enf.OcsFFT.App.Views
                 case SignalRecipeKind.Am: return 3;
                 case SignalRecipeKind.Fm: return 4;
                 case SignalRecipeKind.Pwm: return 5;
+                case SignalRecipeKind.Pm: return 6;
+                case SignalRecipeKind.Fsk: return 7;
+                case SignalRecipeKind.Bpsk: return 8;
+                case SignalRecipeKind.Ask: return 9;
+                case SignalRecipeKind.Sum: return 10;
                 default: return 0;
             }
         }
@@ -299,6 +315,11 @@ namespace Enf.OcsFFT.App.Views
                 case 3: return SignalRecipeKind.Am;
                 case 4: return SignalRecipeKind.Fm;
                 case 5: return SignalRecipeKind.Pwm;
+                case 6: return SignalRecipeKind.Pm;
+                case 7: return SignalRecipeKind.Fsk;
+                case 8: return SignalRecipeKind.Bpsk;
+                case 9: return SignalRecipeKind.Ask;
+                case 10: return SignalRecipeKind.Sum;
                 default: return SignalRecipeKind.Tones;
             }
         }
@@ -315,10 +336,23 @@ namespace Enf.OcsFFT.App.Views
             switch (recipe.Kind)
             {
                 case SignalRecipeKind.Sweep:
-                    recipe.SweepStartHz = Parse(SweepStartBox.Text, 0, ref error, "sweep start");
-                    recipe.SweepEndHz = Parse(SweepEndBox.Text, 0, ref error, "sweep end");
-                    recipe.SweepPeriodSec = Parse(SweepPeriodBox.Text, 0, ref error, "sweep period");
-                    recipe.SweepMode = SweepModeCombo.SelectedIndex == 1 ? SweepMode.Exponential : SweepMode.Linear;
+                    recipe.SweepMode = SweepModeCombo.SelectedIndex == 2 ? SweepMode.List
+                        : SweepModeCombo.SelectedIndex == 1 ? SweepMode.Exponential : SweepMode.Linear;
+                    if (recipe.SweepMode == SweepMode.List)
+                    {
+                        recipe.SweepListHz = ParseTable(SweepListBox.Text);
+                        if (recipe.SweepListHz.Length == 0)
+                        {
+                            error = "Sweep list needs at least one frequency.";
+                        }
+                        recipe.SweepDwellSec = Parse(SweepDwellBox.Text, 0, ref error, "sweep dwell");
+                    }
+                    else
+                    {
+                        recipe.SweepStartHz = Parse(SweepStartBox.Text, 0, ref error, "sweep start");
+                        recipe.SweepEndHz = Parse(SweepEndBox.Text, 0, ref error, "sweep end");
+                        recipe.SweepPeriodSec = Parse(SweepPeriodBox.Text, 0, ref error, "sweep period");
+                    }
                     break;
 
                 case SignalRecipeKind.Arbitrary:
@@ -331,10 +365,18 @@ namespace Enf.OcsFFT.App.Views
 
                 case SignalRecipeKind.Am:
                 case SignalRecipeKind.Fm:
+                case SignalRecipeKind.Pm:
+                case SignalRecipeKind.Fsk:
+                case SignalRecipeKind.Bpsk:
+                case SignalRecipeKind.Ask:
+                case SignalRecipeKind.Sum:
                     recipe.CarrierHz = Parse(CarrierBox.Text, 0, ref error, "carrier");
                     recipe.CarrierAmplitude = Parse(CarrierAmpBox.Text, 1, ref error, "carrier amplitude");
                     recipe.Depth = Parse(DepthBox.Text, 0, ref error, "depth");
                     recipe.DeviationHz = Parse(DeviationBox.Text, 0, ref error, "deviation");
+                    recipe.MarkHz = Parse(MarkBox.Text, 0, ref error, "FSK mark");
+                    recipe.PhaseDeviationDeg = Parse(PhaseDevBox.Text, 0, ref error, "phase deviation");
+                    recipe.SumWeight = Parse(SumWeightBox.Text, 0.5, ref error, "sum weight");
                     var modulator = new SignalRecipe();
                     modulator.Kind = SignalRecipeKind.Tones;
                     modulator.SampleRateHz = recipe.SampleRateHz;
@@ -937,10 +979,42 @@ namespace Enf.OcsFFT.App.Views
             TonesPanel.Visibility = kind == SignalRecipeKind.Tones ? Visibility.Visible : Visibility.Collapsed;
             SweepPanel.Visibility = kind == SignalRecipeKind.Sweep ? Visibility.Visible : Visibility.Collapsed;
             ArbPanel.Visibility = kind == SignalRecipeKind.Arbitrary ? Visibility.Visible : Visibility.Collapsed;
-            ModPanel.Visibility = (kind == SignalRecipeKind.Am || kind == SignalRecipeKind.Fm)
-                ? Visibility.Visible : Visibility.Collapsed;
+            // R157: the whole modulation family shares the panel; each kind
+            // shows only the rows it uses (honest UI - no dead fields).
+            bool modFamily = kind == SignalRecipeKind.Am || kind == SignalRecipeKind.Fm
+                || kind == SignalRecipeKind.Pm || kind == SignalRecipeKind.Fsk
+                || kind == SignalRecipeKind.Bpsk || kind == SignalRecipeKind.Ask
+                || kind == SignalRecipeKind.Sum;
+            ModPanel.Visibility = modFamily ? Visibility.Visible : Visibility.Collapsed;
+            UpdateModRowVisibility(kind);
+            UpdateSweepModeRows();
             PwmPanel.Visibility = kind == SignalRecipeKind.Pwm ? Visibility.Visible : Visibility.Collapsed;
             UpdateValidation();
+        }
+
+        /// <summary>R157: per-kind row visibility in the shared modulation
+        /// panel - only the fields the selected kind actually uses.</summary>
+        private void UpdateModRowVisibility(SignalRecipeKind kind)
+        {
+            if (DepthRow == null) return; // during InitializeComponent
+            bool amOrAsk = kind == SignalRecipeKind.Am || kind == SignalRecipeKind.Ask;
+            DepthRow.Visibility = amOrAsk ? Visibility.Visible : Visibility.Collapsed;
+            DeviationRow.Visibility = kind == SignalRecipeKind.Fm ? Visibility.Visible : Visibility.Collapsed;
+            MarkRow.Visibility = kind == SignalRecipeKind.Fsk ? Visibility.Visible : Visibility.Collapsed;
+            PhaseDevRow.Visibility = kind == SignalRecipeKind.Pm ? Visibility.Visible : Visibility.Collapsed;
+            SumWeightRow.Visibility = kind == SignalRecipeKind.Sum ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>R157: the sweep panel switches between start/end/period
+        /// (chirp) and the frequency list + dwell (list sweep).</summary>
+        private void UpdateSweepModeRows()
+        {
+            if (SweepListRow == null) return; // during InitializeComponent
+            bool list = SweepModeCombo.SelectedIndex == 2;
+            SweepListRow.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
+            SweepStartRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
+            SweepEndRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
+            SweepPeriodRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void OnParameterTextChanged(object sender, TextChangedEventArgs e)
@@ -953,6 +1027,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnParameterSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ValidationText == null) return; // during InitializeComponent
+            UpdateSweepModeRows();
             UpdateValidation();
         }
 

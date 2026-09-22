@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R156 (E4.7 CAN from lanes: the wire-level bridge)
+## Current card — R157 (E4.7 the modulation family + list sweep)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1702**/0" (21 new checks: PM cos-formula + dev-0, CPFSK frequency windows + phase-integral formula match, BPSK π anti-symmetry, ASK OOK exact zeros + depth-0.5 RMS, Sum sample-exact, list-sweep windows/loop/chunk/defensive-copy, PM chunk continuity, 4 honest refusals, recipe round-trip + describe goldens + validate rejections + factory) |
+| 2 | Workbench → Signal Lab → Kind = **PM (phase mod.)** → Carrier 1000, Carrier amp 1, Phase dev 90, Mod freq 10 → **Preview** | The panel shows ONLY carrier/amp/phase-dev/mod rows (no dead fields); the preview is a carrier bent ±90° at 10 Hz |
+| 3 | Kind = **FSK (2-frequency)** → Carrier (space) 100, Mark 1000, Mod freq 10 → **Preview** | The two-frequency keyed signal (phase-continuous — no clicks at the shifts) |
+| 4 | Kind = **ASK (amplitude key)** → Carrier 1000, Depth 1 → **Preview** | OOK — the carrier switches fully on/off at the modulator rate |
+| 5 | Kind = **Sum (carrier + signal)** → Carrier 1000, Sum weight 0.5 → **Preview** | The carrier plus half of the modulator tone |
+| 6 | Kind = **Sweep (chirp)** → Mode = **List (points)** → List `100, 200, 400`, Dwell 0.05 → **Preview** | Start/End/Period rows HIDE, the List + Dwell row appears; the preview steps 100→200→400 Hz, phase-continuous, looping |
+
+## Previous card — R156 (E4.7 CAN from lanes: the wire-level bridge)
 
 | # | Action | Expected |
 |---|--------|----------|

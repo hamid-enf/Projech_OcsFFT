@@ -14137,6 +14137,368 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R157): the modulation family (PM/FSK/BPSK/ASK/Sum on the
+    // recipe engine - arbitrary sub-recipe modulators, the roadmap's
+    // creative angle vs the competitors' fixed shape lists) + the
+    // phase-continuous LIST sweep. Goldens are the Python mirror's
+    // output, computed BEFORE the code (mirror_r157.py - which first
+    // caught two of its own fixture bugs: a stateless square modulator
+    // that restarted at index 0 on every chunk, and an unwrapped-phase
+    // reference that broke its own formula match at 1e-12). House style:
+    // property checks with tolerance bands, exact checks where the math
+    // is exact, and formula re-implementation for the phase engines (the
+    // R155b lesson: the test is a second implementation).
+    // ====================================================================
+
+    internal static class ModulationFamilyTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Signal modulation family + list sweep (E4.7)");
+
+            const double fs = 10000;
+
+            // ---- PM -----------------------------------------------------------
+            var pm90 = ModulatedSignal.Pm(10000, 100, 1,
+                new ArbitrarySignal(new double[] { 1 }, 10000, true), 90);
+            double[] pmOut = pm90.Generate(1000);
+            double pmDiff = 0;
+            for (int i = 0; i < pmOut.Length; i++)
+            {
+                double want = Math.Sin(2.0 * Math.PI * 100.0 * (i + 1) / fs + Math.PI / 2.0);
+                double diff = Math.Abs(pmOut[i] - want);
+                if (diff > pmDiff) pmDiff = diff;
+            }
+            SelfTest.Check(pmDiff < 1e-9,
+                "pm: dev 90 deg + constant +1 -> exactly cos(2*pi*f*t) (formula re-implementation, max diff "
+                + pmDiff.ToString("E2") + ")");
+            var pm0 = ModulatedSignal.Pm(10000, 100, 1,
+                new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1), 0);
+            SelfTest.Check(Math.Abs(Rms(pm0.Generate(1000)) - 1.0 / Math.Sqrt(2)) < 0.001,
+                "pm: deviation 0 == pure carrier RMS (the modulator is ignored)");
+
+            // ---- FSK (CPFSK) ----------------------------------------------------
+            var fsk = ModulatedSignal.Fsk(10000, 100, 300, 1,
+                new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1));
+            double[] fskOut = fsk.Generate(1000);
+            int markCycles = CountRisingEdges(Slice(fskOut, 0, 500));
+            int spaceCycles = CountRisingEdges(Slice(fskOut, 500, 1000));
+            SelfTest.Check(markCycles >= 14 && markCycles <= 16
+                && spaceCycles >= 4 && spaceCycles <= 6,
+                "fsk: square modulator (mark first half) -> ~15 cycles at 300 Hz, ~5 at 100 Hz (the selected frequency is on the wire): "
+                + markCycles + "/" + spaceCycles);
+            // CPFSK: the phase integrates the selected frequency - the test-side
+            // second implementation (a phase jump anywhere breaks the match)
+            var fsk2 = ModulatedSignal.Fsk(10000, 100, 300, 1,
+                new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1));
+            double[] fsk2Out = fsk2.Generate(1000);
+            double[] squareRef = new SignalGenerator(10000,
+                new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1).Generate(1000);
+            double phase = 0;
+            double fskDiff = 0;
+            for (int i = 0; i < 1000; i++)
+            {
+                double f = squareRef[i] >= 0 ? 300.0 : 100.0;
+                phase += 2.0 * Math.PI * f / fs;
+                phase -= 2.0 * Math.PI * Math.Floor(phase / (2.0 * Math.PI));
+                double diff = Math.Abs(fsk2Out[i] - Math.Sin(phase));
+                if (diff > fskDiff) fskDiff = diff;
+            }
+            SelfTest.Check(fskDiff < 1e-9,
+                "fsk: CPFSK - the phase integrates the selected frequency and never jumps (formula match "
+                + fskDiff.ToString("E2") + ")");
+
+            // ---- BPSK -------------------------------------------------------------
+            var bpsk = ModulatedSignal.Bpsk(10000, 100, 1,
+                new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1));
+            double[] bpOut = bpsk.Generate(1000);
+            double anti = 0;
+            for (int i = 0; i < 500; i++)
+            {
+                double diff = Math.Abs(bpOut[i] + bpOut[i + 500]);
+                if (diff > anti) anti = diff;
+            }
+            SelfTest.Check(anti < 1e-9,
+                "bpsk: 5 carrier cycles per bit -> the second bit is the exact negation of the first (pi shift, anti-symmetry "
+                + anti.ToString("E2") + ")");
+
+            // ---- ASK -----------------------------------------------------------------
+            var ook = ModulatedSignal.Ask(10000, 100, 1,
+                new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1), 1);
+            double[] ookOut = ook.Generate(1000);
+            bool lowZero = true;
+            for (int i = 500; i < 1000; i++)
+            {
+                if (ookOut[i] != 0.0) { lowZero = false; break; }
+            }
+            SelfTest.Check(lowZero,
+                "ask: depth 1 (OOK) - the low half is EXACTLY zero");
+            SelfTest.Check(Math.Abs(Rms(Slice(ookOut, 0, 500)) - 1.0 / Math.Sqrt(2)) < 0.001,
+                "ask: depth 1 (OOK) - the high half is the full carrier");
+            var askHalf = ModulatedSignal.Ask(10000, 100, 1,
+                new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1), 0.5);
+            double askRms = Rms(askHalf.Generate(1000));
+            SelfTest.Check(Math.Abs(askRms - Math.Sqrt(0.3125)) < 0.01,
+                "ask: depth 0.5 - high half A, low half 0.5A -> RMS = sqrt((0.5+0.125)/2) = 0.5590: " + askRms.ToString("F4"));
+
+            // ---- Sum --------------------------------------------------------------------
+            var sum = new SumSignal(10000, 100, 1,
+                new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1), 0.5);
+            double[] sumOut = sum.Generate(1000);
+            double[] sumSquare = new SignalGenerator(10000,
+                new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1).Generate(1000);
+            double sumDiff = 0;
+            for (int i = 0; i < 1000; i++)
+            {
+                double want = Math.Sin(2.0 * Math.PI * 100.0 * (i + 1) / fs) + 0.5 * sumSquare[i];
+                double diff = Math.Abs(sumOut[i] - want);
+                if (diff > sumDiff) sumDiff = diff;
+            }
+            SelfTest.Check(sumDiff < 1e-9,
+                "sum: carrier sine + 0.5x square, sample-exact (formula match " + sumDiff.ToString("E2") + ")");
+
+            // ---- list sweep -----------------------------------------------------------------
+            var list = new ListSweepGenerator(10000, new[] { 100.0, 200.0, 400.0 }, 0.05, 1, 0);
+            double[] listOut = list.Generate(2000);
+            int w0 = CountRisingEdges(Slice(listOut, 0, 500));
+            int w1 = CountRisingEdges(Slice(listOut, 500, 1000));
+            int w2 = CountRisingEdges(Slice(listOut, 1000, 1500));
+            int w3 = CountRisingEdges(Slice(listOut, 1500, 2000));
+            SelfTest.Check(w0 >= 4 && w0 <= 6 && w1 >= 9 && w1 <= 11 && w2 >= 19 && w2 <= 21
+                && w3 >= 4 && w3 <= 6,
+                "list sweep: [100, 200, 400] x 0.05 s -> ~5/10/20 cycles per window, then the list LOOPS (~5 again): "
+                + w0 + "/" + w1 + "/" + w2 + "/" + w3);
+            var listA = new ListSweepGenerator(10000, new[] { 100.0, 200.0, 400.0 }, 0.05, 1, 0);
+            double[] oneChunk = listA.Generate(2000);
+            var listB = new ListSweepGenerator(10000, new[] { 100.0, 200.0, 400.0 }, 0.05, 1, 0);
+            double[] twoChunks = new double[2000];
+            double[] first = listB.Generate(700);
+            double[] rest = listB.Generate(1300);
+            for (int i = 0; i < first.Length; i++) twoChunks[i] = first[i];
+            for (int i = 0; i < rest.Length; i++) twoChunks[700 + i] = rest[i];
+            bool listChunkOk = true;
+            for (int i = 0; i < 2000; i++)
+            {
+                if (oneChunk[i] != twoChunks[i]) { listChunkOk = false; break; }
+            }
+            SelfTest.Check(listChunkOk,
+                "list sweep: deterministic + chunk-continuous (700+1300 == 2000, exact)");
+            double[] mutable = { 100.0, 200.0, 400.0 };
+            var protect = new ListSweepGenerator(10000, mutable, 0.05, 1, 0);
+            double before = protect.Generate(10)[9];
+            mutable[2] = 999.0;
+            SelfTest.Check(protect.Generate(10)[9] == before,
+                "list sweep: the frequency table is defensively copied (mutation cannot reach the source)");
+
+            // ---- PM chunk continuity ------------------------------------------------------------
+            var pmA = ModulatedSignal.Pm(10000, 100, 1,
+                new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1), 45);
+            double[] pmOne = pmA.Generate(1000);
+            var pmB = ModulatedSignal.Pm(10000, 100, 1,
+                new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1), 45);
+            double[] pmTwoA = pmB.Generate(400);
+            double[] pmTwoB = pmB.Generate(600);
+            bool pmChunkOk = true;
+            for (int i = 0; i < 400; i++)
+            {
+                if (pmOne[i] != pmTwoA[i]) { pmChunkOk = false; break; }
+            }
+            for (int i = 0; i < 600; i++)
+            {
+                if (pmOne[400 + i] != pmTwoB[i]) { pmChunkOk = false; break; }
+            }
+            SelfTest.Check(pmChunkOk, "pm: deterministic + chunk-continuous (400+600 == 1000, exact)");
+
+            // ---- the honest refusals --------------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+                { ModulatedSignal.Fsk(10000, 100, 6000, 1, new ArbitrarySignal(new double[] { 1 }, 10000, true)); },
+                "fsk: mark at Nyquist refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+                { ModulatedSignal.Ask(10000, 100, 1, new ArbitrarySignal(new double[] { 1 }, 10000, true), 1.5); },
+                "ask: depth 1.5 refused");
+            SelfTest.CheckThrows<ArgumentNullException>(delegate
+                { new SumSignal(10000, 100, 1, null, 0.5); },
+                "sum: null second signal refused");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+                { new ListSweepGenerator(10000, new double[0], 0.05, 1, 0); },
+                "list sweep: empty list refused");
+
+            // ---- the recipe layer: round-trip + describe + validate + factory ----------
+            var family = new List<SignalRecipe>();
+            var pmRecipe = new SignalRecipe();
+            pmRecipe.Kind = SignalRecipeKind.Pm;
+            pmRecipe.SampleRateHz = 48000;
+            pmRecipe.CarrierHz = 1000;
+            pmRecipe.CarrierAmplitude = 1;
+            pmRecipe.PhaseDeviationDeg = 90;
+            pmRecipe.Modulator = SimpleToneRecipe(48000, 10);
+            family.Add(pmRecipe);
+            var fskRecipe = new SignalRecipe();
+            fskRecipe.Kind = SignalRecipeKind.Fsk;
+            fskRecipe.SampleRateHz = 48000;
+            fskRecipe.CarrierHz = 100;
+            fskRecipe.MarkHz = 1000;
+            fskRecipe.CarrierAmplitude = 1;
+            fskRecipe.Modulator = SimpleToneRecipe(48000, 10);
+            family.Add(fskRecipe);
+            var bpskRecipe = new SignalRecipe();
+            bpskRecipe.Kind = SignalRecipeKind.Bpsk;
+            bpskRecipe.SampleRateHz = 48000;
+            bpskRecipe.CarrierHz = 1000;
+            bpskRecipe.CarrierAmplitude = 1;
+            bpskRecipe.Modulator = SimpleToneRecipe(48000, 10);
+            family.Add(bpskRecipe);
+            var askRecipe = new SignalRecipe();
+            askRecipe.Kind = SignalRecipeKind.Ask;
+            askRecipe.SampleRateHz = 48000;
+            askRecipe.CarrierHz = 1000;
+            askRecipe.CarrierAmplitude = 1;
+            askRecipe.Depth = 1;
+            askRecipe.Modulator = SimpleToneRecipe(48000, 10);
+            family.Add(askRecipe);
+            var sumRecipe = new SignalRecipe();
+            sumRecipe.Kind = SignalRecipeKind.Sum;
+            sumRecipe.SampleRateHz = 48000;
+            sumRecipe.CarrierHz = 1000;
+            sumRecipe.CarrierAmplitude = 1;
+            sumRecipe.SumWeight = 0.5;
+            sumRecipe.Modulator = SimpleToneRecipe(48000, 10);
+            family.Add(sumRecipe);
+            var listRecipe = new SignalRecipe();
+            listRecipe.Kind = SignalRecipeKind.Sweep;
+            listRecipe.SampleRateHz = 48000;
+            listRecipe.SweepMode = SweepMode.List;
+            listRecipe.SweepListHz = new[] { 100.0, 200.0, 400.0 };
+            listRecipe.SweepDwellSec = 0.05;
+            family.Add(listRecipe);
+
+            bool roundTripOk = true;
+            string roundTripDetail = "";
+            foreach (SignalRecipe recipe in family)
+            {
+                SignalRecipe back = SignalRecipe.FromDict(recipe.ToDict());
+                if (back.Kind != recipe.Kind
+                    || back.CarrierHz != recipe.CarrierHz
+                    || back.MarkHz != recipe.MarkHz
+                    || back.PhaseDeviationDeg != recipe.PhaseDeviationDeg
+                    || back.SumWeight != recipe.SumWeight
+                    || back.SweepDwellSec != recipe.SweepDwellSec
+                    || back.SweepListHz.Length != recipe.SweepListHz.Length)
+                {
+                    roundTripOk = false;
+                    roundTripDetail = recipe.Kind.ToString();
+                    break;
+                }
+                for (int i = 0; i < recipe.SweepListHz.Length; i++)
+                {
+                    if (back.SweepListHz[i] != recipe.SweepListHz[i]) { roundTripOk = false; }
+                }
+                if (recipe.Modulator != null
+                    && (back.Modulator == null || back.Modulator.Tones.Count != 1))
+                {
+                    roundTripOk = false;
+                }
+            }
+            SelfTest.Check(roundTripOk,
+                "recipe round-trip: pm/fsk/bpsk/ask/sum/sweep-list survive ToDict->FromDict with every new field",
+                roundTripDetail);
+            SelfTest.Check(pmRecipe.Describe() == "PM 1000 Hz carrier, \u00b190\u00b0 @ 48000 Hz"
+                && fskRecipe.Describe() == "FSK 100/1000 Hz @ 48000 Hz"
+                && bpskRecipe.Describe() == "BPSK 1000 Hz carrier @ 48000 Hz"
+                && askRecipe.Describe() == "ASK 1000 Hz carrier, depth 1 @ 48000 Hz"
+                && sumRecipe.Describe() == "Sum 1000 Hz carrier + 0.5x signal @ 48000 Hz"
+                && listRecipe.Describe() == "Sweep list 3 points, 0.05 s dwell @ 48000 Hz",
+                "recipe describe: the exact goldens for the new kinds (pm "
+                + pmRecipe.Describe() + " | " + listRecipe.Describe() + ")");
+
+            var noModulator = new SignalRecipe();
+            noModulator.Kind = SignalRecipeKind.Pm;
+            noModulator.SampleRateHz = 48000;
+            noModulator.CarrierHz = 1000;
+            var badMark = new SignalRecipe();
+            badMark.Kind = SignalRecipeKind.Fsk;
+            badMark.SampleRateHz = 48000;
+            badMark.CarrierHz = 100;
+            badMark.MarkHz = 30000;
+            badMark.Modulator = SimpleToneRecipe(48000, 10);
+            var badDepth = new SignalRecipe();
+            badDepth.Kind = SignalRecipeKind.Ask;
+            badDepth.SampleRateHz = 48000;
+            badDepth.CarrierHz = 1000;
+            badDepth.Depth = 1.5;
+            badDepth.Modulator = SimpleToneRecipe(48000, 10);
+            var badWeight = new SignalRecipe();
+            badWeight.Kind = SignalRecipeKind.Sum;
+            badWeight.SampleRateHz = 48000;
+            badWeight.CarrierHz = 1000;
+            badWeight.SumWeight = -1;
+            badWeight.Modulator = SimpleToneRecipe(48000, 10);
+            var emptyList = new SignalRecipe();
+            emptyList.Kind = SignalRecipeKind.Sweep;
+            emptyList.SampleRateHz = 48000;
+            emptyList.SweepMode = SweepMode.List;
+            emptyList.SweepDwellSec = 0.05;
+            var zeroDwell = new SignalRecipe();
+            zeroDwell.Kind = SignalRecipeKind.Sweep;
+            zeroDwell.SampleRateHz = 48000;
+            zeroDwell.SweepMode = SweepMode.List;
+            zeroDwell.SweepListHz = new[] { 100.0 };
+            SelfTest.Check(noModulator.Validate() != null
+                && badMark.Validate() != null
+                && badDepth.Validate() != null
+                && badWeight.Validate() != null
+                && emptyList.Validate() != null
+                && zeroDwell.Validate() != null,
+                "recipe validate: the honest rejections (no modulator, FSK mark at Nyquist, ASK depth 1.5, negative sum weight, empty list, zero dwell)");
+            bool factoryOk = true;
+            string factoryDetail = "";
+            foreach (SignalRecipe recipe in family)
+            {
+                if (recipe.Validate() != null) { factoryOk = false; factoryDetail = "validation"; break; }
+                ISampleSource source = SignalFactory.Create(recipe);
+                if (source.Generate(32).Length != 32) { factoryOk = false; factoryDetail = recipe.Kind.ToString(); }
+            }
+            SelfTest.Check(factoryOk,
+                "recipe factory: every new kind builds and generates (polymorphic ISampleSource)",
+                factoryDetail);
+        }
+
+        private static SignalRecipe SimpleToneRecipe(double sampleRateHz, double toneHz)
+        {
+            var recipe = new SignalRecipe();
+            recipe.Kind = SignalRecipeKind.Tones;
+            recipe.SampleRateHz = sampleRateHz;
+            recipe.Tones.Add(new ToneRecipe { FrequencyHz = toneHz, Amplitude = 1 });
+            return recipe;
+        }
+
+        private static double Rms(double[] x)
+        {
+            double acc = 0;
+            foreach (double v in x) { acc += v * v; }
+            return Math.Sqrt(acc / x.Length);
+        }
+
+        private static int CountRisingEdges(double[] x)
+        {
+            int count = 0;
+            for (int i = 1; i < x.Length; i++)
+            {
+                if (x[i - 1] <= 0 && x[i] > 0) count++;
+            }
+            return count;
+        }
+
+        private static double[] Slice(double[] x, int start, int end)
+        {
+            var part = new double[end - start];
+            for (int i = 0; i < part.Length; i++) part[i] = x[start + i];
+            return part;
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz

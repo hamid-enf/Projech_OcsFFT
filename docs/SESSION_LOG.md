@@ -3391,6 +3391,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.221 — 2026-09-22 — "R157: the modulation family — arbitrary sub-recipe modulators"
+
+**ENF's machine:** green **1681/0** on R156 — exactly the predicted number. "خب اکی هست / ادامه" → R157 per the roadmap. **Process event:** the FOURTH sandbox reset hit at round start (the documented signature: the repo replaced by the original upload archives, .git at adb46fd) — recovered zero-loss in one fetch + checkout -B back to 9a9ea08; every golden lives in the shipped tests, so nothing else was needed.
+
+**Done — R157 (G1 + G4).** The roadmap's creative angle made real: the competitor siggens modulate by fixed shape lists; OURS modulate by arbitrary sub-recipes. `ModulatedSignal` +4 modes — PM (deviation in degrees, the instrument convention; dev 90° + constant +1 is EXACTLY the cosine, formula-pinned in the mirror at 9.6e-14), FSK (CPFSK: the phase integrates the selected frequency and never jumps — pinned by a full formula re-implementation in both the mirror and the C# test, the R155b "second implementation" doctrine), BPSK (the π flip on the modulator's sign; 5-carrier-cycles-per-bit anti-symmetry pinned at 5e-14), ASK (depth 1 = OOK with EXACT zeros in the low half; depth 0.5 RMS = √0.3125 = 0.5590) — AM/FM byte-behaviour untouched (the rewrite keeps their expressions identical). `SumSignal` — the "Sum" feature every competitor has, ours adds ANY sub-recipe: carrier + weight·m(t), sample-exact. `ListSweepGenerator` — the frequency-list sweep (G4): N points × one dwell, phase-continuous across the steps, looping, table defensively copied. The recipe engine: 5 new kinds + SweepMode.List, full JSON round-trip, Describe goldens, honest Validate rules, factory wiring. UI: the Signal Lab kind combo +5 (the shared panel shows only the used rows — no dead fields), the sweep panel switches chirp↔list fields.
+
+**The mirror caught two of its own fixture bugs** (the signals-round lesson): a STATELESS square modulator that restarted at index 0 on every Generate call — the ISampleSource contract is statefulness across chunks, and the chunk-continuity golden caught it — and an unwrapped-phase reference that broke its own formula match at 1.31e-12 (sin of wrapped vs. unwrapped phase differs at the 1e-12 scale; the C# test wraps identically).
+
+**Battery:** mirror 14/14 · struct_scan 183 files balanced (+2) · static_checks 34/34 · verify71 green (tag → R157) · check count 1495 → **1516** (ModulationFamilyTests 21). **Expected: 1702/0** (1681 + 21).
+
+**NEXT:** R158 — the spectrum markers (the scope-suite scan gaps), then R159 (sequence/burst).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
