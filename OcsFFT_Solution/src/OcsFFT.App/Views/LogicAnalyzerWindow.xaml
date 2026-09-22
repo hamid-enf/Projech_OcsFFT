@@ -37,6 +37,7 @@
                         <ComboBoxItem Content="Modbus RTU demo (query + response, D0)" />
                         <ComboBoxItem Content="LIN demo (frame id 0x10, D0)" />
                         <ComboBoxItem Content="1-Wire demo (read ROM, DS18B20, D0)" />
+                        <ComboBoxItem Content="CAN demo (frame 0x123, 8 bytes, D0)" />
                     </ComboBox>
 
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="14,0,6,0" />

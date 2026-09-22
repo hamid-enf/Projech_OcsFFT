@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly IDecoder[] _decoders =
             { new ActivityDecoder(), new UartDecoder(), new I2cDecoder(), new SpiDecoder(),
               new ModbusRtuDecoder(), new ModbusAsciiDecoder(), new ParallelBusDecoder(),
-              new LinDecoder(), new OneWireDecoder() };
+              new LinDecoder(), new OneWireDecoder(), new CanWireDecoder() };
         private readonly ComboBox[] _triggerQualifiers = new ComboBox[ChannelCatalog.DigitalInputCount];
         // R80 (stage 7.4): the FULL decoded row set + the filtered/visible
         // subset (table<->chart sync + filter + export).
@@ -211,6 +211,17 @@ namespace Enf.OcsFFT.App.Views
                     sourceName = "1-Wire demo \u2014 read ROM (DS18B20 family) on D0";
                     DecoderCombo.SelectedIndex = 8;
                     LaneCombo.SelectedIndex = 0;
+                    break;
+                case 10:
+                    // R156 demo: a REAL CAN frame on a raw lane - id
+                    // 0x123, 8 zero bytes (a stuffing workhorse: 14
+                    // stuff bits on the wire), the CRC computed with
+                    // CanWire.Crc15, acked, 125 kbit/s on D0.
+                    words = BuildCanDemo(depth);
+                    sourceName = "CAN demo \u2014 frame 0x123, 8 bytes, D0";
+                    DecoderCombo.SelectedIndex = 9;
+                    LaneCombo.SelectedIndex = 0;
+                    BaudBox.Text = "125000";
                     break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
@@ -501,10 +512,11 @@ namespace Enf.OcsFFT.App.Views
             // R155: the serial options panel (baud/bits/parity) also feeds the
             // Modbus RTU/ASCII decoders - the shared UART byte engine.
             int serialDecoderIndex = DecoderCombo.SelectedIndex;
-            // R155c: LIN (index 7) takes its baud from the same panel.
+            // R155c: LIN (index 7) and R156: CAN (index 9) take their
+            // baud/bit rate from the same panel.
             bool serialOptions = serialDecoderIndex == 1
                 || serialDecoderIndex == 4 || serialDecoderIndex == 5
-                || serialDecoderIndex == 7;
+                || serialDecoderIndex == 7 || serialDecoderIndex == 9;
             UartOptionsPanel.Visibility =
                 serialOptions ? Visibility.Visible : Visibility.Collapsed;
             SpiOptionsPanel.Visibility =
@@ -612,6 +624,14 @@ namespace Enf.OcsFFT.App.Views
                 if (oneWire != null)
                 {
                     config.MapPin(OneWireDecoder.DioPin, lane);
+                }
+                CanWireDecoder canWire = decoder as CanWireDecoder;
+                if (canWire != null)
+                {
+                    // CAN: the selected lane is the bus; the bit rate
+                    // comes from the serial panel's baud box.
+                    config.MapPin(CanWireDecoder.RxPin, lane);
+                    config.SetOption(CanWireDecoder.BitrateOption, BaudBox.Text.Trim());
                 }
                 ParallelBusDecoder parallelBus = decoder as ParallelBusDecoder;
                 if (parallelBus != null)
@@ -1129,6 +1149,68 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>
+        /// <summary>
+        /// The CAN demo stream (R156): one standard data frame on a
+        /// raw lane - id 0x123, 8 zero bytes (the stuffing
+        /// workhorse: 14 stuff bits on the wire), the CRC computed
+        /// with CanWire.Crc15, acked, at 125 kbit/s (8 samples per
+        /// bit at 1 MS/s).
+        /// </summary>
+        private static uint[] BuildCanDemo(int depth)
+        {
+            var frame = new List<int> { 0 };                   // SOF
+            AppendDemoBits(frame, 0x123, 11);                 // id
+            frame.Add(0);                                     // RTR
+            frame.Add(0);                                     // IDE
+            frame.Add(0);                                     // r0
+            AppendDemoBits(frame, 8, 4);                      // DLC
+            for (int i = 0; i < 8; i++) AppendDemoBits(frame, 0x00, 8);
+            AppendDemoBits(frame, CanWire.Crc15(frame), 15);  // CRC
+            // the transmitter: after 5 identical bits insert the
+            // complement (SOF..CRC sequence)
+            var stuffed = new List<int>();
+            int run = 0;
+            int last = -1;
+            foreach (int bit in frame)
+            {
+                if (run == 5)
+                {
+                    stuffed.Add(1 - last);
+                    run = 0;
+                }
+                stuffed.Add(bit);
+                if (bit == last) run++;
+                else { run = 1; last = bit; }
+            }
+            // the fixed-form tail (never stuffed): CRC delimiter,
+            // ACK (acked), ACK delimiter, EOF, intermission
+            stuffed.Add(1);
+            stuffed.Add(0);
+            stuffed.Add(1);
+            for (int i = 0; i < 10; i++) stuffed.Add(1);
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            foreach (int bit in stuffed)
+            {
+                for (int r = 0; r < 8; r++) levels.Add(bit);
+            }
+            int total = Math.Max(depth, levels.Count + 100);
+            var words = new uint[total];
+            for (int s = 0; s < total; s++)
+            {
+                words[s] = (s >= levels.Count || levels[s] == 1) ? 1u : 0u;
+            }
+            return words;
+        }
+
+        private static void AppendDemoBits(List<int> bits, int value, int width)
+        {
+            for (int i = width - 1; i >= 0; i--)
+            {
+                bits.Add((value >> i) & 1);
+            }
+        }
+
         /// <summary>
         /// The LIN demo stream (R155c): one frame at the classic 19200
         /// baud - a 13-bit-time break, the delimiter, sync 0x55, PID

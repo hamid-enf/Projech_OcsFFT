@@ -13818,6 +13818,325 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R156): CAN FROM LANES - the wire-level bridge tests. The CAN
+    // pack's symbolic side (DBC -> physical values -> events) already
+    // existed; this is the WIRE: a raw lane capture -> frames. Goldens
+    // are the Python mirror's output, computed BEFORE the code
+    // (mirror_r156.py - which first caught a real engine bug: the SOF
+    // bit was never consumed, shifting every field by one; and three of
+    // its own fixture bugs: a flip index that hit the SOF, a falsy-zero
+    // EOF break, and the ext-id padding). Rows are checked as
+    // (kind, text) - the R155b lesson.
+    // ====================================================================
+
+    internal static class CanWireTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("CAN from lanes - the wire-level bridge (E4.7)");
+
+            const double fs = 1000000.0;
+            const long bitrate = 125000;
+            const int lanes = 16;
+
+            // ---- the algorithm anchors ----------------------------------------
+            var checkBits = new List<int>();
+            byte[] checkBytes = System.Text.Encoding.ASCII.GetBytes("123456789");
+            foreach (byte b in checkBytes)
+            {
+                for (int i = 7; i >= 0; i--) checkBits.Add((b >> i) & 1);
+            }
+            SelfTest.Check(CanWire.Crc15(checkBits) == 0x059E,
+                "can crc15: the RevEng catalogue check value - '123456789' -> 0x059E (poly 0x4599, init 0, MSB-first, no reflect, no xorout)");
+            int goldenCrc = CanWire.Crc15(FrameFields(0x123, false, false, 8, new int[8]));
+            SelfTest.Check(goldenCrc == 0x044E,
+                "can crc15: the golden frame's CRC (std 0x123, 8 zero bytes) = 0x044E");
+
+            // ---- the golden std frame (the stuffing workhorse) -----------------
+            var can = new CanWireDecoder();
+            var golden = new CanFixture { Id = 0x123, Dlc = 8, Data = new int[8] };
+            DecoderResult goldenResult = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { golden }), fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(goldenResult.Error == null && goldenResult.Rows.Count == 1
+                && goldenResult.Rows[0].Kind == "can"
+                && goldenResult.Rows[0].Text == "CAN 0x123 std \u00b7 8 data bytes (00 00 00 00 00 00 00 00) \u00b7 CRC OK \u00b7 ACK",
+                "can golden: std 0x123, 8 zero bytes - a stuffing workhorse (14 stuff bits on the wire) -> one OK row with the payload",
+                goldenResult.Error ?? ("rows " + goldenResult.Rows.Count));
+            SelfTest.Check(goldenResult.Rows[0].StartSeconds == 100e-6
+                && goldenResult.Rows[0].EndSeconds == 0.001074,
+                "can golden: the span runs from the SOF (100 us in) to the last EOF bit (0.001074 s)");
+
+            // ---- extended + remote ----------------------------------------------
+            var ext = new CanFixture { Id = 0x1ABCDE, Ext = true, Dlc = 2, Data = new[] { 0xFF, 0x00 } };
+            DecoderResult extResult = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { ext }), fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(extResult.Error == null && extResult.Rows.Count == 1
+                && extResult.Rows[0].Kind == "can"
+                && extResult.Rows[0].Text == "CAN 0x001ABCDE ext \u00b7 2 data bytes (FF 00) \u00b7 CRC OK \u00b7 ACK",
+                "can extended: id 0x1ABCDE (SRR + IDE + 18 id bits) -> one OK row (ext ids always print as 8 hex digits)",
+                extResult.Error ?? extResult.Rows[0].Text);
+            var remote = new CanFixture { Id = 0x7FF, Rtr = true, Dlc = 8 };
+            DecoderResult remoteResult = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { remote }), fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(remoteResult.Error == null && remoteResult.Rows.Count == 1
+                && remoteResult.Rows[0].Text == "CAN 0x7FF std remote \u00b7 DLC 8 \u00b7 CRC OK \u00b7 ACK",
+                "can remote: RTR set, DLC 8 - the wire has NO payload -> one OK row showing the requested length",
+                remoteResult.Error ?? remoteResult.Rows[0].Text);
+
+            // ---- two frames back-to-back -----------------------------------------
+            var first = new CanFixture { Id = 0x2A5, Dlc = 2, Data = new[] { 0xAA, 0x55 } };
+            var second = new CanFixture { Id = 0x2A6, Dlc = 1, Data = new[] { 0x3C } };
+            DecoderResult pair = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { first, second }), fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(pair.Error == null && pair.Rows.Count == 2
+                && pair.Rows[0].Kind == "can" && pair.Rows[1].Kind == "can"
+                && pair.Rows[0].StartSeconds < pair.Rows[1].StartSeconds,
+                "can back-to-back: two frames through one EOF + intermission -> two OK rows, ordered spans");
+
+            // ---- the error paths ---------------------------------------------------
+            var badCrc = new CanFixture { Id = 0x123, Dlc = 8, Data = new int[8],
+                CrcOverride = goldenCrc ^ 0x0001 };
+            DecoderResult crcResult = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { badCrc }), fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(crcResult.Error == null && crcResult.Rows.Count == 1
+                && crcResult.Rows[0].Kind == "error"
+                && crcResult.Rows[0].Text == "CAN 0x123 std \u00b7 8 data bytes (00 00 00 00 00 00 00 00) \u00b7 CRC error (want 0x044E, got 0x044F)",
+                "can crc error: a flipped CRC bit -> want/got, never dropped",
+                crcResult.Error ?? crcResult.Rows[0].Text);
+            var flipStuff = new CanFixture { Id = 0x123, Dlc = 8, Data = new int[8], FlipStuff = 0 };
+            DecoderResult stuffResult = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { flipStuff }), fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(stuffResult.Error == null && stuffResult.Rows.Count == 1
+                && stuffResult.Rows[0].Kind == "error"
+                && stuffResult.Rows[0].Text == "CAN stuff error - the stuff bit at raw bit 21 is not the complement of the 5 before it",
+                "can stuff error: a flipped stuff bit (6 identical on the wire) -> the honest row with the raw bit index",
+                stuffResult.Error ?? stuffResult.Rows[0].Text);
+            var noAck = new CanFixture { Id = 0x123, Dlc = 8, Data = new int[8], Ack = false };
+            DecoderResult noAckResult = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { noAck }), fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(noAckResult.Error == null && noAckResult.Rows.Count == 1
+                && noAckResult.Rows[0].Kind == "error"
+                && noAckResult.Rows[0].Text == "CAN 0x123 std \u00b7 8 data bytes (00 00 00 00 00 00 00 00) \u00b7 CRC OK \u00b7 NO ACK",
+                "can no ack: a recessive ACK slot - nobody answered -> an honest error row",
+                noAckResult.Error ?? noAckResult.Rows[0].Text);
+            var breakEof = new CanFixture { Id = 0x2A5, Dlc = 1, Data = new[] { 0x3C }, BreakEof = 0 };
+            DecoderResult eofResult = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { breakEof }), fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(eofResult.Error == null && eofResult.Rows.Count == 1
+                && eofResult.Rows[0].Kind == "error"
+                && eofResult.Rows[0].Text == "CAN form error - the EOF must be recessive",
+                "can form error: a dominant bit in the EOF -> the honest row",
+                eofResult.Error ?? eofResult.Rows[0].Text);
+            var badDlc = new CanFixture { Id = 0x2A5, Dlc = 15 };
+            DecoderResult dlcResult = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { badDlc }), fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(dlcResult.Error == null && dlcResult.Rows.Count == 1
+                && dlcResult.Rows[0].Text == "CAN DLC 15 is not valid in classic CAN",
+                "can dlc invalid: DLC 15 -> an honest error row (classic CAN is 0..8)",
+                dlcResult.Error ?? dlcResult.Rows[0].Text);
+
+            // ---- incomplete + idle ---------------------------------------------------
+            uint[] fullWire = CanWireLevel(new[] { golden });
+            int cut = 100 + 8 * (1 + 11 + 1 + 1 + 1 + 4) + 8 * 4;
+            var partial = new uint[cut];
+            for (int i = 0; i < cut; i++) partial[i] = fullWire[i];
+            DecoderResult incResult = can.Decode(new LogicCapture(partial, fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(incResult.Error == null && incResult.Rows.Count == 1
+                && incResult.Rows[0].Kind == "error"
+                && incResult.Rows[0].Text == "CAN frame incomplete - the capture ends in the data field",
+                "can incomplete: the capture ends mid-data -> the honest row naming the field",
+                incResult.Error ?? incResult.Rows[0].Text);
+            var quiet = new uint[2000];
+            for (int i = 0; i < quiet.Length; i++) quiet[i] = 1u;
+            DecoderResult idleResult = can.Decode(new LogicCapture(quiet, fs, lanes), CanConfig(bitrate));
+            SelfTest.Check(idleResult.Error == null && idleResult.Rows.Count == 0,
+                "can idle: a quiet bus -> zero rows, no error (the honest empty)");
+
+            // ---- refusals + fuzz -------------------------------------------------------
+            SelfTest.Check(can.Decode(new LogicCapture(CanWireLevel(new[] { golden }), fs, lanes),
+                    CanConfigText("abc")).Error != null
+                && can.Decode(new LogicCapture(CanWireLevel(new[] { golden }), fs, lanes),
+                    new DecoderConfig()).Error != null
+                && can.Decode(new LogicCapture(CanWireLevel(new[] { golden }), fs, lanes),
+                    CanConfigText("600000")).Error != null,
+                "can refusals: a non-numeric bitrate, an unmapped pin, a bitrate faster than half the capture rate (2 samples per bit) -> honest Errors (no throw)");
+            var fuzzRandom = new Random(20260923);
+            int fuzzProblems = 0;
+            for (int round = 0; round < 12; round++)
+            {
+                var words = new uint[4096];
+                for (int i = 0; i < words.Length; i++) words[i] = (uint)fuzzRandom.Next();
+                DecoderResult noise = can.Decode(new LogicCapture(words, fs, lanes), CanConfig(bitrate));
+                if (noise.Error != null) { fuzzProblems++; continue; }
+                foreach (DecoderRow row in noise.Rows)
+                {
+                    if (row.StartSeconds < 0 || row.EndSeconds > words.Length / fs + 1e-9)
+                    {
+                        fuzzProblems++;
+                    }
+                }
+            }
+            SelfTest.Check(fuzzProblems == 0,
+                "can fuzz: 12 random captures - zero errors, every row span inside the capture",
+                fuzzProblems + " problems");
+        }
+
+        // ---- fixtures (the mirror's builders, transcribed 1:1) -----------------
+
+        private sealed class CanFixture
+        {
+            public int Id;
+            public bool Ext;
+            public bool Rtr;
+            public int Dlc;
+            public int[] Data = new int[0];
+            public bool Ack = true;
+            public int CrcOverride = -1;
+            /// <summary>Ordinal into the stuff positions (-1 = none).</summary>
+            public int FlipStuff = -1;
+            /// <summary>EOF bit index to force dominant (-1 = none).</summary>
+            public int BreakEof = -1;
+        }
+
+        private static void AppendBits(List<int> bits, int value, int width)
+        {
+            for (int i = width - 1; i >= 0; i--)
+            {
+                bits.Add((value >> i) & 1);
+            }
+        }
+
+        /// <summary>The UNSTUFFED field bits, SOF..data - exactly the
+        /// CRC-15 coverage.</summary>
+        private static List<int> FrameFields(int id, bool ext, bool rtr, int dlc,
+            int[] data)
+        {
+            var bits = new List<int> { 0 };                        // SOF
+            if (ext)
+            {
+                AppendBits(bits, id >> 18, 11);                    // base id
+                bits.Add(1);                                       // SRR
+                bits.Add(1);                                       // IDE: extended
+                AppendBits(bits, id & 0x3FFFF, 18);
+                bits.Add(rtr ? 1 : 0);                             // RTR
+                bits.Add(0);                                       // r1
+            }
+            else
+            {
+                AppendBits(bits, id, 11);
+                bits.Add(rtr ? 1 : 0);                             // RTR
+                bits.Add(0);                                       // IDE: standard
+            }
+            bits.Add(0);                                           // r0
+            AppendBits(bits, dlc, 4);
+            if (!rtr)
+            {
+                foreach (int value in data) AppendBits(bits, value, 8);
+            }
+            return bits;
+        }
+
+        /// <summary>The UNSTUFFED frame bits, SOF..CRC sequence (the CRC
+        /// computed with CanWire.Crc15 unless overridden).</summary>
+        private static List<int> FrameBits(int id, bool ext, bool rtr, int dlc,
+            int[] data, int crcOverride)
+        {
+            List<int> bits = FrameFields(id, ext, rtr, dlc, data);
+            AppendBits(bits, crcOverride >= 0 ? crcOverride : CanWire.Crc15(bits), 15);
+            return bits;
+        }
+
+        /// <summary>The transmitter: after 5 identical kept bits insert
+        /// the complement; records the stuff positions.</summary>
+        private static List<int> StuffBits(List<int> frameBits, List<int> stuffPositions)
+        {
+            var stuffed = new List<int>();
+            int run = 0;
+            int last = -1;
+            foreach (int bit in frameBits)
+            {
+                if (run == 5)
+                {
+                    stuffed.Add(1 - last);
+                    stuffPositions.Add(stuffed.Count - 1);
+                    run = 0;
+                }
+                stuffed.Add(bit);
+                if (bit == last) run++;
+                else { run = 1; last = bit; }
+            }
+            return stuffed;
+        }
+
+        /// <summary>Renders frames to lane levels at 8 samples per bit
+        /// (1 MS/s, 125 kbit/s): a 100-sample idle lead, 2 idle bit
+        /// times between frames, a 100-sample tail. 1 = recessive
+        /// (high), 0 = dominant (low).</summary>
+        private static uint[] CanWireLevel(CanFixture[] frames)
+        {
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            for (int f = 0; f < frames.Length; f++)
+            {
+                CanFixture frame = frames[f];
+                if (f > 0)
+                {
+                    for (int i = 0; i < 16; i++) levels.Add(1);
+                }
+                var stuffPositions = new List<int>();
+                List<int> stuffed = StuffBits(
+                    FrameBits(frame.Id, frame.Ext, frame.Rtr, frame.Dlc, frame.Data,
+                        frame.CrcOverride), stuffPositions);
+                if (frame.FlipStuff >= 0 && stuffPositions.Count > 0)
+                {
+                    int at = stuffPositions[frame.FlipStuff];
+                    stuffed[at] ^= 1;
+                }
+                // the fixed-form tail (never stuffed)
+                var tail = new List<int> { 1, frame.Ack ? 0 : 1, 1 };
+                for (int i = 0; i < 7; i++) tail.Add(1);           // EOF
+                if (frame.BreakEof >= 0) tail[3 + frame.BreakEof] = 0;
+                for (int i = 0; i < 3; i++) tail.Add(1);           // intermission
+                foreach (int bit in stuffed)
+                {
+                    for (int r = 0; r < 8; r++) levels.Add(bit);
+                }
+                foreach (int bit in tail)
+                {
+                    for (int r = 0; r < 8; r++) levels.Add(bit);
+                }
+            }
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            var words = new uint[levels.Count];
+            for (int i = 0; i < words.Length; i++)
+            {
+                words[i] = levels[i] == 0 ? 0u : 1u;
+            }
+            return words;
+        }
+
+        // ---- configs ------------------------------------------------------------
+
+        private static DecoderConfig CanConfig(long bitrate)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(CanWireDecoder.RxPin, 0);
+            config.SetOption(CanWireDecoder.BitrateOption,
+                bitrate.ToString(CultureInfo.InvariantCulture));
+            return config;
+        }
+
+        private static DecoderConfig CanConfigText(string bitrate)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(CanWireDecoder.RxPin, 0);
+            config.SetOption(CanWireDecoder.BitrateOption, bitrate);
+            return config;
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz

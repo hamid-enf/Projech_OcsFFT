@@ -3373,6 +3373,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.220 — 2026-09-22 — "R156: CAN from lanes — the wire-level bridge"
+
+**ENF's machine:** green **1665/0** on R155c — exactly the predicted number; both the R155b and R155c stacks closed. "خب ادامه" → R156 per the roadmap.
+
+**Done — R156.** The CAN pack had the symbolic side since E4.3 (CanDatabase DBC parse → CanDecoder physical values → CanEventBridge events, keyed on CLEAN frames); the missing bridge was the WIRE. `Decoders/CanWireDecoder.cs` completes the chain: raw lane capture → frames (id, payload, CRC/ACK/EOF verdicts) → the LA window's event DB — and the frames' shape joins the `CanLogFrame` vocabulary of the symbolic side.
+
+**The engine (standards web-pinned first: Bosch CAN 2.0 structure, stuffing, CRC poly 0x4599, the fixed-form rules):** runs quantized to bits — in valid CAN every edge is a bit boundary (the spec's own reason for stuffing), so `max(1, round(L/spb))` per maximal run; the destuffer verifies and removes stuff bits (SOF..CRC sequence), the field parse covers std/ext/data/remote, CRC-15 over the destuffed SOF..data, fixed-form checks on the delimiter/ACK/EOF, and every failure is an error row with the numbers: want/got for CRC, the raw bit index for stuff errors, the field name for form errors and incompletes. Remote frames carry no payload even with DLC 8 (the requested length is shown). Resync after a failed frame at the next ≥ 7-recessive-bit gap. The payload is shown in every row (every CAN decoder in the world does; we kept the honest-verdict angle on top). `CanWire.Crc15` ships public — the demo builder and the tests share one truth. UI: the LA combo gains CAN (index 9, the serial panel's baud box feeds the bitrate) + the CAN demo source (id 0x123, 8 zero bytes — the stuffing workhorse, 14 stuff bits on the wire).
+
+**The mirror earned its keep twice.** (1) It caught a REAL engine bug before any C# existed: the SOF bit was never consumed, shifting every field by one — the tell was beautiful: the CLEAN golden failed a form check while the deliberately-BROKEN (flipped-stuff-bit) fixture decoded "fine", and an instrumented dump showed the id read as SOF+10 id bits. (2) It caught three of its own fixture bugs (a flip index that hit the SOF itself; `break_eof: 0` being falsy so the break never applied; the ext-id %08X padding). Plus one memory correction, web-resolved: I remembered the CRC-15/CAN catalogue check as 0x0596 — the RevEng catalogue says **0x059E**, and both of my independent implementations (shift register and big-int long division) agreed with the catalogue, not with my memory. The anchor is pinned as 0x059E.
+
+**Battery:** mirror 14/14 · struct_scan 181 files balanced (+1) · static_checks 34/34 (the ParseOutcome design dodges the out-param class entirely) · verify71 green (tag → R156) · check count 1479 → **1495** (CanWireTests 16). **Expected: 1681/0** (1665 + 16).
+
+**NEXT:** R157 — the signal-generator modulation + sweep (the siggen scan gaps: Sum/modulation from the SDG7000A/33600A scans), then R158 (the spectrum markers).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

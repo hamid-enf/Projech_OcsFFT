@@ -13,7 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R155c (E4.7 decoder wave 1 complete: LIN + 1-Wire)
+## Current card — R156 (E4.7 CAN from lanes: the wire-level bridge)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1681**/0" (16 new checks: the CRC-15 RevEng catalogue anchor 0x059E, the stuffing-workhorse golden with payload + span, extended/remote/back-to-back, the CRC/stuff/form/DLC error paths with the numbers, incomplete, idle, refusals, fuzz) |
+| 2 | Workbench → Logic Analyzer → Source = **CAN demo (frame 0x123, 8 bytes, D0)** → depth 10,000 → **Capture** | The decoder pre-selects **CAN**, the baud box shows 125000 |
+| 3 | Press **Decode** | Exactly 1 row: `CAN 0x123 std · 8 data bytes (00 00 00 00 00 00 00 00) · CRC OK · ACK`; an amber band from the SOF on D0 (the CAN pack's chain is now complete: raw lane → frames → the event DB, joinable with the DBC side) |
+| 4 | Source = **Random (seeded)** → decoder **CAN** → **Decode** | Honest error rows (stuff/CRC/form verdicts on noise) — rows render, nothing crashes, spans stay inside the capture |
+| 5 | BaudBox → `600000` → **Decode** | The honest refusal: 600 kbit/s needs ≥ 2 samples per bit at 1 MS/s — shown as the decode error, not a crash |
+
+## Previous card — R155c (E4.7 decoder wave 1 complete: LIN + 1-Wire)
 
 | # | Action | Expected |
 |---|--------|----------|
