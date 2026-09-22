@@ -13473,6 +13473,351 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R155c): the LIN + 1-Wire tests. Goldens are the Python
+    // mirror's output, computed BEFORE the code (mirror_r155c.py - it
+    // caught three of my mirror bugs first: a PID-parity fixture that
+    // flipped an ID bit instead of a parity bit, a sample/seconds unit
+    // mix in the presence window, and an inverted bit polarity that
+    // complemented every byte). Rows are checked as (kind, text) - the
+    // R155b lesson.
+    // ====================================================================
+
+    internal static class LinOneWireTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Decoder wave 1 remainder - LIN + 1-Wire (E4.7)");
+
+            const double fs = 1000000.0;
+            const long baud = 100000;
+            const int lanes = 16;
+
+            // ---- LIN: the vocabulary -----------------------------------------
+            SelfTest.Check(Lin.ProtectedId(0x00) == 0x80
+                && Lin.ProtectedId(0x01) == 0xC1 && Lin.ProtectedId(0x02) == 0x42
+                && Lin.ProtectedId(0x10) == 0x50,
+                "lin pid: the standard table anchors (id 0/1/2 -> 0x80/0xC1/0x42) and the demo id 0x10 -> 0x50");
+            SelfTest.Check(Lin.Checksum(false, 0x00, new[] { 0xFF, 0xFF, 0, 0, 0, 0, 0, 0 }) == 0x00,
+                "lin checksum: END-AROUND CARRY - {FF FF 00x6} classic -> 0x00 (a naive mod-256 sum would say 0x01)");
+            int ckClassic = Lin.Checksum(false, 0x50, new[] { 0x2A, 0x01 });
+            int ckEnhanced = Lin.Checksum(true, 0x50, new[] { 0x2A, 0x01 });
+            SelfTest.Check(ckClassic == 0xD4 && ckEnhanced == 0x84,
+                "lin checksum: the golden frames' checksums (classic 0xD4, enhanced 0x84)");
+
+            // ---- LIN: the decoder ----------------------------------------------
+            var lin = new LinDecoder();
+            int[] frame = { 0x55, 0x50, 0x2A, 0x01, ckClassic };
+            DecoderResult golden = lin.Decode(
+                new LogicCapture(LinWire(new[] { frame }), fs, lanes), LinConfig(baud));
+            SelfTest.Check(golden.Error == null && golden.Rows.Count == 1
+                && golden.Rows[0].Kind == "lin"
+                && golden.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 2 data bytes \u00b7 classic checksum OK",
+                "lin golden: break + 55 + 50 + 2A 01 + ck -> one OK row (kind + text)",
+                golden.Error ?? ("rows " + golden.Rows.Count));
+            SelfTest.Check(golden.Rows[0].StartSeconds == 100e-6,
+                "lin golden: the span starts at the BREAK sample (100 us in)");
+            int[] enhFrame = { 0x55, 0x50, 0x2A, 0x01, ckEnhanced };
+            DecoderResult enhanced = lin.Decode(
+                new LogicCapture(LinWire(new[] { enhFrame }), fs, lanes), LinConfig(baud, "enhanced"));
+            SelfTest.Check(enhanced.Error == null && enhanced.Rows.Count == 1
+                && enhanced.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 2 data bytes \u00b7 enhanced checksum OK",
+                "lin enhanced: the enhanced option folds the PID into the checksum");
+            int[] badSync = { 0x54, 0x50, 0x2A, 0x01, ckClassic };
+            DecoderResult syncErr = lin.Decode(
+                new LogicCapture(LinWire(new[] { badSync }), fs, lanes), LinConfig(baud));
+            SelfTest.Check(syncErr.Error == null && syncErr.Rows.Count == 1
+                && syncErr.Rows[0].Kind == "error"
+                && syncErr.Rows[0].Text == "LIN sync byte is 0x54 (expected 0x55)",
+                "lin sync error: 0x54 -> an honest error row");
+            int[] badPid = { 0x55, 0xD0, 0x2A, 0x01, ckClassic };
+            DecoderResult pidErr = lin.Decode(
+                new LogicCapture(LinWire(new[] { badPid }), fs, lanes), LinConfig(baud));
+            SelfTest.Check(pidErr.Error == null && pidErr.Rows.Count == 1
+                && pidErr.Rows[0].Kind == "error"
+                && pidErr.Rows[0].Text == "LIN PID parity error (received 0xD0, want 0x50)",
+                "lin pid parity error: PID 0xD0 (id 0x10, a flipped parity bit) -> an honest error row");
+            int[] badCk = { 0x55, 0x50, 0x2A, 0x01, ckClassic ^ 0x01 };
+            DecoderResult ckErr = lin.Decode(
+                new LogicCapture(LinWire(new[] { badCk }), fs, lanes), LinConfig(baud));
+            SelfTest.Check(ckErr.Error == null && ckErr.Rows.Count == 1
+                && ckErr.Rows[0].Kind == "error"
+                && ckErr.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 2 data bytes \u00b7 classic checksum error (want 0xD4, got 0xD5)",
+                "lin checksum error: a flipped byte -> want/got - never dropped");
+            int[] shortFrame = { 0x55, 0x50, 0x2A };
+            DecoderResult shortRows = lin.Decode(
+                new LogicCapture(LinWire(new[] { shortFrame }), fs, lanes), LinConfig(baud));
+            SelfTest.Check(shortRows.Error == null && shortRows.Rows.Count == 1
+                && shortRows.Rows[0].Kind == "error"
+                && shortRows.Rows[0].Text == "LIN frame incomplete (3 of 5 bytes after the break)",
+                "lin incomplete: only 3 of 5 bytes after the break -> an honest row");
+            int[] extraFrame = { 0x55, 0x50, 0x2A, 0x01, ckClassic, 0xAB, 0xCD };
+            DecoderResult extraRows = lin.Decode(
+                new LogicCapture(LinWire(new[] { extraFrame }), fs, lanes), LinConfig(baud));
+            SelfTest.Check(extraRows.Error == null && extraRows.Rows.Count == 2
+                && extraRows.Rows[0].Kind == "lin"
+                && extraRows.Rows[1].Kind == "error"
+                && extraRows.Rows[1].Text == "LIN frame: 2 extra byte(s) beyond the expected length - check the 'length' option",
+                "lin extra bytes: 2 beyond the expected length -> a frame row + the check-your-length error row");
+            DecoderResult break110 = lin.Decode(
+                new LogicCapture(LinWire(new[] { frame }, 110), fs, lanes), LinConfig(baud));
+            DecoderResult break100 = lin.Decode(
+                new LogicCapture(LinWire(new[] { frame }, 100), fs, lanes), LinConfig(baud));
+            SelfTest.Check(break110.Error == null && break110.Rows.Count == 1
+                && break100.Error == null && break100.Rows.Count == 0,
+                "lin break pin: 11 bit times (110 samples) IS a break (the spec receiver threshold); 10 bit times is NOT (and no valid byte either) -> zero rows");
+            int[] noBreak = { 0x55, 0x50, 0x2A, 0x01, ckClassic };
+            DecoderResult unbroken = lin.Decode(
+                new LogicCapture(LinWire(new[] { noBreak }, 5), fs, lanes), LinConfig(baud));
+            SelfTest.Check(unbroken.Error == null && unbroken.Rows.Count == 0,
+                "lin no break: bytes without a break belong to no frame -> zero rows (the honest empty)");
+
+            // ---- 1-Wire ---------------------------------------------------------
+            SelfTest.Check(OneWire.RomCrc8(new[] { 0x28, 0x46, 0x8B, 0x2D, 0x05, 0x00, 0x00 }) == 0xBA,
+                "onewire rom crc: the computed golden (the demo ROM tail)");
+            var wire = new OneWireDecoder();
+            int[] romPrefix = { 0x28, 0x46, 0x8B, 0x2D, 0x05, 0x00, 0x00 };
+            var romFull = new List<int>(romPrefix);
+            romFull.Add(OneWire.RomCrc8(romPrefix));
+            DecoderResult demo = wire.Decode(
+                new LogicCapture(OneWireWire(500, 100, new[] { 0x33 }, romFull.ToArray()), fs, lanes),
+                WireConfig());
+            bool demoOk = demo.Error == null && demo.Rows.Count == 10
+                && demo.Rows[0].Kind == "reset" && demo.Rows[0].Text == "reset 500 us + presence"
+                && demo.Rows[1].Kind == "byte" && demo.Rows[1].Text == "0x33 'read ROM'";
+            if (demoOk)
+            {
+                for (int k = 0; k < 8; k++)
+                {
+                    if (demo.Rows[2 + k].Kind != "byte"
+                        || demo.Rows[2 + k].Text != "0x" + romFull[k].ToString("X2"))
+                    {
+                        demoOk = false;
+                    }
+                }
+            }
+            SelfTest.Check(demoOk,
+                "onewire golden: reset+presence, 0x33 'read ROM', the 8 ROM bytes (the last equals RomCrc8 of the first seven - the self-consistency pin)",
+                demo.Error ?? ("rows " + demo.Rows.Count));
+            // hand-build: reset + release + long idle, no writes at all
+            var quiet = new List<uint>();
+            for (int k = 0; k < 100; k++) quiet.Add(1u);
+            for (int k = 0; k < 500; k++) quiet.Add(0u);
+            for (int k = 0; k < 1000; k++) quiet.Add(1u);
+            DecoderResult noPresence = wire.Decode(new LogicCapture(quiet.ToArray(), fs, lanes), WireConfig());
+            SelfTest.Check(noPresence.Error == null && noPresence.Rows.Count == 1
+                && noPresence.Rows[0].Kind == "error"
+                && noPresence.Rows[0].Text == "reset 500 us \u2014 no presence",
+                "onewire no presence: a reset without the slave's answer -> an honest error row");
+            DecoderResult bits = wire.Decode(
+                new LogicCapture(OneWireWire(500, 100, new[] { 0xFF, 0x00 }, new int[0]), fs, lanes),
+                WireConfig());
+            SelfTest.Check(bits.Error == null && bits.Rows.Count == 3
+                && bits.Rows[1].Text == "0xFF" && bits.Rows[2].Text == "0x00",
+                "onewire bit discrimination: 0xFF (all write-1 slots) and 0x00 (all write-0 slots) decode exactly - the 30% sample point");
+            uint[] full = OneWireWire(500, 100, new[] { 0x33 }, new int[0]);
+            int cut = 100 + 500 + 20 + 100 + 10 + (70 + 70 + 70);
+            var interrupted = new List<uint>(full.Length);
+            for (int k = 0; k < Math.Min(cut, full.Length); k++) interrupted.Add(full[k]);
+            for (int k = 0; k < 20; k++) interrupted.Add(1u);
+            for (int k = 0; k < 500; k++) interrupted.Add(0u);
+            for (int k = 0; k < 50; k++) interrupted.Add(1u);
+            DecoderResult intr = wire.Decode(
+                new LogicCapture(interrupted.ToArray(), fs, lanes), WireConfig());
+            SelfTest.Check(intr.Error == null && intr.Rows.Count == 3
+                && intr.Rows[0].Kind == "reset"
+                && intr.Rows[1].Kind == "error" && intr.Rows[1].Text == "byte incomplete (3 of 8 bits)"
+                && intr.Rows[2].Kind == "error" && intr.Rows[2].Text == "reset 500 us \u2014 no presence",
+                "onewire interrupted byte: 3 slots then a new reset -> the honest incomplete-bit row, then the new reset");
+
+            // ---- refusals + fuzz --------------------------------------------------
+            SelfTest.Check(lin.Decode(new LogicCapture(LinWire(new[] { frame }), fs, lanes),
+                    LinConfigText(baud, "abc")).Error != null
+                && lin.Decode(new LogicCapture(LinWire(new[] { frame }), fs, lanes),
+                    LinConfigLength(baud, "9")).Error != null
+                && lin.Decode(new LogicCapture(LinWire(new[] { frame }), fs, lanes),
+                    LinConfigChecksum(baud, "banana")).Error != null
+                && lin.Decode(new LogicCapture(LinWire(new[] { frame }), fs, lanes),
+                    new DecoderConfig()).Error != null,
+                "lin refusals: a non-numeric baud, length 9, a bad checksum mode, an unmapped pin -> honest Errors (no throw)");
+            SelfTest.Check(wire.Decode(new LogicCapture(quiet.ToArray(), fs, lanes),
+                    WireConfigText("slot-us", "abc")).Error != null
+                && wire.Decode(new LogicCapture(quiet.ToArray(), fs, lanes),
+                    WireConfigText("reset-us", "0")).Error != null
+                && wire.Decode(new LogicCapture(quiet.ToArray(), fs, lanes),
+                    new DecoderConfig()).Error != null,
+                "onewire refusals: a bad slot-us, a bad reset-us, an unmapped pin -> honest Errors (no throw)");
+            var fuzzRandom = new Random(20260923);
+            int fuzzProblems = 0;
+            for (int round = 0; round < 12; round++)
+            {
+                var words = new uint[4096];
+                for (int k = 0; k < words.Length; k++) words[k] = (uint)fuzzRandom.Next();
+                var capture = new LogicCapture(words, fs, lanes);
+                DecoderResult a = lin.Decode(capture, LinConfig(baud));
+                DecoderResult b = wire.Decode(capture, WireConfig());
+                foreach (DecoderResult run in new[] { a, b })
+                {
+                    if (run.Error != null) { fuzzProblems++; continue; }
+                    foreach (DecoderRow row in run.Rows)
+                    {
+                        if (row.StartSeconds < 0 || row.EndSeconds > words.Length / fs + 1e-9)
+                        {
+                            fuzzProblems++;
+                        }
+                    }
+                }
+            }
+            SelfTest.Check(fuzzProblems == 0,
+                "lin/onewire fuzz: 12 random captures x 2 decoders - zero errors, every row span inside the capture",
+                fuzzProblems + " problems");
+        }
+
+        // ---- fixtures (the mirror's builders, transcribed 1:1) -----------------
+
+        /// <summary>A LIN wire: per frame, a break (breakSamples of low), a
+        /// 2-bit delimiter, then 8N1 bytes at 10 samples per bit; a 100-sample
+        /// idle lead, 2 idle bits between frames, a 100-sample tail.</summary>
+        private static uint[] LinWire(int[][] frames, int breakSamples = 130)
+        {
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            for (int f = 0; f < frames.Length; f++)
+            {
+                if (f > 0)
+                {
+                    for (int i = 0; i < 20; i++) levels.Add(1);
+                }
+                for (int i = 0; i < breakSamples; i++) levels.Add(0);
+                for (int i = 0; i < 20; i++) levels.Add(1);
+                foreach (int value in frames[f])
+                {
+                    var bits = new List<int> { 0 };
+                    for (int k = 0; k < 8; k++) bits.Add((value >> k) & 1);
+                    bits.Add(1);
+                    foreach (int bit in bits)
+                    {
+                        for (int r = 0; r < 10; r++) levels.Add(bit);
+                    }
+                }
+            }
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            var words = new uint[levels.Count];
+            for (int i = 0; i < words.Length; i++)
+            {
+                words[i] = levels[i] == 0 ? 0u : 1u;
+            }
+            return words;
+        }
+
+        /// <summary>A 1-Wire transaction: reset + presence, master WRITE
+        /// bytes (1 = 6 us low, 0 = 60 us low, 70 us slots), slave READ bytes
+        /// (3 us strobe; the slave holds 30 more us for 0, floats for 1).
+        /// At fs = 1 MS/s one sample is one microsecond.</summary>
+        private static uint[] OneWireWire(int resetUs, int presenceUs,
+            int[] writeBytes, int[] readBytes)
+        {
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            Action<int, int> add = delegate(int value, int samples)
+            {
+                for (int i = 0; i < samples; i++) levels.Add(value);
+            };
+            add(0, resetUs);
+            add(1, 20);
+            add(0, presenceUs);
+            add(1, 10);
+            foreach (int value in writeBytes)
+            {
+                for (int k = 0; k < 8; k++)
+                {
+                    int bit = (value >> k) & 1;
+                    int low = bit == 1 ? 6 : 60;
+                    add(0, low);
+                    add(1, 70 - low);
+                }
+            }
+            foreach (int value in readBytes)
+            {
+                for (int k = 0; k < 8; k++)
+                {
+                    int bit = (value >> k) & 1;
+                    add(0, 3);
+                    if (bit == 0)
+                    {
+                        add(0, 30);
+                        add(1, 70 - 33);
+                    }
+                    else
+                    {
+                        add(1, 70 - 3);
+                    }
+                }
+            }
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            var words = new uint[levels.Count];
+            for (int i = 0; i < words.Length; i++)
+            {
+                words[i] = levels[i] == 0 ? 0u : 1u;
+            }
+            return words;
+        }
+
+        // ---- configs ------------------------------------------------------------
+
+        private static DecoderConfig LinConfig(long baud, string checksumMode = "classic")
+        {
+            var config = new DecoderConfig();
+            config.MapPin(LinDecoder.RxPin, 0);
+            config.SetOption(LinDecoder.BaudOption, baud.ToString(CultureInfo.InvariantCulture));
+            config.SetOption(LinDecoder.LengthOption, "2");
+            config.SetOption(LinDecoder.ChecksumOption, checksumMode);
+            return config;
+        }
+
+        private static DecoderConfig LinConfigText(long baud, string badBaud)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(LinDecoder.RxPin, 0);
+            config.SetOption(LinDecoder.BaudOption, badBaud);
+            return config;
+        }
+
+        private static DecoderConfig LinConfigLength(long baud, string length)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(LinDecoder.RxPin, 0);
+            config.SetOption(LinDecoder.BaudOption, baud.ToString(CultureInfo.InvariantCulture));
+            config.SetOption(LinDecoder.LengthOption, length);
+            return config;
+        }
+
+        private static DecoderConfig LinConfigChecksum(long baud, string mode)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(LinDecoder.RxPin, 0);
+            config.SetOption(LinDecoder.BaudOption, baud.ToString(CultureInfo.InvariantCulture));
+            config.SetOption(LinDecoder.ChecksumOption, mode);
+            return config;
+        }
+
+        private static DecoderConfig WireConfig()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(OneWireDecoder.DioPin, 0);
+            return config;
+        }
+
+        private static DecoderConfig WireConfigText(string key, string value)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(OneWireDecoder.DioPin, 0);
+            config.SetOption(key, value);
+            return config;
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz

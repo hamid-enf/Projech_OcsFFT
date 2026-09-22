@@ -13,7 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R155b (E4.7 decoder wave 1 + the error-kind catch)
+## Current card — R155c (E4.7 decoder wave 1 complete: LIN + 1-Wire)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1665**/0" (21 new checks: the LIN PID table anchors, the END-AROUND-CARRY checksum pin, the break threshold pin (11 bit times = break, 10 = nothing), the full LIN error paths, the 1-Wire demo ROM with its true CRC tail, no-presence, bit discrimination, the interrupted byte; also closes the unconfirmed R155b 1644) |
+| 2 | Workbench → Logic Analyzer → Source = **LIN demo (frame id 0x10, D0)** → depth 10,000 → **Capture** | The decoder pre-selects **LIN**, baud 19200, the serial panel visible |
+| 3 | Press **Decode** | Exactly 1 row: `LIN id 0x10 · PID 0x50 · 2 data bytes · classic checksum OK`; an amber band from the break on D0 |
+| 4 | Source = **1-Wire demo (read ROM, DS18B20, D0)** → Capture → **Decode** | 10 rows: `reset 500 us + presence`, `0x33 'read ROM'`, then the 8 ROM bytes `28 46 8B 2D 05 00 00 BA` (the last is the true CRC of the first seven) |
+| 5 | Source = **Random (seeded)** → Capture → decoder **LIN** → **Decode** | 0 rows, NO error — random noise has no break, and the empty result is honest (frames start at a break) |
+
+## Previous card — R155b (E4.7 decoder wave 1 + the error-kind catch)
 
 | # | Action | Expected |
 |---|--------|----------|

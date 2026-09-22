@@ -1,4 +1,4 @@
-# ENF OcsFFT — Session Log (continuity file)
+﻿# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3352,6 +3352,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 **Battery:** struct_scan 178 balanced · static_checks 34/34 · verify71 green (tag → R155b) · check count 1458 unchanged · the kind-aware sim green on all 8 rows. **Expected: 1644/0** (the R155 card stands: self-test + the 5 UI steps).
 
 **NEXT:** R155c — LIN + 1-Wire (the wave-1 remainder), then R156 (CAN from lanes).
+
+---
+
+## Session 3.219 — 2026-09-22 — "R155c: the decoder wave 1 complete - LIN + 1-Wire"
+
+**ENF's directive:** "خب اکی هست ادامه" — continue per the roadmap (the R155b green 1644/0 stays pending on his machine; the new card's step 1 closes both stacks with 1665/0).
+
+**Done — R155c (core + UI, mirror-first, standards-first).** The wave-1 remainder, each decoder on its own timing engine over the shared byte path:
+
+1. **`Decoders/LinDecoder.cs`** — LIN frames over the SHARED UART byte engine + the break as a TIMING fact (a low run ≥ 11 bit times — the LIN 2.2A spec's own slave detection threshold, web-pinned from the spec PDF before any code; the master sends ≥ 13). PID parity with the standard table anchored (id 0/1/2 → 0x80/0xC1/0x42). The checksum as the inverted 8-bit sum WITH END-AROUND CARRY (spec-pinned: "the sum with carry added back in, then inverted") — the {FF FF 00×6} → 0x00 pin proves the end-around carry where a naive mod-256 sum says 0x01. Classic/enhanced. The response length is NOT on the wire — the 'length' option carries it and extra trailing bytes are an error row pointing at the option. Bytes without a break belong to no frame (the honest empty, UI step 5 pins it).
+2. **`Decoders/OneWireDecoder.cs`** — the reset/presence/slot timing engine: reset ≥ reset-us; presence = the first ≥ 15 µs run in the window after the release (a silent bus = the honest no-presence row); the 30%-of-slot sample point (after the ≤ 15 µs write-1 pulse, before a read-0 hold ends — all four bit cases pinned by the FF/00 discrimination check and the demo); bytes LSB-first with ROM-command naming (0x33 'read ROM' etc.); the interrupted byte honest. RomCrc8 (the Dallas poly-0x31 CRC) ships public — the demo ROM carries a TRUE CRC tail, and the decoded last ROM byte equals RomCrc8 of the first seven (the self-consistency pin).
+3. **UI** — the LA decoder combo gains both (serial panel feeds LIN's baud); two new demo sources: the LIN frame at the classic 19200 baud (break + 55 + 50 + 2A 01 + computed checksum) and the 1-Wire read-ROM transaction (reset + presence + 0x33 + the DS18B20-family ROM with its true CRC).
+
+**The mirror caught three of my own bugs BEFORE the C#** (all in the mirror itself this time): a PID-parity fixture that flipped an ID bit instead of a parity bit (0x51 changes the id — the decoder was RIGHT to say "want 0x11"), a sample-INDEX vs. SECONDS unit mix in the presence window (every 1-Wire check red until fixed), and an inverted bit polarity that complemented every byte (0xCC 'skip ROM' instead of 0x33 'read ROM'). Plus the recurring edit_file-didn't-stick (caught by re-grep, patched via python).
+
+**Battery:** mirror 18/18 · struct_scan 180 files balanced (+2) · static_checks 34/34 · verify71 green (tag → R155c) · check count 1458 → **1479** (LinOneWireTests 21). **Expected: 1665/0** (1644 + 21 — also closing the unconfirmed R155b).
+
+**NEXT:** R156 — CAN from lanes (the CAN pack's missing bridge: raw lane capture → the CanDecoder + EventDatabase).
 
 ---
 

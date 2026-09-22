@@ -1,0 +1,267 @@
+﻿// =====================================================================
+// ENF OcsFFT - Core / Signals / Decoders / LinDecoder.cs
+// ---------------------------------------------------------------------------
+// R155c (Epoch 4.7): the LIN decoder - the wave-1 remainder. LIN frames
+// over the SHARED UART byte engine, plus the one thing a byte engine
+// cannot see: the BREAK, a TIMING fact (a low run >= 11 bit times - the
+// LIN 2.2A spec's slave detection threshold; the master sends >= 13).
+//
+// Frame model (spec 2.2A):
+//   BREAK (>= 11 Tbit dominant) | SYNC 0x55 | PID (6-bit id + P0/P1) |
+//   DATA 0..8 bytes | CHECKSUM
+//   * PID parity: P0 = ID0^ID1^ID2^ID4 (bit 6), P1 = ~(ID1^ID3^ID4^ID5)
+//     (bit 7). The standard table anchors: id 0/1/2 -> 0x80/0xC1/0x42.
+//   * CHECKSUM = the inverted 8-bit sum WITH THE CARRY ADDED BACK
+//     (end-around carry - a naive mod-256 sum is NOT the spec):
+//     classic (LIN 1.x) covers the data only; enhanced (LIN 2.x) folds
+//     in the PID. Pinned: {FF FF 00x6} classic -> 0x00 (mod-256 says
+//     0x01).
+//
+// Honesty rules:
+//   * frames start at a BREAK - bytes without one belong to no frame
+//     (zero rows, the honest empty);
+//   * the response length is NOT on the wire (the master's schedule
+//     knows it) - the 'length' option carries it, and EXTRA trailing
+//     bytes are reported as an error row pointing at the option, never
+//     silently dropped;
+//   * incomplete frames, a wrong sync byte, PID parity errors and
+//     checksum mismatches are error rows with the numbers - and every
+//     error row carries Kind "error" (the R155b contract).
+//
+// All row texts/kinds/spans are the Python mirror's output
+// (mirror_r155c.py, computed BEFORE this file).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Signals.Decoders
+{
+    /// <summary>The LIN checksums + the protected-ID vocabulary.</summary>
+    public static class Lin
+    {
+        /// <summary>6-bit id + P0 (bit 6) + P1 (bit 7).</summary>
+        public static int ProtectedId(int frameId)
+        {
+            int id = frameId & 0x3F;
+            int p0 = (id ^ (id >> 1) ^ (id >> 2) ^ (id >> 4)) & 1;
+            int p1 = (~((id >> 1) ^ (id >> 3) ^ (id >> 4) ^ (id >> 5))) & 1;
+            return id | (p0 << 6) | (p1 << 7);
+        }
+
+        /// <summary>The inverted 8-bit sum with end-around carry.
+        /// Enhanced covers PID + data; classic covers the data only.</summary>
+        public static int Checksum(bool enhanced, int pid, IList<int> data)
+        {
+            int sum = enhanced ? pid : 0;
+            for (int i = 0; i < data.Count; i++)
+            {
+                sum += data[i] & 0xFF;
+                while (sum > 0xFF)
+                {
+                    sum = (sum & 0xFF) + (sum >> 8);
+                }
+            }
+            return 0xFF - sum;
+        }
+    }
+
+    /// <summary> LIN: break-framed responses over the shared UART byte
+    /// engine, PID parity + classic/enhanced checksum verified.</summary>
+    public sealed class LinDecoder : IDecoder
+    {
+        /// <summary>Pin role of the LIN line (required).</summary>
+        public const string RxPin = "rx";
+        /// <summary>Option: baud rate (default "9600"; the break threshold
+        /// and the byte engine both scale with it).</summary>
+        public const string BaudOption = "baud";
+        /// <summary>Option: expected data bytes 0..8 (default "2"). LIN does
+        /// not encode the length on the wire - the master's schedule knows
+        /// it; extra trailing bytes are reported, never dropped.</summary>
+        public const string LengthOption = "length";
+        /// <summary>Option: checksum classic/enhanced (default "classic").</summary>
+        public const string ChecksumOption = "checksum";
+
+        public string Name { get { return "LIN"; } }
+        public string Description
+        {
+            get { return "LIN frames: break (>= 11 bit times) + sync 0x55 + protected id + data + classic/enhanced checksum, over the shared UART byte engine."; }
+        }
+        public DecoderPin[] Pins
+        {
+            get { return new[] { new DecoderPin(RxPin, true) }; }
+        }
+
+        public DecoderResult Decode(LogicCapture capture, DecoderConfig config)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            var result = new DecoderResult();
+            if (config == null) config = new DecoderConfig();
+
+            int? rx = config.LaneOf(RxPin);
+            if (rx == null)
+            {
+                result.Error = "LIN needs the '" + RxPin + "' pin mapped to a lane.";
+                return result;
+            }
+            if (rx.Value < 0 || rx.Value >= capture.LaneCount)
+            {
+                result.Error = RxPin + " lane " + rx.Value + " is outside this capture's 0.."
+                    + (capture.LaneCount - 1) + " lanes.";
+                return result;
+            }
+
+            string baudText = config.Option(BaudOption, "9600").Trim();
+            long baud;
+            if (!long.TryParse(baudText, NumberStyles.Integer, CultureInfo.InvariantCulture, out baud)
+                || baud <= 0)
+            {
+                result.Error = "LIN option '" + BaudOption + "' must be a positive whole number, got '"
+                    + baudText + "'.";
+                return result;
+            }
+            string lengthText = config.Option(LengthOption, "2").Trim();
+            int length;
+            if (!int.TryParse(lengthText, NumberStyles.Integer, CultureInfo.InvariantCulture, out length)
+                || length < 0 || length > 8)
+            {
+                result.Error = "LIN option '" + LengthOption + "' must be 0..8, got '"
+                    + lengthText + "'.";
+                return result;
+            }
+            string checksumMode = config.Option(ChecksumOption, "classic").Trim();
+            if (checksumMode != "classic" && checksumMode != "enhanced")
+            {
+                result.Error = "LIN option '" + ChecksumOption + "' must be classic/enhanced, got '"
+                    + checksumMode + "'.";
+                return result;
+            }
+            double samplesPerBit = capture.SampleRateHz / baud;
+            if (samplesPerBit < 2.0)
+            {
+                result.Error = "LIN baud " + baud
+                    + " needs at least 2 samples per bit at the capture rate (got "
+                    + samplesPerBit.ToString("F2", CultureInfo.InvariantCulture) + ").";
+                return result;
+            }
+
+            double fs = capture.SampleRateHz;
+            List<long> breaks = FindBreaks(capture, rx.Value, samplesPerBit);
+            List<UartByte> items = UartBytes.Extract(capture, rx.Value, baud, 8, 1, "none");
+            bool enhanced = checksumMode == "enhanced";
+
+            for (int b = 0; b < breaks.Count; b++)
+            {
+                long bound = b + 1 < breaks.Count ? breaks[b + 1] : long.MaxValue;
+                var frameBytes = new List<UartByte>();
+                foreach (UartByte item in items)
+                {
+                    if (!item.StopHigh) continue;          // framing-error byte: unreliable
+                    if (item.StartSample <= breaks[b]) continue;
+                    if (item.StartSample >= bound) break;
+                    frameBytes.Add(item);
+                }
+                int need = 3 + length;
+                double startSeconds = breaks[b] / fs;
+                if (frameBytes.Count < need)
+                {
+                    double endShort = frameBytes.Count > 0
+                        ? frameBytes[frameBytes.Count - 1].EndSample / fs : startSeconds;
+                    result.Rows.Add(new DecoderRow(startSeconds, endShort, "error",
+                        "LIN frame incomplete (" + frameBytes.Count + " of " + need
+                        + " bytes after the break)"));
+                    result.Annotations.Add(new DecoderAnnotation(startSeconds, endShort,
+                        rx.Value, "ERR"));
+                    continue;
+                }
+                int used = need;
+                int extra = frameBytes.Count - need;
+                int sync = frameBytes[0].Value;
+                int pid = frameBytes[1].Value;
+                var data = new List<int>(length);
+                for (int k = 0; k < length; k++) data.Add(frameBytes[2 + k].Value);
+                int checksum = frameBytes[2 + length].Value;
+                double endSeconds = frameBytes[used - 1].EndSample / fs;
+                if (sync != 0x55)
+                {
+                    result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
+                        "LIN sync byte is 0x" + sync.ToString("X2", CultureInfo.InvariantCulture)
+                        + " (expected 0x55)"));
+                    result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds,
+                        rx.Value, "ERR"));
+                    continue;
+                }
+                int wantPid = Lin.ProtectedId(pid & 0x3F);
+                if (pid != wantPid)
+                {
+                    result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
+                        "LIN PID parity error (received 0x"
+                        + pid.ToString("X2", CultureInfo.InvariantCulture) + ", want 0x"
+                        + wantPid.ToString("X2", CultureInfo.InvariantCulture) + ")"));
+                    result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds,
+                        rx.Value, "ERR"));
+                    continue;
+                }
+                int frameId = pid & 0x3F;
+                int wantChecksum = Lin.Checksum(enhanced, pid, data);
+                string head = "LIN id 0x" + frameId.ToString("X2", CultureInfo.InvariantCulture)
+                    + " \u00b7 PID 0x" + pid.ToString("X2", CultureInfo.InvariantCulture)
+                    + " \u00b7 " + length + " data bytes \u00b7 ";
+                if (wantChecksum == checksum)
+                {
+                    result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "lin",
+                        head + checksumMode + " checksum OK"));
+                    result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds,
+                        rx.Value, "PID 0x" + pid.ToString("X2", CultureInfo.InvariantCulture)));
+                }
+                else
+                {
+                    result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
+                        head + checksumMode + " checksum error (want 0x"
+                        + wantChecksum.ToString("X2", CultureInfo.InvariantCulture)
+                        + ", got 0x" + checksum.ToString("X2", CultureInfo.InvariantCulture) + ")"));
+                    result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds,
+                        rx.Value, "ERR"));
+                }
+                if (extra > 0)
+                {
+                    double extraEnd = frameBytes[frameBytes.Count - 1].EndSample / fs;
+                    result.Rows.Add(new DecoderRow(endSeconds, extraEnd, "error",
+                        "LIN frame: " + extra + " extra byte(s) beyond the expected length"
+                        + " - check the 'length' option"));
+                    result.Annotations.Add(new DecoderAnnotation(endSeconds, extraEnd,
+                        rx.Value, "ERR"));
+                }
+            }
+            return result;
+        }
+
+        /// <summary>The break scan: low runs >= 11 bit times (the spec's
+        /// slave detection threshold) at the raw-lane level.</summary>
+        private static List<long> FindBreaks(LogicCapture capture, int lane, double samplesPerBit)
+        {
+            var breaks = new List<long>();
+            uint[] words = capture.Words;
+            uint mask = 1u << lane;
+            int n = words.Length;
+            double threshold = 11.0 * samplesPerBit;
+            int i = 1;
+            while (i < n)
+            {
+                if (((words[i - 1] & mask) != 0u) && ((words[i] & mask) == 0u))
+                {
+                    int j = i;
+                    while (j < n && (words[j] & mask) == 0u) j++;
+                    if (j - i >= threshold) breaks.Add(i);
+                    i = j;
+                }
+                else
+                {
+                    i++;
+                }
+            }
+            return breaks;
+        }
+    }
+}

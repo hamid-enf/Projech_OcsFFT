@@ -35,6 +35,8 @@
                         <ComboBoxItem Content="I²C demo (0x50 W/R, SCL D0 · SDA D1)" />
                         <ComboBoxItem Content="SPI demo ('EN' D1 · 0x2A D2, mode 0)" />
                         <ComboBoxItem Content="Modbus RTU demo (query + response, D0)" />
+                        <ComboBoxItem Content="LIN demo (frame id 0x10, D0)" />
+                        <ComboBoxItem Content="1-Wire demo (read ROM, DS18B20, D0)" />
                     </ComboBox>
 
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="14,0,6,0" />

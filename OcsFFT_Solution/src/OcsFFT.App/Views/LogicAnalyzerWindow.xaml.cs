@@ -38,7 +38,8 @@ namespace Enf.OcsFFT.App.Views
         private LogicCapture _capture;
         private readonly IDecoder[] _decoders =
             { new ActivityDecoder(), new UartDecoder(), new I2cDecoder(), new SpiDecoder(),
-              new ModbusRtuDecoder(), new ModbusAsciiDecoder(), new ParallelBusDecoder() };
+              new ModbusRtuDecoder(), new ModbusAsciiDecoder(), new ParallelBusDecoder(),
+              new LinDecoder(), new OneWireDecoder() };
         private readonly ComboBox[] _triggerQualifiers = new ComboBox[ChannelCatalog.DigitalInputCount];
         // R80 (stage 7.4): the FULL decoded row set + the filtered/visible
         // subset (table<->chart sync + filter + export).
@@ -190,6 +191,26 @@ namespace Enf.OcsFFT.App.Views
                     DecoderCombo.SelectedIndex = 4;
                     LaneCombo.SelectedIndex = 0;
                     BaudBox.Text = "100000";
+                    break;
+                case 8:
+                    // R155c demo: a REAL LIN frame at the classic rate -
+                    // break (13 bit times) + sync 0x55 + PID 0x50 (id
+                    // 0x10) + 2 data bytes + the classic checksum, all
+                    // at 19200 baud on D0.
+                    words = BuildLinDemo(depth);
+                    sourceName = "LIN demo \u2014 frame id 0x10, 19200 baud on D0";
+                    DecoderCombo.SelectedIndex = 7;
+                    LaneCombo.SelectedIndex = 0;
+                    BaudBox.Text = "19200";
+                    break;
+                case 9:
+                    // R155c demo: a REAL 1-Wire transaction - reset +
+                    // presence, 0x33 (read ROM), and a DS18B20 family
+                    // ROM (0x28 + serial + a TRUE CRC tail) on D0.
+                    words = BuildOneWireDemo(depth);
+                    sourceName = "1-Wire demo \u2014 read ROM (DS18B20 family) on D0";
+                    DecoderCombo.SelectedIndex = 8;
+                    LaneCombo.SelectedIndex = 0;
                     break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
@@ -480,8 +501,10 @@ namespace Enf.OcsFFT.App.Views
             // R155: the serial options panel (baud/bits/parity) also feeds the
             // Modbus RTU/ASCII decoders - the shared UART byte engine.
             int serialDecoderIndex = DecoderCombo.SelectedIndex;
+            // R155c: LIN (index 7) takes its baud from the same panel.
             bool serialOptions = serialDecoderIndex == 1
-                || serialDecoderIndex == 4 || serialDecoderIndex == 5;
+                || serialDecoderIndex == 4 || serialDecoderIndex == 5
+                || serialDecoderIndex == 7;
             UartOptionsPanel.Visibility =
                 serialOptions ? Visibility.Visible : Visibility.Collapsed;
             SpiOptionsPanel.Visibility =
@@ -575,6 +598,20 @@ namespace Enf.OcsFFT.App.Views
                     string[] modbusParities = { "none", "even", "odd" };
                     config.SetOption(ModbusRtuDecoder.ParityOption,
                         modbusParities[Math.Max(0, ParityCombo.SelectedIndex)]);
+                }
+                LinDecoder lin = decoder as LinDecoder;
+                if (lin != null)
+                {
+                    // LIN: the selected lane is the bus; baud from the
+                    // serial panel; length/checksum stay at the decoder's
+                    // documented defaults (2 data, classic).
+                    config.MapPin(LinDecoder.RxPin, lane);
+                    config.SetOption(LinDecoder.BaudOption, BaudBox.Text.Trim());
+                }
+                OneWireDecoder oneWire = decoder as OneWireDecoder;
+                if (oneWire != null)
+                {
+                    config.MapPin(OneWireDecoder.DioPin, lane);
                 }
                 ParallelBusDecoder parallelBus = decoder as ParallelBusDecoder;
                 if (parallelBus != null)
@@ -1092,6 +1129,99 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>
+        /// <summary>
+        /// The LIN demo stream (R155c): one frame at the classic 19200
+        /// baud - a 13-bit-time break, the delimiter, sync 0x55, PID
+        /// 0x50 (id 0x10), 2 data bytes and the classic checksum
+        /// (computed with Lin.Checksum, never hand-written).
+        /// </summary>
+        private static uint[] BuildLinDemo(int depth)
+        {
+            double spb = Fs / 19200.0;
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            int breakSamples = (int)Math.Floor(13 * spb);
+            for (int i = 0; i < breakSamples; i++) levels.Add(0);
+            for (int i = 0; i < (int)Math.Floor(2 * spb); i++) levels.Add(1);
+            int[] frame = { 0x55, 0x50, 0x2A, 0x01,
+                Lin.Checksum(false, 0x50, new[] { 0x2A, 0x01 }) };
+            foreach (int value in frame)
+            {
+                var bits = new List<int> { 0 };
+                for (int k = 0; k < 8; k++) bits.Add((value >> k) & 1);
+                bits.Add(1);
+                foreach (int bit in bits)
+                {
+                    for (int r = 0; r < (int)Math.Floor(spb); r++) levels.Add(bit);
+                }
+            }
+            int total = Math.Max(depth, levels.Count + 100);
+            var words = new uint[total];
+            for (int s = 0; s < total; s++)
+            {
+                words[s] = (s >= levels.Count || levels[s] == 1) ? 1u : 0u;
+            }
+            return words;
+        }
+
+        /// <summary>
+        /// The 1-Wire demo stream (R155c): a reset (500 us) + presence
+        /// (100 us), the 0x33 READ ROM command (write slots), and a
+        /// DS18B20-family ROM read back (read slots) with a TRUE CRC
+        /// tail (OneWire.RomCrc8) - the same shape the self-test
+        /// builder produces.
+        /// </summary>
+        private static uint[] BuildOneWireDemo(int depth)
+        {
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            Action<int, int> add = delegate(int value, int samples)
+            {
+                for (int i = 0; i < samples; i++) levels.Add(value);
+            };
+            add(0, 500);
+            add(1, 20);
+            add(0, 100);
+            add(1, 10);
+            int[] rom = { 0x28, 0x46, 0x8B, 0x2D, 0x05, 0x00, 0x00 };
+            var romFull = new List<int>(rom);
+            romFull.Add(OneWire.RomCrc8(rom));
+            // the command byte: master WRITE slots
+            int command = 0x33;
+            for (int k = 0; k < 8; k++)
+            {
+                int bit = (command >> k) & 1;
+                int low = bit == 1 ? 6 : 60;
+                add(0, low);
+                add(1, 70 - low);
+            }
+            // the ROM: slave READ slots
+            foreach (int value in romFull)
+            {
+                for (int k = 0; k < 8; k++)
+                {
+                    int bit = (value >> k) & 1;
+                    add(0, 3);
+                    if (bit == 0)
+                    {
+                        add(0, 30);
+                        add(1, 37);
+                    }
+                    else
+                    {
+                        add(1, 67);
+                    }
+                }
+            }
+            int total = Math.Max(depth, levels.Count + 100);
+            var words = new uint[total];
+            for (int s = 0; s < total; s++)
+            {
+                words[s] = (s >= levels.Count || levels[s] == 1) ? 1u : 0u;
+            }
+            return words;
+        }
+
         /// The I²C demo bus (100 kHz at 1 MS/s = 10 samples per clock,
         /// 5 low + 5 high): idle, WRITE 0x01 and 'B' to address 0x50, idle,
         /// READ one byte 0x7F back from 0x50 (NACK on the last byte), idle.
