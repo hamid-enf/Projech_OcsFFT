@@ -3248,6 +3248,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.211 — 2026-09-22 — "R150c: the pin buttons on the house style"
+
+**R150b built clean on ENF's machine (verbal).** His report: no errors, but the BUTTON-mode widget rendered white-on-white — ugly. The root (found in the theme files, not guessed): the app's themes ALREADY carry a complete implicit Button style (SurfaceAlt background · Brush.Text foreground · 1px BorderStrong · **CornerRadius 3** · hover/pressed/disabled triggers, both themes) — but `HoldButton` is a SUBCLASS, and WPF implicit styles match the EXACT type only, never walking base classes. The PUSH button therefore fell to WPF's default light chrome AND inherited the window's white foreground — white on white. (The plain-`Button` toggle received the implicit style, which is why only Button mode looked broken — the report was self-describing again.) **Fix:** re-attach the house style explicitly — `TryFindResource(typeof(Button)) as Style` on the HoldButton (a base-type style is legal on a derived control); the pin widgets now carry the app-wide look, with the theme's own hover/pressed states for free (the IsPressed trigger doubles as the PUSH tactile feedback). The toggle's ON state moved to solid green + white text (the old pale green had no contrast plan); OFF clears the local values so the theme's DynamicResource setters apply again (a live theme switch stays correct). Pure UI — the model and the 31 StaticIoTests stand; expected **1545/0** unchanged. **ENF's standing directive: NO licensing/hardware yet — plenty remains on his list; the next rounds wait for his word.**
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

@@ -102,6 +102,17 @@ namespace Enf.OcsFFT.App.Views
                     Margin = new Thickness(0, 6, 0, 2),
                     Tag = pin
                 };
+                // R150c (ENF's report): a SUBCLASS does not receive the
+                // theme's implicit <Style TargetType="Button"> — implicit
+                // styles match the EXACT type and do not walk base
+                // classes — so the PUSH button fell to WPF's default
+                // light chrome and inherited the window's white
+                // foreground: white text on a white-ish button. Re-attach
+                // the HOUSE style explicitly (surface background, readable
+                // text, a 1px border, rounded corners, hover + pressed
+                // states — the app-wide button look, in BOTH themes).
+                Style houseButtonStyle = TryFindResource(typeof(Button)) as Style;
+                if (houseButtonStyle != null) button.Style = houseButtonStyle;
                 // catch #41: the PROVEN surface (the KnobControl idiom) —
                 // the R150 build subscribed "PreviewMouseLeftUp", a member
                 // my memory invented (the real name carries "Button" in
@@ -123,7 +134,20 @@ namespace Enf.OcsFFT.App.Views
                 };
                 bool on = _board.Snapshot(0.0).Level[pin];
                 toggle.Content = on ? "ON" : "OFF";
-                if (on) toggle.Background = ToggleOnBrush;
+                if (on)
+                {
+                    // R150c: a SOLID green with white text — readable in
+                    // both themes (the old pale green carried no contrast
+                    // plan). OFF clears the local values so the theme
+                    // style's own DynamicResource setters apply again.
+                    toggle.Background = ToggleOnBrush;
+                    toggle.Foreground = ToggleTextBrush;
+                }
+                else
+                {
+                    toggle.ClearValue(Control.BackgroundProperty);
+                    toggle.ClearValue(Control.ForegroundProperty);
+                }
                 toggle.Click += OnToggleClick;
                 return toggle;
             }
@@ -513,7 +537,8 @@ namespace Enf.OcsFFT.App.Views
         private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
         private static readonly SolidColorBrush LedLitBrush = MakeBrush(0x2E, 0xCC, 0x40);
         private static readonly SolidColorBrush LedDarkBrush = MakeBrush(0x37, 0x47, 0x4B);
-        private static readonly SolidColorBrush ToggleOnBrush = MakeBrush(0xA5, 0xD6, 0xA7);
+        private static readonly SolidColorBrush ToggleOnBrush = MakeBrush(0x2E, 0x7D, 0x32);
+        private static readonly SolidColorBrush ToggleTextBrush = MakeBrush(0xFF, 0xFF, 0xFF);
 
         private static SolidColorBrush MakeBrush(byte r, byte g, byte b)
         {

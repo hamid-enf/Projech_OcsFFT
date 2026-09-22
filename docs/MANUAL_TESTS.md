@@ -13,12 +13,13 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R150b (D13 Static I/O — the HoldButton fix; same card)
+## Current card — R150c (D13 Static I/O — the pin buttons on the house style)
 
 | # | Action | Expected |
 |---|--------|----------|
 | 1 | Close the exe → clean bin/obj → **Rebuild** → launch | The rail gains a "Static I/O" row (17 instruments) + the Instruments menu entry |
 | 2 | Static I/O | 16 pin cards D0..D15, every pin "LED" (the safe default — the board reads, it does not drive), all dark; word **0x0000** |
+| 2b | Set a pin to **Button** and another to **Toggle** | Both widgets carry the app-wide button look: dark surface background, READABLE text, a 1px border and ROUNDED corners — hover lightens, pressing tints accent-blue; the PUSH is no longer white-on-white. Toggle ON reads solid green with white "ON" |
 | 3 | Pin D0 → **Toggle** (pin D8 stays LED) → WIRING: from **D0** to **D8** → **Add** | "Jumper added: D0 → D8"; the wire list gains the row; D8 stays dark (D0 is still off) |
 | 4 | Click the D0 toggle | It reads **ON**; LED **D8 lights green**; the word reads **0x0101**. Click again → OFF, D8 dark, **0x0000** |
 | 5 | Pin D1 → **Button** · wire D1 → D9 · hold **PUSH** | D9 lights while held, dark on release (momentary) |
