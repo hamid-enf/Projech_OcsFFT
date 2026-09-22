@@ -3280,6 +3280,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.214 — 2026-09-22 — "R153a: the ampersand catch"
+
+**ENF's machine:** 1596/1 — `Automation/HTML report (E3.3) · report: the footer carries the build tag`. A first-class catch: the count was exact (1597 checks total; all 31 new R153 checks passed), so the failure isolated itself to one coupling point.
+
+**Root cause (mine, not the report's):** `HtmlReport.Esc()` correctly escapes the footer text (`&` → `&amp;` — proper HTML, untouched by the fix), but `ReportTests` asserts `html.Contains(BuildInfo.Tag)` — the VERBATIM tag. R152's tag had no ampersand; R153's "zones & search marks" did, so the footer rendered "zones &amp; search marks" and the verbatim assert broke. The hidden contract of `BuildInfo.Tag` — plain text that must surface VERBATIM in every medium (the self-test header, the window title, the escaped HTML footer, the raw Python-notebook line) — had never been written down.
+
+**Fix (root, not suppress):** (1) the tag is HTML-safe again: `R153 · 2026-09-22 · E4.7 scope adoption · rule streams, A-then-B combo, zones + search marks`; (2) the constraint is documented on the constant itself; (3) static check #33 `check_build_tag_html_safe` (tools/static_checks.py) rejects any raw `& < > "` in the tag — the class is closed, not just the instance. The verbatim canary itself stays strict (a forgotten tag still fails immediately).
+
+**Battery:** struct_scan 173 balanced · static_checks **33/33** (the new guard) · verify71 green · check count 1411 unchanged. **Expected: 1597/0.** NEXT: unchanged — R154 the LA adoption, then the R153 UI wiring round on the same engine.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

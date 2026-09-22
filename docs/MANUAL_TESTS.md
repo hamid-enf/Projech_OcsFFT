@@ -13,11 +13,11 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R153 (E4.7 scope adoption: rule streams, A-then-B combo, zones, Search & Mark — self-test only)
+## Current card — R153a (the ampersand catch — self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1597**/0" (31 new checks: every rule family as a LIVE stream trigger with holdoff + chunk invariance, the A-then-B sequence combo with the inclusive-window/holdoff pins, zone-qualified triggering from the mask vocabulary incl. the clipped-by-gate pin, and Search & Mark landing on the EventDatabase timeline with the 4096 cap + Clear-leaves-decode pin) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1597**/0" (the R153 stack unchanged — 31 new checks, all of which already passed on the first run; the single failure was the footer tag check: the R153 tag carried an ampersand the HTML report correctly escapes, so the verbatim assert broke. The tag is now HTML-safe and the constraint is guarded by static check #33) |
 
 ## Previous card — R152 (E4.7 opener: the waveform rules engine — self-test only)
 

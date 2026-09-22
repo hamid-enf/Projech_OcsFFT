@@ -17,8 +17,14 @@ namespace Enf.OcsFFT.Core
     /// <summary>Build identification (updated per shipped round).</summary>
     public static class BuildInfo
     {
-        /// <summary>Human-readable build tag — shown in the UI and the self-test header.</summary>
-        public const string Tag = "R153 · 2026-09-22 · E4.7 scope adoption · rule streams, A-then-B combo, zones & search marks";
+        /// <summary>Human-readable build tag — shown in the UI and the self-test
+        /// header. CONSTRAINT (the R153a catch): the tag must stay HTML-SAFE
+        /// plain text — no raw ampersand, angle brackets or quotes — because
+        /// the HTML report footer embeds it ESCAPED (HtmlReport.Esc) while the
+        /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
+        /// marks” broke that on ENF’s machine. Guarded by static check #33
+        /// (check_build_tag_html_safe).</summary>
+        public const string Tag = "R153 · 2026-09-22 · E4.7 scope adoption · rule streams, A-then-B combo, zones + search marks";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";

@@ -1108,6 +1108,31 @@ def check_splice_leaks():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R153a: BuildInfo.Tag is HTML-safe plain text. The HTML report footer
+# embeds the tag ESCAPED (HtmlReport.Esc) while SelfTestCases asserts its
+# VERBATIM presence - an ampersand in R153's tag cost 1596/1 on ENF's
+# machine. The tag must surface verbatim in every medium, so it carries no
+# raw & < > " - this guard closes the class, not just the instance.
+# ---------------------------------------------------------------------------
+def check_build_tag_html_safe():
+    problems = []
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")
+    code = open(path, "r", encoding="utf-8-sig").read()
+    m = re.search(r'public const string Tag = "([^"]*)";', code)
+    if not m:
+        return ["BuildInfo.Tag constant not found"]
+    tag = m.group(1)
+    hostile = [ch for ch in ("&", "<", ">", chr(34)) if ch in tag]
+    if hostile:
+        problems.append(
+            "BuildInfo.Tag contains HTML-hostile character(s) %r - the HTML report "
+            "footer embeds the tag ESCAPED while SelfTestCases asserts its VERBATIM "
+            "presence, so the 'report: the footer carries the build tag' check breaks "
+            "(the R153a catch: an ampersand cost 1596/1)" % ("".join(hostile),))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1141,6 +1166,7 @@ CHECKS = [
     ("chart line/lane arrays match the XAML declarations", check_chart_line_arrays),
     ("chart per-line/lane colour arrays match the count constant", check_chart_side_arrays),
     ("no splice-leak identifiers (EMD/DEG/INF)", check_splice_leaks),
+    ("BuildInfo.Tag is HTML-safe plain text (R153a)", check_build_tag_html_safe),
 ]
 
 
