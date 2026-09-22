@@ -37,7 +37,8 @@ namespace Enf.OcsFFT.App.Views
 
         private LogicCapture _capture;
         private readonly IDecoder[] _decoders =
-            { new ActivityDecoder(), new UartDecoder(), new I2cDecoder(), new SpiDecoder() };
+            { new ActivityDecoder(), new UartDecoder(), new I2cDecoder(), new SpiDecoder(),
+              new ModbusRtuDecoder(), new ModbusAsciiDecoder(), new ParallelBusDecoder() };
         private readonly ComboBox[] _triggerQualifiers = new ComboBox[ChannelCatalog.DigitalInputCount];
         // R80 (stage 7.4): the FULL decoded row set + the filtered/visible
         // subset (table<->chart sync + filter + export).
@@ -178,6 +179,17 @@ namespace Enf.OcsFFT.App.Views
                     LaneCombo.SelectedIndex = 0;   // SCLK = D0
                     CpolCombo.SelectedIndex = 0;
                     CphaCombo.SelectedIndex = 0;
+                    break;
+                case 7:
+                    // R155 demo: a REAL Modbus RTU exchange - a read-holding-
+                    // registers query and its 10-register response on D0 at
+                    // 100 kbaud, separated by honest inter-frame silences
+                    // (400 samples > the 385-sample spec boundary).
+                    words = BuildModbusDemo(depth);
+                    sourceName = "Modbus RTU demo \u2014 query + response, 100 kbaud on D0";
+                    DecoderCombo.SelectedIndex = 4;
+                    LaneCombo.SelectedIndex = 0;
+                    BaudBox.Text = "100000";
                     break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
@@ -465,8 +477,13 @@ namespace Enf.OcsFFT.App.Views
             // Guard: the ctor sets SelectedIndex after InitializeComponent, but
             // a defensive null keeps any future XAML change safe (R59b).
             if (UartOptionsPanel == null || SpiOptionsPanel == null) return;
+            // R155: the serial options panel (baud/bits/parity) also feeds the
+            // Modbus RTU/ASCII decoders - the shared UART byte engine.
+            int serialDecoderIndex = DecoderCombo.SelectedIndex;
+            bool serialOptions = serialDecoderIndex == 1
+                || serialDecoderIndex == 4 || serialDecoderIndex == 5;
             UartOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+                serialOptions ? Visibility.Visible : Visibility.Collapsed;
             SpiOptionsPanel.Visibility =
                 DecoderCombo.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -537,6 +554,35 @@ namespace Enf.OcsFFT.App.Views
                         CphaCombo.SelectedIndex.ToString(CultureInfo.InvariantCulture));
                     config.SetOption(SpiDecoder.BitOrderOption,
                         BitOrderCombo.SelectedIndex == 1 ? "lsb" : "msb");
+                }
+                ModbusRtuDecoder modbusRtu = decoder as ModbusRtuDecoder;
+                ModbusAsciiDecoder modbusAscii = decoder as ModbusAsciiDecoder;
+                if (modbusRtu != null || modbusAscii != null)
+                {
+                    // The same serial vocabulary as UART: rx = the selected
+                    // lane, tx = the next one when checked (the shared panel
+                    // feeds baud/bits/parity into the byte engine).
+                    config.MapPin(ModbusRtuDecoder.RxPin, lane);
+                    if (TxCheck.IsChecked == true && lane < ChannelCatalog.DigitalInputCount - 1)
+                    {
+                        config.MapPin(ModbusRtuDecoder.TxPin, lane + 1);
+                    }
+                    config.SetOption(ModbusRtuDecoder.BaudOption, BaudBox.Text.Trim());
+                    config.SetOption(ModbusRtuDecoder.DataBitsOption,
+                        (DataBitsCombo.SelectedIndex + 5).ToString(CultureInfo.InvariantCulture));
+                    config.SetOption(ModbusRtuDecoder.StopBitsOption,
+                        (StopBitsCombo.SelectedIndex + 1).ToString(CultureInfo.InvariantCulture));
+                    string[] modbusParities = { "none", "even", "odd" };
+                    config.SetOption(ModbusRtuDecoder.ParityOption,
+                        modbusParities[Math.Max(0, ParityCombo.SelectedIndex)]);
+                }
+                ParallelBusDecoder parallelBus = decoder as ParallelBusDecoder;
+                if (parallelBus != null)
+                {
+                    // d0 = the selected lane; the bus occupies 8 consecutive
+                    // lanes from it (the decoder's own Error explains shortages).
+                    config.MapPin(ParallelBusDecoder.D0Pin, lane);
+                    config.SetOption(ParallelBusDecoder.WidthOption, "8");
                 }
                 result = decoder.Decode(_capture, config);
             }
@@ -985,6 +1031,62 @@ namespace Enf.OcsFFT.App.Views
             {
                 int bit = (int)Math.Floor(s / spb);
                 if (bit < bits.Count && bits[bit] == 1) words[s] = 1u << lane;
+            }
+            return words;
+        }
+
+        /// <summary>
+        /// The Modbus RTU demo stream (R155): a read-holding-registers
+        /// query (slave 1, registers 0..9) and its 10-register response on
+        /// D0, 8N1 at 100 kbaud (10 samples per bit at 1 MS/s), separated
+        /// by 400-sample inter-frame silences (the spec boundary is 385 at
+        /// this rate) - the same shape the self-test builder produces.
+        /// </summary>
+        private static uint[] BuildModbusDemo(int depth)
+        {
+            var query = new List<int> { 0x01, 0x03, 0x00, 0x00, 0x00, 0x0A };
+            int queryCrc = Modbus.Crc16(query, query.Count);
+            query.Add(queryCrc & 0xFF);
+            query.Add(queryCrc >> 8);
+            var response = new List<int> { 0x01, 0x03, 0x14 };
+            for (int register = 0; register < 10; register++)
+            {
+                response.Add(0x00);
+                response.Add(0x0A + register);
+            }
+            int responseCrc = Modbus.Crc16(response, response.Count);
+            response.Add(responseCrc & 0xFF);
+            response.Add(responseCrc >> 8);
+            return ModbusLaneWords(new[] { query.ToArray(), response.ToArray() }, depth);
+        }
+
+        private static uint[] ModbusLaneWords(int[][] frames, int depth)
+        {
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            for (int f = 0; f < frames.Length; f++)
+            {
+                if (f > 0)
+                {
+                    for (int i = 0; i < 400; i++) levels.Add(1);
+                }
+                foreach (int value in frames[f])
+                {
+                    var bits = new List<int> { 0 };
+                    for (int k = 0; k < 8; k++) bits.Add((value >> k) & 1);
+                    bits.Add(1);
+                    foreach (int bit in bits)
+                    {
+                        for (int r = 0; r < 10; r++) levels.Add(bit);
+                    }
+                }
+            }
+            int total = Math.Max(depth, levels.Count + 100);
+            var words = new uint[total];
+            for (int s = 0; s < total; s++)
+            {
+                bool idle = s >= levels.Count || levels[s] == 1;
+                words[s] = idle ? 1u : 0u;
             }
             return words;
         }

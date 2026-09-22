@@ -177,6 +177,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Scope triggers - streams, combo & zones (E4.7)", ScopeTriggerTests.Run);
             RunCase("Search & Mark - events on the timeline (E4.7)", SearchAndMarkTests.Run);
             RunCase("LA adoption - lane rules + measurements (E4.7)", LaneRulesTests.Run);
+            RunCase("Decoder wave 1 - Modbus + parallel bus (E4.7)", ModbusTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

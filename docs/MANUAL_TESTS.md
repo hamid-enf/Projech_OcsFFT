@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R154 (E4.7 LA adoption: lane rules + the measurement panel — self-test only)
+## Current card — R155 (E4.7 decoder wave 1: Modbus RTU/ASCII + parallel bus)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1644**/0" (22 new checks: the shared UART byte engine + the refactor regression, CRC-16/LRC goldens incl. the 0x4B37 standard check, RTU silence framing with the 385/384 gap pin, ASCII framing error paths, the parallel bus free-running/clocked/formats/cap) |
+| 2 | Workbench → Logic Analyzer → Source = **Modbus RTU demo (query + response, D0)** → depth 10,000 → **Capture** | Hint names the source; the decoder combo pre-selects **Modbus RTU**, baud 100000, the serial options panel is visible |
+| 3 | Press **Decode** | Exactly 2 rows: `RTU addr 1 · read holding registers (0x03) · 8 bytes · CRC OK` and `RTU addr 1 · read holding registers (0x03) · 25 bytes · CRC OK`; amber bands on D0 labeled `01 03`; hint "2 rows · 2 annotations" |
+| 4 | Type `CRC` in the decode filter box | Both rows stay (the search narrows the table; the L1 "with search" angle rides the R80 filter) |
+| 5 | Source = **Counter 0..1023** → Capture → decoder **Parallel bus** → **Decode** | Hex value rows as the counter changes (`0x00`, `0x01`, … on lanes D0..D7); no error |
+| 6 | Back to Source = **Modbus RTU demo** → Capture → decoder **Modbus ASCII** → **Decode** | 0 rows, 0 annotations, NO error — the RTU bytes carry no ':' framing, and the empty result is honest (never invented) |
+
+## Previous card — R154 (E4.7 LA adoption: lane rules + the measurement panel — self-test only)
 
 | # | Action | Expected |
 |---|--------|----------|

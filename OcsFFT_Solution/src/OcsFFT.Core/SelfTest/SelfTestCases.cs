@@ -13121,6 +13121,351 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R155): the DECODER WAVE 1 tests. Goldens are the Python
+    // mirror's output, computed BEFORE the code (mirror_r155.py - it
+    // caught three of my fixture mistakes first: the lead-in scale, the
+    // span arithmetic and the hex nibble conversion). The round's thesis:
+    // Modbus frames THE SAME BYTES the UART view shows (UartBytes - one
+    // truth), so the 'ENF' golden doubles as the refactor regression.
+    // ====================================================================
+
+    internal static class ModbusTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Decoder wave 1 - Modbus RTU/ASCII + parallel bus (E4.7)");
+
+            const double fs = 1000000.0;
+            const long baud = 100000;
+            const int lanes = 16;   // ChannelCatalog.DigitalInputCount
+
+            // ---- the shared byte engine --------------------------------------
+            var enfCapture = new LogicCapture(SerialWords(new[] { 0x45, 0x4E, 0x46 }), fs, lanes);
+            List<UartByte> enf = UartBytes.Extract(enfCapture, 0, baud, 8, 1, "none");
+            SelfTest.Check(enf.Count == 3
+                && enf[0].Value == 0x45 && enf[1].Value == 0x4E && enf[2].Value == 0x46
+                && enf[0].StartSample == 30 && enf[1].StartSample == 130 && enf[2].StartSample == 230
+                && enf[2].EndSample == 330.0
+                && enf[0].StopHigh && enf[1].StopHigh && enf[2].StopHigh,
+                "uart bytes: 'ENF' 100 kbaud 8N1 -> 3 items with the shipped UART golden timings (30..330 us)");
+            var uart = new UartDecoder();
+            DecoderResult enfRows = uart.Decode(enfCapture, SerialConfig(0, baud));
+            SelfTest.Check(enfRows.Error == null && enfRows.Rows.Count == 3
+                && enfRows.Rows[0].Text == "0x45 'E'" && enfRows.Rows[1].Text == "0x4E 'N'"
+                && enfRows.Rows[2].Text == "0x46 'F'"
+                && enfRows.Rows[0].StartSeconds == 30e-6 && enfRows.Rows[2].EndSeconds == 330e-6,
+                "uart refactor regression: the UartDecoder (now formatting FROM the shared engine) is byte-identical on the golden");
+            uint[] badStop = SerialWords(new[] { 0x45, 0x4E, 0x46 });
+            for (int i = 220; i < 230; i++) badStop[i] = 0u;   // byte 2's stop bit
+            List<UartByte> bad = UartBytes.Extract(
+                new LogicCapture(badStop, fs, lanes), 0, baud, 8, 1, "none");
+            SelfTest.Check(bad.Count == 2 && bad[0].Value == 0x45 && bad[0].StopHigh
+                && !bad[1].StopHigh,
+                "uart bytes: a low stop bit is reported honestly (StopHigh false) - the corruption is never silent",
+                "items " + bad.Count);
+
+            // ---- the checksums -------------------------------------------------
+            var digits = new List<int>();
+            foreach (char ch in "123456789") digits.Add(ch);
+            SelfTest.Check(Modbus.Crc16(digits, digits.Count) == 0x4B37,
+                "modbus crc16: the standard check value of '123456789' is 0x4B37");
+            var query = new List<int> { 0x01, 0x03, 0x00, 0x00, 0x00, 0x0A };
+            var response = new List<int> { 0x01, 0x03, 0x14,
+                0x00, 0x0A, 0x00, 0x0B, 0x00, 0x0C, 0x00, 0x0D, 0x00, 0x0E,
+                0x00, 0x0F, 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00, 0x13 };
+            SelfTest.Check(Modbus.Crc16(query, query.Count) == 0xCDC5
+                && Modbus.Crc16(response, response.Count) == 0xD629,
+                "modbus crc16: the golden frames' CRCs (query 0xCDC5, response 0xD629)");
+            var lrcPayload = new List<int> { 0x01, 0x03, 0x00, 0x6B, 0x00, 0x03 };
+            SelfTest.Check(Modbus.Lrc(lrcPayload, lrcPayload.Count) == 0x8E,
+                "modbus lrc: the classic 01 03 00 6B 00 03 example -> 0x8E");
+
+            // ---- Modbus RTU ------------------------------------------------------
+            var rtu = new ModbusRtuDecoder();
+            var wire = new List<int>(query);
+            wire.Add(0xC5); wire.Add(0xCD);                     // query + CRC (little-endian)
+            var wireResp = new List<int>(response);
+            wireResp.Add(0x29); wireResp.Add(0xD6);
+            LogicCapture rtuCapture = new LogicCapture(
+                EncodeRtuFrames(new[] { wire.ToArray(), wireResp.ToArray(), new[] { 0x01, 0x03 } }, 400),
+                fs, lanes);
+            DecoderResult rtuRows = rtu.Decode(rtuCapture, SerialConfig(0, baud));
+            SelfTest.Check(rtuRows.Error == null && rtuRows.Rows.Count == 3
+                && rtuRows.Rows[0].Kind == "rtu"
+                && rtuRows.Rows[0].Text == "RTU addr 1 · read holding registers (0x03) · 8 bytes · CRC OK"
+                && rtuRows.Rows[1].Text == "RTU addr 1 · read holding registers (0x03) · 25 bytes · CRC OK"
+                && rtuRows.Rows[2].Kind == "error"
+                && rtuRows.Rows[2].Text == "RTU frame too short (2 bytes)",
+                "rtu golden: query CRC OK, response CRC OK, the 2-byte run honestly too short",
+                rtuRows.Error ?? ("rows " + rtuRows.Rows.Count));
+            SelfTest.Check(rtuRows.Rows[0].StartSeconds == 100e-6 && rtuRows.Rows[0].EndSeconds == 900e-6
+                && rtuRows.Rows[1].StartSeconds == 1300e-6 && rtuRows.Rows[1].EndSeconds == 3800e-6
+                && rtuRows.Rows[2].StartSeconds == 4200e-6 && rtuRows.Rows[2].EndSeconds == 4400e-6,
+                "rtu golden: the row spans are the byte spans (query 100..900 us, response 1300..3800 us, short 4200..4400 us)");
+            var corrupt = new List<int>(wire);
+            corrupt[corrupt.Count - 1] ^= 0x01;                  // flip the CRC's high byte
+            DecoderResult crcErr = rtu.Decode(new LogicCapture(
+                EncodeRtuFrames(new[] { corrupt.ToArray() }, 400), fs, lanes), SerialConfig(0, baud));
+            SelfTest.Check(crcErr.Error == null && crcErr.Rows.Count == 1
+                && crcErr.Rows[0].Kind == "error"
+                && crcErr.Rows[0].Text == "RTU addr 1 · read holding registers (0x03) · 8 bytes · CRC error (want 0xCDC5, got 0xCCC5)",
+                "rtu crc error: a flipped CRC byte is an error row with want/got - never dropped");
+            DecoderResult split = rtu.Decode(new LogicCapture(
+                EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 385), fs, lanes),
+                SerialConfig(0, baud));
+            DecoderResult joined = rtu.Decode(new LogicCapture(
+                EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 384), fs, lanes),
+                SerialConfig(0, baud));
+            SelfTest.Check(split.Error == null && split.Rows.Count == 2
+                && split.Rows[0].Kind == "rtu" && split.Rows[1].Kind == "rtu"
+                && joined.Error == null && joined.Rows.Count == 1 && joined.Rows[0].Kind == "error"
+                && joined.Rows[0].Text == "RTU addr 1 · read holding registers (0x03) · 16 bytes · CRC error (want 0xD6C5, got 0xCDC5)",
+                "rtu gap pin: a 385-sample gap (exactly 3.5 spec char times) splits into 2 CRC-OK frames; 384 samples stays ONE 16-byte frame whose CRC then honestly fails");
+
+            // ---- Modbus ASCII ------------------------------------------------------
+            var asciiDecoder = new ModbusAsciiDecoder();
+            var asciiWire = new List<int>();
+            string frameText = ":0103006B00038E";
+            foreach (char ch in frameText + "\r\n") asciiWire.Add(ch);
+            DecoderResult asciiRows = asciiDecoder.Decode(
+                new LogicCapture(SerialWords(asciiWire.ToArray()), fs, lanes), SerialConfig(0, baud));
+            SelfTest.Check(asciiRows.Error == null && asciiRows.Rows.Count == 1
+                && asciiRows.Rows[0].Kind == "ascii"
+                && asciiRows.Rows[0].Text == "ASCII addr 1 · read holding registers (0x03) · 7 bytes · LRC OK",
+                "ascii golden: ':0103006B0003' + LRC 0x8E + CRLF -> one LRC-OK row",
+                asciiRows.Error ?? ("rows " + asciiRows.Rows.Count));
+            var badLrcWire = new List<int>(asciiWire);
+            badLrcWire[13] = 'F';                                // flip the LRC hi digit 8 -> F
+            DecoderResult badLrc = asciiDecoder.Decode(
+                new LogicCapture(SerialWords(badLrcWire.ToArray()), fs, lanes), SerialConfig(0, baud));
+            SelfTest.Check(badLrc.Error == null && badLrc.Rows.Count == 1
+                && badLrc.Rows[0].Kind == "error"
+                && badLrc.Rows[0].Text == "ASCII addr 1 · read holding registers (0x03) · 7 bytes · LRC error (want 0x8E, got 0xFE)",
+                "ascii lrc error: a flipped LRC digit is an error row with want/got");
+            var oddWire = new List<int>(asciiWire);
+            oddWire.Insert(15, (int)'0');                        // one extra hex digit (15)
+            DecoderResult odd = asciiDecoder.Decode(
+                new LogicCapture(SerialWords(oddWire.ToArray()), fs, lanes), SerialConfig(0, baud));
+            SelfTest.Check(odd.Error == null && odd.Rows.Count == 1
+                && odd.Rows[0].Text == "ASCII frame: odd hex digit count (15)",
+                "ascii odd digits: 15 hex digits -> an honest odd-count error row");
+            var nonHexWire = new List<int>(asciiWire);
+            nonHexWire[3] = (int)'.';                            // a '.' inside the frame
+            DecoderResult nonHex = asciiDecoder.Decode(
+                new LogicCapture(SerialWords(nonHexWire.ToArray()), fs, lanes), SerialConfig(0, baud));
+            SelfTest.Check(nonHex.Error == null && nonHex.Rows.Count == 1
+                && nonHex.Rows[0].Text == "ASCII frame: non-hex byte 0x2E '.'",
+                "ascii non-hex: a '.' inside the frame -> an honest non-hex error row");
+            DecoderResult unterminated = asciiDecoder.Decode(
+                new LogicCapture(SerialWords(asciiWire.GetRange(0, 15).ToArray()), fs, lanes),
+                SerialConfig(0, baud));
+            SelfTest.Check(unterminated.Error == null && unterminated.Rows.Count == 1
+                && unterminated.Rows[0].Text == "ASCII frame: missing CRLF (unterminated)",
+                "ascii unterminated: no CRLF at the stream end -> an honest unterminated row (never invented)");
+
+            // ---- the parallel bus -------------------------------------------------
+            var bus = new ParallelBusDecoder();
+            uint[] busWords = BusWords();
+            var busConfig = new DecoderConfig();
+            busConfig.MapPin(ParallelBusDecoder.D0Pin, 0);
+            DecoderResult busRows = bus.Decode(new LogicCapture(busWords, fs, lanes), busConfig);
+            SelfTest.Check(busRows.Error == null && busRows.Rows.Count == 4
+                && busRows.Rows[0].Text == "0x00" && busRows.Rows[0].StartSeconds == 0.0
+                && busRows.Rows[0].EndSeconds == 100e-6
+                && busRows.Rows[1].Text == "0xA5" && busRows.Rows[1].StartSeconds == 100e-6
+                && busRows.Rows[2].Text == "0x5A" && busRows.Rows[2].EndSeconds == 400e-6
+                && busRows.Rows[3].Text == "0xFF" && busRows.Rows[3].EndSeconds == 500e-6,
+                "parallel free-running: 4 rows (0x00, 0xA5, 0x5A, 0xFF); the repeated 0x5A collapses and spans to the next change",
+                busRows.Error ?? ("rows " + busRows.Rows.Count));
+            uint[] clockedWords = BusWords();
+            foreach (int edgeSample in new[] { 50, 150, 250, 350, 450 })
+            {
+                clockedWords[edgeSample] |= 1u << 8;             // clock rising edges on lane 8
+            }
+            var clockedConfig = new DecoderConfig();
+            clockedConfig.MapPin(ParallelBusDecoder.D0Pin, 0);
+            clockedConfig.MapPin(ParallelBusDecoder.ClkPin, 8);
+            DecoderResult clockedRows = bus.Decode(
+                new LogicCapture(clockedWords, fs, lanes), clockedConfig);
+            SelfTest.Check(clockedRows.Error == null && clockedRows.Rows.Count == 4
+                && clockedRows.Rows[0].Text == "0x00" && clockedRows.Rows[0].StartSeconds == 50e-6
+                && clockedRows.Rows[0].EndSeconds == 150e-6
+                && clockedRows.Rows[1].Text == "0xA5"
+                && clockedRows.Rows[2].Text == "0x5A" && clockedRows.Rows[2].EndSeconds == 450e-6
+                && clockedRows.Rows[3].Text == "0xFF" && clockedRows.Rows[3].StartSeconds == 450e-6,
+                "parallel clocked: sampled on the clock's rising edges (the 6.1 edge rule) -> 0x00, 0xA5, 0x5A, 0xFF",
+                clockedRows.Error ?? ("rows " + clockedRows.Rows.Count));
+            var decConfig = new DecoderConfig();
+            decConfig.MapPin(ParallelBusDecoder.D0Pin, 0);
+            decConfig.SetOption(ParallelBusDecoder.FormatOption, "dec");
+            DecoderResult decRows = bus.Decode(new LogicCapture(busWords, fs, lanes), decConfig);
+            var binConfig = new DecoderConfig();
+            binConfig.MapPin(ParallelBusDecoder.D0Pin, 0);
+            binConfig.SetOption(ParallelBusDecoder.FormatOption, "bin");
+            DecoderResult binRows = bus.Decode(new LogicCapture(busWords, fs, lanes), binConfig);
+            var wideConfig = new DecoderConfig();
+            wideConfig.MapPin(ParallelBusDecoder.D0Pin, 0);
+            wideConfig.SetOption(ParallelBusDecoder.WidthOption, "12");
+            DecoderResult wideRows = bus.Decode(new LogicCapture(busWords, fs, lanes), wideConfig);
+            SelfTest.Check(decRows.Rows[1].Text == "165" && binRows.Rows[1].Text == "0b10100101"
+                && wideRows.Rows[1].Text == "0x0A5",
+                "parallel formats: dec 165, bin 0b10100101, and a width-12 bus formats to 3 hex digits");
+            var storm = new uint[30000];
+            for (int i = 0; i < storm.Length; i += 3)
+            {
+                storm[i] = ((i / 3) % 2 == 0) ? 0xAAu : 0x55u;
+            }
+            DecoderResult stormRows = bus.Decode(new LogicCapture(storm, fs, lanes), busConfig);
+            SelfTest.Check(stormRows.Error == null
+                && stormRows.Rows.Count == ParallelBusDecoder.RowCap + 1
+                && stormRows.Rows[ParallelBusDecoder.RowCap].Text
+                    == "row cap reached (4096) — the rest of the capture was not decoded",
+                "parallel cap honesty: a 30 000-sample storm caps at 4096 rows + the VISIBLE note row (never silent truncation)",
+                "rows " + stormRows.Rows.Count);
+            int refusals = 0;
+            for (int r = 0; r < 6; r++)
+            {
+                var badConfig = new DecoderConfig();
+                badConfig.MapPin(ParallelBusDecoder.D0Pin, 0);
+                switch (r)
+                {
+                    case 0: badConfig.SetOption(ParallelBusDecoder.WidthOption, "0"); break;
+                    case 1: badConfig.SetOption(ParallelBusDecoder.WidthOption, "17"); break;
+                    case 2: badConfig.MapPin(ParallelBusDecoder.D0Pin, 14); break;   // 14+8 > 16
+                    case 3: badConfig.SetOption(ParallelBusDecoder.FormatOption, "oct"); break;
+                    case 4: badConfig.MapPin(ParallelBusDecoder.ClkPin, 99); break;
+                    case 5: badConfig.SetOption(ParallelBusDecoder.EdgeOption, "both"); break;
+                }
+                if (bus.Decode(new LogicCapture(busWords, fs, lanes), badConfig).Error != null)
+                {
+                    refusals++;
+                }
+            }
+            SelfTest.Check(refusals == 6,
+                "parallel refusals: width 0/17, d0+width beyond the lanes, bad format, clock lane out of range, bad edge -> plain-language errors");
+
+            // ---- config refusals + fuzz -----------------------------------------
+            SelfTest.Check(rtu.Decode(rtuCapture, new DecoderConfig()).Error != null
+                && asciiDecoder.Decode(rtuCapture, SerialConfigText(0, "abc")).Error != null
+                && rtu.Decode(rtuCapture, SerialConfigText(0, "abc")).Error != null,
+                "modbus refusals: an unmapped rx pin and a non-numeric baud -> honest Errors (no throw)");
+            var fuzzRandom = new Random(20260922);
+            int fuzzProblems = 0;
+            for (int round = 0; round < 12; round++)
+            {
+                var words = new uint[4096];
+                for (int i = 0; i < words.Length; i++) words[i] = (uint)fuzzRandom.Next();
+                var capture = new LogicCapture(words, fs, lanes);
+                DecoderResult a = rtu.Decode(capture, SerialConfig(0, baud));
+                DecoderResult b = asciiDecoder.Decode(capture, SerialConfig(0, baud));
+                DecoderResult c = bus.Decode(capture, busConfig);
+                foreach (DecoderResult run in new[] { a, b, c })
+                {
+                    if (run.Error != null) { fuzzProblems++; continue; }
+                    foreach (DecoderRow row in run.Rows)
+                    {
+                        if (row.StartSeconds < 0 || row.EndSeconds > words.Length / fs + 1e-9)
+                        {
+                            fuzzProblems++;
+                        }
+                    }
+                }
+            }
+            SelfTest.Check(fuzzProblems == 0,
+                "modbus/bus fuzz: 12 random captures x 3 decoders - zero errors, every row span inside the capture",
+                fuzzProblems + " problems");
+        }
+
+        // ---- fixtures (the mirror's builders, transcribed 1:1) -----------------
+
+        /// <summary>Whole RTU frames with inter-frame silence: a 100-sample
+        /// idle lead, 8N1 bytes at 10 samples per bit, gap samples of idle
+        /// between frames, a 100-sample tail (the mirror's schedule).</summary>
+        private static uint[] EncodeRtuFrames(int[][] frames, int gapSamples)
+        {
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            for (int f = 0; f < frames.Length; f++)
+            {
+                if (f > 0)
+                {
+                    for (int i = 0; i < gapSamples; i++) levels.Add(1);
+                }
+                foreach (int value in frames[f])
+                {
+                    var bits = new List<int> { 0 };
+                    for (int k = 0; k < 8; k++) bits.Add((value >> k) & 1);
+                    bits.Add(1);
+                    foreach (int bit in bits)
+                    {
+                        for (int r = 0; r < 10; r++) levels.Add(bit);
+                    }
+                }
+            }
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            var words = new uint[levels.Count];
+            for (int i = 0; i < words.Length; i++)
+            {
+                words[i] = levels[i] == 0 ? 0u : 1u;
+            }
+            return words;
+        }
+
+        /// <summary>The parallel-bus fixture: an 8-bit bus on lanes 0..7 with
+        /// values 0x00 / 0xA5 / 0x5A / 0x5A (repeat) / 0xFF over 500 samples.</summary>
+        private static uint[] BusWords()
+        {
+            var words = new uint[500];
+            for (int i = 100; i < 200; i++) words[i] = 0xA5;
+            for (int i = 200; i < 400; i++) words[i] = 0x5A;
+            for (int i = 400; i < 500; i++) words[i] = 0xFF;
+            return words;
+        }
+
+        // ---- local helpers (the DecoderTests ones are private to that class) --
+
+        /// <summary>The 8N1 waveform builder (the UartWords schedule: a 3-bit
+        /// idle lead, start + 8 LSB-first data bits + stop per byte, a 2-bit
+        /// tail, 10 samples per bit).</summary>
+        private static uint[] SerialWords(int[] bytes)
+        {
+            var bits = new List<int> { 1, 1, 1 };
+            foreach (int value in bytes)
+            {
+                bits.Add(0);
+                for (int k = 0; k < 8; k++) bits.Add((value >> k) & 1);
+                bits.Add(1);
+            }
+            bits.Add(1);
+            bits.Add(1);
+            var words = new uint[bits.Count * 10];
+            int i = 0;
+            foreach (int bit in bits)
+            {
+                for (int r = 0; r < 10; r++, i++)
+                {
+                    words[i] = bit == 0 ? 0u : 1u;
+                }
+            }
+            return words;
+        }
+
+        private static DecoderConfig SerialConfig(int lane, long baud)
+        {
+            return SerialConfigText(lane, baud.ToString(CultureInfo.InvariantCulture));
+        }
+
+        private static DecoderConfig SerialConfigText(int lane, string baud)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(UartDecoder.RxPin, lane);
+            config.SetOption(UartDecoder.BaudOption, baud);
+            return config;
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz

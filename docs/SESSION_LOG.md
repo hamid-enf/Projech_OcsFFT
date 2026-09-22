@@ -3310,6 +3310,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.216 — 2026-09-22 — "R154 green 1622/0 · R155: the decoder wave 1, part one"
+
+**ENF's machine:** green **1622/0** — R154 closed on the first build.
+
+**Done — R155 (core + UI, mirror-first).** The L1 decoder gap, part one:
+
+1. **`Decoders/UartBytes.cs`** — the shared UART byte engine: the UartDecoder's sampling algorithm (mirror62-pinned semantics verbatim) extracted as byte ITEMS with spans and stop/parity verdicts. The UartDecoder was refactored ONTO it — formatting only, byte-identical output (the existing UART golden/sweep/fuzz tests are the regression net, plus an explicit 'ENF' regression check in the new tests). One truth: the bytes a protocol decoder frames are the SAME bytes the UART view shows.
+2. **`Decoders/ModbusDecoder.cs`** — Modbus RTU (silence framing at 3.5 × 11-bit spec char times; the 385/384-sample boundary pinned; CRC-16/MODBUS — the 0x4B37 standard check value pinned; error rows carry want/got; <4 = honestly too short; >256 split; framing-error bytes excluded, parity-flagged bytes stay) + Modbus ASCII (':'…CRLF, hex pairs, LRC; restart on ':'; unterminated/odd/non-hex = honest error rows).
+3. **`Decoders/ParallelBusDecoder.cs`** — value changes over consecutive lanes from d0, free-running or clocked (the 6.1 edge rule), hex/dec/bin, 4096 cap + VISIBLE note row.
+4. **UI** — the LA decoder combo gains all three; the serial options panel (baud/bits/parity) feeds the Modbus pair; the new **Modbus RTU demo source** (a real query/response exchange on D0 with honest 400-sample inter-frame silences); the manual card carries real UI steps including the honest-empty ASCII-on-RTU pin.
+
+**The mirror earned its keep THREE times:** (a) my lead-in was written in bits where the fixture math needed samples — the 'ENF' extraction landed at 300 µs instead of 30 µs; (b) my RTU span arithmetic was hand-garbled (0.0009 + 0.0008?) while the mirror's rows were exact; (c) the ASCII judge paired raw CHARACTER CODES as nibbles (addr 817, function 0x333) and my odd-digit count forgot the LRC chars (13 vs the true 15). Every golden in the C# tests is the mirror's computed output.
+
+**Battery:** mirror 18/18 · struct_scan 178 files balanced (+3) · static_checks 33/33 · verify71 green (tag → R155) · check count 1436 → **1458** (ModbusTests 22). **Expected: 1644/0** (1622 + 22).
+
+**NEXT:** R155b — LIN (break + protected-ID + classic/enhanced checksums) + 1-Wire (reset/presence + pulse-width bit coding), each on its own timing engine over the shared byte path. Then R156 (CAN from lanes) as roadmaped.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

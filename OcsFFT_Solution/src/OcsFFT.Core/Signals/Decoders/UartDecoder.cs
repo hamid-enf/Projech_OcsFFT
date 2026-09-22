@@ -22,6 +22,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Signals.Decoders
@@ -124,114 +125,47 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
 
-            DecodeLane(capture, rx.Value, "uart-rx", dataBits, stopBits, parity, samplesPerBit, result);
+            DecodeLane(capture, rx.Value, "uart-rx", baud, dataBits, stopBits, parity, result);
             if (tx != null)
             {
-                DecodeLane(capture, tx.Value, "uart-tx", dataBits, stopBits, parity, samplesPerBit, result);
+                DecodeLane(capture, tx.Value, "uart-tx", baud, dataBits, stopBits, parity, result);
             }
             return result;
         }
 
-        /// <summary>Decode one lane (the mirror62 algorithm, line by line).</summary>
+        /// <summary>Decode one lane. R155: the sampling algorithm lives in
+        /// the SHARED byte engine (UartBytes - the same items Modbus frames);
+        /// this method only formats the rows, byte-identically to the
+        /// original inline implementation (the UART tests pin it).</summary>
         private static void DecodeLane(LogicCapture capture, int lane, string kind,
-            int dataBits, int stopBits, string parity, double spb, DecoderResult result)
+            long baud, int dataBits, int stopBits, string parity, DecoderResult result)
         {
             double fs = capture.SampleRateHz;
-            int n = capture.SampleCount;
-            bool hasParity = parity != "none";
-
-            int s = 1;
-            while (s < n)
+            List<UartByte> items = UartBytes.Extract(capture, lane,
+                baud, dataBits, stopBits, parity);
+            foreach (UartByte item in items)
             {
-                // A start candidate is a 1 -> 0 transition (idle-high line).
-                if (capture.Level(lane, s - 1) != 1 || capture.Level(lane, s) != 0)
-                {
-                    s++;
-                    continue;
-                }
-                int start = s;
+                double startSeconds = item.StartSample / fs;
+                double endSeconds = item.EndSample / fs;
+                string hex = "0x" + item.Value.ToString("X2", CultureInfo.InvariantCulture);
+                if (item.Value >= 0x20 && item.Value <= 0x7E) hex += " '" + (char)item.Value + "'";
 
-                // Centre of the start bit; if it is high this was a glitch.
-                long centre = (long)Math.Floor(start + 0.5 * spb + 0.5);
-                if (centre >= n) break;
-                if (capture.Level(lane, (int)centre) != 0)
-                {
-                    s++;
-                    continue;
-                }
-
-                int value = 0;
-                bool incomplete = false;
-                for (int k = 0; k < dataBits; k++)
-                {
-                    long idx = (long)Math.Floor(start + (1.5 + k) * spb + 0.5);
-                    if (idx >= n) { incomplete = true; break; }
-                    if (capture.Level(lane, (int)idx) == 1) value |= 1 << k;
-                }
-                if (incomplete) break;   // frame runs off the capture end
-
-                int parityBit = -1;
-                if (hasParity)
-                {
-                    long pidx = (long)Math.Floor(start + (1.5 + dataBits) * spb + 0.5);
-                    if (pidx >= n) break;
-                    parityBit = capture.Level(lane, (int)pidx);
-                }
-
-                double baseOffset = 1.5 + dataBits + (hasParity ? 1 : 0);
-                bool stopHigh = true;
-                bool stopComplete = true;
-                for (int j = 0; j < stopBits; j++)
-                {
-                    long sidx = (long)Math.Floor(start + (baseOffset + j) * spb + 0.5);
-                    if (sidx >= n) { stopComplete = false; break; }
-                    if (capture.Level(lane, (int)sidx) != 1) stopHigh = false;
-                }
-                if (!stopComplete) break;
-
-                double startSeconds = start / fs;
-                double frameEnd = start + (1 + dataBits + (hasParity ? 1 : 0) + stopBits) * spb;
-                // R89: the guards above verify bit CENTRES inside the capture
-                // (the last is the stop centre), so a fully verified frame can
-                // still NOMINALLY end half a bit beyond the final sample — the
-                // decoder never observed that time. The declared span stays
-                // inside the capture (the 8.2 fuzz audit caught a row ending
-                // 4 samples past n at 10 samples/bit; the byte itself is real).
-                if (frameEnd > n) frameEnd = n;
-                double endSeconds = frameEnd / fs;
-                string hex = "0x" + value.ToString("X2", CultureInfo.InvariantCulture);
-                if (value >= 0x20 && value <= 0x7E) hex += " '" + (char)value + "'";
-
-                if (stopHigh)
+                if (item.StopHigh)
                 {
                     string text = hex;
-                    if (hasParity)
+                    if (item.ParityBit >= 0 && item.ParityBit != item.WantParity)
                     {
-                        int ones = 0;
-                        for (int k = 0; k < dataBits; k++)
-                        {
-                            if ((value & (1 << k)) != 0) ones++;
-                        }
-                        int want = parity == "even" ? ones % 2 : 1 - ones % 2;
-                        if (parityBit != want)
-                        {
-                            text += " — parity error (want " + want + ", got " + parityBit + ")";
-                        }
+                        text += " — parity error (want " + item.WantParity
+                            + ", got " + item.ParityBit + ")";
                     }
                     result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind, text));
                     result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, hex));
-                    long resume = (long)Math.Floor(frameEnd);
-                    if (resume > n) resume = n;
-                    s = (int)resume;
                 }
                 else
                 {
                     result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
                         hex + " — framing error (stop bit low)"));
                     result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
-                    long resume = (long)Math.Floor(start + (1 + dataBits + (hasParity ? 1 : 0)) * spb) + 1;
-                    if (resume > n) resume = n;
-                    s = (int)resume;
                 }
             }
         }
