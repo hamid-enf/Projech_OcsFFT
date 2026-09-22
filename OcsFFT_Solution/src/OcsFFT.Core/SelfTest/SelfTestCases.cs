@@ -12306,6 +12306,194 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // R152 (Epoch 4.7 opener): the WAVEFORM RULES engine — the ONE engine
+    // behind the scope's advanced triggers, the LA's pulse-width trigger
+    // and waveform Search & Mark (competitors ship three features; one
+    // engine here). Goldens are the Python mirror's output, computed
+    // BEFORE the code (the mirror caught my own fixture arithmetic: the
+    // square's period is 100 samples, not 200 — the first expected-index
+    // list was wrong by hand, right by machine). The pins: square5
+    // (1 kHz-class, fs 100 kS/s) -> 9 rising @ 100..900, 10 falling;
+    // the 50 us glitch inside 8 clean pulses; timeout @ 1100; runt @ 250;
+    // hysteresis kills +-50 mV chatter (49 false edges -> 0).
+    // ====================================================================
+
+    internal static class WaveformRulesTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Waveform rules — the trigger & search engine (E4.7)");
+
+            const double fs = 100000.0;
+            double[] square = new double[1000];
+            for (int i = 0; i < square.Length; i++)
+            {
+                square[i] = (i % 100) < 50 ? 1.0 : -1.0;
+            }
+            double[] glitched = (double[])square.Clone();
+            for (int i = 305; i < 350; i++) glitched[i] = -1.0;
+            double[] flatTail = new double[1500];
+            Array.Copy(square, flatTail, square.Length);
+            for (int i = 1000; i < flatTail.Length; i++) flatTail[i] = 1.0;
+            double[] runts = new double[400];
+            for (int i = 0; i < runts.Length; i++) runts[i] = -1.0;
+            for (int i = 50; i < 150; i++) runts[i] = 1.5;
+            for (int i = 250; i < 300; i++) runts[i] = 0.5;
+            double[] chatter = new double[100];
+            for (int i = 0; i < chatter.Length; i++)
+            {
+                chatter[i] = (i % 2 == 0) ? 0.05 : -0.05;
+            }
+            double[] lowDip = new double[200];
+            for (int i = 0; i < lowDip.Length; i++) lowDip[i] = 1.0;
+            for (int i = 60; i < 66; i++) lowDip[i] = -1.0;
+
+            // ---- edges -------------------------------------------------
+            var edge = new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = true };
+            SelfTest.Check(Indices(WaveformRules.FindAll(square, fs, edge, 0, 999),
+                100, 200, 300, 400, 500, 600, 700, 800, 900),
+                "wr edge: 9 rising crossings at 100, 200, .. 900 (period 100 samples; the gate is inclusive and x[0] seeds the state)");
+            SelfTest.Check(Indices(WaveformRules.FindAll(square, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = false }, 0, 999),
+                50, 150, 250, 350, 450, 550, 650, 750, 850, 950),
+                "wr edge: 10 falling crossings at 50, 150, .. 950");
+
+            // ---- width / glitch ---------------------------------------------
+            var inside = new WaveformRule
+            {
+                Kind = WaveformRuleKind.Width, Level = 0.0,
+                MinSeconds = 0.0004, MaxSeconds = 0.0006,
+                Polarity = WaveformPolarity.Positive, Mode = WaveformWidthMode.Inside
+            };
+            SelfTest.Check(Indices(WaveformRules.FindAll(glitched, fs, inside, 0, 999),
+                100, 200, 400, 500, 600, 700, 800, 900),
+                "wr width: 8 clean 0.5 ms pulses inside 0.4..0.6 ms (the 50 us glitch at 300 excluded)");
+            SelfTest.Check(Indices(WaveformRules.FindAll(glitched, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0, MaxSeconds = 0.0001 }, 0, 999),
+                300),
+                "wr glitch: exactly the 50 us narrow pulse at 300 (limit 100 us)");
+            SelfTest.Check(Indices(WaveformRules.FindAll(lowDip, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0, MaxSeconds = 0.0001 }, 0, 199),
+                60),
+                "wr glitch: polarity-free — a 60 us LOW dip at 60 is caught too");
+            SelfTest.Check(Indices(WaveformRules.FindAll(glitched, fs,
+                    new WaveformRule
+                    {
+                        Kind = WaveformRuleKind.Width, Level = 0.0,
+                        MinSeconds = 0.0004, MaxSeconds = 0.0006,
+                        Polarity = WaveformPolarity.Positive, Mode = WaveformWidthMode.Outside
+                    }, 0, 999),
+                300),
+                "wr width: Outside the bounds = only the glitch");
+            SelfTest.Check(Indices(WaveformRules.FindAll(square, fs,
+                    new WaveformRule
+                    {
+                        Kind = WaveformRuleKind.Width, Level = 0.0,
+                        MinSeconds = 0.0004, MaxSeconds = 0.0006,
+                        Polarity = WaveformPolarity.Negative, Mode = WaveformWidthMode.Inside
+                    }, 0, 999),
+                50, 150, 250, 350, 450, 550, 650, 750, 850),
+                "wr width: 9 complete low pulses (the last, cut by the gate, is NOT judged — never a guess)");
+
+            // ---- timeout -----------------------------------------------------
+            SelfTest.Check(Indices(WaveformRules.FindAll(flatTail, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Timeout, Level = 0.0, MinSeconds = 0.001 }, 0, 1499),
+                1100),
+                "wr timeout: the flat tail after the last crossing (1000) trips at 1000 + 1 ms = 1100");
+
+            // ---- runt -----------------------------------------------------------
+            SelfTest.Check(Indices(WaveformRules.FindAll(runts, fs,
+                    new WaveformRule
+                    {
+                        Kind = WaveformRuleKind.Runt, LowLevel = 0.0, HighLevel = 1.0,
+                        Polarity = WaveformPolarity.Positive
+                    }, 0, 399),
+                250),
+                "wr runt: the 0.5 V pulse at 250 crossed Low but never High; the clean 1.5 V pulse is never flagged");
+            SelfTest.Check(WaveformRules.FindAll(runts, fs,
+                    new WaveformRule
+                    {
+                        Kind = WaveformRuleKind.Runt, LowLevel = 0.0, HighLevel = 1.0,
+                        Polarity = WaveformPolarity.Negative
+                    }, 0, 399).Count == 0,
+                "wr runt: negative polarity finds nothing (no dip stays above Low)");
+
+            // ---- nth edge + arming ---------------------------------------------
+            SelfTest.Check(Indices(WaveformRules.FindAll(square, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.NthEdge, Level = 0.0, NthEdge = 3, Rising = true }, 0, 999), 300)
+                && Indices(WaveformRules.FindAll(square, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.NthEdge, Level = 0.0, NthEdge = 1, Rising = true }, 0, 999), 100),
+                "wr nth edge: n=3 -> the third rising at 300; n=1 -> the first at 100");
+            WaveformMatch armed = WaveformRules.FindFirst(square, fs, edge, 350, 999);
+            SelfTest.Check(armed != null && armed.SampleIndex == 400
+                && Near(armed.TimeSeconds, 400 / fs),
+                "wr arming: FindFirst from 350 lands on the next rising at 400 (the trigger primitive)");
+
+            // ---- hysteresis + the honest cap --------------------------------------
+            SelfTest.Check(WaveformRules.FindAll(chatter, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Hysteresis = 0.0, Rising = true }, 0, 99).Count == 49
+                && WaveformRules.FindAll(chatter, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Hysteresis = 0.1, Rising = true }, 0, 99).Count == 0,
+                "wr hysteresis: +-50 mV chatter at the level gives 49 false edges at H=0 and ZERO at H=100 mV (the Schmitt rule)");
+            double[] longChatter = new double[20000];
+            for (int i = 0; i < longChatter.Length; i++)
+            {
+                longChatter[i] = (i % 2 == 0) ? 0.05 : -0.05;
+            }
+            SelfTest.Check(WaveformRules.FindAll(longChatter, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0.0, Rising = true }, 0, longChatter.Length - 1).Count
+                == WaveformRules.MaxMatches,
+                "wr cap: FindAll honestly caps at 4096 matches (the WaveformMask memory convention) while FindFirst ignores the cap");
+
+            // ---- refusals ------------------------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { WaveformRules.FindAll(square, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Width, MinSeconds = 0.001, MaxSeconds = 0.0005 }, 0, 999); },
+                "wr refusal: width min > max");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { WaveformRules.FindAll(square, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Glitch, MaxSeconds = 0.0 }, 0, 999); },
+                "wr refusal: a glitch limit <= 0");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { WaveformRules.FindAll(square, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Timeout, MinSeconds = 0.0 }, 0, 999); },
+                "wr refusal: a timeout <= 0");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { WaveformRules.FindAll(square, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Runt, LowLevel = 1.0, HighLevel = 1.0 }, 0, 999); },
+                "wr refusal: runt thresholds must satisfy low < high");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { WaveformRules.FindAll(square, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.NthEdge, NthEdge = 0 }, 0, 999); },
+                "wr refusal: nth edge n < 1");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { WaveformRules.FindAll(square, fs,
+                    new WaveformRule { Kind = WaveformRuleKind.Edge, Level = double.NaN }, 0, 999); },
+                "wr refusal: a NaN level");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { WaveformRules.FindAll(square, fs, edge, 500, 100); },
+                "wr refusal: an inverted gate");
+        }
+
+        private static bool Indices(System.Collections.Generic.List<WaveformMatch> matches,
+            params int[] expected)
+        {
+            if (matches == null || matches.Count != expected.Length) return false;
+            for (int i = 0; i < expected.Length; i++)
+            {
+                if (matches[i].SampleIndex != expected[i]) return false;
+            }
+            return true;
+        }
+
+        private static bool Near(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) <= 1e-9 * Math.Abs(expected);
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz

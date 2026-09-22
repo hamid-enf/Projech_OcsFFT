@@ -173,6 +173,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Education/lab report card (E4.4)", LabReportTests.Run);
             RunCase("Audio/weighting + octave (E4.5)", AudioTests.Run);
             RunCase("Static I/O — virtual GPIO (D13)", StaticIoTests.Run);
+            RunCase("Waveform rules — trigger & search (E4.7)", WaveformRulesTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

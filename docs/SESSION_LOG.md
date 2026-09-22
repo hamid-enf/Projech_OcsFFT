@@ -3254,6 +3254,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.212 — 2026-09-22 — "R151/R151b: the two world scans + R152: the PARITY+ sprint opens"
+
+**ENF's directive:** roadmap the gaps from the first scan, run a SECOND 50-device scan over the REST of the suite (scope, FFT, console, automation), then start the new roadmap with power. **(1) `docs/research/SIGGEN_LA_FEATURE_SCAN.md` (R151)** — 50 devices across dedicated AWGs, scopes-with-generators, logic analyzers, USB benches and software suites; 14 generation gaps (G1 modulation family … G14 IQ) and 9 LA gaps (L1 decoder breadth … L8 scripting). **(2) `docs/research/SCOPE_SUITE_FEATURE_SCAN.md` (R151b)** — the OTHER dimensions, grounded in code first (the grounding caught a near-mistake: DeepMeasure, persistence, XY, reference waveforms and expression-math ALREADY SHIP — the true scope gap is the EDGE-ONLY trigger system); 8 scope gaps (S1 advanced triggers … S8 eye), 5 spectrum gaps (F1 markers, F2 max/min-hold, F3 limit-line verdicts, F4 CISPR detectors, F5 channel power), 5 console gaps (C1 checksums, C2 dashboards …). **(3) ROADMAP Epoch 4.7 — THE PARITY+ SPRINT** inserted: R152..R169, every round carrying a beyond-competitors angle (one engine serving three instruments; zone triggers from the mask vocabulary; search landing on the EventDatabase timeline; EMC pre-compliance completing R119; dashboards on our own chart stack; everything on free .enfcap replay). **(4) R152 DELIVERED — `Core/Signals/WaveformRules.cs`:** the ONE trigger & search engine (edge-with-hysteresis, width/glitch/timeout/runt/nth-edge, FindAll/FindFirst, the 4096 honest cap). 21 checks, mirror-first — and the mirror EARNED its keep again: my hand-computed expected-index list for the square fixture was wrong (period 100 samples, not 200); the machine arithmetic corrected it before a single golden was pinned. Licensing/hardware remain ON HOLD (standing directive). Expected: **1566/0** (1545 + 21). NEXT: R153 — the scope adoption (the advanced-trigger combo, zone-qualified trigger FROM the mask vocabulary, Search & Mark onto the event timeline).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
