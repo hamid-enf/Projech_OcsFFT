@@ -961,6 +961,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.LabPlayerWindow();
                 case WorkbenchInstruments.AudioAnalyzer:
                     return new Enf.OcsFFT.App.Views.AudioAnalyzerWindow();
+                case WorkbenchInstruments.StaticIo:
+                    return new Enf.OcsFFT.App.Views.StaticIoWindow();
                 default:
                     return null;   // the console lives in this window
             }
@@ -1040,6 +1042,12 @@ namespace Enf.OcsFFT.App
         {
             // R149 (E4.5): the sound-meter workbench - octave bars, A/C/Z.
             ShowInstrument(WorkbenchInstruments.AudioAnalyzer);
+        }
+
+        private void OnStaticIo(object sender, RoutedEventArgs e)
+        {
+            // R150 (D13): the virtual GPIO bench - buttons, LEDs, jumpers.
+            ShowInstrument(WorkbenchInstruments.StaticIo);
         }
 
         private void OnCan(object sender, RoutedEventArgs e)

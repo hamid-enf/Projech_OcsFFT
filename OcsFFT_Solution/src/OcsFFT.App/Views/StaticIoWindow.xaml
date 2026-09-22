@@ -1,0 +1,101 @@
+﻿<Window x:Class="Enf.OcsFFT.App.Views.StaticIoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Static I/O — virtual GPIO · buttons · LEDs"
+        Width="1080" Height="720" MinWidth="940" MinHeight="620"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Style="{DynamicResource WindowStyle}">
+    <!-- R150 (D13, the Static I/O pack): the VIRTUAL GPIO bench — the
+         WaveForms static-I/O pattern. 16 pins D0..D15; each pin is an LED
+         (input) or a driver (Button = momentary, Toggle = latch). VIRTUAL
+         JUMPERS wire an output to an LED (the lab wire, in software); the
+         GENERATOR feeds a square wave to one LED (the blink demo / the
+         pattern-gen seed). ONE SOURCE PER INPUT — no bus contention, ever.
+         HONEST SCOPE: the bench is simulated; the real GPIO rides the 2.6
+         STM32 wire later — the same pin set, the same jumper metaphor. -->
+    <DockPanel Margin="10">
+
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Text="Configure pins (LED reads · Button/Toggle drives), jumper outputs to LEDs, then Run. A VIRTUAL bench — the STM32 wire (roadmap 2.6) maps these pins to real hardware later." />
+
+        <GroupBox DockPanel.Dock="Top" Header="PINS — D0..D15 (LED = input · Button = momentary · Toggle = latch)">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="430">
+                <UniformGrid x:Name="PinGrid" Columns="8" />
+            </ScrollViewer>
+        </GroupBox>
+
+        <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="240" />
+                <ColumnDefinition Width="*" MinWidth="240" />
+                <ColumnDefinition Width="*" MinWidth="240" />
+            </Grid.ColumnDefinitions>
+
+            <GroupBox Grid.Column="0" Header="WIRING — the virtual jumpers (one source per LED)">
+                <DockPanel Margin="4">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                        <TextBlock Text="from:" VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="WireFromCombo" MinWidth="64" Margin="4,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Text="to:" VerticalAlignment="Center" Margin="8,0,4,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="WireToCombo" MinWidth="64" VerticalAlignment="Center" />
+                        <Button Content="Add" MinWidth="56" MinHeight="24" Margin="8,0,0,0" VerticalAlignment="Center"
+                                Click="OnAddWire" />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button Content="Remove selected" MinWidth="112" MinHeight="24" Click="OnRemoveWire" />
+                    </StackPanel>
+                    <ListBox x:Name="WireList" Margin="0,6,0,6" FontFamily="Consolas" MinHeight="72" />
+                </DockPanel>
+            </GroupBox>
+
+            <GroupBox Grid.Column="1" Header="GENERATOR — a square wave feeding one LED">
+                <DockPanel Margin="4">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                        <TextBlock Text="LED:" VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="GenToCombo" MinWidth="64" Margin="4,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Text="Hz:" VerticalAlignment="Center" Margin="8,0,4,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="GenFreqBox" MinWidth="52" Text="2" VerticalAlignment="Center" />
+                        <Button Content="Attach" MinWidth="60" MinHeight="24" Margin="8,0,0,0" VerticalAlignment="Center"
+                                Click="OnAttachGenerator"
+                                ToolTip="Attaching again on the same LED re-tunes it." />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button Content="Detach selected" MinWidth="112" MinHeight="24" Click="OnDetachGenerator" />
+                    </StackPanel>
+                    <ListBox x:Name="GenList" Margin="0,6,0,6" FontFamily="Consolas" MinHeight="72" />
+                </DockPanel>
+            </GroupBox>
+
+            <GroupBox Grid.Column="2" Header="RUN — the refresh clock">
+                <DockPanel Margin="4">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                        <Button x:Name="RunButton" Content="Run ▶" MinWidth="84" MinHeight="30" Click="OnRun" />
+                        <TextBlock Text="rate:" VerticalAlignment="Center" Margin="10,0,6,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="RateCombo" MinWidth="72" SelectedIndex="3" SelectionChanged="OnRateChanged">
+                            <ComboBoxItem Content="1 Hz" />
+                            <ComboBoxItem Content="2 Hz" />
+                            <ComboBoxItem Content="5 Hz" />
+                            <ComboBoxItem Content="10 Hz" />
+                            <ComboBoxItem Content="20 Hz" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                        <TextBlock x:Name="WordText" Text="word 0x0000" FontFamily="Consolas" FontWeight="Bold"
+                                   FontSize="14" />
+                        <TextBlock x:Name="ClockText" Text="t = 0.00 s" FontFamily="Consolas" FontSize="11"
+                                   Margin="0,4,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBlock Text="Buttons and toggles respond immediately; the generator's LED animates while Run is on. Unwired LEDs read 0 (the virtual pull-down)."
+                                   TextWrapping="Wrap" FontSize="10.5" Margin="0,8,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </DockPanel>
+            </GroupBox>
+        </Grid>
+    </DockPanel>
+</Window>

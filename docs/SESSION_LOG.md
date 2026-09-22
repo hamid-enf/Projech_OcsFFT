@@ -3234,6 +3234,12 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.209 — 2026-09-22 — "R150: the Static I/O pack — the virtual GPIO bench"
+
+**R149 verbally acknowledged (number not yet pasted — the 1545 below covers the stack).** D13 delivered — the LAST small pack (core + UI in one round): **(1) `Core/StaticIo/StaticIoBoard.cs`** — the WaveForms static-I/O pattern, honest edition: 16 virtual pins D0..D15 (the bench standard), each an LED (input) · Button (momentary output) · Toggle (flip-flop output); the default is LED for every pin — a fresh board reads, it does not drive. VIRTUAL JUMPERS: a wire from an output pin to an LED (the physical lab wire in software — static I/O is levels on wires, nothing more); the GENERATOR: a square wave feeding one LED (the pattern-gen seed), level(t) = ((t·f) mod 1) < 0.5. ONE SOURCE PER INPUT — a wire or a generator, never both (two sources on one line is bus contention; refused in plain language, never a silent override). A mode change RESETS the pin and UNPLUGGS everything on it (like pulling the wire before rewiring — the UI states the unplugs, never silent). Unwired LEDs read 0 (the virtual pull-down, documented). Snapshot(t) is a PURE function of (config, driven, t) — the model owns no clock; the window does. HONEST SCOPE: the bench is SIMULATED — the real GPIO rides the 2.6 STM32 wire later, the same pin set, the same jumper metaphor. **(2) `App/Views/StaticIoWindow`** — 16 pin cards (LED ellipses light green; PUSH buttons momentary via PreviewMouse down/up/lost-capture; toggles latch with ON/OFF), the wiring + generator panels, the RUN clock (DispatcherTimer 1..20 Hz; buttons/toggles refresh immediately). Instrument 17 (pin 16 → 17 grepped FIRST — catch #25). StaticIoTests **31 checks, the mirror ran green BEFORE the code** (the catch-#40 discipline: the model's arithmetic — including the generator's modulo — is identical in Python and C#). Expected: **1545/0** (1514 + 31). **The small packs are done (Audio, Static I/O). What remains is the ENF-directed finale: licensing + release hardening.**
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

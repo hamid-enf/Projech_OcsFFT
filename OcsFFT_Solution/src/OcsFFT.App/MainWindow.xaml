@@ -64,6 +64,7 @@
                 <MenuItem Header="CAN _Analyzer — DBC · decode · log…" Click="OnCan" />
                 <MenuItem Header="Lab _Player — course mode · graded labs…" Click="OnLabPlayer" />
                 <MenuItem Header="Au_dio Analyzer — octave bands · A/C/Z…" Click="OnAudioAnalyzer" />
+                <MenuItem Header="_Static I/O — virtual GPIO · buttons · LEDs…" Click="OnStaticIo" />
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Stop all auto-repeats" Click="OnStopAllAutoSend" InputGestureText="Ctrl+Shift+S" />

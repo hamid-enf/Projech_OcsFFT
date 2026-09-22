@@ -43,6 +43,7 @@ namespace Enf.OcsFFT.Core
         public const string Can = "can";
         public const string LabPlayer = "lab-player";
         public const string AudioAnalyzer = "audio-analyzer";
+        public const string StaticIo = "static-io";
 
         /// <summary>One rail entry.</summary>
         public sealed class Instrument
@@ -76,6 +77,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(Can, "CAN Analyzer"),
             new Instrument(LabPlayer, "Lab Player"),
             new Instrument(AudioAnalyzer, "Audio Analyzer"),
+            new Instrument(StaticIo, "Static I/O"),
         };
 
         public static bool IsKnown(string id)

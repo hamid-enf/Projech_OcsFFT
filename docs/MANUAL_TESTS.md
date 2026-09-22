@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R149 (E4.5 Audio UI: the Audio Analyzer window)
+## Current card — R150 (D13 Static I/O: the virtual GPIO bench)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → launch | The rail gains a "Static I/O" row (17 instruments) + the Instruments menu entry |
+| 2 | Static I/O | 16 pin cards D0..D15, every pin "LED" (the safe default — the board reads, it does not drive), all dark; word **0x0000** |
+| 3 | Pin D0 → **Toggle** (pin D8 stays LED) → WIRING: from **D0** to **D8** → **Add** | "Jumper added: D0 → D8"; the wire list gains the row; D8 stays dark (D0 is still off) |
+| 4 | Click the D0 toggle | It reads **ON**; LED **D8 lights green**; the word reads **0x0101**. Click again → OFF, D8 dark, **0x0000** |
+| 5 | Pin D1 → **Button** · wire D1 → D9 · hold **PUSH** | D9 lights while held, dark on release (momentary) |
+| 6 | GENERATOR: LED **D10**, Hz **2** → **Attach** → **Run ▶** | D10 blinks twice a second; the clock counts; word bit 10 flickers; **Stop ■** freezes the display (buttons still respond) |
+| 7 | Open the WIRING "to" combo while D10 is fed | The combo offers only FREE LEDs — one source per input, enforced in the UI (a second wire/generator is refused in plain language) |
+| 8 | Set D0 (wired) back to **LED** | The status states "connection(s) on the pin were UNPLUGGED"; the wire list empties — stated, never silent |
+| 9 | **Tools → Run self-test…** | `Failed: 0` → reply "green **1545/0**" (31 new Static I/O checks; also closes the unconfirmed R149 1514) |
+
+## Previous card — R149 (E4.5 Audio UI: the Audio Analyzer window)
 
 | # | Action | Expected |
 |---|--------|----------|
