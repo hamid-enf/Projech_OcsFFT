@@ -13,7 +13,19 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R157a (E4.7 the modulation family — the defensive-copy check fixed)
+## Current card — R158 (E4.7 spectrum markers: prominence, deltas, hold)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1729**/0" (27 new checks: the prominence goldens — the giant 100, the shoulder exactly 3, the plateau's right edge 75 — the left/right/highest searches incl. the shoulder filtered at excursion 6 and kept at 2, the marker table (numbering, reuse, capacity 12, dict round-trip), the readout quantization honesty (7100 Hz → 7 kHz reported), out-of-span clamp, the signed delta, the live-analyzer integration, max/min hold incl. the length-change auto-restart and the defensive copy) |
+| 2 | Workbench → FFT Analyzer → **Demo signal** → **Analyze** | The new **MARKERS / HOLD** panel in the options deck (excursion box, Peak / ◀ Peak / Peak ▶ / Clear, Delta vs M1, Hold combo, readout list) |
+| 3 | Press **Peak** | M1 lands on the 1 kHz peak; the chart shows the point marker and the readout lists `M1 1.000 kHz 0.0dB` |
+| 4 | Press **Peak ▶** twice | M2 at 2 kHz, M3 at 3 kHz (the demo's tones); readout updates |
+| 5 | Check **Delta vs M1** | Every other marker gains `d+1.000 kHz d-34.0dB`-style deltas (signs preserved) |
+| 6 | Hold = **Max hold** → change Block N → **Analyze** | The held trace appears as a second line; changing the block length shows the honest "hold restarted — the bins changed meaning" note |
+| 7 | Excursion → `100` → **Peak** | The honest refusal: "No peak with prominence >= 100 dB" (never a fake marker) |
+
+## Previous card — R157a (E4.7 the modulation family — the defensive-copy check fixed)
 
 | # | Action | Expected |
 |---|--------|----------|

@@ -62,6 +62,12 @@ namespace Enf.OcsFFT.App.Views
         private WindowKind _analysisWindow;
         private double[] _rawBlock;
         private SpectrumResult _lastMeasure;
+
+        // R158 (E4.7): the marker table + the holds.
+        private readonly SpectrumMarkerSet _markers = new SpectrumMarkerSet();
+        private SpectrumHold _maxHold;
+        private SpectrumHold _minHold;
+        private bool _markerDelta;
         private string _lastSourceKind;
         private string _lastSourceName;
         private double _rawVpp;
@@ -482,6 +488,34 @@ namespace Enf.OcsFFT.App.Views
                 SpectrumChart.ClearLine(1);
             }
 
+            // R158: the hold trace rides line 3 - max/min over successive
+            // analyses (the live trace stays line 0). A block-length change
+            // changes what a bin MEANS: the hold auto-restarts and says so.
+            if (HoldCombo != null && HoldCombo.SelectedIndex == 1)
+            {
+                if (_maxHold == null) _maxHold = new SpectrumHold(SpectrumHoldKind.Max);
+                bool holdLive = _maxHold.Feed(m);
+                SpectrumChart.SetLineData(3, _maxHold.TraceDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                if (!holdLive)
+                {
+                    HintText.Text = "Max hold restarted - the block length changed (bins changed meaning).";
+                }
+            }
+            else if (HoldCombo != null && HoldCombo.SelectedIndex == 2)
+            {
+                if (_minHold == null) _minHold = new SpectrumHold(SpectrumHoldKind.Min);
+                bool holdLive = _minHold.Feed(m);
+                SpectrumChart.SetLineData(3, _minHold.TraceDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                if (!holdLive)
+                {
+                    HintText.Text = "Min hold restarted - the block length changed (bins changed meaning).";
+                }
+            }
+            else
+            {
+                SpectrumChart.ClearLine(3);
+            }
+
             // R72: the last mask's stop bands, SHADED on the spectrum chart —
             // you can see what the mask did instead of guessing it.
             if (_lastMaskGain != null && _editor.IsModified
@@ -494,28 +528,11 @@ namespace Enf.OcsFFT.App.Views
                 SpectrumChart.ClearMarkers();
             }
 
-            // R78 (stage 7.3): the top spectral peaks as POINT MARKERS (the
-            // measurement-indicator pattern — local maxima, strongest five)
-            // and the A/B cursor pair re-applied — ClearMarkers above wipes
-            // it — with a first-time placement at 30% / 70% of the span.
-            List<int> maxima = new List<int>();
-            for (int k = 1; k < m.Db.Length - 1; k++)
-            {
-                if (m.Db[k] >= m.Db[k - 1] && m.Db[k] >= m.Db[k + 1]) maxima.Add(k);
-            }
-            maxima.Sort(delegate(int x, int y) { return m.Db[y].CompareTo(m.Db[x]); });
-            int peakCount = Math.Min(5, maxima.Count);
-            double[] peakXs = new double[peakCount];
-            string[] peakLabels = new string[peakCount];
-            for (int i = 0; i < peakCount; i++)
-            {
-                int k = maxima[i];
-                double hz = (double)k * _analysisFs / m.Length;
-                peakXs[i] = hz;
-                peakLabels[i] = FormatFreqHz(hz) + " "
-                    + m.Db[k].ToString("0.0", CultureInfo.InvariantCulture) + "dB";
-            }
-            SpectrumChart.SetPointMarkers(peakXs, peakLabels);
+            // R158: the point markers are the MARKER TABLE when markers
+            // exist (with optional deltas vs M1), else the R78 top-five
+            // peaks (unchanged). The A/B cursor pair re-application below
+            // is untouched.
+            RenderSpectrumPointMarkers(m);
             if (!_spectrumCursorSet)
             {
                 _spectrumCursorA = 0.30 * _analysisFs / 2;
@@ -756,6 +773,188 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Editor: masks
         // ==================================================================
+        // ==================================================================
+        // R158 (E4.7): markers + hold
+        // ==================================================================
+        /// <summary>The point-marker overlay: the marker table when markers
+        /// exist (with optional deltas vs M1), else the R78 top-five peaks.
+        /// Also refreshes the readout list.</summary>
+        private void RenderSpectrumPointMarkers(SpectrumResult m)
+        {
+            if (m == null || m.Db == null || m.Db.Length == 0) return;
+            if (_markers.Count > 0)
+            {
+                SpectrumMarker reference = null;
+                if (_markerDelta)
+                {
+                    foreach (SpectrumMarker marker in _markers.Markers)
+                    {
+                        if (marker.Number == 1) { reference = marker; break; }
+                    }
+                }
+                var xs = new List<double>();
+                var labels = new List<string>();
+                var lines = new List<string>();
+                foreach (SpectrumMarker marker in _markers.Markers)
+                {
+                    SpectrumMarkerReadout read = SpectrumMarkers.Read(m, marker);
+                    string text = "M" + marker.Number + " " + FormatFreqHz(read.SnappedHz) + " "
+                        + read.Db.ToString("0.0", CultureInfo.InvariantCulture) + "dB";
+                    if (reference != null && marker.Number != reference.Number)
+                    {
+                        SpectrumDeltaReadout delta = SpectrumMarkers.Delta(m, reference, marker);
+                        text += "  d" + (delta.DeltaHz >= 0 ? "+" : "-")
+                            + FormatFreqHz(Math.Abs(delta.DeltaHz)) + "  d"
+                            + delta.DeltaDb.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + "dB";
+                    }
+                    xs.Add(read.SnappedHz);
+                    labels.Add(text);
+                    lines.Add(text);
+                }
+                SpectrumChart.SetPointMarkers(xs.ToArray(), labels.ToArray());
+                MarkerReadout.Text = string.Join("\r\n", lines.ToArray());
+                return;
+            }
+            // the R78 fallback (unchanged): local maxima, strongest five
+            List<int> maxima = new List<int>();
+            for (int k = 1; k < m.Db.Length - 1; k++)
+            {
+                if (m.Db[k] >= m.Db[k - 1] && m.Db[k] >= m.Db[k + 1]) maxima.Add(k);
+            }
+            maxima.Sort(delegate(int x, int y) { return m.Db[y].CompareTo(m.Db[x]); });
+            int peakCount = Math.Min(5, maxima.Count);
+            double[] peakXs = new double[peakCount];
+            string[] peakLabels = new string[peakCount];
+            for (int i = 0; i < peakCount; i++)
+            {
+                int k = maxima[i];
+                double hz = (double)k * _analysisFs / m.Length;
+                peakXs[i] = hz;
+                peakLabels[i] = FormatFreqHz(hz) + " "
+                    + m.Db[k].ToString("0.0", CultureInfo.InvariantCulture) + "dB";
+            }
+            SpectrumChart.SetPointMarkers(peakXs, peakLabels);
+            MarkerReadout.Text = "";
+        }
+
+        private double MarkerExcursionDb()
+        {
+            double value = ParseField(ExcursionBox.Text);
+            if (double.IsNaN(value) || value < 0)
+            {
+                HintText.Text = "Excursion must be a number >= 0 (dB).";
+                return -1;
+            }
+            return value;
+        }
+
+        private void OnMarkerPeak(object sender, RoutedEventArgs e)
+        {
+            if (_lastMeasure == null)
+            {
+                HintText.Text = "Analyze first - markers read the last spectrum.";
+                return;
+            }
+            double excursion = MarkerExcursionDb();
+            if (excursion < 0) return;
+            int bin = SpectrumPeakSearch.HighestPeak(_lastMeasure.Db, excursion);
+            if (bin < 0)
+            {
+                HintText.Text = "No peak with prominence >= "
+                    + excursion.ToString("0.##", CultureInfo.InvariantCulture) + " dB.";
+                return;
+            }
+            int number = _markers.Add(_lastMeasure.Frequencies[bin]);
+            if (number < 0)
+            {
+                HintText.Text = "The marker table is full (M1..M12) - Clear first.";
+                return;
+            }
+            HintText.Text = "M" + number + " placed on the highest peak ("
+                + FormatFreqHz(_lastMeasure.Frequencies[bin]) + ").";
+            RenderSpectrumPointMarkers(_lastMeasure);
+        }
+
+        private void OnMarkerLeft(object sender, RoutedEventArgs e) { MarkerStep(-1); }
+        private void OnMarkerRight(object sender, RoutedEventArgs e) { MarkerStep(1); }
+
+        private void MarkerStep(int direction)
+        {
+            if (_lastMeasure == null)
+            {
+                HintText.Text = "Analyze first - markers read the last spectrum.";
+                return;
+            }
+            double excursion = MarkerExcursionDb();
+            if (excursion < 0) return;
+            int fromBin;
+            if (_markers.Count > 0)
+            {
+                SpectrumMarker last = _markers.Markers[_markers.Count - 1];
+                fromBin = (int)Math.Round(last.FrequencyHz / _lastMeasure.BinWidthHz);
+            }
+            else
+            {
+                fromBin = direction > 0 ? 0 : _lastMeasure.Db.Length - 1;
+            }
+            int bin = direction > 0
+                ? SpectrumPeakSearch.NextPeakRight(_lastMeasure.Db, fromBin, excursion)
+                : SpectrumPeakSearch.NextPeakLeft(_lastMeasure.Db, fromBin, excursion);
+            if (bin < 0)
+            {
+                HintText.Text = "No further peak in that direction.";
+                return;
+            }
+            int number = _markers.Add(_lastMeasure.Frequencies[bin]);
+            if (number < 0)
+            {
+                HintText.Text = "The marker table is full (M1..M12) - Clear first.";
+                return;
+            }
+            HintText.Text = "M" + number + " placed at "
+                + FormatFreqHz(_lastMeasure.Frequencies[bin]) + ".";
+            RenderSpectrumPointMarkers(_lastMeasure);
+        }
+
+        private void OnMarkerClear(object sender, RoutedEventArgs e)
+        {
+            _markers.Clear();
+            if (_lastMeasure != null) RenderSpectrumPointMarkers(_lastMeasure);
+            else MarkerReadout.Text = "";
+        }
+
+        private void OnMarkerDeltaChanged(object sender, RoutedEventArgs e)
+        {
+            if (DeltaCheck == null) return; // during InitializeComponent
+            _markerDelta = DeltaCheck.IsChecked == true;
+            if (_lastMeasure != null) RenderSpectrumPointMarkers(_lastMeasure);
+        }
+
+        private void OnHoldChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (HoldCombo == null || SpectrumChart == null) return; // during InitializeComponent
+            if (_lastMeasure == null) return;
+            // the new hold starts from the CURRENT trace - one feed, one frame
+            if (HoldCombo.SelectedIndex == 1)
+            {
+                _maxHold = new SpectrumHold(SpectrumHoldKind.Max);
+                _maxHold.Feed(_lastMeasure);
+                SpectrumChart.SetLineData(3, _maxHold.TraceDb,
+                    _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+            }
+            else if (HoldCombo.SelectedIndex == 2)
+            {
+                _minHold = new SpectrumHold(SpectrumHoldKind.Min);
+                _minHold.Feed(_lastMeasure);
+                SpectrumChart.SetLineData(3, _minHold.TraceDb,
+                    _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+            }
+            else
+            {
+                SpectrumChart.ClearLine(3);
+            }
+        }
+
         private void OnMaskKindChanged(object sender, SelectionChangedEventArgs e)
         {
             // Fires during XAML init before the labels exist — guard.

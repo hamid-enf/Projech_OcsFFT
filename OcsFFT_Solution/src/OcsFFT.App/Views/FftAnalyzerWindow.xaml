@@ -98,6 +98,46 @@
             </StackPanel>
         </GroupBox>
 
+        <!-- R158 (E4.7): MARKERS / HOLD - prominence peak search (the
+             mountaineer's definition, not the flat excursion shortcut),
+             the M1..M12 table with delta readouts, and max/min-hold over
+             successive analyses. -->
+        <GroupBox Header="MARKERS / HOLD — prominence · deltas · hold" Margin="0,10,0,0">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Label Content="Excursion (dB)" />
+                    <TextBox Grid.Column="1" x:Name="ExcursionBox" Text="6"
+                             ToolTip="A peak qualifies when its topographic prominence reaches this many dB." />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button Content="Peak" MinWidth="58" Click="OnMarkerPeak"
+                            ToolTip="Put a marker on the highest prominence-qualified peak." />
+                    <Button Content="&#9664; Peak" MinWidth="68" Margin="6,0,0,0" Click="OnMarkerLeft"
+                            ToolTip="Next qualifying peak left of the last marker." />
+                    <Button Content="Peak &#9654;" MinWidth="68" Margin="6,0,0,0" Click="OnMarkerRight"
+                            ToolTip="Next qualifying peak right of the last marker." />
+                    <Button Content="Clear" MinWidth="56" Margin="6,0,0,0" Click="OnMarkerClear"
+                            ToolTip="Remove every marker." />
+                </StackPanel>
+                <CheckBox x:Name="DeltaCheck" Content="Delta vs M1" Margin="0,8,0,0"
+                          Checked="OnMarkerDeltaChanged" Unchecked="OnMarkerDeltaChanged"
+                          ToolTip="Show the frequency and level difference against marker M1 on every other marker." />
+                <TextBlock Text="Hold:" Margin="0,8,0,2" />
+                <ComboBox x:Name="HoldCombo" SelectedIndex="0" SelectionChanged="OnHoldChanged">
+                    <ComboBoxItem Content="Off (live trace only)" />
+                    <ComboBoxItem Content="Max hold" />
+                    <ComboBoxItem Content="Min hold" />
+                </ComboBox>
+                <TextBlock x:Name="MarkerReadout" Margin="0,8,0,0" FontSize="11"
+                           FontFamily="Consolas" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+            </StackPanel>
+        </GroupBox>
+
         <!-- R123 (E3.1 UI): HARMONIC LIMITS — the R119 gate on the analyzer.
              A table renders one bar per order (dB, the same 20·log10 axis
              as the spectrum) and the verdict lists EVERY order — missing

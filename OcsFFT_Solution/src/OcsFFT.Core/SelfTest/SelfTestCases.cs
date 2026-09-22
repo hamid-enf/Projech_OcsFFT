@@ -14509,6 +14509,195 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R158): the spectrum markers suite - delta markers, the
+    // marker table, next-peak left/right by TRUE TOPOGRAPHIC PROMINENCE
+    // (the mountaineer's definition - the competitors' "peak excursion"
+    // is the flat shortcut), and max/min-hold over successive analyses.
+    // Goldens are the Python mirror's output, computed BEFORE the code
+    // (mirror_r158.py - which first caught three of its own fixture
+    // bugs: a chasm-ringed saddle that made the saddle itself a legit
+    // 92 dB peak (real spectra have smooth skirts), a hand-arithmetic
+    // slip on the plateau's floor, and a "growth" to -3 dB which is
+    // SMALLER than 0 dB).
+    // ====================================================================
+
+    internal static class SpectrumMarkerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Spectrum markers - prominence, deltas, hold (E4.7)");
+
+            // ---- the fixture spectrum (the mirror's, 1:1): fs 64000,
+            // N 128 -> 500 Hz bins; A the giant, a smooth skirt down to
+            // an -8 dB saddle, C the shoulder, a deep valley, B, a
+            // 3-bin plateau, D.
+            const double fs = 64000;
+            const int n = 128;
+            const double binHz = fs / n;
+            var db = new double[65];
+            for (int k = 0; k < 65; k++) db[k] = -100.0;
+            db[10] = 0.0;       // A - the giant
+            db[11] = -4.0;      // smooth skirt down to the saddle
+            db[12] = -8.0;      // the saddle between A and C
+            db[13] = -6.5;
+            db[14] = -5.0;      // C - A's shoulder (prominence 3)
+            db[15] = -7.0;
+            db[16] = -20.0;
+            db[17] = -60.0;
+            for (int k = 18; k < 40; k++) db[k] = -90.0;
+            db[40] = -20.0;     // B
+            db[50] = -25.0; db[51] = -25.0; db[52] = -25.0;   // the plateau
+            db[60] = -30.0;     // D
+
+            // ---- prominence (the mirror's goldens) ------------------------
+            SelfTest.Check(SpectrumPeakSearch.Prominence(db, 10) == 100.0,
+                "prominence: the giant A walks to both edges -> 100.0 (height above the floor)");
+            SelfTest.Check(SpectrumPeakSearch.Prominence(db, 14) == 3.0,
+                "prominence: the shoulder C (-5 dB on A's skirt, -8 dB saddle) is EXACTLY 3.0 - the classic shoulder case");
+            SelfTest.Check(SpectrumPeakSearch.Prominence(db, 40) == 70.0,
+                "prominence: B (-20 dB above the -90 valley) = 70.0");
+            SelfTest.Check(SpectrumPeakSearch.Prominence(db, 52) == 75.0,
+                "prominence: the plateau's right edge (52) is the peak, 75.0 (-25 above the -100 floor beside it)");
+            SelfTest.Check(SpectrumPeakSearch.Prominence(db, 60) == 70.0,
+                "prominence: D (-30 dB above the floor) = 70.0");
+
+            // ---- the peak searches -----------------------------------------
+            SelfTest.Check(SpectrumPeakSearch.NextPeakRight(db, 10, 6) == 40,
+                "next-peak right (excursion 6): the shoulder C is FILTERED, the next real peak is B at bin 40");
+            SelfTest.Check(SpectrumPeakSearch.NextPeakRight(db, 10, 2) == 14,
+                "next-peak right (excursion 2): the shoulder C (prominence 3) is KEPT - bin 14");
+            SelfTest.Check(SpectrumPeakSearch.NextPeakRight(db, 10, 80) == -1,
+                "next-peak right (excursion 80): nothing qualifies -> -1");
+            SelfTest.Check(SpectrumPeakSearch.NextPeakLeft(db, 40, 6) == 10,
+                "next-peak left from B (excursion 6) -> A at bin 10");
+            SelfTest.Check(SpectrumPeakSearch.NextPeakLeft(db, 10, 6) == -1,
+                "next-peak left from A (excursion 6) -> nothing to the left -> -1");
+            SelfTest.Check(SpectrumPeakSearch.NextPeakRight(db, 40, 6) == 52,
+                "next-peak right from B (excursion 6) -> the PLATEAU's right edge 52 (deterministic, documented)");
+            SelfTest.Check(SpectrumPeakSearch.HighestPeak(db, 6) == 10,
+                "highest peak (excursion 6) -> A at bin 10");
+            SelfTest.Check(SpectrumPeakSearch.HighestPeak(db, 1000) == -1,
+                "highest peak (excursion 1000) -> none -> -1");
+
+            // ---- the marker table --------------------------------------------
+            var set = new SpectrumMarkerSet();
+            int m1 = set.Add(5000);
+            int m2 = set.Add(7100);
+            int m3 = set.Add(30000);
+            SelfTest.Check(m1 == 1 && m2 == 2 && m3 == 3,
+                "marker table: add returns 1-based numbers 1, 2, 3");
+            SelfTest.Check(set.Remove(2) && set.Count == 2
+                && set.Markers[0].Number == 1 && set.Markers[1].Number == 3,
+                "marker table: remove leaves the others' numbers untouched");
+            int m4 = set.Add(900);
+            SelfTest.Check(m4 == 2,
+                "marker table: the freed number is REUSED (the lowest free)");
+            for (int k = 4; k <= 12; k++) set.Add(1000 * k);
+            SelfTest.Check(set.Count == SpectrumMarkerSet.Capacity && set.Add(99999) == -1,
+                "marker table: capacity 12 (M1..M12) - the 13th is refused (-1)");
+            SpectrumMarkerSet roundTrip = SpectrumMarkerSet.FromDict(set.ToDict());
+            bool roundTripOk = roundTrip.Count == 12;
+            if (roundTripOk)
+            {
+                foreach (SpectrumMarker marker in set.Markers)
+                {
+                    SpectrumMarker back = null;
+                    foreach (SpectrumMarker candidate in roundTrip.Markers)
+                    {
+                        if (candidate.Number == marker.Number) { back = candidate; break; }
+                    }
+                    if (back == null || back.FrequencyHz != marker.FrequencyHz
+                        || back.Enabled != marker.Enabled)
+                    {
+                        roundTripOk = false;
+                        break;
+                    }
+                }
+            }
+            SelfTest.Check(roundTripOk,
+                "marker table: the dict round-trip keeps number, frequency and enabled");
+
+            // ---- the readout + delta (a hand-built result, the mirror's) -----
+            var result = new SpectrumResult();
+            result.Length = n;
+            result.SampleRateHz = fs;
+            result.BinWidthHz = binHz;
+            result.Frequencies = new double[65];
+            result.Amplitudes = new double[65];
+            for (int k = 0; k < 65; k++)
+            {
+                result.Frequencies[k] = k * binHz;
+                result.Amplitudes[k] = Math.Pow(10.0, db[k] / 20.0);
+            }
+            result.Db = db;
+            var at7100 = SpectrumMarkers.Read(result, new SpectrumMarker { Number = 1, FrequencyHz = 7100 });
+            SelfTest.Check(at7100.SnappedHz == 7000 && at7100.Db == -5.0,
+                "readout: a marker at 7100 Hz snaps to bin 14 (7 kHz, -5 dB) - the fs/N quantization is REPORTED, never hidden");
+            SelfTest.Check(Math.Abs(at7100.Amplitude - Math.Pow(10.0, -5.0 / 20.0)) < 1e-12,
+                "readout: the linear amplitude at the bin = 10^(dB/20)");
+            var atEdge = SpectrumMarkers.Read(result, new SpectrumMarker { Number = 2, FrequencyHz = 90000 });
+            SelfTest.Check(atEdge.SnappedHz == 32000,
+                "readout: out-of-span clamps to the last bin (honest, no throw)");
+            SpectrumDeltaReadout delta = SpectrumMarkers.Delta(result,
+                new SpectrumMarker { Number = 1, FrequencyHz = 5000 },
+                new SpectrumMarker { Number = 3, FrequencyHz = 30000 });
+            SelfTest.Check(delta.DeltaHz == 25000 && Math.Abs(delta.DeltaDb - (-20.0)) < 1e-9,
+                "delta: 30 kHz vs 5 kHz -> +25000 Hz, -20.0 dB (signs preserved)");
+
+            // ---- the readout integration (chains the already-pinned analyzer) -
+            const double ifs = 32768;
+            var samples = new double[4096];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                samples[i] = Math.Sin(2.0 * Math.PI * 1000.0 * i / ifs)
+                    + 0.5 * Math.Sin(2.0 * Math.PI * 3000.0 * i / ifs);
+            }
+            SpectrumResult live = SpectrumAnalyzer.Analyze(samples, ifs, WindowKind.Rect, 8);
+            var fundamental = SpectrumMarkers.Read(live, new SpectrumMarker { Number = 1, FrequencyHz = 1000 });
+            var third = SpectrumMarkers.Read(live, new SpectrumMarker { Number = 2, FrequencyHz = 3000 });
+            SelfTest.Check(Math.Abs(fundamental.SnappedHz - 1000.0) < 1e-9
+                && Math.Abs(fundamental.Db - 0.0) < 0.05
+                && Math.Abs(third.Db - (-6.0206)) < 0.05,
+                "readout integration: a live 1 kHz + 3 kHz pair - markers read 0 dB and -6.02 dB at the exact bins (chains the analyzer's pinned amplitudes)");
+
+            // ---- max/min hold ----------------------------------------------------
+            var maxHold = new SpectrumHold(SpectrumHoldKind.Max);
+            bool feed1 = maxHold.Feed(result);
+            var grown = (double[])db.Clone();
+            grown[10] = 3.0;    // A GROWS past its old 0 dB
+            grown[14] = -9.0;   // C shrinks
+            var grownResult = new SpectrumResult();
+            grownResult.Length = n;
+            grownResult.SampleRateHz = fs;
+            grownResult.BinWidthHz = binHz;
+            grownResult.Db = grown;
+            bool feed2 = maxHold.Feed(grownResult);
+            double[] held = maxHold.TraceDb;
+            SelfTest.Check(feed1 && feed2 && held[10] == 3.0 && held[14] == -5.0
+                && maxHold.Frames == 2,
+                "max hold: feeds return True; the trace keeps the per-bin MAX (A's new +3 dB wins, C's dip is ignored)");
+            var shortResult = new SpectrumResult();
+            shortResult.Length = 64;
+            shortResult.SampleRateHz = fs;
+            shortResult.BinWidthHz = binHz;
+            shortResult.Db = new double[50];
+            bool feed3 = maxHold.Feed(shortResult);
+            SelfTest.Check(!feed3 && maxHold.Frames == 1 && maxHold.TraceDb.Length == 50,
+                "max hold: a length change means the bins changed MEANING -> auto-restart and the feed returns False");
+            var minHold = new SpectrumHold(SpectrumHoldKind.Min);
+            minHold.Feed(result);
+            minHold.Feed(grownResult);
+            SelfTest.Check(minHold.TraceDb[14] == -9.0,
+                "min hold: the trace keeps the per-bin MIN (C's -9 beats -5)");
+            double[] mutationProbe = maxHold.TraceDb;
+            mutationProbe[0] = 123.0;
+            SelfTest.Check(maxHold.TraceDb[0] != 123.0,
+                "hold: TraceDb is a defensive copy (mutation cannot reach the hold)");
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz

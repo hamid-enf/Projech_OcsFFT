@@ -181,6 +181,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Decoder wave 1 - LIN + 1-Wire (E4.7)", LinOneWireTests.Run);
             RunCase("CAN from lanes - the wire-level bridge (E4.7)", CanWireTests.Run);
             RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);
+            RunCase("Spectrum markers - prominence, deltas, hold (E4.7)", SpectrumMarkerTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

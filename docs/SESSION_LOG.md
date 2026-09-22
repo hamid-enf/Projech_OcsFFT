@@ -3419,6 +3419,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.223 — 2026-09-22 — "R158: markers by topographic prominence"
+
+**ENF's machine:** green **1702/0** on R157a — exactly the predicted number. "خب اکی هست / ادامه" → R158. **Process event:** the FIFTH sandbox reset at round start (the same signature) — recovered zero-loss via fetch + checkout -B at 9202e00.
+
+**Done — R158 (F1+F2).** `Fft/SpectrumMarkers.cs`: the marker table (M1..M12, lowest-free numbering, dict round-trip), peak search by TRUE TOPOGRAPHIC PROMINENCE — the mountaineer's definition (walk each way until a strictly higher bin or the edge; the saddle is the minimum along the walk; prominence = height above the higher saddle) versus the competitors' flat "peak excursion" — the plateau right-edge candidate rule, the resolution-honest readout (nearest-bin snap REPORTED, out-of-span clamped), signed deltas vs M1, and max/min-hold over successive analyses with the length-change auto-restart (Feed returns false — never silent mixing) and a defensive TraceDb. UI: the MARKERS / HOLD panel in the analyzer's options deck; the hold rides chart line 3; the point-marker overlay prefers the marker table and falls back to the R78 top-five peaks unchanged.
+
+**The mirror caught three of its own fixture bugs before any C#** — the best one: my first fixture put −100 dB chasms on both sides of the −8 dB saddle, which made the saddle itself a legitimate 92 dB-prominence peak; the ENGINE was right and the fixture was unphysical (real spectra have smooth skirts). Plus the plateau floor arithmetic (75, not 65) and a "growth" to −3 dB (smaller than 0 dB — the max-hold golden said "A grows" while setting a lower value).
+
+**Battery:** mirror 23/23 · struct_scan 184 files balanced (+1) · static_checks 34/34 · verify71 green (tag → R158) · check count 1516 → **1543** (SpectrumMarkerTests 27). **Expected: 1729/0** (1702 + 27).
+
+**NEXT:** R159 — sequence/burst (the AFG31000 scan gap: 256-step sequences, burst counts 1..10⁶).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
