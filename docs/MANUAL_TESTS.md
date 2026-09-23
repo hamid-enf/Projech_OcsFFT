@@ -13,12 +13,12 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R159a (E4.7 sequence + burst — the cross-window name fix)
+## Current card — R159b (E4.7 sequence + burst — the ctor matches the mirror contract)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1752**/0" (the count is unchanged from R159 — the failed build never ran the suite. The R159a catch: `HintText` — a name from the FFT ANALYZER window — was assigned in the Signal Lab's code-behind (CS0103 ×2), and one unused `const fs` warning (the test class went fully table-driven). Both fixed; the lab's established channel is `UpdateStatus`) |
-| 2–5 | The R159 UI steps stand (Burst panel, Sequence panel, seamless repeats, the count-0 refusal) | As written on the R159 card |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1754**/0" (the R159a count + 2 regression pins. The 1737/2 catch: the C# ctor had over-validated BEYOND the mirror contract — (a) an eager all-jump rejection threw ArgumentException where the documented RUNTIME no-progress guard owns the case (InvalidOperationException from Generate); (b) `JumpTimes >= 1` broke Burst(count 1), which legitimately builds `Jump(0, 0)` — a zero-times jump is an immediate no-op fall-through. Both ctor extras removed; the two semantics are now pinned by tests) |
+| 2–5 | The R159/R159a UI steps stand (Burst panel, Sequence panel, seamless repeats, the count-0 refusal) | As written on the R159 card |
 
 ## Previous card — R158a (E4.7 spectrum markers — the delta check reads the fixture)
 

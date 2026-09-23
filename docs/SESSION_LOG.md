@@ -3475,6 +3475,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.227 — 2026-09-23 — "R159b: the ctor that over-validating past the contract"
+
+**ENF's machine:** 1737/2 + an UNCAUGHT ArgumentOutOfRangeException that aborted the suite (13 checks never ran — the arithmetic closes: 1737 + 2 + 13 = 1752).
+
+**Root cause — the C# ctor had over-validated BEYOND the mirror contract.** Two extras I added at construction time that the mirror engine (the contract) does not have: (a) an eager `anyEmitting` rejection — an all-jump playlist died with ArgumentException at the ctor, pre-empting the documented RUNTIME no-progress guard (InvalidOperationException from Generate — what the shipped check expects, and what the mirror does); (b) `JumpTimes >= 1` — which broke `Burst(count 1)`: the burst configuration legitimately builds `Jump(0, count − 1)` = `Jump(0, 0)`, and a ZERO-TIMES JUMP is an immediate no-op fall-through (the mirror engine always accepted it; count-1 bursts are a real instrument use). The mirror goldens were written FIRST this time (jump-times-0 fall-through, count-1 burst windows — both green), then the ctor extras removed, then the two regression checks transcribed into the C# suite.
+
+**The lesson — the third refinement of the mirror rule.** R157a: mirror COVERAGE (a check beyond the mirror). R158a: mirror FIDELITY (a golden beside the fixture). R159b: mirror ACCEPTANCE PARITY — the C# must not validate more (or less) than the mirror's acceptance semantics; every C#-side validation the mirror does not model needs a mirror golden BEFORE it ships. The bug class is seductive because extra validation looks like extra safety — but it silently changes which inputs are legal (here: it broke the engine's own Burst configuration).
+
+**Battery:** mirror 16/16 (+2) · struct_scan 185 balanced · static_checks 35/35 · verify71 green (tag → R159b) · check count 1566 → **1568** (the two regression pins). **Expected: 1754/0** (the UI steps stand).
+
+**NEXT:** R160 — pulse/library.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

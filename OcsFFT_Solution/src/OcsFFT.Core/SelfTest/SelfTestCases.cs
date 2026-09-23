@@ -14848,6 +14848,31 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && bw[3] == 0 && bw[4] == 0 && bw[5] == 0 && burstIdle,
                 "burst: 100 Hz x 0.05 s every 0.1 s, count 2 -> ~5 cycles, idle, ~5 cycles, then idle FOREVER (the count is honored): "
                 + bw[0] + "," + bw[1] + "," + bw[2]);
+            // R159b pins: the zero-times jump is a LEGITIMATE no-op, and
+            // burst count 1 (which builds Jump(0, 0)) must gate exactly one
+            // burst - the C# ctor had over-validating beyond the mirror
+            // contract (times >= 1 + an eager all-jump rejection).
+            var zeroJump = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(SignalGenerator.Sine(10000, 100, 1, 0, 1), 500, 1),
+                SequenceStep.Jump(0, 0),   // fires zero times - falls through
+                SequenceStep.Waveform(SignalGenerator.Sine(10000, 200, 1, 0, 1), 500, 1)
+            });
+            double[] zeroOut = zeroJump.Generate(1000);
+            int zw0 = CountRisingEdges(Slice(zeroOut, 0, 500));
+            int zw1 = CountRisingEdges(Slice(zeroOut, 500, 1000));
+            SelfTest.Check(zw0 >= 4 && zw0 <= 6 && zw1 >= 9 && zw1 <= 11,
+                "sequence: JUMP times 0 = an immediate no-op fall-through (A then B, no repeat): "
+                + zw0 + "/" + zw1);
+            var single = SequenceSource.Burst(SignalGenerator.Sine(10000, 100, 1, 0, 1), 500, 1000, 1, 0.0);
+            double[] singleOut = single.Generate(3000);
+            int[] sw = new int[6];
+            for (int i = 0; i < 6; i++) sw[i] = CountRisingEdges(Slice(singleOut, i * 500, i * 500 + 500));
+            SelfTest.Check(sw[0] >= 4 && sw[0] <= 6 && sw[1] == 0 && sw[2] == 0
+                && sw[3] == 0 && sw[4] == 0 && sw[5] == 0,
+                "burst: count 1 -> ONE burst then idle forever (the zero-times jump is legitimate): "
+                + sw[0] + "," + sw[1] + "," + sw[2]);
+
             var burst25 = SequenceSource.Burst(SignalGenerator.Sine(10000, 100, 1, 0, 1), 500, 1000, 1, 0.25);
             double[] burstOut25 = burst25.Generate(1500);
             bool idle25 = true;

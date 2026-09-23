@@ -13,8 +13,10 @@
 //     sub-source's SHORT return (a non-looping arbitrary table spent)
 //     ends the STEP early — documented, never padded.
 //   WAIT(samples, idle): the idle level, exact.
-//   JUMP(target, times): redirect to `target`; fires `times` times,
-//     then falls through. Consumes zero samples.
+//   JUMP(target, times): redirect to `target`; fires `times` times
+//     (>= 0 — 0 = never, an immediate no-op fall-through; Burst with
+//     count 1 builds exactly that), then falls through. Consumes zero
+//     samples.
 // End of sequence → loop to step 0 (the playlist loops forever,
 // documented). GUARD: a full pass that emits ZERO samples (a graph of
 // exhausted jumps with no wave/wait reachable) throws
@@ -78,8 +80,9 @@ namespace Enf.OcsFFT.Core.Signals
             return new SequenceStep { Kind = StepKind.Wait, Samples = samples, IdleLevel = idleLevel, Repeats = 1 };
         }
 
-        /// <summary>A jump to a target step; fires `times` times, then
-        /// falls through.</summary>
+        /// <summary>A jump to a target step; fires `times` times
+        /// (>= 0 — 0 = an immediate no-op fall-through), then falls
+        /// through.</summary>
         public static SequenceStep Jump(int targetIndex, int times)
         {
             return new SequenceStep { Kind = StepKind.Jump, TargetIndex = targetIndex, JumpTimes = times };
@@ -110,7 +113,12 @@ namespace Enf.OcsFFT.Core.Signals
             if (steps == null) throw new ArgumentNullException("steps");
             if (steps.Count == 0)
                 throw new ArgumentException("The sequence needs at least one step.");
-            bool anyEmitting = false;
+            // R159b: no eager all-jump rejection here - the RUNTIME
+            // no-progress guard owns the zero-emission case (the mirror
+            // contract: an all-jump playlist throws InvalidOperationException
+            // from Generate, never ArgumentException from the ctor). And a
+            // zero-times jump is LEGITIMATE (an immediate no-op fall-through
+            // - Burst with count 1 builds exactly that).
             for (int i = 0; i < steps.Count; i++)
             {
                 SequenceStep step = steps[i];
@@ -126,7 +134,6 @@ namespace Enf.OcsFFT.Core.Signals
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " (waveform) needs a positive sample budget.");
                     if (step.Repeats < 1)
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " needs repeats >= 1.");
-                    anyEmitting = true;
                 }
                 else if (step.Kind == SequenceStep.StepKind.Wait)
                 {
@@ -134,19 +141,16 @@ namespace Enf.OcsFFT.Core.Signals
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " (wait) needs a positive duration.");
                     if (step.Repeats < 1)
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " needs repeats >= 1.");
-                    anyEmitting = true;
                 }
                 else
                 {
                     if (step.TargetIndex < 0 || step.TargetIndex >= steps.Count)
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " (jump) targets step "
                             + step.TargetIndex + " - outside 0.." + (steps.Count - 1) + ".");
-                    if (step.JumpTimes < 1)
-                        throw new ArgumentOutOfRangeException("steps", "Step " + i + " (jump) needs times >= 1.");
+                    if (step.JumpTimes < 0)
+                        throw new ArgumentOutOfRangeException("steps", "Step " + i + " (jump) needs times >= 0 (0 = an immediate no-op fall-through).");
                 }
             }
-            if (!anyEmitting)
-                throw new ArgumentException("The sequence needs at least one waveform or wait step.");
 
             SampleRateHz = sampleRateHz;
             _steps = new SequenceStep[steps.Count];
