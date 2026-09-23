@@ -889,20 +889,22 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     // ONE ENGINE: a harmonic recipe IS a structured Tones
                     // recipe (frequency = k*f0) - build it and recurse.
-                    var tones = new SignalRecipe();
-                    tones.Kind = SignalRecipeKind.Tones;
-                    tones.SampleRateHz = recipe.SampleRateHz;
-                    tones.Seed = recipe.Seed;
+                    // (R163b: named tonesRecipe - the default section's
+                    // unbraced `tones` scopes over the whole switch.)
+                    var tonesRecipe = new SignalRecipe();
+                    tonesRecipe.Kind = SignalRecipeKind.Tones;
+                    tonesRecipe.SampleRateHz = recipe.SampleRateHz;
+                    tonesRecipe.Seed = recipe.Seed;
                     for (int k = 0; k < recipe.HarmonicAmps.Length; k++)
                     {
-                        tones.Tones.Add(new ToneRecipe
+                        tonesRecipe.Tones.Add(new ToneRecipe
                         {
                             FrequencyHz = (k + 1) * recipe.HarmonicFundamentalHz,
                             Amplitude = recipe.HarmonicAmps[k],
                             PhaseDeg = recipe.HarmonicPhasesDeg[k]
                         });
                     }
-                    return Create(tones);
+                    return Create(tonesRecipe);
                 }
 
                 case SignalRecipeKind.Pwm:

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -1464,6 +1464,104 @@ def check_interface_members_implemented():
     return problems
 
 
+def check_switch_local_collisions():
+    # R163b: the Harmonic factory case declared `var tones` inside a
+    # braced case block while the UNBRACED default section later in
+    # the SAME switch declared `var tones` too. C# gives an unbraced
+    # case section's locals the WHOLE switch block as their scope
+    # (that is why they are usable in later sections), so the two
+    # collided (CS0136 on ENF's machine) - the SIXTH compiler-only
+    # catch (R88/R155a/R159a/R162a/R163a). The guard: a local
+    # declared in an UNBRACED section (directly at switch-block depth)
+    # must not share its name with ANY other local in the same switch
+    # block (any depth, either order), and two unbraced sections
+    # cannot share a name either (CS0128). Two BRACED sections MAY
+    # share a name (separate scopes - legal C#) and are not flagged.
+    # For/foreach/using header declarations have their own statement
+    # scope (a `(` precedes them) and are excluded. Out of textual
+    # scope, honestly: classic method-level shadowing outside switch
+    # blocks - a full scope analyzer is the compiler's job. Validated
+    # BOTH directions before promotion: on the LIVE tree it flagged
+    # exactly the one real CS0136 site (SignalRecipe's factory
+    # `tones`) BEFORE the fix, and the synthetic probe (a braced+legal
+    # sibling pair, an unbraced+braced collision in either order, two
+    # unbraced sharers, a for-loop header pair) passes except the
+    # collisions.
+    def stripped(text):
+        return "".join(ch for kind, ch in scan_csharp(text) if kind == "code")
+
+    decl_re = re.compile(
+        r"(?<![\w.])(?:var\b|[A-Za-z_][\w.]*(?:<[^>]*>)?)\s+"
+        r"([A-Za-z_]\w*)\s*=")
+    head_re = re.compile(r"(?:^|[;{}:]|\belse|\bdo)\s*$")
+    switch_re = re.compile(r"\bswitch\s*\(")
+
+    problems = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        text = stripped(read_text(path).decode("utf-8-sig", errors="replace"))
+        rel = os.path.relpath(path, ROOT)
+        # absolute brace depth per position
+        depth = []
+        d = 0
+        for ch in text:
+            depth.append(d)
+            if ch == "{":
+                d += 1
+            elif ch == "}":
+                d -= 1
+        for sm in switch_re.finditer(text):
+            # the switch block's opening brace: first '{' after the
+            # header's matching close paren
+            pdepth = 0
+            j = sm.end() - 1   # at '('
+            while j < len(text):
+                if text[j] == "(":
+                    pdepth += 1
+                elif text[j] == ")":
+                    pdepth -= 1
+                    if pdepth == 0:
+                        break
+                j += 1
+            open_idx = text.find("{", j)
+            if open_idx < 0:
+                continue
+            # the block's end (matching brace)
+            bdepth = 0
+            close_idx = open_idx
+            while close_idx < len(text):
+                if text[close_idx] == "{":
+                    bdepth += 1
+                elif text[close_idx] == "}":
+                    bdepth -= 1
+                    if bdepth == 0:
+                        break
+                close_idx += 1
+            top = depth[open_idx] + 1 if open_idx < len(depth) else 0
+            names_top = {}
+            names_all = {}
+            for dm in decl_re.finditer(text, open_idx, close_idx):
+                if not head_re.search(text[max(0, dm.start() - 12):dm.start()]):
+                    continue   # for/foreach/using header or mid-statement
+                name = dm.group(1)
+                line = text.count("\n", 0, dm.start()) + 1
+                names_all.setdefault(name, []).append(line)
+                if depth[dm.start()] == top:
+                    names_top.setdefault(name, []).append(line)
+            for name, top_lines in sorted(names_top.items()):
+                if len(names_all[name]) > 1:
+                    others = [ln for ln in names_all[name] if ln not in top_lines]
+                    where = (", ".join(str(ln) for ln in top_lines) +
+                             (" vs " + ", ".join(str(ln) for ln in others)
+                              if others else ""))
+                    problems.append(
+                        "%s: local '%s' is declared in an unbraced switch "
+                        "section (line(s) %s) - unbraced section locals scope "
+                        "over the WHOLE switch block, so they must not share "
+                        "a name with any other local in the same switch "
+                        "(R163b CS0136/CS0128)" % (rel, name, where))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1502,6 +1600,7 @@ CHECKS = [
     ("code-behind UI names resolve in the paired XAML (R159a)", check_xaml_codebehind_names),
     ("repo properties are never invoked (R162a)", check_properties_not_invoked),
     ("repo interface members are implemented (R163a)", check_interface_members_implemented),
+    ("no local name collisions inside a switch block (R163b)", check_switch_local_collisions),
 ]
 
 

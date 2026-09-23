@@ -3620,6 +3620,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.236 — 2026-09-23 — "R163b: the scope of an unbraced case"
+
+**ENF's machine:** the rebuild got past CS0535 (the R163a fix stood) but hit CS0136 — SignalRecipe.cs line 892: "A local or parameter named 'tones' cannot be declared in this scope" — plus the same 8 MC3074 + 6 CS0006 cascade noise. One real bug, fourteen symptoms, the familiar signature.
+
+**Root cause:** the Harmonic factory case declared `var tones` inside a BRACED case block; the UNBRACED default section later in the same switch declared `var tones` too. C# gives an unbraced case section's locals the WHOLE switch block as their scope (that is the rule that makes them usable in later sections) — so the default's `tones` enclosed the case block's `tones` regardless of textual order. The lesson: in a switch, an unbraced section is not a private scope — its names belong to everyone.
+
+**Fix + guard:** the case-block local renamed to `tonesRecipe` (semantics untouched). The class guard shipped the same round, written BEFORE the fix: static check #38 `check_switch_local_collisions` — an unbraced section local must not share a name with ANY other local in the same switch block (either order; two unbraced sharers are CS0128), while two braced sections MAY share (separate scopes — legal) and for/foreach/using headers keep their own statement scope. Validated both directions: on the live tree it flagged EXACTLY the one real site and nothing else repo-wide; the synthetic probe (braced siblings legal, for-header pair legal, unbraced+braced both orders, two unbraced sharers) flags only the collisions. Classic method-level shadowing outside switch blocks stays out of the textual guard's scope — stated honestly; a full scope analyzer is the compiler's job.
+
+**Battery:** static_checks **38/38** (the new guard) · struct_scan 192 · verify71 green (tag -> R163b) · check count **1694** unchanged (the guard is Python-side; expected **1880/0**).
+
+**Next session should**
+1. R164 — the console (C2), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
