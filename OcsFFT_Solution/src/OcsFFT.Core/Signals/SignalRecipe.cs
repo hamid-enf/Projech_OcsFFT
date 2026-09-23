@@ -39,6 +39,10 @@ namespace Enf.OcsFFT.Core.Signals
         Ask,
         /// <summary>A sine carrier plus a weighted sub-recipe (R157).</summary>
         Sum,
+        /// <summary>The segment playlist: sub-recipe steps, looping (R159).</summary>
+        Sequence,
+        /// <summary>The N-cycle gated output (R159; SequenceSource.Burst).</summary>
+        Burst,
         /// <summary>Digital 0/1 PWM train (PwmGenerator).</summary>
         Pwm
     }
@@ -58,6 +62,8 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Bpsk: return "bpsk";
                 case SignalRecipeKind.Ask: return "ask";
                 case SignalRecipeKind.Sum: return "sum";
+                case SignalRecipeKind.Sequence: return "sequence";
+                case SignalRecipeKind.Burst: return "burst";
                 case SignalRecipeKind.Pwm: return "pwm";
                 default: return "tones";
             }
@@ -76,6 +82,8 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Bpsk: return "BPSK";
                 case SignalRecipeKind.Ask: return "ASK";
                 case SignalRecipeKind.Sum: return "Sum";
+                case SignalRecipeKind.Sequence: return "Sequence";
+                case SignalRecipeKind.Burst: return "Burst";
                 case SignalRecipeKind.Pwm: return "PWM";
                 default: return "Tones";
             }
@@ -178,6 +186,43 @@ namespace Enf.OcsFFT.Core.Signals
         }
     }
 
+    /// <summary>One sequence step: a sub-recipe played for a duration,
+    /// repeated (R159). The creative angle: each step's waveform is ANY
+    /// recipe — the competitors' sequence steps are fixed waveform
+    /// lists.</summary>
+    public sealed class SequenceStepRecipe
+    {
+        public SignalRecipe Recipe;
+        public double DurationSec;
+        public int Repeats = 1;
+
+        public Dictionary<string, object> ToDict()
+        {
+            var dict = new Dictionary<string, object>
+            {
+                { "duration_sec", DurationSec },
+                { "repeats", Repeats }
+            };
+            if (Recipe != null) dict["recipe"] = Recipe.ToDict();
+            return dict;
+        }
+
+        public static SequenceStepRecipe FromDict(object raw)
+        {
+            var dict = raw as IDictionary<string, object>;
+            if (dict == null) return null;
+            var step = new SequenceStepRecipe();
+            step.DurationSec = Dicts.AsDouble(dict, "duration_sec", 0);
+            step.Repeats = Dicts.AsInt(dict, "repeats", 1);
+            object recipe = Dicts.Get(dict, "recipe");
+            if (recipe is IDictionary<string, object>)
+            {
+                step.Recipe = SignalRecipe.FromDict(recipe);
+            }
+            return step;
+        }
+    }
+
     /// <summary>A standardized, serializable signal definition.</summary>
     public sealed class SignalRecipe
     {
@@ -217,6 +262,15 @@ namespace Enf.OcsFFT.Core.Signals
         public double PwmFrequencyHz;
         public double PwmDuty;
 
+        // Sequence (R159)
+        public List<SequenceStepRecipe> Steps;
+
+        // Burst (R159)
+        public double BurstDurationSec;
+        public double BurstPeriodSec;
+        public int BurstCount = 1;
+        public double BurstIdleLevel;
+
         public SignalRecipe()
         {
             Kind = SignalRecipeKind.Tones;
@@ -227,6 +281,8 @@ namespace Enf.OcsFFT.Core.Signals
             Table = new double[0];
             SweepListHz = new double[0];
             SumWeight = 0.5;
+            Steps = new List<SequenceStepRecipe>();
+            BurstCount = 1;
         }
 
         // ------------------------------------------------------------------
@@ -267,7 +323,11 @@ namespace Enf.OcsFFT.Core.Signals
                 { "mark_hz", MarkHz },
                 { "phase_deviation_deg", PhaseDeviationDeg },
                 { "sum_weight", SumWeight },
-                { "sweep_dwell_sec", SweepDwellSec }
+                { "sweep_dwell_sec", SweepDwellSec },
+                { "burst_duration_sec", BurstDurationSec },
+                { "burst_period_sec", BurstPeriodSec },
+                { "burst_count", BurstCount },
+                { "burst_idle_level", BurstIdleLevel }
             };
             var sweepList = new List<object>();
             if (SweepListHz != null)
@@ -275,6 +335,12 @@ namespace Enf.OcsFFT.Core.Signals
                 foreach (double v in SweepListHz) sweepList.Add(v);
             }
             dict["sweep_list_hz"] = sweepList;
+            var steps = new List<object>();
+            if (Steps != null)
+            {
+                foreach (SequenceStepRecipe s in Steps) steps.Add(s.ToDict());
+            }
+            dict["steps"] = steps;
             if (Modulator != null) dict["modulator"] = Modulator.ToDict();
             return dict;
         }
@@ -304,6 +370,10 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.PhaseDeviationDeg = Dicts.AsDouble(dict, "phase_deviation_deg", 0);
             recipe.SumWeight = Dicts.AsDouble(dict, "sum_weight", 0.5);
             recipe.SweepDwellSec = Dicts.AsDouble(dict, "sweep_dwell_sec", 0);
+            recipe.BurstDurationSec = Dicts.AsDouble(dict, "burst_duration_sec", 0);
+            recipe.BurstPeriodSec = Dicts.AsDouble(dict, "burst_period_sec", 0);
+            recipe.BurstCount = Dicts.AsInt(dict, "burst_count", 1);
+            recipe.BurstIdleLevel = Dicts.AsDouble(dict, "burst_idle_level", 0);
 
             var tones = Dicts.Get(dict, "tones") as System.Collections.IList;
             if (tones != null)
@@ -345,6 +415,15 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
                 recipe.SweepListHz = freqs.ToArray();
+            }
+            var steps = Dicts.Get(dict, "steps") as System.Collections.IList;
+            if (steps != null)
+            {
+                foreach (object s in steps)
+                {
+                    SequenceStepRecipe step = SequenceStepRecipe.FromDict(s);
+                    if (step != null && step.Recipe != null) recipe.Steps.Add(step);
+                }
             }
             object modulator = Dicts.Get(dict, "modulator");
             if (modulator is IDictionary<string, object>)
@@ -392,6 +471,13 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Sum:
                     return "Sum " + CarrierHz.ToString("0.###") + " Hz carrier + " +
                            SumWeight.ToString("0.##") + "x signal @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Sequence:
+                    return "Sequence " + (Steps == null ? 0 : Steps.Count) + " steps @ " +
+                           SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Burst:
+                    return "Burst " + BurstDurationSec.ToString("0.###") + " s / " +
+                           BurstPeriodSec.ToString("0.###") + " s period x " + BurstCount +
+                           " @ " + SampleRateHz.ToString("0.##") + " Hz";
                 case SignalRecipeKind.Pwm:
                     return "PWM " + PwmFrequencyHz.ToString("0.###") + " Hz @ " + (PwmDuty * 100).ToString("0.#") +
                            "% duty";
@@ -452,6 +538,32 @@ namespace Enf.OcsFFT.Core.Signals
                     if (Kind == SignalRecipeKind.Sum && SumWeight < 0)
                         return "Sum weight cannot be negative.";
                     if (Modulator == null) return "The modulation needs a modulator signal.";
+                    if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
+                    return Modulator.Validate();
+
+                case SignalRecipeKind.Sequence:
+                    if (Steps == null || Steps.Count == 0)
+                        return "The sequence needs at least one step.";
+                    if (Steps.Count > 512)
+                        return "The sequence holds at most 512 steps (the instrument anchors: 256 on the AFG31000, 512 on the 33600A — ours takes the larger).";
+                    foreach (SequenceStepRecipe step in Steps)
+                    {
+                        if (step == null || step.Recipe == null) return "Every sequence step needs a recipe.";
+                        if (step.DurationSec <= 0) return "Every sequence step needs a positive duration.";
+                        if (step.Repeats < 1) return "Every sequence step needs repeats >= 1.";
+                        if (step.Recipe.SampleRateHz != SampleRateHz)
+                            return "Step recipes must run at the sequence sample rate.";
+                        string inner = step.Recipe.Validate();
+                        if (inner != null) return "Step recipe: " + inner;
+                    }
+                    return null;
+
+                case SignalRecipeKind.Burst:
+                    if (BurstDurationSec <= 0) return "The burst length must be positive.";
+                    if (BurstPeriodSec < BurstDurationSec) return "The burst period must be at least the burst length.";
+                    if (BurstCount < 1 || BurstCount > 1000000)
+                        return "The burst count must be 1..1000000 (the instrument anchor).";
+                    if (Modulator == null) return "Burst needs a signal to gate.";
                     if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
                     return Modulator.Validate();
 
@@ -528,6 +640,23 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Sum:
                     return new SumSignal(recipe.SampleRateHz, recipe.CarrierHz, recipe.CarrierAmplitude,
                                          Create(recipe.Modulator), recipe.SumWeight);
+
+                case SignalRecipeKind.Sequence:
+                {
+                    var steps = new List<SequenceStep>();
+                    foreach (SequenceStepRecipe step in recipe.Steps)
+                    {
+                        steps.Add(SequenceStep.Waveform(Create(step.Recipe),
+                            (long)(step.DurationSec * recipe.SampleRateHz), step.Repeats));
+                    }
+                    return new SequenceSource(recipe.SampleRateHz, steps);
+                }
+
+                case SignalRecipeKind.Burst:
+                    return SequenceSource.Burst(Create(recipe.Modulator),
+                        (long)(recipe.BurstDurationSec * recipe.SampleRateHz),
+                        (long)(recipe.BurstPeriodSec * recipe.SampleRateHz),
+                        recipe.BurstCount, recipe.BurstIdleLevel);
 
                 case SignalRecipeKind.Pwm:
                     return new PwmGenerator(recipe.SampleRateHz, recipe.PwmFrequencyHz, recipe.PwmDuty);

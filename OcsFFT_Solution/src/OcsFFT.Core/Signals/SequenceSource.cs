@@ -1,0 +1,295 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / SequenceSource.cs
+// ---------------------------------------------------------------------------
+// R159 (E4.7): SEQUENCE + BURST (G2+G3) — "the segment playlist
+// (repeats/waits/jumps) + N-cycle/gated output — ONE ENGINE, both
+// features."
+//
+// THE ENGINE: a sample-driven state machine over steps —
+//   WAVEFORM(source, samples, repeats): play the source for `samples`
+//     per repeat, `repeats` times. The source is chunk-continuous
+//     WITHIN the step (seamless repeats — 3 repeats of a tone are ONE
+//     continuous tone) and RESET at every (re)ENTRY of the step. A
+//     sub-source's SHORT return (a non-looping arbitrary table spent)
+//     ends the STEP early — documented, never padded.
+//   WAIT(samples, idle): the idle level, exact.
+//   JUMP(target, times): redirect to `target`; fires `times` times,
+//     then falls through. Consumes zero samples.
+// End of sequence → loop to step 0 (the playlist loops forever,
+// documented). GUARD: a full pass that emits ZERO samples (a graph of
+// exhausted jumps with no wave/wait reachable) throws
+// InvalidOperationException — never a silent infinite loop.
+//
+// BURST = THE SAME ENGINE, configured: [WAVE(burst), WAIT(period −
+// burst, idle), JUMP(0, count − 1), WAIT(long.MaxValue, idle)] — the
+// N-cycle gated output. The count pin: 1..1,000,000 (the AFG31000 scan
+// anchor, "burst 1..10⁶"). The terminal wait rests at the idle level —
+// for practical streams forever (long.MaxValue samples ≈ 29 years at
+// 10 GS/s; documented, not hidden).
+//
+// Determinism + chunk continuity follow the house rules (see
+// SignalGenerator.cs header). All goldens are the Python mirror's
+// output (mirror_r159.py, computed BEFORE this file).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>One playlist step: a waveform segment, a wait, or a
+    /// jump.</summary>
+    public sealed class SequenceStep
+    {
+        /// <summary>The step kinds.</summary>
+        public enum StepKind
+        {
+            Waveform,
+            Wait,
+            Jump
+        }
+
+        /// <summary>What this step is.</summary>
+        public StepKind Kind;
+        /// <summary>Waveform: the source to play.</summary>
+        public ISampleSource Source;
+        /// <summary>Waveform/Wait: samples per repeat.</summary>
+        public long Samples;
+        /// <summary>Waveform/Wait: how many repeats (>= 1).</summary>
+        public int Repeats = 1;
+        /// <summary>Wait: the idle level.</summary>
+        public double IdleLevel;
+        /// <summary>Jump: the target step index.</summary>
+        public int TargetIndex = -1;
+        /// <summary>Jump: how many times this jump fires before it
+        /// falls through (>= 1).</summary>
+        public int JumpTimes = 1;
+
+        /// <summary>A waveform segment: the source played for
+        /// `samples` per repeat, `repeats` times.</summary>
+        public static SequenceStep Waveform(ISampleSource source, long samples, int repeats)
+        {
+            return new SequenceStep { Kind = StepKind.Waveform, Source = source, Samples = samples, Repeats = repeats };
+        }
+
+        /// <summary>An idle segment at an exact level.</summary>
+        public static SequenceStep Wait(long samples, double idleLevel)
+        {
+            return new SequenceStep { Kind = StepKind.Wait, Samples = samples, IdleLevel = idleLevel, Repeats = 1 };
+        }
+
+        /// <summary>A jump to a target step; fires `times` times, then
+        /// falls through.</summary>
+        public static SequenceStep Jump(int targetIndex, int times)
+        {
+            return new SequenceStep { Kind = StepKind.Jump, TargetIndex = targetIndex, JumpTimes = times };
+        }
+    }
+
+    /// <summary>The segment playlist: waveform/wait/jump steps, looping
+    /// — and (via Burst) the N-cycle gated output. ONE engine, both
+    /// features.</summary>
+    public sealed class SequenceSource : ISampleSource
+    {
+        /// <summary>The burst count pin (the AFG31000 scan anchor).</summary>
+        public const long MaxBurstCount = 1000000;
+
+        private readonly SequenceStep[] _steps;
+        private readonly int[] _jumpFired;
+        private int _index;
+        private long _sampleInRepeat;
+        private int _repeatIndex;
+        private bool _passEmitted = true;
+
+        public double SampleRateHz { get; private set; }
+        public long SamplesEmitted { get; private set; }
+
+        public SequenceSource(double sampleRateHz, IList<SequenceStep> steps)
+        {
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (steps == null) throw new ArgumentNullException("steps");
+            if (steps.Count == 0)
+                throw new ArgumentException("The sequence needs at least one step.");
+            bool anyEmitting = false;
+            for (int i = 0; i < steps.Count; i++)
+            {
+                SequenceStep step = steps[i];
+                if (step == null)
+                    throw new ArgumentException("Step " + i + " is empty.");
+                if (step.Kind == SequenceStep.StepKind.Waveform)
+                {
+                    if (step.Source == null)
+                        throw new ArgumentException("Step " + i + " (waveform) needs a source.");
+                    if (step.Source.SampleRateHz != sampleRateHz)
+                        throw new ArgumentException("Step " + i + "'s source sample rate must match the sequence sample rate.");
+                    if (step.Samples <= 0)
+                        throw new ArgumentOutOfRangeException("steps", "Step " + i + " (waveform) needs a positive sample budget.");
+                    if (step.Repeats < 1)
+                        throw new ArgumentOutOfRangeException("steps", "Step " + i + " needs repeats >= 1.");
+                    anyEmitting = true;
+                }
+                else if (step.Kind == SequenceStep.StepKind.Wait)
+                {
+                    if (step.Samples <= 0)
+                        throw new ArgumentOutOfRangeException("steps", "Step " + i + " (wait) needs a positive duration.");
+                    if (step.Repeats < 1)
+                        throw new ArgumentOutOfRangeException("steps", "Step " + i + " needs repeats >= 1.");
+                    anyEmitting = true;
+                }
+                else
+                {
+                    if (step.TargetIndex < 0 || step.TargetIndex >= steps.Count)
+                        throw new ArgumentOutOfRangeException("steps", "Step " + i + " (jump) targets step "
+                            + step.TargetIndex + " - outside 0.." + (steps.Count - 1) + ".");
+                    if (step.JumpTimes < 1)
+                        throw new ArgumentOutOfRangeException("steps", "Step " + i + " (jump) needs times >= 1.");
+                }
+            }
+            if (!anyEmitting)
+                throw new ArgumentException("The sequence needs at least one waveform or wait step.");
+
+            SampleRateHz = sampleRateHz;
+            _steps = new SequenceStep[steps.Count];
+            for (int i = 0; i < _steps.Length; i++) _steps[i] = steps[i];
+            _jumpFired = new int[_steps.Length];
+            Reset();
+        }
+
+        /// <summary>The N-cycle gated output — THE SAME ENGINE,
+        /// configured: [WAVE(burst), WAIT(period − burst, idle),
+        /// JUMP(0, count − 1), WAIT(~forever, idle)]. Count pin:
+        /// 1..1,000,000 (the AFG31000 scan anchor).</summary>
+        public static SequenceSource Burst(ISampleSource source, long burstSamples,
+            long periodSamples, long burstCount, double idleLevel)
+        {
+            if (source == null) throw new ArgumentNullException("source");
+            if (burstSamples <= 0)
+                throw new ArgumentOutOfRangeException("burstSamples", "The burst length must be positive.");
+            if (periodSamples < burstSamples)
+                throw new ArgumentOutOfRangeException("periodSamples",
+                    "The burst period must be at least the burst length (" + burstSamples + " samples).");
+            if (burstCount < 1 || burstCount > MaxBurstCount)
+                throw new ArgumentOutOfRangeException("burstCount",
+                    "The burst count must be 1.." + MaxBurstCount + " (the instrument anchor).");
+            var steps = new List<SequenceStep>
+            {
+                SequenceStep.Waveform(source, burstSamples, 1),
+                SequenceStep.Wait(periodSamples - burstSamples, idleLevel),
+                SequenceStep.Jump(0, (int)(burstCount - 1)),
+                SequenceStep.Wait(long.MaxValue, idleLevel)
+            };
+            return new SequenceSource(source.SampleRateHz, steps);
+        }
+
+        public void Reset()
+        {
+            _index = 0;
+            _sampleInRepeat = 0;
+            _repeatIndex = 0;
+            for (int i = 0; i < _jumpFired.Length; i++) _jumpFired[i] = 0;
+            _passEmitted = true;
+            EnterStep(0);
+            SamplesEmitted = 0;
+        }
+
+        public double[] Generate(int count)
+        {
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            var chunk = new double[count];
+            int filled = 0;
+            while (filled < count)
+            {
+                SequenceStep step = _steps[_index];
+                if (step.Kind == SequenceStep.StepKind.Jump)
+                {
+                    if (_jumpFired[_index] < step.JumpTimes)
+                    {
+                        _jumpFired[_index]++;
+                        _index = step.TargetIndex;
+                        EnterStep(_index);
+                        continue;
+                    }
+                    Advance();
+                    continue;
+                }
+                long need = step.Samples - _sampleInRepeat;
+                if (need <= 0)
+                {
+                    _repeatIndex++;
+                    if (_repeatIndex >= step.Repeats)
+                    {
+                        Advance();
+                    }
+                    else
+                    {
+                        _sampleInRepeat = 0;
+                    }
+                    continue;
+                }
+                int take = (int)Math.Min(need, count - filled);
+                int got;
+                if (step.Kind == SequenceStep.StepKind.Wait)
+                {
+                    for (int i = 0; i < take; i++) chunk[filled + i] = step.IdleLevel;
+                    got = take;
+                }
+                else
+                {
+                    double[] sub = step.Source.Generate(take);
+                    for (int i = 0; i < sub.Length; i++) chunk[filled + i] = sub[i];
+                    got = sub.Length;
+                }
+                _passEmitted = true;
+                _sampleInRepeat += got;
+                filled += got;
+                if (got < take)
+                {
+                    // a short return ends the STEP early — documented
+                    Advance();
+                }
+                else if (_sampleInRepeat >= step.Samples)
+                {
+                    _repeatIndex++;
+                    if (_repeatIndex >= step.Repeats)
+                    {
+                        Advance();
+                    }
+                    else
+                    {
+                        _sampleInRepeat = 0;
+                    }
+                }
+            }
+            SamplesEmitted += count;
+            return chunk;
+        }
+
+        private void EnterStep(int index)
+        {
+            _sampleInRepeat = 0;
+            _repeatIndex = 0;
+            if (_steps[index].Kind == SequenceStep.StepKind.Waveform
+                && _steps[index].Source != null)
+            {
+                _steps[index].Source.Reset();
+            }
+        }
+
+        private void Advance()
+        {
+            _index++;
+            if (_index >= _steps.Length)
+            {
+                if (!_passEmitted)
+                {
+                    throw new InvalidOperationException(
+                        "The sequence cannot advance - a full pass emitted no samples (only exhausted jumps).");
+                }
+                _passEmitted = false;
+                _index = 0;
+                for (int i = 0; i < _jumpFired.Length; i++) _jumpFired[i] = 0;
+            }
+            EnterStep(_index);
+        }
+    }
+}

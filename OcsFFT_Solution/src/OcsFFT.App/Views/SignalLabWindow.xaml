@@ -89,6 +89,8 @@
                                 <ComboBoxItem Content="BPSK (phase key)" />
                                 <ComboBoxItem Content="ASK (amplitude key)" />
                                 <ComboBoxItem Content="Sum (carrier + signal)" />
+                                <ComboBoxItem Content="Sequence (steps)" />
+                                <ComboBoxItem Content="Burst (N-cycle gate)" />
                             </ComboBox>
                         </Grid>
 
@@ -350,6 +352,69 @@
                                 </Grid.ColumnDefinitions>
                                 <Label Content="Duty (0..1)" />
                                 <TextBox Grid.Column="1" x:Name="PwmDutyBox" Text="0.5" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- =========== Sequence panel (R159) =========== -->
+                        <StackPanel x:Name="SeqPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <TextBlock Text="STEPS — one per line: duration_s, repeats, tone_hz (v1: tone steps; the recipe layer carries ANY sub-recipe)"
+                                       FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                                       TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBox x:Name="SeqStepsBox" TextWrapping="Wrap" AcceptsReturn="True"
+                                     Height="110" VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas" FontSize="11"
+                                     Text="0.05, 1, 1000&#xA;0.05, 1, 2000" TextChanged="OnParameterTextChanged" />
+                        </StackPanel>
+
+                        <!-- =========== Burst panel (R159) =========== -->
+                        <StackPanel x:Name="BurstPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Signal (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="BurstFreqBox" Text="1000" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Amplitude" />
+                                <TextBox Grid.Column="1" x:Name="BurstAmpBox" Text="1" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Burst length (s)" />
+                                <TextBox Grid.Column="1" x:Name="BurstDurBox" Text="0.05" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Period (s)" />
+                                <TextBox Grid.Column="1" x:Name="BurstPeriodBox" Text="0.2" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Burst count" />
+                                <TextBox Grid.Column="1" x:Name="BurstCountBox" Text="5" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Idle level" />
+                                <TextBox Grid.Column="1" x:Name="BurstIdleBox" Text="0" TextChanged="OnParameterTextChanged" />
                             </Grid>
                         </StackPanel>
 

@@ -224,6 +224,47 @@ namespace Enf.OcsFFT.App.Views
                     }
                     break;
 
+                case SignalRecipeKind.Sequence:
+                {
+                    var sb = new StringBuilder();
+                    int dropped = 0;
+                    foreach (SequenceStepRecipe step in recipe.Steps)
+                    {
+                        if (step.Recipe != null && step.Recipe.Kind == SignalRecipeKind.Tones
+                            && step.Recipe.Tones.Count == 1)
+                        {
+                            sb.Append(Num(step.DurationSec)).Append(", ").Append(step.Repeats)
+                              .Append(", ").Append(Num(step.Recipe.Tones[0].FrequencyHz))
+                              .Append("\r\n");
+                        }
+                        else
+                        {
+                            dropped++;
+                            sb.Append("# not editable in the v1 editor: ")
+                              .Append(step.Recipe == null ? "(empty)" : step.Recipe.Describe())
+                              .Append("\r\n");
+                        }
+                    }
+                    SeqStepsBox.Text = sb.ToString();
+                    if (dropped > 0 && HintText != null)
+                    {
+                        HintText.Text = dropped + " step(s) use non-tone recipes - shown as comments; the v1 editor saves tone steps only.";
+                    }
+                    break;
+                }
+
+                case SignalRecipeKind.Burst:
+                    if (recipe.Modulator != null && recipe.Modulator.Tones.Count > 0)
+                    {
+                        BurstFreqBox.Text = Num(recipe.Modulator.Tones[0].FrequencyHz);
+                        BurstAmpBox.Text = Num(recipe.Modulator.Tones[0].Amplitude);
+                    }
+                    BurstDurBox.Text = Num(recipe.BurstDurationSec);
+                    BurstPeriodBox.Text = Num(recipe.BurstPeriodSec);
+                    BurstCountBox.Text = recipe.BurstCount.ToString(CultureInfo.InvariantCulture);
+                    BurstIdleBox.Text = Num(recipe.BurstIdleLevel);
+                    break;
+
                 case SignalRecipeKind.Pwm:
                     PwmFreqBox.Text = Num(recipe.PwmFrequencyHz);
                     PwmDutyBox.Text = Num(recipe.PwmDuty);
@@ -267,6 +308,8 @@ namespace Enf.OcsFFT.App.Views
                 case SignalRecipeKind.Bpsk: return 8;
                 case SignalRecipeKind.Ask: return 9;
                 case SignalRecipeKind.Sum: return 10;
+                case SignalRecipeKind.Sequence: return 11;
+                case SignalRecipeKind.Burst: return 12;
                 default: return 0;
             }
         }
@@ -320,6 +363,8 @@ namespace Enf.OcsFFT.App.Views
                 case 8: return SignalRecipeKind.Bpsk;
                 case 9: return SignalRecipeKind.Ask;
                 case 10: return SignalRecipeKind.Sum;
+                case 11: return SignalRecipeKind.Sequence;
+                case 12: return SignalRecipeKind.Burst;
                 default: return SignalRecipeKind.Tones;
             }
         }
@@ -389,6 +434,31 @@ namespace Enf.OcsFFT.App.Views
                     recipe.Modulator = modulator;
                     break;
 
+                case SignalRecipeKind.Sequence:
+                    recipe.Steps = ParseSequenceSteps(SeqStepsBox.Text, ref error);
+                    foreach (SequenceStepRecipe step in recipe.Steps)
+                    {
+                        if (step.Recipe != null) step.Recipe.SampleRateHz = recipe.SampleRateHz;
+                    }
+                    break;
+
+                case SignalRecipeKind.Burst:
+                    recipe.BurstDurationSec = Parse(BurstDurBox.Text, 0, ref error, "burst length");
+                    recipe.BurstPeriodSec = Parse(BurstPeriodBox.Text, 0, ref error, "burst period");
+                    recipe.BurstCount = (int)Parse(BurstCountBox.Text, 1, ref error, "burst count");
+                    recipe.BurstIdleLevel = Parse(BurstIdleBox.Text, 0, ref error, "idle level");
+                    var gated = new SignalRecipe();
+                    gated.Kind = SignalRecipeKind.Tones;
+                    gated.SampleRateHz = recipe.SampleRateHz;
+                    gated.Seed = 1;
+                    gated.Tones.Add(new ToneRecipe
+                    {
+                        FrequencyHz = Parse(BurstFreqBox.Text, 0, ref error, "burst signal frequency"),
+                        Amplitude = Parse(BurstAmpBox.Text, 1, ref error, "burst signal amplitude")
+                    });
+                    recipe.Modulator = gated;
+                    break;
+
                 case SignalRecipeKind.Pwm:
                     recipe.PwmFrequencyHz = Parse(PwmFreqBox.Text, 0, ref error, "PWM frequency");
                     recipe.PwmDuty = Parse(PwmDutyBox.Text, 0.5, ref error, "PWM duty");
@@ -413,6 +483,48 @@ namespace Enf.OcsFFT.App.Views
                     break;
             }
             return recipe;
+        }
+
+        /// <summary>R159: the sequence editor's line format - one step
+        /// per line "duration_s, repeats, tone_hz"; lines starting with #
+        /// are comments (shown for steps the v1 editor cannot express -
+        /// the drop is VISIBLE here, never silent).</summary>
+        private static List<SequenceStepRecipe> ParseSequenceSteps(string text, ref string error)
+        {
+            var steps = new List<SequenceStepRecipe>();
+            string[] lines = (text ?? "").Split('\n');
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim().TrimEnd('\r');
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                string[] parts = line.Split(new[] { ',', ' ', '\t' },
+                    System.StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length != 3)
+                {
+                    if (error == null) error = "Sequence line needs three numbers (duration_s, repeats, tone_hz): \"" + line + "\"";
+                    continue;
+                }
+                double duration;
+                int repeats;
+                double freq;
+                if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out duration)
+                    || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out repeats)
+                    || !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out freq))
+                {
+                    if (error == null) error = "Sequence line needs three numbers (duration_s, repeats, tone_hz): \"" + line + "\"";
+                    continue;
+                }
+                var tone = new SignalRecipe();
+                tone.Kind = SignalRecipeKind.Tones;
+                tone.SampleRateHz = 48000; // overwritten by the caller's rate
+                tone.Tones.Add(new ToneRecipe { FrequencyHz = freq, Amplitude = 1 });
+                steps.Add(new SequenceStepRecipe { Recipe = tone, DurationSec = duration, Repeats = repeats });
+            }
+            if (steps.Count == 0 && error == null)
+            {
+                error = "Sequence needs at least one step (duration_s, repeats, tone_hz).";
+            }
+            return steps;
         }
 
         private static WaveShape ShapeFromIndex(int index)
@@ -989,6 +1101,8 @@ namespace Enf.OcsFFT.App.Views
             UpdateModRowVisibility(kind);
             UpdateSweepModeRows();
             PwmPanel.Visibility = kind == SignalRecipeKind.Pwm ? Visibility.Visible : Visibility.Collapsed;
+            SeqPanel.Visibility = kind == SignalRecipeKind.Sequence ? Visibility.Visible : Visibility.Collapsed;
+            BurstPanel.Visibility = kind == SignalRecipeKind.Burst ? Visibility.Visible : Visibility.Collapsed;
             UpdateValidation();
         }
 

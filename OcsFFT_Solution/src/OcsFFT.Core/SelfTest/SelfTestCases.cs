@@ -14707,6 +14707,316 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R159): SEQUENCE + BURST - "the segment playlist (repeats/
+    // waits/jumps) + N-cycle/gated output - ONE ENGINE, both features."
+    // SequenceSource is the state machine; Burst is the SAME engine
+    // configured [WAVE, WAIT, JUMP(0, count-1), WAIT(~forever)]. The
+    // count pin 1..1,000,000 (the AFG31000 scan anchor); the steps cap
+    // 512 (beyond BOTH scan anchors). Goldens are the Python mirror's
+    // output, computed BEFORE the code (mirror_r159.py - which first
+    // caught its own fixture bug: an idle-slice test that pointed at
+    // the SECOND BURST window instead of a gap). Exactness rule
+    // (the R158a lesson): every EXACT check is table-driven - no sine
+    // formulas in exact comparisons; cycle checks are tolerance bands.
+    // ====================================================================
+
+    internal static class SequenceBurstTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Sequence + burst - the playlist engine (E4.7)");
+
+            const double fs = 10000;
+
+            // ---- the two-step playlist ------------------------------------
+            var twoStep = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(SignalGenerator.Sine(10000, 100, 1, 0, 1), 500, 1),
+                SequenceStep.Waveform(SignalGenerator.Sine(10000, 200, 1, 0, 1), 500, 1)
+            });
+            double[] twoOut = twoStep.Generate(4000);
+            int[] w = new int[8];
+            for (int i = 0; i < 8; i++) w[i] = CountRisingEdges(Slice(twoOut, i * 500, i * 500 + 500));
+            SelfTest.Check(w[0] >= 4 && w[0] <= 6 && w[1] >= 9 && w[1] <= 11
+                && w[0] == w[2] && w[0] == w[4] && w[0] == w[6],
+                "sequence: 100 Hz step then 200 Hz step -> ~5/~10 cycles per window, and the playlist LOOPS (the pattern repeats): "
+                + w[0] + "/" + w[1] + "/" + w[2]);
+
+            // ---- repeats hold the budget + the source resets on re-entry --
+            var budget = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(SignalGenerator.Sine(10000, 100, 1, 0, 1), 200, 3)
+            });
+            SelfTest.Check(budget.Generate(600).Length == 600,
+                "sequence: 3 repeats x 200 samples = 600 (the budget holds)");
+            var reentry = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(new ArbitrarySignal(new double[] { 1, 2, 3 }, 10000, true), 4, 1),
+                SequenceStep.Waveform(new ArbitrarySignal(new double[] { 7, 8 }, 10000, true), 3, 1)
+            });
+            double[] loopTwice = reentry.Generate(14);
+            bool loopEqual = true;
+            for (int i = 0; i < 7; i++)
+            {
+                if (loopTwice[i] != loopTwice[7 + i]) { loopEqual = false; break; }
+            }
+            SelfTest.Check(loopEqual && loopTwice[0] == 1 && loopTwice[4] == 7,
+                "sequence: the source RESETS on re-entry - loop 2 replays loop 1 exactly (table-exact)");
+
+            // ---- wait steps: the idle level is EXACT -----------------------
+            var waits = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(SignalGenerator.Sine(10000, 100, 1, 0, 1), 500, 1),
+                SequenceStep.Wait(500, 0.25)
+            });
+            double[] waitOut = waits.Generate(2000);
+            bool idleExact = true;
+            for (int i = 500; i < 1000; i++) { if (waitOut[i] != 0.25) { idleExact = false; break; } }
+            for (int i = 1500; i < 2000; i++) { if (waitOut[i] != 0.25) { idleExact = false; break; } }
+            SelfTest.Check(idleExact,
+                "sequence: wait steps emit the idle level EXACTLY (0.25 in the even windows, zero waveform leakage)");
+
+            // ---- jumps: times=2 fires twice, then falls through ------------
+            var jumper = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(SignalGenerator.Sine(10000, 100, 1, 0, 1), 500, 1),  // A
+                SequenceStep.Jump(0, 2),                                                   // back to A, twice
+                SequenceStep.Waveform(SignalGenerator.Sine(10000, 200, 1, 0, 1), 500, 1)   // B
+            });
+            double[] jumpOut = jumper.Generate(4000);
+            int[] jw = new int[8];
+            for (int i = 0; i < 8; i++) jw[i] = CountRisingEdges(Slice(jumpOut, i * 500, i * 500 + 500));
+            SelfTest.Check(jw[0] >= 4 && jw[0] <= 6 && jw[1] >= 4 && jw[1] <= 6 && jw[2] >= 4 && jw[2] <= 6
+                && jw[3] >= 9 && jw[3] <= 11 && jw[0] == jw[4] && jw[3] == jw[7],
+                "sequence: JUMP(target, times) - A jumps back twice (A,A,A) then falls through to B, the playlist loops: "
+                + jw[0] + "," + jw[1] + "," + jw[2] + "," + jw[3]);
+
+            // ---- a short return ends the step early (documented) -----------
+            var shortStep = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(new ArbitrarySignal(new double[] { 7, 8, 9 }, 10000, false), 10, 1),
+                SequenceStep.Waveform(new ArbitrarySignal(new double[] { 1, 2, 3 }, 10000, true), 10, 1)
+            });
+            double[] shortOut = shortStep.Generate(13);
+            double[] shortWant = { 7, 8, 9, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1 };
+            bool shortOk = true;
+            for (int i = 0; i < 13; i++) { if (shortOut[i] != shortWant[i]) { shortOk = false; break; } }
+            SelfTest.Check(shortOk,
+                "sequence: a non-looping table's SHORT return ends its step early - 7,8,9 then the next step begins (never padded)");
+
+            // ---- the no-progress guard -------------------------------------
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            {
+                var stuck = new SequenceSource(10000, new List<SequenceStep>
+                {
+                    SequenceStep.Jump(0, 1)
+                });
+                stuck.Generate(10);
+            }, "sequence: an all-jump playlist throws (never a silent infinite loop)");
+
+            // ---- chunk continuity at any cut --------------------------------
+            var cutA = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(new ArbitrarySignal(new double[] { 1, 2, 3 }, 10000, true), 5, 1),
+                SequenceStep.Waveform(new ArbitrarySignal(new double[] { 7, 8 }, 10000, true), 7, 1)
+            });
+            double[] whole = cutA.Generate(12);
+            var cutB = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(new ArbitrarySignal(new double[] { 1, 2, 3 }, 10000, true), 5, 1),
+                SequenceStep.Waveform(new ArbitrarySignal(new double[] { 7, 8 }, 10000, true), 7, 1)
+            });
+            double[] part1 = cutB.Generate(5);
+            double[] part2 = cutB.Generate(7);
+            bool chunkOk = part1.Length == 5 && part2.Length == 7;
+            if (chunkOk)
+            {
+                for (int i = 0; i < 5; i++) { if (whole[i] != part1[i]) { chunkOk = false; break; } }
+                for (int i = 0; i < 7; i++) { if (whole[5 + i] != part2[i]) { chunkOk = false; break; } }
+            }
+            SelfTest.Check(chunkOk, "sequence: chunk-continuous at any cut (5+7 == 12, exact)");
+
+            // ---- BURST: the same engine, N-cycle gated ----------------------
+            var burst = SequenceSource.Burst(SignalGenerator.Sine(10000, 100, 1, 0, 1), 500, 1000, 2, 0.0);
+            double[] burstOut = burst.Generate(3000);
+            int[] bw = new int[6];
+            for (int i = 0; i < 6; i++) bw[i] = CountRisingEdges(Slice(burstOut, i * 500, i * 500 + 500));
+            bool burstIdle = true;
+            for (int i = 500; i < 1000; i++) { if (burstOut[i] != 0.0) { burstIdle = false; break; } }
+            for (int i = 1500; i < 3000; i++) { if (burstOut[i] != 0.0) { burstIdle = false; break; } }
+            SelfTest.Check(bw[0] >= 4 && bw[0] <= 6 && bw[1] == 0 && bw[2] >= 4 && bw[2] <= 6
+                && bw[3] == 0 && bw[4] == 0 && bw[5] == 0 && burstIdle,
+                "burst: 100 Hz x 0.05 s every 0.1 s, count 2 -> ~5 cycles, idle, ~5 cycles, then idle FOREVER (the count is honored): "
+                + bw[0] + "," + bw[1] + "," + bw[2]);
+            var burst25 = SequenceSource.Burst(SignalGenerator.Sine(10000, 100, 1, 0, 1), 500, 1000, 1, 0.25);
+            double[] burstOut25 = burst25.Generate(1500);
+            bool idle25 = true;
+            for (int i = 500; i < 1000; i++) { if (burstOut25[i] != 0.25) { idle25 = false; break; } }
+            SelfTest.Check(idle25, "burst: a nonzero idle level (0.25) is EXACT in the gaps");
+            var ramp = SequenceSource.Burst(new ArbitrarySignal(new double[] { 0, 1, 2 }, 10000, true), 2, 5, 3, 0.0);
+            double[] rampOut = ramp.Generate(14);
+            double[] rampWant = { 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0 };
+            bool rampOk = true;
+            for (int i = 0; i < 14; i++) { if (rampOut[i] != rampWant[i]) { rampOk = false; break; } }
+            SelfTest.Check(rampOk,
+                "burst: each burst RESTARTS the waveform (phase 0 every burst) - the ramp replays 0,1 in every burst (table-exact)");
+
+            // ---- the honest refusals ------------------------------------------
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { new SequenceSource(10000, new List<SequenceStep>()); },
+                "sequence: an empty playlist refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new SequenceSource(10000, new List<SequenceStep>
+                { SequenceStep.Waveform(SignalGenerator.Sine(10000, 100, 1, 0, 1), 0, 1) }); },
+                "sequence: a zero-duration step refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new SequenceSource(10000, new List<SequenceStep>
+                { SequenceStep.Waveform(SignalGenerator.Sine(10000, 100, 1, 0, 1), 10, 0) }); },
+                "sequence: zero repeats refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new SequenceSource(10000, new List<SequenceStep>
+                { SequenceStep.Jump(5, 1),
+                  SequenceStep.Waveform(SignalGenerator.Sine(10000, 100, 1, 0, 1), 10, 1) }); },
+                "sequence: a jump outside the playlist refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { SequenceSource.Burst(SignalGenerator.Sine(10000, 100, 1, 0, 1), 500, 1000, 0, 0.0); },
+                "burst: count 0 refused (the pin is 1..1,000,000 - the AFG31000 anchor)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { SequenceSource.Burst(SignalGenerator.Sine(10000, 100, 1, 0, 1), 500, 1000, 1000001, 0.0); },
+                "burst: count 1,000,001 refused (the pin is 1..1,000,000 - the AFG31000 anchor)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { SequenceSource.Burst(SignalGenerator.Sine(10000, 100, 1, 0, 1), 1000, 500, 1, 0.0); },
+                "burst: a period shorter than the burst refused");
+
+            // ---- the recipe layer ------------------------------------------------
+            var seqRecipe = new SignalRecipe();
+            seqRecipe.Kind = SignalRecipeKind.Sequence;
+            seqRecipe.SampleRateHz = 48000;
+            seqRecipe.Steps.Add(new SequenceStepRecipe
+            {
+                Recipe = ToneStepRecipe(48000, 100),
+                DurationSec = 0.05,
+                Repeats = 1
+            });
+            seqRecipe.Steps.Add(new SequenceStepRecipe
+            {
+                Recipe = ToneStepRecipe(48000, 200),
+                DurationSec = 0.1,
+                Repeats = 2
+            });
+            var burstRecipe = new SignalRecipe();
+            burstRecipe.Kind = SignalRecipeKind.Burst;
+            burstRecipe.SampleRateHz = 48000;
+            burstRecipe.BurstDurationSec = 0.05;
+            burstRecipe.BurstPeriodSec = 0.2;
+            burstRecipe.BurstCount = 5;
+            burstRecipe.BurstIdleLevel = 0.25;
+            burstRecipe.Modulator = ToneStepRecipe(48000, 1000);
+            SignalRecipe seqBack = SignalRecipe.FromDict(seqRecipe.ToDict());
+            SignalRecipe burstBack = SignalRecipe.FromDict(burstRecipe.ToDict());
+            SelfTest.Check(seqBack.Kind == SignalRecipeKind.Sequence
+                && seqBack.Steps.Count == 2
+                && seqBack.Steps[0].DurationSec == 0.05 && seqBack.Steps[0].Repeats == 1
+                && seqBack.Steps[1].DurationSec == 0.1 && seqBack.Steps[1].Repeats == 2
+                && seqBack.Steps[0].Recipe != null
+                && seqBack.Steps[0].Recipe.Tones.Count == 1
+                && seqBack.Steps[0].Recipe.Tones[0].FrequencyHz == 100
+                && burstBack.Kind == SignalRecipeKind.Burst
+                && burstBack.BurstDurationSec == 0.05 && burstBack.BurstPeriodSec == 0.2
+                && burstBack.BurstCount == 5 && burstBack.BurstIdleLevel == 0.25,
+                "recipe round-trip: sequence steps (sub-recipe + duration + repeats) and burst fields survive ToDict->FromDict");
+            SelfTest.Check(seqRecipe.Describe() == "Sequence 2 steps @ 48000 Hz"
+                && burstRecipe.Describe() == "Burst 0.05 s / 0.2 s period x 5 @ 48000 Hz",
+                "recipe describe: the exact goldens ("
+                + seqRecipe.Describe() + " | " + burstRecipe.Describe() + ")");
+
+            var emptySteps = new SignalRecipe();
+            emptySteps.Kind = SignalRecipeKind.Sequence;
+            emptySteps.SampleRateHz = 48000;
+            var tooMany = new SignalRecipe();
+            tooMany.Kind = SignalRecipeKind.Sequence;
+            tooMany.SampleRateHz = 48000;
+            for (int i = 0; i < 513; i++) tooMany.Steps.Add(new SequenceStepRecipe
+            { Recipe = ToneStepRecipe(48000, 100), DurationSec = 0.01 });
+            var zeroDur = new SignalRecipe();
+            zeroDur.Kind = SignalRecipeKind.Sequence;
+            zeroDur.SampleRateHz = 48000;
+            zeroDur.Steps.Add(new SequenceStepRecipe { Recipe = ToneStepRecipe(48000, 100), DurationSec = 0 });
+            var noMod = new SignalRecipe();
+            noMod.Kind = SignalRecipeKind.Burst;
+            noMod.SampleRateHz = 48000;
+            noMod.BurstDurationSec = 0.05;
+            noMod.BurstPeriodSec = 0.2;
+            var badPeriod = new SignalRecipe();
+            badPeriod.Kind = SignalRecipeKind.Burst;
+            badPeriod.SampleRateHz = 48000;
+            badPeriod.BurstDurationSec = 0.2;
+            badPeriod.BurstPeriodSec = 0.05;
+            badPeriod.Modulator = ToneStepRecipe(48000, 1000);
+            var badCount = new SignalRecipe();
+            badCount.Kind = SignalRecipeKind.Burst;
+            badCount.SampleRateHz = 48000;
+            badCount.BurstDurationSec = 0.05;
+            badCount.BurstPeriodSec = 0.2;
+            badCount.BurstCount = 0;
+            badCount.Modulator = ToneStepRecipe(48000, 1000);
+            SelfTest.Check(emptySteps.Validate() != null && tooMany.Validate() != null
+                && zeroDur.Validate() != null && noMod.Validate() != null
+                && badPeriod.Validate() != null && badCount.Validate() != null,
+                "recipe validate: the honest rejections (no steps, 513 steps - the cap is 512, beyond both scan anchors, zero duration, nothing to gate, period < duration, count 0)");
+            bool factoryOk = seqRecipe.Validate() == null && burstRecipe.Validate() == null
+                && SignalFactory.Create(seqRecipe).Generate(32).Length == 32
+                && SignalFactory.Create(burstRecipe).Generate(32).Length == 32;
+            SelfTest.Check(factoryOk,
+                "recipe factory: sequence and burst build and generate (polymorphic ISampleSource)");
+            // ---- the burst windows through the RECIPE path (the honest data source) --
+            var recipeBurst = new SignalRecipe();
+            recipeBurst.Kind = SignalRecipeKind.Burst;
+            recipeBurst.SampleRateHz = 10000;
+            recipeBurst.BurstDurationSec = 0.05;
+            recipeBurst.BurstPeriodSec = 0.1;
+            recipeBurst.BurstCount = 2;
+            recipeBurst.BurstIdleLevel = 0.0;
+            recipeBurst.Modulator = ToneStepRecipe(10000, 100);
+            var recipeEngine = (SequenceSource)SignalFactory.Create(recipeBurst);
+            double[] recipeOut = recipeEngine.Generate(3000);
+            int[] rw = new int[6];
+            for (int i = 0; i < 6; i++) rw[i] = CountRisingEdges(Slice(recipeOut, i * 500, i * 500 + 500));
+            SelfTest.Check(rw[0] >= 4 && rw[0] <= 6 && rw[1] == 0 && rw[2] >= 4 && rw[2] <= 6
+                && rw[3] == 0 && rw[4] == 0 && rw[5] == 0,
+                "recipe burst integration: the factory-built 100 Hz x 0.05 s / 0.1 s / count 2 gates exactly like the core (windows "
+                + rw[0] + "," + rw[1] + "," + rw[2] + "," + rw[3] + ")");
+        }
+
+        private static SignalRecipe ToneStepRecipe(double sampleRateHz, double toneHz)
+        {
+            var recipe = new SignalRecipe();
+            recipe.Kind = SignalRecipeKind.Tones;
+            recipe.SampleRateHz = sampleRateHz;
+            recipe.Tones.Add(new ToneRecipe { FrequencyHz = toneHz, Amplitude = 1 });
+            return recipe;
+        }
+
+        private static int CountRisingEdges(double[] x)
+        {
+            int count = 0;
+            for (int i = 1; i < x.Length; i++)
+            {
+                if (x[i - 1] <= 0 && x[i] > 0) count++;
+            }
+            return count;
+        }
+
+        private static double[] Slice(double[] x, int start, int end)
+        {
+            var part = new double[end - start];
+            for (int i = 0; i < part.Length; i++) part[i] = x[start + i];
+            return part;
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz

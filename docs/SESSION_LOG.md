@@ -3447,6 +3447,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.225 — 2026-09-23 — "R159: one engine, both features"
+
+**ENF's machine:** green **1729/0** on R158a — exactly the predicted number. "خب اکی ادامه" → R159. The sandbox stayed up this round (no reset — the streak of six is broken).
+
+**Done — R159 (G2+G3).** `Signals/SequenceSource.cs`, the roadmap's "one engine, both features" made literal: the segment playlist (WAVEFORM/WAIT/JUMP steps — seamless repeats within a step, source reset on every re-entry, short returns end the step early, finite jumps with fall-through, the end-of-sequence loop, and a runtime no-progress guard that throws on an all-jump graph) — and BURST as the SAME engine configured `[WAVE, WAIT(period−burst), JUMP(0, count−1), WAIT(~forever)]`, with the count pin 1..1,000,000 (the AFG31000 anchor). The recipe layer: kinds sequence (steps = ANY sub-recipe + duration + repeats — the competitors' steps are fixed waveform lists; cap 512, beyond both scan anchors) and burst, full round-trip, Describe goldens, honest Validate, factory wiring. UI: the Signal Lab gains the Burst panel and the Sequence panel (tone-step lines; non-tone steps load as visible `#` comments with a warning — never a silent drop).
+
+**Mirror discipline paid:** the mirror caught its own idle-slice bug (pointing at the second BURST window instead of a gap) — and this round's new rules held: every exact check is TABLE-driven (no sine formulas in exact comparisons, the R158a lesson), every golden models the check's data source (the recipe-path burst integration reads the factory-built engine). One toothless draft check (`a || b` — always true) was caught and removed BEFORE shipping.
+
+**Battery:** mirror 14/14 · struct_scan 185 files balanced (+1) · static_checks 34/34 · verify71 green (tag → R159) · check count 1543 → **1566** (SequenceBurstTests 23). **Expected: 1752/0** (1729 + 23).
+
+**NEXT:** R160 — pulse/library (the pulse train + waveform library), then R161 (trigger-on-decode + checksums).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"
