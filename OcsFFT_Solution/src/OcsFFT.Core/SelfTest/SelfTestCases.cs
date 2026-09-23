@@ -15040,6 +15040,301 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R160): PULSE + THE ARB LIBRARY - "pulse first-class (G5) +
+    // the built-in arb library (G6)". PulseSource: independent
+    // rise/fall/width/delay, the instrument-standard width (the 50%
+    // crossing distance -> plateau = width - (rise+fall)/2), arbitrary
+    // high/low, zero edges = vertical steps - and it is an ISampleSource
+    // so it COMPOSES with the R159 engine (burst a pulse). The library:
+    // seven named presets (Sinc..Cardiac), each a PURE EXPRESSION over
+    // the phase t in [0,1) evaluated by the SAME ExpressionEvaluator
+    // the user's formulas go through - one engine; the competitors'
+    // libraries are closed lists (Keysight 17 / Rigol 150), ours is
+    // 7 named + UNBOUNDED (every preset's formula is editable). Points
+    // pin 2..1,000,000 (the 33600A 1M-point arb anchor).
+    // Mirror-first (mirror_r160.py, 17/17 green) - and the mirror caught
+    // its OWN fixture four times before the C# existed: 19/20 and 39/40
+    // ramp divisions are NOT dyadic (tolerance, not exact), a
+    // hand-written plateau golden was wrong (u=110 is the PLATEAU, not
+    // the rise), the triangle's mid-fall sits at i=130 (not 140), and
+    // haversine's LAST sample (t=0.99) rests at its honest ~0.00099,
+    // not zero. Exact checks stay table-driven (the R158a rule); the
+    // recipe-factory check reads the FACTORY-BUILT source (the data
+    // source, not a parallel fixture).
+    // ====================================================================
+
+    internal static class PulseLibraryTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Pulse + the arb library (E4.7)");
+
+            const double tol = 1e-12;
+
+            // ---- the pulse fixture: every quantity a dyadic rational ----
+            // fs=10000, period=0.1 (1000), delay=0.01 (100), rise=0.002 (20),
+            // width=0.03 (300), fall=0.004 (40), high=2, low=-1
+            // -> plateau = 300-30 = 270; occupied = 330
+            double[] s = new PulseSource(10000, 0.1, 0.03, 0.01, 0.002, 0.004, 2, -1).Generate(2600);
+            bool fixtureOk = s[99] == -1 && s[100] == -1 && s[110] == 0.5 && s[120] == 2
+                && s[389] == 2 && s[390] == 2 && s[410] == 0.5 && s[430] == -1
+                && s[999] == -1 && s[1100] == -1 && s[1210] == 2;
+            bool fixtureTol = Math.Abs(s[119] - 1.85) < tol
+                && Math.Abs(s[429] + 0.925) < tol && Math.Abs(s[2429] + 0.925) < tol;
+            SelfTest.Check(fixtureOk && fixtureTol,
+                "pulse: the table-exact fixture (delay, rise ramp, plateau, fall ramp, low, the loop into the next period); "
+                + "the 19/20 and 39/40 ramp spots at tolerance (not dyadic - the mirror's first catch)");
+
+            SelfTest.Check(s[110] == 0.5 && s[410] == 0.5 && 410 - 110 == 300,
+                "pulse: WIDTH is the 50%-crossing distance (up at 110, down at 410 -> 300 samples == 0.03 s)");
+
+            double[] z = new PulseSource(10000, 0.1, 0.03, 0.01, 0, 0, 2, -1).Generate(1200);
+            SelfTest.Check(z[100] == 2 && z[399] == 2 && z[400] == -1 && z[1100] == 2,
+                "pulse: zero edges = vertical steps (s[100]=high, s[399]=high, s[400]=low, loop at s[1100]=high)");
+
+            double[] tri = new PulseSource(10000, 0.1, 0.002, 0.01, 0.002, 0.002, 2, -1).Generate(200);
+            SelfTest.Check(tri[100] == -1 && tri[110] == 0.5 && tri[120] == 2 && tri[130] == 0.5 && tri[140] == -1,
+                "pulse: width == (rise+fall)/2 is ACCEPTED (plateau 0 - a pure triangle: rise50 at 110, top at 120, fall50 at 130, low from 140)");
+
+            double[] whole = new PulseSource(10000, 0.1, 0.03, 0.01, 0.002, 0.004, 2, -1).Generate(1000);
+            var cut = new PulseSource(10000, 0.1, 0.03, 0.01, 0.002, 0.004, 2, -1);
+            double[] part1 = cut.Generate(370);
+            double[] part2 = cut.Generate(630);
+            bool chunkOk = part1.Length == 370 && part2.Length == 630 && Same(whole, Concat(part1, part2));
+            SelfTest.Check(chunkOk, "pulse: chunk-continuous at any cut (370+630 == 1000, exact)");
+
+            double[] run1 = new PulseSource(10000, 0.1, 0.03, 0.01, 0.002, 0.004, 2, -1).Generate(500);
+            double[] run2 = new PulseSource(10000, 0.1, 0.03, 0.01, 0.002, 0.004, 2, -1).Generate(500);
+            SelfTest.Check(Same(run1, run2), "pulse: a fresh source replays sample-exact (the re-entry reset)");
+
+            bool loopOk = true;
+            for (int i = 0; i < 1000; i++)
+            {
+                if (s[i] != s[i + 1000]) { loopOk = false; break; }
+            }
+            SelfTest.Check(loopOk, "pulse: loop stability - s[i] == s[i+1000] over a full period");
+
+            double[] bo = SequenceSource.Burst(
+                new PulseSource(10000, 0.1, 0.03, 0.01, 0.002, 0.004, 2, -1),
+                1000, 1500, 2, 0.0).Generate(3000);
+            bool composeOk = bo[110] == 0.5 && bo[1050] == 0.0 && bo[1610] == 0.5
+                && bo[2600] == 0.0 && bo[2999] == 0.0;
+            if (composeOk)
+            {
+                for (int i = 0; i < 1000; i++)
+                {
+                    if (bo[1500 + i] != bo[i]) { composeOk = false; break; }
+                }
+            }
+            SelfTest.Check(composeOk,
+                "pulse composes with the R159 engine: burst a pulse (the first burst's fixture spots, the gap idle, the second burst replaying sample-exact, then idle)");
+
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PulseSource(10000, 0, 0.03, 0.01, 0.002, 0.004, 2, -1); },
+                "pulse: period 0 refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PulseSource(10000, 0.1, 0, 0.01, 0.002, 0.004, 2, -1); },
+                "pulse: width 0 refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PulseSource(10000, 0.1, 0.03, -0.001, 0.002, 0.004, 2, -1); },
+                "pulse: a negative delay refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PulseSource(10000, 0.1, 0.03, 0.01, -0.002, 0.004, 2, -1); },
+                "pulse: a negative edge refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PulseSource(10000, 0.1, 0.019, 0.01, 0.02, 0.02, 2, -1); },
+                "pulse: width below the edge budget (rise+fall)/2 refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PulseSource(10000, 0.04, 0.03, 0.01, 0.002, 0.004, 2, -1); },
+                "pulse: a period that cannot fit delay + width + the edge budget refused");
+
+            // ---- the library: every preset is a formula -------------------
+            double[] si = WaveformLibrary.Build("Sinc", 100);
+            SelfTest.Check(si[50] == 1.0 && Math.Abs(si[40]) < tol && Math.Abs(si[60]) < tol
+                && Math.Abs(si[45] - 2 / Math.PI) < tol && Math.Abs(si[55] - 2 / Math.PI) < tol,
+                "library Sinc: the 0/0 guard peaks EXACTLY 1 at the center, first zeros at 0.5+/-0.1, the +/-pi/2 lobes at 2/pi");
+
+            double[] ga = WaveformLibrary.Build("Gaussian", 100);
+            SelfTest.Check(ga[50] == 1.0 && Math.Abs(ga[40] - Math.Exp(-1)) < tol
+                && Math.Abs(ga[30] - Math.Exp(-4)) < tol && Math.Abs(ga[0] - Math.Exp(-25)) < tol,
+                "library Gaussian: peak 1 at the center, exp(-1) one sigma out, exp(-25) at the edge");
+
+            double[] lor = WaveformLibrary.Build("Lorentz", 100);
+            SelfTest.Check(lor[50] == 1.0 && Math.Abs(lor[40] - 0.5) < tol && Math.Abs(lor[30] - 0.2) < tol,
+                "library Lorentz: peak 1 at the center, half-max one width out, 0.2 at two widths");
+
+            double[] er = WaveformLibrary.Build("Exp Rise", 100);
+            double[] de = WaveformLibrary.Build("Exp Decay", 100);
+            bool monoOk = true;
+            for (int i = 0; i < 99; i++)
+            {
+                if (er[i + 1] < er[i] || de[i + 1] > de[i]) { monoOk = false; break; }
+            }
+            SelfTest.Check(er[0] == 0 && de[0] == 1 && monoOk && er[99] > 0.997
+                && Math.Abs(de[50] - Math.Exp(-3)) < tol,
+                "library Exp Rise / Exp Decay: rise starts at EXACTLY 0 (monotone up, near 1 at the end); decay starts at EXACTLY 1 (monotone down, exp(-3) at the half)");
+
+            double[] ha = WaveformLibrary.Build("Haversine", 100);
+            SelfTest.Check(ha[0] == 0 && Math.Abs(ha[25] - 0.5) < tol && Math.Abs(ha[50] - 1) < tol
+                && Math.Abs(ha[75] - 0.5) < tol && ha[99] > 0.0009 && ha[99] < 0.0011,
+                "library Haversine: 0 at the origin (exact), 1/2 at the quarter, 1 at the half, 1/2 at three quarters, and the LAST sample (t=0.99) at its honest ~0.00099");
+
+            double[] ca = WaveformLibrary.Build("Cardiac", 100);
+            int peak = 0;
+            double min = ca[0];
+            for (int i = 1; i < 100; i++)
+            {
+                if (ca[i] > ca[peak]) peak = i;
+                if (ca[i] < min) min = ca[i];
+            }
+            SelfTest.Check(Math.Abs(peak - 37) <= 1 && ca[peak] > 0.99 && min < -0.09
+                && Math.Abs(ca[0]) < 1e-6 && Math.Abs(ca[99]) < 1e-6,
+                "library Cardiac: the R spike peaks > 0.99 within a sample of phase 0.37, the Q/S dips below -0.09, the tails rest at ~0");
+
+            double[] doubled = WaveformLibrary.BuildExpression("2*" + WaveformLibrary.Formula("Gaussian"), 100);
+            bool editOk = true;
+            for (int i = 0; i < 100; i++)
+            {
+                if (Math.Abs(doubled[i] - 2 * ga[i]) > tol) { editOk = false; break; }
+            }
+            SelfTest.Check(editOk,
+                "library: the creative angle - EDIT the preset's own formula (2x Gaussian) and the table follows (the library IS the formula, not a closed list)");
+
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { WaveformLibrary.Build("Nope", 100); },
+                "library: an unknown preset refused (with the catalog in the message)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { WaveformLibrary.Build("Sinc", 1); },
+                "library: 1 point refused (the pin is 2..1,000,000 - the 33600A anchor)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { WaveformLibrary.Build("Sinc", 1000001); },
+                "library: 1,000,001 points refused (the pin is 2..1,000,000)");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { WaveformLibrary.BuildExpression("   ", 100); },
+                "library: an empty expression refused");
+            SelfTest.CheckThrows<FormatException>(delegate
+            { WaveformLibrary.BuildExpression("sin(", 100); },
+                "library: a syntax error surfaces honestly (FormatException with the position - never a silent zero table)");
+
+            // ---- the recipe layer ------------------------------------------
+            var pulseRecipe = new SignalRecipe();
+            pulseRecipe.Kind = SignalRecipeKind.Pulse;
+            pulseRecipe.SampleRateHz = 48000;
+            pulseRecipe.PulsePeriodSec = 0.01;
+            pulseRecipe.PulseWidthSec = 0.003;
+            pulseRecipe.PulseDelaySec = 0;
+            pulseRecipe.PulseRiseSec = 0.001;
+            pulseRecipe.PulseFallSec = 0.001;
+            pulseRecipe.PulseHighLevel = 1;
+            pulseRecipe.PulseLowLevel = 0;
+            var libRecipe = new SignalRecipe();
+            libRecipe.Kind = SignalRecipeKind.Library;
+            libRecipe.SampleRateHz = 48000;
+            libRecipe.LibraryName = "Sinc";
+            libRecipe.LibraryPoints = 128;
+            libRecipe.LibraryExpression = "";
+            var exprRecipe = new SignalRecipe();
+            exprRecipe.Kind = SignalRecipeKind.Library;
+            exprRecipe.SampleRateHz = 48000;
+            exprRecipe.LibraryName = "Expression";
+            exprRecipe.LibraryPoints = 256;
+            exprRecipe.LibraryExpression = "exp(-6*t)";
+            SignalRecipe pulseBack = SignalRecipe.FromDict(pulseRecipe.ToDict());
+            SignalRecipe libBack = SignalRecipe.FromDict(libRecipe.ToDict());
+            SignalRecipe exprBack = SignalRecipe.FromDict(exprRecipe.ToDict());
+            SelfTest.Check(pulseBack.Kind == SignalRecipeKind.Pulse
+                && pulseBack.PulsePeriodSec == 0.01 && pulseBack.PulseWidthSec == 0.003
+                && pulseBack.PulseDelaySec == 0 && pulseBack.PulseRiseSec == 0.001
+                && pulseBack.PulseFallSec == 0.001 && pulseBack.PulseHighLevel == 1
+                && pulseBack.PulseLowLevel == 0
+                && libBack.Kind == SignalRecipeKind.Library
+                && libBack.LibraryName == "Sinc" && libBack.LibraryPoints == 128
+                && exprBack.LibraryName == "Expression" && exprBack.LibraryPoints == 256
+                && exprBack.LibraryExpression == "exp(-6*t)",
+                "recipe round-trip: the seven pulse fields + the library triple (preset name, points, formula) survive ToDict->FromDict");
+
+            SelfTest.Check(pulseRecipe.Describe() == "Pulse 0.01 s / 0.003 s width @ 48000 Hz"
+                && libRecipe.Describe() == "Arb Sinc 128 pts @ 48000 Hz"
+                && exprRecipe.Describe() == "Arb expression 256 pts @ 48000 Hz",
+                "recipe describe: the exact goldens ("
+                + pulseRecipe.Describe() + " | " + libRecipe.Describe() + " | " + exprRecipe.Describe() + ")");
+
+            var badWidth = new SignalRecipe();
+            badWidth.Kind = SignalRecipeKind.Pulse;
+            badWidth.SampleRateHz = 48000;
+            badWidth.PulsePeriodSec = 0.01;
+            badWidth.PulseWidthSec = 0.001;
+            badWidth.PulseRiseSec = 0.002;
+            badWidth.PulseFallSec = 0.002;
+            var badPeriod = new SignalRecipe();
+            badPeriod.Kind = SignalRecipeKind.Pulse;
+            badPeriod.SampleRateHz = 48000;
+            badPeriod.PulsePeriodSec = 0.001;
+            badPeriod.PulseWidthSec = 0.003;
+            var badName = new SignalRecipe();
+            badName.Kind = SignalRecipeKind.Library;
+            badName.SampleRateHz = 48000;
+            badName.LibraryName = "Nope";
+            badName.LibraryPoints = 128;
+            var badPoints = new SignalRecipe();
+            badPoints.Kind = SignalRecipeKind.Library;
+            badPoints.SampleRateHz = 48000;
+            badPoints.LibraryName = "Sinc";
+            badPoints.LibraryPoints = 1;
+            var badEmpty = new SignalRecipe();
+            badEmpty.Kind = SignalRecipeKind.Library;
+            badEmpty.SampleRateHz = 48000;
+            badEmpty.LibraryName = "Expression";
+            badEmpty.LibraryPoints = 256;
+            badEmpty.LibraryExpression = "";
+            var badSyntax = new SignalRecipe();
+            badSyntax.Kind = SignalRecipeKind.Library;
+            badSyntax.SampleRateHz = 48000;
+            badSyntax.LibraryName = "Expression";
+            badSyntax.LibraryPoints = 256;
+            badSyntax.LibraryExpression = "sin(";
+            SelfTest.Check(badWidth.Validate() != null && badPeriod.Validate() != null
+                && badName.Validate() != null && badPoints.Validate() != null
+                && badEmpty.Validate() != null && badSyntax.Validate() != null
+                && pulseRecipe.Validate() == null && libRecipe.Validate() == null
+                && exprRecipe.Validate() == null,
+                "recipe validate: the honest rejections (width below the edge budget, period too short, unknown library entry, 1 point, empty formula, a formula that does not parse) and the three valid recipes pass");
+
+            ISampleSource built = SignalFactory.Create(pulseRecipe);
+            SelfTest.Check(built is PulseSource && built.Generate(32).Length == 32,
+                "recipe factory: the pulse recipe builds a PulseSource and generates");
+
+            var sincRecipe = new SignalRecipe();
+            sincRecipe.Kind = SignalRecipeKind.Library;
+            sincRecipe.SampleRateHz = 48000;
+            sincRecipe.LibraryName = "Sinc";
+            sincRecipe.LibraryPoints = 100;
+            double[] factoryTable = SignalFactory.Create(sincRecipe).Generate(100);
+            SelfTest.Check(factoryTable[50] == 1.0 && Math.Abs(factoryTable[45] - 2 / Math.PI) < tol,
+                "recipe factory: the library recipe builds the looping table - and the check READS the factory-built source (the mirror's golden, the honest data source)");
+        }
+
+        private static bool Same(double[] a, double[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+
+        private static double[] Concat(double[] a, double[] b)
+        {
+            var joined = new double[a.Length + b.Length];
+            for (int i = 0; i < a.Length; i++) joined[i] = a[i];
+            for (int i = 0; i < b.Length; i++) joined[a.Length + i] = b[i];
+            return joined;
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz

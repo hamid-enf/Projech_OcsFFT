@@ -256,6 +256,29 @@ namespace Enf.OcsFFT.App.Views
                     break;
                 }
 
+                case SignalRecipeKind.Pulse:
+                    PulsePeriodBox.Text = Num(recipe.PulsePeriodSec);
+                    PulseWidthBox.Text = Num(recipe.PulseWidthSec);
+                    PulseDelayBox.Text = Num(recipe.PulseDelaySec);
+                    PulseRiseBox.Text = Num(recipe.PulseRiseSec);
+                    PulseFallBox.Text = Num(recipe.PulseFallSec);
+                    PulseHighBox.Text = Num(recipe.PulseHighLevel);
+                    PulseLowBox.Text = Num(recipe.PulseLowLevel);
+                    break;
+
+                case SignalRecipeKind.Library:
+                {
+                    int presetIndex = WaveformLibrary.IsPreset(recipe.LibraryName)
+                        ? Array.IndexOf(WaveformLibrary.Presets, recipe.LibraryName)
+                        : WaveformLibrary.Presets.Length; // the "Expression" slot
+                    LibraryPresetCombo.SelectedIndex = presetIndex;
+                    LibraryPointsBox.Text = recipe.LibraryPoints.ToString(CultureInfo.InvariantCulture);
+                    LibraryExpressionBox.Text = WaveformLibrary.IsPreset(recipe.LibraryName)
+                        ? WaveformLibrary.Formula(recipe.LibraryName)
+                        : recipe.LibraryExpression;
+                    break;
+                }
+
                 case SignalRecipeKind.Burst:
                     if (recipe.Modulator != null && recipe.Modulator.Tones.Count > 0)
                     {
@@ -313,6 +336,8 @@ namespace Enf.OcsFFT.App.Views
                 case SignalRecipeKind.Sum: return 10;
                 case SignalRecipeKind.Sequence: return 11;
                 case SignalRecipeKind.Burst: return 12;
+                case SignalRecipeKind.Pulse: return 13;
+                case SignalRecipeKind.Library: return 14;
                 default: return 0;
             }
         }
@@ -368,6 +393,8 @@ namespace Enf.OcsFFT.App.Views
                 case 10: return SignalRecipeKind.Sum;
                 case 11: return SignalRecipeKind.Sequence;
                 case 12: return SignalRecipeKind.Burst;
+                case 13: return SignalRecipeKind.Pulse;
+                case 14: return SignalRecipeKind.Library;
                 default: return SignalRecipeKind.Tones;
             }
         }
@@ -445,6 +472,27 @@ namespace Enf.OcsFFT.App.Views
                     }
                     break;
 
+                case SignalRecipeKind.Pulse:
+                    recipe.PulsePeriodSec = Parse(PulsePeriodBox.Text, 0, ref error, "pulse period");
+                    recipe.PulseWidthSec = Parse(PulseWidthBox.Text, 0, ref error, "pulse width");
+                    recipe.PulseDelaySec = Parse(PulseDelayBox.Text, 0, ref error, "pulse delay");
+                    recipe.PulseRiseSec = Parse(PulseRiseBox.Text, 0, ref error, "rise time");
+                    recipe.PulseFallSec = Parse(PulseFallBox.Text, 0, ref error, "fall time");
+                    recipe.PulseHighLevel = Parse(PulseHighBox.Text, 0, ref error, "high level");
+                    recipe.PulseLowLevel = Parse(PulseLowBox.Text, 0, ref error, "low level");
+                    break;
+
+                case SignalRecipeKind.Library:
+                {
+                    int presetIndex = LibraryPresetCombo.SelectedIndex;
+                    recipe.LibraryName = presetIndex >= 0 && presetIndex < WaveformLibrary.Presets.Length
+                        ? WaveformLibrary.Presets[presetIndex]
+                        : WaveformLibrary.ExpressionKind;
+                    recipe.LibraryPoints = (int)Parse(LibraryPointsBox.Text, 0, ref error, "points");
+                    recipe.LibraryExpression = LibraryExpressionBox.Text;
+                    break;
+                }
+
                 case SignalRecipeKind.Burst:
                     recipe.BurstDurationSec = Parse(BurstDurBox.Text, 0, ref error, "burst length");
                     recipe.BurstPeriodSec = Parse(BurstPeriodBox.Text, 0, ref error, "burst period");
@@ -492,6 +540,18 @@ namespace Enf.OcsFFT.App.Views
         /// per line "duration_s, repeats, tone_hz"; lines starting with #
         /// are comments (shown for steps the v1 editor cannot express -
         /// the drop is VISIBLE here, never silent).</summary>
+        /// <summary>R160: picking a preset loads ITS formula into the
+        /// editor - the library's source of truth is the formula, and it
+        /// is editable (any formula is a new waveform).</summary>
+        private void OnLibraryPresetChanged(object sender, SelectionChangedEventArgs e)
+        {
+            int index = LibraryPresetCombo.SelectedIndex;
+            if (index >= 0 && index < WaveformLibrary.Presets.Length && LibraryExpressionBox != null)
+            {
+                LibraryExpressionBox.Text = WaveformLibrary.Formula(WaveformLibrary.Presets[index]);
+            }
+        }
+
         private static List<SequenceStepRecipe> ParseSequenceSteps(string text, ref string error)
         {
             var steps = new List<SequenceStepRecipe>();
@@ -1106,6 +1166,8 @@ namespace Enf.OcsFFT.App.Views
             PwmPanel.Visibility = kind == SignalRecipeKind.Pwm ? Visibility.Visible : Visibility.Collapsed;
             SeqPanel.Visibility = kind == SignalRecipeKind.Sequence ? Visibility.Visible : Visibility.Collapsed;
             BurstPanel.Visibility = kind == SignalRecipeKind.Burst ? Visibility.Visible : Visibility.Collapsed;
+            PulsePanel.Visibility = kind == SignalRecipeKind.Pulse ? Visibility.Visible : Visibility.Collapsed;
+            LibraryPanel.Visibility = kind == SignalRecipeKind.Library ? Visibility.Visible : Visibility.Collapsed;
             UpdateValidation();
         }
 

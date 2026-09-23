@@ -43,6 +43,10 @@ namespace Enf.OcsFFT.Core.Signals
         Sequence,
         /// <summary>The N-cycle gated output (R159; SequenceSource.Burst).</summary>
         Burst,
+        /// <summary>A first-class pulse train (R160; PulseSource).</summary>
+        Pulse,
+        /// <summary>The built-in arb library / user formula (R160; WaveformLibrary).</summary>
+        Library,
         /// <summary>Digital 0/1 PWM train (PwmGenerator).</summary>
         Pwm
     }
@@ -64,6 +68,8 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Sum: return "sum";
                 case SignalRecipeKind.Sequence: return "sequence";
                 case SignalRecipeKind.Burst: return "burst";
+                case SignalRecipeKind.Pulse: return "pulse";
+                case SignalRecipeKind.Library: return "library";
                 case SignalRecipeKind.Pwm: return "pwm";
                 default: return "tones";
             }
@@ -84,6 +90,8 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Sum: return "Sum";
                 case SignalRecipeKind.Sequence: return "Sequence";
                 case SignalRecipeKind.Burst: return "Burst";
+                case SignalRecipeKind.Pulse: return "Pulse";
+                case SignalRecipeKind.Library: return "Arb Library";
                 case SignalRecipeKind.Pwm: return "PWM";
                 default: return "Tones";
             }
@@ -271,6 +279,20 @@ namespace Enf.OcsFFT.Core.Signals
         public int BurstCount = 1;
         public double BurstIdleLevel;
 
+        // Pulse (R160) - the width is the 50% distance
+        public double PulsePeriodSec;
+        public double PulseWidthSec;
+        public double PulseDelaySec;
+        public double PulseRiseSec;
+        public double PulseFallSec;
+        public double PulseHighLevel;
+        public double PulseLowLevel;
+
+        // Arb library (R160) - LibraryName is a preset or "Expression"
+        public string LibraryName;
+        public int LibraryPoints;
+        public string LibraryExpression;
+
         public SignalRecipe()
         {
             Kind = SignalRecipeKind.Tones;
@@ -283,6 +305,9 @@ namespace Enf.OcsFFT.Core.Signals
             SumWeight = 0.5;
             Steps = new List<SequenceStepRecipe>();
             BurstCount = 1;
+            LibraryName = "Sinc";
+            LibraryPoints = 128;
+            LibraryExpression = "";
         }
 
         // ------------------------------------------------------------------
@@ -327,7 +352,17 @@ namespace Enf.OcsFFT.Core.Signals
                 { "burst_duration_sec", BurstDurationSec },
                 { "burst_period_sec", BurstPeriodSec },
                 { "burst_count", BurstCount },
-                { "burst_idle_level", BurstIdleLevel }
+                { "burst_idle_level", BurstIdleLevel },
+                { "pulse_period_sec", PulsePeriodSec },
+                { "pulse_width_sec", PulseWidthSec },
+                { "pulse_delay_sec", PulseDelaySec },
+                { "pulse_rise_sec", PulseRiseSec },
+                { "pulse_fall_sec", PulseFallSec },
+                { "pulse_high_level", PulseHighLevel },
+                { "pulse_low_level", PulseLowLevel },
+                { "library_name", LibraryName },
+                { "library_points", LibraryPoints },
+                { "library_expression", LibraryExpression }
             };
             var sweepList = new List<object>();
             if (SweepListHz != null)
@@ -374,6 +409,16 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.BurstPeriodSec = Dicts.AsDouble(dict, "burst_period_sec", 0);
             recipe.BurstCount = Dicts.AsInt(dict, "burst_count", 1);
             recipe.BurstIdleLevel = Dicts.AsDouble(dict, "burst_idle_level", 0);
+            recipe.PulsePeriodSec = Dicts.AsDouble(dict, "pulse_period_sec", 0);
+            recipe.PulseWidthSec = Dicts.AsDouble(dict, "pulse_width_sec", 0);
+            recipe.PulseDelaySec = Dicts.AsDouble(dict, "pulse_delay_sec", 0);
+            recipe.PulseRiseSec = Dicts.AsDouble(dict, "pulse_rise_sec", 0);
+            recipe.PulseFallSec = Dicts.AsDouble(dict, "pulse_fall_sec", 0);
+            recipe.PulseHighLevel = Dicts.AsDouble(dict, "pulse_high_level", 0);
+            recipe.PulseLowLevel = Dicts.AsDouble(dict, "pulse_low_level", 0);
+            recipe.LibraryName = Dicts.AsString(dict, "library_name", "Sinc");
+            recipe.LibraryPoints = Dicts.AsInt(dict, "library_points", 128);
+            recipe.LibraryExpression = Dicts.AsString(dict, "library_expression", "");
 
             var tones = Dicts.Get(dict, "tones") as System.Collections.IList;
             if (tones != null)
@@ -478,6 +523,12 @@ namespace Enf.OcsFFT.Core.Signals
                     return "Burst " + BurstDurationSec.ToString("0.###") + " s / " +
                            BurstPeriodSec.ToString("0.###") + " s period x " + BurstCount +
                            " @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Pulse:
+                    return "Pulse " + PulsePeriodSec.ToString("0.###") + " s / " + PulseWidthSec.ToString("0.###") +
+                           " s width @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Library:
+                    return "Arb " + (WaveformLibrary.IsPreset(LibraryName) ? LibraryName : "expression") +
+                           " " + LibraryPoints + " pts @ " + SampleRateHz.ToString("0.##") + " Hz";
                 case SignalRecipeKind.Pwm:
                     return "PWM " + PwmFrequencyHz.ToString("0.###") + " Hz @ " + (PwmDuty * 100).ToString("0.#") +
                            "% duty";
@@ -566,6 +617,34 @@ namespace Enf.OcsFFT.Core.Signals
                     if (Modulator == null) return "Burst needs a signal to gate.";
                     if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
                     return Modulator.Validate();
+
+                case SignalRecipeKind.Pulse:
+                    if (PulsePeriodSec <= 0) return "The pulse period must be positive.";
+                    if (PulseWidthSec <= 0) return "The pulse width must be positive.";
+                    if (PulseDelaySec < 0) return "The pulse delay must be >= 0.";
+                    if (PulseRiseSec < 0 || PulseFallSec < 0) return "The edge times must be >= 0 (0 = a vertical step).";
+                    if (PulseWidthSec < (PulseRiseSec + PulseFallSec) / 2)
+                        return "The width (the 50% distance) cannot be below the edge budget (rise+fall)/2.";
+                    if (PulsePeriodSec < PulseDelaySec + PulseWidthSec + (PulseRiseSec + PulseFallSec) / 2)
+                        return "The period cannot fit delay + width + the edge budget.";
+                    return null;
+
+                case SignalRecipeKind.Library:
+                {
+                    if (LibraryPoints < WaveformLibrary.MinPoints || LibraryPoints > WaveformLibrary.MaxPoints)
+                        return "The arb table needs 2..1000000 points (the instrument anchor).";
+                    if (WaveformLibrary.IsPreset(LibraryName)) return null;
+                    if (LibraryName != WaveformLibrary.ExpressionKind)
+                        return "Unknown library entry '" + LibraryName + "'. The presets: "
+                               + string.Join(", ", WaveformLibrary.Presets) + ".";
+                    if (string.IsNullOrEmpty(LibraryExpression) || LibraryExpression.Trim().Length == 0)
+                        return "An expression waveform needs the formula (over the phase t in [0,1)).";
+                    double probe;
+                    string formulaError;
+                    if (!ExpressionEvaluator.TryEvaluate(LibraryExpression, 0, 0, 1, out probe, out formulaError))
+                        return "The formula does not parse: " + formulaError;
+                    return null;
+                }
 
                 case SignalRecipeKind.Pwm:
                     if (PwmFrequencyHz <= 0 || PwmFrequencyHz >= nyquist) return "PWM frequency must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
@@ -657,6 +736,19 @@ namespace Enf.OcsFFT.Core.Signals
                         (long)(recipe.BurstDurationSec * recipe.SampleRateHz),
                         (long)(recipe.BurstPeriodSec * recipe.SampleRateHz),
                         recipe.BurstCount, recipe.BurstIdleLevel);
+
+                case SignalRecipeKind.Pulse:
+                    return new PulseSource(recipe.SampleRateHz, recipe.PulsePeriodSec, recipe.PulseWidthSec,
+                        recipe.PulseDelaySec, recipe.PulseRiseSec, recipe.PulseFallSec,
+                        recipe.PulseHighLevel, recipe.PulseLowLevel);
+
+                case SignalRecipeKind.Library:
+                {
+                    double[] table = WaveformLibrary.IsPreset(recipe.LibraryName)
+                        ? WaveformLibrary.Build(recipe.LibraryName, recipe.LibraryPoints)
+                        : WaveformLibrary.BuildExpression(recipe.LibraryExpression, recipe.LibraryPoints);
+                    return new ArbitrarySignal(table, recipe.SampleRateHz, true);
+                }
 
                 case SignalRecipeKind.Pwm:
                     return new PwmGenerator(recipe.SampleRateHz, recipe.PwmFrequencyHz, recipe.PwmDuty);

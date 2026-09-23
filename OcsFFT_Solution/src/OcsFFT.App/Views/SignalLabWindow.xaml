@@ -91,6 +91,8 @@
                                 <ComboBoxItem Content="Sum (carrier + signal)" />
                                 <ComboBoxItem Content="Sequence (steps)" />
                                 <ComboBoxItem Content="Burst (N-cycle gate)" />
+                                <ComboBoxItem Content="Pulse (edges)" />
+                                <ComboBoxItem Content="Arb library (presets + formula)" />
                             </ComboBox>
                         </Grid>
 
@@ -416,6 +418,102 @@
                                 <Label Content="Idle level" />
                                 <TextBox Grid.Column="1" x:Name="BurstIdleBox" Text="0" TextChanged="OnParameterTextChanged" />
                             </Grid>
+                        </StackPanel>
+
+                        <!-- =========== Pulse panel (R160) =========== -->
+                        <StackPanel x:Name="PulsePanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Period (s)" />
+                                <TextBox Grid.Column="1" x:Name="PulsePeriodBox" Text="0.01" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Width (s, 50%)" />
+                                <TextBox Grid.Column="1" x:Name="PulseWidthBox" Text="0.003" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Delay (s)" />
+                                <TextBox Grid.Column="1" x:Name="PulseDelayBox" Text="0" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Rise (s)" />
+                                <TextBox Grid.Column="1" x:Name="PulseRiseBox" Text="0.001" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Fall (s)" />
+                                <TextBox Grid.Column="1" x:Name="PulseFallBox" Text="0.001" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="High level" />
+                                <TextBox Grid.Column="1" x:Name="PulseHighBox" Text="1" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Low level" />
+                                <TextBox Grid.Column="1" x:Name="PulseLowBox" Text="0" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- =========== Arb library panel (R160) =========== -->
+                        <StackPanel x:Name="LibraryPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Preset" />
+                                <ComboBox Grid.Column="1" x:Name="LibraryPresetCombo" SelectionChanged="OnLibraryPresetChanged">
+                                    <ComboBoxItem Content="Sinc" IsSelected="True" />
+                                    <ComboBoxItem Content="Gaussian" />
+                                    <ComboBoxItem Content="Lorentz" />
+                                    <ComboBoxItem Content="Exp Rise" />
+                                    <ComboBoxItem Content="Exp Decay" />
+                                    <ComboBoxItem Content="Haversine" />
+                                    <ComboBoxItem Content="Cardiac" />
+                                    <ComboBoxItem Content="Expression (formula)" />
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Points" />
+                                <TextBox Grid.Column="1" x:Name="LibraryPointsBox" Text="128" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <TextBlock Text="FORMULA over the phase t in [0,1) - every preset's formula is editable; any formula is a new waveform (the library IS the formula, not a closed list)"
+                                       FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                                       TextWrapping="Wrap" Margin="0,6,0,4" />
+                            <TextBox x:Name="LibraryExpressionBox" TextWrapping="Wrap" AcceptsReturn="True"
+                                     Height="60" VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas" FontSize="11"
+                                     Text="sinc(10*pi*(t-0.5))" TextChanged="OnParameterTextChanged" />
                         </StackPanel>
 
                     </StackPanel>

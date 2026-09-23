@@ -3489,6 +3489,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.228 — 2026-09-23 — "R160: the library is the formula"
+
+**ENF's machine:** green **1754/0** on R159b — the arithmetic closed exactly. "خب اکی ادامه" → R160.
+
+**Done — R160 (G5+G6).** `Signals/PulseSource.cs`: pulse first-class — independent rise/fall/width/delay, the instrument-standard width (the 50%-crossing distance → plateau = width − (rise+fall)/2; width == the edge budget ACCEPTED as a pure triangle; below, refused), arbitrary high/low, zero edges = vertical steps — and an ISampleSource, so it COMPOSES with the R159 engine (burst-a-pulse pinned sample-exact). `Signals/WaveformLibrary.cs`: the seven named presets (Sinc, Gaussian, Lorentz, Exp Rise, Exp Decay, Haversine, Cardiac = five gaussians), each a PURE EXPRESSION over the phase t∈[0,1) through the EXISTING ExpressionEvaluator (which already had unnormalized sinc with the 0/0→1 guard and `^`) — NO new sample engine for the library at all (factory → looping ArbitrarySignal). The creative angle vs the closed competitor lists (Keysight 17 / Rigol 150): ours is 7 named + UNBOUNDED, every preset's formula visible and editable; points pin 2..1,000,000 (the 33600A anchor). UI: kind combo +2 — the Pulse panel (7 fields) and the Arb library panel (preset combo, points, the formula editor; picking a preset loads ITS formula).
+
+**The mirror caught its own fixture FOUR times** before any C# existed (17/17 after): 19/20 and 39/40 ramp divisions are not dyadic (tolerance, not exact — do not hand-assume exactness); a hand-written plateau golden was wrong (u=110 is the PLATEAU, not the rise — compute goldens, never hand-write them, the R158a rule again); the triangle's mid-fall sits at i=130 (not 140); and haversine's LAST sample (t=0.99, one step short of the period) rests at its honest ~0.00099, not zero. Plus two more self-catches while debugging: a chunk-continuity test that used two fresh sources instead of one continuing source, and a period-too-short golden that wasn't actually shorter than the occupied time.
+
+**Battery:** mirror_r160 17/17 · struct_scan 187 files (+2) · static_checks 35/35 (check #35 validated the new UI names — OnLibraryPresetChanged, the new boxes) · verify71 green (tag → R160) · check count 1568 → **1599** (PulseLibraryTests 31). **Expected: 1785/0** (1754 + 31).
+
+**NEXT:** R161 — trigger-on-decode + checksums.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

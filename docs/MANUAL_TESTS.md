@@ -13,7 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R159b (E4.7 sequence + burst — the ctor matches the mirror contract)
+## Current card — R160 (E4.7 pulse + the arb library)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1785/0**" (31 new checks: the pulse table fixture + the 50%-width pin, zero edges, the plateau-0 triangle, chunk continuity, re-entry reset, loop stability, the burst-a-pulse composition, 6 honest refusals, the 7 presets' goldens, the edit-the-formula pin, 5 library refusals, the recipe round-trip + describe goldens + validate + factory) |
+| 2 | Workbench → Signal Lab → Kind = **Pulse (edges)** (defaults: period 0.01, width 0.003, delay 0, rise/fall 0.001, high 1, low 0) → **Preview** | The pulse panel's seven fields; the preview shows a 1 kHz pulse train with 1 ms edges (width = the 50% distance) |
+| 3 | Set Width → `0.0005` (below the 1 ms+1 ms edge budget) → **Preview** | The honest refusal (the width cannot be below (rise+fall)/2) |
+| 4 | Kind = **Arb library (presets + formula)** → Preset = **Cardiac** → **Preview** | The formula box loads the cardiac formula (five gaussians); the preview shows the P-QRS-T shape |
+| 5 | Preset = **Expression (formula)** → edit the formula to `2*exp(-((t-0.5)/0.1)^2)` → **Preview** | The doubled Gaussian — the library IS the formula (any formula is a new waveform) |
+
+## Previous card — R159b (E4.7 sequence + burst — the ctor matches the mirror contract)
 
 | # | Action | Expected |
 |---|--------|----------|
