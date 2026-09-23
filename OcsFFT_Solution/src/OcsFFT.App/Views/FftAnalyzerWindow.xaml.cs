@@ -23,6 +23,7 @@ using System.Windows.Media;
 using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
+using System.IO;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
 
@@ -67,6 +68,10 @@ namespace Enf.OcsFFT.App.Views
         private readonly SpectrumMarkerSet _markers = new SpectrumMarkerSet();
         private SpectrumHold _maxHold;
         private SpectrumHold _minHold;
+        // R162: the CISPR detectors ride the SAME hold trace (line 3).
+        private SpectrumCisprDetector _qpHold;
+        private SpectrumCisprDetector _avgHold;
+        private bool? _lastEmcPass;
         private bool _markerDelta;
         private string _lastSourceKind;
         private string _lastSourceName;
@@ -511,6 +516,30 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "Min hold restarted - the block length changed (bins changed meaning).";
                 }
             }
+            else if (HoldCombo != null && HoldCombo.SelectedIndex == 3)
+            {
+                double frameSec = m.Length / _analysisFs;
+                if (_qpHold == null || Math.Abs(_qpHold.FramePeriodSeconds - frameSec) > 1e-12)
+                    _qpHold = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, frameSec);
+                bool detLive = _qpHold.FeedDb(m.Db);
+                SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, AnalyzerPointBudget);
+                if (!detLive)
+                {
+                    HintText.Text = "Quasi-peak detector restarted - the block length changed (bins changed meaning).";
+                }
+            }
+            else if (HoldCombo != null && HoldCombo.SelectedIndex == 4)
+            {
+                double frameSec = m.Length / _analysisFs;
+                if (_avgHold == null || Math.Abs(_avgHold.FramePeriodSeconds - frameSec) > 1e-12)
+                    _avgHold = new SpectrumCisprDetector(CisprDetectorKind.Average, frameSec);
+                bool detLive = _avgHold.FeedDb(m.Db);
+                SpectrumChart.SetLineData(3, _avgHold.TraceDb, frameSec, AnalyzerPointBudget);
+                if (!detLive)
+                {
+                    HintText.Text = "Average detector restarted - the block length changed (bins changed meaning).";
+                }
+            }
             else
             {
                 SpectrumChart.ClearLine(3);
@@ -566,6 +595,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateEditorPanels();
 
             _lastMeasure = m;
+            UpdateEmcVerdict();
             ExportButton.IsEnabled = true;
         }
 
@@ -930,6 +960,132 @@ namespace Enf.OcsFFT.App.Views
             if (_lastMeasure != null) RenderSpectrumPointMarkers(_lastMeasure);
         }
 
+        // ==================================================================
+        // R162: EMC pre-compliance - the limit verdict + save-on-event,
+        // the channel math readouts.
+        // ==================================================================
+        private void OnEmcLimitChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (EmcVerdictText == null) return; // during InitializeComponent
+            _lastEmcPass = null; // a new table re-arms the save-on-event
+            UpdateEmcVerdict();
+        }
+
+        private void UpdateEmcVerdict()
+        {
+            if (EmcVerdictText == null) return;
+            int sel = EmcLimitCombo == null ? 0 : EmcLimitCombo.SelectedIndex;
+            if (sel <= 0)
+            {
+                EmcVerdictText.Text = "EMC limit lines off - analyse a signal, then pick a table.";
+                _lastEmcPass = null;
+                return;
+            }
+            if (_lastMeasure == null)
+            {
+                EmcVerdictText.Text = "Analyse a signal first - the verdict judges the last trace.";
+                return;
+            }
+            LimitLine line = sel == 1
+                ? EmcLimits.Cispr32ClassBConductedQp
+                : EmcLimits.Cispr32ClassBConductedAverage;
+            LimitVerdict v = line.Evaluate(_lastMeasure.Frequencies, _lastMeasure.Db);
+            if (v == null)
+            {
+                EmcVerdictText.Text = "No bins inside the line's span ("
+                    + line.StartMhz.ToString("0.###") + ".." + line.EndMhz.ToString("0.###")
+                    + " MHz) - no verdict, never a fake pass.";
+                return;
+            }
+            string text = "CISPR 32 Cl.B (" + (sel == 1 ? "QP" : "average") + "): "
+                + (v.Pass ? "PASS" : "FAIL")
+                + " · worst margin " + v.WorstMarginDb.ToString("0.0") + " dB at "
+                + (v.WorstFrequencyHz / 1e6).ToString("0.###") + " MHz";
+            if (!v.Pass && v.FirstViolationHz != null)
+            {
+                text += " · first violation " + (v.FirstViolationHz.Value / 1e6).ToString("0.###") + " MHz";
+            }
+            // F3: save-on-event - a NEW fail auto-writes the spectrum CSV
+            // (the path is reported right here - the save is never silent).
+            if (!v.Pass && _lastEmcPass != false)
+            {
+                try
+                {
+                    string dir = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                        "OcsFFT EMC events");
+                    Directory.CreateDirectory(dir);
+                    string path = Path.Combine(dir,
+                        "emc-fail-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".csv");
+                    File.WriteAllText(path, SpectrumExport.ToCsv(_lastMeasure));
+                    text += " · SAVED " + path;
+                }
+                catch (Exception ex)
+                {
+                    text += " · save failed: " + ex.Message;
+                }
+            }
+            _lastEmcPass = v.Pass;
+            EmcVerdictText.Text = text;
+        }
+
+        private void OnEmcCompute(object sender, RoutedEventArgs e)
+        {
+            if (EmcReadoutText == null) return;
+            if (_lastMeasure == null)
+            {
+                EmcReadoutText.Text = "Analyse a signal first.";
+                return;
+            }
+            double startMhz, stopMhz;
+            if (!TryParseMHz(EmcStartBox.Text, out startMhz)
+                || !TryParseMHz(EmcStopBox.Text, out stopMhz)
+                || startMhz >= stopMhz)
+            {
+                EmcReadoutText.Text = "The band needs start < stop (MHz).";
+                return;
+            }
+            double[] f = _lastMeasure.Frequencies;
+            double[] db = _lastMeasure.Db;
+            double binHz = f.Length > 1 ? f[1] - f[0]
+                : _lastMeasure.SampleRateHz / _lastMeasure.Length;
+            double w = stopMhz - startMhz;
+            var mainDb = new List<double>();
+            var adjDb = new List<double>();
+            for (int i = 0; i < f.Length; i++)
+            {
+                double mhz = f[i] / 1e6;
+                if (mhz >= startMhz && mhz <= stopMhz) mainDb.Add(db[i]);
+                else if (mhz >= Math.Max(0, startMhz - w) && mhz < startMhz) adjDb.Add(db[i]);
+                else if (mhz > stopMhz && mhz <= stopMhz + w) adjDb.Add(db[i]);
+            }
+            if (mainDb.Count == 0)
+            {
+                EmcReadoutText.Text = "No bins inside " + startMhz.ToString("0.###")
+                    + ".." + stopMhz.ToString("0.###") + " MHz.";
+                return;
+            }
+            double cp = ChannelMath.ChannelPowerDb(mainDb.ToArray(), binHz);
+            double obw = ChannelMath.OccupiedBandwidthHz(db, binHz, 0.99);
+            string acprText = "n/a (no adjacent bins)";
+            if (adjDb.Count > 0)
+            {
+                double acpr = ChannelMath.AcprDb(mainDb.ToArray(), adjDb.ToArray());
+                acprText = acpr.ToString("0.00") + " dB";
+            }
+            EmcReadoutText.Text = "CP " + cp.ToString("0.00") + " dB"
+                + " · OBW(99%) " + (obw / 1e6).ToString("0.###") + " MHz"
+                + " · ACPR " + acprText;
+        }
+
+        private static bool TryParseMHz(string text, out double mhz)
+        {
+            text = (text ?? "").Trim();
+            if (double.TryParse(text, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out mhz)) return true;
+            return double.TryParse(text, out mhz);
+        }
+
         private void OnHoldChanged(object sender, SelectionChangedEventArgs e)
         {
             if (HoldCombo == null || SpectrumChart == null) return; // during InitializeComponent
@@ -948,6 +1104,20 @@ namespace Enf.OcsFFT.App.Views
                 _minHold.Feed(_lastMeasure);
                 SpectrumChart.SetLineData(3, _minHold.TraceDb,
                     _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+            }
+            else if (HoldCombo.SelectedIndex == 3)
+            {
+                double frameSec = _lastMeasure.Length / _analysisFs;
+                _qpHold = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, frameSec);
+                _qpHold.Feed(_lastMeasure);
+                SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, AnalyzerPointBudget);
+            }
+            else if (HoldCombo.SelectedIndex == 4)
+            {
+                double frameSec = _lastMeasure.Length / _analysisFs;
+                _avgHold = new SpectrumCisprDetector(CisprDetectorKind.Average, frameSec);
+                _avgHold.Feed(_lastMeasure);
+                SpectrumChart.SetLineData(3, _avgHold.TraceDb, frameSec, AnalyzerPointBudget);
             }
             else
             {

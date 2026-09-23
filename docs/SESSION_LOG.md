@@ -3517,6 +3517,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.230 — 2026-09-23 — "R162: pre-compliance at student pricing"
+
+**ENF's machine:** green **1812/0** on R161. "ادامه" → R162 (the EMC pack).
+
+**Done — R162 (F3+F4+F5).** `Core/Fft/EmcAnalysis.cs` completes R119's IEC 61000-3-2 into full pre-compliance. The CISPR quasi-peak detector (the switched charge/discharge engineering model on the linear envelope — 1 ms / 160 ms band B/C/D, band A 45/500 selectable) + the average detector, stateful in the SpectrumHold shape so they ride the SAME hold trace as max/min (one accumulation engine). Limit lines: piecewise-LOG-linear points, the verdict engine (in-span bins only — outside the span there is NO verdict, never a fake pass), the CISPR 32 Class B conducted presets, and save-on-event: a NEW fail auto-writes the CSV via the existing SpectrumExport into Documents\OcsFFT EMC events, with the path printed in the verdict. ChannelMath: channel power, 99% OBW (edge-inward), ACPR (the pure ratio). UI: Hold combo +2 detector modes + the EMC PRE-COMPLIANCE panel (verdict + CP/OBW/ACPR band readouts).
+
+**The mirror's record round: SEVEN self-caught fixture bugs** before any C# existed (25/25 after): the precharge rule (the pulse lands after an idle frame — the first frame precharges the state), the PRF == frame-rate ceiling (a continuous train reaches the peak exactly — "always below the peak" was wrong), the one-pole ripple (the sampled point is NOT the cycle mean — pin the cycle mean + the ripple bound), TWO classic dB slips (3 dB is ×2 not ×1000; −27 dB is not 0.002), a discharge off-by-one (the decay powers are decay^1..decay^10), and the underflow-only "dead channel" (−300 dB still carries power; only ~−4000 dB underflows). The lesson repeated: never hand-write a golden that exp/log10 can compute.
+
+**Battery:** mirror_r162 25/25 · struct_scan 190 files (+1) · static_checks 35/35 (check #35 validated the new EMC panel names) · verify71 green (tag → R162) · check count 1626 → **1660** (EmcPackTests 34). **Expected: 1846/0** (1812 + 34).
+
+**NEXT:** R163 — PRBS + bandwidth-adjustable noise + the harmonic editor.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

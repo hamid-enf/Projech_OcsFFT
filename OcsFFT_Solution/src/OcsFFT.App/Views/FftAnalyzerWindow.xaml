@@ -131,6 +131,8 @@
                     <ComboBoxItem Content="Off (live trace only)" />
                     <ComboBoxItem Content="Max hold" />
                     <ComboBoxItem Content="Min hold" />
+                    <ComboBoxItem Content="CISPR quasi-peak detector" />
+                    <ComboBoxItem Content="CISPR average detector" />
                 </ComboBox>
                 <TextBlock x:Name="MarkerReadout" Margin="0,8,0,0" FontSize="11"
                            FontFamily="Consolas" TextWrapping="Wrap"
@@ -156,6 +158,41 @@
                 <TextBlock x:Name="HarmonicVerdictText" FontFamily="Consolas" FontSize="10.5"
                            TextWrapping="Wrap" Margin="0,6,0,0"
                            Text="Harmonic limits off — analyse a signal, then pick a table." />
+            </StackPanel>
+        </GroupBox>
+
+        <GroupBox Header="EMC PRE-COMPLIANCE - CISPR 32 limits · detectors · channel power (R162)" Margin="0,10,0,0">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="limit:" VerticalAlignment="Center" />
+                    <ComboBox x:Name="EmcLimitCombo" MinWidth="230" Margin="8,0,0,0"
+                              SelectedIndex="0" SelectionChanged="OnEmcLimitChanged">
+                        <ComboBoxItem Content="off" />
+                        <ComboBoxItem Content="CISPR 32 Cl.B conducted - QP" />
+                        <ComboBoxItem Content="CISPR 32 Cl.B conducted - average" />
+                    </ComboBox>
+                </StackPanel>
+                <TextBlock x:Name="EmcVerdictText" FontFamily="Consolas" FontSize="10.5"
+                           TextWrapping="Wrap" Margin="0,6,0,0"
+                           Text="EMC limit lines off - analyse a signal, then pick a table." />
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="start MHz" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="EmcStartBox" Text="0.15" />
+                    <TextBlock Grid.Column="2" Text="stop MHz" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    <TextBox Grid.Column="3" x:Name="EmcStopBox" Text="30" />
+                    <Button Grid.Column="4" Content="CP/OBW/ACPR" MinWidth="100" Margin="6,0,0,0" Click="OnEmcCompute"
+                            ToolTip="Channel power, 99% occupied bandwidth (full trace) and ACPR (equal-width adjacent bands)" />
+                </Grid>
+                <TextBlock x:Name="EmcReadoutText" FontFamily="Consolas" FontSize="10.5"
+                           TextWrapping="Wrap" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}" Text="" />
             </StackPanel>
         </GroupBox>
 

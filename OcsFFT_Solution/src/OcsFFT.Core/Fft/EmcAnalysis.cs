@@ -1,0 +1,393 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Fft / EmcAnalysis.cs
+// ---------------------------------------------------------------------------
+// R162 (Epoch 4.7, gaps F3+F4+F5): THE EMC PACK.
+//   F4 - CISPR DETECTORS: SpectrumCisprDetector — quasi-peak (the
+//        switched charge/discharge engineering model of the CISPR QP
+//        detector: charge 1 ms / discharge 160 ms on the LINEAR
+//        envelope, the 150 kHz..1 GHz band constants; band A
+//        45/500 ms available) + the average detector (one-pole,
+//        default 100 ms). Stateful per bin in the SpectrumHold shape
+//        (R158): auto-restart on a length change, defensive trace,
+//        Frames — so the detectors slot into the SAME hold trace
+//        (chart line 3) as max/min hold. ONE accumulation engine.
+//   F3 - LIMIT LINES: LimitLine — piecewise-LOG-linear (MHz, dBuV)
+//        points (the EMC convention) + the verdict engine: bins inside
+//        the line's span are judged, the worst margin and the first
+//        violation reported; outside the span there is NO verdict
+//        (never a fake pass). The CISPR 32 Class B conducted presets
+//        (QP + average) ship built in; the UI saves the spectrum CSV
+//        on a NEW fail (save-on-event).
+//   F5 - CHANNEL MATH: channel power (linear powers add, then dB,
+//        plus 10*log10(binHz)), the 99% occupied bandwidth
+//        (edge-inward, 0.5% each side), and ACPR (the adjacent/main
+//        power ratio — the bin width cancels).
+// Every golden was computed by the Python mirror FIRST
+// (mirror_r162.py, 25/25) — which caught SEVEN of its own fixture
+// bugs before any C# existed: the precharge rule (the pulse must land
+// after an idle frame), the PRF == frame-rate ceiling (a continuous
+// train reaches the peak exactly), the one-pole ripple (the sampled
+// point is NOT the cycle mean), TWO classic dB slips (3 dB is x2, not
+// x1000; -27 dB is not 0.002), a discharge off-by-one, and the
+// underflow-only "dead channel".
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace Enf.OcsFFT.Core.Fft
+{
+    /// <summary>The CISPR detector family (R162, F4).</summary>
+    public enum CisprDetectorKind
+    {
+        /// <summary>Quasi-peak: switched charge (1 ms) / discharge
+        /// (160 ms) on the linear envelope — the CISPR band B/C/D
+        /// constants by default, band A (45/500 ms) selectable.</summary>
+        QuasiPeak,
+        /// <summary>Average: a one-pole linear average of the envelope
+        /// (default 100 ms).</summary>
+        Average
+    }
+
+    /// <summary>The stateful per-bin CISPR detector — the SpectrumHold
+    /// shape (R158): a length change auto-restarts and Feed returns
+    /// false, the trace is a defensive copy, Frames counts analyses.
+    /// Slots into the same hold trace as max/min hold.</summary>
+    public sealed class SpectrumCisprDetector
+    {
+        /// <summary>Band B/C/D (150 kHz..1 GHz) charge time, ms.</summary>
+        public const double BandBcdChargeMs = 1.0;
+        /// <summary>Band B/C/D discharge time, ms.</summary>
+        public const double BandBcdDischargeMs = 160.0;
+        /// <summary>Band A (9..150 kHz) charge time, ms.</summary>
+        public const double BandAChargeMs = 45.0;
+        /// <summary>Band A discharge time, ms.</summary>
+        public const double BandADischargeMs = 500.0;
+        /// <summary>The average detector's default time constant, ms.</summary>
+        public const double DefaultAvgMs = 100.0;
+
+        private readonly CisprDetectorKind _kind;
+        private readonly double _framePeriodSeconds;
+        private readonly double _chargeMs;
+        private readonly double _dischargeMs;
+        private readonly double _avgMs;
+        private double[] _qp;
+        private double[] _avg;
+
+        public SpectrumCisprDetector(CisprDetectorKind kind, double framePeriodSeconds)
+            : this(kind, framePeriodSeconds, BandBcdChargeMs, BandBcdDischargeMs, DefaultAvgMs)
+        {
+        }
+
+        public SpectrumCisprDetector(CisprDetectorKind kind, double framePeriodSeconds,
+            double chargeMs, double dischargeMs, double avgMs)
+        {
+            if (framePeriodSeconds <= 0 || double.IsNaN(framePeriodSeconds))
+                throw new ArgumentOutOfRangeException("framePeriodSeconds", "The frame period must be positive (the analysis block time, N/fs).");
+            if (chargeMs <= 0) throw new ArgumentOutOfRangeException("chargeMs", "The charge time must be positive.");
+            if (dischargeMs <= 0) throw new ArgumentOutOfRangeException("dischargeMs", "The discharge time must be positive.");
+            if (avgMs <= 0) throw new ArgumentOutOfRangeException("avgMs", "The average time constant must be positive.");
+            _kind = kind;
+            _framePeriodSeconds = framePeriodSeconds;
+            _chargeMs = chargeMs;
+            _dischargeMs = dischargeMs;
+            _avgMs = avgMs;
+        }
+
+        /// <summary>The detector family.</summary>
+        public CisprDetectorKind Kind { get { return _kind; } }
+
+        /// <summary>The frame period this detector was built for (the
+        /// analysis block time, N/fs) — a change needs a new detector.</summary>
+        public double FramePeriodSeconds { get { return _framePeriodSeconds; } }
+
+        /// <summary>The charge time constant in ms (quasi-peak).</summary>
+        public double ChargeMs { get { return _chargeMs; } }
+
+        /// <summary>The discharge time constant in ms (quasi-peak).</summary>
+        public double DischargeMs { get { return _dischargeMs; } }
+
+        /// <summary>The average time constant in ms.</summary>
+        public double AvgMs { get { return _avgMs; } }
+
+        /// <summary>Number of analyses folded into the current state.</summary>
+        public int Frames { get; private set; }
+
+        /// <summary>The detector trace in dB (a defensive copy).</summary>
+        public double[] TraceDb
+        {
+            get
+            {
+                if (_qp == null) return new double[0];
+                double[] src = _kind == CisprDetectorKind.QuasiPeak ? _qp : _avg;
+                var copy = new double[src.Length];
+                for (int i = 0; i < src.Length; i++) copy[i] = 20.0 * Math.Log10(src[i]);
+                return copy;
+            }
+        }
+
+        /// <summary>Feed one analysis. True while live; false ONLY when
+        /// a length change forced an auto-restart.</summary>
+        public bool Feed(SpectrumResult spectrum)
+        {
+            if (spectrum == null) throw new ArgumentNullException("spectrum");
+            return FeedDb(spectrum.Db);
+        }
+
+        /// <summary>The dB-trace overload (the detector works on any dB
+        /// array, not only full results).</summary>
+        public bool FeedDb(double[] db)
+        {
+            if (db == null) throw new ArgumentNullException("db");
+            var env = new double[db.Length];
+            for (int i = 0; i < db.Length; i++) env[i] = Math.Pow(10.0, db[i] / 20.0);
+            if (_qp != null && _qp.Length == db.Length)
+            {
+                double ac = 1.0 - Math.Exp(-_framePeriodSeconds / (_chargeMs / 1000.0));
+                double ad = 1.0 - Math.Exp(-_framePeriodSeconds / (_dischargeMs / 1000.0));
+                double aa = 1.0 - Math.Exp(-_framePeriodSeconds / (_avgMs / 1000.0));
+                for (int i = 0; i < db.Length; i++)
+                {
+                    double e = env[i];
+                    double q = _qp[i];
+                    _qp[i] = q + (e - q) * (e > q ? ac : ad);
+                    double a = _avg[i];
+                    _avg[i] = a + (e - a) * aa;
+                }
+                Frames++;
+                return true;
+            }
+            bool restart = _qp != null && _qp.Length != db.Length;
+            // The first frame PRECHARGES the state (a live trace, never
+            // a cold ramp) - the SpectrumHold convention.
+            _qp = (double[])env.Clone();
+            _avg = (double[])env.Clone();
+            Frames = 1;
+            return !restart;
+        }
+
+        /// <summary>Cold start.</summary>
+        public void Reset()
+        {
+            _qp = null;
+            _avg = null;
+            Frames = 0;
+        }
+    }
+
+    /// <summary>One limit-line verdict (R162, F3).</summary>
+    public sealed class LimitVerdict
+    {
+        /// <summary>True when every judged bin sits at or under the line.</summary>
+        public bool Pass;
+        /// <summary>The smallest (limit - value) margin in dB; negative on a fail.</summary>
+        public double WorstMarginDb;
+        /// <summary>The frequency of the worst margin, Hz.</summary>
+        public double WorstFrequencyHz;
+        /// <summary>The first violating frequency (Hz), or null on a pass.</summary>
+        public double? FirstViolationHz;
+    }
+
+    /// <summary>A piecewise-LOG-linear limit line: (MHz, dBuV) points;
+    /// between points the limit interpolates linearly in log10(f) —
+    /// the EMC convention. Bins OUTSIDE the line's frequency span are
+    /// never judged (a 0.15..30 MHz conducted line does not judge a
+    /// 40 MHz bin) — outside the span there is no verdict, never a
+    /// fake pass.</summary>
+    public sealed class LimitLine
+    {
+        private readonly double[] _mhz;
+        private readonly double[] _db;
+
+        private LimitLine(double[] mhz, double[] db)
+        {
+            _mhz = mhz;
+            _db = db;
+        }
+
+        /// <summary>The number of points.</summary>
+        public int Count { get { return _mhz.Length; } }
+
+        /// <summary>The first point's frequency, MHz (the span start).</summary>
+        public double StartMhz { get { return _mhz[0]; } }
+
+        /// <summary>The last point's frequency, MHz (the span end).</summary>
+        public double EndMhz { get { return _mhz[_mhz.Length - 1]; } }
+
+        /// <summary>Parse "MHz dBuV" lines (comma or space separated,
+        /// blank lines skipped). Needs >= 2 points with strictly
+        /// ascending positive frequencies.</summary>
+        public static LimitLine Parse(string text)
+        {
+            var mhz = new List<double>();
+            var db = new List<double>();
+            string[] lines = (text ?? "").Split('\n');
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim().TrimEnd('\r');
+                if (line.Length == 0) continue;
+                string[] parts = line.Replace(',', ' ').Split(
+                    new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                double f, v;
+                if (parts.Length != 2
+                    || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out f)
+                    || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                {
+                    throw new FormatException("Each limit line needs 'MHz dBuV' - '" + line + "'.");
+                }
+                mhz.Add(f);
+                db.Add(v);
+            }
+            if (mhz.Count < 2)
+                throw new FormatException("A limit line needs at least two points.");
+            for (int i = 0; i < mhz.Count; i++)
+            {
+                if (mhz[i] <= 0)
+                    throw new FormatException("Limit frequencies must be positive (MHz).");
+                if (i > 0 && mhz[i] <= mhz[i - 1])
+                    throw new FormatException("Limit frequencies must be strictly ascending.");
+            }
+            return new LimitLine(mhz.ToArray(), db.ToArray());
+        }
+
+        /// <summary>The limit at a frequency (MHz), or null when the
+        /// frequency is outside the line's span.</summary>
+        public double? ValueAtMhz(double mhz)
+        {
+            if (mhz < _mhz[0] || mhz > _mhz[_mhz.Length - 1]) return null;
+            for (int i = 1; i < _mhz.Length; i++)
+            {
+                if (mhz <= _mhz[i])
+                {
+                    double f0 = _mhz[i - 1], v0 = _db[i - 1];
+                    double f1 = _mhz[i], v1 = _db[i];
+                    if (f1 == f0) return v0;
+                    double frac = (Math.Log10(mhz) - Math.Log10(f0)) / (Math.Log10(f1) - Math.Log10(f0));
+                    return v0 + (v1 - v0) * frac;
+                }
+            }
+            return _db[_db.Length - 1];
+        }
+
+        /// <summary>Judge a spectrum (frequencies in HZ, values in dB):
+        /// every bin inside the line's span contributes a margin. Null
+        /// when no bin falls inside the span.</summary>
+        public LimitVerdict Evaluate(double[] frequenciesHz, double[] db)
+        {
+            if (frequenciesHz == null) throw new ArgumentNullException("frequenciesHz");
+            if (db == null) throw new ArgumentNullException("db");
+            if (frequenciesHz.Length != db.Length)
+                throw new ArgumentException("Frequencies and values must be parallel.");
+            LimitVerdict verdict = null;
+            for (int i = 0; i < frequenciesHz.Length; i++)
+            {
+                double? limit = ValueAtMhz(frequenciesHz[i] / 1e6);
+                if (limit == null) continue;
+                double margin = limit.Value - db[i];
+                if (verdict == null)
+                {
+                    verdict = new LimitVerdict();
+                    verdict.WorstMarginDb = margin;
+                    verdict.WorstFrequencyHz = frequenciesHz[i];
+                }
+                else if (margin < verdict.WorstMarginDb)
+                {
+                    verdict.WorstMarginDb = margin;
+                    verdict.WorstFrequencyHz = frequenciesHz[i];
+                }
+                if (margin < 0 && verdict.FirstViolationHz == null)
+                {
+                    verdict.FirstViolationHz = frequenciesHz[i];
+                }
+            }
+            if (verdict != null) verdict.Pass = verdict.WorstMarginDb >= 0;
+            return verdict;
+        }
+    }
+
+    /// <summary>The built-in EMC limit presets (R162, F3) — the CISPR 32
+    /// Class B conducted-emission limits on mains ports, the standard
+    /// pre-compliance tables.</summary>
+    public static class EmcLimits
+    {
+        /// <summary>CISPR 32 Class B conducted, quasi-peak:
+        /// 66 dBuV at 150 kHz falling log-linearly to 56 at 500 kHz,
+        /// 56 to 5 MHz, 60 from 5 to 30 MHz.</summary>
+        public static readonly LimitLine Cispr32ClassBConductedQp = LimitLine.Parse(
+            "0.15 66\n0.5 56\n5 56\n30 60");
+
+        /// <summary>CISPR 32 Class B conducted, average: the same shape,
+        /// 10 dB lower.</summary>
+        public static readonly LimitLine Cispr32ClassBConductedAverage = LimitLine.Parse(
+            "0.15 56\n0.5 46\n5 46\n30 50");
+    }
+
+    /// <summary>The RF channel math (R162, F5): channel power, the 99%
+    /// occupied bandwidth, and ACPR. The trace is dB per bin; linear
+    /// POWERS (10^(db/10)) add, then dB returns.</summary>
+    public static class ChannelMath
+    {
+        /// <summary>Channel power in dB: 10*log10(sum of linear bin
+        /// powers * binHz) — the bandwidth contributes 10*log10(binHz).
+        /// An empty band is refused (nothing to integrate).</summary>
+        public static double ChannelPowerDb(double[] db, double binHz)
+        {
+            if (db == null) throw new ArgumentNullException("db");
+            if (binHz <= 0) throw new ArgumentOutOfRangeException("binHz", "The bin width must be positive.");
+            if (db.Length == 0)
+                throw new ArgumentException("The channel is empty - no bins in the band.");
+            double total = 0;
+            for (int i = 0; i < db.Length; i++) total += Math.Pow(10.0, db[i] / 10.0);
+            return 10.0 * Math.Log10(total * binHz);
+        }
+
+        /// <summary>The occupied bandwidth (Hz): the contiguous band
+        /// holding `fraction` of the total power, found edge-inward —
+        /// at most (1-fraction)/2 of the total is dropped from each
+        /// side. A dead trace (zero total power) is refused.</summary>
+        public static double OccupiedBandwidthHz(double[] db, double binHz, double fraction)
+        {
+            if (db == null) throw new ArgumentNullException("db");
+            if (binHz <= 0) throw new ArgumentOutOfRangeException("binHz", "The bin width must be positive.");
+            if (fraction <= 0 || fraction >= 1)
+                throw new ArgumentOutOfRangeException("fraction", "The fraction must be in (0,1) - 0.99 is the regulation standard.");
+            double total = 0;
+            var powers = new double[db.Length];
+            for (int i = 0; i < db.Length; i++)
+            {
+                powers[i] = Math.Pow(10.0, db[i] / 10.0);
+                total += powers[i];
+            }
+            if (total <= 0)
+                throw new ArgumentException("The trace is dead (zero total power) - no occupied bandwidth.");
+            double edgeAllowance = (1.0 - fraction) / 2.0 * total;
+            // prefix[i] = sum of powers[0..i-1]
+            var prefix = new double[db.Length + 1];
+            for (int i = 0; i < db.Length; i++) prefix[i + 1] = prefix[i] + powers[i];
+            int a = 0;
+            int b = db.Length - 1;
+            while (a < b && prefix[a + 1] <= edgeAllowance) a++;
+            while (b > a && (total - prefix[b]) <= edgeAllowance) b--;
+            return (b - a + 1) * binHz;
+        }
+
+        /// <summary>The adjacent-channel power ratio in dB:
+        /// 10*log10(adjacent power / main power) — negative for a
+        /// well-behaved channel. The bin width cancels (a pure ratio).
+        /// A main channel with zero power (deep underflow) is
+        /// refused.</summary>
+        public static double AcprDb(double[] mainDb, double[] adjacentDb)
+        {
+            if (mainDb == null) throw new ArgumentNullException("mainDb");
+            if (adjacentDb == null) throw new ArgumentNullException("adjacentDb");
+            double main = 0, adjacent = 0;
+            for (int i = 0; i < mainDb.Length; i++) main += Math.Pow(10.0, mainDb[i] / 10.0);
+            for (int i = 0; i < adjacentDb.Length; i++) adjacent += Math.Pow(10.0, adjacentDb[i] / 10.0);
+            if (main <= 0)
+                throw new ArgumentException("The main channel has zero power - no ratio.");
+            return 10.0 * Math.Log10(adjacent / main);
+        }
+    }
+}

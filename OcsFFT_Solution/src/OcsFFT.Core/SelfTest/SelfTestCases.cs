@@ -15501,6 +15501,228 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R162): THE EMC PACK — CISPR detectors (F4) + limit lines
+    // with verdicts and save-on-event (F3) + channel power / OBW / ACPR
+    // (F5), completing R119's IEC 61000-3-2 into full pre-compliance.
+    // The quasi-peak detector is the switched charge/discharge
+    // engineering model of the CISPR QP detector (1 ms / 160 ms on the
+    // LINEAR envelope, band B/C/D; band A 45/500 selectable), stateful
+    // in the R158 SpectrumHold shape so the detectors slot into the
+    // SAME hold trace as max/min. The limit lines are piecewise
+    // LOG-linear (the EMC convention: the geometric-mean frequency
+    // sits at the arithmetic-mean level) with the CISPR 32 Class B
+    // conducted presets; bins OUTSIDE the line's span are never judged
+    // (no fake pass). Mirror-first (mirror_r162.py, 25/25) - the mirror
+    // caught SEVEN of its own fixture bugs before any C# existed: the
+    // precharge rule, the PRF == frame-rate ceiling, the one-pole
+    // ripple, TWO classic dB slips (3 dB is x2 not x1000; -27 dB is
+    // not 0.002), a discharge off-by-one, and the underflow-only dead
+    // channel. Exactness: exp/log10 pins at 1e-12; the OBW uniform
+    // fixtures are exact.
+    // ====================================================================
+
+    internal static class EmcPackTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The EMC pack - CISPR detectors, limit lines, channel math (E4.7)");
+
+            const double tol = 1e-12;
+
+            // ---- F4: the CISPR detectors ---------------------------------
+            var constant = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.01);
+            double[] dbIn = { -10, -20, -30 };
+            constant.FeedDb(dbIn);
+            for (int i = 0; i < 50; i++) constant.FeedDb(dbIn);
+            double[] tr = constant.TraceDb;
+            SelfTest.Check(tr.Length == 3 && Math.Abs(tr[0] + 10) < tol
+                && Math.Abs(tr[1] + 20) < tol && Math.Abs(tr[2] + 30) < tol && constant.Frames == 51,
+                "QP: a constant trace is an identity (charge tracks exactly; the first frame precharges - never a cold ramp)");
+
+            var constAvg = new SpectrumCisprDetector(CisprDetectorKind.Average, 0.01);
+            constAvg.FeedDb(new double[] { -10 });
+            for (int i = 0; i < 50; i++) constAvg.FeedDb(new double[] { -10 });
+            SelfTest.Check(Math.Abs(constAvg.TraceDb()[0] + 10) < tol && constAvg.Frames == 51,
+                "AVG: a constant trace is an identity (the one-pole settles on a constant exactly)");
+
+            // the single-pulse decay, stateless recurrence (the mirror's helper)
+            double[] pulseSeq = QpState(new double[] { 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, 0.01);
+            double charge = 1.0 - Math.Exp(-10.0);
+            double decay = Math.Exp(-0.01 / 0.16);
+            bool decayOk = pulseSeq[0] == 0 && Math.Abs(pulseSeq[1] - charge) < tol;
+            for (int k = 0; k < 10; k++)
+            {
+                if (Math.Abs(pulseSeq[2 + k] - charge * Math.Pow(decay, k + 1)) >= tol) { decayOk = false; break; }
+            }
+            SelfTest.Check(decayOk,
+                "QP: the single-pulse response - a near-full charge step (1-exp(-10)), then the 160 ms discharge (exact recurrence, computed - the discharge powers are decay^1..decay^10, an off-by-one the mirror caught)");
+
+            SelfTest.Check(SteadyQp(10) < SteadyQp(100) && SteadyQp(100) < SteadyQp(1000) && SteadyQp(1000) <= 1.0,
+                "QP: the CISPR signature - the steady-state reading RISES with the pulse repetition frequency (10 Hz < 100 Hz < 1 kHz); at PRF == the frame rate the train is CONTINUOUS, so the reading reaches the peak exactly (never above): "
+                + SteadyQp(10).ToString("0.000") + " / " + SteadyQp(100).ToString("0.000") + " / " + SteadyQp(1000).ToString("0.000"));
+
+            var bandA = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.001, 45.0, 500.0, 100.0);
+            SelfTest.Check(bandA.ChargeMs == 45.0 && bandA.DischargeMs == 500.0,
+                "QP: band A constants available (45 ms charge / 500 ms discharge - the 9..150 kHz band)");
+
+            // the average detector: 50%-duty CYCLE MEAN + bounded ripple
+            // (the mirror's pin: the sampled point is NOT the mean - a
+            // finite-tau one-pole ripples; the mean over one full period
+            // is the duty mean)
+            var avgDet = new SpectrumCisprDetector(CisprDetectorKind.Average, 0.01);
+            double[] f1 = { 0 }, f0 = { -300 };
+            for (int cyc = 0; cyc < 4000; cyc++)
+            {
+                avgDet.FeedDb(f1);
+                avgDet.FeedDb(f1);
+                avgDet.FeedDb(f0);
+                avgDet.FeedDb(f0);
+            }
+            double s1 = Math.Pow(10.0, avgDet.TraceDb()[0] / 20.0);
+            avgDet.FeedDb(f1);
+            double s2 = Math.Pow(10.0, avgDet.TraceDb()[0] / 20.0);
+            avgDet.FeedDb(f0);
+            double s3 = Math.Pow(10.0, avgDet.TraceDb()[0] / 20.0);
+            avgDet.FeedDb(f0);
+            double s4 = Math.Pow(10.0, avgDet.TraceDb()[0] / 20.0);
+            double cycleMean = (s1 + s2 + s3 + s4) / 4.0;
+            double ripple = Math.Max(Math.Max(s1, s2), Math.Max(s3, s4))
+                          - Math.Min(Math.Min(s1, s2), Math.Min(s3, s4));
+            double aa = 1.0 - Math.Exp(-0.01 / 0.1);
+            SelfTest.Check(Math.Abs(cycleMean - 0.5) < 1e-9 && ripple < 2.0 * aa,
+                "AVG: the steady state of a 50%-duty pulse train - the CYCLE MEAN is the 50% duty mean and the sampled ripple is bounded by the one-pole step (the mirror's own catch)",
+                cycleMean.ToString("0.000000") + " ripple " + ripple.ToString("0.000"));
+
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.0); },
+                "detectors: a nonpositive frame period refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.01, 0.0, 160.0, 100.0); },
+                "detectors: a nonpositive charge time refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.01, 1.0, 0.0, 100.0); },
+                "detectors: a nonpositive discharge time refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new SpectrumCisprDetector(CisprDetectorKind.Average, 0.01, 1.0, 160.0, 0.0); },
+                "detectors: a nonpositive average time refused");
+            SelfTest.CheckThrows<ArgumentNullException>(delegate
+            { new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.01).FeedDb(null); },
+                "detectors: a null frame refused");
+
+            var restart = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, 0.01);
+            restart.FeedDb(new double[] { 0, 0 });
+            restart.FeedDb(new double[] { 0, 0 });
+            bool live = restart.FeedDb(new double[] { 0, 0, 0 });
+            SelfTest.Check(!live && restart.Frames == 1,
+                "detectors: a length change AUTO-RESTARTS (Feed = false, the honest signal - the SpectrumHold convention)");
+
+            // ---- F3: the limit lines ------------------------------------
+            LimitLine qp = EmcLimits.Cispr32ClassBConductedQp;
+            LimitLine avg = EmcLimits.Cispr32ClassBConductedAverage;
+            SelfTest.Check(qp.Count == 4 && qp.StartMhz == 0.15 && qp.EndMhz == 30
+                && qp.ValueAtMhz(0.15) == 66 && qp.ValueAtMhz(0.5) == 56
+                && qp.ValueAtMhz(5) == 56 && qp.ValueAtMhz(30) == 60
+                && avg.ValueAtMhz(0.15) == 56 && avg.ValueAtMhz(30) == 50,
+                "limits: the CISPR 32 Class B conducted tables (QP: 66/56/56/60 and AVG: 56/46/46/50 dBuV at 0.15/0.5/5/30 MHz)");
+
+            SelfTest.Check(Math.Abs(qp.ValueAtMhz(Math.Sqrt(0.15 * 0.5)).Value - 61.0) < tol,
+                "limits: LOG-linear interpolation - the geometric-mean frequency sits at the arithmetic-mean level (sqrt(0.15*0.5) -> 61 dBuV)");
+            SelfTest.Check(Math.Abs(qp.ValueAtMhz(2.0).Value - 56.0) < tol
+                && Math.Abs(qp.ValueAtMhz(15.0).Value - (56.0 + 4.0 * Math.Log10(3.0) / Math.Log10(6.0))) < tol,
+                "limits: the flat segments stay flat (2 MHz -> 56) and the rising segment computes (15 MHz -> 56+4*log10(3)/log10(6))");
+            SelfTest.Check(qp.ValueAtMhz(40.0) == null && qp.ValueAtMhz(0.1) == null,
+                "limits: outside the span there is NO verdict (a 40 MHz bin is never judged by a 0.15..30 MHz line)");
+
+            // frequencies in HZ (the Evaluate contract)
+            double[] passF = { 160000, 1000000, 10000000 };
+            double[] passDb = { 40, 50, 45 };
+            LimitVerdict v = qp.Evaluate(passF, passDb);
+            SelfTest.Check(v != null && v.Pass && v.WorstMarginDb > 0 && v.FirstViolationHz == null,
+                "verdict: PASS - every in-span bin under the line, the worst margin and its frequency reported");
+            double[] failDb = { 40, 57.5, 45 };
+            v = qp.Evaluate(passF, failDb);
+            SelfTest.Check(v != null && !v.Pass && v.FirstViolationHz == 1000000
+                && Math.Abs(v.WorstMarginDb + 1.5) < tol && v.WorstFrequencyHz == 1000000,
+                "verdict: FAIL - the 1 MHz bin (limit 56) over by 1.5 dB; the FIRST violation and the WORST margin both reported");
+            double[] outF = { 50000, 100000 };
+            SelfTest.Check(qp.Evaluate(outF, new double[] { 80, 90 }) == null,
+                "verdict: a trace entirely outside the span -> no verdict (not a fake pass)");
+
+            SelfTest.CheckThrows<FormatException>(delegate { LimitLine.Parse(""); },
+                "limits: an empty line refused");
+            SelfTest.CheckThrows<FormatException>(delegate { LimitLine.Parse("5 56"); },
+                "limits: one point refused (a line needs at least two)");
+            SelfTest.CheckThrows<FormatException>(delegate { LimitLine.Parse("1 50\n1 60"); },
+                "limits: descending frequencies refused");
+            SelfTest.CheckThrows<FormatException>(delegate { LimitLine.Parse("0 50\n5 60"); },
+                "limits: a nonpositive frequency refused");
+            SelfTest.CheckThrows<FormatException>(delegate { LimitLine.Parse("1 50 7\n5 60"); },
+                "limits: a malformed line refused");
+
+            // ---- F5: the channel math -----------------------------------
+            SelfTest.Check(Math.Abs(ChannelMath.ChannelPowerDb(new double[] { 0 }, 1.0)) < tol,
+                "channel power: 0 dB in ONE bin with binHz = 1 -> 0.0 dB (the unit reference)");
+            SelfTest.Check(Math.Abs(ChannelMath.ChannelPowerDb(new double[] { 0, 30, 0 }, 1.0)
+                - 10.0 * Math.Log10(1002.0)) < tol,
+                "channel power: bins {0, 30, 0} dB -> 10*log10(1002) with binHz=1 (a 30 dB bin is x1000; the first draft said 3 dB - the classic dB slip the mirror caught)");
+            SelfTest.Check(Math.Abs(ChannelMath.ChannelPowerDb(new double[] { 0 }, 1000.0) - 30.0) < tol,
+                "channel power: the bandwidth contributes 10*log10(binHz) (binHz=1000 adds 30 dB)");
+
+            var ten = new double[100];
+            for (int i = 0; i < 10; i++) ten[i] = 0;   // 1.0 linear (0 dB)
+            for (int i = 10; i < 100; i++) ten[i] = -300; // dead
+            SelfTest.Check(ChannelMath.OccupiedBandwidthHz(ten, 100.0, 0.99) == 1000.0,
+                "OBW: ten unit-power bins among zeros -> EXACTLY 10 bins (the 0.5%-per-side rule cannot drop a unit bin)");
+            var spread = new double[15];
+            spread[0] = spread[1] = spread[2] = -3.9794;     // ~0.4 linear
+            spread[12] = spread[13] = spread[14] = -3.9794;
+            for (int i = 3; i < 12; i++) spread[i] = 0;      // 1.0 linear x9
+            SelfTest.Check(ChannelMath.OccupiedBandwidthHz(spread, 1.0, 0.99) == 15.0,
+                "OBW: edge bins whose power fits within the 0.5% allowance are dropped from BOTH sides (here 0.4/10.2 = 3.9% each side is NOT dropped - the conservative reading)");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { ChannelMath.OccupiedBandwidthHz(new double[10], 1.0, 0.99); },
+                "OBW: a dead trace refused (zero total power)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { ChannelMath.OccupiedBandwidthHz(new double[10], 1.0, 1.5); },
+                "OBW: a fraction outside (0,1) refused");
+
+            SelfTest.Check(Math.Abs(ChannelMath.AcprDb(new double[] { 0, 0 }, new double[] { -30, -30 }) + 30.0) < tol,
+                "ACPR: main [0, 0] dB, adjacent [-30, -30] dB -> 10*log10(0.002/2) = -30 dB exactly (the ratio, binHz-free; only exact-dB fixtures for hand goldens - the first draft treated -27 dB as 0.002)");
+            SelfTest.Check(Math.Abs(ChannelMath.AcprDb(new double[] { 0, 0 }, new double[] { -27, -30 })
+                - 10.0 * Math.Log10((Math.Pow(10.0, -2.7) + Math.Pow(10.0, -3.0)) / 2.0)) < tol,
+                "ACPR: a computed mixed case ([-27, -30] dB adjacent) - the golden is the computed 10*log10((10^-2.7 + 10^-3)/2)");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { ChannelMath.AcprDb(new double[] { -4000 }, new double[] { 0 }); },
+                "ACPR: a main channel so deep it underflows to zero power refused");
+        }
+
+        /// <summary>The one-bin QP recurrence, stateless (the mirror's helper).</summary>
+        private static double[] QpState(double[] env, double dt)
+        {
+            double ac = 1.0 - Math.Exp(-dt / 0.001);
+            double ad = 1.0 - Math.Exp(-dt / 0.16);
+            var q = new double[env.Length];
+            q[0] = env[0];
+            for (int i = 1; i < env.Length; i++)
+            {
+                q[i] = q[i - 1] + (env[i] - q[i - 1]) * (env[i] > q[i - 1] ? ac : ad);
+            }
+            return q;
+        }
+
+        /// <summary>The steady-state QP reading of a pulse train at a
+        /// given PRF (frames of dt = 1 ms).</summary>
+        private static double SteadyQp(double prfHz)
+        {
+            int period = Math.Max(1, (int)Math.Round(1.0 / prfHz / 0.001));
+            var env = new double[4000];
+            for (int n = 0; n < 4000; n++) env[n] = n % period == 0 ? 1.0 : 0.0;
+            return QpState(env, 0.001)[env.Length - 1];
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz
