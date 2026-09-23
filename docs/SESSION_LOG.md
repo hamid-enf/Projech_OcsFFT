@@ -3531,6 +3531,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.231 — 2026-09-23 — "R162a: one bug, thirteen symptoms"
+
+**ENF's build:** CS1955 ×5 (TraceDb invoked like a method) + 8 MC3074 chart-tag errors + 5 CS0006 missing-DLL errors. Root-cause read: ONE real bug, THIRTEEN symptoms — Core failed on the five CS1955 → Charting/Licensing/Transport produced no DLLs (CS0006) → the App's XAML compiler could not resolve SimpleLineChart/DigitalLaneChart/SimpleHeatmapChart (MC3074 ×8 in windows R162 never touched). Fix the five, the cascade evaporates.
+
+**The bug:** `SpectrumCisprDetector.TraceDb` is a PROPERTY (the R158 SpectrumHold convention — I even implemented it as one) but five test spots called `.TraceDb()`. The compiler-only class, FOURTH instance (R88, R155a, R159a, now R162a).
+
+**The 7th sandbox reset struck mid-round** — the classic signature (stale HEAD `adb46fd`, upload archives, all /home/user scripts gone). Recovery: the proven `git fetch origin arena/01a0aa09-projech-ocsfft && git checkout -B arena/01a0aa09-projech-ocsfft FETCH_HEAD` — HEAD back on `a06fc24` (R162), tree clean, nothing committed was lost; only the uncommitted R162a work had to be redone (and the mirrors are gone — R162a touches no engine semantics, so no mirror was needed; R163 gets a fresh one).
+
+**The class guard, same round: static check #36 `check_properties_not_invoked`.** A name declared as a property anywhere in the repo must never appear as `.name(` in code. Exemptions: names that are also repo METHOD names (the receiver is textually unknown — `TimeMarkerPosition` is a method on DigitalLaneChart but a property on SimpleHeatmapChart; the nullable-return `?` had to join the method-decl regex to see that) and BCL/LINQ names (Count…). Validated BOTH directions, the #34 discipline: on the LIVE tree it caught exactly the five real CS1955 sites, and the synthetic probe (property read, LINQ `.Count()`, a same-name nullable-return method, a plain method) passes while `.TraceDb()` is flagged. 36/36.
+
+**Battery:** struct_scan 190 balanced · static_checks **36/36** (the new guard) · verify71 green (tag → R162a) · check count 1660 unchanged (syntax fixes only). **Expected: 1846/0** (the R162 UI steps stand).
+
+**NEXT:** R163 — PRBS + bandwidth-adjustable noise + the harmonic editor.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

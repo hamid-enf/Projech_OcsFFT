@@ -13,15 +13,12 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R162 (E4.7 the EMC pack)
+## Current card — R162a (E4.7 the EMC pack — the property-invocation fix)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1846/0**" (34 new checks: QP/AVG identities, the single-pulse decay, PRF monotonicity, band A constants, the cycle-mean/ripple pin, 7 detector refusals + auto-restart, the CISPR tables + log-linear pins, PASS/FAIL/no-verdict verdicts, 5 parse refusals, CP/OBW/ACPR pins incl. the two dB-slip lessons) |
-| 2 | FFT Analyzer → analyze a tone → Hold = **CISPR quasi-peak detector** → analyze a few more times | The hold trace (line 3) shows the QP detector output per bin (constant input → identical to the live trace) |
-| 3 | EMC panel → limit = **CISPR 32 Cl.B conducted — QP** → analyze a signal with content under 30 MHz | The verdict line: PASS/FAIL · worst margin dB at MHz (and on a NEW fail: `SAVED …csv` — the file lands in Documents\OcsFFT EMC events) |
-| 4 | Set start 0.15 / stop 30 MHz → **CP/OBW/ACPR** | The readout: `CP x dB · OBW(99%) x MHz · ACPR x dB` (ACPR n/a when no adjacent bins) |
-| 5 | Analyze a signal entirely above 30 MHz with the limit on | "No bins inside the line's span … no verdict, never a fake pass" |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1846/0**" (the count is unchanged from R162 — the failed build never ran the suite. The R162a catch: `TraceDb` is a PROPERTY by the R158 SpectrumHold convention, but five test spots invoked it like a method — CS1955 ×5, which then cascaded into the 8 MC3074 chart-tag errors + 5 CS0006 missing-DLL errors that looked like charting breakage. All five fixed; static check #36 now guards the whole class) |
+| 2–5 | The R162 UI steps stand (QP detector on the hold trace, the CISPR verdict + save-on-event, CP/OBW/ACPR, the no-verdict span rule) | As written on the R162 card |
 
 ## Previous card — R161 (E4.7 trigger-on-decode + console checksums)
 

@@ -1298,6 +1298,62 @@ def check_xaml_codebehind_names():
     return problems
 
 
+# LINQ/BCL methods that could collide with repo property names
+BCL_METHOD_NAMES = {
+    "Count", "Sum", "Min", "Max", "Average", "First", "Last", "Single",
+    "Any", "All", "Skip", "Take", "Cast", "ToList", "ToArray",
+    "ToDictionary", "OfType", "Reverse", "Concat", "Zip", "Aggregate",
+    "Distinct", "Union", "Intersect", "Except", "SequenceEqual",
+    "Contains", "GroupBy", "OrderBy", "Select", "Where", "Keys", "Values",
+}
+
+PROPERTY_DECL_RE = re.compile(
+    r"(?:public|internal|private|protected)[^;=(){}]*?([A-Z]\w*)\s*"
+    r"(?:\r?\n\s*)?\{\s*(?:\[[^\]]*\]\s*)?(?:get\b|set\b|internal set\b|private set\b)"
+)
+METHOD_DECL_RE = re.compile(
+    r"(?:public|internal|private|protected)\s+(?:static\s+|virtual\s+|override\s+|abstract\s+|new\s+|sealed\s+|async\s+)*"
+    r"[\w.<>\[\], ?]+?\s+([A-Z]\w*)\s*\("
+)
+
+
+def check_properties_not_invoked():
+    # R162a: SpectrumCisprDetector.TraceDb - a PROPERTY by the R158
+    # SpectrumHold convention - was invoked like a method in five test
+    # spots (CS1955 x5 on ENF's machine); the failed Core build then
+    # cascaded into 8 MC3074 chart-tag errors + 5 CS0006 missing-DLL
+    # errors that looked like charting breakage. The guard: a name
+    # declared as a PROPERTY anywhere in the repo must never appear as
+    # .name( in code. Exemptions: names that are also repo METHOD names
+    # (the receiver type is unknown textually - e.g.
+    # TimeMarkerPosition is a method on DigitalLaneChart but a property
+    # on SimpleHeatmapChart) and known BCL/LINQ method names (Count).
+    # Validated BOTH directions before promotion: it caught exactly the
+    # five live CS1955 sites on the real tree, and a synthetic probe
+    # (property read, LINQ .Count(), a same-name nullable-return method,
+    # a plain method) passes while .TraceDb() is flagged.
+    prop_names = set()
+    method_names = set()
+    cs_files = []
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        cs_files.append(path)
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        prop_names |= set(PROPERTY_DECL_RE.findall(text))
+        method_names |= set(METHOD_DECL_RE.findall(text))
+    guarded = prop_names - method_names - BCL_METHOD_NAMES
+    problems = []
+    for path in cs_files:
+        text = read_text(path).decode("utf-8-sig", errors="replace")
+        rel = os.path.relpath(path, ROOT)
+        for name in sorted(guarded):
+            for m in re.finditer(r"\." + re.escape(name) + r"\s*\(", text):
+                line = text.count("\n", 0, m.start()) + 1
+                problems.append("%s:%d: '%s' is a property (never a method) "
+                                "but it is invoked: .%s("
+                                % (rel, line, name, name))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1334,6 +1390,7 @@ CHECKS = [
     ("BuildInfo.Tag is HTML-safe plain text (R153a)", check_build_tag_html_safe),
     ("out params assigned before the first return (R155a)", check_out_params_assigned),
     ("code-behind UI names resolve in the paired XAML (R159a)", check_xaml_codebehind_names),
+    ("repo properties are never invoked (R162a)", check_properties_not_invoked),
 ]
 
 

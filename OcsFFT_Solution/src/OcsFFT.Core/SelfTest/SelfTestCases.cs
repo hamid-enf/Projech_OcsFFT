@@ -15544,7 +15544,7 @@ VAL_ 300 Bbb 0 ""x"" ;
             var constAvg = new SpectrumCisprDetector(CisprDetectorKind.Average, 0.01);
             constAvg.FeedDb(new double[] { -10 });
             for (int i = 0; i < 50; i++) constAvg.FeedDb(new double[] { -10 });
-            SelfTest.Check(Math.Abs(constAvg.TraceDb()[0] + 10) < tol && constAvg.Frames == 51,
+            SelfTest.Check(Math.Abs(constAvg.TraceDb[0] + 10) < tol && constAvg.Frames == 51,
                 "AVG: a constant trace is an identity (the one-pole settles on a constant exactly)");
 
             // the single-pulse decay, stateless recurrence (the mirror's helper)
@@ -15580,13 +15580,13 @@ VAL_ 300 Bbb 0 ""x"" ;
                 avgDet.FeedDb(f0);
                 avgDet.FeedDb(f0);
             }
-            double s1 = Math.Pow(10.0, avgDet.TraceDb()[0] / 20.0);
+            double s1 = Math.Pow(10.0, avgDet.TraceDb[0] / 20.0);
             avgDet.FeedDb(f1);
-            double s2 = Math.Pow(10.0, avgDet.TraceDb()[0] / 20.0);
+            double s2 = Math.Pow(10.0, avgDet.TraceDb[0] / 20.0);
             avgDet.FeedDb(f0);
-            double s3 = Math.Pow(10.0, avgDet.TraceDb()[0] / 20.0);
+            double s3 = Math.Pow(10.0, avgDet.TraceDb[0] / 20.0);
             avgDet.FeedDb(f0);
-            double s4 = Math.Pow(10.0, avgDet.TraceDb()[0] / 20.0);
+            double s4 = Math.Pow(10.0, avgDet.TraceDb[0] / 20.0);
             double cycleMean = (s1 + s2 + s3 + s4) / 4.0;
             double ripple = Math.Max(Math.Max(s1, s2), Math.Max(s3, s4))
                           - Math.Min(Math.Min(s1, s2), Math.Min(s3, s4));
