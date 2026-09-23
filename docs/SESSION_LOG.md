@@ -3433,6 +3433,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.224 — 2026-09-23 — "R158a: the literal that outlived its context"
+
+**ENF's machine:** 1728/1 on R158 — the failed check: "delta: 30 kHz vs 5 kHz → +25000 Hz, −20.0 dB". **Process event:** the SIXTH sandbox reset at round start (the same signature; the repo back at adb46fd) — recovered zero-loss via fetch + checkout -B at 71a6921. The round's mirror (mirror_r158.py) was lost with it; every golden lives in the shipped tests, and the delta slice was rebuilt as mirror_r158a.py.
+
+**Root cause — a TEST expectation, again; the implementation was right.** Reproduced by simulation before any edit: the fixture's 30 kHz bin is D at −30.0 dB, so `DeltaDb = −30.0` (and `DeltaHz = +25000` — the Hz half of the check passed). The check's −20.0 literal came from the R158 mirror's ISOLATED arithmetic test `delta(5000, 0.0, 30000, −20.0)` — explicit numbers that tested the signed subtraction, not the fixture. The C# transcription switched the check to read the fixture spectrum but kept the mirror's literal. B holds the −20 dB, at 20 kHz. The fixed check reads the fixture and pins BOTH deltas (D vs A → +25000 Hz, −30.0 dB; B vs A → +15000 Hz, −20.0 dB) — one check replaced in place, count unchanged.
+
+**The lesson (a refinement of the R157a rule):** a mirror golden must model the CHECK'S DATA SOURCE. When the C# check reads a fixture, the mirror golden must read the same fixture — isolated literals prove the arithmetic but not the wiring. The R157a and R158a catches were the same disease at different stages: R157a was mirror COVERAGE (a check beyond the mirror), R158a was mirror FIDELITY (a golden beside the fixture).
+
+**Battery:** mirror_r158a 3/3 · struct_scan 184 balanced · static_checks 34/34 · verify71 green (tag → R158a) · check count 1543 unchanged. **Expected: 1729/0** (the R158 UI steps stand).
+
+**NEXT:** R159 — sequence/burst (the AFG31000 scan gap: 256-step sequences, burst counts 1..10⁶).
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

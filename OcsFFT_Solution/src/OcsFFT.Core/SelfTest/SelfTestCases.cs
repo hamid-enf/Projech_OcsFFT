@@ -14643,8 +14643,17 @@ VAL_ 300 Bbb 0 ""x"" ;
             SpectrumDeltaReadout delta = SpectrumMarkers.Delta(result,
                 new SpectrumMarker { Number = 1, FrequencyHz = 5000 },
                 new SpectrumMarker { Number = 3, FrequencyHz = 30000 });
-            SelfTest.Check(delta.DeltaHz == 25000 && Math.Abs(delta.DeltaDb - (-20.0)) < 1e-9,
-                "delta: 30 kHz vs 5 kHz -> +25000 Hz, -20.0 dB (signs preserved)");
+            SpectrumDeltaReadout deltaB = SpectrumMarkers.Delta(result,
+                new SpectrumMarker { Number = 1, FrequencyHz = 5000 },
+                new SpectrumMarker { Number = 2, FrequencyHz = 20000 });
+            // R158a: the first draft kept the mirror's ISOLATED-arithmetic
+            // literal (-20.0 dB) while reading the FIXTURE - where 30 kHz is
+            // D at -30.0 dB (B holds the -20, at 20 kHz). The implementation
+            // was right; the expectation now reads the fixture, and B is
+            // pinned alongside so the -20 dB case is kept at the RIGHT marker.
+            SelfTest.Check(delta.DeltaHz == 25000 && Math.Abs(delta.DeltaDb - (-30.0)) < 1e-9
+                && deltaB.DeltaHz == 15000 && Math.Abs(deltaB.DeltaDb - (-20.0)) < 1e-9,
+                "delta: D (30 kHz, -30 dB) vs A -> +25000 Hz, -30.0 dB; B (20 kHz, -20 dB) vs A -> +15000 Hz, -20.0 dB (signs preserved)");
 
             // ---- the readout integration (chains the already-pinned analyzer) -
             const double ifs = 32768;
