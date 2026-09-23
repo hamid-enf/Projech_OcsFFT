@@ -535,7 +535,7 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Label Content="Bit rate (Hz)" />
-                                <TextBox Grid.Column="1" x:Name="PrbsRateBox" Text="1000000" TextChanged="OnParameterTextChanged" />
+                                <TextBox Grid.Column="1" x:Name="PrbsRateBox" Text="9600" TextChanged="OnParameterTextChanged" />
                             </Grid>
                             <Grid Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>

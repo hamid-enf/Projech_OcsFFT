@@ -15974,11 +15974,12 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "harmonic: the formula pin - i=0 is EXACTLY 0.5 (sin(0) + 0.5*sin(pi/2)); at i=120 the fundamental peaks and the second harmonic sits at -1 -> 0.5");
 
             bool lcmOk = true;
+            double[] harmLong = SignalFactory.Create(harm).Generate(970);   // R163c: i+480 needs a window >= 490 - the 481-sample pin buffer was too short
             for (int i = 0; i < 10; i++)
             {
-                if (Math.Abs(harmOut[i] - harmOut[i + 480]) > 1e-9) { lcmOk = false; break; }
+                if (Math.Abs(harmLong[i] - harmLong[i + 480]) > 1e-9) { lcmOk = false; break; }
             }
-            SelfTest.Check(lcmOk && Math.Abs(harmOut[50] - harmOut[50 + 240]) > 1e-6,
+            SelfTest.Check(lcmOk && Math.Abs(harmLong[50] - harmLong[50 + 240]) > 1e-6,
                 "harmonic: the SUM's period is the LCM - 480 samples (the fundamental's period); 240 alone is NOT a period");
 
             var tonesEquiv = new SignalRecipe();
@@ -16002,18 +16003,18 @@ VAL_ 300 Bbb 0 ""x"" ;
             prbsRecipe.Kind = SignalRecipeKind.Prbs;
             prbsRecipe.SampleRateHz = 48000;
             prbsRecipe.PrbsOrder = 23;
-            prbsRecipe.PrbsBitRateHz = 1000000;
+            prbsRecipe.PrbsBitRateHz = 9600;   // R163c: 1000000 was ABOVE Nyquist at fs=48000 - the recipe was invalid
             prbsRecipe.PrbsSeed = 12345;
             SignalRecipe prbsBack = SignalRecipe.FromDict(prbsRecipe.ToDict());
             SelfTest.Check(prbsBack.Kind == SignalRecipeKind.Prbs && prbsBack.PrbsOrder == 23
-                && prbsBack.PrbsBitRateHz == 1000000 && prbsBack.PrbsSeed == 12345,
+                && prbsBack.PrbsBitRateHz == 9600 && prbsBack.PrbsSeed == 12345,
                 "recipe round-trip: the PRBS triple (order, bit rate, seed) survives ToDict->FromDict");
             SignalRecipe noiseBack = SignalRecipe.FromDict(bandRecipe.ToDict());
             SelfTest.Check(noiseBack.Kind == SignalRecipeKind.NoiseBand
                 && noiseBack.NoiseRms == 0.1 && noiseBack.NoiseCutoffHz == 480 && noiseBack.Seed == 42,
                 "recipe round-trip: the noise fields (RMS reused, cutoff new, seed reused) survive");
 
-            SelfTest.Check(prbsRecipe.Describe() == "PRBS PN23 @ 1000000 bit/s @ 48000 Hz"
+            SelfTest.Check(prbsRecipe.Describe() == "PRBS PN23 @ 9600 bit/s @ 48000 Hz"
                 && whiteRecipe.Describe() == "Noise 0.1 RMS / white @ 48000 Hz"
                 && bandRecipe.Describe() == "Noise 0.1 RMS / 480 Hz bw @ 48000 Hz"
                 && harm.Describe() == "Harmonics 2 @ 100 Hz @ 48000 Hz",
@@ -16025,7 +16026,7 @@ VAL_ 300 Bbb 0 ""x"" ;
             badOrder.Kind = SignalRecipeKind.Prbs;
             badOrder.SampleRateHz = 48000;
             badOrder.PrbsOrder = 26;
-            badOrder.PrbsBitRateHz = 1000000;
+            badOrder.PrbsBitRateHz = 9600;
             var badRate = new SignalRecipe();
             badRate.Kind = SignalRecipeKind.Prbs;
             badRate.SampleRateHz = 48000;
@@ -16035,7 +16036,7 @@ VAL_ 300 Bbb 0 ""x"" ;
             badSeed.Kind = SignalRecipeKind.Prbs;
             badSeed.SampleRateHz = 48000;
             badSeed.PrbsOrder = 7;
-            badSeed.PrbsBitRateHz = 1000000;
+            badSeed.PrbsBitRateHz = 9600;
             badSeed.PrbsSeed = 1 << 20;   // does not fit 7 bits
             var badCut = new SignalRecipe();
             badCut.Kind = SignalRecipeKind.NoiseBand;

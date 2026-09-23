@@ -3635,6 +3635,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.237 — 2026-09-23 — "R163c: the window was sized for the wrong pin"
+
+**ENF's machine:** the R163b build was GREEN (both compiler fixes stood) and the self-test ran 1872/1 — the case aborted UNCAUGHT at SelfTestCases line 15979, the harmonic LCM check: `harmOut[i + 480]` over a 481-sample buffer (indices 0..480; i+480 reaches 489). A pure fixture bug — the 481 window was sized for the FORMULA pin (i=0, i=120) and then reused for the LCM pin, which needs at least 490. The engine stood; the arithmetic closes: 26 checks of the case passed, the LCM check threw, 7 never ran (26 + 1 + 7 = 34 = the round's checks; 1872 + 1 + 7 = 1880).
+
+**The discipline that mattered:** the un-run tail was audited BEFORE the fix — and held TWO more landmines of the same fixture class: (a) the PRBS recipe fixture used 1,000,000 bit/s at fs=48000 — ABOVE NYQUIST (24000) — so the "valid recipes pass" clause would fail and the factory check would THROW (Create validates first); (b) badOrder/badSeed used the same over-Nyquist rate, so the Nyquist error fired before the order/seed guards those fixtures exist to exercise. All set to 9600 bit/s (5 samples per bit, a classic baud; the round-trip and describe goldens follow). The same slip sat in the UI: the PRBS panel defaulted to 1000000 bit/s against the 48000 default sample rate — an invalid out-of-the-box recipe (an honest error message, but a bad default); now 9600, so the manual card's step 2 previews cleanly.
+
+**Why no mirror re-run:** no engine code changed — the LCM property (480 is a period, 240 is not) and the Nyquist refusal were already pinned by mirror_r163 (19/19, goldens preserved in the ROADMAP); the bugs were a short buffer and an invalid fixture, both provable from the stack trace and the Validate rule.
+
+**Battery:** static_checks 38/38 · struct_scan 192 · verify71 green (tag -> R163c) · check count **1694** unchanged (expected **1880/0**).
+
+**Next session should**
+1. R164 — the console (C2), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

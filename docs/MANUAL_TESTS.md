@@ -18,7 +18,7 @@ and what appeared instead.
 | # | Action | Expected |
 |---|--------|----------|
 | 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1880/0**" (34 new checks: 14 PRBS, 8 filter incl. the R163a SamplesEmitted contract pin, 3 noise, 9 harmonic/recipe — the PRBS periods/balance/bit-pins, the one-pole step + tail physics, the noise determinism/band, the harmonic formula/LCM/one-engine pins, the round-trips + refusals) |
-| 2 | Signal Lab → kind combo → **PRBS (PN3..PN32)** → defaults (PN7, 1000000 bit/s, seed 127) → Build/Preview | A 0/1 square-ish random stream previews; the status bar reads `PRBS PN7 @ 1000000 bit/s @ 48000 Hz` |
+| 2 | Signal Lab → kind combo → **PRBS (PN3..PN32)** → defaults (PN7, 9600 bit/s, seed 127) → Build/Preview | A 0/1 random bit stream previews (5 samples per bit); the status bar reads `PRBS PN7 @ 9600 bit/s @ 48000 Hz` (R163c: the old 1000000 default was above Nyquist at the default fs — an invalid out-of-the-box recipe) |
 | 3 | PRBS panel → Bit rate 24000 (or more) | The honest validation message (bit rate must be > 0 and below Nyquist) — no silent fallback |
 | 4 | Kind combo → **Noise (bandwidth)** → RMS 0.1, Bandwidth 480, Seed 42 → Preview | A visibly SLOWED noise previews; status reads `Noise 0.1 RMS / 480 Hz bw @ 48000 Hz` |
 | 5 | Same panel → Bandwidth 24000 (= fs/2) | Status flips to `Noise 0.1 RMS / white @ 48000 Hz` — the bare generator, no filter |
