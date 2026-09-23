@@ -6565,18 +6565,26 @@ namespace Enf.OcsFFT.Core
     // ====================================================================
     internal static class SoakTests
     {
-        private const int CleanFrames = 1000000;    // the roadmap's million-frame soak
-        private const int FaultFrames = 100000;
+        // R162c (ENF's runtime request): the DAILY soak scale. The
+        // million-frame proof was delivered in its round (R92-era); the
+        // suite's time sink was this scale (8M RNG calls + a 15 MB stream
+        // through ~30k sliced pushes), so the daily run soaks at
+        // 131,072 frames = EXACTLY TWO full 16-bit sequence wraps (the
+        // wrap coverage stands) and 20k fault frames. Every check and
+        // its semantics are unchanged - the checks are scale-relative
+        // (== CleanFrames, <= FaultFrames + dupSlack).
+        private const int CleanFrames = 131072;    // 2 x 65,536: two full seq wraps
+        private const int FaultFrames = 20000;
 
         public static void Run()
         {
             SelfTest.Section("Hardening/switch+overlap soak (8.3)");
 
             // ==============================================================
-            // 1. Codec soak: ONE MILLION clean frames through randomly
+            // 1. Codec soak: CleanFrames clean frames through randomly
             //    sliced pushes (the slicing is the transport-switch stress).
             //    The wire sequence is a 16-bit field: encode and verify
-            //    MODULO 65,536 (15 wraps over a million frames).
+            //    MODULO 65,536 (two full wraps at the R162c daily scale).
             // ==============================================================
             var payloadRandom = new Random(20260921);
             var payload = new byte[8];
@@ -6638,7 +6646,7 @@ namespace Enf.OcsFFT.Core
                 + ", corrupt " + decoder.CorruptFrames
                 + ", dropped " + decoder.DroppedBytes);
             SelfTest.Check(orderOk && payloadOk && expectedSeq == CleanFrames && payloadBytes == 8L * CleanFrames,
-                "codec soak: sequences in order modulo the 16-bit field (15 wraps), payloads byte-identical to the originals");
+                "codec soak: sequences in order modulo the 16-bit field (two full wraps at the daily scale), payloads byte-identical to the originals");
 
             // ---- R92 regression: trailing garbage is COUNTED --------------
             // The decoder's behaviour in ENF's run was CORRECT and is the

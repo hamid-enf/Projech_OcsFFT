@@ -3561,6 +3561,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.233 — 2026-09-23 — "R162c: same green, less waiting"
+
+**ENF's machine:** green **1846/0** on R162b — the arithmetic closed again. Then the runtime request: the self-test count has grown; comment out what is not needed — provided nothing loses coverage.
+
+**The honest answer is scale, not removal.** A static hotspot hunt (no compiler here): 97 registered cases, and exactly ONE real time sink — SoakTests: the million-frame codec soak (8M Random calls, a 15 MB stream pushed through ~30k random slices) plus the 100k fault soak with three decode passes and six GCs. Everything else is sub-millisecond checks or generous-floor benches. The soak's checks are SCALE-RELATIVE (`== CleanFrames`, `<= FaultFrames + dupSlack`), so the daily scale dropped to CleanFrames = 131,072 — EXACTLY TWO full 16-bit sequence wraps, so the wrap coverage (the R91 regression) stands — and FaultFrames = 20,000 (same absolute fault load: 1600 flips/800 drops/800 dups). The million-frame proof stays in the history (delivered in its round). NO check commented out, the count stays 1846 — the no-silent-loss rule applies to tests too. If a skip knob for whole classes is ever wanted (a Quick mode), that is a tooling round — say the word.
+
+**The 8th sandbox reset** struck right after ENF's green (stale HEAD, scripts wiped); the proven fetch+checkout recipe restored `73635c4` in one step.
+
+**Battery:** struct_scan 190 · static_checks 36/36 · verify71 green (tag → R162c) · check count 1660 (expected **1846/0**, faster).
+
+**NEXT:** R163 — PRBS + bandwidth-adjustable noise + the harmonic editor.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

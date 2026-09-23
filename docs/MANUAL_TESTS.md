@@ -13,11 +13,11 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R162b (E4.7 the EMC pack — the two test-fixture fixes)
+## Current card — R162c (E4.7 maintenance — the faster self-test)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1846/0**" (both 1844/2 failures were TEST bugs, the engine stood: the AVG check sampled a non-period instead of one full steady-state cycle — the orbit points average to the duty mean EXACTLY; the OBW "dead" trace was a 0 dB array, which is FULL power — the third dB slip of this class; dead in dB = the −4000 dB underflow. Count unchanged) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1846/0**" — the SAME count, but the run is noticeably faster (the daily soak now runs at two-wrap scale: 131,072 clean frames instead of a million, 20k fault frames instead of 100k; every check and its semantics stand — nothing was commented out) |
 | 2–5 | The R162 UI steps stand (QP detector on the hold trace, the CISPR verdict + save-on-event, CP/OBW/ACPR, the no-verdict span rule) | As written on the R162 card |
 
 ## Previous card — R161 (E4.7 trigger-on-decode + console checksums)
