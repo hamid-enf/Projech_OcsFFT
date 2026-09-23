@@ -1,0 +1,101 @@
+﻿// =====================================================================
+// Enf.OcsFFT — Core / Signals / FilteredSource.cs
+// ---------------------------------------------------------------------------
+// R163 (Epoch 4.7, gap G8): the BANDWIDTH KNOB — a one-pole low-pass
+// WRAPPER over any ISampleSource. "Noise with adjustable bandwidth"
+// is this wrapper around the EXISTING seeded white Gaussian engine
+// (SignalGenerator with noiseRms — no second noise engine), and the
+// creative angle vs the competitors: it filters ANY source — noise,
+// the PRBS from the same round, a tone.
+//
+// Semantics (pinned by mirror_r163.py, 19/19, written BEFORE this
+// file):
+//   - cutoff >= fs/2 is the FULL BAND: exact passthrough (the wrapper
+//     returns the inner stream untouched — no alpha rounding);
+//   - cutoff in (0, fs/2): alpha = 1 − exp(−2*pi*fc/fs),
+//     y[0] = x[0] (no cold-start transient), then
+//     y[i] = y[i-1] + alpha*(x[i] − y[i-1]);
+//   - NaN and nonpositive cutoffs are refused (NaN slips past every
+//     comparison — guarded explicitly; the mirror caught this);
+//   - stateful across Generate calls (chunk-continuous at any cut);
+//     Reset resets the inner source and the filter state.
+// The mirror also pinned the honest physics: the init transient's
+// SQUARED energy integrates to ~1/(2*alpha*N) of the window, so a
+// short window over a freshly started low-cutoff filter measures the
+// transient, not the band.
+// =====================================================================
+
+using System;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>A one-pole low-pass wrapper over any sample source —
+    /// the adjustable-bandwidth knob (R163, G8).</summary>
+    public sealed class FilteredSource : ISampleSource
+    {
+        private readonly ISampleSource _inner;
+        private readonly double _cutoffHz;
+        private readonly double _alpha;   // 1 = passthrough marker
+        private double _last;
+        private bool _started;
+
+        public FilteredSource(ISampleSource inner, double cutoffHz)
+        {
+            if (inner == null) throw new ArgumentNullException("inner");
+            if (double.IsNaN(cutoffHz))
+                throw new ArgumentOutOfRangeException("cutoffHz", "The cutoff is NaN.");
+            if (cutoffHz <= 0)
+                throw new ArgumentOutOfRangeException("cutoffHz", "The cutoff must be positive.");
+            if (cutoffHz >= inner.SampleRateHz / 2)
+            {
+                _alpha = 1.0;   // the full band: passthrough, EXACT
+            }
+            else
+            {
+                _alpha = 1.0 - Math.Exp(-2.0 * Math.PI * cutoffHz / inner.SampleRateHz);
+            }
+            _inner = inner;
+            _cutoffHz = cutoffHz;
+        }
+
+        /// <summary>The configured cutoff in Hz.</summary>
+        public double CutoffHz { get { return _cutoffHz; } }
+
+        /// <summary>True when the cutoff covers the full band (exact
+        /// passthrough — no filtering).</summary>
+        public bool IsPassthrough { get { return _alpha == 1.0; } }
+
+        public double SampleRateHz { get { return _inner.SampleRateHz; } }
+
+        public void Reset()
+        {
+            _inner.Reset();
+            _started = false;
+            _last = 0;
+        }
+
+        public double[] Generate(int count)
+        {
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            double[] x = _inner.Generate(count);
+            if (IsPassthrough)
+            {
+                return x;   // the full band: the inner stream, untouched
+            }
+            for (int i = 0; i < x.Length; i++)
+            {
+                if (!_started)
+                {
+                    _last = x[i];     // y[0] = x[0]: no cold-start transient
+                    _started = true;
+                }
+                else
+                {
+                    _last = _last + _alpha * (x[i] - _last);
+                }
+                x[i] = _last;
+            }
+            return x;
+        }
+    }
+}

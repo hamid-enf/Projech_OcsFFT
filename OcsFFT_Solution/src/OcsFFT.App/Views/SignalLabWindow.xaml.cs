@@ -129,6 +129,15 @@ namespace Enf.OcsFFT.App.Views
             Closed += OnWindowClosed;
             UpdateValidation();
             UpdateArbCount();
+
+            // R163: the standard BERT PN table (26/27 are not in it)
+            for (int order = 3; order <= 25; order++) PrbsOrderCombo.Items.Add("PN" + order);
+            PrbsOrderCombo.Items.Add("PN28");
+            PrbsOrderCombo.Items.Add("PN29");
+            PrbsOrderCombo.Items.Add("PN30");
+            PrbsOrderCombo.Items.Add("PN31");
+            PrbsOrderCombo.Items.Add("PN32");
+            PrbsOrderCombo.SelectedIndex = 4;   // PN7
         }
 
         /// <summary>
@@ -256,6 +265,32 @@ namespace Enf.OcsFFT.App.Views
                     break;
                 }
 
+                case SignalRecipeKind.Prbs:
+                    PrbsOrderCombo.SelectedIndex = ComboIndexFromOrder(recipe.PrbsOrder);
+                    PrbsRateBox.Text = Num(recipe.PrbsBitRateHz);
+                    PrbsSeedBox.Text = recipe.PrbsSeed.ToString(CultureInfo.InvariantCulture);
+                    break;
+
+                case SignalRecipeKind.NoiseBand:
+                    NoiseRmsBox.Text = Num(recipe.NoiseRms);
+                    NoiseCutoffBox.Text = Num(recipe.NoiseCutoffHz);
+                    NoiseSeedBox.Text = recipe.Seed.ToString(CultureInfo.InvariantCulture);
+                    break;
+
+                case SignalRecipeKind.Harmonic:
+                {
+                    HarmFundBox.Text = Num(recipe.HarmonicFundamentalHz);
+                    var sb = new StringBuilder();
+                    for (int k = 0; k < recipe.HarmonicAmps.Length; k++)
+                    {
+                        sb.Append(Num(recipe.HarmonicAmps[k])).Append(", ")
+                          .Append(Num(k < recipe.HarmonicPhasesDeg.Length ? recipe.HarmonicPhasesDeg[k] : 0))
+                          .Append("\r\n");
+                    }
+                    HarmLinesBox.Text = sb.ToString();
+                    break;
+                }
+
                 case SignalRecipeKind.Pulse:
                     PulsePeriodBox.Text = Num(recipe.PulsePeriodSec);
                     PulseWidthBox.Text = Num(recipe.PulseWidthSec);
@@ -338,6 +373,9 @@ namespace Enf.OcsFFT.App.Views
                 case SignalRecipeKind.Burst: return 12;
                 case SignalRecipeKind.Pulse: return 13;
                 case SignalRecipeKind.Library: return 14;
+                case SignalRecipeKind.Prbs: return 15;
+                case SignalRecipeKind.NoiseBand: return 16;
+                case SignalRecipeKind.Harmonic: return 17;
                 default: return 0;
             }
         }
@@ -395,6 +433,9 @@ namespace Enf.OcsFFT.App.Views
                 case 12: return SignalRecipeKind.Burst;
                 case 13: return SignalRecipeKind.Pulse;
                 case 14: return SignalRecipeKind.Library;
+                case 15: return SignalRecipeKind.Prbs;
+                case 16: return SignalRecipeKind.NoiseBand;
+                case 17: return SignalRecipeKind.Harmonic;
                 default: return SignalRecipeKind.Tones;
             }
         }
@@ -471,6 +512,28 @@ namespace Enf.OcsFFT.App.Views
                         if (step.Recipe != null) step.Recipe.SampleRateHz = recipe.SampleRateHz;
                     }
                     break;
+
+                case SignalRecipeKind.Prbs:
+                {
+                    int orderIndex = PrbsOrderCombo.SelectedIndex;
+                    recipe.PrbsOrder = orderIndex < 0 ? 7 : OrderFromComboIndex(orderIndex);
+                    recipe.PrbsBitRateHz = Parse(PrbsRateBox.Text, 0, ref error, "bit rate");
+                    recipe.PrbsSeed = (uint)Parse(PrbsSeedBox.Text, 0, ref error, "seed");
+                    break;
+                }
+
+                case SignalRecipeKind.NoiseBand:
+                    recipe.NoiseRms = Parse(NoiseRmsBox.Text, 0, ref error, "noise RMS");
+                    recipe.NoiseCutoffHz = Parse(NoiseCutoffBox.Text, 0, ref error, "bandwidth");
+                    recipe.Seed = (int)Parse(NoiseSeedBox.Text, 0, ref error, "seed");
+                    break;
+
+                case SignalRecipeKind.Harmonic:
+                {
+                    recipe.HarmonicFundamentalHz = Parse(HarmFundBox.Text, 0, ref error, "fundamental");
+                    ParseHarmonicLines(HarmLinesBox.Text, recipe, ref error);
+                    break;
+                }
 
                 case SignalRecipeKind.Pulse:
                     recipe.PulsePeriodSec = Parse(PulsePeriodBox.Text, 0, ref error, "pulse period");
@@ -550,6 +613,52 @@ namespace Enf.OcsFFT.App.Views
             {
                 LibraryExpressionBox.Text = WaveformLibrary.Formula(WaveformLibrary.Presets[index]);
             }
+        }
+
+        private static int OrderFromComboIndex(int index)
+        {
+            // items: PN3..PN25 (indices 0..22), then PN28..PN32 (23..27)
+            if (index <= 22) return index + 3;
+            return index + 5;
+        }
+
+        private static int ComboIndexFromOrder(int order)
+        {
+            if (order >= 3 && order <= 25) return order - 3;
+            if (order >= 28 && order <= 32) return order - 5;
+            return 4;   // PN7
+        }
+
+        /// <summary>R163: the harmonic editor's line format - one
+        /// harmonic per line "amplitude, phase_deg".</summary>
+        private static void ParseHarmonicLines(string text, SignalRecipe recipe, ref string error)
+        {
+            var amps = new System.Collections.Generic.List<double>();
+            var phases = new System.Collections.Generic.List<double>();
+            string[] lines = (text ?? "").Split('\n');
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim().TrimEnd('\r');
+                if (line.Length == 0) continue;
+                string[] parts = line.Split(new[] { ',', ' ', '\t' },
+                    System.StringSplitOptions.RemoveEmptyEntries);
+                double amp, phase;
+                if (parts.Length != 2
+                    || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out amp)
+                    || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out phase))
+                {
+                    if (error == null) error = "Harmonic line needs two numbers (amplitude, phase_deg): \"" + line + "\"";
+                    continue;
+                }
+                amps.Add(amp);
+                phases.Add(phase);
+            }
+            if (amps.Count == 0 && error == null)
+            {
+                error = "The harmonic editor needs at least the fundamental (amplitude, phase_deg).";
+            }
+            recipe.HarmonicAmps = amps.ToArray();
+            recipe.HarmonicPhasesDeg = phases.ToArray();
         }
 
         private static List<SequenceStepRecipe> ParseSequenceSteps(string text, ref string error)
@@ -1168,6 +1277,9 @@ namespace Enf.OcsFFT.App.Views
             BurstPanel.Visibility = kind == SignalRecipeKind.Burst ? Visibility.Visible : Visibility.Collapsed;
             PulsePanel.Visibility = kind == SignalRecipeKind.Pulse ? Visibility.Visible : Visibility.Collapsed;
             LibraryPanel.Visibility = kind == SignalRecipeKind.Library ? Visibility.Visible : Visibility.Collapsed;
+            PrbsPanel.Visibility = kind == SignalRecipeKind.Prbs ? Visibility.Visible : Visibility.Collapsed;
+            NoisePanel.Visibility = kind == SignalRecipeKind.NoiseBand ? Visibility.Visible : Visibility.Collapsed;
+            HarmonicPanel.Visibility = kind == SignalRecipeKind.Harmonic ? Visibility.Visible : Visibility.Collapsed;
             UpdateValidation();
         }
 

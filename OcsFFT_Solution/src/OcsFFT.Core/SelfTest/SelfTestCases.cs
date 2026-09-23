@@ -15749,6 +15749,355 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R163): PRBS (G7) + BANDWIDTH-ADJUSTABLE NOISE (G8) + THE
+    // HARMONIC EDITOR (G10). PrbsGenerator: a maximal GALOIS LFSR over
+    // the standard BERT masks (PN3..PN25, PN28..PN32 - 26/27 are not in
+    // the standard table, refused honestly), pinned BIT FOR BIT by the
+    // mirror (mirror_r163.py, 19/19 - whose own first draft used the
+    // Fibonacci-parity update and collapsed PN3 to a 3-state cycle; the
+    // Galois form visits all 2^n - 1 states). FilteredSource: the
+    // bandwidth knob - a one-pole low-pass WRAPPER over any source
+    // (cutoff >= Nyquist = the full band = exact passthrough; NaN is
+    // guarded explicitly - it slips past every comparison, the mirror
+    // caught it; y[0] = x[0], no cold-start transient). Noise = the
+    // EXISTING seeded Gaussian engine wrapped (or bare, when white) -
+    // one noise engine. Harmonic = a structured Tones recipe (frequency
+    // = k*f0) - the factory builds it and RECURSES, so the editor rides
+    // the existing sum engine. The mirror's physics lessons pinned
+    // here: the init transient's squared energy integrates to
+    // ~1/(2*alpha*N) of the window (measure the steady state on the
+    // TAIL), and a harmonic SUM's period is the LCM of the components.
+    // ====================================================================
+
+    internal static class PrbsNoiseHarmonicTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("PRBS + bandwidth noise + the harmonic editor (E4.7)");
+
+            const double tol = 1e-12;
+
+            // ---- G7: PRBS --------------------------------------------------
+            var pn3 = new PrbsGenerator(20000, 5000, 3);   // 4 samples per bit
+            double[] pn3Stream = pn3.Generate(56);
+            int[] pn3Bits = BitsOf(pn3Stream, 4);
+            bool periodOk = true;
+            for (int k = 0; k < 7; k++)
+            {
+                if (pn3Bits[k + 7] != pn3Bits[k]) { periodOk = false; break; }
+            }
+            int ones = 0;
+            for (int k = 0; k < 7; k++) ones += pn3Bits[k];
+            SelfTest.Check(periodOk && ones == 4
+                && pn3Bits[0] == 1 && pn3Bits[1] == 1 && pn3Bits[2] == 0 && pn3Bits[3] == 0
+                && pn3Bits[4] == 1 && pn3Bits[5] == 0 && pn3Bits[6] == 1,
+                "PRBS PN3: period 7 exactly, the m-sequence balance (4 ones / 3 zeros), and the mirror's bit-for-bit sequence 1100101");
+
+            var pn7 = new PrbsGenerator(20000, 5000, 7);
+            int[] pn7Bits = BitsOf(pn7.Generate(1016), 4);
+            bool pn7Period = true;
+            for (int k = 0; k < 127; k++)
+            {
+                if (pn7Bits[k + 127] != pn7Bits[k]) { pn7Period = false; break; }
+            }
+            int pn7Ones = 0;
+            for (int k = 0; k < 127; k++) pn7Ones += pn7Bits[k];
+            SelfTest.Check(pn7Period && pn7Ones == 64,
+                "PRBS PN7: period 127 exactly (254 bits = two periods), balance 64 ones / 63 zeros");
+
+            var pn15 = new PrbsGenerator(20000, 5000, 15);
+            int[] pn15Bits = BitsOf(pn15.Generate(262136), 4);
+            bool pn15Period = true;
+            for (int k = 0; k < 32767; k++)
+            {
+                if (pn15Bits[k + 32767] != pn15Bits[k]) { pn15Period = false; break; }
+            }
+            SelfTest.Check(pn15Period,
+                "PRBS PN15: period 32767 exactly (the ITU O.151 workhorse - 65,534 bits = two periods)");
+
+            var pn23 = new PrbsGenerator(20000, 5000, 23);
+            int[] pn23Bits = BitsOf(pn23.Generate(128), 4);
+            string head = "";
+            for (int k = 0; k < 32; k++) head += pn23Bits[k];
+            SelfTest.Check(head == "11111111111111100000000000000011",
+                "PRBS PN23: the first 32 bits from the all-ones seed match the mirror bit-for-bit (" + head + ")");
+
+            var rate = new PrbsGenerator(10000, 1000, 3);   // 10 samples per bit
+            double[] rateStream = rate.Generate(30);
+            bool holdOk = true;
+            for (int b = 0; b < 3; b++)
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    if (rateStream[b * 10 + i] != (b == 0 ? 1 : b == 1 ? 1 : 0)) { holdOk = false; }
+                }
+            }
+            SelfTest.Check(holdOk && rateStream[0] == 1 && rateStream[10] == 1 && rateStream[20] == 0,
+                "PRBS: bits -> samples (10 samples per bit at 1000 bit/s) - each bit held exactly");
+
+            var whole = new PrbsGenerator(10000, 1000, 7).Generate(100);
+            var split = new PrbsGenerator(10000, 1000, 7);
+            double[] part1 = split.Generate(37);
+            double[] part2 = split.Generate(63);
+            SelfTest.Check(Same(part1, SliceOf(whole, 0, 37)) && Same(part2, SliceOf(whole, 37, 100)),
+                "PRBS: chunk-continuous at any cut (37+63 == 100, exact)");
+            SelfTest.Check(Same(new PrbsGenerator(10000, 1000, 7).Generate(50),
+                                new PrbsGenerator(10000, 1000, 7).Generate(50)),
+                "PRBS: a fresh source replays bit-exact (the re-entry reset)");
+
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PrbsGenerator(10000, 1000, 2); }, "PRBS: order 2 refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PrbsGenerator(10000, 1000, 26); }, "PRBS: order 26 refused (not in the standard BERT table)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PrbsGenerator(10000, 1000, 33); }, "PRBS: order 33 refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PrbsGenerator(10000, 0, 7); }, "PRBS: bit rate 0 refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PrbsGenerator(10000, 5000, 7); }, "PRBS: bit rate at Nyquist refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PrbsGenerator(10000, 1000, 3, 0); }, "PRBS: the all-zero seed refused (absorbing)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new PrbsGenerator(10000, 1000, 3, 8); }, "PRBS: a seed too wide for the order refused");
+
+            // ---- G8: the one-pole filter wrapper ---------------------------
+            var stepTable = new double[20];
+            for (int i = 5; i < 20; i++) stepTable[i] = 1.0;
+            var stepFiltered = new FilteredSource(new ArbitrarySignal(stepTable, 10000, true), 100.0);
+            double[] stepOut = stepFiltered.Generate(20);
+            double alpha = 1.0 - Math.Exp(-2.0 * Math.PI * 100.0 / 10000);
+            bool stepOk = stepOut[0] == 0 && stepOut[4] == 0 && Math.Abs(stepOut[5] - alpha) < tol;
+            for (int j = 1; j < 15 && stepOk; j++)
+            {
+                if (Math.Abs(stepOut[5 + j] - (1.0 - Math.Pow(1.0 - alpha, j + 1))) >= tol) stepOk = false;
+            }
+            SelfTest.Check(stepOk,
+                "filter: the step response is the exact one-pole recurrence (the step sample lands at alpha, NOT 1; then 1-(1-alpha)^(j+1))");
+
+            var bareA = new ArbitrarySignal(stepTable, 10000, true);
+            var bareB = new ArbitrarySignal(stepTable, 10000, true);
+            var passed = new FilteredSource(bareA, 5000.0);   // cutoff == fs/2
+            SelfTest.Check(new FilteredSource(bareB, 20000.0).Generate(20) != null
+                && Same(passed.Generate(20), bareB.Generate(20)),
+                "filter: cutoff >= Nyquist is the FULL BAND - exact passthrough (the wrapper returns the inner stream untouched)");
+
+            var altTable = new double[4096];
+            for (int i = 0; i < 4096; i++) altTable[i] = i % 2 == 0 ? 1.0 : -1.0;
+            double tailHi = TailRms(new FilteredSource(new ArbitrarySignal(altTable, 10000, true), 2000.0), 4096, 1024);
+            double tailLo = TailRms(new FilteredSource(new ArbitrarySignal(altTable, 10000, true), 10.0), 4096, 1024);
+            double aHi = 1.0 - Math.Exp(-2.0 * Math.PI * 2000.0 / 10000);
+            double aLo = 1.0 - Math.Exp(-2.0 * Math.PI * 10.0 / 10000);
+            SelfTest.Check(Math.Abs(tailHi - aHi / (2.0 - aHi)) < 1e-3
+                && Math.Abs(tailLo - aLo / (2.0 - aLo)) < 1e-3 && tailLo < tailHi,
+                "filter: the steady-state TAIL matches the one-pole Nyquist gain alpha/(2-alpha) at both cutoffs (the whole-window rms would measure the transient's energy ~1/(2*alpha*N) - the mirror's physics catch)");
+
+            var contWhole = new FilteredSource(new ArbitrarySignal(altTable, 10000, true), 100.0).Generate(100);
+            var contSrc = new FilteredSource(new ArbitrarySignal(altTable, 10000, true), 100.0);
+            double[] cont1 = contSrc.Generate(37);
+            double[] cont2 = contSrc.Generate(63);
+            SelfTest.Check(Same(cont1, SliceOf(contWhole, 0, 37)) && Same(cont2, SliceOf(contWhole, 37, 100)),
+                "filter: chunk-continuous at any cut (the wrapper is stateful across Generate calls)");
+
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new FilteredSource(new ArbitrarySignal(stepTable, 10000, true), 0.0); },
+                "filter: cutoff 0 refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new FilteredSource(new ArbitrarySignal(stepTable, 10000, true), double.NaN); },
+                "filter: a NaN cutoff refused (it slips past every comparison - guarded explicitly)");
+            SelfTest.CheckThrows<ArgumentNullException>(delegate
+            { new FilteredSource(null, 100.0); }, "filter: a null inner source refused");
+
+            // ---- G8: the noise path (C#-side pins - the Gaussian engine is
+            // seeded C# Random, not mirror-reproducible) --------------------
+            var whiteRecipe = new SignalRecipe();
+            whiteRecipe.Kind = SignalRecipeKind.NoiseBand;
+            whiteRecipe.SampleRateHz = 48000;
+            whiteRecipe.NoiseRms = 0.1;
+            whiteRecipe.Seed = 42;
+            whiteRecipe.NoiseCutoffHz = 24000;   // >= Nyquist: white
+            var bandRecipe = new SignalRecipe();
+            bandRecipe.Kind = SignalRecipeKind.NoiseBand;
+            bandRecipe.SampleRateHz = 48000;
+            bandRecipe.NoiseRms = 0.1;
+            bandRecipe.Seed = 42;
+            bandRecipe.NoiseCutoffHz = 480;      // fs/100
+            ISampleSource whiteA = SignalFactory.Create(whiteRecipe);
+            ISampleSource whiteB = SignalFactory.Create(whiteRecipe);
+            SelfTest.Check(whiteA is SignalGenerator && whiteB is SignalGenerator
+                && Same(whiteA.Generate(1000), whiteB.Generate(1000)),
+                "noise: the white path builds the BARE seeded generator (no wrapper) and the same seed replays exactly");
+
+            double[] longWhite = whiteA.Generate(100000);
+            double sumSq = 0;
+            foreach (double v in longWhite) sumSq += v * v;
+            double whiteRms = Math.Sqrt(sumSq / longWhite.Length);
+            SelfTest.Check(whiteRms > 0.09 && whiteRms < 0.11,
+                "noise: the white RMS lands on the request (0.1 +/- 10% over 100k samples): " + whiteRms.ToString("0.0000"));
+
+            ISampleSource banded = SignalFactory.Create(bandRecipe);
+            double[] longBand = banded.Generate(100000);
+            double bandSumSq = 0;
+            foreach (double v in longBand) bandSumSq += v * v;
+            double bandRms = Math.Sqrt(bandSumSq / longBand.Length);
+            SelfTest.Check(banded is FilteredSource && bandRms < whiteRms,
+                "noise: the bandwidth knob works (cutoff fs/100 -> a FilteredSource whose RMS is strictly below the white RMS): "
+                + bandRms.ToString("0.0000") + " < " + whiteRms.ToString("0.0000"));
+
+            // ---- G10: the harmonic editor ----------------------------------
+            var harm = new SignalRecipe();
+            harm.Kind = SignalRecipeKind.Harmonic;
+            harm.SampleRateHz = 48000;
+            harm.HarmonicFundamentalHz = 100;
+            harm.HarmonicAmps = new double[] { 1.0, 0.5 };
+            harm.HarmonicPhasesDeg = new double[] { 0, 90 };
+            ISampleSource harmSource = SignalFactory.Create(harm);
+            double[] harmOut = harmSource.Generate(481);
+            SelfTest.Check(Math.Abs(harmOut[0] - 0.5) < tol
+                && Math.Abs(harmOut[120] - 0.5) < tol,
+                "harmonic: the formula pin - i=0 is EXACTLY 0.5 (sin(0) + 0.5*sin(pi/2)); at i=120 the fundamental peaks and the second harmonic sits at -1 -> 0.5");
+
+            bool lcmOk = true;
+            for (int i = 0; i < 10; i++)
+            {
+                if (Math.Abs(harmOut[i] - harmOut[i + 480]) > 1e-9) { lcmOk = false; break; }
+            }
+            SelfTest.Check(lcmOk && Math.Abs(harmOut[50] - harmOut[50 + 240]) > 1e-6,
+                "harmonic: the SUM's period is the LCM - 480 samples (the fundamental's period); 240 alone is NOT a period");
+
+            var tonesEquiv = new SignalRecipe();
+            tonesEquiv.Kind = SignalRecipeKind.Tones;
+            tonesEquiv.SampleRateHz = 48000;
+            tonesEquiv.Tones.Add(new ToneRecipe { FrequencyHz = 100, Amplitude = 1.0, PhaseDeg = 0 });
+            tonesEquiv.Tones.Add(new ToneRecipe { FrequencyHz = 200, Amplitude = 0.5, PhaseDeg = 90 });
+            SelfTest.Check(Same(harmOut, SignalFactory.Create(tonesEquiv).Generate(481)),
+                "harmonic: ONE ENGINE - the factory-built harmonic source is SAMPLE-EXACT equal to the equivalent Tones recipe (the editor rides the sum engine)");
+
+            // ---- the recipe layer ------------------------------------------
+            SignalRecipe harmBack = SignalRecipe.FromDict(harm.ToDict());
+            SelfTest.Check(harmBack.Kind == SignalRecipeKind.Harmonic
+                && harmBack.HarmonicFundamentalHz == 100
+                && harmBack.HarmonicAmps.Length == 2
+                && harmBack.HarmonicAmps[0] == 1.0 && harmBack.HarmonicAmps[1] == 0.5
+                && harmBack.HarmonicPhasesDeg[0] == 0 && harmBack.HarmonicPhasesDeg[1] == 90,
+                "recipe round-trip: the harmonic arrays survive ToDict->FromDict");
+
+            var prbsRecipe = new SignalRecipe();
+            prbsRecipe.Kind = SignalRecipeKind.Prbs;
+            prbsRecipe.SampleRateHz = 48000;
+            prbsRecipe.PrbsOrder = 23;
+            prbsRecipe.PrbsBitRateHz = 1000000;
+            prbsRecipe.PrbsSeed = 12345;
+            SignalRecipe prbsBack = SignalRecipe.FromDict(prbsRecipe.ToDict());
+            SelfTest.Check(prbsBack.Kind == SignalRecipeKind.Prbs && prbsBack.PrbsOrder == 23
+                && prbsBack.PrbsBitRateHz == 1000000 && prbsBack.PrbsSeed == 12345,
+                "recipe round-trip: the PRBS triple (order, bit rate, seed) survives ToDict->FromDict");
+            SignalRecipe noiseBack = SignalRecipe.FromDict(bandRecipe.ToDict());
+            SelfTest.Check(noiseBack.Kind == SignalRecipeKind.NoiseBand
+                && noiseBack.NoiseRms == 0.1 && noiseBack.NoiseCutoffHz == 480 && noiseBack.Seed == 42,
+                "recipe round-trip: the noise fields (RMS reused, cutoff new, seed reused) survive");
+
+            SelfTest.Check(prbsRecipe.Describe() == "PRBS PN23 @ 1000000 bit/s @ 48000 Hz"
+                && whiteRecipe.Describe() == "Noise 0.1 RMS / white @ 48000 Hz"
+                && bandRecipe.Describe() == "Noise 0.1 RMS / 480 Hz bw @ 48000 Hz"
+                && harm.Describe() == "Harmonics 2 @ 100 Hz @ 48000 Hz",
+                "recipe describe: the four exact goldens ("
+                + prbsRecipe.Describe() + " | " + whiteRecipe.Describe() + " | "
+                + bandRecipe.Describe() + " | " + harm.Describe() + ")");
+
+            var badOrder = new SignalRecipe();
+            badOrder.Kind = SignalRecipeKind.Prbs;
+            badOrder.SampleRateHz = 48000;
+            badOrder.PrbsOrder = 26;
+            badOrder.PrbsBitRateHz = 1000000;
+            var badRate = new SignalRecipe();
+            badRate.Kind = SignalRecipeKind.Prbs;
+            badRate.SampleRateHz = 48000;
+            badRate.PrbsOrder = 7;
+            badRate.PrbsBitRateHz = 24000;
+            var badSeed = new SignalRecipe();
+            badSeed.Kind = SignalRecipeKind.Prbs;
+            badSeed.SampleRateHz = 48000;
+            badSeed.PrbsOrder = 7;
+            badSeed.PrbsBitRateHz = 1000000;
+            badSeed.PrbsSeed = 1 << 20;   // does not fit 7 bits
+            var badCut = new SignalRecipe();
+            badCut.Kind = SignalRecipeKind.NoiseBand;
+            badCut.SampleRateHz = 48000;
+            badCut.NoiseRms = 0.1;
+            badCut.NoiseCutoffHz = 0;
+            var badFund = new SignalRecipe();
+            badFund.Kind = SignalRecipeKind.Harmonic;
+            badFund.SampleRateHz = 48000;
+            badFund.HarmonicFundamentalHz = 0;
+            badFund.HarmonicAmps = new double[] { 1 };
+            badFund.HarmonicPhasesDeg = new double[] { 0 };
+            var badHigh = new SignalRecipe();
+            badHigh.Kind = SignalRecipeKind.Harmonic;
+            badHigh.SampleRateHz = 48000;
+            badHigh.HarmonicFundamentalHz = 1000;
+            badHigh.HarmonicAmps = new double[] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+            badHigh.HarmonicPhasesDeg = new double[25];
+            var badParallel = new SignalRecipe();
+            badParallel.Kind = SignalRecipeKind.Harmonic;
+            badParallel.SampleRateHz = 48000;
+            badParallel.HarmonicFundamentalHz = 100;
+            badParallel.HarmonicAmps = new double[] { 1, 1 };
+            badParallel.HarmonicPhasesDeg = new double[] { 0 };
+            var badEmpty = new SignalRecipe();
+            badEmpty.Kind = SignalRecipeKind.Harmonic;
+            badEmpty.SampleRateHz = 48000;
+            badEmpty.HarmonicFundamentalHz = 100;
+            badEmpty.HarmonicAmps = new double[0];
+            badEmpty.HarmonicPhasesDeg = new double[0];
+            SelfTest.Check(badOrder.Validate() != null && badRate.Validate() != null
+                && badSeed.Validate() != null && badCut.Validate() != null
+                && badFund.Validate() != null && badHigh.Validate() != null
+                && badParallel.Validate() != null && badEmpty.Validate() != null
+                && prbsRecipe.Validate() == null && whiteRecipe.Validate() == null
+                && bandRecipe.Validate() == null && harm.Validate() == null,
+                "recipe validate: the honest rejections (order 26, bit rate at Nyquist, a seed that does not fit the order, cutoff 0, fundamental 0, harmonic 25 above Nyquist, non-parallel arrays, an empty editor) and the four valid recipes pass");
+
+            ISampleSource prbsBuilt = SignalFactory.Create(prbsRecipe);
+            SelfTest.Check(prbsBuilt is PrbsGenerator && prbsBuilt.Generate(32).Length == 32,
+                "recipe factory: the PRBS recipe builds a PrbsGenerator and generates");
+        }
+
+        private static int[] BitsOf(double[] stream, int samplesPerBit)
+        {
+            int n = stream.Length / samplesPerBit;
+            var bits = new int[n];
+            for (int k = 0; k < n; k++) bits[k] = stream[k * samplesPerBit] > 0.5 ? 1 : 0;
+            return bits;
+        }
+
+        private static double TailRms(FilteredSource source, int total, int tail)
+        {
+            double[] x = source.Generate(total);
+            double sumSq = 0;
+            for (int i = x.Length - tail; i < x.Length; i++) sumSq += x[i] * x[i];
+            return Math.Sqrt(sumSq / tail);
+        }
+
+        private static bool Same(double[] a, double[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+
+        private static double[] SliceOf(double[] x, int start, int end)
+        {
+            var part = new double[end - start];
+            for (int i = 0; i < part.Length; i++) part[i] = x[start + i];
+            return part;
+        }
+    }
+
     // ====================================================================
     // E4.2 (R139): the order WATERFALL over an RPM sweep. Goldens are the
     // Python mirror's output (computed BEFORE the code): the 10->20 Hz

@@ -93,6 +93,9 @@
                                 <ComboBoxItem Content="Burst (N-cycle gate)" />
                                 <ComboBoxItem Content="Pulse (edges)" />
                                 <ComboBoxItem Content="Arb library (presets + formula)" />
+                                <ComboBoxItem Content="PRBS (PN3..PN32)" />
+                                <ComboBoxItem Content="Noise (bandwidth)" />
+                                <ComboBoxItem Content="Harmonic editor" />
                             </ComboBox>
                         </Grid>
 
@@ -514,6 +517,82 @@
                                      Height="60" VerticalScrollBarVisibility="Auto"
                                      FontFamily="Consolas" FontSize="11"
                                      Text="sinc(10*pi*(t-0.5))" TextChanged="OnParameterTextChanged" />
+                        </StackPanel>
+
+                        <!-- =========== PRBS panel (R163) =========== -->
+                        <StackPanel x:Name="PrbsPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="PN order" />
+                                <ComboBox Grid.Column="1" x:Name="PrbsOrderCombo" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Bit rate (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="PrbsRateBox" Text="1000000" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Seed" />
+                                <TextBox Grid.Column="1" x:Name="PrbsSeedBox" Text="127" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- =========== Noise panel (R163) =========== -->
+                        <StackPanel x:Name="NoisePanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="RMS" />
+                                <TextBox Grid.Column="1" x:Name="NoiseRmsBox" Text="0.1" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Bandwidth (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="NoiseCutoffBox" Text="24000" TextChanged="OnParameterTextChanged"
+                                         ToolTip="One-pole cutoff. At or above Nyquist (fs/2) the noise is WHITE - no filtering." />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Seed" />
+                                <TextBox Grid.Column="1" x:Name="NoiseSeedBox" Text="42" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- =========== Harmonic panel (R163) =========== -->
+                        <StackPanel x:Name="HarmonicPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Fundamental (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="HarmFundBox" Text="100" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <TextBlock Text="HARMONICS - one per line: amplitude, phase_deg (line k = harmonic k; the recipe rides the Tones engine)"
+                                       FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                                       TextWrapping="Wrap" Margin="0,6,0,4" />
+                            <TextBox x:Name="HarmLinesBox" TextWrapping="Wrap" AcceptsReturn="True"
+                                     Height="110" VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas" FontSize="11"
+                                     Text="1, 0&#xA;0.5, 90" TextChanged="OnParameterTextChanged" />
                         </StackPanel>
 
                     </StackPanel>

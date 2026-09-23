@@ -3575,6 +3575,32 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.234 — 2026-09-23 — "R163: one noise engine, one sum engine, three knobs"
+
+**Done**
+1. `mirror_r163.py` FIRST (the golden contract): **19/19** — and a record FIVE self-caught mirror bugs: the Fibonacci-parity LFSR update collapsed PN3 to a 3-state cycle (the standard BERT masks are GALOIS: `lsb=state&1; state>>=1; if lsb state^=mask`), the NaN cutoff guard (NaN slips past every comparison), the 4096-sample window, the harmonic-SUM period is the LCM (480, not the top harmonic's 240), and the one-pole RMS must be measured on the TAIL (the init transient's squared energy integrates to ~1/(2*alpha*N) of the window — fc=10 over 4096 samples reads 0.139 whole-window, 0.0031 on the tail).
+2. `Signals/PrbsGenerator.cs` (G7): the maximal Galois LFSR over the standard BERT table (PN3..PN25, PN28..PN32; 26/27 refused honestly) — tap table verified IDENTICAL to the mirror's 28 masks, PN3=1100101 hand-verified against the recurrence. Refusals: order outside the table, bit rate 0 / >= Nyquist, seed 0 (absorbing), a seed too wide for the order.
+3. `Signals/FilteredSource.cs` (G8): the one-pole bandwidth WRAPPER over any ISampleSource — alpha=1-exp(-2*pi*fc/fs), y[0]=x[0], stateful chunks, cutoff>=Nyquist = EXACT passthrough, NaN guarded. NOISE IS NOT A SECOND ENGINE: the noise kind builds the EXISTING seeded Gaussian SignalGenerator (NoiseRms/Seed are the reused Tones fields) and wraps it; white (>= Nyquist) builds the bare generator.
+4. The harmonic editor (G10): a harmonic recipe IS a structured Tones recipe (freq=k*f0) — `SignalFactory.Create` builds it and RECURSES (one sum engine, sample-exact pinned). Validate: parallel arrays, >=1, <=512, fundamental and the HIGHEST harmonic below Nyquist (landing frequency named in the message) — plus the PRBS seed guard added to Validate after the audit (seed 0 / oversized caught BEFORE Create, not by the ctor).
+5. Recipe layer: +3 kinds (Prbs/NoiseBand/Harmonic), +7 fields, full ToDict/FromDict round-trip (the arrays ride the same coercion path as the arb table), Describe goldens x4, factory wiring. UI: combo +3 (15/16/17), the PRBS/Noise/Harmonic panels, the "amplitude, phase_deg" multiline editor.
+6. 33 checks (23 Check + 10 CheckThrows) in `PrbsNoiseHarmonicTests`. Check count 1660 -> **1693**. Expected **1879/0** (1846 + 33).
+
+**Decisions taken**
+- G8 is a WRAPPER, not a noise engine: the seeded Gaussian generator is reused; only the one-pole cutoff is new. White = the bare generator (no wrapper, no alpha rounding at Nyquist).
+- G10 rides Tones via RECURSION in the factory — the cleanest one-engine delivery of the epoch.
+- The patch scripts now assert uniqueness AND the fix loop restored SignalRecipe.cs from git once: the first script's failure print happens at the END, so a "failed" run had already written 10 patches — the recovery script then DUPLICATED them (CS0152 duplicate-case risk). Lesson recorded: on anchor failure, restore from git before re-patching, never re-run a partial patch set.
+
+**Risks / known gaps**
+- No C# compiler in the sandbox (standing): the audit was manual + tool-based — signatures checked against the repo (SignalGenerator ctor, CheckThrows<T>(Action,string), SignalFactory.Create, ToneRecipe fields, Brush.TextDim, using System.Text/Globalization), and three self-caught test bugs fixed pre-run: the PN bit-walk used bitRate = fs/2 (exactly Nyquist — refused!) -> fs=20000 with 4 samples/bit; PN7/PN15 needed TWO full periods of samples (508 -> 1016, 131068 -> 262136); the factory is `SignalFactory.Create`, not SignalRecipe.Create.
+- The Gaussian engine is seeded C# Random — not mirror-reproducible, so the noise checks are C#-side (determinism, RMS band, white-is-bare, banded < white).
+
+**Battery:** mirror 19/19 · struct_scan **192** (+2 files) · static_checks 36/36 (one BOM stripped by an edit — restored; that check earns its keep) · verify71 green (tag -> R163) · check count **1693** (expected **1879/0**).
+
+**Next session should**
+1. R164 — the console (C2), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

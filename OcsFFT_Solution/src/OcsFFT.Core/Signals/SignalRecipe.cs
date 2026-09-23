@@ -47,6 +47,15 @@ namespace Enf.OcsFFT.Core.Signals
         Pulse,
         /// <summary>The built-in arb library / user formula (R160; WaveformLibrary).</summary>
         Library,
+        /// <summary>PRBS from a maximal Galois LFSR (R163; PrbsGenerator).</summary>
+        Prbs,
+        /// <summary>Seeded Gaussian noise with an adjustable-bandwidth
+        /// one-pole filter (R163; SignalGenerator + FilteredSource).</summary>
+        NoiseBand,
+        /// <summary>The per-harmonic amplitude/phase editor (R163; rides
+        /// the Tones engine - a harmonic recipe IS a structured Tones
+        /// recipe with frequency = k*f0).</summary>
+        Harmonic,
         /// <summary>Digital 0/1 PWM train (PwmGenerator).</summary>
         Pwm
     }
@@ -70,6 +79,9 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Burst: return "burst";
                 case SignalRecipeKind.Pulse: return "pulse";
                 case SignalRecipeKind.Library: return "library";
+                case SignalRecipeKind.Prbs: return "prbs";
+                case SignalRecipeKind.NoiseBand: return "noise";
+                case SignalRecipeKind.Harmonic: return "harmonic";
                 case SignalRecipeKind.Pwm: return "pwm";
                 default: return "tones";
             }
@@ -92,6 +104,9 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Burst: return "Burst";
                 case SignalRecipeKind.Pulse: return "Pulse";
                 case SignalRecipeKind.Library: return "Arb Library";
+                case SignalRecipeKind.Prbs: return "PRBS";
+                case SignalRecipeKind.NoiseBand: return "Noise";
+                case SignalRecipeKind.Harmonic: return "Harmonics";
                 case SignalRecipeKind.Pwm: return "PWM";
                 default: return "Tones";
             }
@@ -293,6 +308,20 @@ namespace Enf.OcsFFT.Core.Signals
         public int LibraryPoints;
         public string LibraryExpression;
 
+        // PRBS (R163)
+        public int PrbsOrder = 7;
+        public double PrbsBitRateHz;
+        public uint PrbsSeed = 127;
+
+        // Noise (R163) - NoiseRms and Seed are the EXISTING Tones fields,
+        // reused; only the cutoff is new
+        public double NoiseCutoffHz;
+
+        // Harmonic editor (R163) - arrays are parallel, k = index + 1
+        public double HarmonicFundamentalHz;
+        public double[] HarmonicAmps = new double[0];
+        public double[] HarmonicPhasesDeg = new double[0];
+
         public SignalRecipe()
         {
             Kind = SignalRecipeKind.Tones;
@@ -362,7 +391,14 @@ namespace Enf.OcsFFT.Core.Signals
                 { "pulse_low_level", PulseLowLevel },
                 { "library_name", LibraryName },
                 { "library_points", LibraryPoints },
-                { "library_expression", LibraryExpression }
+                { "library_expression", LibraryExpression },
+                { "prbs_order", PrbsOrder },
+                { "prbs_bit_rate_hz", PrbsBitRateHz },
+                { "prbs_seed", (long)PrbsSeed },
+                { "noise_cutoff_hz", NoiseCutoffHz },
+                { "harmonic_fundamental_hz", HarmonicFundamentalHz },
+                { "harmonic_amps", DoublesToList(HarmonicAmps) },
+                { "harmonic_phases_deg", DoublesToList(HarmonicPhasesDeg) }
             };
             var sweepList = new List<object>();
             if (SweepListHz != null)
@@ -378,6 +414,36 @@ namespace Enf.OcsFFT.Core.Signals
             dict["steps"] = steps;
             if (Modulator != null) dict["modulator"] = Modulator.ToDict();
             return dict;
+        }
+
+        private static List<object> DoublesToList(double[] values)
+        {
+            var list = new List<object>();
+            if (values != null)
+            {
+                foreach (double v in values) list.Add(v);
+            }
+            return list;
+        }
+
+        private static double[] ListToDoubles(object raw)
+        {
+            var list = raw as System.Collections.IList;
+            if (list == null) return new double[0];
+            var values = new List<double>();
+            foreach (object v in list)
+            {
+                if (v is double) values.Add((double)v);
+                else if (v is int) values.Add((int)v);
+                else if (v is long) values.Add((long)v);
+                else if (v is decimal) values.Add((double)(decimal)v);
+                else if (v is string)
+                {
+                    double parsed;
+                    if (double.TryParse((string)v, out parsed)) values.Add(parsed);
+                }
+            }
+            return values.ToArray();
         }
 
         public static SignalRecipe FromDict(object raw)
@@ -419,6 +485,13 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.LibraryName = Dicts.AsString(dict, "library_name", "Sinc");
             recipe.LibraryPoints = Dicts.AsInt(dict, "library_points", 128);
             recipe.LibraryExpression = Dicts.AsString(dict, "library_expression", "");
+            recipe.PrbsOrder = Dicts.AsInt(dict, "prbs_order", 7);
+            recipe.PrbsBitRateHz = Dicts.AsDouble(dict, "prbs_bit_rate_hz", 0);
+            recipe.PrbsSeed = (uint)Dicts.AsLong(dict, "prbs_seed", 127);
+            recipe.NoiseCutoffHz = Dicts.AsDouble(dict, "noise_cutoff_hz", 0);
+            recipe.HarmonicFundamentalHz = Dicts.AsDouble(dict, "harmonic_fundamental_hz", 0);
+            recipe.HarmonicAmps = ListToDoubles(Dicts.Get(dict, "harmonic_amps"));
+            recipe.HarmonicPhasesDeg = ListToDoubles(Dicts.Get(dict, "harmonic_phases_deg"));
 
             var tones = Dicts.Get(dict, "tones") as System.Collections.IList;
             if (tones != null)
@@ -523,6 +596,16 @@ namespace Enf.OcsFFT.Core.Signals
                     return "Burst " + BurstDurationSec.ToString("0.###") + " s / " +
                            BurstPeriodSec.ToString("0.###") + " s period x " + BurstCount +
                            " @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Prbs:
+                    return "PRBS PN" + PrbsOrder + " @ " + PrbsBitRateHz.ToString("0.###") +
+                           " bit/s @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.NoiseBand:
+                    return "Noise " + NoiseRms.ToString("0.###") + " RMS / " +
+                           (NoiseCutoffHz >= SampleRateHz / 2 ? "white" : NoiseCutoffHz.ToString("0.###") + " Hz bw") +
+                           " @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Harmonic:
+                    return "Harmonics " + (HarmonicAmps == null ? 0 : HarmonicAmps.Length) + " @ " +
+                           HarmonicFundamentalHz.ToString("0.###") + " Hz @ " + SampleRateHz.ToString("0.##") + " Hz";
                 case SignalRecipeKind.Pulse:
                     return "Pulse " + PulsePeriodSec.ToString("0.###") + " s / " + PulseWidthSec.ToString("0.###") +
                            " s width @ " + SampleRateHz.ToString("0.##") + " Hz";
@@ -617,6 +700,40 @@ namespace Enf.OcsFFT.Core.Signals
                     if (Modulator == null) return "Burst needs a signal to gate.";
                     if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
                     return Modulator.Validate();
+
+                case SignalRecipeKind.Prbs:
+                    if (PrbsOrder < 3 || PrbsOrder > 32
+                        || (PrbsOrder == 26 || PrbsOrder == 27))
+                        return "The PN order must be 3..25 or 28..32 (the standard BERT table; 26/27 are not in it).";
+                    if (PrbsBitRateHz <= 0 || PrbsBitRateHz >= SampleRateHz / 2)
+                        return "The bit rate must be > 0 and below Nyquist (" + (SampleRateHz / 2).ToString("0.##") + " Hz).";
+                    if (PrbsSeed == 0 || (PrbsOrder < 32 && (PrbsSeed >> PrbsOrder) != 0))
+                        return "The seed must be nonzero and fit the PN order (" + PrbsOrder + " bits).";
+                    return null;
+
+                case SignalRecipeKind.NoiseBand:
+                    if (NoiseRms <= 0) return "The noise RMS must be positive.";
+                    if (double.IsNaN(NoiseCutoffHz) || NoiseCutoffHz <= 0)
+                        return "The bandwidth cutoff must be positive (>= Nyquist means white).";
+                    return null;
+
+                case SignalRecipeKind.Harmonic:
+                {
+                    if (HarmonicAmps == null || HarmonicPhasesDeg == null
+                        || HarmonicAmps.Length != HarmonicPhasesDeg.Length)
+                        return "The harmonic amplitudes and phases must be parallel lists.";
+                    if (HarmonicAmps.Length == 0)
+                        return "The harmonic editor needs at least the fundamental.";
+                    if (HarmonicAmps.Length > 512)
+                        return "The editor holds at most 512 harmonics.";
+                    if (HarmonicFundamentalHz <= 0 || HarmonicFundamentalHz >= nyquist)
+                        return "The fundamental must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
+                    double highest = (double)HarmonicAmps.Length * HarmonicFundamentalHz;
+                    if (highest >= nyquist)
+                        return "Harmonic " + HarmonicAmps.Length + " lands at " + highest.ToString("0.##") +
+                               " Hz - above Nyquist (" + nyquist.ToString("0.##") + " Hz); lower the fundamental or the count.";
+                    return null;
+                }
 
                 case SignalRecipeKind.Pulse:
                     if (PulsePeriodSec <= 0) return "The pulse period must be positive.";
@@ -748,6 +865,44 @@ namespace Enf.OcsFFT.Core.Signals
                         ? WaveformLibrary.Build(recipe.LibraryName, recipe.LibraryPoints)
                         : WaveformLibrary.BuildExpression(recipe.LibraryExpression, recipe.LibraryPoints);
                     return new ArbitrarySignal(table, recipe.SampleRateHz, true);
+                }
+
+                case SignalRecipeKind.Prbs:
+                    return new PrbsGenerator(recipe.SampleRateHz, recipe.PrbsBitRateHz,
+                        recipe.PrbsOrder, recipe.PrbsSeed);
+
+                case SignalRecipeKind.NoiseBand:
+                {
+                    // ONE noise engine: the existing seeded Gaussian generator.
+                    // The bandwidth knob is the one-pole wrapper; >= Nyquist
+                    // is the full band - the bare generator, no wrapper.
+                    var white = new SignalGenerator(recipe.SampleRateHz, new Tone[0],
+                        recipe.NoiseRms, 0, recipe.Seed);
+                    if (recipe.NoiseCutoffHz < recipe.SampleRateHz / 2)
+                    {
+                        return new FilteredSource(white, recipe.NoiseCutoffHz);
+                    }
+                    return white;
+                }
+
+                case SignalRecipeKind.Harmonic:
+                {
+                    // ONE ENGINE: a harmonic recipe IS a structured Tones
+                    // recipe (frequency = k*f0) - build it and recurse.
+                    var tones = new SignalRecipe();
+                    tones.Kind = SignalRecipeKind.Tones;
+                    tones.SampleRateHz = recipe.SampleRateHz;
+                    tones.Seed = recipe.Seed;
+                    for (int k = 0; k < recipe.HarmonicAmps.Length; k++)
+                    {
+                        tones.Tones.Add(new ToneRecipe
+                        {
+                            FrequencyHz = (k + 1) * recipe.HarmonicFundamentalHz,
+                            Amplitude = recipe.HarmonicAmps[k],
+                            PhaseDeg = recipe.HarmonicPhasesDeg[k]
+                        });
+                    }
+                    return Create(tones);
                 }
 
                 case SignalRecipeKind.Pwm:

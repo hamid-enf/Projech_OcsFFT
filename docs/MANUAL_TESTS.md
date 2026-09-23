@@ -1,4 +1,4 @@
-# ENF OcsFFT — Manual Test Protocol
+﻿# ENF OcsFFT — Manual Test Protocol
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -13,7 +13,20 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R162c (E4.7 maintenance — the faster self-test)
+## Current card — R163 (E4.7 PRBS + bandwidth noise + the harmonic editor)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1879/0**" (33 new checks: 14 PRBS, 7 filter, 3 noise, 9 harmonic/recipe — the PRBS periods/balance/bit-pins, the one-pole step + tail physics, the noise determinism/band, the harmonic formula/LCM/one-engine pins, the round-trips + refusals) |
+| 2 | Signal Lab → kind combo → **PRBS (PN3..PN32)** → defaults (PN7, 1000000 bit/s, seed 127) → Build/Preview | A 0/1 square-ish random stream previews; the status bar reads `PRBS PN7 @ 1000000 bit/s @ 48000 Hz` |
+| 3 | PRBS panel → Bit rate 24000 (or more) | The honest validation message (bit rate must be > 0 and below Nyquist) — no silent fallback |
+| 4 | Kind combo → **Noise (bandwidth)** → RMS 0.1, Bandwidth 480, Seed 42 → Preview | A visibly SLOWED noise previews; status reads `Noise 0.1 RMS / 480 Hz bw @ 48000 Hz` |
+| 5 | Same panel → Bandwidth 24000 (= fs/2) | Status flips to `Noise 0.1 RMS / white @ 48000 Hz` — the bare generator, no filter |
+| 6 | Kind combo → **Harmonic editor** → Fundamental 100, lines `1, 0` and `0.5, 90` → Preview | Status reads `Harmonics 2 @ 100 Hz @ 48000 Hz`; the preview is the two-tone sum (sample-exact the Tones engine) |
+| 7 | Harmonic panel → 25 lines at fundamental 1000 | The honest refusal (harmonic 25 lands at 25000 Hz — above Nyquist) |
+| 8 | Build each of the three, save the session/recipe, reload it | All fields survive (order/bit rate/seed; RMS/cutoff/seed; fundamental + the harmonic lines) |
+
+## Previous card — R162c (E4.7 maintenance — the faster self-test)
 
 | # | Action | Expected |
 |---|--------|----------|
