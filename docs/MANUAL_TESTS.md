@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R163 (E4.7 PRBS + bandwidth noise + the harmonic editor)
+## Current card — R164 (E4.7 the serial dashboard — name=value frames onto the workbench charts)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1899/0**" (19 new checks: the frame dashboard — parse/counters, chunk continuity, the terminator rules, the honest refusals incl. NaN/Infinity, the drop-oldest ring, the 7-channel cap, first-seen order, non-ASCII, Clear, the construction guards) |
+| 2 | View menu → **Serial Dashboard — name=value frames…** | The window opens: the chart, an empty channel list, "no frames yet" |
+| 3 | Connect (a loopback pair works), then send frames from the other side: `temp=23.5,hum=55` + newline, repeat with changing values | Two live chart lines grow; the channel list reads `line 1   temp = 23.5   (n samples)` / `line 2   hum = 55   (n samples)` in FIRST-SEEN order |
+| 4 | Send a garbage line (`hello`) and a NaN line (`x=NaN`) | The chart is unaffected; the counter line shows frames/pairs skipped — nothing silently accepted |
+| 5 | Send frames with more than 7 distinct names | Lines 1..7 chart; the 8th+ names list as `(no line)` and the "pairs refused (cap 7)" counter grows — the cap is honest |
+| 6 | Press **Clear** | Channels, chart and every counter reset |
+
+## Previous card — R163 (E4.7 PRBS + bandwidth noise + the harmonic editor)
 
 | # | Action | Expected |
 |---|--------|----------|

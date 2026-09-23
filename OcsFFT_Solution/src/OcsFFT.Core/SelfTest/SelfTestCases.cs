@@ -3083,14 +3083,15 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Instrument catalogue.
             // --------------------------------------------------------------
-            // R122b/R128/R131/R136/R138/R142/R145/R149/R150: the catalogue
-            // grew 9 -> 10 (Power Profiler) -> 11 (AC Power Analyzer) -> 12
-            // (3-Phase & Efficiency) -> 13 (Motor Analyzer) -> 14 (CAN
-            // Analyzer) -> 15 (Lab Player) -> 16 (Audio Analyzer) -> 17
-            // (Static I/O) — the rail, the menu and the soak tests all
-            // iterate dynamically; this count is the only pinned
-            // expectation (grep it whenever a registry grows — catch #25).
-            SelfTest.CheckEqual(17, WorkbenchInstruments.All.Length, "instrument catalogue has 17 entries");
+            // R122b/R128/R131/R136/R138/R142/R145/R149/R150/R164: the
+            // catalogue grew 9 -> 10 (Power Profiler) -> 11 (AC Power
+            // Analyzer) -> 12 (3-Phase & Efficiency) -> 13 (Motor Analyzer)
+            // -> 14 (CAN Analyzer) -> 15 (Lab Player) -> 16 (Audio Analyzer)
+            // -> 17 (Static I/O) -> 18 (Serial Dashboard, C2) — the rail,
+            // the menu and the soak tests all iterate dynamically; this
+            // count is the only pinned expectation (grep it whenever a
+            // registry grows — catch #25).
+            SelfTest.CheckEqual(18, WorkbenchInstruments.All.Length, "instrument catalogue has 18 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -15749,6 +15750,188 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+
+    // ====================================================================
+    // E4.7 (R164, gap C2): the FRAME DASHBOARD — name=value frames from
+    // the console's RX stream become named live channels for the
+    // workbench charts (the Serial Studio gap, on OUR chart stack). The
+    // engine is the SerialLineTap's SIBLING: the same line rules
+    // (terminator pairs collapse across chunks, partial lines held, a
+    // non-ASCII byte kills the line, every drop counted) generalized to
+    // name=value pairs — comma-separated, whitespace tolerated,
+    // InvariantCulture doubles, NaN/Infinity REJECTED (the R163 lesson),
+    // duplicate name in a frame -> LAST wins, every comma segment is a
+    // pair attempt, a frame with >= 1 good pair survives with its bad
+    // pairs counted, channels are first-seen-ordered independent
+    // drop-oldest rings, and the maxChannels cap is honest (refused
+    // pairs are counted, never silently dropped). Pinned by
+    // mirror_r164.py (17/17, written FIRST — and it caught SIX of its
+    // own fixture bugs before any C# existed: cumulative counter
+    // arithmetic x3, the \r\n\r\n phantom-empty-line assumption, the
+    // no-'='-segment-is-a-pair-attempt rule, and 1e400 overflowing to
+    // infinity on BOTH engines).
+    // ====================================================================
+
+    internal static class FrameDashboardTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The frame dashboard - name=value channels (E4.7)");
+
+            var d = new FrameDashboard(1024, 8);
+            d.Feed(Ascii("temp=23.5,pressure=1013.25\n"));
+            double tempLast, pressureLast;
+            bool tempHas = d.TryGetLast("temp", out tempLast);
+            bool pressureHas = d.TryGetLast("pressure", out pressureLast);
+            string[] names1 = d.ChannelNames();
+            SelfTest.Check(names1.Length == 2 && names1[0] == "temp" && names1[1] == "pressure"
+                && tempHas && tempLast == 23.5 && pressureHas && pressureLast == 1013.25
+                && d.Count("temp") == 1,
+                "frame parse: two channels in FIRST-SEEN order with the exact values and TryGetLast");
+
+            SelfTest.Check(d.FramesParsed == 1 && d.FramesSkipped == 0 && d.PairsParsed == 2
+                && d.PairsSkipped == 0 && d.BytesFed == 27,
+                "counters: one frame, two pairs, nothing skipped, every byte accounted");
+
+            d.Feed(Ascii("temp=24.0\n"));
+            SelfTest.Check(d.Count("temp") == 2 && d.Count("pressure") == 1
+                && Same(d.Samples("temp"), new double[] { 23.5, 24.0 }),
+                "independent growth: a frame not naming pressure does not grow it (channels count samples independently)");
+
+            d.Feed(Ascii("temp=30,temp=31\n"));
+            SelfTest.Check(d.TryGetLast("temp", out tempLast) && tempLast == 31
+                && d.Count("temp") == 3 && d.PairsParsed == 5,
+                "duplicate name in one frame: LAST wins, both pairs counted (cumulative 2+1+2)");
+
+            d.Feed(Ascii("  hum = 55.5 ,  co2 = 800  \r\n"));
+            double humLast, co2Last;
+            string[] names2 = d.ChannelNames();
+            SelfTest.Check(names2.Length == 4 && names2[2] == "hum" && names2[3] == "co2"
+                && d.TryGetLast("hum", out humLast) && humLast == 55.5
+                && d.TryGetLast("co2", out co2Last) && co2Last == 800.0,
+                "whitespace tolerance around names and values (and \\r\\n = ONE terminator)");
+
+            // chunk continuity: five arbitrary cuts == one feed
+            var one = new FrameDashboard(64, 8);
+            one.Feed(Ascii("a=1,b=2.5,c=-3\nd=4e2\n"));
+            var split = new FrameDashboard(64, 8);
+            split.Feed(Ascii("a=1,b"));
+            split.Feed(Ascii("=2.5,c=-3"));
+            split.Feed(Ascii("\nd"));
+            split.Feed(Ascii("=4e2"));
+            split.Feed(Ascii("\n"));
+            string[] oneNames = one.ChannelNames();
+            bool allSame = oneNames.Length == split.ChannelNames().Length;
+            for (int i = 0; allSame && i < oneNames.Length; i++)
+            {
+                allSame = oneNames[i] == split.ChannelNames()[i]
+                    && one.Samples(oneNames[i]).SequenceEqual(split.Samples(oneNames[i]));
+            }
+            SelfTest.Check(allSame && one.FramesParsed == split.FramesParsed
+                && one.PairsParsed == split.PairsParsed,
+                "chunk continuity: five arbitrary cuts == one feed (channels, values, counters)");
+
+            var cr = new FrameDashboard(64, 8);
+            cr.Feed(Ascii("x=1\r"));
+            cr.Feed(Ascii("\ny=2\r\n"));
+            SelfTest.Check(cr.ChannelNames().Length == 2 && cr.FramesParsed == 2 && cr.FramesSkipped == 0,
+                "terminators: a lone \\r ends a line; \\r\\n split across chunks is ONE terminator");
+
+            var blank = new FrameDashboard(64, 8);
+            blank.Feed(Ascii("a=1\n\n\nb=2\r\n\r\n"));
+            SelfTest.Check(blank.FramesParsed == 2 && blank.FramesSkipped == 2,
+                "empty lines are skipped AND counted; \\r\\n\\r\\n collapses to NOTHING (no phantom empty line)");
+
+            var bad = new FrameDashboard(64, 8);
+            bad.Feed(Ascii("hello\n"));
+            bad.Feed(Ascii("a=xx,b=2\n"));
+            bad.Feed(Ascii("a=NaN,b=1e400\n"));   // 1e400 overflows to Infinity on BOTH engines -> refused
+            bad.Feed(Ascii("=5\n"));
+            bad.Feed(Ascii("a=\n"));
+            bad.Feed(Ascii("a=1=2\n"));
+            double badB;
+            SelfTest.Check(bad.FramesParsed == 1 && bad.FramesSkipped == 5
+                && bad.PairsParsed == 1 && bad.PairsSkipped == 7
+                && bad.TryGetLast("b", out badB) && badB == 2.0,
+                "garbage lines skipped; a frame with >= 1 good pair survives; every comma SEGMENT is a pair attempt (a no-'=' segment counts)");
+
+            var fin = new FrameDashboard(64, 8);
+            fin.Feed(Ascii("nan=NaN,inf=Infinity,minus_inf=-Infinity,ok=1e3,neg=-7\n"));
+            string[] finNames = fin.ChannelNames();
+            double okLast, negLast;
+            SelfTest.Check(fin.PairsParsed == 2 && fin.PairsSkipped == 3
+                && finNames.Length == 2 && finNames[0] == "ok" && finNames[1] == "neg"
+                && fin.TryGetLast("ok", out okLast) && okLast == 1000.0
+                && fin.TryGetLast("neg", out negLast) && negLast == -7.0,
+                "non-finite values refused (NaN, +Inf, -Inf) while 1e3 and negatives parse");
+
+            var ring = new FrameDashboard(4, 8);
+            ring.Feed(Ascii("v=1\nv=2\nv=3\nv=4\nv=5\nv=6\nv=7\nv=8\nv=9\nv=10\n"));
+            SelfTest.Check(ring.Count("v") == 4
+                && Same(ring.Samples("v"), new double[] { 7, 8, 9, 10 })
+                && ring.ValuesDropped == 6,
+                "drop-oldest ring: capacity 4 keeps the NEWEST 4, drops counted");
+
+            var cap = new FrameDashboard(64, 2);
+            cap.Feed(Ascii("a=1,b=2,c=3\n"));    // c: no slot left
+            cap.Feed(Ascii("a=10,c=30\n"));      // c refused AGAIN; a keeps updating
+            cap.Feed(Ascii("c=40\n"));           // refused-only frame: understood (parsed), landing refused
+            double capA, capB;
+            SelfTest.Check(cap.ChannelNames().Length == 2 && cap.PairsRefused == 3
+                && cap.TryGetLast("a", out capA) && capA == 10.0
+                && cap.TryGetLast("b", out capB) && capB == 2.0
+                && cap.FramesParsed == 3 && cap.FramesSkipped == 0,
+                "maxChannels: the third name refused and COUNTED (the chart has 7 lines - the cap is honest); existing channels keep updating");
+
+            var ordr = new FrameDashboard(64, 8);
+            ordr.Feed(Ascii("z=1,m=2\n"));
+            ordr.Feed(Ascii("m=3,a=4\n"));
+            string[] ordrNames = ordr.ChannelNames();
+            SelfTest.Check(ordrNames.Length == 3 && ordrNames[0] == "z" && ordrNames[1] == "m" && ordrNames[2] == "a",
+                "first-seen order is stable when later frames reorder the names");
+
+            var nasc = new FrameDashboard(64, 8);
+            nasc.Feed(new byte[] { 116, 194, 176, 61, 53, 10 });   // "t" 0xC2 0xB0 "=" "5" "\n" (UTF-8 degree sign)
+            SelfTest.Check(nasc.FramesSkipped == 1 && nasc.ChannelNames().Length == 0,
+                "a non-ASCII byte invalidates the WHOLE line (skipped, counted)");
+
+            var unk = new FrameDashboard(64, 8);
+            double ghost;
+            SelfTest.Check(unk.Count("ghost") == 0 && unk.Samples("ghost").Length == 0
+                && !unk.TryGetLast("ghost", out ghost),
+                "an unknown channel reads as empty (count 0, no samples, TryGetLast false)");
+
+            var clr = new FrameDashboard(4, 8);
+            clr.Feed(Ascii("k=1\n"));
+            clr.Clear();
+            SelfTest.Check(clr.ChannelNames().Length == 0 && clr.FramesParsed == 0 && clr.BytesFed == 0
+                && clr.PairsRefused == 0 && clr.ValuesDropped == 0,
+                "Clear: channels and every counter reset");
+
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { new FrameDashboard(0, 8); }, "construction: history < 1 refused");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { new FrameDashboard(64, 0); }, "construction: maxChannels 0 refused");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { new FrameDashboard(64, 65); }, "construction: maxChannels 65 refused");
+        }
+
+        private static byte[] Ascii(string text)
+        {
+            return Encoding.ASCII.GetBytes(text);
+        }
+
+        private static bool Same(double[] a, double[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+    }
 
     // ====================================================================
     // E4.7 (R163): PRBS (G7) + BANDWIDTH-ADJUSTABLE NOISE (G8) + THE

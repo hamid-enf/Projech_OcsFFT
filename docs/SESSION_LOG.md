@@ -3645,6 +3645,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Battery:** static_checks 38/38 · struct_scan 192 · verify71 green (tag -> R163c) · check count **1694** unchanged (expected **1880/0**).
 
+---
+
+## Session 3.238 — 2026-09-23 — "R164: the dashboard is a tap, not a detour"
+
+**ENF's machine:** green **1880/0** on R163c — the arithmetic closed (1846 + 34), and the R163/R163a/R163b/R163c chain stood. "خب اکی ادامه" — on to R164.
+
+**R164 (C2) — the frame dashboard.** The scan gap: "live dashboards from parsed name=value frames" (Serial Studio, SerialPortTool); the scan's own differentiator #5: "console dashboards riding the existing capture/chart stack". The design fell out of the repo's own history: the SerialLineTap (stage 4.8) already pinned the RX line rules — R164 is its SIBLING (the same terminators, chunk continuity, non-ASCII rejection, counted drops), generalized from one-number-per-line to name=value pairs, fed from the SAME SerialTapHub tap (a view, never a detour), drawn on the same SimpleLineChart as the scope, on the same workbench rail (the catalogue 17 -> 18 per the catch-#25 protocol). The UI window owns NO parser and NO buffer — a 5 Hz snapshot pull; fs = 1.0 because a dashboard has no sample rate to invent (X = the sample index).
+
+**Mirror-first, 17/17** — and the mirror caught SIX of its own fixture bugs before any C# existed: cumulative counter arithmetic ×3 (the counters do not reset between checks!), the \r\n\r\n phantom-empty-line assumption (the pair rule collapses it to nothing), the no-'='-segment-is-a-pair-attempt rule (a garbage line counts its segment as a skipped pair), and 1e400 overflowing to Infinity on BOTH engines (.NET double.TryParse returns +Infinity on overflow — caught by the non-finite guard exactly like Python's float). The design decision the mirror forced into the open: a frame whose only pair is REFUSED by the channel cap is still "parsed" (FramesParsed counts the parse, PairsRefused the landing) — the counters tell the full story.
+
+**Battery:** mirror_r164 17/17 · static_checks 38/38 (one self-caught XAML trap: a dashed underline inside an XML comment is illegal '--' — the header convention is '····') · struct_scan **194** (+2 files) · verify71 green (tag -> R164) · check count **1713** (expected **1899/0**).
+
 **Next session should**
 1. R164 — the console (C2), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
 

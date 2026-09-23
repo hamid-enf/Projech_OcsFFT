@@ -28,6 +28,7 @@ namespace Enf.OcsFFT.Core
     public static class WorkbenchInstruments
     {
         public const string Console = "console";
+        public const string Dashboard = "dashboard";
         public const string SignalLab = "signal-lab";
         public const string ArbEditor = "arb-editor";
         public const string Oscilloscope = "oscilloscope";
@@ -62,6 +63,7 @@ namespace Enf.OcsFFT.Core
         public static readonly Instrument[] All =
         {
             new Instrument(Console, "Serial Console"),
+            new Instrument(Dashboard, "Serial Dashboard"),
             new Instrument(SignalLab, "Signal Lab"),
             new Instrument(ArbEditor, "Arb Waveform Editor"),
             new Instrument(Oscilloscope, "Oscilloscope CH1..CH4"),

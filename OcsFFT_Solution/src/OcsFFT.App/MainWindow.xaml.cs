@@ -960,6 +960,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.LogicAnalyzerWindow(profile);
                 case WorkbenchInstruments.TestSequences:
                     return new Enf.OcsFFT.App.Views.TestSequenceWindow();
+                case WorkbenchInstruments.Dashboard:
+                    return new Enf.OcsFFT.App.Views.DashboardWindow();
                 case WorkbenchInstruments.PowerProfiler:
                     return new Enf.OcsFFT.App.Views.PowerProfilerWindow();
                 case WorkbenchInstruments.AcPower:
@@ -1016,6 +1018,13 @@ namespace Enf.OcsFFT.App
 
         private ScpiConsoleWindow _scpiConsole;
         private Window _scpiConsoleScope;
+
+        private void OnDashboard(object sender, RoutedEventArgs e)
+        {
+            // R164 (C2): name=value frames from the console RX stream as
+            // live workbench charts (the Serial Studio gap, our stack).
+            ShowInstrument(WorkbenchInstruments.Dashboard);
+        }
 
         private void OnScpiConsole(object sender, RoutedEventArgs e)
         {

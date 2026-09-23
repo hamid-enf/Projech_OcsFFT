@@ -28,6 +28,12 @@ namespace Enf.OcsFFT.App.Services
         /// <summary>One unsigned hex value per line ("0x1A", "FF").</summary>
         public static readonly SerialLineTap Hex = new SerialLineTap(SerialTapMode.HexLine, 65536);
 
+        /// <summary>R164 (C2): the frame dashboard — name=value frames
+        /// ("temp=23.5,hum=55\n") become named live channels for the
+        /// dashboard window. 7 channels = the chart's 7 lines (the cap is
+        /// honest, never silent); 4096 samples of history per channel.</summary>
+        public static readonly FrameDashboard Dashboard = new FrameDashboard(4096, 7);
+
         /// <summary>
         /// Feed RX chunks from the console (both parsers; TX and local
         /// text chunks are ignored — a tap must never see our own output).
@@ -44,6 +50,7 @@ namespace Enf.OcsFFT.App.Services
                 }
                 Text.Feed(chunk.Data);
                 Hex.Feed(chunk.Data);
+                Dashboard.Feed(chunk.Data);
             }
         }
 
@@ -52,6 +59,7 @@ namespace Enf.OcsFFT.App.Services
         {
             Text.Clear();
             Hex.Clear();
+            Dashboard.Clear();
         }
     }
 }
