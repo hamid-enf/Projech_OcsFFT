@@ -13,15 +13,12 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R159 (E4.7 sequence + burst: one playlist engine)
+## Current card — R159a (E4.7 sequence + burst — the cross-window name fix)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1752**/0" (23 new checks: the two-step playlist windows + loop, the repeats budget, reset-on-re-entry (table-exact), exact wait idles, the JUMP(target, times) 5,5,5,10 pattern, the short-return early end (never padded), the no-progress throw, chunk continuity, the burst windows + count honored + exact idles + per-burst restart (table-exact), 7 honest refusals incl. the burst-count pin 1..1,000,000, recipe round-trip + describe goldens + validate rejections + factory + the recipe-path burst integration) |
-| 2 | Workbench → Signal Lab → Kind = **Burst (N-cycle gate)** → Signal 1000, length 0.05, Period 0.2, count 5, Idle 0 → **Preview** | The burst panel's six fields; the preview shows 5 gated bursts of 1 kHz (0.05 s each, every 0.2 s) then rest |
-| 3 | Kind = **Sequence (steps)** (default lines `0.05, 1, 1000` / `0.05, 1, 2000`) → **Preview** | The two-tone playlist: 1 kHz for 50 ms, then 2 kHz, looping |
-| 4 | Edit the lines to `0.02, 3, 500` → **Preview** | The step repeats 3× seamlessly (one continuous 500 Hz tone for 60 ms) |
-| 5 | Burst count → `0` → **Preview** | The honest refusal (count must be 1..1,000,000 — the instrument anchor) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1752**/0" (the count is unchanged from R159 — the failed build never ran the suite. The R159a catch: `HintText` — a name from the FFT ANALYZER window — was assigned in the Signal Lab's code-behind (CS0103 ×2), and one unused `const fs` warning (the test class went fully table-driven). Both fixed; the lab's established channel is `UpdateStatus`) |
+| 2–5 | The R159 UI steps stand (Burst panel, Sequence panel, seamless repeats, the count-0 refusal) | As written on the R159 card |
 
 ## Previous card — R158a (E4.7 spectrum markers — the delta check reads the fixture)
 

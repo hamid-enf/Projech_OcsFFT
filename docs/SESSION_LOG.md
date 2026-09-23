@@ -3461,6 +3461,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.226 — 2026-09-23 — "R159a: a name that crossed windows"
+
+**ENF's build:** CS0103 ×2 — `HintText` does not exist — in SignalLabWindow.xaml.cs (lines 249/251) + CS0219 (unused `fs` in the new test class).
+
+**Root cause — the compiler-only class, third instance (R88, R155a, now R159a).** `HintText` is a real element — of the FFT ANALYZER window; my R159 patch #9 (ApplyRecipeToForm's sequence branch) used it inside the Signal Lab, where no such element exists. The lab's established status channel is `UpdateStatus` (line 1173). The name bled across windows in my head, and nothing in the sandbox can compile. The CS0219 was the harmless twin: the test class's `const fs` went unused the moment every exact check turned table-driven (the R158a rule).
+
+**Fix + the class guard, same round.** (1) The HintText block now calls `UpdateStatus(...)`. (2) The unused const removed. (3) Static check **#35 `check_xaml_codebehind_names`**: every UI-member assignment (`X.Text =` …) or event subscription (`X.Click +=`) in a `.xaml.cs` must target a name that is either an `x:Name` in the PAIRED XAML or a declaration in the .cs (typed fields/locals, `= new`, out/ref); dotted chain segments (lookbehind) and known framework statics (CompositionTarget, AppDomain, TaskScheduler, Application…) are exempt. Validated BOTH directions before promotion, the #34 discipline: zero false positives across all 185 files, and a synthetic probe catching exactly the three bogus references (HintText/Local2/GhostBox) while passing the legitimate ones (RealBox/Declared/AppDomain chain). The XAML↔code-behind boundary is now guarded in both directions: #22 (XAML→cs handlers), #35 (cs→XAML names).
+
+**Battery:** struct_scan 185 balanced · static_checks **35/35** (the new guard) · verify71 green (tag → R159a) · check count 1566 unchanged (an unused const, no checks touched). **Expected: 1752/0** (the R159 card's UI steps stand).
+
+**NEXT:** R160 — pulse/library.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

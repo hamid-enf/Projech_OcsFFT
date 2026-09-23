@@ -1243,6 +1243,61 @@ def check_out_params_assigned():
     return problems
 
 
+# framework static event receivers (chain heads like
+# CompositionTarget.Rendering +=) - not UI elements, allowed explicitly
+XAML_FRAMEWORK_STATICS = {"AppDomain", "TaskScheduler", "Application",
+                          "CompositionTarget", "Environment", "CurrentDomain",
+                          "Current", "Dispatcher", "MessageBox"}
+
+# UI-typical members whose assignment almost always targets a XAML element
+XAML_ASSIGN_MEMBERS = ("Text", "Visibility", "SelectedIndex", "IsEnabled",
+                       "IsChecked", "Content", "Header", "ItemsSource",
+                       "ToolTip", "Foreground", "Background")
+
+
+def check_xaml_codebehind_names():
+    # R159a: HintText - a name from the FFT ANALYZER window - was assigned
+    # in the Signal Lab's code-behind (CS0103 x2 on ENF's machine). The
+    # sandbox has no compiler; this is the textual guard for exactly that
+    # class: a UI-member assignment (or event subscription) in a .xaml.cs
+    # must target a name that is either an x:Name in the PAIRED XAML or a
+    # declaration in the .cs itself (field/local/out-ref). Chain segments
+    # (preceded by a dot) and known framework statics are exempt.
+    problems = []
+    for path in iter_files("OcsFFT_Solution", {".xaml"}):
+        cs_path = path + ".cs"
+        if not os.path.exists(cs_path):
+            continue
+        xtext = read_text(path).decode("utf-8-sig")
+        if 'x:Class="' not in xtext:
+            continue
+        ctext = read_text(cs_path).decode("utf-8-sig")
+        names = set(re.findall(r'x:Name="(\w+)"', xtext))
+        declared = set(re.findall(
+            r"\b(?:var|[\w.]+(?:<[^>]*>)?)\s+([A-Z]\w*)\s*[=;]", ctext))
+        declared |= set(re.findall(r"\b([A-Z]\w*)\s*=\s*new\b", ctext))
+        declared |= set(re.findall(r"\b(?:out|ref)\s+([A-Z]\w*)", ctext))
+        rel = os.path.relpath(path, ROOT)
+        for m in re.finditer(
+                r"(?<![\w.])([A-Z]\w*)\.(" + "|".join(XAML_ASSIGN_MEMBERS) +
+                r")\s*=(?!=)", ctext):
+            ident = m.group(1)
+            if ident not in names and ident not in declared:
+                problems.append("%s: '%s.%s =' targets no x:Name in the paired "
+                                "XAML and no declaration in the .cs (the R159a "
+                                "cross-window name class)"
+                                % (rel, ident, m.group(2)))
+        for m in re.finditer(r"(?<![\w.])([A-Z]\w*)\.(\w+)\s*\+=", ctext):
+            ident = m.group(1)
+            if ident in XAML_FRAMEWORK_STATICS:
+                continue
+            if ident not in names and ident not in declared:
+                problems.append("%s: '%s.%s +=' targets no x:Name in the paired "
+                                "XAML and no declaration in the .cs"
+                                % (rel, ident, m.group(2)))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1278,6 +1333,7 @@ CHECKS = [
     ("no splice-leak identifiers (EMD/DEG/INF)", check_splice_leaks),
     ("BuildInfo.Tag is HTML-safe plain text (R153a)", check_build_tag_html_safe),
     ("out params assigned before the first return (R155a)", check_out_params_assigned),
+    ("code-behind UI names resolve in the paired XAML (R159a)", check_xaml_codebehind_names),
 ]
 
 

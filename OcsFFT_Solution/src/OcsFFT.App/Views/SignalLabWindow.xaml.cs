@@ -246,9 +246,12 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
                     SeqStepsBox.Text = sb.ToString();
-                    if (dropped > 0 && HintText != null)
+                    if (dropped > 0)
                     {
-                        HintText.Text = dropped + " step(s) use non-tone recipes - shown as comments; the v1 editor saves tone steps only.";
+                        // R159a: HintText belongs to the FFT ANALYZER window -
+                        // this lab's channel is UpdateStatus (the name bled
+                        // across windows; caught by ENF's build + check #35).
+                        UpdateStatus(dropped + " step(s) use non-tone recipes - shown as comments; the v1 editor saves tone steps only.");
                     }
                     break;
                 }

@@ -14728,8 +14728,6 @@ VAL_ 300 Bbb 0 ""x"" ;
         {
             SelfTest.Section("Sequence + burst - the playlist engine (E4.7)");
 
-            const double fs = 10000;
-
             // ---- the two-step playlist ------------------------------------
             var twoStep = new SequenceSource(10000, new List<SequenceStep>
             {
