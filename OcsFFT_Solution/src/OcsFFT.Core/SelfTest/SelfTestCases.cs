@@ -4791,7 +4791,7 @@ namespace Enf.OcsFFT.Core
         }
 
         /// <summary>Idle-high bit stream: idle prefix, frames, idle suffix.</summary>
-        private static int[] StreamBits(int[] frames, int dataBits, string parity, int stopBits,
+        internal static int[] StreamBits(int[] frames, int dataBits, string parity, int stopBits,
             int idleBefore, int idleAfter)
         {
             var bits = new List<int>();
@@ -4808,7 +4808,7 @@ namespace Enf.OcsFFT.Core
         }
 
         /// <summary>Bits -> bus words: sample s carries bit floor(s / samplesPerBit).</summary>
-        private static uint[] BuildStream(int[] bits, double baud, double fs)
+        internal static uint[] BuildStream(int[] bits, double baud, double fs)
         {
             double spb = fs / baud;
             int total = (int)Math.Floor(bits.Length * spb);
@@ -4952,7 +4952,7 @@ namespace Enf.OcsFFT.Core
         }
 
         /// <summary>Write 0x01 + 'B' to 0x50, then read 0x7F back (NACK on the last byte).</summary>
-        private static uint[] TwoTransactions(int sclLane, int sdaLane, bool finalStop)
+        internal static uint[] TwoTransactions(int sclLane, int sdaLane, bool finalStop)
         {
             var seq = new List<uint>();
             AppendIdle(seq, sclLane, sdaLane, 10);
@@ -15332,6 +15332,172 @@ VAL_ 300 Bbb 0 ""x"" ;
             for (int i = 0; i < a.Length; i++) joined[i] = a[i];
             for (int i = 0; i < b.Length; i++) joined[a.Length + i] = b[i];
             return joined;
+        }
+    }
+
+
+    // ====================================================================
+    // E4.7 (R161): TRIGGER-ON-DECODE (L3) + CONSOLE CHECKSUMS (C1).
+    // L3: the decoded frame arms the trigger - DecodeTrigger.FindFirst
+    // decodes with the REAL decoder (the user's own DecoderConfig, no
+    // parallel decode), matches the address/byte row kind + the
+    // formatted value ("0x50", "0x50 W"/"0x50 R", UART "any"), honors
+    // fromSample, and converts the frame start to the sample index;
+    // the match then ARMS the WaveformRules edge engine. The decoders'
+    // outputs were already mirror-pinned (stages 6.2/6.3: "Hi" at
+    // 30/130 us, "0x50 W" at 16 us) - R161 pins the trigger ENGINE over
+    // those rows. C1: sum-8/XOR-8/CRC-16 appended to sent commands -
+    // the CRC delegates to the RTU decoder's Modbus.Crc16 (ONE engine,
+    // the 0x4B37 anchor). Mirror-first (mirror_r161.py, 20/20) - and
+    // the mirror caught ONE fixture bug while arming the composition:
+    // the engine's window rule seeds the scan with the state AT i0 (a
+    // crossing AT i0 is not re-detected), so arming from the match
+    // sample 30 finds the 0x48 b3->b4 data-bit edge at 80, while
+    // arming ONE SAMPLE EARLY (29) catches the START BIT itself - and
+    // the first hand-written golden said 50 (a wrong mental bit pattern
+    // for 0x48 - compute, never hand-write).
+    // ====================================================================
+
+    internal static class TriggerDecodeChecksumTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Trigger-on-decode + console checksums (E4.7)");
+
+            // ---- C1: the console checksums ------------------------------
+            byte[] std = BytesOf("123456789");
+            byte[] meas = BytesOf("MEAS?");
+            SelfTest.Check(CommandChecksum.Compute(std, CommandChecksumKind.Crc16) == 0x4B37,
+                "checksum: CRC-16/MODBUS anchor - '123456789' -> 0x4B37 (delegated to the RTU decoder's CRC - ONE engine)");
+            SelfTest.Check(CommandChecksum.Compute(std, CommandChecksumKind.Sum8) == 0xDD
+                && CommandChecksum.Compute(std, CommandChecksumKind.Xor8) == 0x31,
+                "checksum: sum-8 -> 0xDD and XOR-8 -> 0x31 of '123456789' (computed by the mirror, never hand-written)");
+            SelfTest.Check(CommandChecksum.Compute(new byte[0], CommandChecksumKind.Sum8) == 0
+                && CommandChecksum.Compute(new byte[0], CommandChecksumKind.Xor8) == 0
+                && CommandChecksum.Compute(new byte[0], CommandChecksumKind.Crc16) == 0xFFFF,
+                "checksum: the empty payload's honest identities (sum 0, xor 0, CRC 0xFFFF - the init survives)");
+            SelfTest.Check(CommandChecksum.ChecksumHex(meas, CommandChecksumKind.Sum8) == "65"
+                && CommandChecksum.ChecksumHex(meas, CommandChecksumKind.Xor8) == "25"
+                && CommandChecksum.ChecksumHex(meas, CommandChecksumKind.Crc16) == "F631",
+                "checksum: formats - sum/xor as 2 uppercase hex digits, CRC-16 as 4");
+            SelfTest.Check(CommandChecksum.AppendTo("MEAS?", meas, CommandChecksumKind.Xor8) == "MEAS? 25"
+                && CommandChecksum.AppendTo("MEAS?", meas, CommandChecksumKind.Crc16) == "MEAS? F631"
+                && CommandChecksum.AppendTo("MEAS?", meas, CommandChecksumKind.None) == "MEAS?",
+                "checksum: AppendTo - text + ' ' + hex; None returns the text unchanged");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { CommandChecksum.AppendTo("x", new byte[0], CommandChecksumKind.Xor8); },
+                "checksum: an empty payload has nothing to checksum - refused, never a silent append");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            { CommandChecksum.Compute(meas, (CommandChecksumKind)99); },
+                "checksum: an undefined kind refused");
+            SelfTest.CheckThrows<ArgumentNullException>(delegate
+            { CommandChecksum.Compute(null, CommandChecksumKind.Sum8); },
+                "checksum: a null payload refused");
+
+            // ---- L3: trigger-on-decode, UART -----------------------------
+            const double fs = 1000000.0;
+            uint[] hi = UartTests.BuildStream(
+                UartTests.StreamBits(new[] { 0x48, 0x69 }, 8, "none", 1, 3, 2), 100000.0, fs);
+            var uartCapture = new LogicCapture(hi, fs, 10);
+            var uartConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            uartConfig.MapPin("rx", 0);
+            uartConfig.SetOption("baud", "100000");
+
+            DecodeTriggerMatch hit = DecodeTrigger.FindFirst(uartCapture, uartConfig,
+                DecodeTriggerProtocol.UartByte, "0x48", 0);
+            SelfTest.Check(hit != null && hit.SampleIndex == 30 && hit.TimeSeconds == 30e-6
+                && hit.FrameText == "0x48 'H'",
+                "trigger UART: byte 0x48 -> sample 30, frame \"0x48 'H'\" (the pinned 6.2 fixture)");
+            hit = DecodeTrigger.FindFirst(uartCapture, uartConfig, DecodeTriggerProtocol.UartByte, "0x69", 0);
+            SelfTest.Check(hit != null && hit.SampleIndex == 130 && hit.FrameText == "0x69 'i'",
+                "trigger UART: byte 0x69 -> sample 130");
+            hit = DecodeTrigger.FindFirst(uartCapture, uartConfig, DecodeTriggerProtocol.UartByte, "any", 0);
+            SelfTest.Check(hit != null && hit.SampleIndex == 30,
+                "trigger UART: 'any' -> the first byte frame (30)");
+            hit = DecodeTrigger.FindFirst(uartCapture, uartConfig, DecodeTriggerProtocol.UartByte, "any", 50);
+            SelfTest.Check(hit != null && hit.SampleIndex == 130,
+                "trigger UART: fromSample 50 skips the 0x48 frame -> 130 (the holdoff)");
+            SelfTest.Check(DecodeTrigger.FindFirst(uartCapture, uartConfig,
+                DecodeTriggerProtocol.UartByte, "any", 131) == null,
+                "trigger UART: fromSample 131 (past both frames) -> no match");
+            SelfTest.Check(DecodeTrigger.FindFirst(uartCapture, uartConfig,
+                DecodeTriggerProtocol.UartByte, "0x55", 0) == null,
+                "trigger UART: a byte not on the wire (0x55) -> no match");
+            hit = DecodeTrigger.FindFirst(uartCapture, uartConfig, DecodeTriggerProtocol.UartByte, "0X48", 0);
+            DecodeTriggerMatch hit2 = DecodeTrigger.FindFirst(uartCapture, uartConfig,
+                DecodeTriggerProtocol.UartByte, "48", 0);
+            SelfTest.Check(hit != null && hit.SampleIndex == 30 && hit2 != null && hit2.SampleIndex == 30,
+                "trigger UART: case/format-insensitive value ('0X48', '48') -> 30");
+
+            // ---- L3: trigger-on-decode, I2C ------------------------------
+            uint[] bus = I2cTests.TwoTransactions(0, 1, true);
+            var i2cCapture = new LogicCapture(bus, fs, 10);
+            var i2cConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            i2cConfig.MapPin("scl", 0);
+            i2cConfig.MapPin("sda", 1);
+
+            hit = DecodeTrigger.FindFirst(i2cCapture, i2cConfig, DecodeTriggerProtocol.I2cAddress, "0x50", 0);
+            SelfTest.Check(hit != null && hit.SampleIndex == 16 && hit.TimeSeconds == 16e-6
+                && hit.FrameText == "0x50 W \u00B7 ACK",
+                "trigger I2C: address 0x50 (no qualifier) -> the W row at sample 16 (the pinned 6.3 fixture)");
+            hit = DecodeTrigger.FindFirst(i2cCapture, i2cConfig, DecodeTriggerProtocol.I2cAddress, "0x50 W", 0);
+            SelfTest.Check(hit != null && hit.SampleIndex == 16,
+                "trigger I2C: '0x50 W' -> the same row (16)");
+            hit = DecodeTrigger.FindFirst(i2cCapture, i2cConfig, DecodeTriggerProtocol.I2cAddress, "0x50 R", 0);
+            SelfTest.Check(hit != null && hit.SampleIndex > 97
+                && hit.FrameText == "0x50 R \u00B7 ACK"
+                && hit.SampleIndex == (int)Math.Floor(hit.TimeSeconds * fs + 0.5),
+                "trigger I2C: '0x50 R' -> the READ row (the qualifier filters; after the write transaction's end at 97 us)");
+            SelfTest.Check(DecodeTrigger.FindFirst(i2cCapture, i2cConfig,
+                DecodeTriggerProtocol.I2cAddress, "0x01", 0) == null,
+                "trigger I2C: a DATA byte's text (0x01) never matches - the kind filter (address rows only)");
+            SelfTest.Check(DecodeTrigger.FindFirst(i2cCapture, i2cConfig,
+                DecodeTriggerProtocol.I2cAddress, "0x51", 0) == null,
+                "trigger I2C: an absent address (0x51) -> no match");
+            SelfTest.Check(DecodeTrigger.FindFirst(i2cCapture,
+                new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig(),
+                DecodeTriggerProtocol.I2cAddress, "0x50", 0) == null,
+                "trigger: a decode that errors (unmapped pins) is NO MATCH, never a throw (the decoder rule)");
+
+            // ---- L3: the honest refusals ----------------------------------
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { DecodeTrigger.FindFirst(i2cCapture, i2cConfig, DecodeTriggerProtocol.I2cAddress, "0x80", 0); },
+                "trigger: an I2C address above 7 bits refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { DecodeTrigger.FindFirst(uartCapture, uartConfig, DecodeTriggerProtocol.UartByte, "0x100", 0); },
+                "trigger: a UART value above a byte refused");
+            SelfTest.CheckThrows<FormatException>(delegate
+            { DecodeTrigger.FindFirst(i2cCapture, i2cConfig, DecodeTriggerProtocol.I2cAddress, "zz", 0); },
+                "trigger: bad hex refused");
+            SelfTest.CheckThrows<FormatException>(delegate
+            { DecodeTrigger.FindFirst(i2cCapture, i2cConfig, DecodeTriggerProtocol.I2cAddress, "0x50 X", 0); },
+                "trigger: a bad qualifier refused (W or R)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { DecodeTrigger.FindFirst(uartCapture, uartConfig, DecodeTriggerProtocol.UartByte, "0x48", -1); },
+                "trigger: a negative fromSample refused");
+
+            // ---- the composition: the match ARMS the edge engine ---------
+            var lane = new double[uartCapture.SampleCount];
+            for (int i = 0; i < lane.Length; i++) lane[i] = uartCapture.Level(0, i);
+            var edgeRule = new WaveformRule
+            {
+                Kind = WaveformRuleKind.Edge,
+                Level = 0.5,
+                Hysteresis = 0,
+                Rising = false
+            };
+            WaveformMatch fromMatch = WaveformRules.FindFirst(lane, fs, edgeRule, 30, lane.Length - 1);
+            WaveformMatch fromEarly = WaveformRules.FindFirst(lane, fs, edgeRule, 29, lane.Length - 1);
+            SelfTest.Check(fromMatch != null && fromMatch.SampleIndex == 80
+                && fromEarly != null && fromEarly.SampleIndex == 30,
+                "composition: the decode match (sample 30) ARMS the edge engine - the window rule (the state at i0 seeds the scan) makes the next falling edge from 30 the 0x48 b3->b4 data-bit edge at 80, while arming ONE SAMPLE EARLY (29) catches the START BIT itself (30)");
+        }
+
+        private static byte[] BytesOf(string text)
+        {
+            var bytes = new byte[text.Length];
+            for (int i = 0; i < text.Length; i++) bytes[i] = (byte)text[i];
+            return bytes;
         }
     }
 

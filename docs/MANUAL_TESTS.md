@@ -13,7 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R160 (E4.7 pulse + the arb library)
+## Current card — R161 (E4.7 trigger-on-decode + console checksums)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1812/0**" (27 new checks: the CRC anchor 0x4B37 / sum-8 0xDD / XOR-8 0x31, the empty-payload identities, formats + AppendTo, the UART trigger pins 30/130/any/holdoff/no-match, the I2C pins 16/W/R/kind-filter/no-match/error=null, 5 honest refusals, and the arming composition 80/30) |
+| 2 | Main window (terminal) → type `MEAS?` → Checksum = **CRC-16** → Send | The sent line becomes `MEAS? F631` (the checksum over the payload, appended before the terminator) |
+| 3 | Checksum = **XOR-8** → Send `123456789` | The line becomes `123456789 31` |
+| 4 | Checksum = **None** → Send | The text passes through unchanged (the pre-R161 behavior) |
+| 5 | HEX mode on → type `01 03` → Checksum = **CRC-16** → Send | The checksum rides as BYTES (binary framing): `01 03 xxxx` — the hex parser appends the checksum bytes to the wire payload |
+
+## Previous card — R160 (E4.7 pulse + the arb library)
 
 | # | Action | Expected |
 |---|--------|----------|

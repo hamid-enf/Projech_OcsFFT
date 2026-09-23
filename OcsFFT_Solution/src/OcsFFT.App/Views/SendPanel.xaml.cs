@@ -12,13 +12,16 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Signals.Decoders;
 
 namespace Enf.OcsFFT.App.Views
 {
     public partial class SendPanel : UserControl
     {
-        /// <summary>Fired with (text, hexMode, lineEnding) — the owner builds and sends the payload.</summary>
-        public event Action<string, bool, LineEnding> SendRequested;
+        /// <summary>Fired with (text, hexMode, lineEnding, checksum) —
+        /// the owner builds and sends the payload (R161: the checksum
+        /// kind the owner appends before the terminator).</summary>
+        public event Action<string, bool, LineEnding, CommandChecksumKind> SendRequested;
 
         private IReadOnlyList<string> _entries = new string[0];
         private int _cursor = -1;
@@ -33,6 +36,12 @@ namespace Enf.OcsFFT.App.Views
             EndingCombo.Items.Add(LineEnding.Cr.Label());
             EndingCombo.Items.Add(LineEnding.CrLf.Label());
             EndingCombo.SelectedIndex = 1;
+
+            ChecksumCombo.Items.Add("None");
+            ChecksumCombo.Items.Add("Sum-8");
+            ChecksumCombo.Items.Add("XOR-8");
+            ChecksumCombo.Items.Add("CRC-16");
+            ChecksumCombo.SelectedIndex = 0;
         }
 
         public void SetHistoryEntries(IReadOnlyList<string> entries)
@@ -51,6 +60,19 @@ namespace Enf.OcsFFT.App.Views
                     if (ending.Label() == label) return ending;
                 }
                 return LineEnding.Lf;
+            }
+        }
+
+        /// <summary>R161: the selected console checksum kind.</summary>
+        public CommandChecksumKind SelectedChecksumKind
+        {
+            get
+            {
+                string label = Convert.ToString(ChecksumCombo.SelectedItem ?? "");
+                if (label == "Sum-8") return CommandChecksumKind.Sum8;
+                if (label == "XOR-8") return CommandChecksumKind.Xor8;
+                if (label == "CRC-16") return CommandChecksumKind.Crc16;
+                return CommandChecksumKind.None;
             }
         }
 
@@ -123,10 +145,10 @@ namespace Enf.OcsFFT.App.Views
             string text = Input.Text;
             if (text.Length == 0 && SelectedLineEnding == LineEnding.None) return;
 
-            Action<string, bool, LineEnding> handler = SendRequested;
+            Action<string, bool, LineEnding, CommandChecksumKind> handler = SendRequested;
             if (handler != null)
             {
-                handler(text, HexCheck.IsChecked == true, SelectedLineEnding);
+                handler(text, HexCheck.IsChecked == true, SelectedLineEnding, SelectedChecksumKind);
             }
             // Clear on send; history keeps the content.
             _draft = "";

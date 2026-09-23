@@ -3503,6 +3503,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.229 — 2026-09-23 — "R161: the frame arms the trigger"
+
+**ENF's machine:** green **1785/0** on R160. "خب اکی ادامه" → R161.
+
+**Done — R161 (L3 + C1).** `Signals/Decoders/DecodeTrigger.cs`: trigger-on-decode — the user triggers on PROTOCOL CONTENT (I2C address with an optional W/R qualifier, UART byte or "any"); FindFirst decodes with the REAL decoder under the user's own config, filters by row kind + formatted value, honors fromSample, and converts the frame start to the sample index; the match ARMS the WaveformRules edge engine. A decode that errors is no match (null, never a throw). The creative angle: the competitors' decode-trigger is a closed per-scope feature; ours is the decoder extension point + the R152 engine composed — any future decoder row kind arms the same engine by naming its kind. `Signals/Decoders/CommandChecksum.cs` + the SendPanel Checksum combo (C1): sum-8/XOR-8/CRC-16 over the payload bytes, appended before the terminator — hex mode appends checksum BYTES, text mode readable hex; the CRC DELEGATES to the RTU decoder's Modbus.Crc16 (ONE engine, the 0x4B37 anchor).
+
+**Mirror discipline:** 20/20 — the decoders' outputs were already pinned (6.2/6.3), so the R161 mirror pins the trigger ENGINE over those rows. One fixture bug caught while arming the composition: the hand-written golden said the next falling edge after sample 30 was at 50 — a wrong mental bit pattern for 0x48 (=0b01001000; b3=1 rises at 70, b4=0 falls at 80); computed, it is 80. And a real engine nuance pinned honestly: Crossings seeds the scan with the state AT i0, so a crossing AT i0 is not re-detected — arming from the match sample finds the b3→b4 edge (80); arming ONE SAMPLE EARLY catches the START BIT itself (30).
+
+**Battery:** mirror_r161 20/20 · struct_scan 189 files (+2) · static_checks 35/35 (check #35 validated the new UI names — ChecksumCombo) · verify71 green (tag → R161) · check count 1599 → **1626** (TriggerDecodeChecksumTests 27). **Expected: 1812/0** (1785 + 27).
+
+**NEXT:** R162 — the EMC pack.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

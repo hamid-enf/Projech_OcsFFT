@@ -21,6 +21,7 @@ using Ellipse = System.Windows.Shapes.Ellipse;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Signals.Decoders;
 using Enf.OcsFFT.Licensing;
 using Enf.OcsFFT.Transport;
 using Microsoft.Win32;
@@ -315,10 +316,22 @@ namespace Enf.OcsFFT.App
         // ==================================================================
         // Sending
         // ==================================================================
-        private void OnSendRequested(string text, bool hexMode, LineEnding lineEnding)
+        private void OnSendRequested(string text, bool hexMode, LineEnding lineEnding,
+            CommandChecksumKind checksumKind)
         {
             try
             {
+                // R161 (C1): append the checksum over the PAYLOAD BYTES
+                // (no terminator) BEFORE building the wire payload - hex
+                // mode then appends the checksum BYTES (binary framing),
+                // text mode the readable hex. An empty send has nothing
+                // to checksum and passes through untouched.
+                if (checksumKind != CommandChecksumKind.None && text.Trim().Length > 0)
+                {
+                    byte[] dataOnly = Codec.BuildPayload(text, hexMode, LineEnding.None,
+                        _config.Terminal.Encoding);
+                    text = CommandChecksum.AppendTo(text, dataOnly, checksumKind);
+                }
                 byte[] payload = Codec.BuildPayload(text, hexMode, lineEnding, _config.Terminal.Encoding);
                 if (payload.Length == 0 && !hexMode)
                 {

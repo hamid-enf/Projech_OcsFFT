@@ -19,6 +19,9 @@
                 <TextBlock Text="Ending" Style="{StaticResource HeaderLabel}" Margin="8,0,0,0" />
                 <ComboBox x:Name="EndingCombo" MinWidth="96" VerticalAlignment="Center"
                           ToolTip="Terminator appended to every send" />
+                <TextBlock Text="Checksum" Style="{StaticResource HeaderLabel}" Margin="8,0,0,0" />
+                <ComboBox x:Name="ChecksumCombo" MinWidth="82" VerticalAlignment="Center"
+                          ToolTip="Checksum appended to the payload (before the terminator): hex mode appends the checksum BYTES, text mode appends readable hex (R161)" />
             </StackPanel>
 
             <TextBox x:Name="Input"
