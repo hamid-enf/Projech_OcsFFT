@@ -3547,6 +3547,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.232 — 2026-09-23 — "R162b: the engine stood, the tests lied"
+
+**ENF's machine:** 1844/2 — both failures in the EMC pack, and both were TEST bugs.
+
+**Root causes.** (a) The AVG cycle-mean check sampled a NON-period: after the 4000-cycle loop it fed [f1, f0, f0] and read the pre-feed state — the four sampled points were [post-f0, f1, f0, f0], not one full steady-state cycle, so the "cycle mean" came out 0.4547 instead of 0.5. The engine was right all along: a one-pole's DC gain is 1, so the period-mean of a periodic steady state equals the input's period-mean EXACTLY. (b) The OBW dead-trace check fed a 0 dB array — in the dB domain that is FULL POWER (1.0 linear), the THIRD dB slip of this class (after R162's 3dB/−27dB pair). The dB-domain dead trace is the UNDERFLOW: at −4000 dB, 10^(x/10) is exactly 0.0. The check now pins both refusal paths (underflow + empty) AND that a 0 dB trace honestly occupies all 10 bins.
+
+**Discipline:** re-pinned in a fresh minimal mirror BEFORE touching the C# (mirror_r162b.py, 6/6 — the /home/user scripts had been wiped by the 7th reset; the mirror also PROVES the wrong sampling skews the mean, which is how the test bug was distinguished from an engine bug in one step).
+
+**Battery:** mirror_r162b 6/6 · struct_scan 190 · static_checks 36/36 · verify71 green (tag → R162b) · check count 1660 unchanged (one CheckThrows became one combined Check). **Expected: 1846/0** (1844 + 2).
+
+**NEXT:** R163 — PRBS + bandwidth-adjustable noise + the harmonic editor.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

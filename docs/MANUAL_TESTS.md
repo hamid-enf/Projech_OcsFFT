@@ -13,11 +13,11 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R162a (E4.7 the EMC pack — the property-invocation fix)
+## Current card — R162b (E4.7 the EMC pack — the two test-fixture fixes)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1846/0**" (the count is unchanged from R162 — the failed build never ran the suite. The R162a catch: `TraceDb` is a PROPERTY by the R158 SpectrumHold convention, but five test spots invoked it like a method — CS1955 ×5, which then cascaded into the 8 MC3074 chart-tag errors + 5 CS0006 missing-DLL errors that looked like charting breakage. All five fixed; static check #36 now guards the whole class) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1846/0**" (both 1844/2 failures were TEST bugs, the engine stood: the AVG check sampled a non-period instead of one full steady-state cycle — the orbit points average to the duty mean EXACTLY; the OBW "dead" trace was a 0 dB array, which is FULL power — the third dB slip of this class; dead in dB = the −4000 dB underflow. Count unchanged) |
 | 2–5 | The R162 UI steps stand (QP detector on the hold trace, the CISPR verdict + save-on-event, CP/OBW/ACPR, the no-verdict span rule) | As written on the R162 card |
 
 ## Previous card — R161 (E4.7 trigger-on-decode + console checksums)

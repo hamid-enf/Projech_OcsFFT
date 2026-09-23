@@ -15580,6 +15580,12 @@ VAL_ 300 Bbb 0 ""x"" ;
                 avgDet.FeedDb(f0);
                 avgDet.FeedDb(f0);
             }
+            // R162b: sample ONE FULL steady-state cycle [f1,f1,f0,f0] -
+            // the first draft sampled [post-f0, f1, f0, f0] (a NON-period),
+            // skewing the mean to 0.4547; the four orbit points of a
+            // periodic steady state average to the duty mean EXACTLY
+            // (a one-pole's DC gain is 1).
+            avgDet.FeedDb(f1);
             double s1 = Math.Pow(10.0, avgDet.TraceDb[0] / 20.0);
             avgDet.FeedDb(f1);
             double s2 = Math.Pow(10.0, avgDet.TraceDb[0] / 20.0);
@@ -15681,9 +15687,21 @@ VAL_ 300 Bbb 0 ""x"" ;
             for (int i = 3; i < 12; i++) spread[i] = 0;      // 1.0 linear x9
             SelfTest.Check(ChannelMath.OccupiedBandwidthHz(spread, 1.0, 0.99) == 15.0,
                 "OBW: edge bins whose power fits within the 0.5% allowance are dropped from BOTH sides (here 0.4/10.2 = 3.9% each side is NOT dropped - the conservative reading)");
-            SelfTest.CheckThrows<ArgumentException>(delegate
-            { ChannelMath.OccupiedBandwidthHz(new double[10], 1.0, 0.99); },
-                "OBW: a dead trace refused (zero total power)");
+            // R162b: in the dB domain a dead trace is the UNDERFLOW -
+            // at -4000 dB, 10^(x/10) is EXACTLY 0.0. A 0 dB array is FULL
+            // POWER (1.0 linear - the third dB slip of this class) and
+            // honestly occupies ALL 10 bins. An empty trace is dead too.
+            var deadDb = new double[10];
+            for (int i = 0; i < 10; i++) deadDb[i] = -4000;
+            bool obwDead = false;
+            try { ChannelMath.OccupiedBandwidthHz(deadDb, 1.0, 0.99); }
+            catch (ArgumentException) { obwDead = true; }
+            bool obwEmpty = false;
+            try { ChannelMath.OccupiedBandwidthHz(new double[0], 1.0, 0.99); }
+            catch (ArgumentException) { obwEmpty = true; }
+            SelfTest.Check(obwDead && obwEmpty
+                && ChannelMath.OccupiedBandwidthHz(new double[10], 1.0, 0.99) == 10.0,
+                "OBW: a dead trace refused (the dB-domain dead trace is the UNDERFLOW - -4000 dB bins and an empty trace both throw; a 0 dB trace is FULL power and honestly occupies all 10 bins - the third dB slip of this class)");
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
             { ChannelMath.OccupiedBandwidthHz(new double[10], 1.0, 1.5); },
                 "OBW: a fraction outside (0,1) refused");
