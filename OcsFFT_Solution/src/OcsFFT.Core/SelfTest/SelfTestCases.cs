@@ -15900,6 +15900,21 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(Same(cont1, SliceOf(contWhole, 0, 37)) && Same(cont2, SliceOf(contWhole, 37, 100)),
                 "filter: chunk-continuous at any cut (the wrapper is stateful across Generate calls)");
 
+            var counted = new FilteredSource(new ArbitrarySignal(altTable, 10000, true), 100.0);
+            counted.Generate(40);
+            counted.Generate(60);
+            bool countOk = counted.SamplesEmitted == 100;
+            counted.Reset();
+            double[] afterReset = counted.Generate(10);
+            var countedPass = new FilteredSource(new ArbitrarySignal(altTable, 10000, true), 5000.0);
+            countedPass.Generate(20);
+            var countedPrbs = new PrbsGenerator(10000, 1000, 7);
+            countedPrbs.Generate(37);
+            countedPrbs.Generate(63);
+            SelfTest.Check(countOk && counted.SamplesEmitted == 10 && afterReset.Length == 10
+                && countedPass.SamplesEmitted == 20 && countedPrbs.SamplesEmitted == 100,
+                "sources: SamplesEmitted is part of the ISampleSource contract (the R163a CS0535 catch) - the wrapper accumulates across chunks AND passthrough, Reset zeroes it, the PRBS counts too");
+
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
             { new FilteredSource(new ArbitrarySignal(stepTable, 10000, true), 0.0); },
                 "filter: cutoff 0 refused");

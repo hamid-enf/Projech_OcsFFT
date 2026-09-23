@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -1354,6 +1354,116 @@ def check_properties_not_invoked():
     return problems
 
 
+def check_interface_members_implemented():
+    # R163a: FilteredSource implemented ISampleSource without
+    # SamplesEmitted (CS0535 on ENF's machine) - the FIFTH
+    # compiler-only catch (after R88/R155a/R159a/R162a); the failed
+    # Core build then cascaded into 8 MC3074 chart-tag errors + 6
+    # CS0006 missing-DLL errors that looked like charting breakage
+    # (one real bug, fourteen symptoms). The guard: every member of
+    # every interface DECLARED IN THE REPO must be declared by every
+    # repo class/struct that lists that interface in its base list -
+    # by the type itself or by a repo base class up the chain
+    # (partial declarations are merged; explicit interface
+    # implementations count - the member name still appears).
+    # Out of textual scope, honestly: external interface bases
+    # (IDisposable) and indexers. Validated BOTH directions before
+    # promotion: on the LIVE tree it flagged exactly the one real
+    # CS0535 site (FilteredSource/SamplesEmitted) BEFORE the fix, and
+    # the synthetic probe (a good class, a class inheriting the
+    # implementation from a base, a split partial pair) passes while
+    # the class missing one member is flagged.
+    def stripped(text):
+        return "".join(ch for kind, ch in scan_csharp(text) if kind == "code")
+
+    def block_from(text, open_idx):
+        depth = 0
+        for j in range(open_idx, len(text)):
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[open_idx + 1:j]
+        return text[open_idx + 1:]
+
+    def base_names(raw):
+        names = []
+        for part in (raw or "").split(","):
+            part = part.strip()
+            if not part:
+                continue
+            # drop generics and any qualification; 'where' constraint
+            # tails resolve to nothing and are ignored
+            part = part.split("<")[0].split(".")[-1].strip()
+            if part:
+                names.append(part)
+        return names
+
+    def members_of(body):
+        props = set(re.findall(r"([A-Za-z_]\w*)\s*\{\s*get\b", body))
+        methods = set(re.findall(
+            r"([A-Za-z_]\w*)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*;", body))
+        events = set(re.findall(r"\bevent\s+[\w.,<>\s]+\s+([A-Za-z_]\w*)\s*;", body))
+        return props | methods | events
+
+    iface_re = re.compile(
+        r"\binterface\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*(?::\s*([^{]+))?\{")
+    type_re = re.compile(
+        r"\b(?:class|struct)\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*(?::\s*([^{]+))?\{")
+
+    iface_members = {}
+    iface_bases = {}
+    type_bodies = {}   # name -> merged stripped body (partials merged)
+    type_bases = {}
+    type_paths = {}
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        text = stripped(read_text(path).decode("utf-8-sig", errors="replace"))
+        for m in iface_re.finditer(text):
+            body = block_from(text, m.end() - 1)
+            iface_members[m.group(1)] = members_of(body)
+            iface_bases[m.group(1)] = base_names(m.group(2))
+        for m in type_re.finditer(text):
+            name = m.group(1)
+            body = block_from(text, m.end() - 1)
+            type_bodies[name] = type_bodies.get(name, "") + "\n" + body
+            type_bases.setdefault(name, base_names(m.group(2)))
+            type_paths.setdefault(name, os.path.relpath(path, ROOT))
+
+    def required_members(iface, seen=None):
+        seen = seen or set()
+        if iface in seen or iface not in iface_members:
+            return set()
+        seen.add(iface)
+        members = set(iface_members[iface])
+        for base in iface_bases.get(iface, []):
+            members |= required_members(base, seen)
+        return members
+
+    def declares(type_name, member, visited):
+        if type_name in visited or type_name not in type_bodies:
+            return False
+        visited.add(type_name)
+        if re.search(r"\b" + re.escape(member) + r"\s*(?:\(|\{|;|=>)",
+                     type_bodies[type_name]):
+            return True
+        return any(declares(base, member, visited)
+                   for base in type_bases.get(type_name, []))
+
+    problems = []
+    for type_name, bases in sorted(type_bases.items()):
+        for base in bases:
+            if base not in iface_members:
+                continue
+            for member in sorted(required_members(base)):
+                if not declares(type_name, member, set()):
+                    problems.append(
+                        "%s: '%s' implements '%s' but member '%s' is not "
+                        "declared (R163a CS0535)"
+                        % (type_paths[type_name], type_name, base, member))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1391,6 +1501,7 @@ CHECKS = [
     ("out params assigned before the first return (R155a)", check_out_params_assigned),
     ("code-behind UI names resolve in the paired XAML (R159a)", check_xaml_codebehind_names),
     ("repo properties are never invoked (R162a)", check_properties_not_invoked),
+    ("repo interface members are implemented (R163a)", check_interface_members_implemented),
 ]
 
 

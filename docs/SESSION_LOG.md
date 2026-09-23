@@ -3601,6 +3601,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.235 — 2026-09-23 — "R163a: the member the audit never looked at"
+
+**ENF's machine:** the R163 build failed — CS0535: FilteredSource does not implement ISampleSource.SamplesEmitted, plus 8 MC3074 chart-tag errors and 6 CS0006 missing-DLL errors. One real bug, fourteen symptoms — the R162a cascade signature exactly (Core fails → Charting has no reference → the chart tags "do not exist").
+
+**Root cause:** the no-compiler audit checked every signature CALLED (the SignalGenerator ctor, CheckThrows, SignalFactory.Create, the XAML brushes) but never the full surface of the interface IMPLEMENTED. PrbsGenerator — written against the interface — had the member; the wrapper written from memory of the interface did not. The lesson: when you implement a contract, READ the contract, don't recall it.
+
+**Fix + pin:** SamplesEmitted per the house convention (`{ get; private set; }`, `+= x.Length` on BOTH paths — the wrapper counts what it returns, passthrough included — Reset zeroes it), plus one regression check (chunk accumulation 40+60==100, Reset → 0 → 10, passthrough counts, the PRBS counts too). Count 1693 -> 1694, expected **1880/0**.
+
+**The guard (the R162a pattern, applied again):** static check #37 `check_interface_members_implemented` — every member of every repo-declared interface must be declared by every repo class/struct listing it, itself or via a repo base chain; partials merged, explicit implementations count; external bases (IDisposable) and indexers out of scope, stated honestly. Validated BOTH directions: written BEFORE the fix, it flagged exactly the one live CS0535 site and nothing else across all 11 repo interfaces; the synthetic probe (good class / inherited implementation / split partials / event member / explicit implementation / struct) passes except the one class missing a member.
+
+**The 10th sandbox reset** struck as the fix round opened (stale HEAD adb46fd, zip/rar remnants, the /home/user scripts wiped); the proven fetch+checkout recipe restored `7d96fe0` in one step — nothing uncommitted was lost (R163 was pushed).
+
+**Battery:** static_checks **37/37** (the new guard) · struct_scan 192 · verify71 green (tag -> R163a) · check count **1694** (expected **1880/0**).
+
+**Next session should**
+1. R164 — the console (C2), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
+---
+
 <!-- Template for future sessions:
 
 ## Session N — YYYY-MM-DD — "title"

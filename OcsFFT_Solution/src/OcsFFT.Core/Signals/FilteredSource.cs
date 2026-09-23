@@ -67,17 +67,23 @@ namespace Enf.OcsFFT.Core.Signals
 
         public double SampleRateHz { get { return _inner.SampleRateHz; } }
 
+        /// <summary>Total samples emitted so far (the ISampleSource
+        /// contract — R163a: the member the first build forgot).</summary>
+        public long SamplesEmitted { get; private set; }
+
         public void Reset()
         {
             _inner.Reset();
             _started = false;
             _last = 0;
+            SamplesEmitted = 0;
         }
 
         public double[] Generate(int count)
         {
             if (count < 0) throw new ArgumentOutOfRangeException("count");
             double[] x = _inner.Generate(count);
+            SamplesEmitted += x.Length;
             if (IsPassthrough)
             {
                 return x;   // the full band: the inner stream, untouched
