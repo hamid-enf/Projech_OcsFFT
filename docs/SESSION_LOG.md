@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.247 — 2026-09-24 — "R169a: read the counter before the teardown"
+
+**ENF's machine:** green **1981/0** on R169 — the R169 chain closed first-try (exactly 1966 + 15), the THIRD consecutive first-try round. Then the run report: a **NullReferenceException** in PatternOutWindow at the non-loop honest end — WalkingOne(16) / Set table / Counter, ALL THREE cases without the Loop tick (ENF's exact words: "بدون تیک لوپ هر سه حالت ارور میدهند"), at word rate 10 Hz.
+
+**Catch #26 (view-layer, one statement of ordering):** `OnRunTick`'s empty-chunk path called `StopRun()` — which releases the player (`_player = null`) — and THEN read `_player.SamplesEmitted` for the "pattern complete" status line: a null dereference on EVERY non-loop run's honest end, any table, any rate (with Loop on, Generate never returns empty, hence looped runs never crashed — exactly ENF's observed pattern). The engine stood (1981/0 — the self-test exercises PatternGenerator directly, below the view seam); the VIEW lied. Root cause, not suppression: the counter is now read BEFORE the teardown (`long emitted = _player.SamplesEmitted; StopRun(); StatusText.Text = ...emitted...`), with the catch pinned in a comment at the site. The audit: the two other StopRun call sites dereference nothing after it, and the proven SignalLab pattern (OnPlayTick's empty-chunk path: StopPlay then return, reading nothing from the source) is exactly what PatternOutWindow deviated from — the deviation is what the fix removes. No check-count change (the bug lives below the Core test seam, in statement ordering; the record + the site comment are the regression guard). The 13th sandbox reset struck mid-round (HEAD reverted to the upload commit); the proven `git fetch origin <branch> && git checkout -B <branch> FETCH_HEAD` recipe restored `bb37869` in one step, and mirror_r169.py was recreated verbatim from the record.
+
+**Battery:** mirror_r169 12/12 (recreated) · static_checks 39/39 · struct_scan 202 · verify71 green (tag -> R169a) · check count **1795** (expected **1981/0**, unchanged).
+
+**Next session should**
+1. E4.7 continuation — the next gap per the scan order; mirror-first, golden before code, grep the pin catalogue (21) before growing the registry.
+
+---
+
 ## Session 3.245 — 2026-09-24 — "R168: the thresholds are the engine"
 
 **ENF's machine:** green **1945/0** on R167 — the R167 chain closed first-try (exactly 1933 + 12). "اکی ادامه" — R168.

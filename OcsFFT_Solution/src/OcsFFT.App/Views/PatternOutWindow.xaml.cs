@@ -137,9 +137,14 @@ namespace Enf.OcsFFT.App.Views
             uint[] chunk = _player.Generate(WordsPerTick);
             if (chunk.Length == 0)
             {
-                // non-loop: the table ran out — the honest end, never fabricated levels
+                // non-loop: the table ran out — the honest end, never fabricated levels.
+                // R169a (catch #26): read the counter BEFORE StopRun() — StopRun
+                // releases the player (nulls the field), and this status line used
+                // to dereference it one statement later: a NullReferenceException
+                // on EVERY non-loop run's honest end (any table, any rate).
+                long emitted = _player.SamplesEmitted;
                 StopRun();
-                StatusText.Text = "pattern complete — " + _player.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
+                StatusText.Text = "pattern complete — " + emitted.ToString(CultureInfo.InvariantCulture)
                     + " words emitted";
                 return;
             }
