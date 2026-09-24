@@ -3669,6 +3669,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Battery:** mirror_r165 16/16 · static_checks 38/38 (the #37 interface guard passes PairSumSource — its first live exercise) · struct_scan **195** (+1) · verify71 green (tag -> R165) · check count **1731** (expected **1917/0**).
 
+---
+
+## Session 3.241 — 2026-09-24 — "R165a: DualChannelRecipe does not exist"
+
+**ENF's machine:** the R165 build failed — CS0246: 'DualChannelRecipe' could not be found, plus the usual 8 MC3074 + 5 CS0006 cascade noise. One real bug, thirteen symptoms: the R165 test class declared `DualChannelRecipe roundTrip = ...` — a MASHUP of two real repo type names (DualChannelSource + SignalRecipe) written in one moment of autopilot. The seventh compiler-only catch.
+
+**The guard (written BEFORE the fix, sharpened through THREE probe iterations):** static check #39 `check_type_mashups` — a declaration type resolving to no repo type is flagged as (a) a BLEND (a >=6 prefix from one repo type + a >=6 suffix from a different one) or (b) a TYPO (edit distance <= 2, length >= 8). The iterations, each caught by its own probe: (1) the naive prefix/suffix rule fired 22 BCL false positives — Exception, Window, SerialPort, DirectoryInfo are all near-fragments of repo names; (2) the length-ratio exemption still hid SignalRecip inside SignalRecipeKindExtensions (an infix of a longer same-family name); (3) the fix-order lesson: the TYPO check must run BEFORE the base-name exemption, because a truncation typo hides inside a longer family name while a legit base name (SerialPort, Exception, Window) is never within edit distance 2 of a repo type. An explicit allowlist carries the one legit external blend-lookalike (MessageBoxResult: MessageListRow + HarmonicGateResult by accident). Validated both directions: the live tree flagged exactly the one real site and nothing else; the synthetic probe (10 cases) flags only the broken ones. Honest scope: a full name resolver is the compiler's job — this catches the repo-name-fragment class only.
+
+**The 12th sandbox reset** struck as the fix round opened (the edit tool found no static_checks.py — stale adb46fd again); the proven fetch+checkout recipe restored `cd18326` in one step, nothing uncommitted was lost (R165 was pushed).
+
+**Battery:** static_checks **39/39** (the new guard) · struct_scan 195 · verify71 green (tag -> R165a) · check count **1731** unchanged (expected **1917/0**).
+
+**Next session should**
+1. R166 — capture-to-AWG one-click (G11), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
 **Next session should**
 1. R166 — capture-to-AWG one-click (G11), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
 

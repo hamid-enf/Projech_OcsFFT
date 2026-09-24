@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -1562,6 +1562,125 @@ def check_switch_local_collisions():
     return problems
 
 
+def check_type_mashups():
+    # R165a: the R165 test class declared `DualChannelRecipe roundTrip =
+    # ...` - a MASHUP of two repo type names (DualChannelSource +
+    # SignalRecipe) that resolves to nothing (CS0246 on ENF's machine;
+    # the failed Core build cascaded into the usual MC3074 + CS0006
+    # noise) - the SEVENTH compiler-only catch (R88/R155a/R159a/R162a/
+    # R163a/R163b). The guard: a PascalCase DECLARATION type that
+    # resolves to no repo type, yet shares a >=6-char prefix or suffix
+    # with a repo type name, is almost certainly a mashup or typo of
+    # repo names - flag it. The honest scope line: a full name resolver
+    # is the compiler's job; this catches the repo-name-fragment class
+    # only. Validated BOTH directions before promotion: on the LIVE
+    # tree it flagged exactly the one real CS0246 site BEFORE the fix,
+    # and the synthetic probe (a real repo type, a keyword, a
+    # two-name mashup, a prefix typo, a suffix typo) flags only the
+    # broken ones.
+    keywords = {
+        "var", "double", "float", "int", "uint", "long", "ulong", "short",
+        "ushort", "byte", "sbyte", "char", "bool", "string", "object",
+        "decimal", "void", "dynamic",
+    }
+    # Legit external (BCL/WPF) types that structurally look like repo
+    # blends - allowlisted explicitly, each with its reason.
+    allowed_external = {
+        "MessageBoxResult",   # System.Windows - blends MessageListRow + HarmonicGateResult by accident
+    }
+
+    def common_prefix(a, b):
+        n = min(len(a), len(b))
+        i = 0
+        while i < n and a[i] == b[i]:
+            i += 1
+        return i
+
+    def common_suffix(a, b):
+        n = min(len(a), len(b))
+        i = 0
+        while i < n and a[-1 - i] == b[-1 - i]:
+            i += 1
+        return i
+
+    def edit_distance_at_most(a, b, limit):
+        # small dynamic programming with an early exit
+        if abs(len(a) - len(b)) > limit:
+            return False
+        prev = list(range(len(b) + 1))
+        for i in range(1, len(a) + 1):
+            cur = [i] + [0] * len(b)
+            best = cur[0]
+            for j in range(1, len(b) + 1):
+                cost = 0 if a[i - 1] == b[j - 1] else 1
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+                if cur[j] < best:
+                    best = cur[j]
+            if best > limit:
+                return False
+            prev = cur
+        return prev[len(b)] <= limit
+
+    texts = []
+    repo_types = set()
+    type_decl_re = re.compile(
+        r"\b(?:class|struct|interface|enum)\s+([A-Za-z_]\w*)")
+    decl_re = re.compile(r"(?<![\w.])([A-Z]\w*)\s+([a-z_]\w*)\s*=(?!=)")
+
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        text = "".join(ch for kind, ch in
+                       scan_csharp(read_text(path).decode("utf-8-sig", errors="replace"))
+                       if kind == "code")
+        texts.append((path, text))
+        repo_types |= set(type_decl_re.findall(text))
+
+    problems = []
+    for path, text in texts:
+        for m in decl_re.finditer(text):
+            token = m.group(1)
+            if token in repo_types or token in keywords or token in allowed_external:
+                continue
+            reason = None
+            # 1. the TYPO: edit distance <= 2 from a repo type (checked
+            # BEFORE the base-name exemption - SignalRecip hides inside
+            # the longer SignalRecipeKind, but it is a typo of
+            # SignalRecipe; legit base names like SerialPort are never
+            # within distance 2 of a repo type)
+            if len(token) >= 8:
+                for repo_type in repo_types:
+                    if edit_distance_at_most(token, repo_type, 2):
+                        reason = "edit distance <= 2 from '" + repo_type + "'"
+                        break
+            if reason is None:
+                # 2. a legit shorter/base name (SerialPort as the PREFIX
+                # of SerialPortTransport, Exception as the SUFFIX of
+                # IncompleteException) is exempt
+                if any((rt.startswith(token) or rt.endswith(token))
+                       and len(token) <= 0.8 * len(rt)
+                       for rt in repo_types):
+                    continue
+                # 3. the BLEND: a prefix from one repo type + a suffix
+                # from a DIFFERENT one (DualChannelSource + SignalRecipe
+                # -> DualChannelRecipe)
+                prefix_hit = None
+                suffix_hit = None
+                for repo_type in repo_types:
+                    if prefix_hit is None and common_prefix(token, repo_type) >= 6:
+                        prefix_hit = repo_type
+                    if suffix_hit is None and common_suffix(token, repo_type) >= 6:
+                        suffix_hit = repo_type
+                if prefix_hit is not None and suffix_hit is not None \
+                        and prefix_hit != suffix_hit:
+                    reason = "a blend of '" + prefix_hit + "' + '" + suffix_hit + "'"
+            if reason is not None:
+                line = text.count("\n", 0, m.start()) + 1
+                problems.append(
+                    "%s:%d: declaration type '%s' resolves to no repo type "
+                    "and is %s - a name mashup? (R165a CS0246)"
+                    % (os.path.relpath(path, ROOT), line, token, reason))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1601,6 +1720,7 @@ CHECKS = [
     ("repo properties are never invoked (R162a)", check_properties_not_invoked),
     ("repo interface members are implemented (R163a)", check_interface_members_implemented),
     ("no local name collisions inside a switch block (R163b)", check_switch_local_collisions),
+    ("declaration types are not repo-name mashups (R165a)", check_type_mashups),
 ]
 
 

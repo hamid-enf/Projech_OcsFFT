@@ -16082,7 +16082,7 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "guard: a mutual-AM depth above 1 refused");
 
             // ---- the recipe layer ----------------------------------------
-            DualChannelRecipe roundTrip = DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 2.5, 0.5, true);
+            SignalRecipe roundTrip = DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 2.5, 0.5, true);
             SignalRecipe back = SignalRecipe.FromDict(roundTrip.ToDict());
             SelfTest.Check(back.ChannelB != null && back.ChannelB.Tones[0].FrequencyHz == 300
                 && back.ChannelB.Tones[0].Amplitude == 0.5 && back.ChannelB.Tones[0].PhaseDeg == 30
