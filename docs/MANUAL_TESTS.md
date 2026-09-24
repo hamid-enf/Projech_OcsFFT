@@ -13,7 +13,20 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R164 (E4.7 the serial dashboard — name=value frames onto the workbench charts)
+## Current card — R165 (E4.7 dual-channel coherent output — one tick, both channels)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1917/0**" (18 new checks: the coherent pair — the fresh-twin pin, chunk continuity on both channels, the mutual-AM formula pins, the sum view, the track transform, the 90°-lead pin over 48,001 samples, Reset replay, the ctor guards, the recipe round-trip/back-compat/validate refusals) |
+| 2 | Signal Lab → Tones (100 Hz / 0.8) → tick **Channel B (dual output)** → defaults (300 Hz / 0.5 / 0°) → Build/Preview | TWO traces: line 1 = A, line 2 = B; the status bar reads `… · dual: CH B` |
+| 3 | Press **Copy CH1 to CH2** | B's fields become A's first tone (100 / 0.8 / 0) — two identical traces |
+| 4 | Set **Track CH1 x** to 2.5 | B's authored frequency is overridden: the B trace runs at 250 Hz (A's first tone x 2.5); with a non-Tones recipe the honest validation message appears |
+| 5 | Set **Mutual AM depth** to 0.5 | The B trace breathes with A's own samples (b × (1 + 0.5·a), pinned exactly) |
+| 6 | Tick **Sum A+B (single output)** | Line 3 = the summed output; the status reads `… · summed` — and **Record now captures the SUM** (how a 2-ch AWG drives one load) |
+| 7 | Press **Play** | Both traces stream together — one tick advances both channels; a fixed phase relationship holds to the last sample |
+| 8 | Save the recipe, reload it | The channel-B fields and all four knobs survive (nested-recipe round-trip) |
+
+## Previous card — R164 (E4.7 the serial dashboard — name=value frames onto the workbench charts)
 
 | # | Action | Expected |
 |---|--------|----------|

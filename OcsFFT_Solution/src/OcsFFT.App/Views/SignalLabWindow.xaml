@@ -595,6 +595,64 @@
                                      Text="1, 0&#xA;0.5, 90" TextChanged="OnParameterTextChanged" />
                         </StackPanel>
 
+                        <!-- =========== Channel B · dual output (R165, G9) =========== -->
+                        <StackPanel x:Name="ChannelBPanel" Margin="0,14,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox x:Name="ChanBEnable" Content="Channel B (dual output)" VerticalAlignment="Center"
+                                          Checked="OnChannelBOptionChanged" Unchecked="OnChannelBOptionChanged" />
+                                <Button x:Name="ChanBCopyButton" Grid.Column="1" Content="Copy CH1 to CH2"
+                                        MinWidth="120" Click="OnCopyCh1ToCh2" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="B frequency (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="ChanBFreqBox" Text="300" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="B amplitude" />
+                                <TextBox Grid.Column="1" x:Name="ChanBAmpBox" Text="0.5" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="B phase (deg)" />
+                                <TextBox Grid.Column="1" x:Name="ChanBPhaseBox" Text="0" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Track CH1 x (0 = off)" />
+                                <TextBox Grid.Column="1" x:Name="ChanBTrackBox" Text="0" TextChanged="OnParameterTextChanged"
+                                         ToolTip="B's first tone frequency := A's first tone frequency x this ratio (needs a Tones recipe on both channels)." />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Mutual AM depth" />
+                                <TextBox Grid.Column="1" x:Name="ChanBAmBox" Text="0" TextChanged="OnParameterTextChanged"
+                                         ToolTip="b_out[i] = b[i] * (1 + depth * a[i]) - channel A modulates channel B, sample by sample. 0 = off." />
+                            </Grid>
+                            <CheckBox x:Name="ChanBSumCheck" Content="Sum A+B (single output - also what Record captures)" Margin="0,6,0,0"
+                                      Checked="OnChannelBOptionChanged" Unchecked="OnChannelBOptionChanged" />
+                        </StackPanel>
+
                     </StackPanel>
                 </GroupBox>
 

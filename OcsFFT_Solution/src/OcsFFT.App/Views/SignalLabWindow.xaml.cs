@@ -59,6 +59,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly DispatcherTimer _playTimer;
 
         private ISampleSource _playSource;
+        private DualChannelSource _playPair;     // R165 (G9): dual play
+        private bool _playPairSum;
         private CaptureBuffer _recordBuffer;
         private Border[] _presetChips;   // R76: the preset recipe chips
 
@@ -351,6 +353,18 @@ namespace Enf.OcsFFT.App.Views
                     break;
             }
 
+            // R165 (G9): the channel-B overlay read-back
+            ChanBEnable.IsChecked = recipe.ChannelB != null;
+            if (recipe.ChannelB != null && recipe.ChannelB.Tones.Count > 0)
+            {
+                ChanBFreqBox.Text = Num(recipe.ChannelB.Tones[0].FrequencyHz);
+                ChanBAmpBox.Text = Num(recipe.ChannelB.Tones[0].Amplitude);
+                ChanBPhaseBox.Text = Num(recipe.ChannelB.Tones[0].PhaseDeg);
+            }
+            ChanBTrackBox.Text = Num(recipe.ChannelBTrackRatio);
+            ChanBAmBox.Text = Num(recipe.ChannelBMutualAmDepth);
+            ChanBSumCheck.IsChecked = recipe.ChannelBSumEnabled;
+
             UpdateValidation();
             UpdateArbCount();
         }
@@ -596,6 +610,23 @@ namespace Enf.OcsFFT.App.Views
                     }
                     break;
             }
+            // R165 (G9): the channel-B overlay - valid for EVERY kind.
+            if (ChanBEnable.IsChecked == true)
+            {
+                var channelB = new SignalRecipe();
+                channelB.Kind = SignalRecipeKind.Tones;
+                channelB.SampleRateHz = recipe.SampleRateHz;
+                channelB.Tones.Add(new ToneRecipe
+                {
+                    FrequencyHz = Parse(ChanBFreqBox.Text, 0, ref error, "channel B frequency"),
+                    Amplitude = Parse(ChanBAmpBox.Text, 0, ref error, "channel B amplitude"),
+                    PhaseDeg = Parse(ChanBPhaseBox.Text, 0, ref error, "channel B phase")
+                });
+                recipe.ChannelB = channelB;
+                recipe.ChannelBTrackRatio = Parse(ChanBTrackBox.Text, 0, ref error, "channel B track ratio");
+                recipe.ChannelBMutualAmDepth = Parse(ChanBAmBox.Text, 0, ref error, "channel B mutual AM depth");
+                recipe.ChannelBSumEnabled = ChanBSumCheck.IsChecked == true;
+            }
             return recipe;
         }
 
@@ -783,13 +814,41 @@ namespace Enf.OcsFFT.App.Views
             PreviewChart.ClearMarkers();
             try
             {
-                ISampleSource source = SignalFactory.Create(recipe);
                 int count = (int)Math.Min(PreviewSamples, Math.Max(1024, _profile.ScopeMaxPointsPerRender));
-                double[] samples = source.Generate(count);
-                PreviewChart.SetLineData(0, samples, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
-                PreviewStatus.Text = recipe.Describe();
-                UpdateStatus("preview: " + samples.Length + " samples @ " +
-                             Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " Hz");
+                if (recipe.ChannelB != null)
+                {
+                    // R165 (G9): the coherent pair - line 0 = channel A,
+                    // line 1 = channel B (post mutual AM), line 2 = the sum.
+                    DualChannelSource pair = SignalFactory.CreatePair(recipe);
+                    double[][] both = pair.GeneratePair(count);
+                    PreviewChart.SetLineData(0, both[0], recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                    PreviewChart.SetLineData(1, both[1], recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                    if (recipe.ChannelBSumEnabled)
+                    {
+                        var summed = new double[both[0].Length];
+                        for (int i = 0; i < summed.Length; i++) summed[i] = both[0][i] + both[1][i];
+                        PreviewChart.SetLineData(2, summed, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                    }
+                    else
+                    {
+                        PreviewChart.ClearLine(2);
+                    }
+                    PreviewStatus.Text = recipe.Describe() + " · dual: CH B"
+                        + (recipe.ChannelBSumEnabled ? " · summed" : "");
+                    UpdateStatus("preview: " + both[0].Length + " samples @ " +
+                                 Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " Hz");
+                }
+                else
+                {
+                    ISampleSource source = SignalFactory.Create(recipe);
+                    double[] samples = source.Generate(count);
+                    PreviewChart.SetLineData(0, samples, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                    PreviewChart.ClearLine(1);
+                    PreviewChart.ClearLine(2);
+                    PreviewStatus.Text = recipe.Describe();
+                    UpdateStatus("preview: " + samples.Length + " samples @ " +
+                                 Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " Hz");
+                }
             }
             catch (Exception ex)
             {
@@ -817,6 +876,8 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 _playSource = SignalFactory.Create(recipe);
+                _playPair = recipe.ChannelB != null ? SignalFactory.CreatePair(recipe) : null;
+                _playPairSum = recipe.ChannelBSumEnabled;
                 _previewShows = null;
                 PreviewChart.ClearMarkers();
                 PreviewChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
@@ -832,8 +893,24 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnPlayTick(object sender, EventArgs e)
         {
-            if (!_playing || _playSource == null) return;
+            if (!_playing) return;
             int pointsPerTick = 2048;
+            if (_playPair != null)
+            {
+                // R165 (G9): the coherent pair streams BOTH channels
+                // (line 0 = A, line 1 = B, line 2 = the sum when enabled).
+                double[][] both = _playPair.GeneratePair(pointsPerTick);
+                PreviewChart.AppendStream(0, both[0], _playPair.SampleRateHz);
+                PreviewChart.AppendStream(1, both[1], _playPair.SampleRateHz);
+                if (_playPairSum)
+                {
+                    var summed = new double[both[0].Length];
+                    for (int i = 0; i < summed.Length; i++) summed[i] = both[0][i] + both[1][i];
+                    PreviewChart.AppendStream(2, summed, _playPair.SampleRateHz);
+                }
+                return;
+            }
+            if (_playSource == null) return;
             double[] chunk = _playSource.Generate(pointsPerTick);
             if (chunk.Length == 0)
             {
@@ -848,6 +925,7 @@ namespace Enf.OcsFFT.App.Views
             _playTimer.Stop();
             _playing = false;
             _playSource = null;
+            _playPair = null;
             PlayButton.Content = "Play";
             PreviewChart.EndStream();
         }
@@ -937,7 +1015,12 @@ namespace Enf.OcsFFT.App.Views
                 long recorded = 0;
                 try
                 {
-                    ISampleSource source = SignalFactory.Create(recipe);
+                    // R165 (G9): recording captures channel A - or the
+                    // SUMMED pair when Sum is enabled (how a 2-channel AWG
+                    // drives one load).
+                    ISampleSource source = recipe.ChannelB != null && recipe.ChannelBSumEnabled
+                        ? SignalFactory.CreatePair(recipe).SummedView()
+                        : SignalFactory.Create(recipe);
                     recorded = CaptureRecorder.Record(source, sampleCount, buffer,
                         delegate (long done)
                         {
@@ -1306,6 +1389,37 @@ namespace Enf.OcsFFT.App.Views
             SweepStartRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
             SweepEndRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
             SweepPeriodRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void OnChannelBOptionChanged(object sender, RoutedEventArgs e)
+        {
+            if (ValidationText == null) return;   // during InitializeComponent
+            UpdateValidation();
+        }
+
+        /// <summary>R165 (G9): COPY - the Keysight copy-model: author
+        /// channel B from channel A's first tone (A must be a Tones
+        /// recipe - the honest status line says so otherwise).</summary>
+        private void OnCopyCh1ToCh2(object sender, RoutedEventArgs e)
+        {
+            string error;
+            SignalRecipe recipe = BuildRecipe(out error);
+            if (error == null) error = recipe.Validate();
+            if (error != null)
+            {
+                UpdateStatus("copy: fix the recipe first (" + error + ")");
+                return;
+            }
+            if (recipe.Kind != SignalRecipeKind.Tones || recipe.Tones.Count == 0)
+            {
+                UpdateStatus("copy: channel A must be a Tones recipe (the standard-wave engine)");
+                return;
+            }
+            ChanBFreqBox.Text = Num(recipe.Tones[0].FrequencyHz);
+            ChanBAmpBox.Text = Num(recipe.Tones[0].Amplitude);
+            ChanBPhaseBox.Text = Num(recipe.Tones[0].PhaseDeg);
+            ChanBEnable.IsChecked = true;
+            UpdateStatus("copied CH1's first tone to channel B");
         }
 
         private void OnParameterTextChanged(object sender, TextChangedEventArgs e)

@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R164 · 2026-09-23 · E4.7 the frame dashboard · name=value frames onto the workbench charts";
+        public const string Tag = "R165 · 2026-09-24 · E4.7 dual-channel coherent output · one tick, both channels";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";

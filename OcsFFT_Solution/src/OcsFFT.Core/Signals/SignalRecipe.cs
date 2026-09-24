@@ -322,6 +322,21 @@ namespace Enf.OcsFFT.Core.Signals
         public double[] HarmonicAmps = new double[0];
         public double[] HarmonicPhasesDeg = new double[0];
 
+        // Dual-channel output (R165, G9) - channel B is an OVERLAY valid for
+        // every kind: null = the classic single-channel behaviour. The nested
+        // recipe follows the Modulator precedent.
+        public SignalRecipe ChannelB;
+        /// <summary>Track coupling: B's FIRST tone frequency := A's FIRST
+        /// tone frequency x ratio. 0 = off (B keeps its authored
+        /// frequency).</summary>
+        public double ChannelBTrackRatio;
+        /// <summary>Mutual AM: b_out[i] = b[i] * (1 + depth * a[i]) - the
+        /// existing AM convention at the pair level. 0 = off.</summary>
+        public double ChannelBMutualAmDepth;
+        /// <summary>The summed output a[i] + b_out[i] (how a 2-channel AWG
+        /// drives one load).</summary>
+        public bool ChannelBSumEnabled;
+
         public SignalRecipe()
         {
             Kind = SignalRecipeKind.Tones;
@@ -398,8 +413,12 @@ namespace Enf.OcsFFT.Core.Signals
                 { "noise_cutoff_hz", NoiseCutoffHz },
                 { "harmonic_fundamental_hz", HarmonicFundamentalHz },
                 { "harmonic_amps", DoublesToList(HarmonicAmps) },
-                { "harmonic_phases_deg", DoublesToList(HarmonicPhasesDeg) }
+                { "harmonic_phases_deg", DoublesToList(HarmonicPhasesDeg) },
+                { "channel_b_track_ratio", ChannelBTrackRatio },
+                { "channel_b_mutual_am_depth", ChannelBMutualAmDepth },
+                { "channel_b_sum", ChannelBSumEnabled }
             };
+            if (ChannelB != null) dict["channel_b"] = ChannelB.ToDict();
             var sweepList = new List<object>();
             if (SweepListHz != null)
             {
@@ -414,6 +433,29 @@ namespace Enf.OcsFFT.Core.Signals
             dict["steps"] = steps;
             if (Modulator != null) dict["modulator"] = Modulator.ToDict();
             return dict;
+        }
+
+        /// <summary>R165 (G9): build channel B's recipe - the nested
+        /// recipe cloned via the round-trip (one engine), with the track
+        /// transform applied: B's FIRST tone's frequency := A's FIRST
+        /// tone's frequency x ratio (the authored frequency is
+        /// overridden, like a coupled AWG's greyed-out readout). Returns
+        /// null when channel B is off.</summary>
+        public SignalRecipe BuildChannelB()
+        {
+            if (ChannelB == null) return null;
+            SignalRecipe b = FromDict(ChannelB.ToDict());
+            if (ChannelBTrackRatio > 0)
+            {
+                if (Kind != SignalRecipeKind.Tones || Tones.Count == 0
+                    || b.Kind != SignalRecipeKind.Tones || b.Tones.Count == 0)
+                {
+                    throw new InvalidOperationException(
+                        "Tracking needs a Tones recipe with at least one tone on both channels.");
+                }
+                b.Tones[0].FrequencyHz = Tones[0].FrequencyHz * ChannelBTrackRatio;
+            }
+            return b;
         }
 
         private static List<object> DoublesToList(double[] values)
@@ -492,6 +534,11 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.HarmonicFundamentalHz = Dicts.AsDouble(dict, "harmonic_fundamental_hz", 0);
             recipe.HarmonicAmps = ListToDoubles(Dicts.Get(dict, "harmonic_amps"));
             recipe.HarmonicPhasesDeg = ListToDoubles(Dicts.Get(dict, "harmonic_phases_deg"));
+            recipe.ChannelBTrackRatio = Dicts.AsDouble(dict, "channel_b_track_ratio", 0);
+            recipe.ChannelBMutualAmDepth = Dicts.AsDouble(dict, "channel_b_mutual_am_depth", 0);
+            recipe.ChannelBSumEnabled = Dicts.AsBool(dict, "channel_b_sum", false);
+            object channelB = Dicts.Get(dict, "channel_b");
+            if (channelB != null) recipe.ChannelB = FromDict(channelB);
 
             var tones = Dicts.Get(dict, "tones") as System.Collections.IList;
             if (tones != null)
@@ -631,6 +678,38 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (SampleRateHz <= 0) return "Sample rate must be positive.";
             double nyquist = SampleRateHz / 2;
+
+            // R165 (G9): channel B - a dual-output overlay valid for EVERY
+            // kind; null = the classic single-channel behaviour (every
+            // existing recipe and profile is unchanged).
+            if (ChannelB != null)
+            {
+                if (ChannelB.SampleRateHz != SampleRateHz)
+                    return "Channel B sample rate must match channel A.";
+                string channelBError = ChannelB.Validate();
+                if (channelBError != null) return "Channel B: " + channelBError;
+                if (double.IsNaN(ChannelBMutualAmDepth)
+                    || ChannelBMutualAmDepth < 0 || ChannelBMutualAmDepth > 1)
+                    return "The mutual AM depth must be between 0 and 1.";
+                if (double.IsNaN(ChannelBTrackRatio) || ChannelBTrackRatio < 0)
+                    return "The track ratio must be >= 0 (0 = off).";
+                if (ChannelBTrackRatio > 0)
+                {
+                    if (Kind != SignalRecipeKind.Tones || Tones.Count == 0
+                        || ChannelB.Kind != SignalRecipeKind.Tones || ChannelB.Tones.Count == 0)
+                        return "Tracking needs a Tones recipe with at least one tone on both channels (the standard-wave engine).";
+                    double tracked = Tones[0].FrequencyHz * ChannelBTrackRatio;
+                    if (tracked <= 0 || tracked >= nyquist)
+                        return "The tracked frequency (" + tracked.ToString("0.##") + " Hz) must stay below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
+                }
+            }
+            else
+            {
+                if (ChannelBSumEnabled)
+                    return "The summed output needs channel B enabled.";
+                if (ChannelBMutualAmDepth != 0)
+                    return "Mutual AM needs channel B enabled.";
+            }
 
             switch (Kind)
             {
@@ -787,6 +866,21 @@ namespace Enf.OcsFFT.Core.Signals
     /// <summary>Builds a live source from a validated recipe.</summary>
     public static class SignalFactory
     {
+        /// <summary>R165 (G9): build the COHERENT PAIR - channel A from
+        /// the recipe, channel B from BuildChannelB (the nested recipe with
+        /// the track transform), both advanced by one GeneratePair tick.
+        /// Throws InvalidOperationException when invalid.</summary>
+        public static DualChannelSource CreatePair(SignalRecipe recipe)
+        {
+            if (recipe == null) throw new ArgumentNullException("recipe");
+            string error = recipe.Validate();
+            if (error != null) throw new InvalidOperationException("Invalid signal recipe: " + error);
+            ISampleSource a = Create(recipe);
+            SignalRecipe bRecipe = recipe.BuildChannelB();
+            ISampleSource b = Create(bRecipe);
+            return new DualChannelSource(a, b, recipe.ChannelBMutualAmDepth);
+        }
+
         /// <summary>Create the source. Throws InvalidOperationException with a
         /// plain-language message when the recipe is invalid.</summary>
         public static ISampleSource Create(SignalRecipe recipe)

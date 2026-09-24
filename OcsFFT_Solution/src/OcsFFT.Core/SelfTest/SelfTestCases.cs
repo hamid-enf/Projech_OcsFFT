@@ -15933,6 +15933,226 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R165, gap G9): DUAL-CHANNEL COHERENT OUTPUT — the feature
+    // every 2-channel AWG ships (copy/track/couple/phase/sum/mutual
+    // modulation). DualChannelSource: ONE tick advances BOTH channels
+    // (GeneratePair), so the channels share one phase origin and a
+    // fixed phase relationship holds to the last sample (pinned over a
+    // 48,001-sample run) — two free-running generators can never
+    // promise that. Channel B is a nested recipe (the Modulator
+    // precedent) with the coupling knobs as transforms: TRACK x r (B's
+    // first tone frequency := A's first tone frequency x r, Tones
+    // only, refused honestly otherwise), MUTUAL AM (b*(1+depth*a) —
+    // the EXISTING AM convention at the pair level), SUM (a[i] +
+    // b_out[i], the summed output as an ISampleSource so record/play
+    // compose with the existing stack), and COPY/COUPLE come free (the
+    // round-trip is the clone engine; the pair owns the shared phase
+    // origin). Pinned by mirror_r165.py (16/16, written FIRST — it
+    // caught one fixture bug of its own: 12 kHz x 2 lands at exactly
+    // Nyquist for fs 48 kHz, not 10 kHz x 2).
+    // ====================================================================
+
+    internal static class DualChannelTests
+    {
+        private const double Fs = 48000;
+
+        public static void Run()
+        {
+            SelfTest.Section("Dual-channel coherent output (E4.7)");
+            const double tol = 1e-12;
+
+            // ---- the pair container ------------------------------------
+            DualChannelSource pair = SignalFactory.CreatePair(DualRecipe(100, 0.8, 0, null, 0, 0, false));
+            ISampleSource twin = SignalFactory.Create(ToneRecipeOf(100, 0.8, 0));
+            double[][] both = pair.GeneratePair(200);
+            SelfTest.Check(Same(both[0], twin.Generate(200)),
+                "coherence: the pair's channel A is bit-identical to a fresh twin's stream (the pair ticks A once per pair)");
+
+            DualChannelSource whole = SignalFactory.CreatePair(DualRecipe(100, 0.8, 0, null, 0, 0, false));
+            double[][] w = whole.GeneratePair(100);
+            DualChannelSource split = SignalFactory.CreatePair(DualRecipe(100, 0.8, 0, null, 0, 0, false));
+            double[][] s1 = split.GeneratePair(37);
+            double[][] s2 = split.GeneratePair(63);
+            SelfTest.Check(Same(s1[0], SliceOf(w[0], 0, 37)) && Same(s2[0], SliceOf(w[0], 37, 100))
+                && Same(s1[1], SliceOf(w[1], 0, 37)) && Same(s2[1], SliceOf(w[1], 37, 100)),
+                "chunk continuity: 37+63 == 100 on BOTH channels, exact");
+
+            // ---- the exact math pins ------------------------------------
+            DualChannelSource amp = SignalFactory.CreatePair(
+                DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 0, 0.5, false));
+            double[][] am = amp.GeneratePair(121);
+            double a0 = 0.8 * Math.Sin(0);
+            double b0 = 0.5 * Math.Sin(30 * Math.PI / 180.0);
+            double a120 = 0.8 * Math.Sin(2 * Math.PI * 100 * 120 / Fs);
+            double b120 = 0.5 * Math.Sin(2 * Math.PI * 300 * 120 / Fs + 30 * Math.PI / 180.0);
+            SelfTest.Check(Math.Abs(am[0][0] - a0) < tol && Math.Abs(am[1][0] - b0 * (1 + 0.5 * a0)) < tol,
+                "mutual AM: the exact formula b*(1+d*a) at i=0 (a=0 -> b unchanged)");
+            SelfTest.Check(Math.Abs(am[0][120] - a120) < tol
+                && Math.Abs(am[1][120] - b120 * (1 + 0.5 * a120)) < tol
+                && Math.Abs(am[1][120] - (b120 + 0.5 * a120 * b120)) < tol,
+                "mutual AM: at i=120 (a peaks at 0.8 -> b scaled by 1.4) - the EXISTING AM convention (A*(1+depth*m)) at the pair level");
+
+            DualChannelSource plain = SignalFactory.CreatePair(
+                DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 0, 0, false));
+            double[][] pl = plain.GeneratePair(10);
+            bool plainOk = true;
+            for (int i = 0; i < 10; i++)
+            {
+                double expect = 0.5 * Math.Sin(2 * Math.PI * 300 * i / Fs + 30 * Math.PI / 180.0);
+                if (Math.Abs(pl[1][i] - expect) >= tol) { plainOk = false; break; }
+            }
+            SelfTest.Check(plainOk, "depth 0 = the plain pair (B untouched, exactly)");
+
+            // ---- the sum view -------------------------------------------
+            ISampleSource sum = SignalFactory.CreatePair(
+                DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 0, 0.5, false)).SummedView();
+            double[] sumOut = sum.Generate(121);
+            SelfTest.Check(Math.Abs(sumOut[120] - (a120 + b120 * (1 + 0.5 * a120))) < tol
+                && Math.Abs(sumOut[0] - (0.0 + 0.25)) < tol,
+                "sum view: sum[i] = a[i] + b_out[i] (the POST-AM B - the summed output mixes the modulated channel)");
+
+            ISampleSource sumWhole = SignalFactory.CreatePair(
+                DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 0, 0, false)).SummedView();
+            double[] w100 = sumWhole.Generate(100);
+            ISampleSource sum2 = SignalFactory.CreatePair(
+                DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 0, 0, false)).SummedView();
+            double[] su1 = sum2.Generate(37);
+            double[] su2 = sum2.Generate(63);
+            SelfTest.Check(Same(su1, SliceOf(w100, 0, 37)) && Same(su2, SliceOf(w100, 37, 100))
+                && su1.Length == 37 && su2.Length == 63,
+                "sum view: chunk-continuous (37+63 == the whole 100, exact)");
+
+            // ---- the track transform ------------------------------------
+            DualChannelSource tracked = SignalFactory.CreatePair(
+                DualRecipe(100, 0.8, 0, ToneRecipeOf(1000, 0.5, 0), 2.5, 0, false));
+            double[][] tr = tracked.GeneratePair(97);
+            SelfTest.Check(Math.Abs(tr[1][0] - 0.0) < tol
+                && Math.Abs(tr[1][96] - 0.5 * Math.Sin(2 * Math.PI * 250 * 96 / Fs)) < tol,
+                "track: B's FIRST tone frequency = A's FIRST tone frequency x r (100 x 2.5 = 250 Hz; the authored 1000 Hz is overridden)");
+
+            SignalRecipe noTrack = DualRecipe(100, 0.8, 0, ToneRecipeOf(1000, 0.5, 0), 0, 0, false);
+            SelfTest.Check(noTrack.BuildChannelB().Tones[0].FrequencyHz == 1000,
+                "track off (ratio 0): B keeps its authored frequency (1000 Hz)");
+
+            // ---- couple: the phase relationship holds forever ------------
+            DualChannelSource quad = SignalFactory.CreatePair(
+                DualRecipe(100, 1.0, 0, ToneRecipeOf(100, 1.0, 90), 0, 0, false));
+            double[][] q = quad.GeneratePair(48001);
+            bool coupleOk = true;
+            int[] probes = new int[] { 0, 1, 120, 240, 9600, 48000 };
+            foreach (int i in probes)
+            {
+                double expect = 1.0 * Math.Sin(2 * Math.PI * 100 * i / Fs + Math.PI / 2);
+                if (Math.Abs(q[1][i] - expect) >= tol) { coupleOk = false; break; }
+            }
+            SelfTest.Check(coupleOk && Math.Abs(q[0][120] - 1.0) < tol && Math.Abs(q[1][120] - 0.0) < tol,
+                "couple: B leading A by 90 deg holds to the LAST sample of a 48,001-sample run (both channels share one phase origin)");
+
+            // ---- Reset ----------------------------------------------------
+            DualChannelSource rp = SignalFactory.CreatePair(
+                DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 0, 0.5, false));
+            double[][] r1 = rp.GeneratePair(50);
+            rp.Reset();
+            double[][] r2 = rp.GeneratePair(50);
+            SelfTest.Check(Same(r1[0], r2[0]) && Same(r1[1], r2[1]) && rp.SamplesEmitted == 50,
+                "Reset: the pair replays from the same phase origin (both channels), pair counter zeroed");
+
+            // ---- the construction guards ---------------------------------
+            SelfTest.CheckThrows<ArgumentNullException>(delegate
+            { new DualChannelSource(null, SignalFactory.Create(ToneRecipeOf(300, 0.5, 30)), 0); },
+                "guard: a null channel refused");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                var otherFs = new SignalRecipe();
+                otherFs.Kind = SignalRecipeKind.Tones;
+                otherFs.SampleRateHz = 24000;
+                otherFs.Tones.Add(new ToneRecipe { FrequencyHz = 100, Amplitude = 0.8, PhaseDeg = 0 });
+                new DualChannelSource(SignalFactory.Create(ToneRecipeOf(100, 0.8, 0)),
+                    SignalFactory.Create(otherFs), 0);
+            }, "guard: an fs mismatch refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new DualChannelSource(SignalFactory.Create(ToneRecipeOf(100, 0.8, 0)),
+                SignalFactory.Create(ToneRecipeOf(300, 0.5, 30)), -0.1); },
+                "guard: a mutual-AM depth below 0 refused");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new DualChannelSource(SignalFactory.Create(ToneRecipeOf(100, 0.8, 0)),
+                SignalFactory.Create(ToneRecipeOf(300, 0.5, 30)), 1.1); },
+                "guard: a mutual-AM depth above 1 refused");
+
+            // ---- the recipe layer ----------------------------------------
+            DualChannelRecipe roundTrip = DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 2.5, 0.5, true);
+            SignalRecipe back = SignalRecipe.FromDict(roundTrip.ToDict());
+            SelfTest.Check(back.ChannelB != null && back.ChannelB.Tones[0].FrequencyHz == 300
+                && back.ChannelB.Tones[0].Amplitude == 0.5 && back.ChannelB.Tones[0].PhaseDeg == 30
+                && back.ChannelBTrackRatio == 2.5 && back.ChannelBMutualAmDepth == 0.5
+                && back.ChannelBSumEnabled,
+                "recipe round-trip: the nested channel-B recipe and all four knobs survive ToDict->FromDict");
+
+            var bare = SignalRecipe.FromDict(new System.Collections.Generic.Dictionary<string, object>());
+            SelfTest.Check(bare.ChannelB == null && bare.ChannelBTrackRatio == 0
+                && bare.ChannelBMutualAmDepth == 0 && !bare.ChannelBSumEnabled,
+                "recipe back-compat: a dict without channel-B keys reads as the classic single-channel recipe");
+
+            SignalRecipe sumNoB = DualRecipe(100, 0.8, 0, null, 0, 0, true);
+            SignalRecipe depthNoB = DualRecipe(100, 0.8, 0, null, 0, 0.5, false);
+            SignalRecipe badDepth = DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 0, 1.1, false);
+            SignalRecipe badRatio = DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), -1, 0, false);
+            SignalRecipe badKind = DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 2, 0, false);
+            badKind.Kind = SignalRecipeKind.Sweep;   // tracking needs Tones on BOTH channels
+            badKind.SweepStartHz = 100;
+            badKind.SweepEndHz = 200;
+            badKind.SweepPeriodSec = 1;
+            SignalRecipe nyq = DualRecipe(12000, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 2, 0, false);
+            SelfTest.Check(sumNoB.Validate() != null && depthNoB.Validate() != null
+                && badDepth.Validate() != null && badRatio.Validate() != null
+                && badKind.Validate() != null && nyq.Validate() != null
+                && roundTrip.Validate() == null,
+                "recipe validate: the honest rejections (sum/mutual AM without channel B, depth 1.1, a negative ratio, tracking a non-Tones recipe, a tracked frequency at Nyquist) and the valid dual recipe passes");
+        }
+
+        /// <summary>A one-tone Tones recipe (the standard-wave engine).</summary>
+        private static SignalRecipe ToneRecipeOf(double freq, double amp, double phaseDeg)
+        {
+            var r = new SignalRecipe();
+            r.Kind = SignalRecipeKind.Tones;
+            r.SampleRateHz = Fs;
+            r.Tones.Add(new ToneRecipe { FrequencyHz = freq, Amplitude = amp, PhaseDeg = phaseDeg });
+            return r;
+        }
+
+        /// <summary>A dual recipe: channel A one tone + the channel-B
+        /// overlay knobs.</summary>
+        private static SignalRecipe DualRecipe(double aFreq, double aAmp, double aPhase,
+            SignalRecipe channelB, double ratio, double depth, bool sum)
+        {
+            SignalRecipe r = ToneRecipeOf(aFreq, aAmp, aPhase);
+            r.ChannelB = channelB;
+            r.ChannelBTrackRatio = ratio;
+            r.ChannelBMutualAmDepth = depth;
+            r.ChannelBSumEnabled = sum;
+            return r;
+        }
+
+        private static double[] SliceOf(double[] x, int start, int end)
+        {
+            var part = new double[end - start];
+            for (int i = 0; i < part.Length; i++) part[i] = x[start + i];
+            return part;
+        }
+
+        private static bool Same(double[] a, double[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+    }
+
     // ====================================================================
     // E4.7 (R163): PRBS (G7) + BANDWIDTH-ADJUSTABLE NOISE (G8) + THE
     // HARMONIC EDITOR (G10). PrbsGenerator: a maximal GALOIS LFSR over

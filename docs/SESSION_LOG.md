@@ -3659,6 +3659,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.240 — 2026-09-24 — "R165: one tick, both channels"
+
+**ENF's machine:** green **1899/0** on R164, the ESP32 dashboard transmitter question answered with `firmware/esp32-dashboard-demo` (pushed as its own commit, 3dc2b5b) — then "بریم ادامه".
+
+**R165 (G9) — dual-channel coherent output.** The scan gap: copy/track/couple/phase/sum/mutual modulation, shipped by all 2-ch AWGs; the scan's own note: "a Signal Lab UI rework". The architecture avoided the rework: channel B is an OVERLAY, not a kind — a nested recipe (the Modulator precedent) with four knobs, valid for every existing kind, null by default so every existing recipe and profile is unchanged (pinned). The engine is `DualChannelSource`: ONE GeneratePair tick advances BOTH channels — the coherence contract (pinned: B leading A by 90° holds over a 48,001-sample run). TRACK x r = B's first tone frequency := A's first tone x r (Tones only, refused honestly; the tracked frequency must stay below Nyquist — the mirror caught my own fixture claiming 10 kHz x 2 was Nyquist at fs 48 kHz; it is 12 kHz x 2). MUTUAL AM = the EXISTING AM convention at the pair level (b x (1 + depth x a), channel A's own samples modulating channel B inside the same tick). SUM = the summed output as an ISampleSource (SummedView) so Record/Play compose with the single-channel stack — Record captures A, or the sum when enabled (how a 2-ch AWG drives one load). COPY is a UI button (the round-trip is the clone engine); COUPLE/PHASE come free with the shared phase origin.
+
+**UI:** the Channel B panel in Signal Lab (enable + frequency/amplitude/phase + track + mutual AM + sum + Copy CH1-to-CH2 with the honest status line), preview lines 0/1/2, dual Play streaming, the summed Record. One process catch: the patch script's sixth patch was drafted as a bogus "probe" (a duplicate default case!) — caught and corrected BEFORE running; the lesson stays: never carry a probe through an apply script.
+
+**Battery:** mirror_r165 16/16 · static_checks 38/38 (the #37 interface guard passes PairSumSource — its first live exercise) · struct_scan **195** (+1) · verify71 green (tag -> R165) · check count **1731** (expected **1917/0**).
+
+**Next session should**
+1. R166 — capture-to-AWG one-click (G11), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
+---
+
 ## Session 3.239 — 2026-09-24 — "R164 firmware: the dashboard needs a talker"
 
 **ENF's machine:** green **1899/0** on R164 — the arithmetic closed (1880 + 19). Then the question: "can I send these frames myself from an ESP32?" — yes: the dashboard listens on the connected port's RX stream; any device that PRINTS `name=value` lines drives it.
