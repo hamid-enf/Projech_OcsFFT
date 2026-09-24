@@ -3734,6 +3734,14 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.260 — 2026-09-24 — "2029/0: the C-row stands"
+
+**ENF's machine:** **2029/0** — «اکی ادامه». The R175c fix confirmed first try, the expected count exactly. With it the whole three-row arc is closed AND machine-tested: **S-row** (scope, R170/R171/R172/R173), **F-row** (spectrum, R158+R162+R174), **C-row** (console/sequences, R161+R164+R175). Catch #30 closed; the run-catch ledger for the R175 cycle alone reads a/b/c — three catches, three permanent guards added (#41 sibling helpers, #42 string literals, the load-time quoted-scalar refusal with its mirror goldens).
+
+**Open:** the direction is ENF's word — the parked tail (expect-macros refinements C3, XMODEM C4, video triggers S7, eye/TIE S8) or a fresh state scan of what the suite still lacks. This entry continues with the chosen round.
+
+---
+
 ## Session 3.259 — 2026-09-24 — "R175c: the quotes that rode the wire"
 
 **ENF's machine:** 2020/9 — every failure in the new send/expect section, all grouped under the WRONG section header. Two bugs.
