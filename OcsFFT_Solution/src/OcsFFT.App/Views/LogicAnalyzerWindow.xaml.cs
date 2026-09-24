@@ -1079,14 +1079,15 @@ namespace Enf.OcsFFT.App.Views
         private static void ApplyCombo(System.Windows.Controls.Primitives.Selector combo,
             Dictionary<string, object> config, string key)
         {
-            object value;
-            if (config.TryGetValue(key, out value) && value is long)
+            // R180b: the JSON layer (JavaScriptSerializer) hands small
+            // integral scalars back as INT, not the long the collector
+            // stores - a type check here would silently never restore
+            // anything. Dicts.AsInt is the house converter (the scope
+            // session's round-18 lesson, applied one level deeper).
+            int index = Dicts.AsInt(config, key, -1);
+            if (index >= 0 && index < combo.Items.Count)
             {
-                int index = (int)(long)value;
-                if (index >= 0 && index < combo.Items.Count)
-                {
-                    combo.SelectedIndex = index;
-                }
+                combo.SelectedIndex = index;
             }
         }
 

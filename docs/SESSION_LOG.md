@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.272 — 2026-09-24 — "R180b: the self-test bit twice — once the product, once me"
+
+**ENF's R180a build: 2104/2 — both failures in the LA container, and both were REAL catches, just not the same kind.**
+
+**(1) The config check — the round-18 lesson one level deeper, AND a genuine product bug.** `Json.Read` goes through JavaScriptSerializer, which hands small integral JSON numbers back as **int**, never the `long` the collector stores. My test asserted `decoder is long` (fail) — and worse, `ApplyCombo` in the LA window made the same mistake: `value is long` meant the decoder/lane/options would **silently never restore** from a saved session. The house knew this all along: the scope session's own test reads its config with `Convert.ToInt32`, and `Dicts.AsInt` exists precisely to convert. The fix: `ApplyCombo` now goes through `Dicts.AsInt` (the house converter), the test through `Convert.ToInt64` — pinning the CONTRACT (an integral scalar survives), never the runtime type accident.
+
+**(2) The layout check — my golden was wrong.** `0xFF00FF00` is the alternating pattern FF-00-FF-00; its little-endian mirror is **00 FF 00 FF**, not the 00 FF FF 00 I had written from memory. The C# code writes LE exactly as designed (the round-trip and checksum checks proved the file healthy); only the remembered expectation was broken. The mirror had the RIGHT pin all along because it COMPUTED it (`struct.pack("<6I", ...)`) — the C# test diverged the moment I transcribed from memory instead of deriving. The fix: the explicit 24-byte derived golden (all six words, commented per-word), plus head/tail hex in the check's detail so any future failure reports the disk truth. "گولدن از حفظ ممنوع" — now enforced by one more scar.
+
+**The audit that closed the round:** every `is long` in the R180 surface checked — `DockLayoutStore.TryFinite` already accepted int (that's why the layout tests passed), the LA window's only other hit is R118's protocol-guess code (untouched).
+
+**Battery:** static_checks 49/49 · struct_scan 214 · mirror_r180 26/26 · verify71 green (tag -> R180b). Count unchanged — expected **2106/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected **2106/0** — then the R180 card (docs/MANUAL_TESTS.md), unchanged. The Tier-1 queue is complete; the next round is ENF's call (the parked tail or product polish).
+
+---
+
 ## Session 3.271 — 2026-09-24 — "R180a: one long sat where a bool belongs"
 
 **ENF's first build of R180 came back red — and the whole list was one real error wearing eighteen masks.** CS0029 at EdgeTrigger.cs:227: `if (FeedNoise(sample))` — FeedNoise is the sentinel-index pattern (`long`, 1/-1, never bool); the Python mirror happily truthinesses a 1, C# refuses. Everything else in the list was cascade: Core failed → no Core.dll → Charting/Licensing/Transport CS0006 → the App's XAML tags unresolvable (MC3074 ×12). One line, eighteen errors — and a useful side-fact: the Core compile ran to completion, so every OTHER new R180 symbol (LaSessionFile, DockLayoutStore, the coupling ctors, all 24 test calls) is compiler-verified clean.

@@ -18143,10 +18143,11 @@ VAL_ 300 Bbb 0 ""x"" ;
                 object decoder;
                 object baud;
                 SelfTest.Check(loaded.Config.TryGetValue("decoder", out decoder)
-                    && decoder is long && (long)decoder == 1L
+                    && Convert.ToInt64(decoder, CultureInfo.InvariantCulture) == 1L
                     && loaded.Config.TryGetValue("baud", out baud)
                     && baud is string && (string)baud == "115200",
-                    "la session round trip: the opaque config survives (Core carries, the App interprets)");
+                    "la session round trip: the opaque config survives (Core carries, the App interprets - the JSON layer returns integral scalars as int; the readers Convert, never type-check)",
+                    "decoder came back as " + (decoder == null ? "missing" : decoder.GetType().Name));
 
                 // ---- the layout (the container bytes) ---------------------
                 byte[] all = File.ReadAllBytes(path);
@@ -18159,10 +18160,28 @@ VAL_ 300 Bbb 0 ""x"" ;
                 }
                 byte[] tail = new byte[24];
                 Buffer.BlockCopy(all, all.Length - 24, tail, 0, 24);
-                bool tailOk = tail[0] == 3 && tail[1] == 0 && tail[2] == 0 && tail[3] == 0
-                    && tail[4] == 0 && tail[5] == 0xFF && tail[6] == 0xFF && tail[7] == 0x00;
+                // the DERIVED golden (the mirror's struct.pack("<6I", ...),
+                // computed): 0xFF00FF00 is the alternating pattern, so its
+                // little-endian mirror is 00 FF 00 FF - NOT 00 FF FF 00,
+                // the remembered golden the first build failed on.
+                byte[] expectedTail =
+                {
+                    0x03, 0x00, 0x00, 0x00,     // 0x00000003
+                    0x00, 0xFF, 0x00, 0xFF,     // 0xFF00FF00
+                    0x00, 0x00, 0x00, 0x00,     // 0
+                    0x01, 0x00, 0x00, 0x00,     // 1
+                    0x02, 0x00, 0x00, 0x00,     // 2
+                    0x03, 0x00, 0x00, 0x00      // 3
+                };
+                bool tailOk = true;
+                for (int i = 0; i < 24; i++)
+                {
+                    if (tail[i] != expectedTail[i]) tailOk = false;
+                }
                 SelfTest.Check(magicOk && tailOk,
-                    "la session layout: the ENFLAS01 magic and the uint32 LITTLE-ENDIAN words payload (0xFF00FF00 -> 00 FF FF 00)");
+                    "la session layout: the ENFLAS01 magic and the uint32 LITTLE-ENDIAN words payload (0xFF00FF00 -> 00 FF 00 FF)",
+                    "head " + BitConverter.ToString(all, 0, 8) + " / tail "
+                        + BitConverter.ToString(all, all.Length - 8, 8));
 
                 // ---- a flipped payload byte refuses ------------------------
                 byte[] broken = (byte[])all.Clone();
