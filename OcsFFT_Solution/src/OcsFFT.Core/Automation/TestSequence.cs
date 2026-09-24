@@ -40,6 +40,27 @@
 //       # do YAML quoting - a fully quote-wrapped text/contains value is
 //       # REFUSED at load time (the quotes would otherwise ride the wire
 //       # as content, a silent misparse). Write scalars unquoted.
+//     - expect: {contains: SN, capture: serial}
+//       # R179 (C3): EXPECT-MACROS — capture the matched response into a
+//       # NAMED value (a plain identifier). The captured text is the
+//       # accumulated response with outer whitespace trimmed (a real
+//       # *IDN? answer ends with CRLF; the content stays verbatim). A
+//       # second capture with the same name OVERWRITES (later steps see
+//       # the newer value).
+//     - send: {text: SET:SN {serial}}
+//       # {name} substitutes the captured value at RUN time — the
+//       # checksum covers the FINAL text (what actually goes on the
+//       # wire). A reference that never captured ERRORS the step loudly
+//       # (never sends literal braces). Braces that are not a plain
+//       # identifier stay literal: '{"a": 1}' and '{9x}' pass through.
+//       # HONEST LIMIT: a text cannot START with '{' (the YAML subset
+//       # reads a leading brace as a flow mapping — it refuses loudly);
+//       # prefix anything, e.g. x{serial}.
+//     - assert: {text: serial, contains: SN}
+//       # the TEXT assert (R179): compares a captured value instead of a
+//       # measured number. op keys: contains | equals (exactly one); the
+//       # pattern substitutes {name} references too. Never mix the text
+//       # form with value/op/limit/tolerance — the load refuses it.
 //
 // Semantics (honest, documented):
 //   * LOAD-TIME validation refuses everything the model does not define
@@ -172,6 +193,13 @@ namespace Enf.OcsFFT.Core.Automation
             public string Op;
             public double Limit;
             public double Tolerance = 1e-9;
+            /// <summary>R179 (C3): the TEXT assert form — the captured
+            /// value to compare (empty = the numeric form).</summary>
+            public string TextRef = "";
+            /// <summary>The contains/equals pattern (substituted).</summary>
+            public string TextPattern = "";
+            /// <summary>True = equals, false = contains.</summary>
+            public bool TextEquals;
         }
 
         /// <summary>R175 (C3): one wire send.</summary>
@@ -187,6 +215,9 @@ namespace Enf.OcsFFT.Core.Automation
         {
             public string Contains = "";
             public int TimeoutMs = 1000;
+            /// <summary>R179 (C3): capture the matched response into this
+            /// named value (empty = don't capture).</summary>
+            public string Capture = "";
         }
 
         public sealed class MaskStep
@@ -433,8 +464,28 @@ namespace Enf.OcsFFT.Core.Automation
                     step.TimeoutMs = (int)ms;
                     continue;
                 }
+                if (entry.Key == "capture")
+                {
+                    // R179 (C3): the matched response becomes a named value
+                    string name = AsString(entry.Value, "capture").Trim();
+                    if (name.Length >= 2 && name[0] == '"' && name[name.Length - 1] == '"')
+                    {
+                        // see ParseSend - the quotes would ride as content
+                        throw new ArgumentException("expect step " + (index + 1)
+                            + ": quoted scalars are not supported by the YAML subset - write the name unquoted"
+                            + " (e.g. capture: serial), the quotes are not content.");
+                    }
+                    if (!IsCaptureName(name))
+                    {
+                        throw new ArgumentException("expect step " + (index + 1)
+                            + ": capture must be a plain name (letters, digits, underscore;"
+                            + " not starting with a digit) - got '" + name + "'.");
+                    }
+                    step.Capture = name;
+                    continue;
+                }
                 throw new ArgumentException("expect step " + (index + 1) + ": unknown key '"
-                    + entry.Key + "' (allowed: contains, timeout_ms).");
+                    + entry.Key + "' (allowed: contains, timeout_ms, capture).");
             }
             if (step.Contains.Length >= 2 && step.Contains[0] == '"' && step.Contains[step.Contains.Length - 1] == '"')
             {
@@ -558,26 +609,84 @@ namespace Enf.OcsFFT.Core.Automation
         {
             string valueRef = null, op = null;
             double limit = double.NaN, tolerance = 1e-9;
+            bool hasValue = false, hasOp = false, hasLimit = false, hasTolerance = false;
+            // R179 (C3): the TEXT assert form (a captured value compared
+            // with contains/equals instead of a measured number)
+            string textRef = null, textContains = null, textEquals = null;
             foreach (KeyValuePair<string, object> entry in body)
             {
                 switch (entry.Key)
                 {
                     case "value":
                         valueRef = AsString(entry.Value, "value");
+                        hasValue = true;
                         break;
                     case "op":
                         op = AsString(entry.Value, "op");
+                        hasOp = true;
                         break;
                     case "limit":
                         limit = AsNumber(entry.Value, "limit");
+                        hasLimit = true;
                         break;
                     case "tolerance":
                         tolerance = AsNumber(entry.Value, "tolerance");
+                        hasTolerance = true;
+                        break;
+                    case "text":
+                        textRef = AsString(entry.Value, "text").Trim();
+                        break;
+                    case "contains":
+                        textContains = AsString(entry.Value, "contains");
+                        break;
+                    case "equals":
+                        textEquals = AsString(entry.Value, "equals");
                         break;
                     default:
                         throw new ArgumentException("assert step " + (index + 1)
-                            + ": unknown key '" + entry.Key + "' (allowed: value, op, limit, tolerance).");
+                            + ": unknown key '" + entry.Key + "' (allowed: value, op, limit, tolerance, text, contains, equals).");
                 }
+            }
+            if (textRef != null || textContains != null || textEquals != null)
+            {
+                // the text form: text + exactly one of contains/equals,
+                // never mixed with the numeric keys
+                bool numericKeys = hasValue || hasOp || hasLimit || hasTolerance;
+                if (numericKeys)
+                {
+                    throw new ArgumentException("assert step " + (index + 1)
+                        + ": the text assert takes text and contains-or-equals only -"
+                        + " never mix it with value/op/limit/tolerance.");
+                }
+                if ((textContains != null) == (textEquals != null))
+                {
+                    throw new ArgumentException("assert step " + (index + 1)
+                        + ": a text assert needs exactly one of contains or equals.");
+                }
+                if (textRef == null || textRef.Length == 0)
+                {
+                    throw new ArgumentException("assert step " + (index + 1)
+                        + ": 'text' is required (the capture name to compare).");
+                }
+                if (!IsCaptureName(textRef))
+                {
+                    throw new ArgumentException("assert step " + (index + 1)
+                        + ": text must be a plain capture name (letters, digits,"
+                        + " underscore; not starting with a digit) - got '" + textRef + "'.");
+                }
+                string pattern = textContains != null ? textContains : textEquals;
+                if (pattern.Length == 0)
+                {
+                    throw new ArgumentException("assert step " + (index + 1)
+                        + ": the contains/equals pattern is required (non-empty).");
+                }
+                sequence.Asserts.Add(new AssertStep
+                {
+                    TextRef = textRef,
+                    TextPattern = pattern,
+                    TextEquals = textEquals != null
+                });
+                return;
             }
             if (valueRef == null || op == null || double.IsNaN(limit))
             {
@@ -659,6 +768,10 @@ namespace Enf.OcsFFT.Core.Automation
             var report = new SequenceReport { Name = Name, RateHz = RateHz, Samples = Samples };
             var values = new Dictionary<string, double>();
             var acquired = new Dictionary<int, double[]>();
+            // R179 (C3): the expect-macro store — captured response text
+            // by name (a second capture overwrites; later steps
+            // substitute {name} in sends, expects and text asserts)
+            var captures = new Dictionary<string, string>();
             int acquireIndex = 0, measureIndex = 0, assertIndex = 0, maskIndex = 0,
                 reportIndex = 0, sendIndex = 0, expectIndex = 0;
             bool halted = false;
@@ -732,7 +845,52 @@ namespace Enf.OcsFFT.Core.Automation
                 else if ((string)kind == "assert")
                 {
                     AssertStep step = Asserts[assertIndex++];
-                    var row = new SequenceStepResult(index, "assert",
+                    if (step.TextRef.Length > 0)
+                    {
+                        // R179 (C3): the TEXT assert — a captured value
+                        // compared with contains/equals (substituted)
+                        var textRow = new SequenceStepResult(index, "assert",
+                            "text " + step.TextRef + " " + (step.TextEquals ? "equals" : "contains")
+                            + " '" + TruncateText(step.TextPattern, 40) + "'");
+                        string captured;
+                        if (!captures.TryGetValue(step.TextRef, out captured))
+                        {
+                            textRow.Status = SequenceStatus.Error;
+                            textRow.Detail = "unknown capture '" + step.TextRef
+                                + "' (expect it with capture: first)";
+                        }
+                        else
+                        {
+                            string unknownName;
+                            string pattern = Substitute(step.TextPattern, captures, out unknownName);
+                            if (pattern == null)
+                            {
+                                textRow.Status = SequenceStatus.Error;
+                                textRow.Detail = "unknown capture '{" + unknownName
+                                    + "}' in the pattern (expect it with capture: first)";
+                            }
+                            else if (step.TextEquals)
+                            {
+                                textRow.Status = captured == pattern ? SequenceStatus.Pass : SequenceStatus.Fail;
+                                textRow.Detail = captured == pattern
+                                    ? "text " + step.TextRef + " equals '" + TruncateText(pattern, 40) + "'"
+                                    : "'" + TruncateText(captured, 40) + "' != '" + TruncateText(pattern, 40) + "'";
+                            }
+                            else
+                            {
+                                bool hit = captured.IndexOf(pattern, StringComparison.Ordinal) >= 0;
+                                textRow.Status = hit ? SequenceStatus.Pass : SequenceStatus.Fail;
+                                textRow.Detail = hit
+                                    ? "text " + step.TextRef + " contains '" + TruncateText(pattern, 40)
+                                    + "' — got '" + TruncateText(captured, 40) + "'"
+                                    : "'" + TruncateText(captured, 40) + "' does not contain '"
+                                    + TruncateText(pattern, 40) + "'";
+                            }
+                        }
+                        report.Steps.Add(textRow);
+                        continue;
+                    }
+                    SequenceStepResult row = new SequenceStepResult(index, "assert",
                         step.ValueRef + " " + step.Op + " " + step.Limit.ToString("R", CultureInfo.InvariantCulture));
                     double value;
                     if (values.TryGetValue(step.ValueRef, out value))
@@ -797,14 +955,28 @@ namespace Enf.OcsFFT.Core.Automation
                     {
                         try
                         {
-                            // checksum over the TEXT bytes, hex after a space
-                            // (the C1 AppendTo contract), THEN the terminator.
-                            byte[] bytes = System.Text.Encoding.ASCII.GetBytes(step.Text);
-                            string payload = CommandChecksum.AppendTo(step.Text, bytes, step.Checksum);
-                            payload += step.Terminator;
-                            wire.Send(payload);
-                            row.Status = SequenceStatus.Pass;
-                            row.Detail = "sent '" + ReadableControlChars(payload, 60) + "'";
+                            // R179 (C3): substitute {name} captures FIRST —
+                            // then checksum over the TEXT bytes, hex after a
+                            // space (the C1 AppendTo contract), THEN the
+                            // terminator. The checksum covers the FINAL
+                            // text (what actually goes on the wire).
+                            string unknownName;
+                            string text = Substitute(step.Text, captures, out unknownName);
+                            if (text == null)
+                            {
+                                row.Status = SequenceStatus.Error;
+                                row.Detail = "unknown capture '{" + unknownName
+                                    + "}' (expect it with capture: first)";
+                            }
+                            else
+                            {
+                                byte[] bytes = System.Text.Encoding.ASCII.GetBytes(text);
+                                string payload = CommandChecksum.AppendTo(text, bytes, step.Checksum);
+                                payload += step.Terminator;
+                                wire.Send(payload);
+                                row.Status = SequenceStatus.Pass;
+                                row.Detail = "sent '" + ReadableControlChars(payload, 60) + "'";
+                            }
                         }
                         catch (Exception ex)
                         {
@@ -826,17 +998,41 @@ namespace Enf.OcsFFT.Core.Automation
                     }
                     else
                     {
-                        string response = wire.WaitResponse(step.Contains, step.TimeoutMs);
-                        if (response == null)
+                        // R179 (C3): the pattern substitutes {name}
+                        // references too (a later expect can match what an
+                        // earlier one captured)
+                        string unknownName;
+                        string pattern = Substitute(step.Contains, captures, out unknownName);
+                        if (pattern == null)
                         {
-                            row.Status = SequenceStatus.Fail;
-                            row.Detail = "timeout after " + step.TimeoutMs.ToString(CultureInfo.InvariantCulture)
-                                + " ms waiting for '" + step.Contains + "'";
+                            row.Status = SequenceStatus.Error;
+                            row.Detail = "unknown capture '{" + unknownName
+                                + "}' (expect it with capture: first)";
                         }
                         else
                         {
-                            row.Status = SequenceStatus.Pass;
-                            row.Detail = "got '" + ReadableControlChars(response, 60) + "'";
+                            string response = wire.WaitResponse(pattern, step.TimeoutMs);
+                            if (response == null)
+                            {
+                                row.Status = SequenceStatus.Fail;
+                                row.Detail = "timeout after " + step.TimeoutMs.ToString(CultureInfo.InvariantCulture)
+                                    + " ms waiting for '" + pattern + "'";
+                            }
+                            else if (step.Capture.Length > 0)
+                            {
+                                // the matched response becomes a named value:
+                                // outer whitespace trimmed (a real answer ends
+                                // with CRLF), the content verbatim
+                                captures[step.Capture] = response.Trim();
+                                row.Status = SequenceStatus.Pass;
+                                row.Detail = "captured '" + ReadableControlChars(response, 60)
+                                    + "' as " + step.Capture;
+                            }
+                            else
+                            {
+                                row.Status = SequenceStatus.Pass;
+                                row.Detail = "got '" + ReadableControlChars(response, 60) + "'";
+                            }
                         }
                     }
                     report.Steps.Add(row);
@@ -939,6 +1135,64 @@ namespace Enf.OcsFFT.Core.Automation
                 else readable.Append(c);
             }
             return readable.ToString();
+        }
+
+        /// <summary>R179 (C3): a capture/macro name — a plain identifier
+        /// (letters, digits, underscore; not starting with a digit).</summary>
+        private static bool IsCaptureName(string name)
+        {
+            if (name == null || name.Length == 0) return false;
+            if (!char.IsLetter(name[0]) && name[0] != '_') return false;
+            for (int i = 1; i < name.Length; i++)
+            {
+                if (!char.IsLetterOrDigit(name[i]) && name[i] != '_') return false;
+            }
+            return true;
+        }
+
+        /// <summary>R179 (C3): substitute {name} references with the
+        /// captured values. Every {identifier} MUST resolve — an
+        /// unresolved reference returns null and names itself in
+        /// unknownName (the step errors loudly, literal braces are never
+        /// sent). Braces that are not a plain identifier stay literal
+        /// ('{"a": 1}', '{9x}', '{}').</summary>
+        private static string Substitute(string text,
+            Dictionary<string, string> captures, out string unknownName)
+        {
+            if (text == null || text.IndexOf('{') < 0)
+            {
+                unknownName = null;
+                return text;
+            }
+            var result = new System.Text.StringBuilder(text.Length + 16);
+            int i = 0;
+            while (i < text.Length)
+            {
+                if (text[i] == '{')
+                {
+                    int close = text.IndexOf('}', i + 1);
+                    if (close > i + 1)
+                    {
+                        string name = text.Substring(i + 1, close - i - 1);
+                        if (IsCaptureName(name))
+                        {
+                            string value;
+                            if (!captures.TryGetValue(name, out value))
+                            {
+                                unknownName = name;
+                                return null;
+                            }
+                            result.Append(value);
+                            i = close + 1;
+                            continue;
+                        }
+                    }
+                }
+                result.Append(text[i]);
+                i++;
+            }
+            unknownName = null;
+            return result.ToString();
         }
 
         private static string TruncateText(string text, int max)

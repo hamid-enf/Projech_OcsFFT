@@ -1,4 +1,4 @@
-# ENF OcsFFT — Manual Test Protocol
+﻿# ENF OcsFFT — Manual Test Protocol
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -13,7 +13,22 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R178 (E3.7 the Script Lab — C# automation over SCPI)
+## Current card — R179 (E4.7 the console tail — XMODEM C4 + expect-macros C3)
+
+Prereq: the serial console (a COM port). The XMODEM engines and the macro layer are machine-verified headless (25 new checks); the card verifies the UI flow against a REAL counterpart — a null-modem pair to another PC running any terminal with XMODEM (Tera Term, ExtraPuTTY, minicom+sx…), or a bootloader/STM32 flasher that speaks XMODEM.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **2082/0**" (25 new checks: 15 XMODEM — the CRC maths, the packets, both state machines; 10 expect-macros — the substitution grammar, the capture flow, the text asserts) |
+| 2 | Connect the console to the counterpart port → note the **XMODEM** group in the send panel | **Send file…** and **Receive file…** buttons sit after the checksum combo |
+| 3 | On the counterpart start an XMODEM **receive** (CRC mode) → here press **Send file…** → pick a ~1 KB file | The terminal shows `— XMODEM send started: <name> —` then `— XMODEM done: N block(s), <len> bytes, CRC —`; the status text reads `XMODEM ✓ N block(s) · <len> B · CRC`; the counterpart's file is byte-identical (last block padded with 0x1A to 128 — classic XMODEM) |
+| 4 | On the counterpart start an XMODEM **send** → here press **Receive file…** → pick a save path | `— XMODEM receive started… —` … `— XMODEM done —`; the saved file is byte-identical up to the 0x1A padding of the last block |
+| 5 | Press **Send file…** → immediately press **✕** | Status `XMODEM ✕ cancelled` within a second (CAN CAN on the wire — cooperative, no freeze); the input/buttons re-enable |
+| 6 | With NOTHING answering on the wire: **Send file…** → wait ~10 s | Status `XMODEM ✕ timeout` (the receiver never started — 10 attempts, C x3 then NAK x7) |
+| 7 | A YAML sequence: `- expect: {contains: ENF, capture: idn}` → `- send: {text: SET:DEV {idn}}` → `- assert: {text: idn, contains: ENF}` → Run (console connected) | The expect row's detail reads `captured '…' as idn`; the send carries the substituted text; the text assert compares the captured value — pass |
+| 8 | During any transfer: try the send input and the right-side command buttons | Both disabled (the transfer owns the wire); they re-enable when it ends |
+
+## Previous card — R178 (E3.7 the Script Lab — C# automation over SCPI)
 
 Prereq: the Workbench. The Script Lab drives the oscilloscope through the same SCPI engine the console speaks; scripts are C# 5 (the in-box compiler — no string interpolation, no ?. operator).
 

@@ -144,6 +144,20 @@ namespace Enf.OcsFFT.App.Services
         // Data path
         // ------------------------------------------------------------------
         /// <summary>
+        /// R179 (C4): an EXCLUSIVE raw RX tap. While set, incoming bytes go
+        /// to the tap INSTEAD of the aggregator — a binary transfer (the
+        /// XMODEM engine) owns the wire: the terminal stays clean and the
+        /// bytes stay exact. Cleared by passing null. Called once per read
+        /// from the loop thread — the tap must never block.
+        /// </summary>
+        public void SetRawTap(Action<byte[], int> tap)
+        {
+            _rawTap = tap;
+        }
+
+        private volatile Action<byte[], int> _rawTap;
+
+        /// <summary>
         /// Queue a frame for transmission. Returns false when the queue is
         /// full (back-pressure) or the session has ended.
         /// </summary>
@@ -214,7 +228,18 @@ namespace Enf.OcsFFT.App.Services
                         int read = _transport.Read(buffer, 0, count);
                         if (read > 0)
                         {
-                            _aggregator.Push(buffer, read);
+                            // R179 (C4): an installed raw tap owns the RX
+                            // (the XMODEM transfer) — the aggregator only
+                            // sees the bytes when nobody is tapping
+                            Action<byte[], int> tap = _rawTap;
+                            if (tap != null)
+                            {
+                                tap(buffer, read);
+                            }
+                            else
+                            {
+                                _aggregator.Push(buffer, read);
+                            }
                         }
                     }
                     else if (PendingTx == 0)

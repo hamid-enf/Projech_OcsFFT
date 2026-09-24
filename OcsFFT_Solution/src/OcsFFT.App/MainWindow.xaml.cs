@@ -99,6 +99,11 @@ namespace Enf.OcsFFT.App
             Terminal.OptionsChanged += OnTerminalOptionsChanged;
 
             SendPanel.SendRequested += OnSendRequested;
+            // R179 (C4): the XMODEM transfer dock rides the same service
+            // (the TerminalView accessor pattern); while a transfer owns
+            // the wire, the command panel must not send either.
+            SendPanel.SetServiceAccessor(delegate { return _service; });
+            SendPanel.TransferStateChanged += OnTransferStateChanged;
             // R175 (C3): the test sequences' send/expect steps talk through
             // the console's service (a tap and a push, never a detour).
             SequenceWireHost.Register(_service);
@@ -319,6 +324,14 @@ namespace Enf.OcsFFT.App
         // ==================================================================
         // Sending
         // ==================================================================
+        /// <summary>R179 (C4): while an XMODEM transfer owns the wire,
+        /// the command buttons must not send (they share the same
+        /// port).</summary>
+        private void OnTransferStateChanged(bool active)
+        {
+            CommandPanel.IsEnabled = !active;
+        }
+
         private void OnSendRequested(string text, bool hexMode, LineEnding lineEnding,
             CommandChecksumKind checksumKind)
         {

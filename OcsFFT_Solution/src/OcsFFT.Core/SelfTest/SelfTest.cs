@@ -199,6 +199,8 @@ namespace Enf.OcsFFT.Core
             RunCase("The trigger proof pack - the reference waveform + the golden fire table (E4.7)", TriggerProofTests.Run);
             RunCase("The average-hold trace function - the F-row closure (E4.7)", AverageHoldTests.Run);
             RunCase("The send/expect wire steps - the C-row closure (E4.7)", SendExpectTests.Run);
+            RunCase("The XMODEM file transfer over the console (C4/E4.7)", XmodemTests.Run);
+            RunCase("The expect-macros - captured responses as named values (C3/E4.7)", ExpectMacroTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

@@ -1,4 +1,4 @@
-# ENF OcsFFT — Session Log (continuity file)
+﻿# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3731,6 +3731,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Next session should**
 1. R166 — capture-to-AWG one-click (G11), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
+---
+
+## Session 3.266 — 2026-09-24 — "R179: the console speaks XMODEM"
+
+**ENF's machine (confirmed, previous session):** R178a rebuilt green **2057/0** first try — the Script Lab stands machine-tested; catch #33 closed with guard #46. The sandbox was RESET before this round (the working tree came back from the pushed remote; the /home/user pin scripts are gone — the guards and their docs are the permanent record).
+
+**The round (R179 — the console tail, C4 + C3):** XMODEM both directions over an injected IXmodemWire — CRC-16/XMODEM 0x1021 init 0 (never shared with the MODBUS engine), 128-byte blocks with 0x1A padding, block wrap 0xFF->0x00, 'C' x3 then NAK fallback (ancient checksum senders still work), duplicate-ACK, sequence-break CAN CAN, the EOT dance; the App side: an EXCLUSIVE raw RX tap in SerialWorker (the terminal never renders binary), a Monitor-signalled XmodemWire, and the SendPanel as the transfer dock (Send file…/Receive file…/✕, mid-transfer lockout + TransferStateChanged for the command panel). The expect-macros: `capture:` stores the matched response (outer-trimmed, overwrite allowed), `{name}` substitutes in sends (before the checksum), expect patterns and the new text assert `{text: name, contains:|equals:}` — unresolved references error loudly, non-identifier braces stay literal, and a scalar cannot START with '{' (the flow-mapping limit, documented).
+
+**Mirror-first (49/49, BEFORE any C#):** the Python port pinned the CRC vectors (cross-checked against an independent table-driven implementation — my first two hand-invented goldens were wrong and the double-entry caught them), the packets, both state machines and the substitution grammar. The mirror caught its own two bugs on the way (the receiver never ACKed a GOOD block — the writes golden exposed it instantly; and the retry counter design: per-block budget that resets vs the run total the result reports).
+
+**Two guard recalibrations (the R177a/R177b guards met the new code):** #44's rank check flagged the LEGAL expanded params form (ScriptOf(params int[][]) with rank-1 literals) — the fix: a params parameter accepts the full rank OR the element rank at the params position, never anything else. #45 flagged three same-named `unknownName` locals in SIBLING scopes as one variable (one sibling's bare-if out-assignment poisoned the others) — the fix: each declaration is scoped to its innermost enclosing block (brace-pair machinery). Pin (pin_r179.py, 6/6): the R177a rank shape and the R177b SmbusDecoder replant still flag EXACTLY, the fresh definite-assignment probe flags, the expanded/normal params forms and the sibling-scope shape pass, files restored byte-for-byte. A third catch on the way: edit_file silently strips UTF-8 BOMs — seven files this round; check #1 caught them all before commit.
+
+**Battery:** static_checks **46/46** · struct_scan 212 (+2) · mirror_r179 49/49 · verify71 green (tag -> R179). Sites +25, expected **2082/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) and reports — expected 2082/0 — then the R179 card (docs/MANUAL_TESTS.md; the XMODEM steps need a real counterpart — a null-modem to a terminal with XMODEM or a bootloader), then R180 (the micro-closures) per the standard order.
 
 ---
 

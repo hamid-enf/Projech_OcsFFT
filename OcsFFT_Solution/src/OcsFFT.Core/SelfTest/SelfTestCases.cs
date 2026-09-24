@@ -17986,6 +17986,478 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // E4.7 (R179): XMODEM - THE CONSOLE FILE TRANSFER (C4). The mirror
+    // (mirror_r179.py, 49/49, written and green BEFORE any C#) pinned
+    // the whole protocol: the CRC-16/XMODEM maths (poly 0x1021 init 0 -
+    // a different beast from the MODBUS 0x8005 of the C1 checksums),
+    // the packet composition (0x1A padding, block wrap 0xFF -> 0x00),
+    // both state machines ('C' x3 then NAK fallback, per-block retries,
+    // duplicate-ACK, sequence-break CAN CAN, the EOT dance) and the
+    // checksum-mode fallback for classic-only peers.
+    // ====================================================================
+
+    internal static class XmodemTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The XMODEM file transfer over the console (C4/E4.7)");
+
+            // ---- the maths (the mirror's cross-checked vectors) --------
+            byte[] digits = System.Text.Encoding.ASCII.GetBytes("123456789");
+            byte[] zeros = new byte[128];
+            byte[] enf = System.Text.Encoding.ASCII.GetBytes("ENF OcsFFT");
+            byte[] ramp = new byte[128];
+            for (int i = 0; i < ramp.Length; i++) ramp[i] = (byte)i;
+            SelfTest.Check(Xmodem.Crc16(digits, 0, digits.Length) == 0x31C3
+                && Xmodem.Crc16(zeros, 0, zeros.Length) == 0x0000
+                && Xmodem.Crc16(enf, 0, enf.Length) == 0x178B
+                && Xmodem.Crc16(ramp, 0, ramp.Length) == 0xE80A,
+                "xmodem crc16: CRC-16/XMODEM (poly 0x1021 init 0) - '123456789'->0x31C3 (the known vector), 128 zero bytes->0x0000 (the mathematical fixed point), 'ENF OcsFFT'->0x178B, bytes(0..127)->0xE80A");
+
+            // ---- the packet composition --------------------------------
+            byte[] abc = System.Text.Encoding.ASCII.GetBytes("ABC");
+            byte[] packet = Xmodem.ComposePacket(1, abc, 0, abc.Length, false);
+            byte[] want = new byte[Xmodem.CrcPacketLength];
+            want[0] = Xmodem.Soh;
+            want[1] = 1;
+            want[2] = 0xFE;
+            want[3] = (byte)'A';
+            want[4] = (byte)'B';
+            want[5] = (byte)'C';
+            for (int i = 6; i <= 130; i++) want[i] = Xmodem.Padding;
+            want[131] = 65;    // CRC of 'ABC' + 0x1A x 125 = 0x414B
+            want[132] = 75;
+            SelfTest.Check(SameBytes(packet, want),
+                "xmodem packet: SOH|1|~1|'ABC'|0x1A x125|CRC 41 4B - 133 bytes, the classic last-block padding");
+            byte[] sumPacket = Xmodem.ComposePacket(7, abc, 0, abc.Length, true);
+            SelfTest.Check(sumPacket.Length == Xmodem.ChecksumPacketLength
+                && sumPacket[0] == Xmodem.Soh && sumPacket[1] == 7 && sumPacket[2] == 0xF8
+                && sumPacket[131] == 0x78,
+                "xmodem packet (checksum mode): 132 bytes, the sum8 tail 0x78 over 'ABC' + padding");
+
+            // ---- receive: the happy CRC path ----------------------------
+            var sink = new System.IO.MemoryStream();
+            var wire = new ScriptWire(ScriptOf(GoodPacket(1, ramp, false), new int[] { Xmodem.Eot }));
+            XmodemResult result = Xmodem.Receive(wire, sink, null, null);
+            SelfTest.Check(result.Status == XmodemStatus.Ok && result.Blocks == 1
+                && result.Bytes == 128 && !result.ChecksumMode
+                && SameBytes(sink.ToArray(), ramp)
+                && SameBytes(wire.Flattened(), new byte[] { Xmodem.CrcRequest, Xmodem.Ack, Xmodem.Ack }),
+                "xmodem receive: one good CRC block - the data verbatim, the wire says C, ACK, ACK",
+                "status " + result.Status + " blocks " + result.Blocks);
+
+            // ---- receive: a bad CRC forces the NAK/resend dance --------
+            var sink2 = new System.IO.MemoryStream();
+            int[] corrupt = ScriptOf(GoodPacket(1, ramp, false), new int[] { Xmodem.Eot });
+            corrupt[corrupt.Length - 2] ^= 0xFF;
+            var wire2 = new ScriptWire(corrupt);
+            XmodemResult retry = Xmodem.Receive(wire2, sink2, null, null);
+            SelfTest.Check(retry.Status == XmodemStatus.Ok && retry.Blocks == 1 && retry.Retries == 1
+                && SameBytes(sink2.ToArray(), ramp)
+                && SameBytes(wire2.Flattened(), new byte[] { Xmodem.CrcRequest, Xmodem.Nak, Xmodem.Ack, Xmodem.Ack }),
+                "xmodem receive retry: a corrupt CRC -> NAK, the resend -> ACK, one total retry",
+                "status " + retry.Status + " retries " + retry.Retries);
+
+            // ---- receive: the checksum fallback (3 dead 'C's) ----------
+            var sink3 = new System.IO.MemoryStream();
+            byte[] body = System.Text.Encoding.ASCII.GetBytes("ENF");
+            var wire3 = new ScriptWire(ScriptOf(new int[] { -1, -1, -1 },
+                Concat(GoodPacket(1, body, true), new int[] { Xmodem.Eot })));
+            XmodemResult fallback = Xmodem.Receive(wire3, sink3, null, null);
+            SelfTest.Check(fallback.Status == XmodemStatus.Ok && fallback.ChecksumMode
+                && fallback.Blocks == 1
+                && SameBytes(wire3.Flattened(),
+                    new byte[] { Xmodem.CrcRequest, Xmodem.CrcRequest, Xmodem.CrcRequest,
+                        Xmodem.Nak, Xmodem.Ack, Xmodem.Ack }),
+                "xmodem receive fallback: three dead 'C's -> NAK -> the classic checksum mode - an ancient sender still works",
+                "status " + fallback.Status + " sum8 " + fallback.ChecksumMode);
+
+            // ---- receive: a duplicate retransmission --------------------
+            var sink4 = new System.IO.MemoryStream();
+            var wire4 = new ScriptWire(ScriptOf(GoodPacket(1, ramp, false),
+                GoodPacket(1, ramp, false), new int[] { Xmodem.Eot }));
+            XmodemResult duplicate = Xmodem.Receive(wire4, sink4, null, null);
+            SelfTest.Check(duplicate.Status == XmodemStatus.Ok && duplicate.Blocks == 1
+                && sink4.ToArray().Length == 128
+                && SameBytes(wire4.Flattened(), new byte[] { Xmodem.CrcRequest,
+                    Xmodem.Ack, Xmodem.Ack, Xmodem.Ack }),
+                "xmodem receive duplicate: a retransmitted block is ACKed but NEVER written twice");
+
+            // ---- receive: the sequence breaks ---------------------------
+            var sink5 = new System.IO.MemoryStream();
+            var wire5 = new ScriptWire(ScriptOf(GoodPacket(1, ramp, false),
+                GoodPacket(3, ramp, false)));
+            XmodemResult broke = Xmodem.Receive(wire5, sink5, null, null);
+            SelfTest.Check(broke.Status == XmodemStatus.ProtocolError
+                && broke.Error == "block sequence broke (want 2 got 3)"
+                && SameBytes(wire5.Flattened(), new byte[] { Xmodem.CrcRequest,
+                    Xmodem.Ack, Xmodem.Can, Xmodem.Can }),
+                "xmodem receive sequence break: want 2 got 3 -> ProtocolError + CAN CAN",
+                broke.Error ?? "null");
+
+            // ---- receive: the peer cancels ------------------------------
+            var sink6 = new System.IO.MemoryStream();
+            var wire6 = new ScriptWire(ScriptOf(GoodPacket(1, ramp, false),
+                new int[] { Xmodem.Can, Xmodem.Can }));
+            XmodemResult cancelled = Xmodem.Receive(wire6, sink6, null, null);
+            SelfTest.Check(cancelled.Status == XmodemStatus.Cancelled
+                && cancelled.Blocks == 1,
+                "xmodem receive cancel: two CANs at the header - Cancelled, the good block kept");
+
+            // ---- receive: the sender never starts -----------------------
+            var sink7 = new System.IO.MemoryStream();
+            int[] silence = new int[20];
+            for (int i = 0; i < silence.Length; i++) silence[i] = -1;
+            var wire7 = new ScriptWire(silence);
+            XmodemResult dead = Xmodem.Receive(wire7, sink7, null, null);
+            byte[] startup = new byte[10];
+            for (int i = 0; i < 3; i++) startup[i] = Xmodem.CrcRequest;
+            for (int i = 3; i < 10; i++) startup[i] = Xmodem.Nak;
+            SelfTest.Check(dead.Status == XmodemStatus.TimedOut
+                && SameBytes(wire7.Flattened(), startup),
+                "xmodem receive startup: nobody answers - TimedOut after C x3 + NAK x7 (the classic ten)",
+                "status " + dead.Status);
+
+            // ---- send: the happy CRC path --------------------------------
+            byte[] data = new byte[200];
+            for (int i = 0; i < data.Length; i++) data[i] = (byte)(i * 7);
+            var txWire = new ScriptWire(new int[] { Xmodem.CrcRequest,
+                Xmodem.Ack, Xmodem.Ack, Xmodem.Ack });
+            XmodemResult sent = Xmodem.Send(txWire,
+                new System.IO.MemoryStream(data), null, null);
+            SelfTest.Check(sent.Status == XmodemStatus.Ok && sent.Blocks == 2
+                && sent.Bytes == 200 && !sent.ChecksumMode
+                && txWire.Writes.Count == 3
+                && SameBytes(txWire.Writes[0], Xmodem.ComposePacket(1, data, 0, 128, false))
+                && SameBytes(txWire.Writes[1], Xmodem.ComposePacket(2, data, 128, 72, false))
+                && SameBytes(txWire.Writes[2], new byte[] { Xmodem.Eot }),
+                "xmodem send: 200 bytes -> block 1 (128) + block 2 (72 + 0x1A padding) + EOT, all ACKed",
+                "status " + sent.Status + " blocks " + sent.Blocks);
+
+            // ---- send: a NAK forces the identical resend -----------------
+            var txWire2 = new ScriptWire(new int[] { Xmodem.CrcRequest,
+                Xmodem.Nak, Xmodem.Ack, Xmodem.Ack, Xmodem.Ack });
+            XmodemResult resent = Xmodem.Send(txWire2,
+                new System.IO.MemoryStream(data), null, null);
+            SelfTest.Check(resent.Status == XmodemStatus.Ok && resent.Retries == 1
+                && SameBytes(txWire2.Writes[0], txWire2.Writes[1]),
+                "xmodem send retry: a NAKed block is resent byte-identically");
+
+            // ---- send: nobody listens -------------------------------------
+            int[] txSilence = new int[20];
+            for (int i = 0; i < txSilence.Length; i++) txSilence[i] = -1;
+            var txWire3 = new ScriptWire(txSilence);
+            XmodemResult nobody = Xmodem.Send(txWire3,
+                new System.IO.MemoryStream(data), null, null);
+            SelfTest.Check(nobody.Status == XmodemStatus.TimedOut
+                && txWire3.Writes.Count == 0,
+                "xmodem send timeout: no 'C', no NAK - TimedOut, nothing written",
+                "status " + nobody.Status);
+
+            // ---- send: the empty input -------------------------------------
+            var txWire4 = new ScriptWire(new int[] { Xmodem.CrcRequest, Xmodem.Ack });
+            XmodemResult empty = Xmodem.Send(txWire4,
+                new System.IO.MemoryStream(new byte[0]), null, null);
+            SelfTest.Check(empty.Status == XmodemStatus.Ok && empty.Blocks == 0
+                && empty.Bytes == 0
+                && SameBytes(txWire4.Flattened(), new byte[] { Xmodem.Eot }),
+                "xmodem send empty: zero blocks, just the EOT (an honest empty file)");
+
+            // ---- send: the block number wraps 0xFF -> 0x00 -----------------
+            byte[] big = new byte[256 * Xmodem.DataLength];
+            int[] acks = new int[258];
+            acks[0] = Xmodem.CrcRequest;
+            for (int i = 1; i < acks.Length; i++) acks[i] = Xmodem.Ack;
+            var txWire5 = new ScriptWire(acks);
+            XmodemResult wrapped = Xmodem.Send(txWire5,
+                new System.IO.MemoryStream(big), null, null);
+            SelfTest.Check(wrapped.Status == XmodemStatus.Ok && wrapped.Blocks == 256
+                && txWire5.Writes[254][1] == 0xFF && txWire5.Writes[255][1] == 0x00,
+                "xmodem send wrap: 256 blocks - block 255 carries seq 0xFF, block 256 wraps to seq 0x00 (the classic rollover)",
+                "blocks " + wrapped.Blocks);
+        }
+
+        // ---- fixtures ------------------------------------------------------
+        private sealed class ScriptWire : IXmodemWire
+        {
+            private readonly List<int> _script;
+            public readonly List<byte[]> Writes = new List<byte[]>();
+
+            public ScriptWire(int[] script)
+            {
+                _script = new List<int>(script);
+            }
+
+            public int Read(int timeoutMs)
+            {
+                if (_script.Count == 0) return -1;
+                int value = _script[0];
+                _script.RemoveAt(0);
+                return value;
+            }
+
+            public bool Write(byte[] payload)
+            {
+                Writes.Add((byte[])payload.Clone());
+                return true;
+            }
+
+            public byte[] Flattened()
+            {
+                var flat = new List<byte>();
+                foreach (byte[] write in Writes)
+                {
+                    flat.AddRange(write);
+                }
+                return flat.ToArray();
+            }
+        }
+
+        private static bool SameBytes(byte[] a, byte[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+
+        private static int[] Concat(int[] first, int[] second)
+        {
+            var joined = new int[first.Length + second.Length];
+            for (int i = 0; i < first.Length; i++) joined[i] = first[i];
+            for (int i = 0; i < second.Length; i++) joined[first.Length + i] = second[i];
+            return joined;
+        }
+
+        private static int[] ScriptOf(params int[][] parts)
+        {
+            var script = new List<int>();
+            foreach (int[] part in parts)
+            {
+                script.AddRange(part);
+            }
+            return script.ToArray();
+        }
+
+        /// <summary>The script bytes of one VALID packet over the data
+        /// (padded with 0x1A like a real sender would).</summary>
+        private static int[] GoodPacket(int block, byte[] data, bool checksumMode)
+        {
+            byte[] padded = new byte[Xmodem.DataLength];
+            for (int i = 0; i < Xmodem.DataLength; i++)
+            {
+                padded[i] = i < data.Length ? data[i] : Xmodem.Padding;
+            }
+            if (checksumMode)
+            {
+                return ScriptOf(new int[] { Xmodem.Soh, block, block ^ 0xFF },
+                    BytesOf(padded), new int[] { Xmodem.Sum8(padded, 0, padded.Length) });
+            }
+            ushort crc = Xmodem.Crc16(padded, 0, padded.Length);
+            return ScriptOf(new int[] { Xmodem.Soh, block, block ^ 0xFF },
+                BytesOf(padded), new int[] { crc >> 8, crc & 0xFF });
+        }
+
+        private static int[] BytesOf(byte[] data)
+        {
+            var values = new int[data.Length];
+            for (int i = 0; i < data.Length; i++) values[i] = data[i];
+            return values;
+        }
+    }
+
+    // ====================================================================
+    // E4.7 (R179): THE EXPECT-MACROS (C3) - the R175 refinement the
+    // state scan parked: capture a response into a NAMED value, reuse it
+    // in later sends/expects/text-asserts. The mirror (mirror_r179.py)
+    // pinned the substitution grammar ({name} must resolve; non-name
+    // braces stay literal), the outer-trim capture rule and the
+    //  overwrite rule BEFORE the C# existed.
+    // ====================================================================
+
+    internal static class ExpectMacroTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The expect-macros - captured responses as named values (C3/E4.7)");
+
+            // ---- the load-time refusals (fail fast, never misparse) ------
+            int refusals = 0;
+            TryDelegate(delegate
+            {
+                TestSequence.Load("name: m\nsteps:\n  - expect: {contains: ENF, capture: 9bad}\n");
+            }, ref refusals);
+            TryDelegate(delegate
+            {
+                TestSequence.Load("name: m\nsteps:\n  - expect: {contains: ENF, capture: \"idn\"}\n");
+            }, ref refusals);
+            TryDelegate(delegate
+            {
+                TestSequence.Load("name: m\nsteps:\n  - expect: {contains: ENF, save: idn}\n");
+            }, ref refusals);
+            TryDelegate(delegate
+            {
+                TestSequence.Load("name: m\nsteps:\n  - assert: {text: idn, contains: ENF, limit: 5}\n");
+            }, ref refusals);
+            TryDelegate(delegate
+            {
+                TestSequence.Load("name: m\nsteps:\n  - assert: {text: idn, contains: E, equals: F}\n");
+            }, ref refusals);
+            TryDelegate(delegate
+            {
+                TestSequence.Load("name: m\nsteps:\n  - assert: {text: 9x, contains: E}\n");
+            }, ref refusals);
+            SelfTest.Check(refusals == 6,
+                "expect-macro load refusals: a bad capture name, a quoted capture, an unknown expect key, a text assert mixed with limit, contains+equals together, a bad text name - six loud refusals, zero misparses",
+                refusals.ToString());
+
+            // ---- capture + substitute in a send ---------------------------
+            var wire = new CaptureWire("ENF,OcsFFT,SN1\r\n");
+            var sequence = TestSequence.Load(
+                "name: m\nsteps:\n"
+                + "  - expect: {contains: ENF, capture: idn}\n"
+                + "  - send: {text: SET:DEV {idn}}\n");
+            sequence.Run(wire);
+            SelfTest.Check(wire.Sent.Count == 1
+                && wire.Sent[0] == "SET:DEV ENF,OcsFFT,SN1\n",
+                "expect-macro capture: the response (outer CRLF trimmed, content verbatim) rides a later send - {idn} substitutes BEFORE the checksum",
+                wire.Sent.Count > 0 ? wire.Sent[0] : "nothing sent");
+
+            // ---- the step result carries the capture ---------------------
+            SelfTest.Check(sequence.Steps.Count == 2
+                && sequence.Steps[0].Detail.StartsWith("captured '")
+                && sequence.Steps[0].Detail.EndsWith("' as idn"),
+                "expect-macro visibility: the expect row's detail shows the capture (nothing silent)",
+                sequence.Steps.Count > 0 ? sequence.Steps[0].Detail : "no rows");
+
+            // ---- an unknown reference errors the send, never sends ------
+            var unknown = TestSequence.Load(
+                "name: m\nsteps:\n"
+                + "  - send: {text: SET:DEV {missing}}\n");
+            unknown.Run(new CaptureWire());
+            SelfTest.Check(unknown.Steps.Count == 1
+                && unknown.Steps[0].Status == SequenceStatus.Error
+                && unknown.Steps[0].Detail == "unknown capture '{missing}' (expect it with capture: first)",
+                "expect-macro unknown reference: the send ERRORS with the name - literal braces never reach the wire",
+                unknown.Steps.Count > 0 ? unknown.Steps[0].Detail : "no rows");
+
+            // ---- substitution works in a later expect pattern ------------
+            // (the pattern is PREFIXED 'ok {ver} done' — a scalar cannot
+            // START with '{' : the YAML subset reads a leading brace as a
+            // flow mapping and refuses — the documented limit)
+            var chain = TestSequence.Load(
+                "name: m\nsteps:\n"
+                + "  - expect: {contains: 1.2, capture: ver}\n"
+                + "  - expect: {contains: ok {ver} done}\n");
+            chain.Run(new CaptureWire("1.2.3\r\n", "ok 1.2.3 done\r\n"));
+            SelfTest.Check(chain.Steps.Count == 2
+                && chain.Steps[0].Status == SequenceStatus.Pass
+                && chain.Steps[1].Status == SequenceStatus.Pass,
+                "expect-macro chaining: a later expect's pattern substitutes the earlier capture (ok {ver} done matches ok 1.2.3 done)",
+                chain.Steps.Count > 1 ? chain.Steps[1].Status.ToString() : "no rows");
+
+            // ---- the text assert: contains pass and fail -----------------
+            var asserting = TestSequence.Load(
+                "name: m\nsteps:\n"
+                + "  - expect: {contains: ENF, capture: idn}\n"
+                + "  - assert: {text: idn, contains: SN1}\n"
+                + "  - assert: {text: idn, contains: NOPE}\n");
+            asserting.Run(new CaptureWire("ENF,OcsFFT,SN1\r\n"));
+            SelfTest.Check(asserting.Steps.Count == 3
+                && asserting.Steps[1].Status == SequenceStatus.Pass
+                && asserting.Steps[2].Status == SequenceStatus.Fail
+                && asserting.Steps[2].Detail.Contains("does not contain"),
+                "expect-macro text assert (contains): a captured value compared like a measurement - pass and fail both honest",
+                asserting.Steps.Count > 2 ? asserting.Steps[2].Detail : "no rows");
+
+            // ---- the text assert: equals + a substituted pattern ---------
+            var equalling = TestSequence.Load(
+                "name: m\nsteps:\n"
+                + "  - expect: {contains: SN, capture: serial}\n"
+                + "  - expect: {contains: OcsFFT, capture: model}\n"
+                + "  - assert: {text: serial, equals: SN-{model}-99}\n");
+            equalling.Run(new CaptureWire("SN-OcsFFT-99\r\n", "OcsFFT\r\n"));
+            SelfTest.Check(equalling.Steps.Count == 3
+                && equalling.Steps[2].Status == SequenceStatus.Pass,
+                "expect-macro text assert (equals): the PATTERN substitutes references too - SN-{model}-99 equals the captured serial",
+                equalling.Steps.Count > 2 ? equalling.Steps[2].Detail : "no rows");
+
+            // ---- a second capture overwrites ------------------------------
+            var overwriting = TestSequence.Load(
+                "name: m\nsteps:\n"
+                + "  - expect: {contains: ENF, capture: tag}\n"
+                + "  - expect: {contains: ENF, capture: tag}\n"
+                + "  - send: {text: got {tag}}\n");
+            overwriting.Run(new CaptureWire("ENF-one\r\n", "ENF-two\r\n"));
+            SelfTest.Check(overwriting.Steps.Count == 3
+                && overwriting.Steps[2].Status == SequenceStatus.Pass,
+                "expect-macro overwrite: a second capture with the same name - later steps see the newer value",
+                overwriting.Steps.Count > 0 ? overwriting.Steps[2].Detail : "no rows");
+
+            // ---- an unknown reference in a text assert ---------------------
+            var missing = TestSequence.Load(
+                "name: m\nsteps:\n"
+                + "  - assert: {text: ghost, contains: ENF}\n");
+            missing.Run(new CaptureWire());
+            SelfTest.Check(missing.Steps.Count == 1
+                && missing.Steps[0].Status == SequenceStatus.Error
+                && missing.Steps[0].Detail == "unknown capture 'ghost' (expect it with capture: first)",
+                "expect-macro text assert unknown capture: ERRORS with the name - same rule as the sends",
+                missing.Steps.Count > 0 ? missing.Steps[0].Detail : "no rows");
+
+            // ---- braces that are not names stay literal ---------------------
+            var literal = TestSequence.Load(
+                "name: m\nsteps:\n"
+                + "  - send: {text: x{\"a\": 1}{9x}{} y}\n");
+            var literalWire = new CaptureWire();
+            literal.Run(literalWire);
+            SelfTest.Check(literalWire.Sent.Count == 1
+                && literalWire.Sent[0] == "x{\"a\": 1}{9x}{} y\n",
+                "expect-macro literal braces: {\"a\": 1}, {9x} and {} are not references - they pass through verbatim (a JSON payload is safe)",
+                literalWire.Sent.Count > 0 ? literalWire.Sent[0] : "nothing sent");
+        }
+
+        // ---- fixtures ------------------------------------------------------
+        private sealed class CaptureWire : ISequenceWire
+        {
+            public readonly List<string> Sent = new List<string>();
+            private readonly List<string> _responses;
+
+            public CaptureWire(params string[] responses)
+            {
+                _responses = new List<string>(responses);
+            }
+
+            void ISequenceWire.Send(string payloadText)
+            {
+                Sent.Add(payloadText);
+            }
+
+            string ISequenceWire.WaitResponse(string contains, int timeoutMs)
+            {
+                if (_responses.Count == 0) return null;
+                string response = _responses[0];
+                _responses.RemoveAt(0);
+                return response.IndexOf(contains, StringComparison.Ordinal) >= 0 ? response : null;
+            }
+        }
+
+        private static void TryDelegate(Action action, ref int refusals)
+        {
+            try
+            {
+                action();
+            }
+            catch
+            {
+                refusals++;
+            }
+        }
+    }
+
+    // ====================================================================
     // E3.7 (R178): THE SCRIPT HOST - the in-app script editor's Core
     // engine. The mirror (mirror_r178.py, 17/17) pinned everything
     // AROUND the compile: the skeleton (the #line 1 "script" trick - the

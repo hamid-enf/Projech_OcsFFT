@@ -244,6 +244,39 @@ namespace Enf.OcsFFT.App.Services
             _buffer.Clear();
         }
 
+        // ------------------------------------------------------------------
+        // R179 (C4): the XMODEM transfer surface
+        // ------------------------------------------------------------------
+        /// <summary>
+        /// Route incoming bytes to an EXCLUSIVE raw tap (the XMODEM
+        /// transfer — the terminal stops rendering while the tap owns the
+        /// wire). Returns false when there is no live session to tap.
+        /// </summary>
+        public bool InstallRawTap(Action<byte[], int> tap)
+        {
+            if (tap == null) throw new ArgumentNullException("tap");
+            SerialWorker worker = _worker;
+            if (worker == null || !IsConnected) return false;
+            worker.SetRawTap(tap);
+            return true;
+        }
+
+        /// <summary>Stop tapping; the aggregator owns the RX again.</summary>
+        public void RemoveRawTap()
+        {
+            SerialWorker worker = _worker;
+            if (worker != null) worker.SetRawTap(null);
+        }
+
+        /// <summary>One Info line in the terminal (call from the UI
+        /// thread, or marshal — the transfer completions marshal).</summary>
+        public void Announce(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            TerminalChunk chunk = _buffer.AppendText(Direction.Info, text);
+            FireChunks(chunk);
+        }
+
         public void ResetCounters()
         {
             if (_worker != null) _worker.ResetCounters();

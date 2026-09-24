@@ -22,6 +22,16 @@
                 <TextBlock Text="Checksum" Style="{StaticResource HeaderLabel}" Margin="8,0,0,0" />
                 <ComboBox x:Name="ChecksumCombo" MinWidth="82" VerticalAlignment="Center"
                           ToolTip="Checksum appended to the payload (before the terminator): hex mode appends the checksum BYTES, text mode appends readable hex (R161)" />
+                <TextBlock Text="XMODEM" Style="{StaticResource HeaderLabel}" Margin="8,0,0,0" />
+                <Button x:Name="SendFileButton" Content="Send file…" Click="OnSendFile"
+                        ToolTip="Send a file with XMODEM (128-byte blocks): 'C' polls for a CRC-capable receiver, NAK falls back to the classic checksum" />
+                <Button x:Name="ReceiveFileButton" Content="Receive file…" Margin="4,0,0,0" Click="OnReceiveFile"
+                        ToolTip="Receive a file with XMODEM: the console starts polling 'C' — start the send on the other side (a bootloader, a terminal with XMODEM)" />
+                <Button x:Name="TransferCancelButton" Content="✕" Margin="4,0,0,0" Visibility="Collapsed"
+                        Click="OnTransferCancel"
+                        ToolTip="Cancel the running transfer (sends CAN)" />
+                <TextBlock x:Name="TransferText" Margin="8,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush.TextFaint}" FontSize="11" Text="" />
             </StackPanel>
 
             <TextBox x:Name="Input"

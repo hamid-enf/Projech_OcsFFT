@@ -2314,8 +2314,16 @@ def check_fixture_helper_calls():
                 if not rank_match:
                     continue
                 rank = len(rank_match.group(0)) // 2
+                # a 'params T[]...' parameter accepts BOTH forms at the
+                # params position: the normal form (one argument of the
+                # FULL rank) and the expanded form (N arguments of the
+                # ELEMENT rank) - the R179 calibration: ScriptOf(params
+                # int[][]) is legally called with rank-1 literals
+                allowed = {rank}
+                if matching[0][2] is None and k >= len(types) - 1:
+                    allowed.add(rank - 1)
                 d = _literal_rank(arg, scalars, array_ranks)
-                if d is not None and d != rank:
+                if d is not None and d not in allowed:
                     line = stripped.count("\n", 0, body_start + cs) + 1
                     problems.append(
                         "SelfTestCases.cs:%d: argument %d of '%s' is a literal "
@@ -2449,19 +2457,44 @@ def check_uninitialized_locals():
             def is_conditional(pos):
                 return any(cs <= pos < ce for cs, ce in conditional)
 
+            # brace pairs of the body, for per-declaration block scoping
+            # (the R179 calibration: same-named locals in SIBLING scopes
+            # are separate variables - a name-lumped analysis let one
+            # sibling's bare-if assignment poison the others)
+            _pairs = []
+            _stack = []
+            for _i, _ch in enumerate(body):
+                if _ch == "{":
+                    _stack.append(_i)
+                elif _ch == "}" and _stack:
+                    _pairs.append((_stack.pop(), _i))
+
+            def _decl_block(pos):
+                best = None
+                for o, c in _pairs:
+                    if o < pos < c and (best is None or o > best[0]):
+                        best = (o, c)
+                return best if best is not None else (0, len(body))
+
             for dm in _UNINIT_LOCAL_RE.finditer(body):
                 name = dm.group(1)
                 name_re = re.compile(r"(?<![\w.])%s\b" % re.escape(name))
                 decl_pos = dm.start(1) + base
+                # each declaration owns only its OWN enclosing block -
+                # sibling scopes redeclare the name as a fresh local
+                bs, be = _decl_block(dm.start(1))
                 assigns = [m.start() + base for m in re.finditer(
-                    r"(?<![\w.])%s\s*=(?!=)" % re.escape(name), body)]
+                    r"(?<![\w.])%s\s*=(?!=)" % re.escape(name), body)
+                    if bs <= m.start() < be]
                 # 'out name' is an assignment too (definite via the call -
                 # the out position sits in the if CONDITION, outside the
                 # block span, so the TryParse-fallback idiom stays legal)
                 assigns += [m.start(1) + base for m in re.finditer(
-                    r"\bout\s+(%s)\b" % re.escape(name), body)]
+                    r"\bout\s+(%s)\b" % re.escape(name), body)
+                    if bs <= m.start(1) < be]
                 uses = [m.start() + base for m in name_re.finditer(body)
                         if m.start() + base != decl_pos
+                        and bs <= m.start() < be
                         and not any(a - 1 <= m.start() + base <= a + len(name)
                                     for a in assigns)]
                 if not assigns or not uses:

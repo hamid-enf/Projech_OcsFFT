@@ -3,16 +3,26 @@
 // ---------------------------------------------------------------------------
 // Single-line send input with HEX mode, line-ending selector and history
 // navigation. Ported from serial_console/ui/widgets/send_panel.py.
+// R179 (C4): the panel is also the console's transfer dock — Send file… /
+// Receive file… run the XMODEM engines (Core/Xmodem.cs) over the
+// service's exclusive raw tap, on a worker thread (the UI never
+// freezes); the input and the buttons disable while a transfer owns the
+// wire, TransferStateChanged tells MainWindow to disable the command
+// panel too (nobody else may send mid-transfer).
 // =====================================================================
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Signals.Decoders;
+using Microsoft.Win32;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -23,9 +33,18 @@ namespace Enf.OcsFFT.App.Views
         /// kind the owner appends before the terminator).</summary>
         public event Action<string, bool, LineEnding, CommandChecksumKind> SendRequested;
 
+        /// <summary>R179 (C4): true = a transfer owns the wire (the
+        /// owner disables every other send path).</summary>
+        public event Action<bool> TransferStateChanged;
+
         private IReadOnlyList<string> _entries = new string[0];
         private int _cursor = -1;
         private string _draft = "";
+
+        private Func<SerialService> _serviceAccessor;
+        private bool _transferring;
+        private volatile bool _cancelTransfer;
+        private SerialService _transferService;
 
         public SendPanel()
         {
@@ -105,6 +124,194 @@ namespace Enf.OcsFFT.App.Views
                 SendButton.InvalidateVisual();
             };
             timer.Start();
+        }
+
+        // ------------------------------------------------------------------
+        // R179 (C4): the XMODEM transfer dock
+        // ------------------------------------------------------------------
+        /// <summary>Late-bound service accessor (the TerminalView
+        /// pattern — MainWindow owns the service).</summary>
+        public void SetServiceAccessor(Func<SerialService> accessor)
+        {
+            _serviceAccessor = accessor;
+        }
+
+        private void OnSendFile(object sender, RoutedEventArgs e)
+        {
+            StartTransfer(true);
+        }
+
+        private void OnReceiveFile(object sender, RoutedEventArgs e)
+        {
+            StartTransfer(false);
+        }
+
+        private void OnTransferCancel(object sender, RoutedEventArgs e)
+        {
+            // cooperative, like the Script Lab's Stop: the engine checks
+            // the flag between blocks and writes CAN CAN itself
+            _cancelTransfer = true;
+            TransferText.Text = "cancelling…";
+        }
+
+        private void StartTransfer(bool sending)
+        {
+            if (_transferring) return;
+            SerialService service = _serviceAccessor != null ? _serviceAccessor() : null;
+            if (service == null || !service.IsConnected)
+            {
+                TransferText.Text = "connect the console first";
+                return;
+            }
+            string path;
+            if (sending)
+            {
+                var open = new OpenFileDialog
+                {
+                    Title = "Send a file (XMODEM)",
+                    Filter = "All files (*.*)|*.*"
+                };
+                if (open.ShowDialog() != true) return;
+                path = open.FileName;
+            }
+            else
+            {
+                var save = new SaveFileDialog
+                {
+                    Title = "Receive a file (XMODEM)",
+                    Filter = "All files (*.*)|*.*",
+                    FileName = "received.bin"
+                };
+                if (save.ShowDialog() != true) return;
+                path = save.FileName;
+            }
+
+            _transferring = true;
+            _cancelTransfer = false;
+            _transferService = service;
+            SetTransferUi(true);
+            TransferText.Text = sending ? "waiting for the receiver ('C')…" : "polling 'C'…";
+            Action<bool> changed = TransferStateChanged;
+            if (changed != null) changed(true);
+
+            // the tap owns the RX; no TX echo (binary never renders)
+            bool echoWas = service.EchoTx;
+            service.EchoTx = false;
+            var wire = new XmodemWire(service);
+            service.InstallRawTap(wire.Feed);
+            service.Announce("— XMODEM " + (sending ? "send" : "receive") + " started: "
+                + Path.GetFileName(path) + " —");
+
+            Task<XmodemResult> run = Task.Run(delegate
+            {
+                if (sending)
+                {
+                    using (FileStream input = new FileStream(path, FileMode.Open, FileAccess.Read))
+                    {
+                        return Xmodem.Send(wire, input, TransferCancelled, TransferProgress);
+                    }
+                }
+                using (FileStream output = new FileStream(path, FileMode.Create, FileAccess.Write))
+                {
+                    return Xmodem.Receive(wire, output, TransferCancelled, TransferProgress);
+                }
+            });
+            run.ContinueWith(OnTransferFinished, TaskScheduler.FromCurrentSynchronizationContext());
+            _transferEchoWas = echoWas;
+        }
+
+        private bool _transferEchoWas;
+
+        private bool TransferCancelled()
+        {
+            return _cancelTransfer;
+        }
+
+        private void TransferProgress(long bytes, int blocks)
+        {
+            // the transfer thread — marshal, never touch the UI here
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_transferring)
+                {
+                    TransferText.Text = "▶ " + blocks + " block(s) · " + bytes + " B";
+                }
+            }));
+        }
+
+        private void OnTransferFinished(Task<XmodemResult> task)
+        {
+            SerialService service = _transferService;
+            if (service != null)
+            {
+                service.RemoveRawTap();
+                service.EchoTx = _transferEchoWas;
+            }
+            _transferring = false;
+            SetTransferUi(false);
+            Action<bool> changed = TransferStateChanged;
+            if (changed != null) changed(false);
+            if (task.IsFaulted)
+            {
+                // the engines never throw for protocol problems — a fault
+                // here is a file/stream problem, reported honestly
+                // (a faulted task always carries the real inner fault)
+                TransferText.Text = "transfer failed";
+                if (service != null)
+                {
+                    service.Announce("— XMODEM failed: "
+                        + task.Exception.InnerException.Message + " —");
+                }
+                return;
+            }
+            XmodemResult result = task.Result;
+            string mode = result.ChecksumMode ? "checksum" : "CRC";
+            if (result.Status == XmodemStatus.Ok)
+            {
+                TransferText.Text = "XMODEM ✓ " + result.Blocks + " block(s) · "
+                    + result.Bytes + " B · " + mode;
+                if (service != null)
+                {
+                    service.Announce("— XMODEM done: " + result.Blocks + " block(s), "
+                        + result.Bytes + " bytes, " + mode + " —");
+                }
+            }
+            else if (result.Status == XmodemStatus.Cancelled)
+            {
+                TransferText.Text = "XMODEM ✕ cancelled";
+                if (service != null)
+                {
+                    service.Announce("— XMODEM cancelled after " + result.Blocks
+                        + " block(s) —");
+                }
+            }
+            else
+            {
+                TransferText.Text = "XMODEM ✕ " + result.Status.ToString().ToLowerInvariant();
+                if (service != null)
+                {
+                    service.Announce("— XMODEM " + result.Status.ToString().ToLowerInvariant()
+                        + ": " + (result.Error ?? "") + " —");
+                }
+            }
+        }
+
+        private void SetTransferUi(bool active)
+        {
+            Input.IsEnabled = !active;
+            SendButton.IsEnabled = !active;
+            HistoryButton.IsEnabled = !active;
+            HexCheck.IsEnabled = !active;
+            EndingCombo.IsEnabled = !active;
+            ChecksumCombo.IsEnabled = !active;
+            SendFileButton.IsEnabled = !active;
+            ReceiveFileButton.IsEnabled = !active;
+            TransferCancelButton.Visibility = active
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (!active)
+            {
+                TransferText.Text = "";
+            }
         }
 
         // ------------------------------------------------------------------
