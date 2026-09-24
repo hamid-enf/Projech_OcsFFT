@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -2491,6 +2491,147 @@ def check_uninitialized_locals():
     return problems
 
 
+def _ternary_colon_follows(stripped, q):
+    """Does the '?' at q govern a conditional? A ':' must follow at
+    the same paren/bracket depth before the statement ends - 'int? x'
+    and 'a ?? b' never have one (the '?' of a nullable type and the
+    coalescing operator both fail this test)."""
+    depth, i, n = 0, q + 1, len(stripped)
+    while i < n:
+        c = stripped[i]
+        if c in "([":
+            depth += 1
+        elif c in ")]":
+            if depth == 0:
+                return False     # left the '?'s statement region first
+            depth -= 1
+        elif depth == 0:
+            if c == ":":
+                if stripped[i - 1] == ":":
+                    return False
+                if i + 1 < n and stripped[i + 1] == ":":
+                    return False
+                return True
+            if c in ";{}=,":
+                return False
+        i += 1
+    return False
+
+
+def _in_ternary_branch(stripped, pos):
+    """Is the expression starting at pos a branch of a '?:'
+    conditional? Walk back to the statement edge: a '?' at depth <= 0
+    governs it (depth 0 = directly inside a branch; < 0 = inside a
+    paren group within a branch), while a ';', '{', '}', ',' or '='
+    edge first means it does not (an '=' covers '==', '=>' and plain
+    assignment - all outside any branch the expression could be)."""
+    depth, i = 0, pos - 1
+    while i >= 0:
+        c = stripped[i]
+        if c in ")]":
+            depth += 1
+        elif c in "([":
+            if depth == 0:
+                # the innermost bracket: a CALL/indexer bracket (an
+                # identifier just before it) makes the expression an
+                # ARGUMENT of that call - legal in any position, never
+                # a branch (a grouping '(' or a cast has an operator
+                # before it and falls through to the scan)
+                k = i - 1
+                while k >= 0 and stripped[k] in " \t\r\n":
+                    k -= 1
+                if k >= 0 and (stripped[k].isalnum() or stripped[k] == "_"):
+                    return False
+            depth -= 1
+        elif depth <= 0 and c in ";{}=,":
+            return False
+        elif c == "?" and depth <= 0:
+            nxt = stripped[i + 1] if i + 1 < len(stripped) else ""
+            prv = stripped[i - 1] if i > 0 else ""
+            if nxt in ".[":
+                i -= 1           # '?.' / '?[' - null-conditional
+                continue
+            if prv == "?":
+                i -= 2           # '??' - coalescing
+                continue
+            return _ternary_colon_follows(stripped, i)
+        i -= 1
+    return False
+
+
+def check_exception_conditionals():
+    """Hunt #33 (R178a CS8957): the run continuation wrote
+    '(task.Exception != null ? task.Exception.InnerException.Message
+    : task.Exception)' - the false branch is the AggregateException
+    OBJECT beside a string branch, and C# 7.3 has no target-typed
+    conditionals, so no common type exists and the App does not
+    compile (CS8957 on the modern line, CS0173 on the older one).
+    The sandbox has no compiler; this is the textual guard for
+    exactly that class: a BARE exception expression - an
+    'X.Exception' / 'X.InnerException' member path, a catch-clause
+    variable, or an 'is SomeException v' pattern variable, none
+    followed by a member access or invocation - must never sit
+    inside a '?:' branch. The branches of a legal ternary share a
+    type; an exception object belongs in one only through an
+    explicit .Message / .ToString() / .InnerException hop."""
+    problems = []
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        text = read_text(path).decode("utf-8-sig")
+        stripped = _strip_keep_positions(text)
+        rel = os.path.relpath(path, ROOT)
+
+        def line_of(pos):
+            return stripped.count("\n", 0, pos) + 1
+
+        # bare exception expressions, position-pinned
+        occurs = []
+        for m in re.finditer(
+                r"(?<![\w.])(?:\w+\.)+(?:Exception|InnerException)\b",
+                stripped):
+            end = m.end()
+            if end < len(stripped) and stripped[end] == ".":
+                continue     # already hopped (.Exception.InnerException)
+            occurs.append((m.start(), end))
+        # the catch-clause and 'is ExceptionType v' variables, scoped
+        # to their METHOD body (a same-named local in another method
+        # is not an exception - the same scoping guard #45 uses)
+        for hm in _METHOD_HEADER_RE.finditer(stripped):
+            open_brace = stripped.find("{", hm.start())
+            if open_brace < 0:
+                continue
+            depth, i = 0, open_brace
+            while i < len(stripped):
+                if stripped[i] == "{":
+                    depth += 1
+                elif stripped[i] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                i += 1
+            body = stripped[open_brace + 1:i]
+            base = open_brace + 1
+            names = set(re.findall(
+                r"catch\s*\(\s*[\w.]*Exception\b\s+(\w+)", body))
+            names |= set(re.findall(
+                r"\bis\s+[\w.]*Exception\b\s+(\w+)", body))
+            for name in names:
+                for nm in re.finditer(
+                        r"(?<![\w.])%s\b" % re.escape(name), body):
+                    end = nm.end() + base
+                    if end < len(stripped) and stripped[end] in ".(":
+                        continue    # member access / invocation - hopped
+                    occurs.append((nm.start() + base, end))
+        for start, end in occurs:
+            if _in_ternary_branch(stripped, start):
+                problems.append(
+                    "%s:%d: a bare exception object sits inside a '?:' "
+                    "branch - mixed-type conditionals find no common "
+                    "type in C# 7.3 (R178a CS8957/CS0173). Hop through "
+                    ".Message/.ToString() or unwrap the fault flat."
+                    % (rel, line_of(start)))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -2537,6 +2678,7 @@ CHECKS = [
     ("string literals are preceded by an operator (R177a CS1003)", check_string_precedence),
     ("fixture-helper calls: arg count + array depth (R177a CS1503)", check_fixture_helper_calls),
     ("uninitialized locals never depend on bare-if assignments (R177b CS0165)", check_uninitialized_locals),
+    ("an exception object never sits in a '?:' branch (R178a CS8957)", check_exception_conditionals),
 ]
 
 

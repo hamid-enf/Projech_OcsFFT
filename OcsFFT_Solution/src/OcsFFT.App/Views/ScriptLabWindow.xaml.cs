@@ -89,9 +89,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 // ScriptHost documents itself as never-throwing for script
                 // problems; a fault here is a host bug - reported honestly.
+                // A faulted task ALWAYS carries a non-null Exception whose
+                // InnerException is the real fault (the Task invariant) -
+                // flat unwrap, no conditional (hunt #33: a mixed-type
+                // ternary does not compile in C# 7.3, CS8957).
                 StatusText.Text = "host error";
-                AppendOutput("[host] " + (task.Exception != null
-                    ? task.Exception.InnerException.Message : task.Exception));
+                AppendOutput("[host] " + task.Exception.InnerException.Message);
                 return;
             }
             ScriptOutcome outcome = task.Result;

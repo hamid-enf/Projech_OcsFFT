@@ -3734,6 +3734,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.265 — 2026-09-24 — "R178a: the ternary that could not type"
+
+**ENF's machine:** CS8957 at ScriptLabWindow.xaml.cs:93 — the run continuation's fault path folded a null guard into a ternary with a string TRUE branch and the AggregateException OBJECT as the FALSE branch; C# 7.3 finds no common type (CS0173 on the older compilers), the App did not compile. Single error, single root — the whole rest of R178 reviewed clean by eye (the sandbox has no compiler; the review is the only local layer).
+
+**The fix (flat, per the standing 'simple patch, not a conditional' lesson):** a faulted Task ALWAYS carries a non-null Exception whose InnerException is the real fault (the Task invariant) — `task.Exception.InnerException.Message`, no conditional, no dead null guard. The comment in the window documents the invariant so nobody re-adds the guard.
+
+**Catch #33, guard #46** ('an exception object never sits in a ?: branch'): a BARE exception expression — an X.Exception / X.InnerException member path, a catch-clause variable, or an 'is SomeException v' pattern variable, none followed by a member access or invocation — is never allowed inside a '?:' branch. The branch test walks back to the statement edge ('?' at depth <= 0 governs; ';'/'{'/'}'/','/'=' clear it, '=' covering '==' and '=>' too); a call/indexer bracket as the innermost enclosing bracket proves the expression is an ARGUMENT (legal anywhere) — that rule was born from the calibration's one false positive: SerialWorker's `IsWriteException(ex) ? MapWriteError(ex, PortName) : MapReadError(ex, PortName)` (arguments inside branches, not branches). Nullable '?' and '??' excluded by requiring a ':' at the same depth; '??' mixes and 'new X()' branches are documented misses. Catch-var and is-pattern scoping is per METHOD body (guard #45's machinery), so a same-named local in another method can never fire it.
+
+**Why the mirror could never catch it:** Python has no static types — a mixed-type ternary is perfectly legal Python. The class is invisible BY CONSTRUCTION, and silent through guards #41-#45 (braces, literals, commas, ranks, definite assignment all fine); the ternary type check is the only witness.
+
+**Fidelity pin (pin_r178a.py, 5/5):** synthetic probe — the member-path branch and a catch-variable branch FLAG, the hopped / argument / condition / nullable shapes stay silent; replanting the exact R178a lines into the window flags EXACTLY the planted line; the file is restored byte-for-byte in finally.
+
+**Battery:** static_checks **46/46** (side catch: the fix edit dropped the window's UTF-8 BOM — check #1 caught it before commit, BOM restored) · struct_scan 210 · mirror_r178 17/17 · verify71 green (tag -> R178a). Sites unchanged, expected **2057/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) and reports — expected 2057/0 unchanged — then the Script Lab card (docs/MANUAL_TESTS.md), then R179 (the console tail) per the standard order.
+
+---
+
 ## Session 3.264 — 2026-09-24 — "R178: the script editor"
 
 **ENF's machine:** **2048/0** — «خب اکی ادامه». R177 confirmed first try; decoder wave 2 stands machine-tested. Catch #32 closed; the round's run-catch ledger reads a/b — two catches, three permanent guards (#43/#44/#45).
