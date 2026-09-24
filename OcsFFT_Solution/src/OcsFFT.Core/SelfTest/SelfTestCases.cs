@@ -17217,6 +17217,63 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R174 (E4.7): the F-row closure - the AVERAGE-HOLD trace function
+    // (F2's "+ explicit average" remainder), in the same shape as the
+    // R158 max/min hold family. Mirror-first (mirror_r174.py, 7/7).
+    // ====================================================================
+    internal static class AverageHoldTests
+    {
+        internal static void Run()
+        {
+            // ---- the running per-bin arithmetic mean ----
+            var hold = new SpectrumHold(SpectrumHoldKind.Average);
+            bool live1 = hold.FeedDb(new double[] { 10.0, 0.0 });
+            bool live2 = hold.FeedDb(new double[] { 20.0, -6.0 });
+            bool live3 = hold.FeedDb(new double[] { 30.0, 3.0 });
+            double[] mean = hold.TraceDb;
+            SelfTest.Check(live1 && live2 && live3 && hold.Frames == 3
+                && mean.Length == 2 && Math.Abs(mean[0] - 20.0) < 1e-12 && Math.Abs(mean[1] - (-1.0)) < 1e-12,
+                "average hold: the running per-bin arithmetic mean over three frames (10/20/30 -> 20; 0/-6/3 -> -1), every Feed returns True, Frames = 3");
+
+            var first = new SpectrumHold(SpectrumHoldKind.Average);
+            first.FeedDb(new double[] { -13.5, 6.25 });
+            SelfTest.Check(first.Frames == 1 && first.TraceDb[0] == -13.5 && first.TraceDb[1] == 6.25,
+                "average hold: the first frame stands alone (the mean of one frame is the frame itself)");
+
+            // ---- the block-length change: auto-restart, Feed returns False ----
+            var restart = new SpectrumHold(SpectrumHoldKind.Average);
+            restart.FeedDb(new double[] { 1.0, 2.0, 3.0 });
+            restart.FeedDb(new double[] { 4.0, 5.0, 6.0 });
+            bool liveAfterChange = restart.FeedDb(new double[] { 7.0, 8.0 });   // a DIFFERENT length
+            double[] traceAfter = restart.TraceDb;
+            bool freshFrames = restart.Frames == 1 && traceAfter.Length == 2
+                && Math.Abs(traceAfter[0] - 7.0) < 1e-12 && Math.Abs(traceAfter[1] - 8.0) < 1e-12;
+            bool liveAgain = restart.FeedDb(new double[] { 9.0, 10.0 });
+            double[] continued = restart.TraceDb;
+            SelfTest.Check(!liveAfterChange && freshFrames && liveAgain && restart.Frames == 2
+                && Math.Abs(continued[0] - 8.0) < 1e-12 && Math.Abs(continued[1] - 9.0) < 1e-12,
+                "average hold: a block-length change auto-restarts (the new trace = the new frame alone, Frames = 1, Feed returns False - the honest signal) and the accumulation then continues normally (mean of the two new frames)");
+
+            // ---- the defensive copy + Reset ----
+            var defensive = new SpectrumHold(SpectrumHoldKind.Average);
+            defensive.FeedDb(new double[] { 10.0, 20.0 });
+            double[] leaked = defensive.TraceDb;
+            leaked[0] = -999.0;
+            bool copyHeld = Math.Abs(defensive.TraceDb[0] - 10.0) < 1e-12 && Math.Abs(defensive.TraceDb[1] - 20.0) < 1e-12;
+            defensive.Reset();
+            SelfTest.Check(copyHeld && defensive.Frames == 0 && defensive.TraceDb.Length == 0,
+                "average hold: TraceDb is a defensive copy (mutating the returned array never touches the hold) and Reset returns to the empty state (Frames = 0, empty trace)");
+
+            // ---- the dB-unit pin (the documented distinction) ----
+            var unit = new SpectrumHold(SpectrumHoldKind.Average);
+            unit.FeedDb(new double[] { 0.0 });
+            unit.FeedDb(new double[] { 10.0 });
+            SelfTest.Check(Math.Abs(unit.TraceDb[0] - 5.0) < 1e-12,
+                "average hold: the dB-trace arithmetic mean (0 and 10 dB -> 5 dB), NOT the power average (6.9897...) - the power average is the CISPR average detector's job (R162, documented distinction)");
+        }
+    }
+
+    // ====================================================================
     // E4.7 (R163): PRBS (G7) + BANDWIDTH-ADJUSTABLE NOISE (G8) + THE
     // HARMONIC EDITOR (G10). PrbsGenerator: a maximal GALOIS LFSR over
     // the standard BERT masks (PN3..PN25, PN28..PN32 - 26/27 are not in

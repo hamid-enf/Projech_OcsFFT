@@ -68,6 +68,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly SpectrumMarkerSet _markers = new SpectrumMarkerSet();
         private SpectrumHold _maxHold;
         private SpectrumHold _minHold;
+        private SpectrumHold _avgTraceHold;   // R174: the Average-hold trace function (NOT the CISPR average detector)
         // R162: the CISPR detectors ride the SAME hold trace (line 3).
         private SpectrumCisprDetector _qpHold;
         private SpectrumCisprDetector _avgHold;
@@ -518,6 +519,20 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (HoldCombo != null && HoldCombo.SelectedIndex == 3)
             {
+                // R174 (F2's remainder): the Average-hold trace function -
+                // the running per-bin arithmetic mean of the dB trace (the
+                // trace's own unit; a POWER average is the CISPR average
+                // detector's job, two entries below).
+                if (_avgTraceHold == null) _avgTraceHold = new SpectrumHold(SpectrumHoldKind.Average);
+                bool holdLive = _avgTraceHold.Feed(m);
+                SpectrumChart.SetLineData(3, _avgTraceHold.TraceDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                if (!holdLive)
+                {
+                    HintText.Text = "Average hold restarted - the block length changed (bins changed meaning).";
+                }
+            }
+            else if (HoldCombo != null && HoldCombo.SelectedIndex == 4)
+            {
                 double frameSec = m.Length / _analysisFs;
                 if (_qpHold == null || Math.Abs(_qpHold.FramePeriodSeconds - frameSec) > 1e-12)
                     _qpHold = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, frameSec);
@@ -528,7 +543,7 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "Quasi-peak detector restarted - the block length changed (bins changed meaning).";
                 }
             }
-            else if (HoldCombo != null && HoldCombo.SelectedIndex == 4)
+            else if (HoldCombo != null && HoldCombo.SelectedIndex == 5)
             {
                 double frameSec = m.Length / _analysisFs;
                 if (_avgHold == null || Math.Abs(_avgHold.FramePeriodSeconds - frameSec) > 1e-12)
@@ -1107,12 +1122,19 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (HoldCombo.SelectedIndex == 3)
             {
+                _avgTraceHold = new SpectrumHold(SpectrumHoldKind.Average);   // R174
+                _avgTraceHold.Feed(_lastMeasure);
+                SpectrumChart.SetLineData(3, _avgTraceHold.TraceDb,
+                    _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+            }
+            else if (HoldCombo.SelectedIndex == 4)
+            {
                 double frameSec = _lastMeasure.Length / _analysisFs;
                 _qpHold = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, frameSec);
                 _qpHold.Feed(_lastMeasure);
                 SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, AnalyzerPointBudget);
             }
-            else if (HoldCombo.SelectedIndex == 4)
+            else if (HoldCombo.SelectedIndex == 5)
             {
                 double frameSec = _lastMeasure.Length / _analysisFs;
                 _avgHold = new SpectrumCisprDetector(CisprDetectorKind.Average, frameSec);
@@ -1123,6 +1145,38 @@ namespace Enf.OcsFFT.App.Views
             {
                 SpectrumChart.ClearLine(3);
             }
+        }
+
+        /// <summary>R174 (F1's last piece): the marker-to-center softkey -
+        /// pan the chart so the LAST marker sits at the centre of the X
+        /// axis, keeping the zoom level (the span), clamped to the
+        /// spectrum's [0, fs/2] domain.</summary>
+        private void OnMarkerCenter(object sender, RoutedEventArgs e)
+        {
+            if (_markers == null || _markers.Count == 0)
+            {
+                HintText.Text = "No marker to center - place one first (Peak / arrows).";
+                return;
+            }
+            double minHz, maxHz;
+            if (!SpectrumChart.TryGetVisibleXRange(out minHz, out maxHz) || maxHz <= minHz)
+            {
+                return;
+            }
+            double span = maxHz - minHz;
+            double limit = _analysisFs / 2;
+            if (span >= limit)
+            {
+                SpectrumChart.SetXRange(0, limit);
+                return;
+            }
+            SpectrumMarker last = _markers.Markers[_markers.Count - 1];
+            double newMin = last.FrequencyHz - span / 2;
+            if (newMin < 0) newMin = 0;
+            if (newMin > limit - span) newMin = limit - span;
+            SpectrumChart.SetXRange(newMin, newMin + span);
+            HintText.Text = "Centered on M" + last.Number.ToString(CultureInfo.InvariantCulture)
+                + " (" + FormatFreqHz(last.FrequencyHz) + ").";
         }
 
         private void OnMaskKindChanged(object sender, SelectionChangedEventArgs e)

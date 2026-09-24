@@ -287,17 +287,25 @@ namespace Enf.OcsFFT.Core.Fft
         }
     }
 
-    /// <summary>The hold kind: the running per-bin max or min over
-    /// successive analyses.</summary>
+    /// <summary>The hold kind: the running per-bin max, min or arithmetic
+    /// mean over successive analyses.</summary>
     public enum SpectrumHoldKind
     {
         Max,
-        Min
+        Min,
+        /// <summary>R174 (the F2 remainder): the running per-bin
+        /// arithmetic mean of the dB trace — the trace's own unit, the
+        /// same unit Max/Min work in. A POWER average is a different
+        /// animal: that is the CISPR average DETECTOR's job (R162, the
+        /// one-pole engine) — never conflated.</summary>
+        Average
     }
 
-    /// <summary>Max/min-hold over successive analyses. A block-length
+    /// <summary>Max/min/average-hold over successive analyses. A block-length
     /// change changes what a bin MEANS: the hold auto-restarts and Feed
-    /// returns false — the honest signal, never silent mixing.</summary>
+    /// returns false — the honest signal, never silent mixing. The Average
+    /// kind accumulates the running SUM internally; TraceDb returns the
+    /// mean (the sum never leaks).</summary>
     public sealed class SpectrumHold
     {
         private readonly SpectrumHoldKind _kind;
@@ -311,10 +319,24 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary>Number of analyses folded into the current trace.</summary>
         public int Frames { get; private set; }
 
-        /// <summary>The held trace (a defensive copy).</summary>
+        /// <summary>The held trace (a defensive copy; Average returns the
+        /// per-bin mean = running sum / Frames).</summary>
         public double[] TraceDb
         {
-            get { return _traceDb == null ? new double[0] : (double[])_traceDb.Clone(); }
+            get
+            {
+                if (_traceDb == null) return new double[0];
+                if (_kind == SpectrumHoldKind.Average)
+                {
+                    var mean = new double[_traceDb.Length];
+                    for (int i = 0; i < mean.Length; i++)
+                    {
+                        mean[i] = _traceDb[i] / Frames;
+                    }
+                    return mean;
+                }
+                return (double[])_traceDb.Clone();
+            }
         }
 
         /// <summary>True while the trace is live; false ONLY when a
@@ -338,9 +360,13 @@ namespace Enf.OcsFFT.Core.Fft
                     {
                         if (db[i] > _traceDb[i]) _traceDb[i] = db[i];
                     }
-                    else
+                    else if (_kind == SpectrumHoldKind.Min)
                     {
                         if (db[i] < _traceDb[i]) _traceDb[i] = db[i];
+                    }
+                    else
+                    {
+                        _traceDb[i] += db[i];   // Average: the running SUM
                     }
                 }
                 Frames++;

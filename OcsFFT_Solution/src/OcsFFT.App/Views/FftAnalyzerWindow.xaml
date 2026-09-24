@@ -122,6 +122,8 @@
                             ToolTip="Next qualifying peak right of the last marker." />
                     <Button Content="Clear" MinWidth="56" Margin="6,0,0,0" Click="OnMarkerClear"
                             ToolTip="Remove every marker." />
+                    <Button Content="&#8594; center" MinWidth="68" Margin="6,0,0,0" Click="OnMarkerCenter"
+                            ToolTip="R174 (F1's last piece): pan the chart so the LAST marker sits at the centre of the X axis (the zoom level is kept; the instrument's marker-to-center softkey)." />
                 </StackPanel>
                 <CheckBox x:Name="DeltaCheck" Content="Delta vs M1" Margin="0,8,0,0"
                           Checked="OnMarkerDeltaChanged" Unchecked="OnMarkerDeltaChanged"
@@ -131,6 +133,7 @@
                     <ComboBoxItem Content="Off (live trace only)" />
                     <ComboBoxItem Content="Max hold" />
                     <ComboBoxItem Content="Min hold" />
+                    <ComboBoxItem Content="Average hold (dB trace)" />
                     <ComboBoxItem Content="CISPR quasi-peak detector" />
                     <ComboBoxItem Content="CISPR average detector" />
                 </ComboBox>

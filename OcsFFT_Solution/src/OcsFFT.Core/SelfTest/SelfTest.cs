@@ -195,6 +195,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The digital pattern output - 16-lane instrument (E4.7)", PatternOutTests.Run);
             RunCase("The S1 completion - rise/fall-time + delay-by-events (E4.7)", S1CompletionTests.Run);
             RunCase("The trigger proof pack - the reference waveform + the golden fire table (E4.7)", TriggerProofTests.Run);
+            RunCase("The average-hold trace function - the F-row closure (E4.7)", AverageHoldTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 
