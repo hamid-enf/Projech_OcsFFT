@@ -17115,6 +17115,108 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R172 (E4.7): THE TRIGGER PROOF PACK - the designed reference
+    // waveform + the mirror-pinned golden fire table for the whole R171
+    // family catalog. ENF's evaluation concern: on a free-running demo
+    // signal the trigger reactions cannot be judged - here every family
+    // is judged against KNOWN fire positions on a KNOWN waveform.
+    // ====================================================================
+    internal static class TriggerProofTests
+    {
+        internal static void Run()
+        {
+            double[] x = TriggerProof.BuildWaveform();
+
+            // ---- the waveform spec: the 300-sample reference, spot-checked
+            SelfTest.Check(x.Length == TriggerProof.WaveformLength
+                && x[0] == 0.0 && x[10] == 0.0 && x[11] == 5.0 && x[12] == 10.0
+                && x[41] == 10.0 && x[42] == 5.0 && x[43] == 0.0 && x[59] == 0.0
+                && x[60] == 10.0 && x[61] == 0.0 && x[79] == 0.0
+                && x[80] == 0.5 && x[85] == 3.0 && x[89] == 5.0 && x[93] == 7.0
+                && x[99] == 10.0 && x[100] == 10.0 && x[129] == 10.0
+                && x[130] == 10.0 && x[136] == 7.0 && x[140] == 5.0 && x[144] == 3.0
+                && x[149] == 0.5 && x[150] == 0.0 && x[169] == 0.0
+                && x[170] == 6.0 && x[175] == 6.0 && x[176] == 0.0 && x[199] == 0.0
+                && x[200] == 10.0 && x[209] == 10.0 && x[210] == 0.0
+                && x[260] == 10.0 && x[279] == 10.0 && x[280] == 0.0 && x[299] == 0.0,
+                "proof waveform: the 300-sample reference builds exactly as documented (the slow edges cross 3/5/7 EXACTLY on-sample - the at-level conventions are pinned, not avoided)");
+
+            // ---- the 13 cases: every family fires at the pinned samples
+            int caseIndex = 0;
+            foreach (TriggerProofCase proofCase in TriggerProof.BuildCases())
+            {
+                caseIndex++;
+                List<long> got = Fires(proofCase.Build(), x);
+                bool ok = got.Count == proofCase.ExpectedFires.Length;
+                if (ok)
+                {
+                    for (int k = 0; k < got.Count; k++)
+                    {
+                        if (got[k] != proofCase.ExpectedFires[k])
+                        {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                SelfTest.Check(ok, "proof case " + caseIndex.ToString(CultureInfo.InvariantCulture)
+                    + " '" + proofCase.Name + "': fires at exactly the mirror-pinned samples "
+                    + "[" + Join(proofCase.ExpectedFires) + "]");
+            }
+
+            // ---- chunk-continuity on the window case: the state depends
+            // only on the seen stream, never on the chunking ----
+            IStreamTrigger single = FindCase("A->B rise@5 then fall@5 within 30 ms").Build();
+            List<long> singleFires = Fires(single, x);
+            IStreamTrigger chunked = FindCase("A->B rise@5 then fall@5 within 30 ms").Build();
+            var chunkFires = new List<long>();
+            int[] bounds = new int[] { 0, 37, 38, 113, 300 };
+            for (int b = 0; b < bounds.Length - 1; b++)
+            {
+                for (int i = bounds[b]; i < bounds[b + 1]; i++)
+                {
+                    long f = chunked.Feed(i, x[i]);
+                    if (f >= 0) chunkFires.Add(f);
+                }
+            }
+            SelfTest.Check(singleFires.SequenceEqual(chunkFires)
+                && chunkFires.Count == 6 && chunkFires[0] == 61 && chunkFires[5] == 280,
+                "proof chunk-continuity: the A->B case fires identically fed one-sample-at-a-time and in a 37/1/75/187 chunking");
+        }
+
+        private static TriggerProofCase FindCase(string name)
+        {
+            foreach (TriggerProofCase proofCase in TriggerProof.BuildCases())
+            {
+                if (proofCase.Name == name) return proofCase;
+            }
+            return null;
+        }
+
+        private static List<long> Fires(IStreamTrigger trigger, double[] samples)
+        {
+            var fires = new List<long>();
+            for (long i = 0; i < samples.Length; i++)
+            {
+                long f = trigger.Feed(i, samples[i]);
+                if (f >= 0) fires.Add(f);
+            }
+            return fires;
+        }
+
+        private static string Join(int[] values)
+        {
+            var text = new System.Text.StringBuilder();
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (i > 0) text.Append(",");
+                text.Append(values[i].ToString(CultureInfo.InvariantCulture));
+            }
+            return text.ToString();
+        }
+    }
+
+    // ====================================================================
     // E4.7 (R163): PRBS (G7) + BANDWIDTH-ADJUSTABLE NOISE (G8) + THE
     // HARMONIC EDITOR (G10). PrbsGenerator: a maximal GALOIS LFSR over
     // the standard BERT masks (PN3..PN25, PN28..PN32 - 26/27 are not in

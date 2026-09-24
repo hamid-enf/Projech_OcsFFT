@@ -194,6 +194,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The measurement suite - thresholds, histograms, logging (E4.7)", MeasurementSuiteTests.Run);
             RunCase("The digital pattern output - 16-lane instrument (E4.7)", PatternOutTests.Run);
             RunCase("The S1 completion - rise/fall-time + delay-by-events (E4.7)", S1CompletionTests.Run);
+            RunCase("The trigger proof pack - the reference waveform + the golden fire table (E4.7)", TriggerProofTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

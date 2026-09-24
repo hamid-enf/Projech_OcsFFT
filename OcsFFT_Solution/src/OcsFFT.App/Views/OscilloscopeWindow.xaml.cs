@@ -1465,7 +1465,14 @@ namespace Enf.OcsFFT.App.Views
 
         private string TriggerTypeName()
         {
-            switch (_trigType)
+            return TriggerFamilyName(_trigType);
+        }
+
+        /// <summary>The family name for a trigger-type index (the R171
+        /// catalog; shared by the arm-time status and the proof pack).</summary>
+        private static string TriggerFamilyName(int type)
+        {
+            switch (type)
             {
                 case 1: return "pulse";
                 case 2: return "window";
@@ -2630,6 +2637,170 @@ namespace Enf.OcsFFT.App.Views
                 parseError = ex.Message;
                 return null;
             }
+        }
+
+        // ==================================================================
+        // R172 (E4.7): THE TRIGGER PROOF PACK - the evaluation harness.
+        // ENF's concern: on a free-running demo signal the trigger
+        // reactions cannot be judged. The proof pack is the comparison
+        // data: a designed reference waveform (Core/TriggerProof.cs)
+        // whose every family's fire positions were computed by an
+        // independent mirror and pinned - loadable onto this chart and
+        // checkable in one click. No hardware needed.
+        // ==================================================================
+        private const string ProofSourceType = "trigger-proof";
+
+        private bool IsProofSignalLoaded()
+        {
+            return _loadedCapture != null && _loadedCapture.Samples != null
+                && ProofSourceType.Equals(_loadedCapture.SourceType, StringComparison.Ordinal);
+        }
+
+        /// <summary>Load the reference waveform through the standard
+        /// loaded-capture pipeline (full static view, t0 = 0 - the fire
+        /// markers then land at index/fs on the chart's X axis).</summary>
+        private void LoadProofSignal()
+        {
+            if (_running)
+            {
+                ConfigHint.Text = "Stop the acquisition to load the proof signal.";
+                return;
+            }
+            ModeCombo.SelectedIndex = 0;   // the full view, not trigger-aligned
+            _loadedCapture = new CaptureData
+            {
+                SampleRateHz = TriggerProof.SampleRateHz,
+                Samples = TriggerProof.BuildWaveform(),
+                CreatedUtc = DateTime.UtcNow,
+                SourceType = ProofSourceType,
+                SourceParams = null,
+                SchemaVersion = CaptureFile.SchemaVersion
+            };
+            _loadedFileName = "the trigger proof signal (built in)";
+            _loadedBigPath = null;
+            _loadedBigCount = 0;
+            DisplayLoadedCapture();
+            ConfigHint.Text = "Trigger proof: the designed reference waveform (300 ms @ 1 kS/s) - "
+                + TriggerProof.Spec;
+        }
+
+        private void OnProofLoadSignal(object sender, RoutedEventArgs e)
+        {
+            LoadProofSignal();
+        }
+
+        private void OnProofRunCheck(object sender, RoutedEventArgs e)
+        {
+            if (_running)
+            {
+                ConfigHint.Text = "Stop the acquisition to run the proof check.";
+                return;
+            }
+            if (!IsProofSignalLoaded())
+            {
+                LoadProofSignal();   // the check needs the reference on screen for the markers
+            }
+
+            double[] x = TriggerProof.BuildWaveform();
+            int pass = 0;
+            int total = 0;
+            string firstFail = null;
+            foreach (TriggerProofCase proofCase in TriggerProof.BuildCases())
+            {
+                total++;
+                IStreamTrigger trigger = proofCase.Build();
+                var got = new List<long>();
+                for (long i = 0; i < x.Length; i++)
+                {
+                    long f = trigger.Feed(i, x[(int)i]);
+                    if (f >= 0) got.Add(f);
+                }
+                bool ok = got.Count == proofCase.ExpectedFires.Length;
+                if (ok)
+                {
+                    for (int k = 0; k < got.Count; k++)
+                    {
+                        if (got[k] != proofCase.ExpectedFires[k])
+                        {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if (ok)
+                {
+                    pass++;
+                }
+                else if (firstFail == null)
+                {
+                    firstFail = proofCase.Name + ": expected [" + JoinInts(proofCase.ExpectedFires)
+                        + "], got [" + JoinLongs(got) + "]";
+                }
+            }
+
+            // Also mark the CURRENT family's fires on the reference - the
+            // same factory path the live acquisition and replay use.
+            string familyNote = "";
+            string parseError = null;
+            IStreamTrigger current = BuildFileTrigger(TriggerProof.SampleRateHz, ref parseError);
+            if (current != null && parseError == null)
+            {
+                var times = new List<double>();
+                for (long i = 0; i < x.Length; i++)
+                {
+                    if (current.Feed(i, x[(int)i]) >= 0)
+                    {
+                        times.Add(i / TriggerProof.SampleRateHz);
+                    }
+                }
+                familyNote = " Current family (" + TriggerFamilyName(Math.Max(0, TrigTypeCombo.SelectedIndex))
+                    + "): " + times.Count.ToString(CultureInfo.InvariantCulture) + " fire(s) marked on the chart.";
+                ScopeChart.ClearMarkers();
+                if (times.Count > 0)
+                {
+                    var labels = new string[times.Count];
+                    for (int k = 0; k < labels.Length; k++)
+                    {
+                        labels[k] = "\u25B2";   // the fire mark
+                    }
+                    ScopeChart.SetPointMarkers(times.ToArray(), labels);
+                }
+                RestoreMaskCursors();
+            }
+            else if (parseError != null)
+            {
+                familyNote = " Current family not marked: " + parseError;
+            }
+
+            ProofStatusText.Foreground = pass == total
+                ? Brushes.MediumSeaGreen : Brushes.IndianRed;
+            ProofStatusText.Text = pass == total
+                ? "PROOF PASS - " + pass.ToString(CultureInfo.InvariantCulture) + "/" + total.ToString(CultureInfo.InvariantCulture)
+                    + " families fired at exactly the pinned samples." + familyNote
+                : "PROOF FAIL - " + pass.ToString(CultureInfo.InvariantCulture) + "/" + total.ToString(CultureInfo.InvariantCulture)
+                    + " passed. First mismatch: " + firstFail + familyNote;
+        }
+
+        private static string JoinInts(int[] values)
+        {
+            var text = new System.Text.StringBuilder();
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (i > 0) text.Append(",");
+                text.Append(values[i].ToString(CultureInfo.InvariantCulture));
+            }
+            return text.ToString();
+        }
+
+        private static string JoinLongs(List<long> values)
+        {
+            var text = new System.Text.StringBuilder();
+            for (int i = 0; i < values.Count; i++)
+            {
+                if (i > 0) text.Append(",");
+                text.Append(values[i].ToString(CultureInfo.InvariantCulture));
+            }
+            return text.ToString();
         }
 
         /// <summary>

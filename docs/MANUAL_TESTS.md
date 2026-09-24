@@ -13,7 +13,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R171 (E4.7 the trigger catalog — the unified engine reaches the scope UI)
+## Current card — R172 (E4.7 the trigger proof pack — the comparison data)
+
+Prereq: the Oscilloscope window, idle (not running). The proof pack is the evaluation harness ENF asked for: a designed reference waveform whose every family's fire positions are KNOWN (mirror-computed, pinned in Core) - no hardware needed.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **2012/0**" (15 new runtime checks: the waveform spec, the 13 pinned family cases, the chunk-continuity) |
+| 2 | TRIGGER tab → **Proof: Load signal** | The chart shows the 300 ms reference (1 kS/s): quiet start, a 31 ms pulse, a 1-sample glitch, the slow 20 ms rise/fall, the 6 ms runt at 6 V, a 24 ms quiet stretch, the 10/10/10/20 ms pulse train; the status line names the spec |
+| 3 | **Proof: Run check** | `PROOF PASS — 13/13 families fired at exactly the pinned samples` (green) + the CURRENT family's fires marked ▲ on the chart + the family note in the status text |
+| 4 | Family **Edge**, level 5, Rising → Run check | 8 ▲ marks (at 11/60/89/170/200/220/240/260 ms) |
+| 5 | Family **Glitch**, ≤ 0.01 → Run check | 8 ▲ marks - including the LOW 10 ms half-pulses of the train (the R152 engine judges either polarity, documented) |
+| 6 | Family **Timeout**, Idle ≥ 0.02 → Run check | 5 ▲ marks INSIDE the quiet stretches (at 31/81/109/160/196 ms) |
+| 7 | Family **Rise time**, Lower 3 / Upper 8? — no: keep 3/7, Between 0..0.005 → Run check | 6 ▲ marks (the fast rise completes at 12, the instant glitch at 60, the four train rises at 200/220/240/260) |
+| 8 | Family **Runt**, Lower = Upper (invalid) → Run check | The 13-case verdict still PASSes; the family note says `not marked: …` (the guard, no crash) |
+| 9 | Any family → edit the trigger boxes → Run check again | The ▲ marks follow the new settings instantly (the same factory path as live acquisition) |
+
+## Previous card — R171 (E4.7 the trigger catalog — the unified engine reaches the scope UI)
 
 Prereq: the Oscilloscope window, CH1 = the default demo square (~1 kHz), mode **Triggered**. Every step: pick the family in the Trigger combo, set the boxes, press **Single** (one window) or **Run** (streaming), read the status line (it names the family + channel).
 

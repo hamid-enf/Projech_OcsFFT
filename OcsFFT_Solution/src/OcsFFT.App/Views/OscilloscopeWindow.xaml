@@ -770,7 +770,7 @@
                     <TextBlock Text="Glitch:" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="A pulse of the chosen family no longer than the limit (width &lt;= limit), at the Level above. Fires at the closing edge — the unified R152 engine." />
                     <ComboBox x:Name="GlitchPolarityCombo" MinWidth="88" SelectedIndex="0"
-                              ToolTip="Which pulse family: Positive = high pulses, Negative = low pulses, Either = both.">
+                              ToolTip="Informational only: the R152 glitch engine judges a pulse of EITHER polarity (documented) - the limit below is what decides. Kept for catalog symmetry with the pulse-width family.">
                         <ComboBoxItem Content="Positive" />
                         <ComboBoxItem Content="Negative" />
                         <ComboBoxItem Content="Either" />
@@ -836,6 +836,24 @@
                     <TextBox x:Name="TrigHoldoffBox" Width="60" Text="0" />
                     <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
+
+                <!-- R172 (E4.7): THE TRIGGER PROOF PACK - ENF's evaluation
+                     concern answered: a designed reference waveform whose
+                     every family's fire positions are KNOWN, loadable into
+                     this chart, plus a one-click verdict. -->
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <TextBlock Text="Proof:" FontWeight="SemiBold" VerticalAlignment="Center"
+                               ToolTip="The evaluation harness: a designed 300 ms reference waveform (1 kS/s) in which every trigger family's fire positions were computed by an independent mirror and pinned in Core. Load it onto the chart, then run the check." />
+                    <Button x:Name="ProofLoadButton" Content="Load signal" MinWidth="80" Margin="8,0,0,0"
+                            Click="OnProofLoadSignal"
+                            ToolTip="Loads the designed reference waveform as a static full view (rolling-style, no trigger alignment). 300 ms @ 1 kS/s: a 31 ms pulse, a 1 ms glitch, 20 ms slow rise/fall crossing 3/5/7 V exactly on-sample, a 6 ms runt at 6 V, a 24 ms quiet stretch and a 10/10/10/20 ms pulse train." />
+                    <Button x:Name="ProofCheckButton" Content="Run check" MinWidth="80" Margin="6,0,0,0"
+                            Click="OnProofRunCheck"
+                            ToolTip="Runs all 13 pinned proof cases (one per trigger family, holdoff variant included) over the reference waveform and reports PASS/FAIL per the golden fire table - then marks the CURRENT family's fires on the chart. This is the same engine the live acquisition uses." />
+                </StackPanel>
+                <TextBlock x:Name="ProofStatusText" TextWrapping="Wrap" FontSize="10.5" Margin="0,4,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="The comparison data: load the designed reference waveform, then run the check - every family is judged against known fire positions, no hardware needed." />
 
                 <!-- R106 (E1.5): SEGMENTED ACQUISITION — sequence mode. -->
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">

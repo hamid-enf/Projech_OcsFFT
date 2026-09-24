@@ -3734,6 +3734,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.253 — 2026-09-24 — "R172: the comparison data"
+
+**ENF's machine:** the R171 families "work" but cannot be EVALUATED on the free-running test signal - and the offer: "یا مگر اینکه خودت با داده‌های مقایسه دستشون کنی، که خودت بدونی چه نتیجه ممکنه بگیری" (unless you work them yourself with comparison data). Taken literally: R172 is the trigger proof pack.
+
+**The pack:** a designed 300-sample reference waveform (every value an exact double; the slow edges cross 3/5/7 V exactly on-sample so the at-level conventions are PINNED, not avoided) + 13 mirror-pinned golden fire cases (one per family + holdoff) + an in-app harness: Load signal (the standard loaded-capture pipeline) and Run check (13/13 verdict + the current family's fires marked ▲ through the same factory path as live).
+
+**The mirror earned its keep THREE times this round:** (1) the runt plateau at exactly 5.0 V oscillated the hysteresis-0 machines sample-by-sample - moved to 6.0, away from every machine level; (2) two of my hand-derived goldens were wrong (fall-time never fires at 176 - the runt never reached High=7; the A->2xB list missed that the glitch at 60 keeps re-arming and resetting the count); (3) the A->B holdoff case - the holdoff window swallows whole ARM events (60/89 fed the children but the sequencer never saw them), not just fires. All three caught before a line of C# existed. Also learned: on an alternating waveform, rising-A/falling-B can never reach N=2 (every A sits between two Bs) - the delay-by-events case uses falling@5 arms + falling@9 fires, whose only un-re-armed pair sits in the slow fall.
+
+**Battery:** mirror_r172 15/15 · static_checks 40/40 · struct_scan 203 (+1) · verify71 green (tag -> R172). Runtime checks 1811 -> 1826 (three Check sites; the 13 case checks ride one loop). Expected **2012/0**.
+
+**Next session should**
+1. ENF runs the 9-step R172 card (Load signal -> Run check, then per-family marks).
+2. Then the Search&Mark panel + zone toggle (the remaining half of the trigger-UI adoption), or the next scan gap - ENF's call.
+
+---
+
 ## Session 3.252 — 2026-09-24 — "R171: the engine finally meets the user"
 
 **ENF's machine:** "خب ادامه" after the 1997/0 report — R170 confirmed green, R171 = the queued trigger-UI adoption round. The pre-round scan found the scope already had a stage-4.3 trigger UI (Edge/Pulse/Window/Runt on the OLD per-family AdvancedTrigger classes) — so the round is a REWIRE, not a blank slate: the catalog grows to 11 families, every one but Window now rides the unified R152–R170 engine.
