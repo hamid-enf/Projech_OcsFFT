@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.271 — 2026-09-24 — "R180a: one long sat where a bool belongs"
+
+**ENF's first build of R180 came back red — and the whole list was one real error wearing eighteen masks.** CS0029 at EdgeTrigger.cs:227: `if (FeedNoise(sample))` — FeedNoise is the sentinel-index pattern (`long`, 1/-1, never bool); the Python mirror happily truthinesses a 1, C# refuses. Everything else in the list was cascade: Core failed → no Core.dll → Charting/Licensing/Transport CS0006 → the App's XAML tags unresolvable (MC3074 ×12). One line, eighteen errors — and a useful side-fact: the Core compile ran to completion, so every OTHER new R180 symbol (LaSessionFile, DockLayoutStore, the coupling ctors, all 24 test calls) is compiler-verified clean.
+
+**The fix + the guard:** `if (FeedNoise(sample) >= 0)`. Static check #49 now enforces the class: a `long`/`int`-returning method may never BE a whole `if`/`while` condition (the whole-condition shape only — operands of comparisons and grouping parens are fine; validated: the buggy form trips it, the fixed form and the whole repo stay clean).
+
+**The second catch — caught by review, not by ENF's list:** the App project never reached its C# compile (the markup compile died first), so its errors were still hidden. A manual name-by-name pass over the R180 App-side diff (every combo, chart call, handler and signature checked against the repo) found one: `protected override void OnLoaded(RoutedEventArgs e)` in DetachableHost — WPF's FrameworkElement has no such virtual (the WinForms habit; a CS0115 waiting). Replaced with the house pattern (`Loaded += OnHostLoaded` in the constructor, as InputDialog does). Everything else resolved: `RebuildTimeline(null, null)` is an established same-file pattern, `DecoderResult` is a class, CaptureMultiAdvanced's call matches the existing site, the LA combos/`HintText`/`BuildInfo.Tag`/Charting methods all exist, and the usings (System.Globalization, Core.Capture, Core, Core.Ui) are all present.
+
+**Battery:** static_checks **49/49** (new #49) · struct_scan 214 · mirror_r180 26/26 · verify71 green (tag -> R180a). Self-test count unchanged — expected **2106/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected 2106/0 — then the R180 card unchanged (docs/MANUAL_TESTS.md). If anything is still red, the whole list, please — one error can wear many masks.
+
+---
+
 ## Session 3.270 — 2026-09-24 — "R180: three small honest gaps"
 
 **The round (R180 — the micro-closures, the scan's Tier-1 item 4):** (1) the LA session .enfla container — the .enfsession house style, digital edition (ENFLAS01, uint32 LE words, fnv1a64, strict loads, the opaque config dictionary) + the Save/Open session UI beside the VCD export; (2) the trigger coupling — DC/AC/NoiseReject/HfReject on the edge family, ONE stateful engine (CoupledEdgeDetector) serving the array Find and EdgeStreamTrigger alike; the HF candidate fires late but reports the crossing index; AC exists on finite files only (the live stream and the lazy big-capture path both refuse it loudly); (3) the dock layout persistence — DockLayoutStore (layout.json, lenient by design) + DetachableHost.HostId with restore-on-load and persist-on-every-change; the FFT waveform host wired as the first deployment.

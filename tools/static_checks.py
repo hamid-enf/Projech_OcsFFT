@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -2834,6 +2834,35 @@ def check_corrupt_retry_scenarios():
     return problems
 
 
+def check_sentinel_calls_in_bool_context():
+    """R180a (CS0029): a long/int-returning method (the sentinel-index
+    pattern - FeedNoise and friends return 1/-1, never bool) must never
+    BE a whole if/while condition. `if (FeedNoise(sample))` compiles in
+    the Python mirror but is CS0029 in C#. The whole-condition shape
+    only - operands of comparisons (`>= 0`) and grouping parens inside
+    larger expressions are fine (checked: zero false positives)."""
+    decl = re.compile(
+        r"\b(?:private|internal|public|protected)(?:\s+static)?"
+        r"(?:\s+readonly)?\s+(?:long|int)\s+(\w+)\s*\(")
+    problems = []
+    for path in iter_files(SOLUTION, (".cs",)):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = _strip_keep_positions(code)
+        names = set(decl.findall(stripped))
+        if not names:
+            continue
+        for name in names:
+            for m in re.finditer(
+                    r"\b(?:if|while)\s*\(\s*" + re.escape(name) +
+                    r"\s*\([^()]*\)\s*\)", stripped):
+                problems.append("%s:%d: %s() returns a sentinel index, "
+                                "not bool - compare it (`>= 0`): %r"
+                                % (os.path.relpath(path, SOLUTION),
+                                   code.count("\n", 0, m.start()) + 1,
+                                   name, m.group(0)))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -2883,6 +2912,7 @@ CHECKS = [
     ("an exception object never sits in a '?:' branch (R178a CS8957)", check_exception_conditionals),
     ("sequence result rows come from the SequenceReport (R179a CS1061)", check_sequence_report_rows),
     ("a corrupted scripted wire carries the resend (R179b)", check_corrupt_retry_scenarios),
+    ("a sentinel-index call is never a whole if/while condition (R180a CS0029)", check_sentinel_calls_in_bool_context),
 ]
 
 

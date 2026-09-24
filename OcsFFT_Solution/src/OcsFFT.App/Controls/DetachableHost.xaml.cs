@@ -49,6 +49,9 @@ namespace Enf.OcsFFT.App.Controls
         public DetachableHost()
         {
             InitializeComponent();
+            // WPF has no virtual OnLoaded to override (the WinForms habit
+            // is a CS0115 here) - the house pattern is the event hook.
+            Loaded += OnHostLoaded;
         }
 
         /// <summary>The hosted content (the chart) — docked or floating.</summary>
@@ -81,9 +84,8 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
-        protected override void OnLoaded(RoutedEventArgs e)
+        private void OnHostLoaded(object sender, RoutedEventArgs e)
         {
-            base.OnLoaded(e);
             RestoreLayout();
         }
 

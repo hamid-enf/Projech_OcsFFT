@@ -224,7 +224,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 if (_coupling == TriggerCoupling.NoiseReject)
                 {
-                    if (FeedNoise(sample)) result = index;
+                    if (FeedNoise(sample) >= 0) result = index;
                 }
                 else if (_coupling == TriggerCoupling.HfReject)
                 {
