@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -1681,6 +1681,60 @@ def check_type_mashups():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 40. no duplicate field declarations inside one type (R170a CS0102)
+# ---------------------------------------------------------------------------
+# R170a run catch: the WaveformRule doc-comment edit added a SECOND
+# `public double MinSeconds;` next to the R152 original — CS0102 on ENF's
+# machine, invisible to every grep-based check (the sandbox has no C#
+# compiler). This check parses every type body with brace tracking and
+# refuses any field name declared twice in the same type (single file;
+# partial classes across files are not our style). Overloads (methods,
+# with parentheses) are not fields and are skipped.
+_DUPLICATE_FIELD_DECL = re.compile(
+    r'^\s*(?:\[.*\]\s*)?'
+    r'(public|private|internal|protected)\s+'
+    r'((?:static\s+|readonly\s+|const\s+|new\s+|volatile\s+|event\s+)*)'
+    r'[\w<>\[\],\.\s\?]+?\s+'
+    r'(\w+)\s*(?:=[^;]*)?;\s*(?://.*)?$')
+_TYPE_DECL = re.compile(
+    r'^\s*(?:public|internal|private|protected)?\s*'
+    r'(?:sealed\s+|abstract\s+|static\s+|partial\s+)*(class|struct|interface)\s+(\w+)')
+
+
+def check_duplicate_fields():
+    problems = []
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        rel = os.path.relpath(path, ROOT)
+        stack = []  # [type name, body brace depth, {field name: line}]
+        pending = None
+        depth = 0
+        with open(path, "r", encoding="utf-8-sig") as handle:
+            for ln, line in enumerate(handle, 1):
+                tm = _TYPE_DECL.match(line)
+                if tm:
+                    pending = (tm.group(2), depth)
+                depth += line.count("{")
+                if pending and depth > pending[1]:
+                    stack.append([pending[0], depth, {}])
+                    pending = None
+                fm = _DUPLICATE_FIELD_DECL.match(line)
+                if fm and "(" not in line and stack and depth >= stack[-1][1]:
+                    name = fm.group(3)
+                    fields = stack[-1][2]
+                    if name in fields:
+                        problems.append(
+                            "%s:%d: field '%s' declared a SECOND time in %s "
+                            "(first at line %d) - CS0102 (R170a)"
+                            % (rel, ln, name, stack[-1][0], fields[name]))
+                    else:
+                        fields[name] = ln
+                depth -= line.count("}")
+                while stack and depth < stack[-1][1]:
+                    stack.pop()
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1721,6 +1775,7 @@ CHECKS = [
     ("repo interface members are implemented (R163a)", check_interface_members_implemented),
     ("no local name collisions inside a switch block (R163b)", check_switch_local_collisions),
     ("declaration types are not repo-name mashups (R165a)", check_type_mashups),
+    ("no duplicate field declarations in a type (R170a CS0102)", check_duplicate_fields),
 ]
 
 

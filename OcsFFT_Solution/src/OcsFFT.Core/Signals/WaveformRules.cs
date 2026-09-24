@@ -96,9 +96,9 @@ namespace Enf.OcsFFT.Core.Signals
         public double Hysteresis;
         /// <summary>Edge direction: true = rising.</summary>
         public bool Rising = true;
-        /// <summary>Width: the inclusive lower bound (seconds).</summary>
+        /// <summary>Width: the inclusive lower bound (seconds); RiseTime/FallTime reuse it (Inside inclusive / Outside the complement).</summary>
         public double MinSeconds;
-        /// <summary>Width/Glitch: the upper bound (seconds).</summary>
+        /// <summary>Width/Glitch: the upper bound (seconds); RiseTime/FallTime reuse it.</summary>
         public double MaxSeconds;
         /// <summary>Width/Glitch polarity.</summary>
         public WaveformPolarity Polarity = WaveformPolarity.Positive;
@@ -108,8 +108,6 @@ namespace Enf.OcsFFT.Core.Signals
         public double LowLevel;
         /// <summary>Runt / RiseTime / FallTime: the upper threshold.</summary>
         public double HighLevel;
-        /// <summary>Width: the inclusive lower bound (seconds); RiseTime/FallTime reuse it (Inside inclusive / Outside the complement).</summary>
-        public double MinSeconds;
         /// <summary>NthEdge: which crossing (1-based).</summary>
         public int NthEdge = 1;
     }

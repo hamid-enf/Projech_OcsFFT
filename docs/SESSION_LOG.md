@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.251 — 2026-09-24 — "R170a: one duplicate field, eighteen errors"
+
+**ENF's machine:** the first R170 build failed — CS0102 (WaveformRule defines MinSeconds twice) plus a wall of CS0006/MC3074 cascades. Root cause: MY R170 doc-comment edit added a second `public double MinSeconds;` next to the R152 original — the Runt section edit inserted the field instead of only documenting the reuse. Every other error in the list was downstream of that single broken Core build (no Core.dll -> Charting/Licensing/Transport/Tests missing metadata -> App's XAML can't see the chart tags). Fix: the duplicate removed, the reuse documented on the ORIGINAL MinSeconds/MaxSeconds fields.
+
+**Catch #27 — and the permanent guard:** with no C# compiler in the sandbox, a "comment edit" that touches declaration lines is surgery. The failure class is now static check #40: 'no duplicate field declarations in a type' — brace-tracked type bodies across every .cs file, field declarations only (methods/overloads have parentheses and are skipped), partial-across-files is not our style so same-file scope is enough. Verified BOTH ways: it FAILS on a planted scratch duplicate (and names the file, line, type and the first line), and passes on the clean tree. A full-tree scan confirmed R170a's MinSeconds was the ONLY duplicate.
+
+**Battery:** mirror_r170 16/16 · static_checks **40/40** (the new guard) · struct_scan 202 · verify71 green (tag -> R170a). Check count unchanged 1811; expected **1997/0**.
+
+**Next session should**
+1. ENF rebuilds and reports the self-test (expected 1997/0) — then the scope/LA trigger UI adoption round or the next scan gap, ENF's call.
+
+---
+
 ## Session 3.250 — 2026-09-24 — "R170: the last two pieces of S1"
 
 **ENF's machine:** "خب اکی ادامه" — R170 per the agreed order. The pre-round scan of our OWN state found S1 mostly delivered already (R152 the rule engine, R153 the streams/holdoff/A-B-window/zones, R154 the lanes) — the honest remainder: the RISE/FALL-TIME trigger and the A/B DELAY-BY-EVENTS arm. Both delivered; the S1 row is CLOSED.
