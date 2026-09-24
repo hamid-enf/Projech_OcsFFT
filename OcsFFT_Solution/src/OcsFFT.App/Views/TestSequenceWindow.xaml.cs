@@ -48,8 +48,8 @@ steps:
         - {start: 0.0, end: 0.001, min: -4.0, max: 4.0}
   - report: {}
   # R175 (C3) - the wire steps (connect the serial console first):
-  # - send: {text: "*IDN?", checksum: none, terminator: lf}
-  # - expect: {contains: "ENF", timeout_ms: 1000}
+  # - send: {text: *IDN?, checksum: none, terminator: lf}
+  # - expect: {contains: ENF, timeout_ms: 1000}
 ";
 
         public TestSequenceWindow()

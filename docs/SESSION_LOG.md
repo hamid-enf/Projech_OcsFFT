@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.258 — 2026-09-24 — "R175b: one raw quote too many"
+
+**ENF's machine:** the R175a build failed again — CS1010 x2 at TestSequenceWindow lines 51/53 plus a syntax cascade. Root cause: MY R175 example-comment lines inside the window's VERBATIM const string carried raw double quotes; a lone quote ends a @"..." block, the rest of the line becomes code, the compiler reports the break later. Fix: the comments need no quotes.
+
+**Catch #29 — the third compiler-only guard:** static check #42, 'plain string literals close before the line ends' — a validating mini-lexer honouring comments, verbatim strings and escapes. The fidelity pin: replanting the exact bug makes the check flag EXACTLY the compiler's lines (51 and 53), first try. The compiler-only failure class now has three permanent guards (#35 R159a names, #40 R170a duplicate fields, #41 R175a sibling helpers, #42 R175b string literals — four counting #35).
+
+**Battery:** mirror_r175 12/12 · static_checks **42/42** · struct_scan 204 · verify71 green (tag -> R175b). Check sites unchanged 1842, expected **2029/0**.
+
+**Next session should**
+1. ENF rebuilds and reports the self-test (expected 2029/0) — then the parked tail (C4 XMODEM, S7 video triggers, S8 eye/TIE) or a fresh state scan, ENF's call.
+
+---
+
 ## Session 3.257 — 2026-09-24 — "R175a: the helper that was not there"
 
 **ENF's machine:** the R175 build failed — CS0103 x9 (TryDelegate does not exist) plus the familiar CS0006/MC3074 cascade. Root cause: MY R175 test class called TryDelegate, the private per-class helper convention (S1CompletionTests got its copy in R170); SendExpectTests never got its own. The fix is the missing eight lines — plus a guard.

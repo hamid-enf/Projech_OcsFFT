@@ -1875,6 +1875,80 @@ def check_test_class_helpers():
                 % (line, token, m.group(1)))
     return problems
 
+# ---------------------------------------------------------------------------
+# 42. plain string/char literals close before the line ends (R175b CS1010)
+# ---------------------------------------------------------------------------
+# R175b run catch: comment lines inserted into a VERBATIM string carried raw
+# double quotes - a lone quote ENDS the verbatim block early, the rest of
+# the line becomes code, and the compiler reports CS1010 'newline in
+# constant' three lines later. This check is a validating mini-lexer:
+# comments (// and /* */), verbatim strings (@"" with doubled quotes) and
+# escapes are honoured; a PLAIN literal that hits a newline unclosed is a
+# compile break, reported with its starting line. (The repo uses no
+# interpolated $"..." literals - verified - so no interpolation holes.)
+def check_string_literals_close():
+    problems = []
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        text = read_text(path).decode("utf-8-sig")
+        rel = os.path.relpath(path, ROOT)
+        i, n = 0, len(text)
+        line = 1
+        while i < n:
+            c = text[i]
+            if c == "\n":
+                line += 1
+                i += 1
+            elif c == "/" and i + 1 < n and text[i + 1] == "/":
+                while i < n and text[i] != "\n":
+                    i += 1
+            elif c == "/" and i + 1 < n and text[i + 1] == "*":
+                i += 2
+                while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                    if text[i] == "\n":
+                        line += 1
+                    i += 1
+                i += 2
+            elif c == "@" and i + 1 < n and text[i + 1] == chr(34):
+                i += 2
+                while i < n:
+                    if text[i] == chr(34):
+                        if i + 1 < n and text[i + 1] == chr(34):
+                            i += 2
+                            continue
+                        i += 1
+                        break
+                    if text[i] == "\n":
+                        line += 1
+                    i += 1
+            elif c == chr(34) or c == "'":
+                quote = c
+                start_line = line
+                i += 1
+                closed = False
+                while i < n:
+                    if text[i] == "\\":
+                        i += 2
+                        continue
+                    if text[i] == quote:
+                        closed = True
+                        i += 1
+                        break
+                    if text[i] == "\n":
+                        break   # CS1010 / CS1013: newline in constant
+                    i += 1
+                if not closed:
+                    problems.append(
+                        "%s:%d: a plain %s literal does not close before "
+                        "the line ends - a raw quote inside a verbatim "
+                        "@-string block? (R175b CS1010)"
+                        % (rel, start_line, "string" if quote == chr(34) else "char"))
+                    while i < n and text[i] != "\n":
+                        i += 1   # resync at the line end
+            else:
+                i += 1
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1917,6 +1991,7 @@ CHECKS = [
     ("declaration types are not repo-name mashups (R165a)", check_type_mashups),
     ("no duplicate field declarations in a type (R170a CS0102)", check_duplicate_fields),
     ("test-class helper invocations resolve in their own class (R175a CS0103)", check_test_class_helpers),
+    ("plain string literals close before the line ends (R175b CS1010)", check_string_literals_close),
 ]
 
 
