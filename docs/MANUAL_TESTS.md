@@ -13,7 +13,26 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R170 (E4.7 the S1 completion — rise/fall-time + delay-by-events)
+## Current card — R171 (E4.7 the trigger catalog — the unified engine reaches the scope UI)
+
+Prereq: the Oscilloscope window, CH1 = the default demo square (~1 kHz), mode **Triggered**. Every step: pick the family in the Trigger combo, set the boxes, press **Single** (one window) or **Run** (streaming), read the status line (it names the family + channel).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1997/0**" (view-layer round — the count is unchanged) |
+| 2 | Family **Edge**, level 0, Rising, Single | The classic path unchanged — one window centred on a rising edge (regression) |
+| 3 | Family **Pulse width**, cond `in range`, 0.0002..0.0008, Single | The REWIRED family: fires on the 500 µs half-pulses (closing edge) — same behaviour as before the rewire |
+| 4 | Family **Window** (enter/exit) and **Runt** (needs a runt-ish signal — use CH1 square + offset so peaks stay under the upper level) | Both still work; Runt now REQUIRES Lower < Upper strictly (a clear message refuses otherwise) |
+| 5 | Family **Glitch**: Positive, ≤ 0.001 s, Single | NEW: fires at every high pulse's closing edge (each is 500 µs ≤ 1 ms) |
+| 6 | Family **Timeout**: Idle ≥ 0.0004 s, Single | NEW: fires at the completion point of every quiet stretch (400 µs ≤ 500 µs gaps) |
+| 7 | Family **Nth edge**: Rising, N = 2, Run | NEW: windows stream in at every 2nd rising edge — half the edge rate |
+| 8 | Family **Rise time**: Lower 0.2 / Upper 0.8, Between 0..0.0005, Single | NEW: the square's instant rise (width 0) is inside the inclusive bounds → fires |
+| 9 | Family **A→B (time)**: A = 0 Rising, B = 0 Falling, Window empty, Run | NEW: fires at every falling edge that follows a rising edge (the whole square period) |
+| 10 | Family **A→N×B (events)**: N = 2, A Rising @0, B Falling @0, Run | NEW: every 2nd falling edge after an arm |
+| 11 | On any unified family set **Holdoff** 0.02, Run | Windows arrive at most every 20 ms (suppressed events are lost, not queued) |
+| 12 | Set Glitch + values → close the scope window → reopen it | The family and every box restored (the new trig.* settings keys) |
+
+## Previous card — R170 (E4.7 the S1 completion — rise/fall-time + delay-by-events)
 
 | # | Action | Expected |
 |---|--------|----------|

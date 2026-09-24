@@ -703,11 +703,19 @@
                             <StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                     <TextBlock Text="Trigger:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
-                    <ComboBox x:Name="TrigTypeCombo" MinWidth="96" SelectedIndex="0" SelectionChanged="OnTrigTypeChanged">
+                    <ComboBox x:Name="TrigTypeCombo" MinWidth="110" SelectedIndex="0" SelectionChanged="OnTrigTypeChanged"
+                              ToolTip="The trigger family. Edge and Window keep their classic engines; every other family rides the unified waveform-rule engine (R152–R170): pulse width, runt, glitch, timeout, nth-edge, rise/fall time and the A-then-B combinations. Settings apply on Run / Single.">
                         <ComboBoxItem Content="Edge" />
                         <ComboBoxItem Content="Pulse width" />
                         <ComboBoxItem Content="Window" />
                         <ComboBoxItem Content="Runt" />
+                        <ComboBoxItem Content="Glitch" />
+                        <ComboBoxItem Content="Timeout" />
+                        <ComboBoxItem Content="Nth edge" />
+                        <ComboBoxItem Content="Rise time" />
+                        <ComboBoxItem Content="Fall time" />
+                        <ComboBoxItem Content="A→B (time)" />
+                        <ComboBoxItem Content="A→N×B (events)" />
                     </ComboBox>
                     <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="CH1" />
@@ -720,9 +728,9 @@
                         <ComboBoxItem Content="Falling" />
                         <ComboBoxItem Content="Both" />
                     </ComboBox>
-                    <TextBlock Text="Level:" VerticalAlignment="Center" Margin="10,0,6,0" />
+                    <TextBlock x:Name="TrigLevelLabel" Text="Level:" VerticalAlignment="Center" Margin="10,0,6,0" />
                     <TextBox x:Name="TrigLevelBox" Width="72" Text="0" TextChanged="OnAcquisitionConfigChanged" />
-                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
+                    <TextBlock x:Name="TrigLevelUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
                 <!-- Stage 4.3: per-type trigger controls (visibility set in code) -->
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
@@ -755,6 +763,79 @@
                         </ComboBox>
                     </StackPanel>
                     </StackPanel>
+
+                <!-- R171 (E4.7): the unified-engine trigger families.
+                     Visibility is set in code (UpdateTriggerControls). -->
+                <StackPanel x:Name="GlitchTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Glitch:" VerticalAlignment="Center" Margin="0,0,6,0"
+                               ToolTip="A pulse of the chosen family no longer than the limit (width &lt;= limit), at the Level above. Fires at the closing edge — the unified R152 engine." />
+                    <ComboBox x:Name="GlitchPolarityCombo" MinWidth="88" SelectedIndex="0"
+                              ToolTip="Which pulse family: Positive = high pulses, Negative = low pulses, Either = both.">
+                        <ComboBoxItem Content="Positive" />
+                        <ComboBoxItem Content="Negative" />
+                        <ComboBoxItem Content="Either" />
+                    </ComboBox>
+                    <TextBlock Text="≤" VerticalAlignment="Center" Margin="8,0,6,0" />
+                    <TextBox x:Name="GlitchMaxBox" Width="60" Text="0.0001" />
+                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
+                </StackPanel>
+                <StackPanel x:Name="TimeoutTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Idle ≥" VerticalAlignment="Center" Margin="0,0,6,0"
+                               ToolTip="Timeout: the signal stays quiet — no crossings of the Level above in either direction — for at least this long. Fires at the completion point of the quiet interval." />
+                    <TextBox x:Name="TimeoutBox" Width="60" Text="0.001" />
+                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
+                </StackPanel>
+                <StackPanel x:Name="NthTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="N:" VerticalAlignment="Center" Margin="0,0,6,0"
+                               ToolTip="Fires at every Nth crossing of the Level above in the chosen direction (the live trigger re-arms forever; N = 1 is the plain edge)." />
+                    <TextBox x:Name="NthCountBox" Width="48" Text="2" />
+                    <TextBlock Text="(every Nth crossing)" VerticalAlignment="Center" Margin="6,0,0,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <StackPanel x:Name="RiseFallTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Between" VerticalAlignment="Center" Margin="0,0,6,0"
+                               ToolTip="Rise/fall time between the Lower and Upper levels above (rise: Low crossing → High crossing; fall: the mirror). Inclusive bounds; a one-sample jump through both levels is width 0. Fires at the completing sample — the R170 engine." />
+                    <TextBox x:Name="RfMinBox" Width="60" Text="0" />
+                    <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
+                    <TextBox x:Name="RfMaxBox" Width="60" Text="0.0001" />
+                    <TextBlock Text="s (inclusive)" VerticalAlignment="Center" Margin="4,0,0,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <StackPanel x:Name="ComboTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="A:" VerticalAlignment="Center" Margin="0,0,6,0"
+                               ToolTip="The ARM event: an edge on the trigger channel." />
+                    <TextBox x:Name="CmbLevelABox" Width="56" Text="0.5" />
+                    <ComboBox x:Name="CmbEdgeACombo" MinWidth="72" Margin="4,0,0,0" SelectedIndex="0">
+                        <ComboBoxItem Content="Rising" />
+                        <ComboBoxItem Content="Falling" />
+                    </ComboBox>
+                    <TextBlock Text="B:" VerticalAlignment="Center" Margin="10,0,6,0"
+                               ToolTip="The FIRE event: an edge on the same trigger channel." />
+                    <TextBox x:Name="CmbLevelBBox" Width="56" Text="0.5" />
+                    <ComboBox x:Name="CmbEdgeBCombo" MinWidth="72" Margin="4,0,0,0" SelectedIndex="1">
+                        <ComboBoxItem Content="Rising" />
+                        <ComboBoxItem Content="Falling" />
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel x:Name="ComboWindowPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Window:" VerticalAlignment="Center" Margin="0,0,6,0"
+                               ToolTip="B must fire within this time after A (the A→B delay-by-time window). Empty or 'inf' = no window: B fires any time after A. A fires again while waiting = re-arm." />
+                    <TextBox x:Name="CmbWindowBox" Width="60" Text="" />
+                    <TextBlock Text="s (empty = none)" VerticalAlignment="Center" Margin="4,0,0,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <StackPanel x:Name="ComboEventsPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="N:" VerticalAlignment="Center" Margin="0,0,6,0"
+                               ToolTip="The Nth B event after the arm fires (N = 1 is edge-then-edge — the delay-by-events trigger). The LATEST A re-arms and restarts the count." />
+                    <TextBox x:Name="CmbEventsBox" Width="48" Text="2" />
+                    <TextBlock Text="× B" VerticalAlignment="Center" Margin="4,0,0,0" />
+                </StackPanel>
+                <StackPanel x:Name="HoldoffTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Holdoff:" VerticalAlignment="Center" Margin="0,0,6,0"
+                               ToolTip="After a fire the trigger ignores events until this many seconds have passed (suppressed events are LOST, never queued). Applies to every unified-engine family; not available on the classic edge and window triggers." />
+                    <TextBox x:Name="TrigHoldoffBox" Width="60" Text="0" />
+                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
+                </StackPanel>
 
                 <!-- R106 (E1.5): SEGMENTED ACQUISITION — sequence mode. -->
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">

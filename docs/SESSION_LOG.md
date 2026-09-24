@@ -3734,6 +3734,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.252 — 2026-09-24 — "R171: the engine finally meets the user"
+
+**ENF's machine:** "خب ادامه" after the 1997/0 report — R170 confirmed green, R171 = the queued trigger-UI adoption round. The pre-round scan found the scope already had a stage-4.3 trigger UI (Edge/Pulse/Window/Runt on the OLD per-family AdvancedTrigger classes) — so the round is a REWIRE, not a blank slate: the catalog grows to 11 families, every one but Window now rides the unified R152–R170 engine.
+
+**The exactness discipline:** the pulse-width conditions map onto Width-rule bounds without semantic drift ('< t' = Outside [t,∞), '> t' = Outside [0,t] — both strict, matching the old engine; in/out-of-range = Inside/Outside [min,max]); the ending-edge convention preserved (a rising close ends a LOW pulse). One deliberate change, documented: Runt now requires STRICT lower < upper (the engine guard) where the old UI allowed equality. One mapping, two paths: shared family factories feed both the live/segmented acquisition and the .enfcap replay (which gained an ArgumentException guard). The 'trig.type' settings key forced index stability — new families APPENDED after the old four, old sessions keep their meaning.
+
+**Battery:** static_checks 40/40 · struct_scan 202 · verify71 green (tag -> R171). View-layer: check count 1811 unchanged, expected **1997/0**.
+
+**Next session should**
+1. ENF runs the 12-step R171 card (every family exercised on the demo square).
+2. Then the Search&Mark panel + zone toggle (the other half of the trigger-UI adoption), or the next scan gap — ENF's call.
+
+---
+
 ## Session 3.251 — 2026-09-24 — "R170a: one duplicate field, eighteen errors"
 
 **ENF's machine:** the first R170 build failed — CS0102 (WaveformRule defines MinSeconds twice) plus a wall of CS0006/MC3074 cascades. Root cause: MY R170 doc-comment edit added a second `public double MinSeconds;` next to the R152 original — the Runt section edit inserted the field instead of only documenting the reuse. Every other error in the list was downstream of that single broken Core build (no Core.dll -> Charting/Licensing/Transport/Tests missing metadata -> App's XAML can't see the chart tags). Fix: the duplicate removed, the reuse documented on the ORIGINAL MinSeconds/MaxSeconds fields.

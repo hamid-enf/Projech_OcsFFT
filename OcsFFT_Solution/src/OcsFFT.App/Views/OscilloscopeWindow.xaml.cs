@@ -12,6 +12,12 @@
 //     falls back to auto-fitting. Vertical settings apply LIVE.
 //   * .enfcap replay: open a capture file into this view (trigger-
 //     aligned window in Triggered mode, full decimated view otherwise).
+//   * R171 (E4.7): the trigger catalog rides the unified waveform-rule
+//     engine (R152-R170) - pulse / runt / glitch / timeout / nth / rise /
+//     fall plus the A-then-B combos (delay by time / by events), with
+//     holdoff; Window keeps its classic band engine until the unified
+//     engine grows a band kind. Live, segmented and .enfcap replay all
+//     build through the SAME family factories.
 //
 // Source config edits while running restart acquisition (probe-rewire
 // semantics); trigger settings are read at arm time. The chart is the
@@ -135,7 +141,13 @@ namespace Enf.OcsFFT.App.Views
         private int _trigChannel;
         private double _trigLevel;
         private TriggerEdge _trigEdge;
-        // Stage 4.3: advanced trigger configuration (type 0 = classic edge).
+        // Stage 4.3 advanced trigger config; R171 (E4.7): the family
+        // catalog now rides the unified R152-R170 engine (WaveformRuleStream
+        // / SequenceTrigger / EventCountTrigger). The Window band trigger
+        // keeps its stage-4.3 engine until the unified engine grows a band
+        // kind. Type indexes are STABLE (persisted as "trig.type"):
+        // 0 edge, 1 pulse, 2 window, 3 runt, 4 glitch, 5 timeout,
+        // 6 nth, 7 rise, 8 fall, 9 A->B time, 10 A->N x B events.
         private int _trigType;
         private PulseCondition _pulseCondition;
         private double _pulseMin;
@@ -144,6 +156,19 @@ namespace Enf.OcsFFT.App.Views
         private RuntDirection _runtDirection;
         private double _trigLower;
         private double _trigUpper;
+        private double _glitchMax;
+        private WaveformPolarity _glitchPolarity = WaveformPolarity.Positive;
+        private double _timeoutSeconds;
+        private int _nthEdgeCount = 2;
+        private double _rfMin;
+        private double _rfMax;
+        private double _cmbLevelA;
+        private bool _cmbRisingA = true;
+        private double _cmbLevelB;
+        private bool _cmbRisingB;
+        private double _cmbWindowSeconds = double.PositiveInfinity;
+        private int _cmbEvents = 2;
+        private double _holdoffSeconds;
         private int _preSamples;
         private int _postSamples;
         private string _lastTriggerStatus = "";
@@ -899,45 +924,138 @@ namespace Enf.OcsFFT.App.Views
             }
 
             error = null;
-            _trigLevel = Parse(TrigLevelBox.Text, 0, ref error, "trigger level");
-            if (error != null)
+            // R171: per-family parsing — only the boxes the selected family
+            // actually uses are read (a stale number in a hidden panel no
+            // longer blocks the run).
+            _trigType = Math.Max(0, TrigTypeCombo.SelectedIndex);
+            bool levelType = _trigType == 0 || _trigType == 1 || _trigType == 4
+                || _trigType == 5 || _trigType == 6;
+            if (levelType)
             {
-                ConfigHint.Text = error;
-                return;
+                _trigLevel = Parse(TrigLevelBox.Text, 0, ref error, "trigger level");
             }
             int edgeIndex = TrigEdgeCombo.SelectedIndex;
             _trigEdge = edgeIndex == 1 ? TriggerEdge.Falling : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
-
-            // Stage 4.3: advanced trigger settings.
-            _trigType = Math.Max(0, TrigTypeCombo.SelectedIndex);
-            error = null;
-            _pulseMin = Parse(PulseMinBox.Text, 0.0001, ref error, "pulse width");
-            _pulseMax = Parse(PulseMaxBox.Text, 0.001, ref error, "pulse width max");
-            _trigLower = Parse(TrigLowerBox.Text, 0.1, ref error, "trigger lower level");
-            _trigUpper = Parse(TrigUpperBox.Text, 0.7, ref error, "trigger upper level");
+            if (_trigType == 1)
+            {
+                _pulseMin = Parse(PulseMinBox.Text, 0.0001, ref error, "pulse width");
+                _pulseMax = Parse(PulseMaxBox.Text, 0.001, ref error, "pulse width max");
+                switch (PulseCondCombo.SelectedIndex)
+                {
+                    case 1: _pulseCondition = PulseCondition.GreaterThan; break;
+                    case 2: _pulseCondition = PulseCondition.InRange; break;
+                    case 3: _pulseCondition = PulseCondition.OutOfRange; break;
+                    default: _pulseCondition = PulseCondition.LessThan; break;
+                }
+            }
+            if (_trigType == 2 || _trigType == 3 || _trigType == 7 || _trigType == 8)
+            {
+                _trigLower = Parse(TrigLowerBox.Text, 0.1, ref error, "trigger lower level");
+                _trigUpper = Parse(TrigUpperBox.Text, 0.7, ref error, "trigger upper level");
+            }
+            if (_trigType == 2)
+            {
+                _windowEvent = WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter;
+            }
+            if (_trigType == 3)
+            {
+                _runtDirection = RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive;
+            }
+            if (_trigType == 4)
+            {
+                _glitchMax = Parse(GlitchMaxBox.Text, 0.0001, ref error, "glitch limit");
+                _glitchPolarity = GlitchPolarityCombo.SelectedIndex == 1 ? WaveformPolarity.Negative
+                    : GlitchPolarityCombo.SelectedIndex == 2 ? WaveformPolarity.Either
+                    : WaveformPolarity.Positive;
+            }
+            if (_trigType == 5)
+            {
+                _timeoutSeconds = Parse(TimeoutBox.Text, 0.001, ref error, "timeout");
+            }
+            if (_trigType == 6)
+            {
+                _nthEdgeCount = ParseInt(NthCountBox.Text, 2, 1, 1000000, ref error, "nth edge count");
+            }
+            if (_trigType == 7 || _trigType == 8)
+            {
+                _rfMin = Parse(RfMinBox.Text, 0, ref error, "rise/fall lower bound");
+                _rfMax = Parse(RfMaxBox.Text, 0.0001, ref error, "rise/fall upper bound");
+            }
+            if (_trigType == 9 || _trigType == 10)
+            {
+                _cmbLevelA = Parse(CmbLevelABox.Text, 0.5, ref error, "A level");
+                _cmbLevelB = Parse(CmbLevelBBox.Text, 0.5, ref error, "B level");
+                _cmbRisingA = CmbEdgeACombo.SelectedIndex != 1;
+                _cmbRisingB = CmbEdgeBCombo.SelectedIndex != 1;
+                if (_trigType == 9)
+                {
+                    // Empty (or "inf") = no window: B may fire any time after A.
+                    _cmbWindowSeconds = double.PositiveInfinity;
+                    string windowText = (CmbWindowBox.Text ?? "").Trim();
+                    if (windowText.Length > 0 && !windowText.Equals("inf", StringComparison.OrdinalIgnoreCase)
+                        && windowText != "∞")
+                    {
+                        _cmbWindowSeconds = Parse(windowText, double.PositiveInfinity, ref error, "A-B window");
+                    }
+                }
+                if (_trigType == 10)
+                {
+                    _cmbEvents = ParseInt(CmbEventsBox.Text, 2, 1, 1000000, ref error, "event count");
+                }
+            }
+            if (_trigType != 0 && _trigType != 2)
+            {
+                _holdoffSeconds = Parse(TrigHoldoffBox.Text, 0, ref error, "trigger holdoff");
+            }
             if (error != null)
             {
                 ConfigHint.Text = error;
-                return;
-            }
-            switch (PulseCondCombo.SelectedIndex)
-            {
-                case 1: _pulseCondition = PulseCondition.GreaterThan; break;
-                case 2: _pulseCondition = PulseCondition.InRange; break;
-                case 3: _pulseCondition = PulseCondition.OutOfRange; break;
-                default: _pulseCondition = PulseCondition.LessThan; break;
-            }
-            _windowEvent = WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter;
-            _runtDirection = RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive;
-            if ((_trigType == 2 || _trigType == 3) && _trigLower > _trigUpper)
-            {
-                ConfigHint.Text = "Trigger lower level must not exceed the upper level.";
                 return;
             }
             if (_trigType == 1
                 && (_pulseMin < 0 || (PulseCondCombo.SelectedIndex >= 2 && _pulseMax < _pulseMin)))
             {
                 ConfigHint.Text = "Pulse width: min must be >= 0 and max >= min.";
+                return;
+            }
+            if (_trigType == 2 && _trigLower > _trigUpper)
+            {
+                ConfigHint.Text = "Trigger lower level must not exceed the upper level.";
+                return;
+            }
+            if ((_trigType == 3 || _trigType == 7 || _trigType == 8) && _trigLower >= _trigUpper)
+            {
+                ConfigHint.Text = "Runt / rise / fall thresholds must satisfy lower < upper (the unified engine is strict).";
+                return;
+            }
+            if (_trigType == 4 && _glitchMax <= 0)
+            {
+                ConfigHint.Text = "Glitch limit must be > 0.";
+                return;
+            }
+            if (_trigType == 5 && _timeoutSeconds <= 0)
+            {
+                ConfigHint.Text = "Timeout must be > 0.";
+                return;
+            }
+            if (_trigType == 6 && edgeIndex == 2)
+            {
+                ConfigHint.Text = "Nth edge needs Rising or Falling (not Both).";
+                return;
+            }
+            if ((_trigType == 7 || _trigType == 8) && (_rfMin < 0 || _rfMin > _rfMax))
+            {
+                ConfigHint.Text = "Rise/fall bounds: 0 <= min <= max.";
+                return;
+            }
+            if (_trigType == 9 && !double.IsPositiveInfinity(_cmbWindowSeconds) && _cmbWindowSeconds < 0)
+            {
+                ConfigHint.Text = "A-B window must be >= 0 (or empty for no window).";
+                return;
+            }
+            if (_trigType != 0 && _trigType != 2 && _holdoffSeconds < 0)
+            {
+                ConfigHint.Text = "Trigger holdoff must be >= 0.";
                 return;
             }
 
@@ -1352,6 +1470,13 @@ namespace Enf.OcsFFT.App.Views
                 case 1: return "pulse";
                 case 2: return "window";
                 case 3: return "runt";
+                case 4: return "glitch";
+                case 5: return "timeout";
+                case 6: return "nth";
+                case 7: return "rise";
+                case 8: return "fall";
+                case 9: return "A→B";
+                case 10: return "A→N×B";
                 default: return "edge";
             }
         }
@@ -1570,6 +1695,19 @@ namespace Enf.OcsFFT.App.Views
             config["trig.upper"] = ParseScalar(TrigUpperBox.Text);
             config["trig.windowevent"] = WindowEventCombo.SelectedIndex;
             config["trig.runtdir"] = RuntDirCombo.SelectedIndex;
+            config["trig.glitchmax"] = ParseScalar(GlitchMaxBox.Text);
+            config["trig.glitchdir"] = GlitchPolarityCombo.SelectedIndex;
+            config["trig.timeout"] = ParseScalar(TimeoutBox.Text);
+            config["trig.nth"] = ParseScalar(NthCountBox.Text);
+            config["trig.rfmin"] = ParseScalar(RfMinBox.Text);
+            config["trig.rfmax"] = ParseScalar(RfMaxBox.Text);
+            config["trig.cmblevela"] = ParseScalar(CmbLevelABox.Text);
+            config["trig.cmbedgea"] = CmbEdgeACombo.SelectedIndex;
+            config["trig.cmblevelb"] = ParseScalar(CmbLevelBBox.Text);
+            config["trig.cmbedgeb"] = CmbEdgeBCombo.SelectedIndex;
+            config["trig.cmbwindow"] = CmbWindowBox.Text == null ? "" : CmbWindowBox.Text;
+            config["trig.cmbn"] = ParseScalar(CmbEventsBox.Text);
+            config["trig.holdoff"] = ParseScalar(TrigHoldoffBox.Text);
             config["segmented"] = SegmentedCheck.IsChecked == true;
             config["segment.count"] = _segmentCount;
             config["math.formula"] = MathFormulaBox.Text == null ? "" : MathFormulaBox.Text;
@@ -1652,6 +1790,19 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("trig.upper")) TrigUpperBox.Text = CfgDouble(config, "trig.upper", 0.7).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("trig.windowevent")) WindowEventCombo.SelectedIndex = (int)CfgDouble(config, "trig.windowevent", 0);
             if (config.ContainsKey("trig.runtdir")) RuntDirCombo.SelectedIndex = (int)CfgDouble(config, "trig.runtdir", 0);
+            if (config.ContainsKey("trig.glitchmax")) GlitchMaxBox.Text = CfgDouble(config, "trig.glitchmax", 0.0001).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.glitchdir")) GlitchPolarityCombo.SelectedIndex = (int)CfgDouble(config, "trig.glitchdir", 0);
+            if (config.ContainsKey("trig.timeout")) TimeoutBox.Text = CfgDouble(config, "trig.timeout", 0.001).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.nth")) NthCountBox.Text = ((int)CfgDouble(config, "trig.nth", 2)).ToString(CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.rfmin")) RfMinBox.Text = CfgDouble(config, "trig.rfmin", 0).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.rfmax")) RfMaxBox.Text = CfgDouble(config, "trig.rfmax", 0.0001).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.cmblevela")) CmbLevelABox.Text = CfgDouble(config, "trig.cmblevela", 0.5).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.cmbedgea")) CmbEdgeACombo.SelectedIndex = (int)CfgDouble(config, "trig.cmbedgea", 0);
+            if (config.ContainsKey("trig.cmblevelb")) CmbLevelBBox.Text = CfgDouble(config, "trig.cmblevelb", 0.5).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.cmbedgeb")) CmbEdgeBCombo.SelectedIndex = (int)CfgDouble(config, "trig.cmbedgeb", 1);
+            if (config.ContainsKey("trig.cmbwindow")) CmbWindowBox.Text = CfgString(config, "trig.cmbwindow", "");
+            if (config.ContainsKey("trig.cmbn")) CmbEventsBox.Text = ((int)CfgDouble(config, "trig.cmbn", 2)).ToString(CultureInfo.InvariantCulture);
+            if (config.ContainsKey("trig.holdoff")) TrigHoldoffBox.Text = CfgDouble(config, "trig.holdoff", 0).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("segmented")) SegmentedCheck.IsChecked = CfgBool(config, "segmented", false);
             if (config.ContainsKey("segment.count"))
             {
@@ -2388,6 +2539,7 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private IStreamTrigger BuildFileTrigger(double fs, ref string parseError)
         {
+            int type = Math.Max(0, TrigTypeCombo.SelectedIndex);
             double level = Parse(TrigLevelBox.Text, 0, ref parseError, "trigger level");
             int edgeIndex = TrigEdgeCombo.SelectedIndex;
             TriggerEdge edge = edgeIndex == 1 ? TriggerEdge.Falling
@@ -2396,23 +2548,87 @@ namespace Enf.OcsFFT.App.Views
             double upper = Parse(TrigUpperBox.Text, 0.7, ref parseError, "trigger upper level");
             double pmin = Parse(PulseMinBox.Text, 0.0001, ref parseError, "pulse width");
             double pmax = Parse(PulseMaxBox.Text, 0.001, ref parseError, "pulse width max");
-            switch (Math.Max(0, TrigTypeCombo.SelectedIndex))
+            double holdoff = type == 0 || type == 2
+                ? 0
+                : Parse(TrigHoldoffBox.Text, 0, ref parseError, "trigger holdoff");
+            PulseCondition cond = PulseCondCombo.SelectedIndex == 1 ? PulseCondition.GreaterThan
+                : PulseCondCombo.SelectedIndex == 2 ? PulseCondition.InRange
+                : PulseCondCombo.SelectedIndex == 3 ? PulseCondition.OutOfRange
+                : PulseCondition.LessThan;
+            try
             {
-                case 1:
-                    return new PulseWidthTrigger(level, edge,
-                        PulseCondCombo.SelectedIndex == 1 ? PulseCondition.GreaterThan
-                        : PulseCondCombo.SelectedIndex == 2 ? PulseCondition.InRange
-                        : PulseCondCombo.SelectedIndex == 3 ? PulseCondition.OutOfRange
-                        : PulseCondition.LessThan,
-                        pmin, pmin, pmax, fs);
-                case 2:
-                    return new WindowTrigger(lower, upper,
-                        WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter);
-                case 3:
-                    return new RuntTrigger(lower, upper,
-                        RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive);
-                default:
-                    return new EdgeStreamTrigger(level, edge);
+                switch (type)
+                {
+                    case 1:
+                        return new WaveformRuleStream(PulseWidthRule(level, edge, cond, pmin, pmax), fs, holdoff);
+                    case 2:
+                        return new WindowTrigger(lower, upper,
+                            WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter);
+                    case 3:
+                        return new WaveformRuleStream(RuntRule(lower, upper,
+                            RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive),
+                            fs, holdoff);
+                    case 4:
+                    {
+                        double gmax = Parse(GlitchMaxBox.Text, 0.0001, ref parseError, "glitch limit");
+                        WaveformPolarity polarity = GlitchPolarityCombo.SelectedIndex == 1
+                            ? WaveformPolarity.Negative
+                            : GlitchPolarityCombo.SelectedIndex == 2 ? WaveformPolarity.Either
+                            : WaveformPolarity.Positive;
+                        return new WaveformRuleStream(GlitchRule(level, polarity, gmax), fs, holdoff);
+                    }
+                    case 5:
+                    {
+                        double timeout = Parse(TimeoutBox.Text, 0.001, ref parseError, "timeout");
+                        return new WaveformRuleStream(TimeoutRule(level, timeout), fs, holdoff);
+                    }
+                    case 6:
+                    {
+                        int nth = ParseInt(NthCountBox.Text, 2, 1, 1000000, ref parseError, "nth edge count");
+                        return new WaveformRuleStream(NthEdgeRule(level, edge != TriggerEdge.Falling, nth), fs, holdoff);
+                    }
+                    case 7:
+                    case 8:
+                    {
+                        double rmin = Parse(RfMinBox.Text, 0, ref parseError, "rise/fall lower bound");
+                        double rmax = Parse(RfMaxBox.Text, 0.0001, ref parseError, "rise/fall upper bound");
+                        return new WaveformRuleStream(RiseFallTimeRule(type == 7, lower, upper, rmin, rmax), fs, holdoff);
+                    }
+                    case 9:
+                    case 10:
+                    {
+                        double levelA = Parse(CmbLevelABox.Text, 0.5, ref parseError, "A level");
+                        double levelB = Parse(CmbLevelBBox.Text, 0.5, ref parseError, "B level");
+                        bool risingA = CmbEdgeACombo.SelectedIndex != 1;
+                        bool risingB = CmbEdgeBCombo.SelectedIndex != 1;
+                        IStreamTrigger arm = new WaveformRuleStream(EdgeRule(levelA, risingA), fs, 0);
+                        IStreamTrigger fire = new WaveformRuleStream(EdgeRule(levelB, risingB), fs, 0);
+                        if (type == 9)
+                        {
+                            double window = double.PositiveInfinity;
+                            string windowText = (CmbWindowBox.Text ?? "").Trim();
+                            if (windowText.Length > 0
+                                && !windowText.Equals("inf", StringComparison.OrdinalIgnoreCase)
+                                && windowText != "∞")
+                            {
+                                window = Parse(windowText, double.PositiveInfinity, ref parseError, "A-B window");
+                            }
+                            return new SequenceTrigger(arm, fire, window, fs, holdoff);
+                        }
+                        int events = ParseInt(CmbEventsBox.Text, 2, 1, 1000000, ref parseError, "event count");
+                        return new EventCountTrigger(arm, fire, events, fs, holdoff);
+                    }
+                    default:
+                        return new EdgeStreamTrigger(level, edge);
+                }
+            }
+            catch (ArgumentException ex)
+            {
+                // The unified engine refuses invalid combinations (e.g.
+                // lower >= upper for runt); the replay then falls back to
+                // the unaligned view instead of crashing.
+                parseError = ex.Message;
+                return null;
             }
         }
 
@@ -4090,32 +4306,209 @@ namespace Enf.OcsFFT.App.Views
             UpdateTriggerControls();
         }
 
-        /// <summary>Show/hide the per-type trigger controls.</summary>
+        /// <summary>Show/hide the per-type trigger controls (the R171
+        /// family-catalog matrix: each family shows exactly the boxes it
+        /// reads — the shared Level/Edge row serves the level families).</summary>
         private void UpdateTriggerControls()
         {
             int type = Math.Max(0, TrigTypeCombo.SelectedIndex);
+            bool levelType = type == 0 || type == 1 || type == 4 || type == 5 || type == 6;
+            TrigLevelLabel.Visibility = levelType ? Visibility.Visible : Visibility.Collapsed;
+            TrigLevelBox.Visibility = levelType ? Visibility.Visible : Visibility.Collapsed;
+            TrigLevelUnit.Visibility = levelType ? Visibility.Visible : Visibility.Collapsed;
+            bool edgeType = type == 0 || type == 1 || type == 6;
+            TrigEdgeCombo.Visibility = edgeType ? Visibility.Visible : Visibility.Collapsed;
             PulseTrigPanel.Visibility = type == 1 ? Visibility.Visible : Visibility.Collapsed;
-            BandTrigPanel.Visibility = (type == 2 || type == 3) ? Visibility.Visible : Visibility.Collapsed;
+            BandTrigPanel.Visibility = (type == 2 || type == 3 || type == 7 || type == 8)
+                ? Visibility.Visible : Visibility.Collapsed;
             bool ranged = PulseCondCombo.SelectedIndex == 2 || PulseCondCombo.SelectedIndex == 3;
             PulseMaxLabel.Visibility = ranged ? Visibility.Visible : Visibility.Collapsed;
             PulseMaxBox.Visibility = ranged ? Visibility.Visible : Visibility.Collapsed;
             WindowEventLabel.Visibility = type == 2 ? Visibility.Visible : Visibility.Collapsed;
             WindowEventCombo.Visibility = type == 2 ? Visibility.Visible : Visibility.Collapsed;
             RuntDirCombo.Visibility = type == 3 ? Visibility.Visible : Visibility.Collapsed;
+            GlitchTrigPanel.Visibility = type == 4 ? Visibility.Visible : Visibility.Collapsed;
+            TimeoutTrigPanel.Visibility = type == 5 ? Visibility.Visible : Visibility.Collapsed;
+            NthTrigPanel.Visibility = type == 6 ? Visibility.Visible : Visibility.Collapsed;
+            RiseFallTrigPanel.Visibility = (type == 7 || type == 8) ? Visibility.Visible : Visibility.Collapsed;
+            ComboTrigPanel.Visibility = (type == 9 || type == 10) ? Visibility.Visible : Visibility.Collapsed;
+            ComboWindowPanel.Visibility = type == 9 ? Visibility.Visible : Visibility.Collapsed;
+            ComboEventsPanel.Visibility = type == 10 ? Visibility.Visible : Visibility.Collapsed;
+            HoldoffTrigPanel.Visibility = (type != 0 && type != 2) ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        /// <summary>Build the stateful trigger for the current settings (non-edge types).</summary>
+        // ------------------------------------------------------------------
+        // R171: the shared family factories — ONE mapping from the trigger
+        // boxes onto the unified R152-R170 engine, used by BOTH the live
+        // acquisition (BuildAdvancedTrigger, arm-time fields) and the
+        // .enfcap replay (BuildFileTrigger, raw boxes). The pulse-width
+        // conditions map onto Width-rule bounds EXACTLY:
+        //   "< t"  -> Outside [t, unbounded)  = width < t  (strict)
+        //   "> t"  -> Outside [0, t]          = width > t  (strict)
+        //   in range / out of range -> Inside / Outside [min, max]
+        // and the chosen edge CLOSES the half-pulse: a rising close ends a
+        // LOW pulse (Negative), a falling close ends a HIGH pulse
+        // (Positive), Both = Either.
+        // ------------------------------------------------------------------
+        private static WaveformRule PulseWidthRule(double level, TriggerEdge edge,
+            PulseCondition condition, double minSeconds, double maxSeconds)
+        {
+            WaveformPolarity polarity = edge == TriggerEdge.Rising ? WaveformPolarity.Negative
+                : edge == TriggerEdge.Falling ? WaveformPolarity.Positive
+                : WaveformPolarity.Either;
+            WaveformWidthMode mode;
+            double min;
+            double max;
+            switch (condition)
+            {
+                case PulseCondition.LessThan:
+                    mode = WaveformWidthMode.Outside;
+                    min = minSeconds;
+                    max = double.MaxValue;
+                    break;
+                case PulseCondition.GreaterThan:
+                    mode = WaveformWidthMode.Outside;
+                    min = 0;
+                    max = minSeconds;
+                    break;
+                case PulseCondition.OutOfRange:
+                    mode = WaveformWidthMode.Outside;
+                    min = minSeconds;
+                    max = maxSeconds;
+                    break;
+                default:
+                    mode = WaveformWidthMode.Inside;
+                    min = minSeconds;
+                    max = maxSeconds;
+                    break;
+            }
+            return new WaveformRule
+            {
+                Kind = WaveformRuleKind.Width,
+                Level = level,
+                Polarity = polarity,
+                Mode = mode,
+                MinSeconds = min,
+                MaxSeconds = max
+            };
+        }
+
+        private static WaveformRule GlitchRule(double level, WaveformPolarity polarity, double maxSeconds)
+        {
+            return new WaveformRule
+            {
+                Kind = WaveformRuleKind.Glitch,
+                Level = level,
+                Polarity = polarity,
+                MaxSeconds = maxSeconds
+            };
+        }
+
+        private static WaveformRule TimeoutRule(double level, double minSeconds)
+        {
+            return new WaveformRule
+            {
+                Kind = WaveformRuleKind.Timeout,
+                Level = level,
+                MinSeconds = minSeconds
+            };
+        }
+
+        private static WaveformRule RuntRule(double low, double high, RuntDirection direction)
+        {
+            return new WaveformRule
+            {
+                Kind = WaveformRuleKind.Runt,
+                LowLevel = low,
+                HighLevel = high,
+                Polarity = direction == RuntDirection.Negative
+                    ? WaveformPolarity.Negative
+                    : WaveformPolarity.Positive
+            };
+        }
+
+        private static WaveformRule NthEdgeRule(double level, bool rising, int nth)
+        {
+            return new WaveformRule
+            {
+                Kind = WaveformRuleKind.NthEdge,
+                Level = level,
+                Rising = rising,
+                NthEdge = nth
+            };
+        }
+
+        private static WaveformRule RiseFallTimeRule(bool rise, double low, double high,
+            double minSeconds, double maxSeconds)
+        {
+            return new WaveformRule
+            {
+                Kind = rise ? WaveformRuleKind.RiseTime : WaveformRuleKind.FallTime,
+                LowLevel = low,
+                HighLevel = high,
+                MinSeconds = minSeconds,
+                MaxSeconds = maxSeconds,
+                Mode = WaveformWidthMode.Inside
+            };
+        }
+
+        private static WaveformRule EdgeRule(double level, bool rising)
+        {
+            return new WaveformRule
+            {
+                Kind = WaveformRuleKind.Edge,
+                Level = level,
+                Rising = rising
+            };
+        }
+
+        /// <summary>Build the stateful trigger for the current settings
+        /// (non-edge types). Every family but Window rides the unified
+        /// R152-R170 engine; Window keeps its stage-4.3 band engine until
+        /// the unified engine grows a band kind.</summary>
         private IStreamTrigger BuildAdvancedTrigger(double sampleRateHz)
         {
             switch (_trigType)
             {
                 case 1:
-                    return new PulseWidthTrigger(_trigLevel, _trigEdge, _pulseCondition,
-                        _pulseMin, _pulseMin, _pulseMax, sampleRateHz);
+                    return new WaveformRuleStream(PulseWidthRule(_trigLevel, _trigEdge,
+                        _pulseCondition, _pulseMin, _pulseMax), sampleRateHz, _holdoffSeconds);
                 case 2:
                     return new WindowTrigger(_trigLower, _trigUpper, _windowEvent);
                 case 3:
-                    return new RuntTrigger(_trigLower, _trigUpper, _runtDirection);
+                    return new WaveformRuleStream(RuntRule(_trigLower, _trigUpper, _runtDirection),
+                        sampleRateHz, _holdoffSeconds);
+                case 4:
+                    return new WaveformRuleStream(GlitchRule(_trigLevel, _glitchPolarity, _glitchMax),
+                        sampleRateHz, _holdoffSeconds);
+                case 5:
+                    return new WaveformRuleStream(TimeoutRule(_trigLevel, _timeoutSeconds),
+                        sampleRateHz, _holdoffSeconds);
+                case 6:
+                    return new WaveformRuleStream(NthEdgeRule(_trigLevel,
+                        _trigEdge != TriggerEdge.Falling, _nthEdgeCount),
+                        sampleRateHz, _holdoffSeconds);
+                case 7:
+                case 8:
+                    return new WaveformRuleStream(RiseFallTimeRule(_trigType == 7,
+                        _trigLower, _trigUpper, _rfMin, _rfMax),
+                        sampleRateHz, _holdoffSeconds);
+                case 9:
+                {
+                    IStreamTrigger arm = new WaveformRuleStream(EdgeRule(_cmbLevelA, _cmbRisingA),
+                        sampleRateHz, 0);
+                    IStreamTrigger fire = new WaveformRuleStream(EdgeRule(_cmbLevelB, _cmbRisingB),
+                        sampleRateHz, 0);
+                    return new SequenceTrigger(arm, fire, _cmbWindowSeconds, sampleRateHz, _holdoffSeconds);
+                }
+                case 10:
+                {
+                    IStreamTrigger arm = new WaveformRuleStream(EdgeRule(_cmbLevelA, _cmbRisingA),
+                        sampleRateHz, 0);
+                    IStreamTrigger fire = new WaveformRuleStream(EdgeRule(_cmbLevelB, _cmbRisingB),
+                        sampleRateHz, 0);
+                    return new EventCountTrigger(arm, fire, _cmbEvents, sampleRateHz, _holdoffSeconds);
+                }
                 default:
                     return null;
             }
