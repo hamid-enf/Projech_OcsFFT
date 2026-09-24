@@ -2743,6 +2743,97 @@ def check_sequence_report_rows():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 48. an XOR-corrupted scripted wire carries the resend too (R179b)
+# ---------------------------------------------------------------------------
+# R179b run catch: 2081/1 on ENF's machine - the receive-retry check failed
+# with 'status Ok retries 1' because the C# scenario script carried the
+# CORRUPT packet and the EOT only. The engine was CORRECT (NAK the bad
+# block, then the EOT arrived -> ACK -> Ok with ZERO blocks); the mirror
+# golden had both packets all along (the corrupt block AND the good
+# retransmission) - the C# transcription dropped the resend, and the
+# expected-writes golden (C, NAK, ACK, ACK) was transcribed correctly, so
+# only the machine could expose the mismatch. The guard: within
+# SelfTestCases.cs, a scripted wire that XOR-corrupts one of its arrays
+# must construct at least TWO packets (GoodPacket calls) between the
+# corrupted local's declaration and the ScriptWire that consumes it -
+# a retry scenario without a resend can never reach its own expectation.
+# (Scoped by construction: only ^= -corrupted int[] locals feeding a
+# ScriptWire are examined - the tx-retry scenario, which scripts the
+# receiver's NAK as a response and corrupts nothing, is untouched.)
+def check_corrupt_retry_scenarios():
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                        "SelfTestCases.cs")
+    code = read_text(path).decode("utf-8-sig")
+    stripped = _strip_keep_positions(code)
+    problems = []
+    class_headers = [m.start() for m in
+                     re.finditer(r"\binternal\s+static\s+class\s+\w+", stripped)]
+
+    def class_of(pos):
+        best = -1
+        for i, h in enumerate(class_headers):
+            if h <= pos:
+                best = i
+            else:
+                break
+        return best
+
+    for m in re.finditer(r"(?<![\w.])(\w+)\[[^\]]*\]\s*\^=", stripped):
+        name = m.group(1)
+        site_class = class_of(m.start())
+        if site_class < 0:
+            continue
+        # the NEAREST preceding declaration of the name IN THE SAME CLASS
+        # (same-named locals in other classes are different variables -
+        # the R179 block-scoping lesson one level up: scope by class too)
+        decl = None
+        for d in re.finditer(
+                r"\b(?:var|int\[\])\s+%s\s*=\s*[^;]+;" % re.escape(name),
+                stripped[:m.start()]):
+            if class_of(d.start()) == site_class:
+                decl = d            # keep the LAST same-class match
+        if decl is None:
+            continue          # not a scripted-array corruption
+        # the ScriptWire that consumes the corrupted local: the first
+        # same-class call after the corruption whose argument span
+        # mentions the name. NOTE: finditer runs on the SLICE - every
+        # match position must be rebased by the slice offset before use
+        # on the full string (the R177b base-offset class, caught here
+        # by this guard's own fidelity pin).
+        offset = m.end()
+        for call in re.finditer(r"new\s+ScriptWire\s*\(", stripped[offset:]):
+            call_at = offset + call.start()
+            if class_of(call_at) != site_class:
+                break           # left the class - no consumer here
+            open_paren = stripped.find("(", call_at)
+            depth, i = 0, open_paren
+            while i < len(stripped):
+                if stripped[i] == "(":
+                    depth += 1
+                elif stripped[i] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                i += 1
+            args = stripped[open_paren + 1:i]
+            if re.search(r"(?<![\w.])%s\b" % re.escape(name), args):
+                region = stripped[decl.start():i]
+                packets = region.count("GoodPacket(")
+                if packets < 2:
+                    line = stripped.count("\n", 0, call_at) + 1
+                    problems.append(
+                        "SelfTestCases.cs:%d: the wire script XOR-corrupts "
+                        "'%s' but constructs only %d packet(s) - a retry "
+                        "scenario needs the CORRUPT block AND the good "
+                        "RESEND (the mirror's golden feeds both; without "
+                        "the resend the engine correctly ends Ok with zero "
+                        "blocks and the check can never pass) (R179b)."
+                        % (line, name, packets))
+                break
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -2791,6 +2882,7 @@ CHECKS = [
     ("uninitialized locals never depend on bare-if assignments (R177b CS0165)", check_uninitialized_locals),
     ("an exception object never sits in a '?:' branch (R178a CS8957)", check_exception_conditionals),
     ("sequence result rows come from the SequenceReport (R179a CS1061)", check_sequence_report_rows),
+    ("a corrupted scripted wire carries the resend (R179b)", check_corrupt_retry_scenarios),
 ]
 
 

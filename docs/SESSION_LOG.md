@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.268 — 2026-09-24 — "R179b: the engine was innocent"
+
+**ENF's machine:** **2081/1** — 'xmodem receive retry' failed with the detail 'status Ok retries 1'. The detail named two sub-conditions that were RIGHT; the wrong ones (blocks, writes) were invisible because the detail string never printed them.
+
+**The bug (a transcription layer, not an engine bug):** the mirror's golden script feeds the CORRUPT block AND the good retransmission; the C# test scenario carried only the corrupt packet + EOT. The engine then behaved protocol-perfectly: NAK the bad block, the EOT arrived, ACK, Ok — with ZERO blocks and three writes. The check expected one block and four writes. Every other layer was right (the mirror, the engine, even the expected-writes golden) — the C# scenario transcription was the single wrong layer, and only the machine could force the disagreement into the open. Fix: both packets in the script + a richer detail ('status Ok blocks 0 retries 1' would have named the break immediately).
+
+**Catch #35, guard #48** ('a corrupted scripted wire carries the resend'): a scripted wire that XOR-corrupts one of its arrays must construct at least TWO packets between the corrupted local's declaration and the ScriptWire consuming it. Scoped by construction: only ^=-corrupted locals feeding a same-class ScriptWire are examined. The guard's own build needed TWO fixes the fidelity pin caught before anything shipped: (1) the base-offset class AGAIN — finditer over a slice, positions used on the full string, the exact R177b lesson; (2) same-named locals one level up — the declaration search must take the NEAREST preceding same-CLASS declaration (a 'var corrupt = new Dictionary' 13,000 lines earlier in an unrelated test class was winning the search) — the R179 block-scoping lesson applied to classes. The pin discipline guarded the guard twice in one round.
+
+**Fidelity pin (pin_r179b.py, 5/5):** the exact R179b shape flags at EXACTLY the ScriptWire line; a zero-packet synthetic probe flags; the fixed two-packet shape and the clean tree stay silent; byte-for-byte restore.
+
+**Battery:** static_checks **48/48** · struct_scan 212 · mirror_r179 49/49 · verify71 green (tag -> R179b). Sites unchanged, expected **2082/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) and reports — expected 2082/0 unchanged — then the R179 card (docs/MANUAL_TESTS.md), then R180 (the micro-closures) per the standard order.
+
+---
+
 ## Session 3.267 — 2026-09-24 — "R179a: the rows are not where I looked"
 
 **ENF's machine:** 20x CS1061 'object' does not contain 'Status'/'Detail' at SelfTestCases.cs:18330-18408, riding the familiar MC3074+CS0006 cascade (Charting cannot build while Core is broken). Single root, single class: the ExpectMacroTests.

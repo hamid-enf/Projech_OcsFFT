@@ -18047,16 +18047,21 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "status " + result.Status + " blocks " + result.Blocks);
 
             // ---- receive: a bad CRC forces the NAK/resend dance --------
+            // (the script feeds the CORRUPT block AND the good
+            // retransmission - the mirror's golden; without the resend
+            // the engine correctly NAKs and then ACKs the EOT: Ok with
+            // ZERO blocks - hunt #35)
             var sink2 = new System.IO.MemoryStream();
-            int[] corrupt = ScriptOf(GoodPacket(1, ramp, false), new int[] { Xmodem.Eot });
-            corrupt[corrupt.Length - 2] ^= 0xFF;
-            var wire2 = new ScriptWire(corrupt);
+            int[] corruptBlock = GoodPacket(1, ramp, false);
+            corruptBlock[corruptBlock.Length - 1] ^= 0xFF;   // the CRC low byte
+            var wire2 = new ScriptWire(ScriptOf(corruptBlock,
+                GoodPacket(1, ramp, false), new int[] { Xmodem.Eot }));
             XmodemResult retry = Xmodem.Receive(wire2, sink2, null, null);
             SelfTest.Check(retry.Status == XmodemStatus.Ok && retry.Blocks == 1 && retry.Retries == 1
                 && SameBytes(sink2.ToArray(), ramp)
                 && SameBytes(wire2.Flattened(), new byte[] { Xmodem.CrcRequest, Xmodem.Nak, Xmodem.Ack, Xmodem.Ack }),
-                "xmodem receive retry: a corrupt CRC -> NAK, the resend -> ACK, one total retry",
-                "status " + retry.Status + " retries " + retry.Retries);
+                "xmodem receive retry: a corrupt CRC -> NAK, the RESENT block -> ACK, one total retry",
+                "status " + retry.Status + " blocks " + retry.Blocks + " retries " + retry.Retries);
 
             // ---- receive: the checksum fallback (3 dead 'C's) ----------
             var sink3 = new System.IO.MemoryStream();
