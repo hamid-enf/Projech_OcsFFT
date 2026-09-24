@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.263 — 2026-09-24 — "R177b: logically airtight, unprovable anyway"
+
+**ENF's machine:** CS0165 'annotation' in SmbusDecoder (+ the MC3074/CS0006 cascade). The flag-correlation pattern: every protocol-chain leaf assigns annotation OR sets recognized=false, and the !recognized block assigns - logically exhaustive, but C# definite-assignment cannot correlate the runtime flag with the guards. The sibling text had '= null' all along; annotation did not. One-line fix.
+
+**Why the mirror could never catch it:** Python has no definite-assignment analysis - the class is invisible to a dynamic-language mirror BY CONSTRUCTION. The fourth compiler-only guard had to be static.
+
+**Catch #32, guard #45** ('uninitialized locals never depend on bare-if assignments'): simple-type locals declared without an initializer, assigned inside a bare if (no else), used later - flagged. Only top-level assignments (outside every if/else arm, loop, switch) prove a later use. Calibrated to zero FPs: the TryParse-fallback idiom ('out' assigns in the condition; the span is the block only), if/else-both-arms, out-params all pass; loops/switches/non-braced ifs are documented misses. The check's own first draft had a base-offset bug (body-relative spans vs absolute positions) that the FIDELITY PIN caught - a replanted bug was NOT flagged until the base was fixed; after it, the pin flagged line 252 exactly. The pin discipline now guards the guards.
+
+**Battery:** static_checks **45/45** · struct_scan 208 · mirror_r177 26/26 · verify71 green (tag -> R177b). Sites unchanged 1861, expected **2048/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj first) and reports - expected 2048/0 - then R178 (the script editor) per the standard order.
+
+---
+
 ## Session 3.262 — 2026-09-24 — "R177a: one dropped line, two new guards"
 
 **ENF's machine:** CS1003 ',' expected at SelfTestCases.cs:17426 (+ the MC3074×12 / CS0006×5 cascade). The root: my test-insertion script's anchor replacement dropped ONE LINE - the '&& defaultsWire.Sent[0] == "A\\n",' argument of SendExpectTests' final check - so the name string followed '... == 2' with no comma. Brace balance AND the string-close check both passed it: a missing comma is invisible to both.

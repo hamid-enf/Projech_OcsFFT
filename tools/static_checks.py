@@ -2325,6 +2325,172 @@ def check_fixture_helper_calls():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 45. uninitialized locals never depend on bare-if assignments (R177b CS0165)
+# ---------------------------------------------------------------------------
+# R177b run catch: CS0165 'use of unassigned local variable annotation' in
+# SmbusDecoder - the flag-correlation pattern. Every leaf of the protocol
+# chain assigned 'annotation' OR set 'recognized = false', and the
+# 'if (!recognized)' block assigned it too: LOGICALLY exhaustive, but C#
+# definite-assignment analysis cannot correlate a runtime flag with the
+# assignment guards, so a path 'recognized == true, annotation unassigned'
+# looks possible. The sibling 'text' had '= null' - the one-line
+# inconsistency a declaration-consistency pass would have caught. (This
+# class is INVISIBLE to the Python mirror by construction: dynamic
+# languages have no definite-assignment analysis. The guard must be
+# static.) The approximation: within every method body, a simple-type
+# local declared WITHOUT an initializer whose only pre-use assignments
+# sit inside a BARE if (no else) is flagged - a bare-if assignment can
+# never prove later use. if/else chains with a final else, unconditional
+# assignments before the first use, uses inside the same bare if, 'out'
+# parameters and initialized declarations are all provable/skipped.
+_UNINIT_TYPES = ("bool|byte|sbyte|char|decimal|double|float|int|uint|"
+                 "long|ulong|short|ushort|string")
+_UNINIT_LOCAL_RE = re.compile(
+    r"\b(?:%s)\s+(?:\[\s*\]\s*)?(\w+)\s*;" % _UNINIT_TYPES)
+_METHOD_HEADER_RE = re.compile(
+    r"\b(?:public|private|internal|protected)\s+(?:static\s+)?"
+    r"[\w<>\[\],\.\s]+?\s+\w+\s*\([^;{)]*\)\s*\{")
+
+
+def _balanced_block(body, pos):
+    """The brace-balanced block starting at the '{' at/after pos.
+    Returns (start, end) exclusive-of-end, or None."""
+    k = pos
+    while k < len(body) and body[k] in " \t\r\n":
+        k += 1
+    if k >= len(body) or body[k] != "{":
+        return None
+    depth, k2 = 0, k
+    while k2 < len(body):
+        if body[k2] == "{":
+            depth += 1
+        elif body[k2] == "}":
+            depth -= 1
+            if depth == 0:
+                return (k, k2 + 1)
+        k2 += 1
+    return None
+
+
+def _conditional_spans(body, base):
+    """(if_blocks, bare_if_blocks, other_conditional) where:
+    * if_blocks - every if's statement block (start, end, has_else)
+    * bare_if_blocks - the subset with NO else clause
+    * other_conditional - else blocks, loop bodies and switch bodies:
+      assignments there are conditional but not bare-if-gated."""
+    if_blocks = []
+    other = []
+    for m in re.finditer(r"\b(if|for|foreach|while|switch)\s*\(", body):
+        keyword = m.group(1)
+        i = body.find("(", m.start())
+        depth, j = 0, i
+        while j < len(body):
+            if body[j] == "(":
+                depth += 1
+            elif body[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        block = _balanced_block(body, j + 1)
+        if block is None:
+            continue                     # not a braced statement - skip
+        if keyword == "if":
+            after = body[block[1]:].lstrip()
+            has_else = after.startswith("else")
+            if_blocks.append((block[0] + base, block[1] + base, has_else))
+            if has_else:
+                tail = body[block[1]:].lstrip()[4:].lstrip()
+                if tail.startswith("{"):
+                    eb = _balanced_block(body, block[1] + body[block[1]:].index("{"))
+                    if eb is not None:
+                        other.append((eb[0] + base, eb[1] + base))
+        else:
+            other.append((block[0] + base, block[1] + base))
+    for m in re.finditer(r"\bdo\s*\{", body):
+        eb = _balanced_block(body, m.start() + 1)
+        if eb is not None:
+            other.append((eb[0] + base, eb[1] + base))
+    bare = [(a, b) for a, b, e in if_blocks if not e]
+    return if_blocks, bare, other
+
+
+def check_uninitialized_locals():
+    problems = []
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        text = read_text(path).decode("utf-8-sig")
+        stripped = _strip_keep_positions(text)
+        rel = os.path.relpath(path, ROOT)
+
+        for hm in _METHOD_HEADER_RE.finditer(stripped):
+            open_brace = stripped.find("{", hm.start())
+            depth, i = 0, open_brace
+            while i < len(stripped):
+                if stripped[i] == "{":
+                    depth += 1
+                elif stripped[i] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                i += 1
+            body_start = open_brace + 1
+            body = stripped[body_start:i]
+            base = body_start
+            if_blocks, bares, other_conditional = _conditional_spans(body, base)
+            if not bares:
+                continue
+
+            def line_of(pos):
+                return stripped.count("\n", 0, pos) + 1
+
+            conditional = [(a, b) for a, b, _ in if_blocks] + other_conditional
+
+            def is_conditional(pos):
+                return any(cs <= pos < ce for cs, ce in conditional)
+
+            for dm in _UNINIT_LOCAL_RE.finditer(body):
+                name = dm.group(1)
+                name_re = re.compile(r"(?<![\w.])%s\b" % re.escape(name))
+                decl_pos = dm.start(1) + base
+                assigns = [m.start() + base for m in re.finditer(
+                    r"(?<![\w.])%s\s*=(?!=)" % re.escape(name), body)]
+                # 'out name' is an assignment too (definite via the call -
+                # the out position sits in the if CONDITION, outside the
+                # block span, so the TryParse-fallback idiom stays legal)
+                assigns += [m.start(1) + base for m in re.finditer(
+                    r"\bout\s+(%s)\b" % re.escape(name), body)]
+                uses = [m.start() + base for m in name_re.finditer(body)
+                        if m.start() + base != decl_pos
+                        and not any(a - 1 <= m.start() + base <= a + len(name)
+                                    for a in assigns)]
+                if not assigns or not uses:
+                    continue
+                # a bare-if assignment can never prove a LATER use...
+                assigning_bares = [(bs, be) for bs, be in bares
+                                   if any(bs <= a < be for a in assigns)]
+                if not assigning_bares:
+                    continue
+                # ...and only a TOP-LEVEL assignment (outside every
+                # conditional block - if/else arms, loops, switches)
+                # proves uses that follow it
+                uncond = sorted(a for a in assigns if not is_conditional(a))
+                first_uncond = uncond[0] if uncond else None
+                for use in uses:
+                    if any(bs <= use < be for bs, be in assigning_bares):
+                        continue       # the use sits inside an assigning if
+                    if first_uncond is not None and use > first_uncond:
+                        continue
+                    problems.append(
+                        "%s:%d: local '%s' is declared without an initializer "
+                        "and assigned inside a bare if (no else) - C# cannot "
+                        "prove the assignment at the later use (R177b CS0165). "
+                        "Initialize it at the declaration."
+                        % (rel, line_of(decl_pos), name))
+                    break
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -2370,6 +2536,7 @@ CHECKS = [
     ("plain string literals close before the line ends (R175b CS1010)", check_string_literals_close),
     ("string literals are preceded by an operator (R177a CS1003)", check_string_precedence),
     ("fixture-helper calls: arg count + array depth (R177a CS1503)", check_fixture_helper_calls),
+    ("uninitialized locals never depend on bare-if assignments (R177b CS0165)", check_uninitialized_locals),
 ]
 
 

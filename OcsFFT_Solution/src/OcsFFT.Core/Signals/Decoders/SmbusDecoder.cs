@@ -249,7 +249,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
             bool recognized = true;
             string text = null;
-            string annotation;
+            // R177b: initialized explicitly - the flag-correlated assignment
+            // below (every leaf assigns OR sets recognized=false, and the
+            // !recognized block assigns) is LOGICALLY exhaustive but not
+            // DEFINITE-ASSIGNMENT-provable: the compiler cannot correlate
+            // the recognized flag with the assignment guards (CS0165).
+            string annotation = null;
 
             if (transaction.Segments.Count == 1)
             {
