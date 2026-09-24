@@ -855,6 +855,43 @@
                            Foreground="{DynamicResource Brush.TextDim}"
                            Text="The comparison data: load the designed reference waveform, then run the check - every family is judged against known fire positions, no hardware needed." />
 
+                <!-- R173 (E4.7): SEARCH & MARK + THE ZONE TOGGLE - the last
+                     piece of the trigger-UI adoption. -->
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <TextBlock Text="Search:" FontWeight="SemiBold" VerticalAlignment="Center"
+                               ToolTip="The search tool: find and mark every occurrence of the CURRENT trigger family on the data shown in the chart (a triggered window, a loaded capture or the proof signal). The marks are where the trigger would fire - the same engine, the same factory path as the live acquisition." />
+                    <Button x:Name="SearchMarkButton" Content="Mark all" MinWidth="72" Margin="8,0,0,0"
+                            Click="OnSearchMarkAll"
+                            ToolTip="Finds every fire of the current trigger family on the shown window and marks it (the triangle mark). Needs the YT display and a full-rate view (a triggered window, a loaded capture, the proof signal or a Go-to-sample window - the decimated full view of a big file is refused rather than searched at the wrong rate)." />
+                    <Button x:Name="SearchClearButton" Content="Clear marks" MinWidth="72" Margin="6,0,0,0"
+                            Click="OnSearchClearMarks"
+                            ToolTip="Removes the search marks (the A/B cursors, if on, are restored)." />
+                    <CheckBox x:Name="ZoneQualifyCheck" Content="zone-qualify" Margin="14,0,0,0" VerticalAlignment="Center"
+                              Checked="OnZoneQualifyChanged" Unchecked="OnZoneQualifyChanged"
+                              ToolTip="Zone-qualification (the R154 engine, at last on a UI): only the fires whose zone qualifies are marked. The zone is judged on the samples AFTER each fire position, clipped to the shown window (a zone past the window's end is judged on its visible part, never a guess). Applies to Mark all - the live trigger path is not zone-qualified this round." />
+                    <ComboBox x:Name="ZoneCondCombo" MinWidth="96" Margin="6,0,0,0" SelectedIndex="0"
+                              ToolTip="Must enter: every zone must be intersected by at least one sample. Must stay out: no zone may be intersected.">
+                        <ComboBoxItem Content="Must enter" />
+                        <ComboBoxItem Content="Must stay out" />
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel x:Name="ZoneRow" Orientation="Horizontal" Margin="0,4,0,0" IsEnabled="False">
+                    <TextBlock Text="Zone:" VerticalAlignment="Center" Margin="0,0,6,0"
+                               ToolTip="One zone this round (the Core engine takes lists - the mask tab's segments are the natural future source). Times are seconds AFTER each fire position; volts are DISPLAY units (after V/div and position - the mask convention)." />
+                    <TextBox x:Name="ZoneStartBox" Width="56" Text="0" />
+                    <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
+                    <TextBox x:Name="ZoneEndBox" Width="56" Text="0.001" />
+                    <TextBlock Text="s after the fire ·" VerticalAlignment="Center" Margin="8,0,8,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBox x:Name="ZoneMinBox" Width="48" Text="0" />
+                    <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
+                    <TextBox x:Name="ZoneMaxBox" Width="48" Text="10" />
+                    <TextBlock Text="V (display)" VerticalAlignment="Center" Margin="4,0,0,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <TextBlock x:Name="SearchStatusText" TextWrapping="Wrap" FontSize="10.5" Margin="0,4,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+
                 <!-- R106 (E1.5): SEGMENTED ACQUISITION — sequence mode. -->
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                     <CheckBox x:Name="SegmentedCheck" VerticalAlignment="Center" IsChecked="False"

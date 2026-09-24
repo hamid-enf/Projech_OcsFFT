@@ -13,7 +13,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R172 (E4.7 the trigger proof pack — the comparison data)
+## Current card — R173 (E4.7 search-and-mark + the zone toggle — the adoption trilogy closes)
+
+Prereq: the Oscilloscope window, idle. The search tool + the zone qualification live in the TRIGGER tab, under the Proof group. The proof signal (R172) doubles as the search fixture — the marks must land exactly where the pinned golden table says.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **2012/0**" (view-layer round — the count is unchanged) |
+| 2 | **Proof: Load signal** → family **Edge**, level 5, Rising → **Search: Mark all** | 8 ▲ marks at exactly 11/60/89/170/200/220/240/260 ms (the R172 edge golden) + the status line "Search: 8 fire(s) of 'edge' marked on the shown window." |
+| 3 | Family **Glitch**, ≤ 0.01 → Mark all | 8 ▲ marks (61/176/210/220/230/240/250/260 ms — the either-polarity golden) |
+| 4 | Tick **zone-qualify**, Must enter, Zone 0 .. 0.03 s, 8 .. 12 V → Mark all (Edge @5) | **7 marks, 1 vetoed** — the runt fire at 170 ms has no ≥8 V sample in its 30 ms zone (the zone row enabled itself with the tick) |
+| 5 | Zone condition → **Must stay out** (same zone) → Mark all | **1 mark, 7 vetoed** — only the runt fire's zone is untouched |
+| 6 | **Clear marks** | The ▲ marks gone (the A/B cursors, if on, restored) |
+| 7 | Zone 0.005 .. 0.001 (end before start) → Mark all | The guard message from the Core engine (no crash, no marks) |
+| 8 | (Optional, needs a >4 M-sample .enfcap) open it → the decimated full view → Mark all | Refused with the honest hint (the decimated view is not searchable — Go-to-sample or the aligned view first) |
+| 9 | Zone on + values → close the scope window → reopen | The zone check, condition and all four bounds restored |
+
+## Previous card — R172 (E4.7 the trigger proof pack — the comparison data)
 
 Prereq: the Oscilloscope window, idle (not running). The proof pack is the evaluation harness ENF asked for: a designed reference waveform whose every family's fire positions are KNOWN (mirror-computed, pinned in Core) - no hardware needed.
 

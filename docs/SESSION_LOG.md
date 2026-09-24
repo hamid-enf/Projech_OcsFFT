@@ -3734,6 +3734,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.254 — 2026-09-24 — "R173: the trilogy closes"
+
+**ENF's machine:** 2012/0 confirmed — "بنظر همه چیز اکی هست بریم ادامه". R173 = the queued Search&Mark + zone toggle, closing the trigger-UI adoption trilogy (R171 the families, R172 the proof, R173 the search + zones).
+
+**The round:** Mark all (every fire of the current family on the shown window, the stream semantics, the same factory path as live) + the zone toggle (the R154 engine's FIRST UI consumer ever — grep showed zero before). The interesting engineering: the big-file decimated view must be REFUSED, not searched (feeding strided samples at the true rate would place every mark at the wrong time) — a _deepWindowFullRate flag maintained at all six window sites. Zone volts are display units (the mask convention) while the trigger feeds raw. The proof signal doubles as the search fixture: Edge@5 + zone [0..30 ms]×[8..12 V] = 7 marked / 1 vetoed (the runt fire's zone has no high) and Must-stay-out inverts it.
+
+**A catch, in-sandbox for once:** the R153a HTML-safe-tag guard refused the draft tag "search & mark" (an ampersand once cost 1596/1) — fixed to "search-and-mark" before anything shipped. The guards are catching on this side of the wall now.
+
+**Battery:** static_checks 40/40 · struct_scan 203 · verify71 green (tag -> R173) · mirror_r172 15/15 re-verified. View-layer: 1826 unchanged, expected **2012/0**.
+
+**Next session should**
+1. ENF runs the 9-step R173 card (the zone goldens 7/1 and 1/7 are the heart of it).
+2. Then the F-row of the scan gaps: F1 delta-markers, F2 max/min-hold, F3 limit lines, F4 CISPR — ENF's call.
+
+---
+
 ## Session 3.253 — 2026-09-24 — "R172: the comparison data"
 
 **ENF's machine:** the R171 families "work" but cannot be EVALUATED on the free-running test signal - and the offer: "یا مگر اینکه خودت با داده‌های مقایسه دستشون کنی، که خودت بدونی چه نتیجه ممکنه بگیری" (unless you work them yourself with comparison data). Taken literally: R172 is the trigger proof pack.

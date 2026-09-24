@@ -204,6 +204,7 @@ namespace Enf.OcsFFT.App.Views
         // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
         // would be a double[4] (four doubles!), not four double[] slots.
         private readonly double[][] _deepWindow = new double[4][];
+        private bool _deepWindowFullRate;   // R173: false on the decimated full view (the search must not feed strided samples at the true rate)
         private int _deepGeneration;   // guards async DeepMeasure results
 
         // Stage 4.7: deep memory — streaming disk recording + big-file lazy open.
@@ -1212,6 +1213,7 @@ namespace Enf.OcsFFT.App.Views
                 if (window.Length > maxWindowLength) maxWindowLength = window.Length;
 
                 _deepWindow[ch] = window;   // stage 4.6: raw window for DeepMeasure
+                _deepWindowFullRate = true;   // R173: the triggered window is full-rate
 
                 double[] view = Transform(ch, window);
                 if (display == 0)
@@ -1715,6 +1717,12 @@ namespace Enf.OcsFFT.App.Views
             config["trig.cmbwindow"] = CmbWindowBox.Text == null ? "" : CmbWindowBox.Text;
             config["trig.cmbn"] = ParseScalar(CmbEventsBox.Text);
             config["trig.holdoff"] = ParseScalar(TrigHoldoffBox.Text);
+            config["search.zonecheck"] = ZoneQualifyCheck.IsChecked == true;
+            config["search.zonecond"] = ZoneCondCombo.SelectedIndex;
+            config["search.zonstart"] = ParseScalar(ZoneStartBox.Text);
+            config["search.zonend"] = ParseScalar(ZoneEndBox.Text);
+            config["search.zonmin"] = ParseScalar(ZoneMinBox.Text);
+            config["search.zonmax"] = ParseScalar(ZoneMaxBox.Text);
             config["segmented"] = SegmentedCheck.IsChecked == true;
             config["segment.count"] = _segmentCount;
             config["math.formula"] = MathFormulaBox.Text == null ? "" : MathFormulaBox.Text;
@@ -1810,6 +1818,12 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("trig.cmbwindow")) CmbWindowBox.Text = CfgString(config, "trig.cmbwindow", "");
             if (config.ContainsKey("trig.cmbn")) CmbEventsBox.Text = ((int)CfgDouble(config, "trig.cmbn", 2)).ToString(CultureInfo.InvariantCulture);
             if (config.ContainsKey("trig.holdoff")) TrigHoldoffBox.Text = CfgDouble(config, "trig.holdoff", 0).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("search.zonecheck")) ZoneQualifyCheck.IsChecked = CfgBool(config, "search.zonecheck", false);
+            if (config.ContainsKey("search.zonecond")) ZoneCondCombo.SelectedIndex = (int)CfgDouble(config, "search.zonecond", 0);
+            if (config.ContainsKey("search.zonstart")) ZoneStartBox.Text = CfgDouble(config, "search.zonstart", 0).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("search.zonend")) ZoneEndBox.Text = CfgDouble(config, "search.zonend", 0.001).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("search.zonmin")) ZoneMinBox.Text = CfgDouble(config, "search.zonmin", 0).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("search.zonmax")) ZoneMaxBox.Text = CfgDouble(config, "search.zonmax", 10).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("segmented")) SegmentedCheck.IsChecked = CfgBool(config, "segmented", false);
             if (config.ContainsKey("segment.count"))
             {
@@ -2516,6 +2530,7 @@ namespace Enf.OcsFFT.App.Views
             DrawMath();
 
             _deepWindow[0] = view;   // stage 4.6/4.7: DeepMeasure analyses the shown window
+            _deepWindowFullRate = true;   // R173
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
@@ -2803,6 +2818,137 @@ namespace Enf.OcsFFT.App.Views
             return text.ToString();
         }
 
+        // ==================================================================
+        // R173 (E4.7): SEARCH & MARK + THE ZONE TOGGLE - the last piece of
+        // the trigger-UI adoption. Mark all: every fire of the CURRENT
+        // trigger family on the shown window (the stream semantics - the
+        // marks are where the trigger would fire). Zone-qualify: only the
+        // fires whose zone (seconds after the fire, display volts) is
+        // entered / untouched qualify - the R154 zone engine, at last on
+        // a UI. The zone volt bounds are DISPLAY units (the mask
+        // convention); the trigger itself always feeds RAW samples.
+        // ==================================================================
+        private void OnSearchMarkAll(object sender, RoutedEventArgs e)
+        {
+            if (_running)
+            {
+                ConfigHint.Text = "Stop the acquisition to search.";
+                return;
+            }
+            if (DisplayMode != 0)
+            {
+                ConfigHint.Text = "Search needs the YT (time) display.";
+                return;
+            }
+            double[] view = _deepWindow != null ? _deepWindow[0] : null;
+            if (view == null || view.Length < 2)
+            {
+                ConfigHint.Text = "Nothing to search yet - take a triggered window (Single) or load a capture first.";
+                return;
+            }
+            if (!_deepWindowFullRate)
+            {
+                ConfigHint.Text = "The decimated full view is not searchable - jump to a sample (Go) or use the trigger-aligned view first.";
+                return;
+            }
+            double fs = _activeSampleRate;
+            string parseError = null;
+            IStreamTrigger trigger = BuildFileTrigger(fs, ref parseError);
+            if (trigger == null || parseError != null)
+            {
+                ConfigHint.Text = parseError ?? "The current trigger family could not be built.";
+                return;
+            }
+            var fires = new List<long>();
+            for (long i = 0; i < view.Length; i++)
+            {
+                if (trigger.Feed(i, view[(int)i]) >= 0) fires.Add(i);
+            }
+
+            var times = new List<double>();
+            int vetoed = 0;
+            if (ZoneQualifyCheck.IsChecked == true)
+            {
+                string zoneError = null;
+                double zs = Parse(ZoneStartBox.Text, 0, ref zoneError, "zone start");
+                double ze = Parse(ZoneEndBox.Text, 0.001, ref zoneError, "zone end");
+                double zmin = Parse(ZoneMinBox.Text, 0, ref zoneError, "zone min");
+                double zmax = Parse(ZoneMaxBox.Text, 10, ref zoneError, "zone max");
+                if (zoneError != null)
+                {
+                    ConfigHint.Text = zoneError;
+                    return;
+                }
+                var zones = new List<MaskSegment>();
+                zones.Add(new MaskSegment
+                {
+                    StartSeconds = zs,
+                    EndSeconds = ze,
+                    MinValue = zmin,
+                    MaxValue = zmax
+                });
+                ZoneCondition condition = ZoneCondCombo.SelectedIndex == 1
+                    ? ZoneCondition.MustNotEnter
+                    : ZoneCondition.MustEnter;
+                double[] displayView = Transform(0, view);   // display volts (the mask convention)
+                foreach (long fire in fires)
+                {
+                    bool qualifies;
+                    try
+                    {
+                        qualifies = ZoneTrigger.Qualifies(displayView, fs, zones, condition,
+                            (int)fire, 0, displayView.Length - 1);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        ConfigHint.Text = "Zone: " + ex.Message;
+                        return;
+                    }
+                    if (qualifies) times.Add(_lastWindowT0 + fire / fs);
+                    else vetoed++;
+                }
+            }
+            else
+            {
+                foreach (long fire in fires)
+                {
+                    times.Add(_lastWindowT0 + fire / fs);
+                }
+            }
+
+            ScopeChart.ClearMarkers();
+            if (times.Count > 0)
+            {
+                var labels = new string[times.Count];
+                for (int k = 0; k < labels.Length; k++)
+                {
+                    labels[k] = "\u25B2";   // the fire mark
+                }
+                ScopeChart.SetPointMarkers(times.ToArray(), labels);
+            }
+            RestoreMaskCursors();
+            SearchStatusText.Text = "Search: " + times.Count.ToString(CultureInfo.InvariantCulture)
+                + " fire(s) of '" + TriggerFamilyName(Math.Max(0, TrigTypeCombo.SelectedIndex))
+                + "' marked on the shown window"
+                + (vetoed > 0
+                    ? " (" + vetoed.ToString(CultureInfo.InvariantCulture) + " vetoed by the zone)"
+                    : "")
+                + ".";
+        }
+
+        private void OnSearchClearMarks(object sender, RoutedEventArgs e)
+        {
+            ScopeChart.ClearMarkers();
+            RestoreMaskCursors();
+            SearchStatusText.Text = "";
+        }
+
+        private void OnZoneQualifyChanged(object sender, RoutedEventArgs e)
+        {
+            if (ZoneRow == null) return;   // during InitializeComponent
+            ZoneRow.IsEnabled = ZoneQualifyCheck.IsChecked == true;
+        }
+
         /// <summary>
         /// Stage 4.7: big capture (header-only open). Triggered mode scans
         /// the payload in disk chunks through the stateful trigger; the
@@ -2879,6 +3025,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _deepWindow[0] = view;
+            _deepWindowFullRate = aligned;   // R173: the decimated full view is NOT searchable
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
@@ -2938,6 +3085,7 @@ namespace Enf.OcsFFT.App.Views
             DrawMath();
 
             _deepWindow[0] = view;
+            _deepWindowFullRate = true;   // R173
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
@@ -3216,6 +3364,7 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < _persistCarry.Length; i++) _persistCarry[i].Clear();
             for (int i = 0; i < _deepBuffer.Length; i++) _deepBuffer[i].Clear();
             for (int i = 0; i < _deepWindow.Length; i++) _deepWindow[i] = null;
+            _deepWindowFullRate = false;   // R173
             _persistenceMap = null;
             ScopeHeatmap.ClearAll();
         }
