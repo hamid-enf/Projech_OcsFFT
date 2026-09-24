@@ -3734,6 +3734,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.255 — 2026-09-24 — "R174: the F-row closes"
+
+**ENF's machine:** 2012/0 confirmed — "اکی ادامه". The pre-round scan found the F-row of the gap table STALE: it was written at R151b, and R158 (F1+F2) plus R162 (F3+F4+F5) had already delivered it. The honest remainder: two micro-items.
+
+**The round:** (1) the Average-hold trace function (F2's '+ explicit average') — the running per-bin dB mean in the exact R158 hold contract (running sum, defensive mean, auto-restart + False, Reset), with the documented distinction that a POWER average is the CISPR average detector's animal; (2) F1's marker-to-center — the '→ center' softkey (pan to the last marker, keep the span, clamp to the domain, honest no-marker hint). The Hold combo now reads as the family story: max/min/average holds, then the two CISPR detectors.
+
+**Process note:** the docs patch for this round first died in the sandbox (a Python SyntaxError — quotes inside a quoted string), so the code commit 7b208ff shipped WITHOUT the docs; this follow-up commit carries them (caught by the post-commit tree check, nothing lost).
+
+**Battery:** mirror_r174 7/7 (before any C#) · static_checks 40/40 · struct_scan 203 · verify71 green (tag -> R174). Check count 1826 -> 1831, expected **2017/0**. THE F-ROW IS CLOSED (R158 + R162 + R174).
+
+**Next session should**
+1. ENF runs the 6-step R174 card (the average-hold convergence + the center pan are the heart).
+2. Then the C-row: C1 checksums/CRC appended to sent commands, C2 live dashboards, C3 expect-macros — ENF's call.
+
+---
+
 ## Session 3.254 — 2026-09-24 — "R173: the trilogy closes"
 
 **ENF's machine:** 2012/0 confirmed — "بنظر همه چیز اکی هست بریم ادامه". R173 = the queued Search&Mark + zone toggle, closing the trigger-UI adoption trilogy (R171 the families, R172 the proof, R173 the search + zones).

@@ -13,7 +13,20 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R173 (E4.7 search-and-mark + the zone toggle — the adoption trilogy closes)
+## Current card — R174 (E4.7 the F-row closure — average hold + marker-to-center)
+
+Prereq: the FFT Analyzer window, a signal running (the demo sine), Analysis on. The two F-row remainders close the spectrum gap list: F1's marker-to-center and F2's explicit average.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **2017/0**" (5 new checks: the average-hold goldens) |
+| 2 | Markers: **Peak** (places M1) → **→ center** | The chart pans so M1 sits at the CENTRE of the X axis, the zoom span kept, clamped to [0, fs/2]; the hint says "Centered on M1 (…)" |
+| 3 | No markers at all → **→ center** | The hint "No marker to center - place one first (Peak / arrows)." (no crash, no pan) |
+| 4 | Zoom in (mouse wheel), then **→ center** | The pan keeps the ZOOMED span (only the centre moves) |
+| 5 | Hold combo → **Average hold (dB trace)** → let several analyses run on a varying signal | Chart line 3 shows the running per-bin mean (noise averages DOWN toward the floor, the carrier stays); after a block-length change the hint says "Average hold restarted - the block length changed" |
+| 6 | Compare with **CISPR average detector** (two entries below) | Both work; they are DIFFERENT animals (the trace mean vs the one-pole EMC detector) - the combo order says it: the three holds together, then the two detectors |
+
+## Previous card — R173 (E4.7 search-and-mark + the zone toggle — the adoption trilogy closes)
 
 Prereq: the Oscilloscope window, idle. The search tool + the zone qualification live in the TRIGGER tab, under the Proof group. The proof signal (R172) doubles as the search fixture — the marks must land exactly where the pinned golden table says.
 
