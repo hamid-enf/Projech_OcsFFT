@@ -383,7 +383,7 @@
                      x:Name'd child inside DetachableHost.HostContent cannot
                      compile ("...already had a name registered when it was
                      defined in another scope" — the R78 build lesson). -->
-                <controls:DetachableHost x:Name="WaveformHost" WindowTitle="FFT Analyzer — waveform" />
+                <controls:DetachableHost x:Name="WaveformHost" WindowTitle="FFT Analyzer — waveform" HostId="fft/waveform" />
             </GroupBox>
             </Grid>
         </Grid>

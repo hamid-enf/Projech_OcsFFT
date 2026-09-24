@@ -948,6 +948,148 @@ namespace Enf.OcsFFT.App.Views
                     : "");
         }
 
+        // ==================================================================
+        // R180 (L9): the .enfla session — the round trip the LA lacked
+        // ==================================================================
+        private void OnSaveLaSession(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null)
+            {
+                HintText.Text = "Session save: capture something first.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save the LA session",
+                Filter = "ENF LA session (*.enfla)|*.enfla|All files|*.*",
+                FileName = "la-session.enfla"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                var document = new LaSessionDocument
+                {
+                    Name = System.IO.Path.GetFileNameWithoutExtension(dialog.FileName),
+                    AppTag = Enf.OcsFFT.Core.BuildInfo.Tag,
+                    SampleRateHz = _capture.SampleRateHz,
+                    LaneCount = _capture.LaneCount,
+                    Words = _capture.Words,
+                    Config = CollectSessionConfig()
+                };
+                LaSessionFile.Save(dialog.FileName, document);
+                HintText.Text = "Session saved — " + System.IO.Path.GetFileName(dialog.FileName)
+                    + " (" + _capture.Words.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples, the capture + the decoder setup).";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Cannot save the session",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OnOpenLaSession(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Open an LA session",
+                Filter = "ENF LA session (*.enfla)|*.enfla|All files|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            LaSessionDocument document;
+            try
+            {
+                document = LaSessionFile.Load(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Cannot open the session",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            _capture = new LogicCapture(document.Words, document.SampleRateHz,
+                document.LaneCount);
+            LaneChart.BeginStream(Math.Max(100000, document.Words.Length + 16));
+            LaneChart.AppendStream(document.Words, document.SampleRateHz);
+            DecodeButton.IsEnabled = true;
+            DecodeList.Items.Clear();
+            _decodeRows.Clear();
+            _visibleRows.Clear();
+            DecodeCountText.Text = "0 rows";
+            ExportDecodeButton.IsEnabled = false;
+            LaneChart.ClearDecoderBands();
+            RebuildTimeline(null, null);
+            FillLaneStatistics();
+            ApplySessionConfig(document.Config);
+            HintText.Text = "Session loaded — " + System.IO.Path.GetFileName(dialog.FileName)
+                + " (" + document.Words.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + document.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
+                + " Hz, " + document.LaneCount + " lanes"
+                + (document.Config.Count > 0 ? ", the decoder setup restored" : "")
+                + "). Decode runs on demand.";
+        }
+
+        /// <summary>The decoder + options UI state, as opaque scalars (the
+        /// SessionDocument.Config contract — Core carries, this window
+        /// interprets; unknown keys survive round-trips).</summary>
+        private Dictionary<string, object> CollectSessionConfig()
+        {
+            var config = new Dictionary<string, object>();
+            config["decoder"] = (long)Math.Max(0, DecoderCombo.SelectedIndex);
+            config["lane"] = (long)Math.Max(0, LaneCombo.SelectedIndex);
+            config["baud"] = BaudBox.Text ?? "";
+            config["databits"] = (long)Math.Max(0, DataBitsCombo.SelectedIndex);
+            config["stopbits"] = (long)Math.Max(0, StopBitsCombo.SelectedIndex);
+            config["parity"] = (long)Math.Max(0, ParityCombo.SelectedIndex);
+            config["tx"] = TxCheck.IsChecked == true;
+            config["cpol"] = (long)Math.Max(0, CpolCombo.SelectedIndex);
+            config["cpha"] = (long)Math.Max(0, CphaCombo.SelectedIndex);
+            config["bitorder"] = (long)Math.Max(0, BitOrderCombo.SelectedIndex);
+            return config;
+        }
+
+        /// <summary>Apply a loaded session's config back to the UI (every
+        /// key optional — a session saved without it keeps the current
+        /// UI state).</summary>
+        private void ApplySessionConfig(Dictionary<string, object> config)
+        {
+            if (config == null || config.Count == 0) return;
+            ApplyCombo(DecoderCombo, config, "decoder");
+            ApplyCombo(LaneCombo, config, "lane");
+            object baud;
+            if (config.TryGetValue("baud", out baud) && baud != null
+                && !(baud is string && ((string)baud).Length == 0))
+            {
+                BaudBox.Text = baud.ToString();
+            }
+            ApplyCombo(DataBitsCombo, config, "databits");
+            ApplyCombo(StopBitsCombo, config, "stopbits");
+            ApplyCombo(ParityCombo, config, "parity");
+            object tx;
+            if (config.TryGetValue("tx", out tx) && tx is bool)
+            {
+                TxCheck.IsChecked = (bool)tx;
+            }
+            ApplyCombo(CpolCombo, config, "cpol");
+            ApplyCombo(CphaCombo, config, "cpha");
+            ApplyCombo(BitOrderCombo, config, "bitorder");
+            OnDecoderChanged(DecoderCombo, null);
+        }
+
+        private static void ApplyCombo(System.Windows.Controls.Primitives.Selector combo,
+            Dictionary<string, object> config, string key)
+        {
+            object value;
+            if (config.TryGetValue(key, out value) && value is long)
+            {
+                int index = (int)(long)value;
+                if (index >= 0 && index < combo.Items.Count)
+                {
+                    combo.SelectedIndex = index;
+                }
+            }
+        }
+
         private void OnExportVcd(object sender, RoutedEventArgs e)
         {
             // R126 (E3.5): the FPGA interchange — the capture as a standard

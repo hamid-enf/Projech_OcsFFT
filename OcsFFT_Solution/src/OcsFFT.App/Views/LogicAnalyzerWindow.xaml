@@ -59,6 +59,10 @@
                             ToolTip="Recognise what is on the lanes (PWM / I2C / SPI / UART) with suggested settings — an unrecognised capture stays unrecognised." />
                     <Button x:Name="ExportVcdButton" Content="Export VCD…" MinWidth="96" Margin="12,0,0,0" Click="OnExportVcd"
                             ToolTip="Write the capture as a Value Change Dump (.vcd) — opens in GTKWave, Icarus, ModelSim and Vivado (the FPGA path)." />
+                    <Button x:Name="SaveSessionButton" Content="Save session…" MinWidth="100" Margin="12,0,0,0" Click="OnSaveLaSession"
+                            ToolTip="R180 (L9): save the capture + the decoder setup as one .enfla file — load it back and everything is restored (the .enfsession house style, digital edition)." />
+                    <Button x:Name="OpenSessionButton" Content="Open session…" MinWidth="100" Margin="8,0,0,0" Click="OnOpenLaSession"
+                            ToolTip="Load a .enfla session — the capture, the lanes, the sample rate and the decoder setup come back (checksum-verified, strict)." />
                 </StackPanel>
                 <!-- Pattern trigger (stage 6.5): ten per-lane qualifier combos
                      (X/0/1/↑/↓) are generated in the constructor. The checkbox

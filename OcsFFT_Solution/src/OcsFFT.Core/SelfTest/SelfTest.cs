@@ -201,6 +201,9 @@ namespace Enf.OcsFFT.Core
             RunCase("The send/expect wire steps - the C-row closure (E4.7)", SendExpectTests.Run);
             RunCase("The XMODEM file transfer over the console (C4/E4.7)", XmodemTests.Run);
             RunCase("The expect-macros - captured responses as named values (C3/E4.7)", ExpectMacroTests.Run);
+            RunCase("The trigger coupling - noise/HF reject (R180)", TriggerCouplingTests.Run);
+            RunCase("The LA session container (L9/R180)", LaSessionFileTests.Run);
+            RunCase("The dock layout store (R180)", DockLayoutTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

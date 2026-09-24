@@ -1,0 +1,279 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Capture / LaSessionFile.cs
+// ---------------------------------------------------------------------------
+// R180 (L9, the micro-closures): the .enfla container — the LA session,
+// the .enfsession house style in its digital edition. The logic analyzer
+// had VCD export but no round trip; now "load -> restore everything": the
+// WORDS (uint per sample, bit k = lane k), the sample rate, the lane
+// count and an OPAQUE config dictionary (string -> JSON scalar — the
+// decoder selection and its options; Core carries it, never interprets
+// it, the same contract as SessionDocument.Config).
+//
+// The layout (the .enfsession v1 shape, digital):
+//   0        8     ASCII magic "ENFLAS01" (the trailing digit = schema)
+//   8        4     header length, little-endian int
+//   12       ...   JSON header (UTF-8): schema_version, name,
+//                  created_utc, app_tag, sample_rate, lane_count,
+//                  words_count, config{}, checksum_fn "fnv1a64",
+//                  payload_checksum
+//   ...      ...   payload: the words, little-endian uint32
+//
+// Integrity (the v1 rules): the FNV-1a-64 checksum covers the WHOLE
+// payload — one flipped byte is caught; words_count must match the
+// payload exactly; strict loads — any inconsistency throws
+// InvalidDataException, never a silent partial restore; atomic save
+// (".tmp" then move); validation on BOTH ends.
+//
+// Bound: MaxLaWords = 50,000,000 words (200 MB payload) — documented,
+// enforced on save AND load.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace Enf.OcsFFT.Core.Capture
+{
+    /// <summary>One LA session: the words, the rate, the lanes, the
+    /// opaque UI config.</summary>
+    public sealed class LaSessionDocument
+    {
+        public string Name = "";
+        public DateTime CreatedUtc = DateTime.UtcNow;
+        /// <summary>Build tag of the writing app (provenance, never parsed).</summary>
+        public string AppTag = "";
+        public double SampleRateHz;
+        /// <summary>1..LogicCapture.MaxLanes.</summary>
+        public int LaneCount;
+        /// <summary>The capture words (bit k = lane k). At least one.</summary>
+        public uint[] Words;
+        /// <summary>Opaque UI settings (string -> JSON scalar) — the
+        /// decoder selection and options. Core carries, the App
+        /// interprets. Unknown keys survive round-trips.</summary>
+        public Dictionary<string, object> Config = new Dictionary<string, object>();
+    }
+
+    public static class LaSessionFile
+    {
+        public const string Magic = "ENFLAS01";   // 8 bytes, schema 1
+        public const int SchemaVersion = 1;
+        public const long MaxLaWords = 50 * 1000 * 1000;   // 200 MB payload ceiling
+        private const long MaxHeaderBytes = 8L * 1024 * 1024;
+
+        // ------------------------------------------------------------------
+        // Save (validates everything, writes atomically)
+        // ------------------------------------------------------------------
+        public static void Save(string path, LaSessionDocument document)
+        {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            if (document == null) throw new ArgumentNullException("document");
+            if (document.Words == null || document.Words.Length == 0)
+            {
+                throw new ArgumentException("An LA session needs at least one word.");
+            }
+            if (document.Words.Length > MaxLaWords)
+            {
+                throw new ArgumentException("LA session payload exceeds "
+                    + MaxLaWords.ToString(CultureInfo.InvariantCulture) + " words.");
+            }
+            if (document.SampleRateHz <= 0)
+            {
+                throw new ArgumentException("LA session sample rate must be > 0.");
+            }
+            if (document.LaneCount < 1 || document.LaneCount > Signals.LogicCapture.MaxLanes)
+            {
+                throw new ArgumentException("LA session lane count must be 1.."
+                    + Signals.LogicCapture.MaxLanes + ".");
+            }
+            if (document.Config == null)
+            {
+                throw new ArgumentException("LA session config dictionary is null.");
+            }
+
+            byte[] payload = new byte[document.Words.Length * 4];
+            for (int i = 0; i < document.Words.Length; i++)
+            {
+                byte[] word = BitConverter.GetBytes(document.Words[i]);
+                payload[i * 4] = word[0];
+                payload[i * 4 + 1] = word[1];
+                payload[i * 4 + 2] = word[2];
+                payload[i * 4 + 3] = word[3];
+            }
+
+            var root = new Dictionary<string, object>
+            {
+                { "schema_version", SchemaVersion },
+                { "name", document.Name ?? "" },
+                { "created_utc", document.CreatedUtc.ToUniversalTime().ToString("o") },
+                { "app_tag", document.AppTag ?? "" },
+                { "sample_rate", document.SampleRateHz },
+                { "lane_count", (long)document.LaneCount },
+                { "words_count", (long)document.Words.Length },
+                { "config", new Dictionary<string, object>(document.Config) },
+                { "checksum_fn", "fnv1a64" },
+                { "payload_checksum", Fnv1a64Hex(payload) }
+            };
+            byte[] headerBytes = new UTF8Encoding(false).GetBytes(Json.Write(root));
+
+            using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write))
+            {
+                stream.Write(Encoding.ASCII.GetBytes(Magic), 0, Magic.Length);
+                byte[] lenBytes = BitConverter.GetBytes(headerBytes.Length);
+                stream.Write(lenBytes, 0, 4);
+                stream.Write(headerBytes, 0, headerBytes.Length);
+                stream.Write(payload, 0, payload.Length);
+            }
+            MoveAtomically(path + ".tmp", path);
+        }
+
+        // ------------------------------------------------------------------
+        // Load (strict: any inconsistency throws InvalidDataException)
+        // ------------------------------------------------------------------
+        public static LaSessionDocument Load(string path)
+        {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            byte[] all = File.ReadAllBytes(path);
+
+            int lengthOffset = Magic.Length;
+            int headerOffset = Magic.Length + 4;
+            if (all.Length < headerOffset + 4)
+            {
+                throw Corrupt("file too small for header + payload");
+            }
+            if (!StartsWithMagic(all))
+            {
+                throw Corrupt("bad magic");
+            }
+
+            int headerLength = BitConverter.ToInt32(all, lengthOffset);
+            if (headerLength <= 0 || headerLength > MaxHeaderBytes)
+            {
+                throw Corrupt("implausible header length: " + headerLength);
+            }
+            long payloadLength = (long)all.Length - headerOffset - headerLength;
+            if (payloadLength < 0 || payloadLength % 4 != 0)
+            {
+                throw Corrupt("payload length is not a multiple of 4");
+            }
+            long wordsCount = payloadLength / 4;
+            if (wordsCount > MaxLaWords)
+            {
+                throw Corrupt("payload exceeds the LA session word ceiling");
+            }
+
+            string headerJson = new UTF8Encoding(false).GetString(all, headerOffset, headerLength);
+            object parsed = Json.Read(headerJson);
+            var root = parsed as Dictionary<string, object>;
+            if (root == null) throw Corrupt("header is not a JSON object");
+
+            int version = Dicts.AsInt(root, "schema_version", 0);
+            if (version != SchemaVersion)
+            {
+                throw Corrupt("Unsupported .enfla schema version: " + version + ".");
+            }
+
+            var payload = new byte[payloadLength];
+            Buffer.BlockCopy(all, headerOffset + headerLength, payload, 0, (int)payloadLength);
+            string stored = Dicts.AsString(root, "payload_checksum", "");
+            if (string.IsNullOrEmpty(stored)
+                || Dicts.AsString(root, "checksum_fn", "") != "fnv1a64")
+            {
+                throw Corrupt("checksum declaration missing");
+            }
+            if (Fnv1a64Hex(payload) != stored.ToUpperInvariant())
+            {
+                throw Corrupt("payload checksum mismatch — file is damaged");
+            }
+
+            long declared = Dicts.AsLong(root, "words_count", -1);
+            if (declared != wordsCount)
+            {
+                throw Corrupt("words_count " + declared.ToString(CultureInfo.InvariantCulture)
+                    + " does not match the payload ("
+                    + wordsCount.ToString(CultureInfo.InvariantCulture) + ")");
+            }
+            int lanes = Dicts.AsInt(root, "lane_count", 0);
+            if (lanes < 1 || lanes > Signals.LogicCapture.MaxLanes)
+            {
+                throw Corrupt("lane count must be 1.."
+                    + Signals.LogicCapture.MaxLanes + ".");
+            }
+            double rate = Dicts.AsDouble(root, "sample_rate", 0.0);
+            if (rate <= 0)
+            {
+                throw Corrupt("sample rate must be > 0.");
+            }
+
+            var words = new uint[wordsCount];
+            for (long i = 0; i < wordsCount; i++)
+            {
+                words[i] = BitConverter.ToUInt32(payload, (int)(i * 4));
+            }
+
+            var config = new Dictionary<string, object>();
+            object configRaw;
+            if (root.TryGetValue("config", out configRaw) && configRaw != null)
+            {
+                var configDict = configRaw as Dictionary<string, object>;
+                if (configDict != null)
+                {
+                    foreach (KeyValuePair<string, object> entry in configDict)
+                    {
+                        config[entry.Key] = entry.Value;
+                    }
+                }
+            }
+
+            return new LaSessionDocument
+            {
+                Name = Dicts.AsString(root, "name", ""),
+                AppTag = Dicts.AsString(root, "app_tag", ""),
+                CreatedUtc = DateTime.UtcNow,
+                SampleRateHz = rate,
+                LaneCount = lanes,
+                Words = words,
+                Config = config
+            };
+        }
+
+        // ------------------------------------------------------------------
+        // helpers (the SessionFile twins)
+        // ------------------------------------------------------------------
+        private static bool StartsWithMagic(byte[] data)
+        {
+            if (data.Length < Magic.Length) return false;
+            for (int i = 0; i < Magic.Length; i++)
+            {
+                if (data[i] != (byte)Magic[i]) return false;
+            }
+            return true;
+        }
+
+        private static string Fnv1a64Hex(byte[] data)
+        {
+            unchecked
+            {
+                ulong hash = 14695981039346656037UL;
+                for (int i = 0; i < data.Length; i++)
+                {
+                    hash ^= data[i];
+                    hash *= 1099511628211UL;
+                }
+                return hash.ToString("X16", CultureInfo.InvariantCulture);
+            }
+        }
+
+        private static void MoveAtomically(string from, string to)
+        {
+            if (File.Exists(to)) File.Delete(to);
+            File.Move(from, to);
+        }
+
+        private static Exception Corrupt(string message)
+        {
+            return new InvalidDataException("The .enfla session is corrupt: " + message);
+        }
+    }
+}

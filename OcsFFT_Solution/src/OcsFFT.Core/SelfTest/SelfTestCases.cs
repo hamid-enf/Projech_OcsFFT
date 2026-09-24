@@ -17986,6 +17986,355 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R180 (the micro-closures): THE TRIGGER COUPLING - the noise/HF
+    // reject modes the A-row union list named and the R176 scan recorded
+    // as the honest micro-gap. The mirror (mirror_r180.py, 26/26, green
+    // BEFORE any C#) pinned all four rules - and caught three of its own
+    // golden bugs on the way (the AC level that landed above the signal,
+    // and two noise scenarios that armed the hysteresis from the
+    // baseline: the honest machine ignores hair crossings until a deep
+    // excursion arms it).
+    // ====================================================================
+
+    internal static class TriggerCouplingTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The trigger coupling - noise/HF reject (R180)");
+
+            // ---- DC: the classic rule, unchanged -------------------------
+            double[] square = { 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0 };
+            SelfTest.Check(EdgeTrigger.Find(square, 1, 0.5, TriggerEdge.Rising) == 2
+                && EdgeTrigger.Find(square, 1, 0.5, TriggerEdge.Falling) == 4,
+                "coupling DC: the classic first-crossing rule (rising 2, falling 4) - unchanged");
+
+            // ---- AC: the level re-referenced by the capture mean ---------
+            // mean = 18/7 = 2.571; effective level 0.2 + 2.571 = 2.771
+            double[] offsetSquare = { 2.0, 2.0, 3.0, 3.0, 2.0, 3.0, 3.0 };
+            SelfTest.Check(
+                EdgeTrigger.Find(offsetSquare, 1, 0.2, TriggerEdge.Rising,
+                    TriggerCoupling.AC, 0.05, 2) == 2
+                && EdgeTrigger.Find(offsetSquare, 1, 0.2, TriggerEdge.Rising) == -1,
+                "coupling AC: the whole-capture mean shifts the effective level (2.771 finds the edge at 2; DC at 0.2 finds nothing)");
+
+            // ---- NoiseReject: the armed hysteresis ------------------------
+            double[] noisy = { 0.6, 0.48, 0.52, 0.48, 0.52, 0.0, 1.0, 1.0 };
+            SelfTest.Check(
+                EdgeTrigger.Find(noisy, 1, 0.5, TriggerEdge.Rising,
+                    TriggerCoupling.NoiseReject, 0.05, 2) == 6
+                && EdgeTrigger.Find(noisy, 1, 0.5, TriggerEdge.Rising) == 2,
+                "coupling noise reject: hair crossings that never leave the band cannot ARM the trigger - the deep excursion arms it and the real edge fires at 6 (DC fires the hair at 2)");
+
+            double[] wiggleOnly = { 0.6, 0.48, 0.52, 0.48, 0.52, 0.48 };
+            SelfTest.Check(EdgeTrigger.Find(wiggleOnly, 1, 0.5, TriggerEdge.Rising,
+                    TriggerCoupling.NoiseReject, 0.05, 2) == -1,
+                "coupling noise reject: a wiggle-only signal stays silent forever");
+
+            double[] noisyFall = { 0.4, 0.52, 0.48, 0.52, 0.48, 1.0, 0.0, 0.0 };
+            SelfTest.Check(
+                EdgeTrigger.Find(noisyFall, 1, 0.5, TriggerEdge.Falling,
+                    TriggerCoupling.NoiseReject, 0.05, 2) == 6
+                && EdgeTrigger.Find(noisyFall, 1, 0.5, TriggerEdge.Falling) == 2,
+                "coupling noise reject: the falling mirror (armed by the deep high, fires at 6)");
+
+            // ---- HfReject: the sustained crossing ------------------------
+            double[] glitchy = { 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 };
+            SelfTest.Check(
+                EdgeTrigger.Find(glitchy, 1, 0.5, TriggerEdge.Rising,
+                    TriggerCoupling.HfReject, 0.05, 2) == 5
+                && EdgeTrigger.Find(glitchy, 1, 0.5, TriggerEdge.Rising) == 2,
+                "coupling HF reject: a one-sample glitch never fires - the sustained edge fires at 5 (DC fires the glitch itself at 2)");
+
+            double[] tailGlitch = { 0.0, 0.0, 0.0, 1.0 };
+            SelfTest.Check(EdgeTrigger.Find(tailGlitch, 1, 0.5, TriggerEdge.Rising,
+                    TriggerCoupling.HfReject, 0.05, 2) == -1,
+                "coupling HF reject: a glitch at the tail (no room to sustain) never fires");
+
+            double[] fallGlitchy = { 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0 };
+            SelfTest.Check(EdgeTrigger.Find(fallGlitchy, 1, 0.5, TriggerEdge.Falling,
+                    TriggerCoupling.HfReject, 0.05, 2) == 5,
+                "coupling HF reject: the falling mirror");
+
+            // ---- ONE engine: the stream == the array ---------------------
+            SelfTest.Check(StreamFirstHit(noisy, 0.5, TriggerEdge.Rising,
+                    TriggerCoupling.NoiseReject, 0.05, 2) == 6
+                && StreamFirstHit(glitchy, 0.5, TriggerEdge.Rising,
+                    TriggerCoupling.HfReject, 0.05, 2) == 5
+                && StreamFirstHit(square, 0.5, TriggerEdge.Rising,
+                    TriggerCoupling.DC, 0.05, 2) == 2,
+                "coupling one engine: EdgeStreamTrigger (the live/file paths) and the array Find give the SAME indices for every mode - the HF candidate fires late but reports the crossing");
+
+            // ---- the honest refusals --------------------------------------
+            int refusals = 0;
+            try { new CoupledEdgeDetector(0.5, TriggerEdge.Rising, TriggerCoupling.AC, 0.05, 2); }
+            catch (ArgumentException) { refusals++; }
+            try { new CoupledEdgeDetector(0.5, TriggerEdge.Rising, TriggerCoupling.NoiseReject, 0.0, 2); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            try { new CoupledEdgeDetector(0.5, TriggerEdge.Rising, TriggerCoupling.HfReject, 0.05, 0); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            SelfTest.Check(refusals == 3,
+                "coupling refusals: AC on a stream (no whole-capture mean), a zero band, a zero width - three loud refusals");
+
+            // ---- the Both edge with noise reject ---------------------------
+            double[] bothWiggle = { 0.6, 0.52, 0.48, 0.52, 0.48, 0.0, 1.0, 0.0 };
+            SelfTest.Check(EdgeTrigger.Find(bothWiggle, 1, 0.5, TriggerEdge.Both,
+                    TriggerCoupling.NoiseReject, 0.05, 2) == 6,
+                "coupling noise reject (both edges): either side's deep excursion arms its own machine - the first armed crossing fires",
+                EdgeTrigger.Find(bothWiggle, 1, 0.5, TriggerEdge.Both,
+                    TriggerCoupling.NoiseReject, 0.05, 2).ToString(
+                        CultureInfo.InvariantCulture));
+        }
+
+        private static long StreamFirstHit(double[] samples, double level,
+            TriggerEdge edge, TriggerCoupling coupling, double band, int stable)
+        {
+            var trigger = new EdgeStreamTrigger(level, edge, coupling, band, stable);
+            for (int i = 0; i < samples.Length; i++)
+            {
+                long hit = trigger.Feed(i, samples[i]);
+                if (hit >= 0) return hit;
+            }
+            return -1;
+        }
+    }
+
+    // ====================================================================
+    // R180 (the micro-closures): THE LA SESSION (.enfla) - the L9 round
+    // trip the logic analyzer lacked (VCD export existed, no restore).
+    // The .enfsession house style, digital edition: magic ENFLAS01, JSON
+    // header, uint32 LE words payload, fnv1a64 integrity, strict loads.
+    // The mirror (mirror_r180.py) pinned the format goldens BEFORE the C#.
+    // ====================================================================
+
+    internal static class LaSessionFileTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The LA session container (L9/R180)");
+            string dir = Path.Combine(Path.GetTempPath(), "enfla-selftest-" +
+                Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                // ---- the round trip --------------------------------------
+                string path = Path.Combine(dir, "uart.enfla");
+                uint[] words = { 0x00000003, 0xFF00FF00, 0, 1, 2, 3 };
+                var document = new LaSessionDocument
+                {
+                    Name = "uart-demo",
+                    AppTag = "selftest",
+                    SampleRateHz = 1e6,
+                    LaneCount = LogicCapture.MaxLanes,
+                    Words = words
+                };
+                document.Config["decoder"] = 1L;
+                document.Config["baud"] = "115200";
+                LaSessionFile.Save(path, document);
+                LaSessionDocument loaded = LaSessionFile.Load(path);
+                SelfTest.Check(loaded.Words.Length == words.Length
+                    && loaded.Words[0] == 0x00000003 && loaded.Words[1] == 0xFF00FF00
+                    && loaded.Words[5] == 3
+                    && loaded.SampleRateHz == 1e6
+                    && loaded.LaneCount == LogicCapture.MaxLanes
+                    && loaded.Name == "uart-demo",
+                    "la session round trip: the words verbatim, the rate, the lanes, the name",
+                    loaded.Words.Length.ToString(CultureInfo.InvariantCulture) + " words");
+
+                object decoder;
+                object baud;
+                SelfTest.Check(loaded.Config.TryGetValue("decoder", out decoder)
+                    && decoder is long && (long)decoder == 1L
+                    && loaded.Config.TryGetValue("baud", out baud)
+                    && baud is string && (string)baud == "115200",
+                    "la session round trip: the opaque config survives (Core carries, the App interprets)");
+
+                // ---- the layout (the container bytes) ---------------------
+                byte[] all = File.ReadAllBytes(path);
+                byte[] magic = { (byte)'E', (byte)'N', (byte)'F', (byte)'L',
+                    (byte)'A', (byte)'S', (byte)'0', (byte)'1' };
+                bool magicOk = true;
+                for (int i = 0; i < 8; i++)
+                {
+                    if (all[i] != magic[i]) magicOk = false;
+                }
+                byte[] tail = new byte[24];
+                Buffer.BlockCopy(all, all.Length - 24, tail, 0, 24);
+                bool tailOk = tail[0] == 3 && tail[1] == 0 && tail[2] == 0 && tail[3] == 0
+                    && tail[4] == 0 && tail[5] == 0xFF && tail[6] == 0xFF && tail[7] == 0x00;
+                SelfTest.Check(magicOk && tailOk,
+                    "la session layout: the ENFLAS01 magic and the uint32 LITTLE-ENDIAN words payload (0xFF00FF00 -> 00 FF FF 00)");
+
+                // ---- a flipped payload byte refuses ------------------------
+                byte[] broken = (byte[])all.Clone();
+                broken[broken.Length - 1] ^= 0xFF;
+                string brokenPath = Path.Combine(dir, "broken.enfla");
+                File.WriteAllBytes(brokenPath, broken);
+                SelfTest.Check(RefusesToLoad(brokenPath, "checksum"),
+                    "la session integrity: one flipped payload byte -> InvalidDataException (the fnv1a64 checksum catches it)");
+
+                // ---- bad magic refuses --------------------------------------
+                byte[] badMagic = (byte[])all.Clone();
+                badMagic[7] = (byte)'9';
+                string badMagicPath = Path.Combine(dir, "badmagic.enfla");
+                File.WriteAllBytes(badMagicPath, badMagic);
+                SelfTest.Check(RefusesToLoad(badMagicPath, "magic"),
+                    "la session integrity: bad magic refuses loudly");
+
+                // ---- a words_count lie refuses -------------------------------
+                SelfTest.Check(LyingCountRefuses(path, dir),
+                    "la session integrity: a header words_count that disagrees with the payload refuses (never a partial restore)");
+
+                // ---- the save-time refusals ----------------------------------
+                int refusals = 0;
+                try
+                {
+                    LaSessionFile.Save(Path.Combine(dir, "empty.enfla"),
+                        new LaSessionDocument { SampleRateHz = 1e6, LaneCount = 16, Words = new uint[0] });
+                }
+                catch (ArgumentException) { refusals++; }
+                try
+                {
+                    LaSessionFile.Save(Path.Combine(dir, "lanes.enfla"),
+                        new LaSessionDocument { SampleRateHz = 1e6, LaneCount = 0, Words = new uint[] { 1 } });
+                }
+                catch (ArgumentException) { refusals++; }
+                try
+                {
+                    LaSessionFile.Save(Path.Combine(dir, "rate.enfla"),
+                        new LaSessionDocument { SampleRateHz = 0.0, LaneCount = 16, Words = new uint[] { 1 } });
+                }
+                catch (ArgumentException) { refusals++; }
+                SelfTest.Check(refusals == 3,
+                    "la session save refusals: empty words, lane count 0, sample rate 0 - refused at save, never written");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        private static bool RefusesToLoad(string path, string needle)
+        {
+            try
+            {
+                LaSessionFile.Load(path);
+                return false;
+            }
+            catch (InvalidDataException ex)
+            {
+                return ex.Message != null && ex.Message.ToLowerInvariant().Contains(needle);
+            }
+        }
+
+        private static bool LyingCountRefuses(string path, string dir)
+        {
+            // rebuild the file with words_count + 1 (recompute the header
+            // length; the checksum stays valid - only the count lies). The
+            // header is re-written through the SAME Json engine the saver
+            // used - format-proof, never a string-replace gamble.
+            byte[] all = File.ReadAllBytes(path);
+            int headerLength = BitConverter.ToInt32(all, 8);
+            string json = System.Text.Encoding.UTF8.GetString(all, 12, headerLength);
+            var root = (Dictionary<string, object>)Json.Read(json);
+            root["words_count"] = 7L;
+            byte[] newHeader = System.Text.Encoding.UTF8.GetBytes(Json.Write(root));
+            var rebuilt = new byte[12 + newHeader.Length + all.Length - 12 - headerLength];
+            Buffer.BlockCopy(all, 0, rebuilt, 0, 8);
+            Buffer.BlockCopy(BitConverter.GetBytes(newHeader.Length), 0, rebuilt, 8, 4);
+            Buffer.BlockCopy(newHeader, 0, rebuilt, 12, newHeader.Length);
+            Buffer.BlockCopy(all, 12 + headerLength, rebuilt, 12 + newHeader.Length,
+                all.Length - 12 - headerLength);
+            string liar = Path.Combine(dir, "liar.enfla");
+            File.WriteAllBytes(liar, rebuilt);
+            return RefusesToLoad(liar, "does not match");
+        }
+    }
+
+    // ====================================================================
+    // R180 (the micro-closures): THE DOCK LAYOUT STORE - cross-session
+    // persistence for the DetachableHost (layout.json). LENIENT by
+    // design: a corrupt or wrong-schema file yields empty defaults (a
+    // broken layout must never block startup); malformed entries drop
+    // while healthy ones survive; saves refuse unusable ids and
+    // non-finite bounds loudly.
+    // ====================================================================
+
+    internal static class DockLayoutTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The dock layout store (R180)");
+            string dir = Path.Combine(Path.GetTempPath(), "layout-selftest-" +
+                Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string path = Path.Combine(dir, "layout.json");
+
+                // ---- the round trip ---------------------------------------
+                var entries = new Dictionary<string, DockLayoutEntry>();
+                entries["fft/waveform"] = new DockLayoutEntry
+                {
+                    Floating = true, Left = 100.5, Top = 80.25, Width = 900.0, Height = 600.0
+                };
+                entries["scope/xy"] = new DockLayoutEntry { Floating = false };
+                DockLayoutStore.Save(path, entries);
+                Dictionary<string, DockLayoutEntry> loaded = DockLayoutStore.Load(path);
+                SelfTest.Check(loaded.Count == 2
+                    && loaded.ContainsKey("fft/waveform") && loaded.ContainsKey("scope/xy")
+                    && loaded["fft/waveform"].Floating
+                    && loaded["fft/waveform"].Left == 100.5
+                    && loaded["fft/waveform"].Top == 80.25
+                    && loaded["fft/waveform"].Width == 900.0
+                    && loaded["fft/waveform"].Height == 600.0
+                    && !loaded["scope/xy"].Floating,
+                    "layout round trip: both hosts, the floating flags and every bound exact");
+
+                // ---- corrupt file -> empty defaults -------------------------
+                File.WriteAllText(path, "{ this is not json");
+                SelfTest.Check(DockLayoutStore.Load(path).Count == 0,
+                    "layout lenience: a corrupt file yields EMPTY defaults - never an exception, never a startup blocker");
+
+                // ---- wrong schema -> empty defaults --------------------------
+                File.WriteAllText(path, "{\"schema_version\":99,\"hosts\":{}}");
+                SelfTest.Check(DockLayoutStore.Load(path).Count == 0,
+                    "layout lenience: a wrong schema yields empty defaults");
+
+                // ---- a malformed entry drops, the healthy one survives --------
+                File.WriteAllText(path, "{\"schema_version\":1,\"hosts\":{"
+                    + "\"bad\":{\"floating\":\"yes\",\"left\":0},"
+                    + "\"good\":{\"floating\":false,\"left\":1,\"top\":2,\"width\":3,\"height\":4}}}");
+                Dictionary<string, DockLayoutEntry> mixed = DockLayoutStore.Load(path);
+                SelfTest.Check(mixed.Count == 1 && mixed.ContainsKey("good")
+                    && mixed["good"].Width == 3.0 && !mixed["good"].Floating,
+                    "layout lenience: a malformed entry is dropped while the healthy one survives");
+
+                // ---- a missing file -> empty -----------------------------------
+                SelfTest.Check(DockLayoutStore.Load(Path.Combine(dir, "nope.json")).Count == 0,
+                    "layout lenience: a missing file yields empty defaults");
+
+                // ---- the save-time refusals -------------------------------------
+                int refusals = 0;
+                var bad = new Dictionary<string, DockLayoutEntry>();
+                bad[""] = new DockLayoutEntry();
+                try { DockLayoutStore.Save(path, bad); } catch (ArgumentException) { refusals++; }
+                var nullEntry = new Dictionary<string, DockLayoutEntry>();
+                nullEntry["x"] = null;
+                try { DockLayoutStore.Save(path, nullEntry); } catch (ArgumentException) { refusals++; }
+                var nan = new Dictionary<string, DockLayoutEntry>();
+                nan["x"] = new DockLayoutEntry { Left = double.NaN };
+                try { DockLayoutStore.Save(path, nan); } catch (ArgumentException) { refusals++; }
+                SelfTest.Check(refusals == 3,
+                    "layout save refusals: an empty id, a null entry, a NaN bound - refused loudly (the store never writes garbage)");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+    }
+
+    // ====================================================================
     // E4.7 (R179): XMODEM - THE CONSOLE FILE TRANSFER (C4). The mirror
     // (mirror_r179.py, 49/49, written and green BEFORE any C#) pinned
     // the whole protocol: the CRC-16/XMODEM maths (poly 0x1021 init 0 -

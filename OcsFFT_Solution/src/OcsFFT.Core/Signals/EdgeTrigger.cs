@@ -11,6 +11,25 @@
 // Threshold semantics (documented, scope-standard): a rising edge is
 // previous < level AND current >= level; falling is the mirror image.
 // The sample exactly AT the level belongs to the high side.
+//
+// R180 (the micro-closures): TRIGGER COUPLING — the noise/HF-reject
+// modes the A-row union list named and the R176 scan recorded as the
+// honest micro-gap. Four modes on the same edge rule:
+//   DC          the classic rule above (unchanged, the default);
+//   AC          the level re-referenced by the WHOLE capture's mean
+//               (the finite-array approximation of AC coupling — the
+//               mean is only knowable on a finite window, so AC is the
+//               array Find only; the live stream ctor REFUSES it);
+//   NoiseReject the ARMED HYSTERESIS state machine: armed only by an
+//               excursion at least `band` beyond the level on the start
+//               side, fired by the first reach of the level while
+//               armed, disarmed until re-armed — hair-crossing wiggles
+//               that never leave the band cannot arm the trigger and
+//               never fire;
+//   HfReject    the SUSTAINED CROSSING: a rising crossing at i fires
+//               only when the low run ending at i-1 and the high run
+//               starting at i are each at least `stableSamples` long —
+//               a narrow glitch never fires, on either side.
 // =====================================================================
 
 using System;
@@ -68,6 +87,255 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             return -1;
+        }
+
+        /// <summary>
+        /// R180: the coupled Find. DC = the classic rule; AC = the level
+        /// re-referenced by the whole capture's mean (finite arrays only);
+        /// NoiseReject / HfReject run the CoupledEdgeDetector state machine
+        /// over the window and return its first hit. band is the hysteresis
+        /// in volts (> 0); stableSamples is the sustained width (>= 1).
+        /// </summary>
+        public static int Find(double[] samples, int fromIndex, double level,
+            TriggerEdge edge, TriggerCoupling coupling, double band, int stableSamples)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (band <= 0) throw new ArgumentOutOfRangeException("band",
+                "The coupling hysteresis band must be > 0.");
+            if (stableSamples < 1) throw new ArgumentOutOfRangeException("stableSamples",
+                "The sustained width must be >= 1 sample.");
+            switch (coupling)
+            {
+                case TriggerCoupling.DC:
+                    return Find(samples, fromIndex, level, edge);
+                case TriggerCoupling.AC:
+                    double sum = 0;
+                    for (int i = 0; i < samples.Length; i++) sum += samples[i];
+                    double mean = samples.Length == 0 ? 0.0 : sum / samples.Length;
+                    return Find(samples, fromIndex, level + mean, edge);
+                case TriggerCoupling.NoiseReject:
+                case TriggerCoupling.HfReject:
+                {
+                    var detector = new CoupledEdgeDetector(level, edge, coupling,
+                        band, stableSamples);
+                    if (fromIndex < 1) fromIndex = 1;
+                    // prime with the sample BEFORE the window: the first
+                    // Feed only arms the run state (it can never fire)
+                    detector.Feed(fromIndex - 1, samples[fromIndex - 1]);
+                    for (int i = fromIndex; i < samples.Length; i++)
+                    {
+                        long hit = detector.Feed(i, samples[i]);
+                        if (hit >= 0)
+                        {
+                            // the CROSSING index (HfReject fires late but
+                            // reports the candidate - array == stream)
+                            return (int)hit;
+                        }
+                    }
+                    return -1;
+                }
+                default:
+                    throw new ArgumentOutOfRangeException("coupling",
+                        "Unknown trigger coupling: " + coupling + ".");
+            }
+        }
+    }
+
+    /// <summary>R180: the trigger coupling mode (the A-row's noise/HF
+    /// reject). AC needs the whole capture — the finite-array Find only;
+    /// the live stream ctor refuses it honestly.</summary>
+    public enum TriggerCoupling
+    {
+        /// <summary>The classic rule (default).</summary>
+        DC = 0,
+        /// <summary>The level re-referenced by the capture mean.</summary>
+        AC = 1,
+        /// <summary>Armed hysteresis (the band).</summary>
+        NoiseReject = 2,
+        /// <summary>Sustained crossing (the stable width).</summary>
+        HfReject = 3
+    }
+
+    /// <summary>R180: the stateful coupling engine — one instance per
+    /// stream, Feed(sample) returns the firing index or -1. The same
+    /// machine serves the array Find and EdgeStreamTrigger (ONE engine,
+    /// never two truths). AC is refused at construction (a stream cannot
+    /// know the whole-capture mean). HfReject CANNOT look forward on a
+    /// stream: a crossing becomes a CANDIDATE that is confirmed only
+    /// after the near-side run reaches the stable width — it then
+    /// reports the CROSSING index (the same answer the forward-looking
+    /// array rule gives), and a candidate broken early was a glitch:
+    /// dropped, never fired.</summary>
+    public sealed class CoupledEdgeDetector
+    {
+        private readonly double _level;
+        private readonly TriggerEdge _edge;
+        private readonly TriggerCoupling _coupling;
+        private readonly double _band;
+        private readonly int _stableSamples;
+        private bool _hasPrev;
+        private double _prev;
+        private bool _armedRise;      // NoiseReject (rising side)
+        private bool _armedFall;      // NoiseReject (falling side)
+        private double _runSide;      // HfReject: 1.0 high side, 0.0 low
+        private int _runLength;       // HfReject: consecutive run length
+        private long _candidate;      // HfReject: the crossing index, -1 none
+        private int _nearRun;         // HfReject: the candidate's near run
+
+        public CoupledEdgeDetector(double level, TriggerEdge edge,
+            TriggerCoupling coupling, double band, int stableSamples)
+        {
+            if (band <= 0) throw new ArgumentOutOfRangeException("band",
+                "The coupling hysteresis band must be > 0.");
+            if (stableSamples < 1) throw new ArgumentOutOfRangeException("stableSamples",
+                "The sustained width must be >= 1 sample.");
+            if (coupling == TriggerCoupling.AC)
+            {
+                throw new ArgumentException("AC trigger coupling needs the "
+                    + "whole capture's mean - it exists on the finite-array "
+                    + "Find only, never on a live stream.");
+            }
+            if (coupling != TriggerCoupling.NoiseReject
+                && coupling != TriggerCoupling.HfReject
+                && coupling != TriggerCoupling.DC)
+            {
+                throw new ArgumentOutOfRangeException("coupling",
+                    "Unknown trigger coupling: " + coupling + ".");
+            }
+            _level = level;
+            _edge = edge;
+            _coupling = coupling;
+            _band = band;
+            _stableSamples = stableSamples;
+            _candidate = -1;
+        }
+
+        /// <summary>Feed one sample; the firing (crossing) index, or -1.</summary>
+        public long Feed(long index, double sample)
+        {
+            long result = -1;
+            if (!_hasPrev)
+            {
+                // the priming sample: arm the run state only
+                _runSide = sample >= _level ? 1.0 : 0.0;
+                _runLength = 1;
+            }
+            else
+            {
+                if (_coupling == TriggerCoupling.NoiseReject)
+                {
+                    if (FeedNoise(sample)) result = index;
+                }
+                else if (_coupling == TriggerCoupling.HfReject)
+                {
+                    result = FeedSustained(index, sample);
+                }
+                else if (EdgeTrigger.IsCrossing(_prev, sample, _level, _edge))
+                {
+                    result = index;      // DC on the stream path
+                }
+                TrackRun(sample);
+            }
+            _prev = sample;
+            _hasPrev = true;
+            if (result >= 0)
+            {
+                Reset();
+            }
+            return result;
+        }
+
+        /// <summary>Back to the newborn state (after a fire).</summary>
+        public void Reset()
+        {
+            _hasPrev = false;
+            _prev = 0;
+            _armedRise = false;
+            _armedFall = false;
+            _runLength = 0;
+            _candidate = -1;
+            _nearRun = 0;
+        }
+
+        // ---- NoiseReject: the armed hysteresis -----------------------
+        // ARMED only by an excursion at least `band` beyond the level on
+        // the start side (rising arms on <= level-band, falling on >=
+        // level+band); FIRES at the first reach of the level while armed
+        // and the previous on the start side; DISARMS after firing. A
+        // wiggle that never leaves the band cannot arm the trigger.
+        private long FeedNoise(double sample)
+        {
+            if (_edge != TriggerEdge.Falling)
+            {
+                if (sample <= _level - _band) _armedRise = true;
+                else if (_armedRise && sample >= _level && _prev < _level) return 1;
+            }
+            if (_edge != TriggerEdge.Rising)
+            {
+                if (sample >= _level + _band) _armedFall = true;
+                else if (_armedFall && sample < _level && _prev >= _level) return 1;
+            }
+            return -1;
+        }
+
+        // ---- HfReject: the sustained crossing ------------------------
+        // A crossing is a CANDIDATE only when the far-side run that just
+        // ended was at least _stableSamples long; the candidate is
+        // CONFIRMED once its near-side run reaches _stableSamples (the
+        // crossing index is reported); a candidate broken before that
+        // was a glitch - dropped, and the breaking sample may open a new
+        // candidate (its far run is the run that just ended).
+        private long FeedSustained(long index, double sample)
+        {
+            // an open candidate: grow or break it
+            if (_candidate >= 0)
+            {
+                double side = sample >= _level ? 1.0 : 0.0;
+                if (side == _runSide)
+                {
+                    _nearRun++;
+                    if (_nearRun >= _stableSamples)
+                    {
+                        return _candidate;      // confirmed - report the crossing
+                    }
+                    return -1;
+                }
+                // broken: a glitch - drop it and fall through to judge
+                // the breaking sample as a fresh crossing
+                _candidate = -1;
+                _nearRun = 0;
+            }
+            if (!EdgeTrigger.IsCrossing(_prev, sample, _level, _edge))
+            {
+                return -1;
+            }
+            bool nowHigh = sample >= _level;
+            bool farWasHigh = !nowHigh;
+            int farRun = _runSide == (farWasHigh ? 1.0 : 0.0) ? _runLength : 0;
+            if (farRun >= _stableSamples)
+            {
+                _candidate = index;
+                _nearRun = 1;
+                if (_nearRun >= _stableSamples)
+                {
+                    return _candidate;          // stableSamples == 1: immediate
+                }
+            }
+            return -1;
+        }
+
+        private void TrackRun(double sample)
+        {
+            double side = sample >= _level ? 1.0 : 0.0;
+            if (side == _runSide)
+            {
+                _runLength++;
+            }
+            else
+            {
+                _runSide = side;
+                _runLength = 1;
+            }
         }
     }
 }

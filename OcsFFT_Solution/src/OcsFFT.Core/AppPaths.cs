@@ -46,6 +46,13 @@ namespace Enf.OcsFFT.Core
             return Path.Combine(AppDataDir(), "config.json.bak");
         }
 
+        /// <summary>R180: the cross-session dock layout (hostId -> the
+        /// floating state + window bounds).</summary>
+        public static string LayoutFile()
+        {
+            return Path.Combine(AppDataDir(), "layout.json");
+        }
+
         public static string LogDir()
         {
             return Path.Combine(AppDataDir(), "logs");

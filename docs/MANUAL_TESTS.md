@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R179 (E4.7 the console tail — XMODEM C4 + expect-macros C3)
+## Current card — R180 (the micro-closures — LA session · trigger coupling · layout persistence)
+
+Prereq: the Workbench. Three honest gaps from the R176 scan closed in one round; the engines are machine-verified headless (24 new checks), the card verifies the UI flow.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **2106/0**" (24 new checks: 11 trigger-coupling — the four rules + one-engine stream/array + the refusals; 7 LA session — round trip, layout bytes, checksum/magic/count refusals; 6 dock layout — round trip + lenience + save refusals) |
+| 2 | Logic Analyzer → Source **UART demo** → depth 10,000 → **Capture** → **Decode** → **Save session…** | Hint: "Session saved — … (10,000 samples, the capture + the decoder setup)" |
+| 3 | **Clear** → the lanes empty → **Open session…** → pick the .enfla | The lanes, the per-lane stats AND the decoder setup come back (hint: "Session loaded — … the decoder setup restored. Decode runs on demand."); pressing **Decode** reproduces the same rows |
+| 4 | Open the .enfla in a hex editor → flip one payload byte → **Open session…** | A loud "Cannot open the session: The .enfla session is corrupt: payload checksum mismatch — file is damaged" — nothing half-loaded |
+| 5 | Oscilloscope → load a capture file (or Single) → Trigger **Edge**, Coupling **Noise rej**, band 0.05 → the trigger-aligned view | The alignment rides the armed-hysteresis edge (hair crossings near the level never fire); switch to **HF rej** width 2 — narrow glitches never move the alignment |
+| 6 | Trigger **Edge**, Coupling **AC** → **Run** (live) | The honest refusal: "AC trigger coupling needs the whole capture's mean — file replay only" — the run does not start (a live stream cannot know the mean; the FILE path applies it) |
+| 7 | FFT Analyzer → detach the waveform chart (⤢) → move/resize the floating window → close the app → reopen | The waveform window comes back FLOATING at the same place/size (layout.json); dock it back (✕) → close + reopen → it stays docked |
+
+## Previous card — R179 (E4.7 the console tail — XMODEM C4 + expect-macros C3)
 
 Prereq: the serial console (a COM port). The XMODEM engines and the macro layer are machine-verified headless (25 new checks); the card verifies the UI flow against a REAL counterpart — a null-modem pair to another PC running any terminal with XMODEM (Tera Term, ExtraPuTTY, minicom+sx…), or a bootloader/STM32 flasher that speaks XMODEM.
 

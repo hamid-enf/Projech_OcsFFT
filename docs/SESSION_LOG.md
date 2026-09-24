@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.270 — 2026-09-24 — "R180: three small honest gaps"
+
+**The round (R180 — the micro-closures, the scan's Tier-1 item 4):** (1) the LA session .enfla container — the .enfsession house style, digital edition (ENFLAS01, uint32 LE words, fnv1a64, strict loads, the opaque config dictionary) + the Save/Open session UI beside the VCD export; (2) the trigger coupling — DC/AC/NoiseReject/HfReject on the edge family, ONE stateful engine (CoupledEdgeDetector) serving the array Find and EdgeStreamTrigger alike; the HF candidate fires late but reports the crossing index; AC exists on finite files only (the live stream and the lazy big-capture path both refuse it loudly); (3) the dock layout persistence — DockLayoutStore (layout.json, lenient by design) + DetachableHost.HostId with restore-on-load and persist-on-every-change; the FFT waveform host wired as the first deployment.
+
+**Mirror-first (26/26, BEFORE any C#):** the Python port pinned the container format and all four coupling rules — and caught three of its own golden bugs: the AC level that landed above the signal's maximum, and two noise-reject scenarios whose baselines ARMED the hysteresis (the honest machine ignores hair crossings until a deep excursion arms it — the scenarios were rebuilt to start above the level). The mirror also caught a design subtlety the C# then inherited honestly: HF reject on a stream cannot look forward — the delayed-candidate pattern with the crossing index reported at confirm time.
+
+**A test hardening on review:** the words_count-lie test originally string-replaced the JSON header (a format gamble on Json.Write's spacing) — rebuilt through the SAME Json engine the saver used, format-proof.
+
+**Battery:** static_checks **48/48** · struct_scan 214 (+2) · mirror_r180 26/26 · verify71 green (tag -> R180). Sites +24, expected **2106/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) and reports — expected 2106/0 — then the R180 card (docs/MANUAL_TESTS.md: the LA session round trip, the coupling on a file, the AC live refusal, the FFT detach persistence). The Tier-1 queue is complete — the next round is ENF's call (the parked tail or product polish).
+
+---
+
 ## Session 3.269 — 2026-09-24 — "R179 confirmed: the console speaks files"
 
 **ENF's machine:** **2082/0** — the expected count first try after the R179b fix. R179 stands delivered and machine-tested: XMODEM in both directions over the console (the exclusive raw tap, the transfer dock) and the expect-macros (capture/substitute/text-assert). The round's ledger: two catches (#33 the ternary -> guard #46 was R178a; this round #34 the report rows -> #47, #35 the missing resend -> #48), all closed.

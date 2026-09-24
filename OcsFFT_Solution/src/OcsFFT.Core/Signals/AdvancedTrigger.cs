@@ -362,6 +362,7 @@ namespace Enf.OcsFFT.Core.Signals
     {
         private readonly double _level;
         private readonly TriggerEdge _edge;
+        private readonly CoupledEdgeDetector _coupled;   // null = the classic DC path
         private bool _hasPrev;
         private double _prev;
 
@@ -371,14 +372,30 @@ namespace Enf.OcsFFT.Core.Signals
             _edge = edge;
         }
 
+        /// <summary>R180: the coupling ctor — DC/NoiseReject/HfReject ride
+        /// the CoupledEdgeDetector (ONE engine with the array Find); AC is
+        /// refused by the detector (a stream cannot know the capture
+        /// mean — the finite-array Find only).</summary>
+        public EdgeStreamTrigger(double level, TriggerEdge edge,
+            TriggerCoupling coupling, double band, int stableSamples)
+            : this(level, edge)
+        {
+            _coupled = new CoupledEdgeDetector(level, edge, coupling, band, stableSamples);
+        }
+
         public void Reset()
         {
             _hasPrev = false;
             _prev = 0;
+            if (_coupled != null) _coupled.Reset();
         }
 
         public long Feed(long index, double sample)
         {
+            if (_coupled != null)
+            {
+                return _coupled.Feed(index, sample);
+            }
             long result = -1;
             if (_hasPrev && EdgeTrigger.IsCrossing(_prev, sample, _level, _edge))
             {

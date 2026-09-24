@@ -141,6 +141,9 @@ namespace Enf.OcsFFT.App.Views
         private int _trigChannel;
         private double _trigLevel;
         private TriggerEdge _trigEdge;
+        private TriggerCoupling _trigCoupling;      // R180: DC/AC/Noise/HF
+        private double _trigBand = 0.05;            // R180: the noise-reject band (V)
+        private int _trigStable = 2;                // R180: the HF-reject width (samples)
         // Stage 4.3 advanced trigger config; R171 (E4.7): the family
         // catalog now rides the unified R152-R170 engine (WaveformRuleStream
         // / SequenceTrigger / EventCountTrigger). The Window band trigger
@@ -937,6 +940,31 @@ namespace Enf.OcsFFT.App.Views
             }
             int edgeIndex = TrigEdgeCombo.SelectedIndex;
             _trigEdge = edgeIndex == 1 ? TriggerEdge.Falling : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
+            // R180: the coupling (the Edge family only) + the reject knob
+            int couplingIndex = Math.Max(0, TrigCouplingCombo.SelectedIndex);
+            _trigCoupling = couplingIndex == 1 ? TriggerCoupling.AC
+                : couplingIndex == 2 ? TriggerCoupling.NoiseReject
+                : couplingIndex == 3 ? TriggerCoupling.HfReject
+                : TriggerCoupling.DC;
+            UpdateCouplingUnit();
+            if (_trigType == 0 && _trigCoupling == TriggerCoupling.AC)
+            {
+                // honest refusal: a live stream cannot know the capture mean
+                ConfigHint.Text = "AC trigger coupling needs the whole capture's mean — file replay only (the finite-array Find).";
+                return;
+            }
+            if (_trigType == 0 && _trigCoupling == TriggerCoupling.NoiseReject)
+            {
+                _trigBand = Parse(TrigRejectBox.Text, 0.05, ref error, "noise-reject band");
+                if (error == null && _trigBand <= 0)
+                {
+                    error = "noise-reject band must be > 0";
+                }
+            }
+            if (_trigType == 0 && _trigCoupling == TriggerCoupling.HfReject)
+            {
+                _trigStable = ParseInt(TrigRejectBox.Text, 2, 1, 1000000, ref error, "HF-reject width");
+            }
             if (_trigType == 1)
             {
                 _pulseMin = Parse(PulseMinBox.Text, 0.0001, ref error, "pulse width");
@@ -1123,7 +1151,20 @@ namespace Enf.OcsFFT.App.Views
                 TriggeredCaptureResult result = null;
                 try
                 {
-                    if (_trigType == 0)
+                    if (_trigType == 0 && _trigCoupling != TriggerCoupling.DC)
+                    {
+                        // R180: the coupled edge rides the advanced path —
+                        // ONE engine (CoupledEdgeDetector) with the file
+                        // replay and the array Find (AC never reaches here:
+                        // StartTriggered refuses it on the live stream)
+                        result = TriggeredAcquisition.CaptureMultiAdvanced(
+                            _sources, _trigChannel,
+                            new EdgeStreamTrigger(_trigLevel, _trigEdge,
+                                _trigCoupling, _trigBand, _trigStable),
+                            _preSamples, _postSamples, 4096,
+                            delegate { return _stopTriggered; });
+                    }
+                    else if (_trigType == 0)
                     {
                         result = TriggeredAcquisition.CaptureMulti(
                             _sources, _trigChannel, _trigLevel, _trigEdge,
@@ -1293,7 +1334,10 @@ namespace Enf.OcsFFT.App.Views
         {
             double fs = _sources[_trigChannel].SampleRateHz;
             IStreamTrigger trigger = _trigType == 0
-                ? new EdgeStreamTrigger(_trigLevel, _trigEdge)
+                ? (_trigCoupling == TriggerCoupling.DC
+                    ? new EdgeStreamTrigger(_trigLevel, _trigEdge)
+                    : new EdgeStreamTrigger(_trigLevel, _trigEdge,
+                        _trigCoupling, _trigBand, _trigStable))
                 : BuildAdvancedTrigger(fs);
             int pre = Math.Max(0, _preSamples);
             int post = Math.Max(1, _postSamples);
@@ -2495,7 +2539,7 @@ namespace Enf.OcsFFT.App.Views
                 // EdgeTrigger.Find by the self-test).
                 string parseError = null;
                 int t = -1;
-                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
+                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError, AcCouplingShift(samples));
                 if (fileTrigger != null && parseError == null)
                 {
                     for (int i = 0; i < samples.Length && t < 0; i++)
@@ -2561,11 +2605,36 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private IStreamTrigger BuildFileTrigger(double fs, ref string parseError)
         {
+            return BuildFileTrigger(fs, ref parseError, 0.0);
+        }
+
+        /// <summary>R180: the file path honours the coupling — acMeanShift
+        /// is the AC-coupling level shift (the whole FILE's mean; 0 for
+        /// every other mode). The file is finite, so AC works here and
+        /// only here (the live stream refuses it).</summary>
+        private IStreamTrigger BuildFileTrigger(double fs, ref string parseError,
+            double acMeanShift)
+        {
             int type = Math.Max(0, TrigTypeCombo.SelectedIndex);
             double level = Parse(TrigLevelBox.Text, 0, ref parseError, "trigger level");
             int edgeIndex = TrigEdgeCombo.SelectedIndex;
             TriggerEdge edge = edgeIndex == 1 ? TriggerEdge.Falling
                 : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
+            int couplingIndex = Math.Max(0, TrigCouplingCombo.SelectedIndex);
+            TriggerCoupling coupling = couplingIndex == 2 ? TriggerCoupling.NoiseReject
+                : couplingIndex == 3 ? TriggerCoupling.HfReject
+                : TriggerCoupling.DC;
+            double band = 0.05;
+            int stable = 2;
+            if (coupling == TriggerCoupling.NoiseReject)
+            {
+                band = Parse(TrigRejectBox.Text, 0.05, ref parseError, "noise-reject band");
+                if (parseError == null && band <= 0) parseError = "noise-reject band must be > 0";
+            }
+            if (coupling == TriggerCoupling.HfReject)
+            {
+                stable = ParseInt(TrigRejectBox.Text, 2, 1, 1000000, ref parseError, "HF-reject width");
+            }
             double lower = Parse(TrigLowerBox.Text, 0.1, ref parseError, "trigger lower level");
             double upper = Parse(TrigUpperBox.Text, 0.7, ref parseError, "trigger upper level");
             double pmin = Parse(PulseMinBox.Text, 0.0001, ref parseError, "pulse width");
@@ -2641,7 +2710,13 @@ namespace Enf.OcsFFT.App.Views
                         return new EventCountTrigger(arm, fire, events, fs, holdoff);
                     }
                     default:
-                        return new EdgeStreamTrigger(level, edge);
+                        if (coupling == TriggerCoupling.DC)
+                        {
+                            // AC arrives here as a pre-shifted level (the
+                            // file's mean, applied by the caller)
+                            return new EdgeStreamTrigger(level + acMeanShift, edge);
+                        }
+                        return new EdgeStreamTrigger(level, edge, coupling, band, stable);
                 }
             }
             catch (ArgumentException ex)
@@ -2652,6 +2727,21 @@ namespace Enf.OcsFFT.App.Views
                 parseError = ex.Message;
                 return null;
             }
+        }
+
+        /// <summary>R180: the AC-coupling level shift for the FILE path —
+        /// the whole file's mean (0 for every other coupling mode).</summary>
+        private double AcCouplingShift(double[] samples)
+        {
+            int couplingIndex = Math.Max(0, TrigCouplingCombo.SelectedIndex);
+            if (couplingIndex != 1 || samples == null || samples.Length == 0
+                || Math.Max(0, TrigTypeCombo.SelectedIndex) != 0)
+            {
+                return 0.0;
+            }
+            double sum = 0;
+            for (int i = 0; i < samples.Length; i++) sum += samples[i];
+            return sum / samples.Length;
         }
 
         // ==================================================================
@@ -2853,7 +2943,7 @@ namespace Enf.OcsFFT.App.Views
             }
             double fs = _activeSampleRate;
             string parseError = null;
-            IStreamTrigger trigger = BuildFileTrigger(fs, ref parseError);
+            IStreamTrigger trigger = BuildFileTrigger(fs, ref parseError, AcCouplingShift(view));
             if (trigger == null || parseError != null)
             {
                 ConfigHint.Text = parseError ?? "The current trigger family could not be built.";
@@ -2967,7 +3057,19 @@ namespace Enf.OcsFFT.App.Views
             if (ModeCombo.SelectedIndex == 1 && count > 1)
             {
                 string parseError = null;
-                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
+                IStreamTrigger fileTrigger = null;
+                if (Math.Max(0, TrigCouplingCombo.SelectedIndex) == 1
+                    && Math.Max(0, TrigTypeCombo.SelectedIndex) == 0)
+                {
+                    // R180: AC coupling needs the WHOLE capture's mean; the
+                    // big-capture payload streams from disk in chunks —
+                    // refuse loudly, never a silent un-shifted trigger
+                    parseError = "AC trigger coupling needs the whole capture in memory - unavailable on big captures (header-only open).";
+                }
+                else
+                {
+                    fileTrigger = BuildFileTrigger(fs, ref parseError, 0.0);
+                }
                 long t = -1;
                 if (fileTrigger != null && parseError == null)
                 {
@@ -4607,7 +4709,19 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAcquisitionConfigChanged(object sender, RoutedEventArgs e)
         {
+            UpdateCouplingUnit();
             ConfigChanged();
+        }
+
+        /// <summary>R180: the reject knob's unit label follows the coupling
+        /// mode (V for noise reject, samples for HF reject, empty for
+        /// DC/AC where the knob is inert).</summary>
+        private void UpdateCouplingUnit()
+        {
+            if (TrigCouplingCombo == null || TrigRejectUnit == null) return;
+            int couplingIndex = Math.Max(0, TrigCouplingCombo.SelectedIndex);
+            TrigRejectUnit.Text = couplingIndex == 3 ? "samples"
+                : couplingIndex == 2 ? "V" : "";
         }
 
         // ------------------------------------------------------------------

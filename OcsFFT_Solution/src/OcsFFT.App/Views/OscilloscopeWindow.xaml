@@ -731,6 +731,17 @@
                     <TextBlock x:Name="TrigLevelLabel" Text="Level:" VerticalAlignment="Center" Margin="10,0,6,0" />
                     <TextBox x:Name="TrigLevelBox" Width="72" Text="0" TextChanged="OnAcquisitionConfigChanged" />
                     <TextBlock x:Name="TrigLevelUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
+                    <TextBlock Text="Coupling:" VerticalAlignment="Center" Margin="10,0,6,0" />
+                    <ComboBox x:Name="TrigCouplingCombo" MinWidth="88" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
+                              ToolTip="R180 trigger coupling (the Edge family only): DC = the classic rule; AC = the level re-referenced by the whole capture's mean (file replay only — a live stream cannot know the mean); Noise reject = armed hysteresis — an excursion beyond the band arms the trigger, hair-crossing wiggles never fire; HF reject = the sustained crossing — both runs around the level must outlive the width, narrow glitches never fire.">
+                        <ComboBoxItem Content="DC" />
+                        <ComboBoxItem Content="AC" />
+                        <ComboBoxItem Content="Noise rej" />
+                        <ComboBoxItem Content="HF rej" />
+                    </ComboBox>
+                    <TextBox x:Name="TrigRejectBox" Width="56" Margin="6,0,0,0" Text="0.05" TextChanged="OnAcquisitionConfigChanged"
+                             ToolTip="The coupling reject knob: the hysteresis band in V (Noise reject) or the sustained width in samples (HF reject). Ignored by DC and AC." />
+                    <TextBlock x:Name="TrigRejectUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
                 <!-- Stage 4.3: per-type trigger controls (visibility set in code) -->
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
