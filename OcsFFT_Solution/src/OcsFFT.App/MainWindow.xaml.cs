@@ -99,6 +99,9 @@ namespace Enf.OcsFFT.App
             Terminal.OptionsChanged += OnTerminalOptionsChanged;
 
             SendPanel.SendRequested += OnSendRequested;
+            // R175 (C3): the test sequences' send/expect steps talk through
+            // the console's service (a tap and a push, never a detour).
+            SequenceWireHost.Register(_service);
             SendPanel.SetHistoryEntries(_history.Entries);
             SendPanel.SetLineEnding(_config.Terminal.LineEnding);
 

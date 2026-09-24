@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R174 (E4.7 the F-row closure — average hold + marker-to-center)
+## Current card — R175 (E4.7 the C-row closure — the send/expect wire steps)
+
+Prereq: the Test Sequences window (workbench). The wire steps need a CONNECTED serial console; without one they Error honestly — that honesty is itself testable.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **2029/0**" (12 new checks: the payload composition incl. the CRC-16/MODBUS pin, the runner semantics, the no-wire honesty, stop-on-fail, the mixed document, the refusals) |
+| 2 | Load the example → **Run ▶** (no console connected) | The known example still runs green (regression); the commented wire lines stay comments |
+| 3 | Paste the two-line wire doc `steps:\n  - send: {text: "*IDN?"}\n  - expect: {contains: "ENF"}` → Run | Both rows **Error** with `no wire — connect the serial console first` (the honest no-wire, never a silent skip) |
+| 4 | Connect the console (to a real or loopback device) → Run the same doc | send **Pass** (`sent '*IDN?\\n'`), expect waits up to 1000 ms: Pass (`got '…'`) or Fail (`timeout after 1000 ms waiting for 'ENF'`) — the app stays responsive while it waits |
+| 5 | `send: {text: "*IDN?", checksum: crc16, terminator: crlf}` → Run | The detail shows the full frame `*IDN? 3F1E\\r\\n` (checksum over the text, hex after a space, THEN the terminator) |
+| 6 | A bad doc: `send: {text: X, checksum: md5}` or `expect: {contains: Y, timeout_ms: 50}` → Run | `INVALID — …` at load time (never a silent misparse) |
+| 7 | (With a device that answers) a mixed doc: acquire → measure → assert → send → expect → Run | The simulated ATE loop and the wire steps in ONE sequence, one results table |
+
+## Previous card — R174 (E4.7 the F-row closure — average hold + marker-to-center)
 
 Prereq: the FFT Analyzer window, a signal running (the demo sine), Analysis on. The two F-row remainders close the spectrum gap list: F1's marker-to-center and F2's explicit average.
 

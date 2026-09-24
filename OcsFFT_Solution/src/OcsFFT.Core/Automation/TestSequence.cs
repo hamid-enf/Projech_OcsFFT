@@ -28,6 +28,14 @@
 //           - {start: 0.0, end: 0.001, min: -4.0, max: 4.0}
 //     - report: {}                    # snapshot the run so far as HTML
 //       # report: {path: D:\\reports\\run.html}  (absolute, .html/.htm)
+//     - send: {text: "*IDN?", checksum: none, terminator: lf}
+//       # R175 (C3): talk to the WIRE (the serial console). checksum:
+//       # none|sum8|xor8|crc16 (the C1 family); terminator:
+//       # none|cr|lf|crlf. Needs a connected console - otherwise the
+//       # step Errors honestly.
+//     - expect: {contains: "ENF", timeout_ms: 1000}
+//       # wait for the pattern in the response (100..60000 ms). A
+//       # timeout is a FAIL; stop-on-fail applies like any fail.
 //
 // Semantics (honest, documented):
 //   * LOAD-TIME validation refuses everything the model does not define
@@ -48,6 +56,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Signals.Decoders;
 
 namespace Enf.OcsFFT.Core.Automation
 {
@@ -101,6 +110,24 @@ namespace Enf.OcsFFT.Core.Automation
         }
     }
 
+    /// <summary>
+    /// R175 (C3): the wire the send/expect steps talk through. The engine
+    /// never owns a port - the app injects the implementation (the serial
+    /// console's service). Send pushes the payload out; WaitResponse
+    /// returns the response text once it CONTAINS the pattern, or null on
+    /// timeout (null IS the timeout - an empty-but-matched response is a
+    /// pass).
+    /// </summary>
+    public interface ISequenceWire
+    {
+        /// <summary>Push the payload text out (one frame, as-is).</summary>
+        void Send(string payloadText);
+
+        /// <summary>Wait up to timeoutMs for a response containing the
+        /// pattern; the matched response text, or null on timeout.</summary>
+        string WaitResponse(string contains, int timeoutMs);
+    }
+
     /// <summary>The parsed, validated sequence.</summary>
     public sealed class TestSequence
     {
@@ -116,6 +143,8 @@ namespace Enf.OcsFFT.Core.Automation
         internal List<AssertStep> Asserts = new List<AssertStep>();
         internal List<MaskStep> Masks = new List<MaskStep>();
         internal List<ReportStep> Reports = new List<ReportStep>();
+        internal List<SendStep> Sends = new List<SendStep>();
+        internal List<ExpectStep> Expects = new List<ExpectStep>();
 
         public sealed class AcquireStep
         {
@@ -139,6 +168,21 @@ namespace Enf.OcsFFT.Core.Automation
             public string Op;
             public double Limit;
             public double Tolerance = 1e-9;
+        }
+
+        /// <summary>R175 (C3): one wire send.</summary>
+        public sealed class SendStep
+        {
+            public string Text = "";
+            public CommandChecksumKind Checksum = CommandChecksumKind.None;
+            public string Terminator = "\n";
+        }
+
+        /// <summary>R175 (C3): one wire expectation.</summary>
+        public sealed class ExpectStep
+        {
+            public string Contains = "";
+            public int TimeoutMs = 1000;
         }
 
         public sealed class MaskStep
@@ -246,9 +290,15 @@ namespace Enf.OcsFFT.Core.Automation
                         case "report":
                             ParseReport(body, i, sequence);
                             break;
+                        case "send":
+                            ParseSend(body, i, sequence);
+                            break;
+                        case "expect":
+                            ParseExpect(body, i, sequence);
+                            break;
                         default:
                             throw new ArgumentException("Step " + (i + 1) + ": unknown step kind '"
-                                + step.Key + "' (allowed: acquire, measure, assert, mask, report).");
+                                + step.Key + "' (allowed: acquire, measure, assert, mask, report, send, expect).");
                     }
                     sequence.Steps.Add(step.Key);
                 }
@@ -288,6 +338,97 @@ namespace Enf.OcsFFT.Core.Automation
                 }
             }
             sequence.Reports.Add(step);
+        }
+
+        // ------------------------------------------------------------------
+        // R175 (C3): the wire steps
+        // ------------------------------------------------------------------
+        private static void ParseSend(Dictionary<string, object> body, int index,
+            TestSequence sequence)
+        {
+            var step = new SendStep();
+            foreach (KeyValuePair<string, object> entry in body)
+            {
+                if (entry.Key == "text")
+                {
+                    step.Text = AsString(entry.Value, "text").Trim();
+                    continue;
+                }
+                if (entry.Key == "checksum")
+                {
+                    string name = AsString(entry.Value, "checksum").Trim().ToLowerInvariant();
+                    switch (name)
+                    {
+                        case "none": step.Checksum = CommandChecksumKind.None; break;
+                        case "sum8": step.Checksum = CommandChecksumKind.Sum8; break;
+                        case "xor8": step.Checksum = CommandChecksumKind.Xor8; break;
+                        case "crc16": step.Checksum = CommandChecksumKind.Crc16; break;
+                        default:
+                            throw new ArgumentException("send step " + (index + 1)
+                                + ": checksum must be none, sum8, xor8 or crc16 (got '"
+                                + name + "').");
+                    }
+                    continue;
+                }
+                if (entry.Key == "terminator")
+                {
+                    string name = AsString(entry.Value, "terminator").Trim().ToLowerInvariant();
+                    switch (name)
+                    {
+                        case "none": step.Terminator = ""; break;
+                        case "cr": step.Terminator = "\r"; break;
+                        case "lf": step.Terminator = "\n"; break;
+                        case "crlf": step.Terminator = "\r\n"; break;
+                        default:
+                            throw new ArgumentException("send step " + (index + 1)
+                                + ": terminator must be none, cr, lf or crlf (got '"
+                                + name + "').");
+                    }
+                    continue;
+                }
+                throw new ArgumentException("send step " + (index + 1) + ": unknown key '"
+                    + entry.Key + "' (allowed: text, checksum, terminator).");
+            }
+            if (step.Text.Length == 0)
+            {
+                throw new ArgumentException("send step " + (index + 1)
+                    + ": 'text' is required (non-empty).");
+            }
+            sequence.Sends.Add(step);
+        }
+
+        private static void ParseExpect(Dictionary<string, object> body, int index,
+            TestSequence sequence)
+        {
+            var step = new ExpectStep();
+            foreach (KeyValuePair<string, object> entry in body)
+            {
+                if (entry.Key == "contains")
+                {
+                    step.Contains = AsString(entry.Value, "contains");
+                    continue;
+                }
+                if (entry.Key == "timeout_ms")
+                {
+                    double ms = AsNumber(entry.Value, "timeout_ms");
+                    if (ms != Math.Floor(ms) || ms < 100 || ms > 60000)
+                    {
+                        throw new ArgumentException("expect step " + (index + 1)
+                            + ": timeout_ms must be a whole number 100..60000 (got "
+                            + ms.ToString("R", CultureInfo.InvariantCulture) + ").");
+                    }
+                    step.TimeoutMs = (int)ms;
+                    continue;
+                }
+                throw new ArgumentException("expect step " + (index + 1) + ": unknown key '"
+                    + entry.Key + "' (allowed: contains, timeout_ms).");
+            }
+            if (step.Contains.Length == 0)
+            {
+                throw new ArgumentException("expect step " + (index + 1)
+                    + ": 'contains' is required (non-empty).");
+            }
+            sequence.Expects.Add(step);
         }
 
         private static void ParseAcquire(Dictionary<string, object> body, int index,
@@ -486,11 +627,19 @@ namespace Enf.OcsFFT.Core.Automation
         // ------------------------------------------------------------------
         public SequenceReport Run()
         {
+            return Run(null);
+        }
+
+        /// <summary>R175 (C3): run with a wire - the send/expect steps
+        /// talk through it; without one (the historical call) they Error
+        /// honestly, never silently skip.</summary>
+        public SequenceReport Run(ISequenceWire wire)
+        {
             var report = new SequenceReport { Name = Name, RateHz = RateHz, Samples = Samples };
             var values = new Dictionary<string, double>();
             var acquired = new Dictionary<int, double[]>();
             int acquireIndex = 0, measureIndex = 0, assertIndex = 0, maskIndex = 0,
-                reportIndex = 0;
+                reportIndex = 0, sendIndex = 0, expectIndex = 0;
             bool halted = false;
 
             foreach (object kind in Steps)
@@ -613,6 +762,64 @@ namespace Enf.OcsFFT.Core.Automation
                     }
                     report.Steps.Add(row);
                 }
+                else if ((string)kind == "send")
+                {
+                    SendStep step = Sends[sendIndex++];
+                    var row = new SequenceStepResult(index, "send",
+                        "'" + TruncateText(step.Text, 40) + "'");
+                    if (wire == null)
+                    {
+                        row.Status = SequenceStatus.Error;
+                        row.Detail = "no wire — connect the serial console first";
+                    }
+                    else
+                    {
+                        try
+                        {
+                            // checksum over the TEXT bytes, hex after a space
+                            // (the C1 AppendTo contract), THEN the terminator.
+                            byte[] bytes = System.Text.Encoding.ASCII.GetBytes(step.Text);
+                            string payload = CommandChecksum.AppendTo(step.Text, bytes, step.Checksum);
+                            payload += step.Terminator;
+                            wire.Send(payload);
+                            row.Status = SequenceStatus.Pass;
+                            row.Detail = "sent '" + ReadableControlChars(payload, 60) + "'";
+                        }
+                        catch (Exception ex)
+                        {
+                            row.Status = SequenceStatus.Error;
+                            row.Detail = ex.Message;
+                        }
+                    }
+                    report.Steps.Add(row);
+                }
+                else if ((string)kind == "expect")
+                {
+                    ExpectStep step = Expects[expectIndex++];
+                    var row = new SequenceStepResult(index, "expect",
+                        "'" + TruncateText(step.Contains, 40) + "'");
+                    if (wire == null)
+                    {
+                        row.Status = SequenceStatus.Error;
+                        row.Detail = "no wire — connect the serial console first";
+                    }
+                    else
+                    {
+                        string response = wire.WaitResponse(step.Contains, step.TimeoutMs);
+                        if (response == null)
+                        {
+                            row.Status = SequenceStatus.Fail;
+                            row.Detail = "timeout after " + step.TimeoutMs.ToString(CultureInfo.InvariantCulture)
+                                + " ms waiting for '" + step.Contains + "'";
+                        }
+                        else
+                        {
+                            row.Status = SequenceStatus.Pass;
+                            row.Detail = "got '" + ReadableControlChars(response, 60) + "'";
+                        }
+                    }
+                    report.Steps.Add(row);
+                }
                 else // mask
                 {
                     MaskStep step = Masks[maskIndex++];
@@ -698,6 +905,28 @@ namespace Enf.OcsFFT.Core.Automation
         // ------------------------------------------------------------------
         // scalar coercions (strict, plain-language)
         // ------------------------------------------------------------------
+        /// <summary>R175: keep a step detail on ONE line (control
+        /// characters become \r \n literals).</summary>
+        private static string ReadableControlChars(string text, int max)
+        {
+            string source = TruncateText(text, max);
+            var readable = new System.Text.StringBuilder(source.Length + 8);
+            foreach (char c in source)
+            {
+                if (c == '\r') readable.Append("\\r");
+                else if (c == '\n') readable.Append("\\n");
+                else readable.Append(c);
+            }
+            return readable.ToString();
+        }
+
+        private static string TruncateText(string text, int max)
+        {
+            if (text == null) return "";
+            if (text.Length <= max) return text;
+            return text.Substring(0, max) + "…";
+        }
+
         private static string AsString(object value, string key)
         {
             if (value is string) return (string)value;

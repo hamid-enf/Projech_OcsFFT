@@ -19,6 +19,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Enf.OcsFFT.Core.Automation;
+using System.Threading.Tasks;
+using Enf.OcsFFT.App.Services;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -45,6 +47,9 @@ steps:
       segments:
         - {start: 0.0, end: 0.001, min: -4.0, max: 4.0}
   - report: {}
+  # R175 (C3) - the wire steps (connect the serial console first):
+  # - send: {text: "*IDN?", checksum: none, terminator: lf}
+  # - expect: {contains: "ENF", timeout_ms: 1000}
 ";
 
         public TestSequenceWindow()
@@ -120,7 +125,7 @@ steps:
                 PassBrush);
         }
 
-        private void OnRun(object sender, RoutedEventArgs e)
+        private async void OnRun(object sender, RoutedEventArgs e)
         {
             TestSequence sequence;
             try
@@ -132,7 +137,20 @@ steps:
                 SetStatus("INVALID — " + ex.Message, FailBrush);
                 return;
             }
-            _lastReport = sequence.Run();
+            // R175 (C3): the send/expect steps talk through the serial
+            // console's wire when it is connected; without one they Error
+            // honestly. The run is off the UI thread — an expect WAITS
+            // (up to its timeout) and must never freeze the app.
+            ISequenceWire wire = SequenceWireHost.TryCreate();
+            RunButton.IsEnabled = false;
+            try
+            {
+                _lastReport = await Task.Run(delegate { return sequence.Run(wire); });
+            }
+            finally
+            {
+                RunButton.IsEnabled = true;
+            }
             RenderResults(_lastReport);
             SaveReportButton.IsEnabled = true;
             if (_lastReport.GeneratedReports.Count > 0)

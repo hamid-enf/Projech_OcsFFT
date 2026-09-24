@@ -3734,6 +3734,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.256 — 2026-09-24 — "R175: the C-row closes"
+
+**ENF's machine:** 2017/0 confirmed — "اکی ادامه". The pre-round scan found the C-row stale like the F-row: C1 shipped in R161, C2 in R164; the remainder was C3's expect logic (the scan: "our YAML sequences are the honest 80%").
+
+**The round:** send/expect steps in the YAML engine behind an injected ISequenceWire (the engine never owns a port; no-wire = honest Error rows). The payload composition reuses the C1 checksum family verbatim (pinned '*IDN?' sum8/xor8/crc16 = 44/56/3F1E). App side: SequenceWire over the console service (send stamps the time, the wait polls only the RX that follows — an old response can never satisfy a new expect), the static host in the SerialTapHub pattern, and the sequence window's Run went ASYNC so a waiting expect never freezes the UI.
+
+**Two in-sandbox catches:** (1) the double-entry mirror caught my own hand arithmetic on sum8/xor8 (I wrote 5C/3E; the truth is 44/56) — the discipline working on me for the third round running; (2) the static suite flagged a genuine trap class: a static field and a readonly instance field sharing the name _service in ONE file trip the file-scoped readonly/static-access checks (renamed _hosted, documented in the file).
+
+**Battery:** mirror_r175 12/12 · static_checks 40/40 · struct_scan 204 (+1) · verify71 green (tag -> R175). Check sites 1831 -> 1842, expected **2029/0**. THE C-ROW IS CLOSED (R161 + R164 + R175).
+
+**Next session should**
+1. ENF runs the 7-step R175 card (the no-wire honesty in step 3 is testable without any hardware).
+2. Then the parked tail (C4 XMODEM, S7 video triggers, S8 eye/TIE) or a fresh state scan — ENF's call.
+
+---
+
 ## Session 3.255 — 2026-09-24 — "R174: the F-row closes"
 
 **ENF's machine:** 2012/0 confirmed — "اکی ادامه". The pre-round scan found the F-row of the gap table STALE: it was written at R151b, and R158 (F1+F2) plus R162 (F3+F4+F5) had already delivered it. The honest remainder: two micro-items.

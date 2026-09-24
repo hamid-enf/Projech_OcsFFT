@@ -17274,6 +17274,142 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R175 (E4.7): the C-row closure - the SEND/EXPECT steps in the YAML
+    // test sequences (C3, the Docklight/Zoc expect logic). Mirror-first
+    // (mirror_r175.py, 12/12 before any C#).
+    // ====================================================================
+    internal static class SendExpectTests
+    {
+        private sealed class CaptureWire : ISequenceWire
+        {
+            public readonly List<string> Sent = new List<string>();
+            private readonly List<string> _responses;
+
+            public CaptureWire(params string[] responses)
+            {
+                _responses = new List<string>(responses);
+            }
+
+            void ISequenceWire.Send(string payloadText)
+            {
+                Sent.Add(payloadText);
+            }
+
+            string ISequenceWire.WaitResponse(string contains, int timeoutMs)
+            {
+                if (_responses.Count == 0) return null;
+                string response = _responses[0];
+                _responses.RemoveAt(0);
+                return response.IndexOf(contains, StringComparison.Ordinal) >= 0 ? response : null;
+            }
+        }
+
+        internal static void Run()
+        {
+            // ---- the payload composition (the C1 AppendTo contract) ----
+            var sum = TestSequence.Load("name: w\nsteps:\n  - send: {text: \"*IDN?\", checksum: sum8}\n");
+            var sumWire = new CaptureWire();
+            sum.Run(sumWire);
+            SelfTest.Check(sumWire.Sent.Count == 1 && sumWire.Sent[0] == "*IDN? 44\n",
+                "send payload: '*IDN?' + sum8 + the lf default -> '*IDN? 44\\n' on the wire (sum 0x2A+0x49+0x44+0x4E+0x3F = 324 = 0x144 -> 44; hex after a space - the C1 contract - then the terminator)");
+
+            var xor = TestSequence.Load("name: w\nsteps:\n  - send: {text: \"*IDN?\", checksum: xor8, terminator: crlf}\n");
+            var xorWire = new CaptureWire();
+            xor.Run(xorWire);
+            SelfTest.Check(xorWire.Sent.Count == 1 && xorWire.Sent[0] == "*IDN? 56\r\n",
+                "send payload: '*IDN?' + xor8 + crlf -> '*IDN? 56\\r\\n' (0x2A^0x49^0x44^0x4E^0x3F = 0x56)");
+
+            var crc = TestSequence.Load("name: w\nsteps:\n  - send: {text: \"*IDN?\", checksum: crc16, terminator: crlf}\n");
+            var crcWire = new CaptureWire();
+            crc.Run(crcWire);
+            SelfTest.Check(crcWire.Sent.Count == 1 && crcWire.Sent[0] == "*IDN? 3F1E\r\n",
+                "send payload: '*IDN?' + crc16 (CRC-16/MODBUS - ONE engine with the RTU decoder) + crlf -> '*IDN? 3F1E\\r\\n'");
+
+            var plain = TestSequence.Load("name: w\nsteps:\n  - send: {text: \"MEAS:VOLT:DC? CH1\", terminator: none}\n");
+            var plainWire = new CaptureWire();
+            plain.Run(plainWire);
+            SelfTest.Check(plainWire.Sent.Count == 1 && plainWire.Sent[0] == "MEAS:VOLT:DC? CH1",
+                "send payload: no checksum, terminator none -> the text EXACTLY (nothing appended)");
+
+            // ---- the runner semantics ----
+            var pass = TestSequence.Load("name: w\nsteps:\n  - send: {text: \"*IDN?\"}\n  - expect: {contains: \"ENF\"}\n");
+            var passReport = pass.Run(new CaptureWire("ENF,OcsFFT,1.0"));
+            SelfTest.Check(passReport.Steps.Count == 2
+                && passReport.Steps[0].Status == SequenceStatus.Pass
+                && passReport.Steps[1].Status == SequenceStatus.Pass,
+                "send+expect: both Pass when the response contains the pattern (the expect detail carries the response)");
+
+            var timeout = TestSequence.Load("name: w\nsteps:\n  - send: {text: \"*IDN?\"}\n  - expect: {contains: \"ENF\", timeout_ms: 500}\n  - send: {text: \"*OPC?\"}\n");
+            var timeoutReport = timeout.Run(new CaptureWire());
+            SelfTest.Check(timeoutReport.Steps.Count == 3
+                && timeoutReport.Steps[0].Status == SequenceStatus.Pass
+                && timeoutReport.Steps[1].Status == SequenceStatus.Fail
+                && timeoutReport.Steps[1].Detail.StartsWith("timeout after 500 ms waiting for 'ENF'", StringComparison.Ordinal)
+                && timeoutReport.Steps[2].Status == SequenceStatus.Pass,
+                "expect timeout: a silent wire FAILS the expect ('timeout after N ms waiting for ...') and the run CONTINUES without stop-on-fail");
+
+            var wrong = TestSequence.Load("name: w\nsteps:\n  - expect: {contains: \"ENF\"}\n");
+            var wrongReport = wrong.Run(new CaptureWire("something else entirely"));
+            SelfTest.Check(wrongReport.Steps.Count == 1 && wrongReport.Steps[0].Status == SequenceStatus.Fail,
+                "a response WITHOUT the pattern is a timeout too (no match -> Fail, never a fake pass)");
+
+            var noWire = TestSequence.Load("name: w\nsteps:\n  - send: {text: \"*IDN?\"}\n  - expect: {contains: \"ENF\"}\n");
+            var noWireReport = noWire.Run(null);
+            SelfTest.Check(noWireReport.Steps.Count == 2
+                && noWireReport.Steps[0].Status == SequenceStatus.Error
+                && noWireReport.Steps[1].Status == SequenceStatus.Error
+                && noWireReport.Steps[0].Detail.IndexOf("no wire", StringComparison.Ordinal) >= 0,
+                "no wire: the parameterless historical Run() still works - send/expect rows Error HONESTLY ('no wire - connect the serial console first'), never a silent skip, never a crash");
+
+            var stop = TestSequence.Load("name: w\nstop-on-fail: true\nsteps:\n  - send: {text: \"*IDN?\"}\n  - expect: {contains: \"ENF\"}\n  - send: {text: \"*OPC?\"}\n");
+            var stopReport = stop.Run(new CaptureWire());
+            SelfTest.Check(stopReport.Steps.Count == 3
+                && stopReport.Steps[1].Status == SequenceStatus.Fail
+                && stopReport.Steps[2].Status == SequenceStatus.NotRun,
+                "stop-on-fail applies to a failed expect like any Fail: the later steps are NotRun");
+
+            // ---- the mixed document: the new kinds beside the old ----
+            var mixed = TestSequence.Load("name: mixed\nrate: 100000\nsamples: 1000\nsteps:\n"
+                + "  - acquire:\n      channels: [ch1]\n      ch1.freq: 1000\n      ch1.amp: 3.3\n"
+                + "  - measure: {channel: ch1, metric: vpp, as: vpp1}\n"
+                + "  - assert: {value: vpp1, op: ~=, limit: 6.6, tolerance: 0.001}\n"
+                + "  - send: {text: \"*IDN?\"}\n"
+                + "  - expect: {contains: \"ENF\"}\n");
+            var mixedReport = mixed.Run(new CaptureWire("ENF,OcsFFT,1.0"));
+            SelfTest.Check(mixedReport.Steps.Count == 5
+                && mixedReport.Steps[2].Status == SequenceStatus.Pass
+                && mixedReport.Steps[3].Status == SequenceStatus.Pass
+                && mixedReport.Steps[4].Status == SequenceStatus.Pass,
+                "the mixed document: acquire/measure/assert untouched beside the new send/expect (the simulated ATE loop and the wire steps in ONE sequence)");
+
+            // ---- the load-time refusals (the R120 doctrine) ----
+            int refusals = 0;
+            TryDelegate(new Action(delegate { TestSequence.Load("name: w\nsteps:\n  - send: {text: X, ports: 1}\n"); }), ref refusals);
+            TryDelegate(new Action(delegate { TestSequence.Load("name: w\nsteps:\n  - send: {text: \"\"}\n"); }), ref refusals);
+            TryDelegate(new Action(delegate { TestSequence.Load("name: w\nsteps:\n  - send: {text: X, checksum: md5}\n"); }), ref refusals);
+            TryDelegate(new Action(delegate { TestSequence.Load("name: w\nsteps:\n  - send: {text: X, terminator: tab}\n"); }), ref refusals);
+            TryDelegate(new Action(delegate { TestSequence.Load("name: w\nsteps:\n  - expect: {contains: X, label: Y}\n"); }), ref refusals);
+            TryDelegate(new Action(delegate { TestSequence.Load("name: w\nsteps:\n  - expect: {contains: \"\"}\n"); }), ref refusals);
+            TryDelegate(new Action(delegate { TestSequence.Load("name: w\nsteps:\n  - expect: {contains: X, timeout_ms: 50}\n"); }), ref refusals);
+            TryDelegate(new Action(delegate { TestSequence.Load("name: w\nsteps:\n  - expect: {contains: X, timeout_ms: 60001}\n"); }), ref refusals);
+            TryDelegate(new Action(delegate { TestSequence.Load("name: w\nsteps:\n  - expect: {contains: X, timeout_ms: soon}\n"); }), ref refusals);
+            SelfTest.Check(refusals == 9,
+                "refusals: unknown send key, empty text, bad checksum name, bad terminator name, unknown expect key, empty contains, timeout_ms 50 / 60001 / non-number - all refused at LOAD time (never a silent misparse)");
+
+            var defaults = TestSequence.Load("name: w\nsteps:\n"
+                + "  - send: {text: \"A\"}\n"
+                + "  - send: {text: \"B\", checksum: crc16, terminator: crlf}\n"
+                + "  - expect: {contains: \"X\"}\n"
+                + "  - expect: {contains: \"Y\", timeout_ms: 60000}\n");
+            var defaultsWire = new CaptureWire();
+            defaults.Run(defaultsWire);
+            SelfTest.Check(defaults.Steps.Count == 4 && defaultsWire.Sent.Count == 2
+                && defaultsWire.Sent[0] == "A\n",
+                "the defaults parse and run cleanly: checksum none, terminator lf, timeout_ms 1000 - and every documented name (crc16, crlf, timeout 60000) is accepted");
+        }
+    }
+
+    // ====================================================================
     // E4.7 (R163): PRBS (G7) + BANDWIDTH-ADJUSTABLE NOISE (G8) + THE
     // HARMONIC EDITOR (G10). PrbsGenerator: a maximal GALOIS LFSR over
     // the standard BERT masks (PN3..PN25, PN28..PN32 - 26/27 are not in
