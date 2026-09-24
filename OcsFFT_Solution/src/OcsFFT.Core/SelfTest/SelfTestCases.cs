@@ -18319,29 +18319,29 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "name: m\nsteps:\n"
                 + "  - expect: {contains: ENF, capture: idn}\n"
                 + "  - send: {text: SET:DEV {idn}}\n");
-            sequence.Run(wire);
+            SequenceReport report = sequence.Run(wire);
             SelfTest.Check(wire.Sent.Count == 1
                 && wire.Sent[0] == "SET:DEV ENF,OcsFFT,SN1\n",
                 "expect-macro capture: the response (outer CRLF trimmed, content verbatim) rides a later send - {idn} substitutes BEFORE the checksum",
                 wire.Sent.Count > 0 ? wire.Sent[0] : "nothing sent");
 
             // ---- the step result carries the capture ---------------------
-            SelfTest.Check(sequence.Steps.Count == 2
-                && sequence.Steps[0].Detail.StartsWith("captured '")
-                && sequence.Steps[0].Detail.EndsWith("' as idn"),
+            SelfTest.Check(report.Steps.Count == 2
+                && report.Steps[0].Detail.StartsWith("captured '")
+                && report.Steps[0].Detail.EndsWith("' as idn"),
                 "expect-macro visibility: the expect row's detail shows the capture (nothing silent)",
-                sequence.Steps.Count > 0 ? sequence.Steps[0].Detail : "no rows");
+                report.Steps.Count > 0 ? report.Steps[0].Detail : "no rows");
 
             // ---- an unknown reference errors the send, never sends ------
             var unknown = TestSequence.Load(
                 "name: m\nsteps:\n"
                 + "  - send: {text: SET:DEV {missing}}\n");
-            unknown.Run(new CaptureWire());
-            SelfTest.Check(unknown.Steps.Count == 1
-                && unknown.Steps[0].Status == SequenceStatus.Error
-                && unknown.Steps[0].Detail == "unknown capture '{missing}' (expect it with capture: first)",
+            SequenceReport unknownReport = unknown.Run(new CaptureWire());
+            SelfTest.Check(unknownReport.Steps.Count == 1
+                && unknownReport.Steps[0].Status == SequenceStatus.Error
+                && unknownReport.Steps[0].Detail == "unknown capture '{missing}' (expect it with capture: first)",
                 "expect-macro unknown reference: the send ERRORS with the name - literal braces never reach the wire",
-                unknown.Steps.Count > 0 ? unknown.Steps[0].Detail : "no rows");
+                unknownReport.Steps.Count > 0 ? unknownReport.Steps[0].Detail : "no rows");
 
             // ---- substitution works in a later expect pattern ------------
             // (the pattern is PREFIXED 'ok {ver} done' — a scalar cannot
@@ -18351,12 +18351,12 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "name: m\nsteps:\n"
                 + "  - expect: {contains: 1.2, capture: ver}\n"
                 + "  - expect: {contains: ok {ver} done}\n");
-            chain.Run(new CaptureWire("1.2.3\r\n", "ok 1.2.3 done\r\n"));
-            SelfTest.Check(chain.Steps.Count == 2
-                && chain.Steps[0].Status == SequenceStatus.Pass
-                && chain.Steps[1].Status == SequenceStatus.Pass,
+            SequenceReport chainReport = chain.Run(new CaptureWire("1.2.3\r\n", "ok 1.2.3 done\r\n"));
+            SelfTest.Check(chainReport.Steps.Count == 2
+                && chainReport.Steps[0].Status == SequenceStatus.Pass
+                && chainReport.Steps[1].Status == SequenceStatus.Pass,
                 "expect-macro chaining: a later expect's pattern substitutes the earlier capture (ok {ver} done matches ok 1.2.3 done)",
-                chain.Steps.Count > 1 ? chain.Steps[1].Status.ToString() : "no rows");
+                chainReport.Steps.Count > 1 ? chainReport.Steps[1].Status.ToString() : "no rows");
 
             // ---- the text assert: contains pass and fail -----------------
             var asserting = TestSequence.Load(
@@ -18364,13 +18364,13 @@ VAL_ 300 Bbb 0 ""x"" ;
                 + "  - expect: {contains: ENF, capture: idn}\n"
                 + "  - assert: {text: idn, contains: SN1}\n"
                 + "  - assert: {text: idn, contains: NOPE}\n");
-            asserting.Run(new CaptureWire("ENF,OcsFFT,SN1\r\n"));
-            SelfTest.Check(asserting.Steps.Count == 3
-                && asserting.Steps[1].Status == SequenceStatus.Pass
-                && asserting.Steps[2].Status == SequenceStatus.Fail
-                && asserting.Steps[2].Detail.Contains("does not contain"),
+            SequenceReport assertingReport = asserting.Run(new CaptureWire("ENF,OcsFFT,SN1\r\n"));
+            SelfTest.Check(assertingReport.Steps.Count == 3
+                && assertingReport.Steps[1].Status == SequenceStatus.Pass
+                && assertingReport.Steps[2].Status == SequenceStatus.Fail
+                && assertingReport.Steps[2].Detail.Contains("does not contain"),
                 "expect-macro text assert (contains): a captured value compared like a measurement - pass and fail both honest",
-                asserting.Steps.Count > 2 ? asserting.Steps[2].Detail : "no rows");
+                assertingReport.Steps.Count > 2 ? assertingReport.Steps[2].Detail : "no rows");
 
             // ---- the text assert: equals + a substituted pattern ---------
             var equalling = TestSequence.Load(
@@ -18378,11 +18378,11 @@ VAL_ 300 Bbb 0 ""x"" ;
                 + "  - expect: {contains: SN, capture: serial}\n"
                 + "  - expect: {contains: OcsFFT, capture: model}\n"
                 + "  - assert: {text: serial, equals: SN-{model}-99}\n");
-            equalling.Run(new CaptureWire("SN-OcsFFT-99\r\n", "OcsFFT\r\n"));
-            SelfTest.Check(equalling.Steps.Count == 3
-                && equalling.Steps[2].Status == SequenceStatus.Pass,
+            SequenceReport equallingReport = equalling.Run(new CaptureWire("SN-OcsFFT-99\r\n", "OcsFFT\r\n"));
+            SelfTest.Check(equallingReport.Steps.Count == 3
+                && equallingReport.Steps[2].Status == SequenceStatus.Pass,
                 "expect-macro text assert (equals): the PATTERN substitutes references too - SN-{model}-99 equals the captured serial",
-                equalling.Steps.Count > 2 ? equalling.Steps[2].Detail : "no rows");
+                equallingReport.Steps.Count > 2 ? equallingReport.Steps[2].Detail : "no rows");
 
             // ---- a second capture overwrites ------------------------------
             var overwriting = TestSequence.Load(
@@ -18390,22 +18390,22 @@ VAL_ 300 Bbb 0 ""x"" ;
                 + "  - expect: {contains: ENF, capture: tag}\n"
                 + "  - expect: {contains: ENF, capture: tag}\n"
                 + "  - send: {text: got {tag}}\n");
-            overwriting.Run(new CaptureWire("ENF-one\r\n", "ENF-two\r\n"));
-            SelfTest.Check(overwriting.Steps.Count == 3
-                && overwriting.Steps[2].Status == SequenceStatus.Pass,
+            SequenceReport overwritingReport = overwriting.Run(new CaptureWire("ENF-one\r\n", "ENF-two\r\n"));
+            SelfTest.Check(overwritingReport.Steps.Count == 3
+                && overwritingReport.Steps[2].Status == SequenceStatus.Pass,
                 "expect-macro overwrite: a second capture with the same name - later steps see the newer value",
-                overwriting.Steps.Count > 0 ? overwriting.Steps[2].Detail : "no rows");
+                overwritingReport.Steps.Count > 0 ? overwritingReport.Steps[2].Detail : "no rows");
 
             // ---- an unknown reference in a text assert ---------------------
             var missing = TestSequence.Load(
                 "name: m\nsteps:\n"
                 + "  - assert: {text: ghost, contains: ENF}\n");
-            missing.Run(new CaptureWire());
-            SelfTest.Check(missing.Steps.Count == 1
-                && missing.Steps[0].Status == SequenceStatus.Error
-                && missing.Steps[0].Detail == "unknown capture 'ghost' (expect it with capture: first)",
+            SequenceReport missingReport = missing.Run(new CaptureWire());
+            SelfTest.Check(missingReport.Steps.Count == 1
+                && missingReport.Steps[0].Status == SequenceStatus.Error
+                && missingReport.Steps[0].Detail == "unknown capture 'ghost' (expect it with capture: first)",
                 "expect-macro text assert unknown capture: ERRORS with the name - same rule as the sends",
-                missing.Steps.Count > 0 ? missing.Steps[0].Detail : "no rows");
+                missingReport.Steps.Count > 0 ? missingReport.Steps[0].Detail : "no rows");
 
             // ---- braces that are not names stay literal ---------------------
             var literal = TestSequence.Load(

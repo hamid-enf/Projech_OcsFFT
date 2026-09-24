@@ -2665,6 +2665,84 @@ def check_exception_conditionals():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 47. sequence result rows are read off the SequenceReport, never the
+#     TestSequence itself (R179a CS1061)
+# ---------------------------------------------------------------------------
+# R179a run catch: 20x CS1061 'object' does not contain 'Status'/'Detail' -
+# the ExpectMacroTests read the result rows off the TestSequence object
+# (sequence.Steps[0].Detail) and DISCARDED Run()'s return value. The trap:
+# BOTH classes have a member named Steps - the sequence's is the List<object>
+# of parsed KIND strings ("expect", "send"...), the report's is the
+# List<SequenceStepResult> result rows. Same name, different type - the eye
+# reviews statements, the compiler checks types, and a discarded return
+# value is invisible to the eye (this file's C# has no local compiler).
+# The guard: within every test class of SelfTestCases.cs, a local declared
+# as 'var X = TestSequence.Load(...)' (or 'TestSequence X = ...') must never
+# (a) access a MEMBER on an ELEMENT of X.Steps (the elements are kind
+# strings), nor (b) touch a report-only member (Values / GeneratedReports /
+# Passed / FailCount / ErrorCount / Summary) directly on X. The rows live on
+# the SequenceReport that Run() RETURNS.
+_SEQUENCE_LOCAL_RE = re.compile(
+    r"\b(?:var\s+(\w+)\s*=\s*TestSequence\.Load\s*\(|"
+    r"TestSequence\s+(\w+)\s*=)")
+
+
+def check_sequence_report_rows():
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                        "SelfTestCases.cs")
+    code = read_text(path).decode("utf-8-sig")
+    stripped = _strip_keep_positions(code)
+    problems = []
+    report_only = ("Values", "GeneratedReports", "Passed", "FailCount",
+                   "ErrorCount", "Summary")
+    for m in re.finditer(r"\binternal\s+static\s+class\s+(\w+)", stripped):
+        open_brace = stripped.find("{", m.end())
+        if open_brace < 0:
+            continue
+        depth, i = 0, open_brace
+        while i < len(stripped):
+            if stripped[i] == "{":
+                depth += 1
+            elif stripped[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        body = stripped[open_brace:i + 1]
+        names = set()
+        for d in _SEQUENCE_LOCAL_RE.finditer(body):
+            names.add(d.group(1) or d.group(2))
+        for name in sorted(names):
+            # (a) a member access on an ELEMENT of X.Steps - the elements
+            # are the parsed KIND strings, not result rows
+            for e in re.finditer(
+                    r"(?<![\w.])%s\.Steps\s*\[[^\[\]]*\]\s*\.\s*(\w+)"
+                    % re.escape(name), body):
+                member = e.group(1)
+                line = stripped.count("\n", 0, open_brace + e.start()) + 1
+                problems.append(
+                    "SelfTestCases.cs:%d: '%s.Steps[...].%s' - a "
+                    "TestSequence's Steps is the List<object> of parsed KIND "
+                    "strings; the result rows (Status/Detail) live on the "
+                    "SequenceReport that Run() RETURNS (R179a CS1061). "
+                    "Capture the return value and read the rows off it."
+                    % (line, name, member))
+            # (b) report-only members read directly off the sequence
+            for e in re.finditer(
+                    r"(?<![\w.])%s\.(%s)\b" % (re.escape(name),
+                                                   "|".join(report_only)),
+                    body):
+                member = e.group(1)
+                line = stripped.count("\n", 0, open_brace + e.start()) + 1
+                problems.append(
+                    "SelfTestCases.cs:%d: '%s.%s' - '%s' is a SequenceReport "
+                    "member; the TestSequence itself has no such member "
+                    "(R179a CS1061). Capture Run()'s return value."
+                    % (line, name, member, member))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -2712,6 +2790,7 @@ CHECKS = [
     ("fixture-helper calls: arg count + array depth (R177a CS1503)", check_fixture_helper_calls),
     ("uninitialized locals never depend on bare-if assignments (R177b CS0165)", check_uninitialized_locals),
     ("an exception object never sits in a '?:' branch (R178a CS8957)", check_exception_conditionals),
+    ("sequence result rows come from the SequenceReport (R179a CS1061)", check_sequence_report_rows),
 ]
 
 

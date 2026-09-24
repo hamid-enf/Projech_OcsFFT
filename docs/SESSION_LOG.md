@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.267 — 2026-09-24 — "R179a: the rows are not where I looked"
+
+**ENF's machine:** 20x CS1061 'object' does not contain 'Status'/'Detail' at SelfTestCases.cs:18330-18408, riding the familiar MC3074+CS0006 cascade (Charting cannot build while Core is broken). Single root, single class: the ExpectMacroTests.
+
+**The bug (the overlapping-name trap):** the tests read the RESULT ROWS off the TestSequence object — `sequence.Steps[0].Detail` — and DISCARDED Run()'s return value. Both classes have a member named Steps: the sequence's is the List<object> of parsed KIND strings, the SequenceReport's is the List<SequenceStepResult> rows. Same name, different type; the compiler says 'object' has no 'Detail'. The fix: capture the return — `SequenceReport report = sequence.Run(wire);` — seven checks, fifteen sites; the kind-string list was never touched again.
+
+**Why the eye and the mirror both missed it:** the eye reviews STATEMENTS, the compiler checks TYPES — a discarded return value is invisible to the eye (the R178a lesson, one level deeper: there it was a ternary that could not type, here it is a return value that vanished). The mirror is Python — dynamic, no types; it pinned the engine semantics correctly and the C# TEST TRANSCRIPTION introduced the confusion. Guards #41-#46 were all silent (calls resolved, literals closed, ranks matched, locals initialized): the type-flow of return values was nobody's territory.
+
+**Catch #34, guard #47** ('sequence result rows come from the SequenceReport'): within every test class of SelfTestCases.cs, a local declared as 'var X = TestSequence.Load(...)' (or 'TestSequence X =') must never access a member on an ELEMENT of X.Steps (X.Steps.Count stays legal — the List's own Count) nor touch a report-only member (Values/GeneratedReports/Passed/FailCount/ErrorCount/Summary) directly on X. Chained seq.Run(...).Steps[...] and report-typed locals pass by construction. **Pin (pin_r179a.py, 5/5):** replanting the exact R179a lines flags EXACTLY the two element-access lines (the Count line stays silent — exactly like the real ENF error list, which had no .Count errors), a planted 'missing.Values' flags at its exact line, the file restores byte-for-byte. (The pin's own first expectation was wrong — it wanted the Count line flagged too; the guard was right, the pin was fixed. The pin discipline guards the guards, and sometimes the guards guard the pin.)
+
+**Battery:** static_checks **47/47** · struct_scan 212 · mirror_r179 49/49 · verify71 green (tag -> R179a). Sites unchanged, expected **2082/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) and reports — expected 2082/0 unchanged — then the R179 card (docs/MANUAL_TESTS.md), then R180 (the micro-closures) per the standard order.
+
+---
+
 ## Session 3.266 — 2026-09-24 — "R179: the console speaks XMODEM"
 
 **ENF's machine (confirmed, previous session):** R178a rebuilt green **2057/0** first try — the Script Lab stands machine-tested; catch #33 closed with guard #46. The sandbox was RESET before this round (the working tree came back from the pushed remote; the /home/user pin scripts are gone — the guards and their docs are the permanent record).
