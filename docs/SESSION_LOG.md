@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.259 — 2026-09-24 — "R175c: the quotes that rode the wire"
+
+**ENF's machine:** 2020/9 — every failure in the new send/expect section, all grouped under the WRONG section header. Two bugs.
+
+**Bug 1 (the nine failures):** my R175 test docs used YAML-quoted scalars; the YamlSubset documents quoted strings as unsupported BY DESIGN, so the quotes became CONTENT — the wire got quoted payloads, the expect pattern could never match, the empty-text refusal never fired. The tell was surgical: exactly the quote-sensitive checks failed, exactly the quote-insensitive three passed. Fix: docs unquoted + a fully quote-wrapped text/contains REFUSED loudly at load (the R120 doctrine — never a silent misparse), mirror goldens first (12/12), the refusal check now pins 11 refusals including both quoted forms.
+
+**Bug 2 (the wrong header):** TriggerProof/AverageHold/SendExpect never called SelfTest.Section() — their failures inherited the last section that set itself (S1Completion, which ran before them). All test classes now own their headers. (The haste-lesson: my round-start grep for Section calls checked pattern shape, not per-class presence — and the insertion script itself first landed a marker in the wrong class because PatternOut/S1Completion use 'public static void Run()' while my search looked for 'internal'. Both caught by the per-class verification pass before commit.)
+
+**Battery:** mirror_r175 12/12 (with the new refusal goldens) · static_checks 42/42 · struct_scan 204 · verify71 green (tag -> R175c). Check count unchanged, expected **2029/0**.
+
+**Next session should**
+1. ENF rebuilds and reports the self-test (expected 2029/0) — then the parked tail or a fresh state scan, ENF's call.
+
+---
+
 ## Session 3.258 — 2026-09-24 — "R175b: one raw quote too many"
 
 **ENF's machine:** the R175a build failed again — CS1010 x2 at TestSequenceWindow lines 51/53 plus a syntax cascade. Root cause: MY R175 example-comment lines inside the window's VERBATIM const string carried raw double quotes; a lone quote ends a @"..." block, the rest of the line becomes code, the compiler reports the break later. Fix: the comments need no quotes.

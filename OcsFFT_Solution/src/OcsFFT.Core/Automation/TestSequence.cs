@@ -28,14 +28,18 @@
 //           - {start: 0.0, end: 0.001, min: -4.0, max: 4.0}
 //     - report: {}                    # snapshot the run so far as HTML
 //       # report: {path: D:\\reports\\run.html}  (absolute, .html/.htm)
-//     - send: {text: "*IDN?", checksum: none, terminator: lf}
+//     - send: {text: *IDN?, checksum: none, terminator: lf}
 //       # R175 (C3): talk to the WIRE (the serial console). checksum:
 //       # none|sum8|xor8|crc16 (the C1 family); terminator:
 //       # none|cr|lf|crlf. Needs a connected console - otherwise the
 //       # step Errors honestly.
-//     - expect: {contains: "ENF", timeout_ms: 1000}
+//     - expect: {contains: ENF, timeout_ms: 1000}
 //       # wait for the pattern in the response (100..60000 ms). A
 //       # timeout is a FAIL; stop-on-fail applies like any fail.
+//       # QUOTING RULE (the YamlSubset v1 contract): the subset does NOT
+//       # do YAML quoting - a fully quote-wrapped text/contains value is
+//       # REFUSED at load time (the quotes would otherwise ride the wire
+//       # as content, a silent misparse). Write scalars unquoted.
 //
 // Semantics (honest, documented):
 //   * LOAD-TIME validation refuses everything the model does not define
@@ -389,6 +393,15 @@ namespace Enf.OcsFFT.Core.Automation
                 throw new ArgumentException("send step " + (index + 1) + ": unknown key '"
                     + entry.Key + "' (allowed: text, checksum, terminator).");
             }
+            if (step.Text.Length >= 2 && step.Text[0] == '"' && step.Text[step.Text.Length - 1] == '"')
+            {
+                // R175c: the YamlSubset does not do YAML quoting - the
+                // quotes would ride the wire as CONTENT (a silent
+                // misparse). Refused loudly, never sent.
+                throw new ArgumentException("send step " + (index + 1)
+                    + ": quoted scalars are not supported by the YAML subset - write the text unquoted"
+                    + " (e.g. text: *IDN?), the quotes are not content.");
+            }
             if (step.Text.Length == 0)
             {
                 throw new ArgumentException("send step " + (index + 1)
@@ -422,6 +435,14 @@ namespace Enf.OcsFFT.Core.Automation
                 }
                 throw new ArgumentException("expect step " + (index + 1) + ": unknown key '"
                     + entry.Key + "' (allowed: contains, timeout_ms).");
+            }
+            if (step.Contains.Length >= 2 && step.Contains[0] == '"' && step.Contains[step.Contains.Length - 1] == '"')
+            {
+                // R175c: see ParseSend - the quotes would become part of
+                // the pattern and the expect could never match.
+                throw new ArgumentException("expect step " + (index + 1)
+                    + ": quoted scalars are not supported by the YAML subset - write the pattern unquoted"
+                    + " (e.g. contains: ENF), the quotes are not content.");
             }
             if (step.Contains.Length == 0)
             {
