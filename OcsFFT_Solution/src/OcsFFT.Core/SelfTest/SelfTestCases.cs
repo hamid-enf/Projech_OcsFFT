@@ -3083,15 +3083,15 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Instrument catalogue.
             // --------------------------------------------------------------
-            // R122b/R128/R131/R136/R138/R142/R145/R149/R150/R164: the
-            // catalogue grew 9 -> 10 (Power Profiler) -> 11 (AC Power
+            // R122b/R128/R131/R136/R138/R142/R145/R149/R150/R164/R167:
+            // the catalogue grew 9 -> 10 (Power Profiler) -> 11 (AC Power
             // Analyzer) -> 12 (3-Phase & Efficiency) -> 13 (Motor Analyzer)
             // -> 14 (CAN Analyzer) -> 15 (Lab Player) -> 16 (Audio Analyzer)
-            // -> 17 (Static I/O) -> 18 (Serial Dashboard, C2) — the rail,
-            // the menu and the soak tests all iterate dynamically; this
-            // count is the only pinned expectation (grep it whenever a
-            // registry grows — catch #25).
-            SelfTest.CheckEqual(18, WorkbenchInstruments.All.Length, "instrument catalogue has 18 entries");
+            // -> 17 (Static I/O) -> 18 (Serial Dashboard, C2) -> 19 (Mixed
+            // Signal MSO, L6) — the rail, the menu and the soak tests all
+            // iterate dynamically; this count is the only pinned
+            // expectation (grep it whenever a registry grows — catch #25).
+            SelfTest.CheckEqual(19, WorkbenchInstruments.All.Length, "instrument catalogue has 19 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -16330,6 +16330,155 @@ VAL_ 300 Bbb 0 ""x"" ;
                 if (a[i] != b[i]) return false;
             }
             return true;
+        }
+    }
+
+
+    // ====================================================================
+    // E4.7 (R167, gap L6): the MIXED SIGNAL VIEW — analog scope channels
+    // + LA lanes on ONE timebase (what every MSO ships; the scan's
+    // "biggest UI round"). The data contract: MixedCapture is the
+    // ONE-CLOCK container — every analog row has EXACTLY the sample
+    // count of the words array (sample i of the analog channels and
+    // bit i of the lanes are the same instant; the length equality IS
+    // the single-timebase contract, enforced, never truncated).
+    // MixedDemo is the coherent demo (CH1 777 Hz + CH2 its second
+    // harmonic, D0/D1 the comparators, D2/D3 the 2-bit cycle counter
+    // derived from the SIGNAL — every D0 rising edge increments it);
+    // 777 Hz never lands a period on a sample, so no engine-ulp
+    // ambiguity at the zero crossings. MixedViewMath.Window is the
+    // shared view window (floor semantics, offset clamped to 1-zoom,
+    // count never 0) — both charts render the SAME slice. Pinned by
+    // mirror_r167.py (19/19, written BEFORE the engine — green on its
+    // first run, the second consecutive).
+    // ====================================================================
+
+    internal static class MixedSignalTests
+    {
+        private const double Fs = 48000;
+
+        public static void Run()
+        {
+            SelfTest.Section("The mixed-signal view - one timebase (E4.7)");
+
+            // ---- the coherent demo ---------------------------------------
+            MixedCapture demo = MixedDemo.Generate(Fs, 48000);
+            SelfTest.Check(demo.AnalogChannelCount == 2 && demo.LaneCount == 4
+                && demo.SampleCount == 48000 && demo.SampleRateHz == Fs,
+                "demo: two analog channels, 4 lanes, 48000 samples @ 48000 Hz");
+
+            SelfTest.Check(demo.Analog[0][0] == 0.0 && demo.Analog[1][0] == 0.0
+                && demo.Words[0] == 3,
+                "demo: i=0 is the hand-derivable golden - CH1=CH2=0, both comparators 1 (>= 0), cycle 0 -> word 0b0011 = 3");
+
+            SelfTest.Check(Math.Abs(demo.Analog[0][30] - 0.8 * Math.Sin(2 * Math.PI * 777 * 30 / Fs)) < 1e-12
+                && Math.Abs(demo.Analog[1][30] - 0.3 * Math.Sin(2 * Math.PI * 1554 * 30 / Fs)) < 1e-12,
+                "demo: CH1 = 0.8*sin(2*pi*777*i/fs) and CH2 = 0.3*sin(2*pi*1554*i/fs) exactly at i=30");
+
+            bool d0Ok = true;
+            bool d1Ok = true;
+            for (int i = 0; i < 200; i++)
+            {
+                if (demo.Level(0, i) != (demo.Analog[0][i] >= 0 ? 1 : 0)) d0Ok = false;
+                if (demo.Level(1, i) != (demo.Analog[1][i] >= 0 ? 1 : 0)) d1Ok = false;
+            }
+            SelfTest.Check(d0Ok && d1Ok,
+                "demo: D0 and D1 ARE the CH1/CH2 comparators (every sample, first 200)");
+
+            int edges = 0;
+            bool sameIndex = true;
+            for (int i = 1; i < 200; i++)
+            {
+                if (demo.Level(0, i) != demo.Level(0, i - 1))
+                {
+                    edges++;
+                    if (!((demo.Analog[0][i] >= 0) != (demo.Analog[0][i - 1] >= 0))) sameIndex = false;
+                }
+            }
+            SelfTest.Check(edges >= 3 && sameIndex,
+                "demo: the analog and digital domains are the SAME CLOCK - every CH1 sign flip and D0 edge is the same sample index ("
+                + edges + " edges in the first 200)");
+
+            int cycle = 0;
+            int previousD0 = -1;
+            bool counterOk = true;
+            bool counterMoved = false;
+            for (int i = 0; i < 300; i++)
+            {
+                int d0 = demo.Analog[0][i] >= 0 ? 1 : 0;
+                if (previousD0 >= 0 && d0 == 1 && previousD0 == 0) cycle++;
+                previousD0 = d0;
+                if (demo.Level(2, i) != (cycle & 1) || demo.Level(3, i) != ((cycle >> 1) & 1)) counterOk = false;
+                if (cycle > 0) counterMoved = true;
+            }
+            SelfTest.Check(counterOk && counterMoved,
+                "demo: D2/D3 = the 2-bit cycle counter derived from the SIGNAL (every D0 rising edge increments it; ~4.9 cycles in 300 samples -> it moved)");
+
+            // ---- the view window (floor semantics, honest clamping) -------
+            int i0, count;
+            MixedViewMath.Window(1000, 1.0, 0.0, out i0, out count);
+            bool w1 = i0 == 0 && count == 1000;
+            MixedViewMath.Window(1000, 0.1, 0.0, out i0, out count);
+            bool w2 = i0 == 0 && count == 100;
+            MixedViewMath.Window(1000, 0.1, 0.5, out i0, out count);
+            bool w3 = i0 == 500 && count == 100;
+            SelfTest.Check(w1 && w2 && w3,
+                "window: zoom 1 -> the whole capture; zoom 0.1 @ 0 -> (0, 100); zoom 0.1 @ 0.5 -> the middle tenth (500, 100) - floor semantics");
+
+            MixedViewMath.Window(1000, 0.5, 0.9, out i0, out count);
+            bool clamp = i0 == 500 && count == 500;
+            MixedViewMath.Window(7, 0.5, 0.0, out i0, out count);
+            bool tiny = i0 == 0 && count == 3;
+            MixedViewMath.Window(1000, 0.001, 0.0, out i0, out count);
+            bool one = i0 == 0 && count == 1;
+            SelfTest.Check(clamp && tiny && one,
+                "window: offset CLAMPED to 1-zoom (never past the end); a tiny capture never yields count 0; zoom 0.001 on 1000 -> exactly 1 sample");
+
+            int windowRefusals = 0;
+            TryDelegate(new Action(delegate { MixedViewMath.Window(1000, 0.0, 0.0, out i0, out count); }), ref windowRefusals);
+            TryDelegate(new Action(delegate { MixedViewMath.Window(1000, 1.5, 0.0, out i0, out count); }), ref windowRefusals);
+            TryDelegate(new Action(delegate { MixedViewMath.Window(1000, double.NaN, 0.0, out i0, out count); }), ref windowRefusals);
+            TryDelegate(new Action(delegate { MixedViewMath.Window(1000, 0.5, double.NaN, out i0, out count); }), ref windowRefusals);
+            TryDelegate(new Action(delegate { MixedViewMath.Window(1000, 0.5, -0.1, out i0, out count); }), ref windowRefusals);
+            TryDelegate(new Action(delegate { MixedViewMath.Window(0, 0.5, 0.0, out i0, out count); }), ref windowRefusals);
+            SelfTest.Check(windowRefusals == 6,
+                "window guards: zoom 0 / >1 / NaN, offset NaN / negative, and total 0 all refused");
+
+            // ---- the capture guards ---------------------------------------
+            int captureRefusals = 0;
+            TryDelegate(new Action(delegate { new MixedCapture(new double[0][], new uint[] { 1, 2, 3 }, Fs, 4); }), ref captureRefusals);
+            TryDelegate(new Action(delegate { new MixedCapture(new double[5][], new uint[] { 1, 2, 3 }, Fs, 4); }), ref captureRefusals);
+            TryDelegate(new Action(delegate { new MixedCapture(new double[][] { new double[3] }, new uint[0], Fs, 4); }), ref captureRefusals);
+            TryDelegate(new Action(delegate { new MixedCapture(new double[][] { new double[3] }, new uint[] { 1, 2, 3 }, 0, 4); }), ref captureRefusals);
+            TryDelegate(new Action(delegate { new MixedCapture(new double[][] { new double[3] }, new uint[] { 1, 2, 3 }, Fs, 0); }), ref captureRefusals);
+            TryDelegate(new Action(delegate { new MixedCapture(new double[][] { new double[3] }, new uint[] { 1, 2, 3 }, Fs, 17); }), ref captureRefusals);
+            SelfTest.Check(captureRefusals == 6,
+                "capture guards: no analog / over 4 channels / empty words / fs 0 / lanes 0 / lanes 17 all refused (the ChannelCatalog bench standard)");
+
+            int timebaseRefusals = 0;
+            TryDelegate(new Action(delegate { new MixedCapture(new double[][] { new double[2] }, new uint[] { 1, 2, 3 }, Fs, 4); }), ref timebaseRefusals);
+            TryDelegate(new Action(delegate { new MixedCapture(new double[][] { new double[4] }, new uint[] { 1, 2, 3 }, Fs, 4); }), ref timebaseRefusals);
+            SelfTest.Check(timebaseRefusals == 2,
+                "THE TIMEBASE CONTRACT: an analog row shorter or longer than the words is REFUSED, never truncated (sample i of both domains is the same instant)");
+
+            MixedCapture ok = new MixedCapture(
+                new double[][] { new double[] { 1.0, -1.0, 0.5 }, new double[] { 0.2, 0.4, 0.6 } },
+                new uint[] { 0b0101, 0b1010, 0b0110 }, Fs, 4);
+            SelfTest.Check(ok.AnalogChannelCount == 2 && ok.SampleCount == 3
+                && ok.Level(0, 0) == 1 && ok.Level(2, 0) == 1 && ok.Level(0, 1) == 0,
+                "capture: the happy path - 2 channels, 3 samples, Level reads bit k of word i");
+        }
+
+        private static void TryDelegate(Action action, ref int refusals)
+        {
+            try
+            {
+                action();
+            }
+            catch
+            {
+                refusals++;
+            }
         }
     }
 

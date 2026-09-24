@@ -190,6 +190,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The frame dashboard - name=value channels (E4.7)", FrameDashboardTests.Run);
             RunCase("Dual-channel coherent output (E4.7)", DualChannelTests.Run);
             RunCase("Capture to AWG one-click replay (E4.7)", CaptureToRecipeTests.Run);
+            RunCase("The mixed-signal view - one timebase (E4.7)", MixedSignalTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

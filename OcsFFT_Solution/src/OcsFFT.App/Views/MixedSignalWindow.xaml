@@ -1,0 +1,72 @@
+﻿<!-- =====================================================================
+     Enf.OcsFFT · App / Views / MixedSignalWindow.xaml
+     ·····································································
+     R167 (Epoch 4.7, gap L6): the MIXED SIGNAL VIEW — analog scope
+     channels + LA lanes on ONE timebase (what every MSO ships). Both
+     charts render the SAME window slice of one MixedCapture (the
+     one-clock container), so they can never drift apart. The demo is
+     the coherent one: CH1/CH2 sines, D0/D1 their comparators, D2/D3
+     the 2-bit cycle counter — the analog sign flip and the digital
+     edge land on the same sample.
+     ===================================================================== -->
+<Window x:Class="Enf.OcsFFT.App.Views.MixedSignalWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="Mixed Signal — analog + digital on one timebase"
+        Width="980" Height="680"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="6" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Samples:" VerticalAlignment="Center" />
+            <TextBox x:Name="DepthBox" Grid.Column="1" Width="90" Margin="6,0,0,0" Text="48000" />
+            <Button x:Name="CaptureButton" Grid.Column="2" Content="Capture (demo)" MinWidth="110" Margin="8,0,0,0" Click="OnCapture" />
+            <TextBlock x:Name="StatusText" Grid.Column="3" VerticalAlignment="Center" Margin="12,0,0,0"
+                       Foreground="{DynamicResource Brush.TextDim}" Text="no capture yet" />
+        </Grid>
+
+        <charting:SimpleLineChart x:Name="AnalogChart" Grid.Row="1" MinHeight="160" />
+        <GridSplitter Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      Background="{DynamicResource Brush.Border}" ShowsPreview="False" />
+        <charting:DigitalLaneChart x:Name="LaneChart" Grid.Row="3" MinHeight="160" />
+
+        <Grid Grid.Row="4" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button Content="Zoom -" MinWidth="64" Click="OnZoomOut" />
+            <Button Grid.Column="1" Content="Zoom +" MinWidth="64" Margin="8,0,0,0" Click="OnZoomIn" />
+            <Slider x:Name="OffsetSlider" Grid.Column="2" Minimum="0" Maximum="1" Value="0"
+                    Margin="12,0,12,0" VerticalAlignment="Center"
+                    SmallChange="0.01" LargeChange="0.1"
+                    ValueChanged="OnOffsetChanged" />
+            <TextBlock x:Name="ZoomText" Grid.Column="3" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Brush.TextDim}" Text="window: 100%" />
+            <Button Grid.Column="4" Content="Extents" MinWidth="76" Margin="8,0,0,0" Click="OnExtents" />
+        </Grid>
+
+        <TextBlock Grid.Row="5" Margin="0,8,0,0" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Brush.TextDim}"
+                   Text="One clock: the analog channels and the lanes are the same samples — zoom and scroll move BOTH charts together (the view re-slices one capture). Demo: CH1 = 0.8·sin(2π·777·t), CH2 = its second harmonic, D0/D1 = the comparators, D2/D3 = the cycle counter (an event counter on D0's rising edges)." />
+    </Grid>
+</Window>

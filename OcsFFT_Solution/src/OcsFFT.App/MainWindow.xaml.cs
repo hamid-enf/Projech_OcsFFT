@@ -952,6 +952,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.OscilloscopeWindow(profile);
                 case WorkbenchInstruments.DigitalScope:
                     return new Enf.OcsFFT.App.Views.DigitalScopeWindow(profile);
+                case WorkbenchInstruments.MixedSignal:
+                    return new Enf.OcsFFT.App.Views.MixedSignalWindow();
                 case WorkbenchInstruments.FftAnalyzer:
                     return new Enf.OcsFFT.App.Views.FftAnalyzerWindow(profile);
                 case WorkbenchInstruments.Spectrogram:
@@ -1024,6 +1026,13 @@ namespace Enf.OcsFFT.App
             // R164 (C2): name=value frames from the console RX stream as
             // live workbench charts (the Serial Studio gap, our stack).
             ShowInstrument(WorkbenchInstruments.Dashboard);
+        }
+
+        private void OnMixedSignal(object sender, RoutedEventArgs e)
+        {
+            // R167 (L6): analog channels + LA lanes on ONE timebase (the
+            // MSO view) — both charts render the same window slice.
+            ShowInstrument(WorkbenchInstruments.MixedSignal);
         }
 
         private void OnScpiConsole(object sender, RoutedEventArgs e)

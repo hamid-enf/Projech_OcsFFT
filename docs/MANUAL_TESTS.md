@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R166 (E4.7 capture → AWG one-click replay)
+## Current card — R167 (E4.7 the mixed-signal view — one timebase)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1945/0**" (12 new checks: the coherent demo + its i=0 golden, the comparator/cycle-counter derivation, the same-clock pin, the window math incl. clamping and the floor semantics, the capture guards, THE TIMEBASE CONTRACT) |
+| 2 | View menu → **Mixed Signal — analog + digital, one timebase…** | The window opens: the analog chart above, the lane chart below, a shared zoom/scroll bar, "no capture yet" |
+| 3 | Press **Capture (demo)** | Both charts fill from ONE capture: CH1 (777 Hz sine) + CH2 (its 2nd harmonic) on top, D0/D1 (their comparators) + D2/D3 (the cycle counter) below — the analog sign flip and the D0 edge land on the same sample |
+| 4 | Press **Zoom +** twice, then drag the offset slider | BOTH charts move together — the same window re-slices for both domains; the readout shows the sample window and t0 |
+| 5 | Zoom in far, then **Extents** | Back to the full capture on both charts |
+| 6 | Set Samples to 100 and capture | The window math holds (count never 0); the charts show the tiny capture |
+
+## Previous card — R166 (E4.7 capture → AWG one-click replay)
 
 | # | Action | Expected |
 |---|--------|----------|

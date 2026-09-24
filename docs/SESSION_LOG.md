@@ -3705,6 +3705,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Battery:** mirror_r166 11/11 · static_checks 39/39 · struct_scan **196** (+1) · verify71 green (tag -> R166) · check count **1747** (expected **1933/0**).
 
+---
+
+## Session 3.244 — 2026-09-24 — "R167: the timebase is structural"
+
+**ENF's machine:** green **1933/0** on R166 — the R166 chain closed first-try. "ادامه" — R167.
+
+**R167 (L6) — the mixed-signal view.** The scan gap: "mixed analog+digital single-timebase view (scope CHs + LA lanes in one window) | every MSO" — the scan's own note called it the biggest remaining UI round. The design made it small and honest instead: the single timebase is STRUCTURAL, not synchronized-after-the-fact — MixedCapture is the ONE-CLOCK container (every analog row must have exactly the words' sample count; the length equality IS the contract, enforced, never truncated), and the window re-slices THE SAME window for BOTH charts on every zoom/scroll, so they cannot drift by construction. The coherent demo teaches the concept: CH1 777 Hz (the period never lands on a sample — no engine-ulp ambiguity at zero crossings), CH2 its second harmonic, D0/D1 the comparators, D2/D3 a 2-bit cycle counter derived from the signal; the analog sign flip and the digital edge land on the same sample (pinned). MixedViewMath.Window: zoom/offset with floor semantics and honest clamping (count never 0 — a 7-sample capture at zoom 0.5 gives (0,3)). UI: the charts stacked with a splitter, Capture/Zoom/Offset/Extents, the live window readout; the workbench catalogue 18 -> 19.
+
+**Mirror-first, 19/19 on its FIRST run** — the second consecutive zero-self-caught mirror.
+
+**Battery:** mirror_r167 19/19 · static_checks 39/39 · struct_scan **198** · verify71 green (tag -> R167) · check count **1759** (expected **1945/0**).
+
+**Next session should**
+1. R168 — histograms/thresholds/logging (S5/S4/S6), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
 **Next session should**
 1. R167 — the mixed view (L6), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
 
