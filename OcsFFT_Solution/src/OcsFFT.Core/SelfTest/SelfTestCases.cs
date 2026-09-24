@@ -15964,15 +15964,15 @@ VAL_ 300 Bbb 0 ""x"" ;
             const double tol = 1e-12;
 
             // ---- the pair container ------------------------------------
-            DualChannelSource pair = SignalFactory.CreatePair(DualRecipe(100, 0.8, 0, null, 0, 0, false));
+            DualChannelSource pair = SignalFactory.CreatePair(DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 0, 0, false));
             ISampleSource twin = SignalFactory.Create(ToneRecipeOf(100, 0.8, 0));
             double[][] both = pair.GeneratePair(200);
             SelfTest.Check(Same(both[0], twin.Generate(200)),
                 "coherence: the pair's channel A is bit-identical to a fresh twin's stream (the pair ticks A once per pair)");
 
-            DualChannelSource whole = SignalFactory.CreatePair(DualRecipe(100, 0.8, 0, null, 0, 0, false));
+            DualChannelSource whole = SignalFactory.CreatePair(DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 0, 0, false));
             double[][] w = whole.GeneratePair(100);
-            DualChannelSource split = SignalFactory.CreatePair(DualRecipe(100, 0.8, 0, null, 0, 0, false));
+            DualChannelSource split = SignalFactory.CreatePair(DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 0, 0, false));
             double[][] s1 = split.GeneratePair(37);
             double[][] s2 = split.GeneratePair(63);
             SelfTest.Check(Same(s1[0], SliceOf(w[0], 0, 37)) && Same(s2[0], SliceOf(w[0], 37, 100))
@@ -16080,6 +16080,9 @@ VAL_ 300 Bbb 0 ""x"" ;
             { new DualChannelSource(SignalFactory.Create(ToneRecipeOf(100, 0.8, 0)),
                 SignalFactory.Create(ToneRecipeOf(300, 0.5, 30)), 1.1); },
                 "guard: a mutual-AM depth above 1 refused");
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            { SignalFactory.CreatePair(DualRecipe(100, 0.8, 0, null, 0, 0, false)); },
+                "factory: CreatePair without channel B refused with the honest message (R165b - use Create for a single channel)");
 
             // ---- the recipe layer ----------------------------------------
             SignalRecipe roundTrip = DualRecipe(100, 0.8, 0, ToneRecipeOf(300, 0.5, 30), 2.5, 0.5, true);

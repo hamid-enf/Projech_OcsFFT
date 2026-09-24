@@ -873,6 +873,12 @@ namespace Enf.OcsFFT.Core.Signals
         public static DualChannelSource CreatePair(SignalRecipe recipe)
         {
             if (recipe == null) throw new ArgumentNullException("recipe");
+            // R165b: the PAIR factory needs channel B - a null-B recipe is a
+            // valid SINGLE-channel recipe, so the honest message says so
+            // instead of an ArgumentNullException from deep inside.
+            if (recipe.ChannelB == null)
+                throw new InvalidOperationException(
+                    "CreatePair needs channel B enabled (use Create for a single channel).");
             string error = recipe.Validate();
             if (error != null) throw new InvalidOperationException("Invalid signal recipe: " + error);
             ISampleSource a = Create(recipe);

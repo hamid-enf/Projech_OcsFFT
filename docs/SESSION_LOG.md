@@ -3681,6 +3681,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Battery:** static_checks **39/39** (the new guard) · struct_scan 195 · verify71 green (tag -> R165a) · check count **1731** unchanged (expected **1917/0**).
 
+---
+
+## Session 3.242 — 2026-09-24 — "R165b: the pair factory needs a pair"
+
+**ENF's machine:** the R165a build was green and the self-test ran 1899/1 — the DualChannelTests case aborted UNCAUGHT at its very first CreatePair. The arithmetic told the story instantly: 1899 = the pre-R165 count, so zero of the case's checks ran — the throw happened before the first Check.
+
+**Root cause — two intertwined:** (a) MY fixture: the first three CreatePair calls passed a null-B recipe (a single-channel recipe) into the PAIR factory — B's content is irrelevant to those pins, but B must EXIST; (b) a genuine factory-contract gap: CreatePair(null-B) built null silently and dived into Create(null) — an ArgumentNullException from line-depth instead of an honest message. Both fixed: the fixtures use a real channel B, and CreatePair now refuses without channel B with the documented message ("use Create for a single channel") — pinned with its own CheckThrows, so the contract is a regression test, not a comment.
+
+**Why no mirror re-run:** the pair ENGINE (coherence, mutual AM, track, sum) was mirror-pinned 16/16 — the mirror constructs DualChannelSource directly, never through the factory; the factory's null-B contract is C#-side composition, the same class as the R163 noise determinism pins.
+
+**Battery:** static_checks 39/39 · struct_scan 195 · verify71 green (tag -> R165b) · check count **1732** (expected **1918/0**).
+
+**Next session should**
+1. R166 — capture-to-AWG one-click (G11), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
 **Next session should**
 1. R166 — capture-to-AWG one-click (G11), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
 
