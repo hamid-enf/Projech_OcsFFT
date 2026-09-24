@@ -3738,7 +3738,10 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **ENF's machine:** **2029/0** — «اکی ادامه». The R175c fix confirmed first try, the expected count exactly. With it the whole three-row arc is closed AND machine-tested: **S-row** (scope, R170/R171/R172/R173), **F-row** (spectrum, R158+R162+R174), **C-row** (console/sequences, R161+R164+R175). Catch #30 closed; the run-catch ledger for the R175 cycle alone reads a/b/c — three catches, three permanent guards added (#41 sibling helpers, #42 string literals, the load-time quoted-scalar refusal with its mirror goldens).
 
-**Open:** the direction is ENF's word — the parked tail (expect-macros refinements C3, XMODEM C4, video triggers S7, eye/TIE S8) or a fresh state scan of what the suite still lacks. This entry continues with the chosen round.
+**ENF picked the fresh scan** — the R174/R175 lesson applied deliberately. `research/STATE_SCAN_R176.md`: every gap row of the four scans re-scored against the code, per-row evidence. The ledger: G 12/14 closed (open: the script editor), L closed except the decoder tail + the LA session save, S1–S6/F/C-core all closed, UX matrix done by Phase 7/8 (multi-language = the R110 decision), domain rows closed where software-only. Three staleness finds fixed in-commit (L5 stale-at-birth, the Phase 8 NEXT header, missing banners on the R151 scans); three new micro-gaps recorded (noise/HF reject, layout persistence, expect-macros capture). Recommended: R177 decoder wave 2 -> R178 script editor -> R179 console tail -> R180 micro-closures.
+
+**Next session should**
+1. ENF picks the round from the scan's ranked ledger — R177 (decoder wave 2: I2S + Manchester + SMBUS) is the recommendation, everything in Tier 1 is software-only.
 
 ---
 

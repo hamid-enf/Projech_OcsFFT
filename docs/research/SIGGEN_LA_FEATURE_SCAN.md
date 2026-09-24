@@ -1,5 +1,11 @@
 # ENF OcsFFT — Signal-Generator × Logic-Analyzer World Scan (50 devices)
 
+> **STATUS (R176, 2026-09-24):** every G/L row re-scored against the code in
+> `STATE_SCAN_R176.md` — G1–G12 and L2–L6 closed (L5 was stale at birth: R80 shipped
+> it before this scan was written); the honest open: G13 script editor, the L1
+> decoder tail, the L9 session save.
+
+
 **Round R151 — 2026-09-22.** ENF's directive: before growing the Signal Lab and the
 Logic Analyzer, extract the feature set of ~50 top international instruments and
 software in the two dimensions we care about — (1) signal GENERATION (any signal,

@@ -1,5 +1,11 @@
 # ENF OcsFFT — Scope/Suite World Scan #2 (50 devices, the OTHER dimensions)
 
+> **STATUS (R176, 2026-09-24):** every S/F/C row re-scored against the code in
+> `STATE_SCAN_R176.md` — S1–S6, F1–F5 and C1–C3 core all closed and
+> machine-confirmed (2029/0); the honest open: C4 XMODEM, the C3 expect-macros
+> refinement; S7/S8 stay parked.
+
+
 **Round R151b — 2026-09-22.** The companion to `SIGGEN_LA_FEATURE_SCAN.md`: this
 scan covers everything EXCEPT signal generation and logic analysis — the
 oscilloscope core, the FFT/spectrum instrument, the serial console, automation
