@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.249 — 2026-09-24 — "R169c: the hex words must answer"
+
+**ENF's machine (after R169b's rebuild):** "خب هنوزم من کاربردی و عکس‌العملی از hex word ندیدم" — loading a hex table still had no VISIBLE reaction (only the status line changed); "و متن‌های وسط هم توی هم هستن — الان word ra pplies" — the long inline labels I added in R169b crammed the middle rows (clipped/overlapping text at the bench's width). Both catches are the same lesson: visible reaction, honest layout.
+
+**R169c (1) THE INSTANT PREVIEW:** LoadTable now DRAWS the table the moment it loads — one static pass through the streaming chart (BeginStream resets, a single AppendStream paints the whole table, no timer), the time axis on the rate box (1 MHz fallback) so preview and run share the scale. Every hex edit, quick fill and serial framing answers IMMEDIATELY in the chart, before Run; the status line teaches the semantics ("bit k of each word = lane Dk"). An honest cap: tables over 20,000 words preview their first 20,000 and SAY so (never a silent decimation). **(2) THE LAYOUT:** short labels with generous spacing (rows 12-margin, elements 10–18) — the long hints moved into ToolTips (hex box, serial box, word-rate label: what a word IS, what the rate MEANS, baud = rate/spb); one dim hint line in the play row's free space; window 1020×680, chart MinHeight 220.
+
+**Battery:** mirror_r169 12/12 · static_checks 39/39 · struct_scan 202 · verify71 green (tag -> R169c) · check count **1795** unchanged (view-layer; expected **1981/0** unchanged).
+
+**Next session should**
+1. E4.7 continuation — the next gap per the scan order (S1 the advanced-trigger family is the scope scan's biggest remaining); mirror-first, golden before code, grep the pin catalogue (21) before growing the registry.
+
+---
+
 ## Session 3.248 — 2026-09-24 — "R169b: the knob that did nothing"
 
 **ENF's machine:** the R169a fix confirmed on the bench ("خب ارور برطرف شد"). Then the QUESTION every UI deserves: "این مقدار چی هست؟ 1000000 — کم و زیادش می‌کنم اتفاقی نمی‌افته" (and the hex table likewise). ENF found, exactly, a knob with no visible effect.

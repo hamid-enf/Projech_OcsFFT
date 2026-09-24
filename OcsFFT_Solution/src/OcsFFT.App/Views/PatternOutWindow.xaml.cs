@@ -32,6 +32,7 @@ namespace Enf.OcsFFT.App.Views
         // when the table is UART-framed (baud = word rate / samples per bit).
         private const double TargetTickSeconds = 0.03;
         private const int MaxWordsPerTick = 60000;
+        private const int PreviewWordCap = 20000;
 
         private readonly DispatcherTimer _runTimer;
         private PatternGenerator _player;
@@ -140,8 +141,42 @@ namespace Enf.OcsFFT.App.Views
             StopRun();
             _table = words;
             _serialSamplesPerBit = 0;   // only the UART framing sets it
+            PreviewTable();
             StatusText.Text = "loaded " + description + " — " + words.Length.ToString(CultureInfo.InvariantCulture)
-                + " words on the 16-lane bus; set the rate and Run";
+                + " words; the chart shows one full pass (bit k of each word = lane Dk)"
+                + (words.Length > PreviewWordCap
+                    ? " (preview capped at the first " + PreviewWordCap.ToString(CultureInfo.InvariantCulture) + " words)"
+                    : "")
+                + " — Run streams it at the word rate";
+        }
+
+        /// <summary>
+        /// R169c (ENF's catch): the instant reaction — loading a table DRAWS
+        /// it. One static pass through the streaming chart (BeginStream
+        /// resets, a single AppendStream paints the whole table; no timer),
+        /// so the hex words answer immediately, before Run. The time axis
+        /// uses the rate box (1 MHz fallback) so the preview scale matches
+        /// the run. Huge tables preview their first PreviewWordCap words —
+        /// an honest, stated cap, never a silent decimation.
+        /// </summary>
+        private void PreviewTable()
+        {
+            if (_table.Length == 0) return;
+            double rate;
+            if (!double.TryParse((RateBox.Text ?? "").Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out rate) || rate <= 0)
+            {
+                rate = 1000000.0;
+            }
+            int count = Math.Min(_table.Length, PreviewWordCap);
+            uint[] preview = _table;
+            if (count != _table.Length)
+            {
+                preview = new uint[count];
+                Array.Copy(_table, preview, count);
+            }
+            LaneChart.BeginStream(Math.Max(10000, count * 4));
+            LaneChart.AppendStream(preview, rate);
         }
 
         // ------------------------------------------------------------------

@@ -13,18 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R169b (E4.7 the digital pattern output — the rate knob made visible)
+## Current card — R169c (E4.7 the pattern output — the instant preview)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1981/0**" (unchanged from R169 — R169a/R169b are view-layer fixes) |
-| 2 | View menu → **Pattern Out — 16-lane digital output…** | The window opens: the hex row (`0001 0002 0004 0008` — the label now says *Enter applies*), the serial row (`ENF`, samples/bit 10), word rate `1000000` (*Enter applies*), Loop ticked |
-| 3 | Press **Walking one (16)** → **Run** | The lanes rotate; the status spells the semantics out: `running 16 words @ 1,000,000 Hz · 1 µs per word · loop 16 µs` |
-| 4 | Change the word rate to `10` → press **Enter** (mid-run) | The restart applies instantly: the rotation visibly SLOWS to one word per 100 ms — the knob is now visible; the status reads `… @ 10 Hz · 100 ms per word · loop 1.6 s` |
-| 5 | Rate back to `1000000` (Enter) → **Stop** → untick **Loop** → **Run** | Runs ONCE and stops honestly: "pattern complete — N words emitted" — no crash (R169a) |
-| 6 | Press **Frame as UART** → **Run** | The status carries the baud: `… · 100 k baud (10 samples/bit)`; D0 shows the wire shape (idle-high, start dips, E/N/F bits LSB-first, stop highs) |
-| 7 | Edit the hex box to `FFFF 0000` → press **Enter** | The table applies without touching the button: all 16 lanes toggle together |
-| 8 | Serial text `AB` → **Enter** in the serial box | The framing applies on Enter (the status names the new word count) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1981/0**" (unchanged — R169a/b/c are view-layer) |
+| 2 | View menu → **Pattern Out — 16-lane digital output…** | The window opens with SPACED rows and short labels (Hex words · Serial text · Word rate) — nothing cramped or overlapping; hover a label/box for its ToolTip |
+| 3 | THE INSTANT PREVIEW: type `0001 0002 0004 0008` in the hex box → press **Enter** | The chart DRAWS the pattern IMMEDIATELY (one full pass, no Run needed): D0..D3 step 1→2→4→8; the status explains "bit k of each word = lane Dk" |
+| 4 | Change the hex to `FFFF 0000` → **Enter** | The chart reacts instantly: all 16 lanes toggle together — every hex edit now has a visible answer |
+| 5 | **Walking one 16** then **Counter 16** | Each quick fill previews instantly (the rotating single line; the 16-step count D0..D3) |
+| 6 | Serial text `ENF` → **Enter** → **Run** | The UART wire previews on load, then streams; the status carries `100 k baud (10 samples/bit)` |
+| 7 | Word rate `10` → **Enter** mid-run | The run restarts at the new pacing — one word per 100 ms, visibly slow; `100 ms per word · loop …` |
+| 8 | Untick **Loop** → **Run** | One pass then the honest "pattern complete — N words emitted" — no crash |
 
 ## Previous card — R168 (E4.7 the measurement suite — thresholds · histograms · logging)
 
