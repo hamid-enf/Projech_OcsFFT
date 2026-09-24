@@ -3734,6 +3734,15 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.269 — 2026-09-24 — "R179 confirmed: the console speaks files"
+
+**ENF's machine:** **2082/0** — the expected count first try after the R179b fix. R179 stands delivered and machine-tested: XMODEM in both directions over the console (the exclusive raw tap, the transfer dock) and the expect-macros (capture/substitute/text-assert). The round's ledger: two catches (#33 the ternary -> guard #46 was R178a; this round #34 the report rows -> #47, #35 the missing resend -> #48), all closed.
+
+**Next session should**
+1. R180 — the micro-closures (LA session save/restore, the noise/HF-reject trigger coupling, cross-session dock-layout persistence) per the standard order, mirror-first where Core changes.
+
+---
+
 ## Session 3.268 — 2026-09-24 — "R179b: the engine was innocent"
 
 **ENF's machine:** **2081/1** — 'xmodem receive retry' failed with the detail 'status Ok retries 1'. The detail named two sub-conditions that were RIGHT; the wrong ones (blocks, writes) were invisible because the detail string never printed them.
