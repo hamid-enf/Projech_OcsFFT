@@ -13,17 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R169 (E4.7 the digital pattern output — the 16-lane instrument)
+## Current card — R169b (E4.7 the digital pattern output — the rate knob made visible)
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1981/0**" (15 new checks: the UART framing structure/extremes/LSB-first pin, THE FORMALIZATION PIN — the engine reproduces the historical 'ENF' fixture bit-for-bit, the stream structure, THE ROUND-TRIP through our own UartDecoder + its timing lock + rate independence, the hex table + guards, counter/walking-one, the table/serial guards, the reuse pin) |
-| 2 | View menu → **Pattern Out — 16-lane digital output…** | The window opens: the hex row (`0001 0002 0004 0008`), the serial row (`ENF`, samples/bit 10), word rate `1000000`, Loop ticked, "no table loaded" |
-| 3 | Press **Walking one (16)** → **Run** | The lanes rotate — exactly one line high, D0 → D15, wrapping; the status counts words emitted and complete loops |
-| 4 | **Stop** → untick **Loop** → **Run** | The pattern runs ONCE and stops honestly: "pattern complete — N words emitted" (never fabricated levels past the table end) |
-| 5 | Press **Frame as UART** | The status reads `loaded the UART framing of 'ENF' (350 words, 10 samples/bit — decode it back with the Logic Analyzer)` — the table is now the UART wire |
-| 6 | **Run** and watch D0 | D0 shows the wire shape: idle-high, the low start dips, the data bits (E=0x45, N=0x4E, F=0x46 — LSB first), the stop highs; at 1 MHz word rate that is 100 kbaud on screen |
-| 7 | Set the hex table to `FFFF 0000` → **Set table** → Run | All 16 lanes toggle together — the 16-bit bus output, all lines in step |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1981/0**" (unchanged from R169 — R169a/R169b are view-layer fixes) |
+| 2 | View menu → **Pattern Out — 16-lane digital output…** | The window opens: the hex row (`0001 0002 0004 0008` — the label now says *Enter applies*), the serial row (`ENF`, samples/bit 10), word rate `1000000` (*Enter applies*), Loop ticked |
+| 3 | Press **Walking one (16)** → **Run** | The lanes rotate; the status spells the semantics out: `running 16 words @ 1,000,000 Hz · 1 µs per word · loop 16 µs` |
+| 4 | Change the word rate to `10` → press **Enter** (mid-run) | The restart applies instantly: the rotation visibly SLOWS to one word per 100 ms — the knob is now visible; the status reads `… @ 10 Hz · 100 ms per word · loop 1.6 s` |
+| 5 | Rate back to `1000000` (Enter) → **Stop** → untick **Loop** → **Run** | Runs ONCE and stops honestly: "pattern complete — N words emitted" — no crash (R169a) |
+| 6 | Press **Frame as UART** → **Run** | The status carries the baud: `… · 100 k baud (10 samples/bit)`; D0 shows the wire shape (idle-high, start dips, E/N/F bits LSB-first, stop highs) |
+| 7 | Edit the hex box to `FFFF 0000` → press **Enter** | The table applies without touching the button: all 16 lanes toggle together |
+| 8 | Serial text `AB` → **Enter** in the serial box | The framing applies on Enter (the status names the new word count) |
 
 ## Previous card — R168 (E4.7 the measurement suite — thresholds · histograms · logging)
 

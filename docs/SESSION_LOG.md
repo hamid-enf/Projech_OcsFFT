@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.248 — 2026-09-24 — "R169b: the knob that did nothing"
+
+**ENF's machine:** the R169a fix confirmed on the bench ("خب ارور برطرف شد"). Then the QUESTION every UI deserves: "این مقدار چی هست؟ 1000000 — کم و زیادش می‌کنم اتفاقی نمی‌افته" (and the hex table likewise). ENF found, exactly, a knob with no visible effect.
+
+**What 1,000,000 is:** the WORD RATE — the output's timebase, how many 16-bit bus words per second the pattern represents (word period = 1 µs; for a UART-framed table, baud = word rate / samples-per-bit, so 1 MHz / 10 = 100 kbaud). It is the digital sibling of the AWG sample rate.
+
+**Why nothing visible happened — two honest roots, one design truth:** (1) the lane chart draws the pattern's SHAPE (which lanes are high per word), and shape does not depend on rate — only the TIME axis does, which is easy to miss; (2) the real defect: the view's pacing was a FIXED 2048 words per 30 ms tick regardless of the rate — so even the sweep speed ignored the knob. A knob that changes nothing observable is a lie. **R169b fixes it at the root:** RATE-LOCKED PACING — wordsPerTick / timerInterval == rate (chunk = round(rate·30 ms), clamped 1..60,000; below ~33 Hz the tick stretches to the word period, so 10 Hz visibly steps one word per 100 ms; above 15 MHz the 4 ms DispatcherTimer floor is the honest cap, documented). The status line now SPELLS THE SEMANTICS OUT: word period, loop period (table/rate), and the baud when the table is UART-framed. And Enter commits: hex box / serial box apply on Enter, and a rate typed mid-run RESTARTS with the new pacing (the player owns its rate — an honest restart, never a silent mismatch); the labels say "Enter applies". Also answered: hex edits only load on Set table — by design, now discoverable.
+
+**Battery:** mirror_r169 12/12 · static_checks 39/39 · struct_scan 202 · verify71 green (tag -> R169b) · check count **1795** unchanged (view-layer; expected **1981/0** unchanged).
+
+**Next session should**
+1. E4.7 continuation — the next gap per the scan order (S1 the advanced-trigger family is the scope scan's biggest remaining); mirror-first, golden before code, grep the pin catalogue (21) before growing the registry.
+
+---
+
 ## Session 3.247 — 2026-09-24 — "R169a: read the counter before the teardown"
 
 **ENF's machine:** green **1981/0** on R169 — the R169 chain closed first-try (exactly 1966 + 15), the THIRD consecutive first-try round. Then the run report: a **NullReferenceException** in PatternOutWindow at the non-loop honest end — WalkingOne(16) / Set table / Counter, ALL THREE cases without the Loop tick (ENF's exact words: "بدون تیک لوپ هر سه حالت ارور میدهند"), at word rate 10 Hz.

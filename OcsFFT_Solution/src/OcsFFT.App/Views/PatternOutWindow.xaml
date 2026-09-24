@@ -43,7 +43,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Text="Hex words:" VerticalAlignment="Center" />
+            <TextBlock Text="Hex words (Enter applies):" VerticalAlignment="Center" />
             <TextBox x:Name="HexBox" Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center"
                      Text="0001 0002 0004 0008" />
             <Button x:Name="SetTableButton" Grid.Column="2" Content="Set table" MinWidth="88" Margin="8,0,0,0" Click="OnSetTable" />
@@ -75,7 +75,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <TextBlock Text="Word rate (Hz):" VerticalAlignment="Center" />
+            <TextBlock Text="Word rate (Hz) — Enter applies:" VerticalAlignment="Center" />
             <TextBox x:Name="RateBox" Width="96" Margin="6,0,0,0" VerticalAlignment="Center" Text="1000000" />
             <CheckBox x:Name="LoopCheck" Grid.Column="2" Content="Loop" IsChecked="True" Margin="16,0,0,0" VerticalAlignment="Center" />
             <Button x:Name="RunButton" Grid.Column="3" Content="Run" MinWidth="96" Margin="12,0,0,0" HorizontalAlignment="Left" Click="OnRunStop" />

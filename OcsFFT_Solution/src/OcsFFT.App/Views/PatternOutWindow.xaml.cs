@@ -21,12 +21,24 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class PatternOutWindow : Window
     {
-        private const int WordsPerTick = 2048;
+        // R169b (ENF's catch): the word-rate knob must be VISIBLE. The old
+        // view pushed a FIXED 2048 words every 30 ms regardless of the rate,
+        // so turning the knob changed nothing observable — a knob that does
+        // nothing is a lie. The pacing is now RATE-LOCKED: the chunk size
+        // follows the rate (wordsPerTick / interval == rate, within the
+        // DispatcherTimer floor), so 10 Hz visibly steps one word per 100 ms
+        // and 1 MHz sweeps 30,000 words per 30 ms. The status line spells
+        // the semantics out: the word period, the loop period, and the baud
+        // when the table is UART-framed (baud = word rate / samples per bit).
+        private const double TargetTickSeconds = 0.03;
+        private const int MaxWordsPerTick = 60000;
 
         private readonly DispatcherTimer _runTimer;
         private PatternGenerator _player;
         private uint[] _table = new uint[0];
         private bool _running;
+        private int _wordsPerTick = 2048;
+        private int _serialSamplesPerBit;   // > 0 when the loaded table is UART-framed
 
         public PatternOutWindow()
         {
@@ -36,7 +48,41 @@ namespace Enf.OcsFFT.App.Views
                 Interval = TimeSpan.FromMilliseconds(30)
             };
             _runTimer.Tick += OnRunTick;
+            // R169b: Enter commits — the hex box and the serial box apply on
+            // Enter (the buttons stay), and a rate typed mid-run restarts the
+            // run with the new pacing (the knob was invisible before: a fixed
+            // 2048 words / 30 ms regardless of the rate).
+            HexBox.KeyDown += OnHexBoxKeyDown;
+            SerialTextBox.KeyDown += OnSerialBoxKeyDown;
+            RateBox.KeyDown += OnRateBoxKeyDown;
             Closed += OnWindowClosed;
+        }
+
+        private void OnHexBoxKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Enter)
+            {
+                OnSetTable(null, null);
+                e.Handled = true;
+            }
+        }
+
+        private void OnSerialBoxKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Enter)
+            {
+                OnFrameAsUart(null, null);
+                e.Handled = true;
+            }
+        }
+
+        private void OnRateBoxKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Enter)
+            {
+                RestartIfRunning();
+                e.Handled = true;
+            }
         }
 
         // ------------------------------------------------------------------
@@ -80,6 +126,7 @@ namespace Enf.OcsFFT.App.Views
                 uint[] words = SerialPattern.FromText(SerialTextBox.Text ?? "", samplesPerBit, 3, 2);
                 LoadTable(words, "the UART framing of '" + (SerialTextBox.Text ?? "").Trim()
                     + "' (" + words.Length + " words, " + samplesPerBit + " samples/bit — decode it back with the Logic Analyzer)");
+                _serialSamplesPerBit = samplesPerBit;   // R169b: the baud readout rides on this
             }
             catch (Exception ex)
             {
@@ -92,6 +139,7 @@ namespace Enf.OcsFFT.App.Views
         {
             StopRun();
             _table = words;
+            _serialSamplesPerBit = 0;   // only the UART framing sets it
             StatusText.Text = "loaded " + description + " — " + words.Length.ToString(CultureInfo.InvariantCulture)
                 + " words on the 16-lane bus; set the rate and Run";
         }
@@ -107,6 +155,21 @@ namespace Enf.OcsFFT.App.Views
                 StatusText.Text = "stopped";
                 return;
             }
+            StartRun();
+        }
+
+        /// <summary>R169b: a rate typed mid-run applies on Enter (Stop + Start
+        /// with the new rate — the player owns its rate, so the honest live
+        /// change is a restart, never a silent mismatch).</summary>
+        private void RestartIfRunning()
+        {
+            if (!_running) return;
+            StopRun();
+            StartRun();
+        }
+
+        private void StartRun()
+        {
             if (_table.Length == 0)
             {
                 MessageBox.Show(this, "Load a pattern table first (hex words, a quick fill, or serial text).", "Run",
@@ -122,19 +185,41 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _player = new PatternGenerator(_table, rate, LoopCheck.IsChecked == true);
+            // R169b: rate-locked pacing — the chunk follows the rate so the
+            // knob is visible (wordsPerTick / interval == rate). Below ~33 Hz
+            // the tick stretches to the word period (one word per interval);
+            // above 15 MHz the 4 ms DispatcherTimer floor is the honest cap.
+            _wordsPerTick = (int)Math.Round(rate * TargetTickSeconds);
+            if (_wordsPerTick < 1) _wordsPerTick = 1;
+            if (_wordsPerTick > MaxWordsPerTick) _wordsPerTick = MaxWordsPerTick;
+            double intervalSeconds = _wordsPerTick / rate;
+            if (intervalSeconds < 0.004) intervalSeconds = 0.004;
+            _runTimer.Interval = TimeSpan.FromSeconds(intervalSeconds);
             LaneChart.BeginStream(Math.Max(10000, _table.Length * 4));
             _runTimer.Start();
             _running = true;
             RunButton.Content = "Stop";
             StatusText.Text = "running " + _table.Length.ToString(CultureInfo.InvariantCulture)
                 + " words @ " + rate.ToString("0.###", CultureInfo.InvariantCulture) + " Hz"
-                + (LoopCheck.IsChecked == true ? " (looped)" : " (once)");
+                + " · " + FormatSeconds(1.0 / rate) + " per word"
+                + (LoopCheck.IsChecked == true
+                    ? " · loop " + FormatSeconds(_table.Length / rate)
+                    : " (once)")
+                + SerialSuffix(rate);
+        }
+
+        private string SerialSuffix(double rate)
+        {
+            if (_serialSamplesPerBit < 2) return "";
+            double baud = rate / _serialSamplesPerBit;
+            return " · " + FormatBaud(baud) + " baud (" + _serialSamplesPerBit.ToString(CultureInfo.InvariantCulture)
+                + " samples/bit)";
         }
 
         private void OnRunTick(object sender, EventArgs e)
         {
             if (!_running || _player == null) return;
-            uint[] chunk = _player.Generate(WordsPerTick);
+            uint[] chunk = _player.Generate(_wordsPerTick);
             if (chunk.Length == 0)
             {
                 // non-loop: the table ran out — the honest end, never fabricated levels.
@@ -152,8 +237,10 @@ namespace Enf.OcsFFT.App.Views
             long fullLoops = _player.SamplesEmitted / _table.Length;
             StatusText.Text = "running — " + _player.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
                 + " words emitted" + (LoopCheck.IsChecked == true
-                    ? " · " + fullLoops.ToString(CultureInfo.InvariantCulture) + " complete loops"
-                    : "");
+                    ? " · " + fullLoops.ToString(CultureInfo.InvariantCulture)
+                        + " loops · loop " + FormatSeconds(_table.Length / _player.SampleRateHz)
+                    : "")
+                + SerialSuffix(_player.SampleRateHz);
         }
 
         private void StopRun()
@@ -167,6 +254,25 @@ namespace Enf.OcsFFT.App.Views
         private void OnWindowClosed(object sender, EventArgs e)
         {
             _runTimer.Stop();
+        }
+
+        // ------------------------------------------------------------------
+        // formatting helpers (the rate's visible semantics)
+        // ------------------------------------------------------------------
+        private static string FormatSeconds(double seconds)
+        {
+            if (double.IsNaN(seconds)) return "—";
+            if (seconds >= 1.0) return seconds.ToString("0.###", CultureInfo.InvariantCulture) + " s";
+            if (seconds >= 1e-3) return (seconds * 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " ms";
+            if (seconds >= 1e-6) return (seconds * 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " µs";
+            return (seconds * 1e9).ToString("0.###", CultureInfo.InvariantCulture) + " ns";
+        }
+
+        private static string FormatBaud(double baud)
+        {
+            if (baud >= 1e6) return (baud / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " M";
+            if (baud >= 1e3) return (baud / 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " k";
+            return baud.ToString("0.###", CultureInfo.InvariantCulture);
         }
     }
 }
