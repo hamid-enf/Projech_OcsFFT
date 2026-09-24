@@ -56,7 +56,15 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Crosses one threshold, fails the second.</summary>
         Runt,
         /// <summary>The Nth crossing of one direction.</summary>
-        NthEdge
+        NthEdge,
+        /// <summary>
+        /// R170 (S1 completion): the rise time between the Low and High
+        /// crossings meets the bounds (Inside inclusive / Outside the
+        /// complement — the Width semantics).
+        /// </summary>
+        RiseTime,
+        /// <summary>The fall time between the High and Low crossings.</summary>
+        FallTime
     }
 
     /// <summary>The pulse polarity a Width/Glitch rule judges.</summary>
@@ -96,10 +104,12 @@ namespace Enf.OcsFFT.Core.Signals
         public WaveformPolarity Polarity = WaveformPolarity.Positive;
         /// <summary>Width: Inside or Outside the bounds.</summary>
         public WaveformWidthMode Mode = WaveformWidthMode.Inside;
-        /// <summary>Runt: the lower threshold (Low &lt; High).</summary>
+        /// <summary>Runt / RiseTime / FallTime: the lower threshold (Low &lt; High).</summary>
         public double LowLevel;
-        /// <summary>Runt: the upper threshold.</summary>
+        /// <summary>Runt / RiseTime / FallTime: the upper threshold.</summary>
         public double HighLevel;
+        /// <summary>Width: the inclusive lower bound (seconds); RiseTime/FallTime reuse it (Inside inclusive / Outside the complement).</summary>
+        public double MinSeconds;
         /// <summary>NthEdge: which crossing (1-based).</summary>
         public int NthEdge = 1;
     }
@@ -249,6 +259,66 @@ namespace Enf.OcsFFT.Core.Signals
                     if (directed.Count >= rule.NthEdge)
                     {
                         Add(matches, directed[rule.NthEdge - 1].Index, sampleRateHz);
+                    }
+                    break;
+                }
+                case WaveformRuleKind.RiseTime:
+                {
+                    // R170 (S1 completion): every RISING Low crossing
+                    // anchors a measurement; the partner is the FIRST
+                    // RISING High crossing at index >= the anchor —
+                    // INCLUDING the anchor sample itself (a one-sample
+                    // jump through both levels is the INSTANT rise, width
+                    // 0). An anchor whose High crossing never arrives
+                    // inside the gate is NOT judged (the gate-cut honesty).
+                    foreach (Crossing anchor in Crossings(samples, i0, i1,
+                        rule.LowLevel, rule.Hysteresis, true))
+                    {
+                        int completion;
+                        if (samples[anchor.Index] >= rule.HighLevel + rule.Hysteresis)
+                        {
+                            completion = anchor.Index;
+                        }
+                        else
+                        {
+                            Crossing high = NextCrossing(samples, i0, i1,
+                                rule.HighLevel, rule.Hysteresis, anchor.Index, true);
+                            if (high == null) break;
+                            completion = high.Index;
+                        }
+                        double rise = (completion - anchor.Index) / sampleRateHz;
+                        bool hit = rule.Mode == WaveformWidthMode.Inside
+                            ? rise >= rule.MinSeconds && rise <= rule.MaxSeconds
+                            : rise < rule.MinSeconds || rise > rule.MaxSeconds;
+                        if (hit) Add(matches, anchor.Index, sampleRateHz);
+                    }
+                    break;
+                }
+                case WaveformRuleKind.FallTime:
+                {
+                    // The mirror: a FALLING High crossing anchors; the
+                    // first FALLING Low crossing at index >= the anchor
+                    // completes (the instant drop is width 0).
+                    foreach (Crossing anchor in Crossings(samples, i0, i1,
+                        rule.HighLevel, rule.Hysteresis, false))
+                    {
+                        int completion;
+                        if (samples[anchor.Index] <= rule.LowLevel - rule.Hysteresis)
+                        {
+                            completion = anchor.Index;
+                        }
+                        else
+                        {
+                            Crossing low = NextCrossing(samples, i0, i1,
+                                rule.LowLevel, rule.Hysteresis, anchor.Index, false);
+                            if (low == null) break;
+                            completion = low.Index;
+                        }
+                        double fall = (completion - anchor.Index) / sampleRateHz;
+                        bool hit = rule.Mode == WaveformWidthMode.Inside
+                            ? fall >= rule.MinSeconds && fall <= rule.MaxSeconds
+                            : fall < rule.MinSeconds || fall > rule.MaxSeconds;
+                        if (hit) Add(matches, anchor.Index, sampleRateHz);
                     }
                     break;
                 }
@@ -456,6 +526,21 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         throw new ArgumentException("the runt thresholds must satisfy "
                             + "low < high.");
+                    }
+                    break;
+                case WaveformRuleKind.RiseTime:
+                case WaveformRuleKind.FallTime:
+                    if (double.IsNaN(rule.LowLevel) || double.IsNaN(rule.HighLevel)
+                        || !(rule.LowLevel < rule.HighLevel))
+                    {
+                        throw new ArgumentException("the rise/fall thresholds must satisfy "
+                            + "low < high.");
+                    }
+                    if (double.IsNaN(rule.MinSeconds) || double.IsNaN(rule.MaxSeconds)
+                        || rule.MinSeconds < 0 || rule.MinSeconds > rule.MaxSeconds)
+                    {
+                        throw new ArgumentException("the rise/fall bounds must be "
+                            + "0 <= min <= max.");
                     }
                     break;
                 case WaveformRuleKind.NthEdge:

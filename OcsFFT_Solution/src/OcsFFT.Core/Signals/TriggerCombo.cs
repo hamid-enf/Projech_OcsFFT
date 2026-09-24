@@ -77,6 +77,7 @@ namespace Enf.OcsFFT.Core.Signals
         private bool _runtOpen;
         private bool _runtReached;
         private bool _runtTooDeep;
+        private long _rfAnchor;       // R170 RiseTime/FallTime: the anchor crossing (-1 = none)
         private bool _hasLastFire;
         private long _lastFire;
 
@@ -120,6 +121,7 @@ namespace Enf.OcsFFT.Core.Signals
             _runtOpen = false;
             _runtReached = false;
             _runtTooDeep = false;
+            _rfAnchor = -1;
             _hasLastFire = false;
             _lastFire = 0;
         }
@@ -328,6 +330,99 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     return -1;
                 }
+                case WaveformRuleKind.RiseTime:
+                {
+                    // R170 (S1 completion): the two-level machine. BOTH
+                    // level machines advance in BOTH directions every
+                    // sample (the mirror's own first draft tracked only
+                    // the rising side - after the first edge the Low
+                    // machine never re-armed and no later anchor could
+                    // exist). The LATEST rising Low crossing re-anchors;
+                    // the rising High crossing COMPLETES (the fire lands
+                    // on the completing sample; the SEARCH anchors at the
+                    // rise's start - the documented anchor honesty). A
+                    // one-sample jump through both levels anchors AND
+                    // completes on the same sample: the instant rise,
+                    // width 0.
+                    bool riseLow = !_highLow
+                        && sample >= _rule.LowLevel + _rule.Hysteresis;
+                    bool fallLow = _highLow
+                        && sample <= _rule.LowLevel - _rule.Hysteresis;
+                    bool riseHigh = !_highHigh
+                        && sample >= _rule.HighLevel + _rule.Hysteresis;
+                    bool fallHigh = _highHigh
+                        && sample <= _rule.HighLevel - _rule.Hysteresis;
+                    if (riseLow)
+                    {
+                        _highLow = true;
+                        _rfAnchor = index;
+                    }
+                    else if (fallLow)
+                    {
+                        _highLow = false;
+                    }
+                    if (riseHigh)
+                    {
+                        _highHigh = true;
+                    }
+                    else if (fallHigh)
+                    {
+                        _highHigh = false;
+                    }
+                    if (riseHigh && _rfAnchor >= 0)
+                    {
+                        long anchor = _rfAnchor;
+                        _rfAnchor = -1;   // consumed
+                        double rise = (index - anchor) / _sampleRateHz;
+                        bool hit = _rule.Mode == WaveformWidthMode.Inside
+                            ? rise >= _rule.MinSeconds && rise <= _rule.MaxSeconds
+                            : rise < _rule.MinSeconds || rise > _rule.MaxSeconds;
+                        if (hit) return index;
+                    }
+                    return -1;
+                }
+                case WaveformRuleKind.FallTime:
+                {
+                    // The mirror: a falling High crossing anchors, the
+                    // falling Low crossing completes; the instant drop is
+                    // width 0 (both machines flip on the same sample).
+                    bool fallHigh = _highHigh
+                        && sample <= _rule.HighLevel - _rule.Hysteresis;
+                    bool riseHigh = !_highHigh
+                        && sample >= _rule.HighLevel + _rule.Hysteresis;
+                    bool fallLow = _highLow
+                        && sample <= _rule.LowLevel - _rule.Hysteresis;
+                    bool riseLow = !_highLow
+                        && sample >= _rule.LowLevel + _rule.Hysteresis;
+                    if (fallHigh)
+                    {
+                        _highHigh = false;
+                        _rfAnchor = index;
+                    }
+                    else if (riseHigh)
+                    {
+                        _highHigh = true;
+                    }
+                    if (fallLow)
+                    {
+                        _highLow = false;
+                    }
+                    else if (riseLow)
+                    {
+                        _highLow = true;
+                    }
+                    if (fallLow && _rfAnchor >= 0)
+                    {
+                        long anchor = _rfAnchor;
+                        _rfAnchor = -1;
+                        double fall = (index - anchor) / _sampleRateHz;
+                        bool hit = _rule.Mode == WaveformWidthMode.Inside
+                            ? fall >= _rule.MinSeconds && fall <= _rule.MaxSeconds
+                            : fall < _rule.MinSeconds || fall > _rule.MaxSeconds;
+                        if (hit) return index;
+                    }
+                    return -1;
+                }
             }
             return -1;
         }
@@ -383,6 +478,21 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         throw new ArgumentException("the runt thresholds must satisfy "
                             + "low < high.");
+                    }
+                    break;
+                case WaveformRuleKind.RiseTime:
+                case WaveformRuleKind.FallTime:
+                    if (double.IsNaN(rule.LowLevel) || double.IsNaN(rule.HighLevel)
+                        || !(rule.LowLevel < rule.HighLevel))
+                    {
+                        throw new ArgumentException("the rise/fall thresholds must satisfy "
+                            + "low < high.");
+                    }
+                    if (double.IsNaN(rule.MinSeconds) || double.IsNaN(rule.MaxSeconds)
+                        || rule.MinSeconds < 0 || rule.MinSeconds > rule.MaxSeconds)
+                    {
+                        throw new ArgumentException("the rise/fall bounds must be "
+                            + "0 <= min <= max.");
                     }
                     break;
                 case WaveformRuleKind.NthEdge:
@@ -657,4 +767,122 @@ namespace Enf.OcsFFT.Core.Signals
             return null;
         }
     }
+
+    // ==================================================================
+    // R170 (S1 completion): the A/B sequence with DELAY-BY-EVENTS
+    // ==================================================================
+    /// <summary>
+    /// The A-then-B combo with delay-by-EVENTS: A arms, then the Nth
+    /// (N &gt;= 1) B event fires. N = 1 IS edge-then-edge; N = k is
+    /// delay-by-k-events — the scan's other missing combo arm (the
+    /// time-window arm is SequenceTrigger; both compose over ANY two
+    /// stream triggers).
+    /// Discipline (the SequenceTrigger rules): both children are fed
+    /// EVERY sample regardless; the LATEST A re-arms and RESETS the
+    /// count; after a fire the sequencer ignores fires until the
+    /// arrival index passes fire + holdoff (suppressed = LOST, never
+    /// queued); a same-sample A+B counts (A is processed first).
+    /// </summary>
+    public sealed class EventCountTrigger : IStreamTrigger
+    {
+        private readonly IStreamTrigger _armTrigger;
+        private readonly IStreamTrigger _fireTrigger;
+        private readonly int _eventCount;
+        private readonly long _holdoffSamples;
+        private bool _armed;
+        private int _count;
+        private long _holdoffUntil;
+
+        /// <summary>Build the combo. eventCount &gt;= 1; holdoffSeconds
+        /// = 0 disables holdoff.</summary>
+        public EventCountTrigger(IStreamTrigger armTrigger, IStreamTrigger fireTrigger,
+            int eventCount, double sampleRateHz, double holdoffSeconds)
+        {
+            if (armTrigger == null)
+            {
+                throw new ArgumentNullException("armTrigger");
+            }
+            if (fireTrigger == null)
+            {
+                throw new ArgumentNullException("fireTrigger");
+            }
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)
+                || sampleRateHz <= 0)
+            {
+                throw new ArgumentException("the sample rate must be > 0.");
+            }
+            if (eventCount < 1)
+            {
+                throw new ArgumentException("the event count must be >= 1 (got "
+                    + eventCount + ").");
+            }
+            if (double.IsNaN(holdoffSeconds) || double.IsInfinity(holdoffSeconds)
+                || holdoffSeconds < 0)
+            {
+                throw new ArgumentException("the holdoff must be >= 0 and finite.");
+            }
+            _armTrigger = armTrigger;
+            _fireTrigger = fireTrigger;
+            _eventCount = eventCount;
+            _holdoffSamples = SamplesFrom(holdoffSeconds, sampleRateHz);
+            Reset();
+        }
+
+        public void Reset()
+        {
+            _armed = false;
+            _count = 0;
+            _holdoffUntil = long.MinValue;
+            _armTrigger.Reset();
+            _fireTrigger.Reset();
+        }
+
+        public long Feed(long index, double sample)
+        {
+            // Both children are fed EVERY sample - their state machines
+            // must stay coherent with the stream even while the sequencer
+            // ignores their fires.
+            long a = _armTrigger.Feed(index, sample);
+            long b = _fireTrigger.Feed(index, sample);
+            if (index < _holdoffUntil)
+            {
+                return -1;   // the sequencer is busy: fires ignored
+            }
+            if (a >= 0)
+            {
+                _armed = true;
+                _count = 0;   // the LATEST A re-arms and RESETS the count
+            }
+            if (_armed && b >= 0)
+            {
+                _count++;
+                if (_count == _eventCount)
+                {
+                    _holdoffUntil = AddClamped(b, _holdoffSamples);
+                    _armed = false;
+                    _count = 0;
+                    return b;
+                }
+            }
+            return -1;
+        }
+
+        private static long AddClamped(long value, long span)
+        {
+            if (span == long.MaxValue || value > long.MaxValue - span)
+            {
+                return long.MaxValue;
+            }
+            return value + span;
+        }
+
+        private static long SamplesFrom(double seconds, double sampleRateHz)
+        {
+            double d = seconds * sampleRateHz;
+            if (d >= long.MaxValue) return long.MaxValue;
+            if (d <= 0) return 0;
+            return (long)Math.Round(d);   // half-to-even, like every round count
+        }
+    }
 }
+

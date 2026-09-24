@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Manual Test Protocol
+# ENF OcsFFT — Manual Test Protocol
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -13,7 +13,14 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R169c (E4.7 the pattern output — the instant preview)
+## Current card — R170 (E4.7 the S1 completion — rise/fall-time + delay-by-events)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1997/0**" (16 new checks: the rise/fall search goldens incl. the instant-jump width-0 pin and the gate-cut honesty, the complement, the stream fires at the COMPLETING samples, holdoff suppression + boundary, chunk-continuity, the risefall guards, the delay-by-events goldens: N=2, the re-arm reset, N=1 = edge-then-edge, holdoff, same-sample A+B, the guards) |
+| 2 | (Core-only round — no new window; the two families extend the R152/R153 rule engine the scope trigger UI will adopt) | The self-test section "The S1 completion" runs between the pattern-output and power sections |
+
+## Previous card — R169c (E4.7 the pattern output — the instant preview)
 
 | # | Action | Expected |
 |---|--------|----------|

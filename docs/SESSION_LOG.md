@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Session Log (continuity file)
+# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3731,6 +3731,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Next session should**
 1. R166 — capture-to-AWG one-click (G11), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
+---
+
+## Session 3.250 — 2026-09-24 — "R170: the last two pieces of S1"
+
+**ENF's machine:** "خب اکی ادامه" — R170 per the agreed order. The pre-round scan of our OWN state found S1 mostly delivered already (R152 the rule engine, R153 the streams/holdoff/A-B-window/zones, R154 the lanes) — the honest remainder: the RISE/FALL-TIME trigger and the A/B DELAY-BY-EVENTS arm. Both delivered; the S1 row is CLOSED.
+
+**R170 (1) RiseTime/FallTime:** two new WaveformRuleKinds in BOTH engines at once (search + stream — the one-rule-engine doctrine). The two-level rule in the Runt composition: every rising Low crossing anchors, the first rising High crossing at index >= the anchor completes (the same-sample jump = the INSTANT rise, width 0 — pinned); gate-cut anchors not judged; Width bounds semantics; search anchors at the rise's START, stream fires at the COMPLETING sample (the documented anchor honesty). **(2) EventCountTrigger:** A arms, the Nth B event fires (N=1 IS edge-then-edge); latest A re-arms and resets; children always fed; holdoff = suppressed-LOST; same-sample A+B counts.
+
+**Mirror-first, 16/16 — after one REAL algorithm catch:** the mirror's own first run failed 4 stream goldens with one root cause — the draft machine tracked only the rising side, so after the first edge the Low machine never re-armed and NO later anchor could ever exist. Both machines must advance in BOTH directions every sample. That bug would have shipped invisibly (the first edge works; only later edges go missing). Plus a double-feed fixture bug in the first EventCount check. **Also this round:** the EventCountTrigger splice briefly cut the tail of ZoneTrigger.FindFirst — struct_scan caught it (1 BROKEN) within the same turn and it was repaired surgically before the battery; the catch-#19 discipline (inspect the joints) is now automatic.
+
+**Battery:** mirror_r170 16/16 · static_checks 39/39 · struct_scan 202 · verify71 green (tag -> R170) · check count **1811** (expected **1997/0** = 1981 + 16).
+
+**Next session should**
+1. The scope/LA trigger UI adoption round (the R152/R153/R154/R170 engine families onto the oscilloscope + LA windows — the queued "scope UI round"), or the next scan gap — ENF's call.
 
 ---
 

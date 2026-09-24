@@ -16879,6 +16879,241 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+    internal static class S1CompletionTests
+    {
+        private const double Fs = 1000.0;
+        private const double Low = 2.0;
+        private const double High = 8.0;
+
+        public static void Run()
+        {
+            SelfTest.Section("The S1 completion - rise/fall-time + delay-by-events (E4.7)");
+
+            double[] x = BuildFixture();
+
+            // ---- the search goldens ----------------------------------------
+            WaveformRule slowRise = RiseFallRule(WaveformRuleKind.RiseTime, 0.002, 0.005);
+            WaveformRule fastRise = RiseFallRule(WaveformRuleKind.RiseTime, 0.0, 0.0015);
+            List<WaveformMatch> m1 = WaveformRules.FindAll(x, Fs, slowRise, 0, 99);
+            List<WaveformMatch> m2 = WaveformRules.FindAll(x, Fs, fastRise, 0, 99);
+            SelfTest.Check(m1.Count == 1 && m1[0].SampleIndex == 40
+                && m2.Count == 2 && m2[0].SampleIndex == 10 && m2[1].SampleIndex == 70,
+                "rise search: Inside [2,5] ms -> ONLY the slow rise, anchored at its START (40); Inside [0,1.5] ms -> the fast rise (10) AND the instant jump (70, width 0)");
+
+            WaveformRule slowFall = RiseFallRule(WaveformRuleKind.FallTime, 0.002, 0.005);
+            WaveformRule fastFall = RiseFallRule(WaveformRuleKind.FallTime, 0.0, 0.0015);
+            List<WaveformMatch> m3 = WaveformRules.FindAll(x, Fs, slowFall, 0, 99);
+            List<WaveformMatch> m4 = WaveformRules.FindAll(x, Fs, fastFall, 0, 99);
+            SelfTest.Check(m3.Count == 1 && m3[0].SampleIndex == 51
+                && m4.Count == 2 && m4[0].SampleIndex == 21 && m4[1].SampleIndex == 80,
+                "fall search: Inside [2,5] ms -> ONLY the slow fall (51); Inside [0,1.5] ms -> the fast fall (21) AND the instant drop (80, width 0)");
+
+            WaveformRule outside = new WaveformRule
+            {
+                Kind = WaveformRuleKind.RiseTime,
+                LowLevel = Low, HighLevel = High,
+                MinSeconds = 0.002, MaxSeconds = 0.005,
+                Mode = WaveformWidthMode.Outside
+            };
+            List<WaveformMatch> m5 = WaveformRules.FindAll(x, Fs, outside, 0, 99);
+            SelfTest.Check(m5.Count == 2 && m5[0].SampleIndex == 10 && m5[1].SampleIndex == 70,
+                "the complement: rise Outside [2,5] ms -> the fast rise and the instant jump ([10, 70]), the slow rise excluded");
+
+            List<WaveformMatch> m6 = WaveformRules.FindAll(x, Fs, slowRise, 0, 42);
+            List<WaveformMatch> m7 = WaveformRules.FindAll(x, Fs, fastRise, 0, 42);
+            SelfTest.Check(m6.Count == 0 && m7.Count == 1 && m7[0].SampleIndex == 10,
+                "gate-cut honesty: a gate ending at 42 cuts the slow rise's High crossing (43) -> not judged; the fast rise inside the gate still matches");
+
+            // ---- the stream goldens ----------------------------------------
+            var s1 = new WaveformRuleStream(fastRise, Fs, 0.0);
+            SelfTest.Check(Fires(s1, x).SequenceEqual(new long[] { 11, 70 }),
+                "rise stream: fires at the COMPLETING samples (11 and 70) - the anchor honesty: the search anchors at 10/70 (the START), the stream fires when the condition COMPLETES");
+
+            var s2 = new WaveformRuleStream(fastFall, Fs, 0.0);
+            SelfTest.Check(Fires(s2, x).SequenceEqual(new long[] { 22, 80 }),
+                "fall stream: fires at 22 and 80 (the completing samples of the fast and instant falls)");
+
+            var s3 = new WaveformRuleStream(fastRise, Fs, 0.1);
+            SelfTest.Check(Fires(s3, x).SequenceEqual(new long[] { 11 }),
+                "stream holdoff: holdoff 100 samples after the fire at 11 suppresses the 70 candidate (59 < 100) - LOST, never queued");
+
+            var s4 = new WaveformRuleStream(fastRise, Fs, 0.05);
+            SelfTest.Check(Fires(s4, x).SequenceEqual(new long[] { 11, 70 }),
+                "stream holdoff boundary: holdoff 50 samples lets the 70 candidate through (59 >= 50)");
+
+            var s5 = new WaveformRuleStream(fastRise, Fs, 0.0);
+            var oneByOne = new List<long>();
+            for (int i = 0; i < 100; i++)
+            {
+                long f = s5.Feed(i, x[i]);
+                if (f >= 0) oneByOne.Add(f);
+            }
+            var s6 = new WaveformRuleStream(fastRise, Fs, 0.0);
+            var chunked = new List<long>();
+            int[][] chunks = { new[] { 0, 37 }, new[] { 37, 38 }, new[] { 38, 100 } };
+            foreach (int[] chunk in chunks)
+            {
+                for (int i = chunk[0]; i < chunk[1]; i++)
+                {
+                    long f = s6.Feed(i, x[i]);
+                    if (f >= 0) chunked.Add(f);
+                }
+            }
+            SelfTest.Check(oneByOne.SequenceEqual(chunked)
+                && oneByOne.SequenceEqual(new long[] { 11, 70 }),
+                "chunk-continuity: one-sample-per-feed and a 37/1/62 chunking give IDENTICAL fires (the state depends only on the seen stream)");
+
+            int refusals = 0;
+            TryDelegate(new Action(delegate
+            {
+                WaveformRule nanRule = new WaveformRule
+                {
+                    Kind = WaveformRuleKind.RiseTime,
+                    LowLevel = double.NaN, HighLevel = High,
+                    MinSeconds = 0.0, MaxSeconds = 0.001
+                };
+                WaveformRules.FindAll(x, Fs, nanRule, 0, 99);
+            }), ref refusals);
+            WaveformRule inverted = new WaveformRule { Kind = WaveformRuleKind.RiseTime, LowLevel = 8.0, HighLevel = 2.0, MinSeconds = 0.0, MaxSeconds = 0.001 };
+            TryDelegate(new Action(delegate { WaveformRules.FindAll(x, Fs, inverted, 0, 99); }), ref refusals);
+            TryDelegate(new Action(delegate { WaveformRules.FindAll(x, Fs, RiseFallRule(WaveformRuleKind.RiseTime, 0.005, 0.002), 0, 99); }), ref refusals);
+            TryDelegate(new Action(delegate
+            {
+                WaveformRule negative = new WaveformRule { Kind = WaveformRuleKind.RiseTime, LowLevel = Low, HighLevel = High, MinSeconds = -0.001, MaxSeconds = 0.002 };
+                WaveformRules.FindAll(x, Fs, negative, 0, 99);
+            }), ref refusals);
+            TryDelegate(new Action(delegate { new WaveformRuleStream(inverted, Fs, 0.0); }), ref refusals);
+            TryDelegate(new Action(delegate { new WaveformRuleStream(RiseFallRule(WaveformRuleKind.RiseTime, 0.005, 0.002), Fs, 0.0); }), ref refusals);
+            TryDelegate(new Action(delegate { new WaveformRuleStream(RiseFallRule(WaveformRuleKind.RiseTime, 0.0, 0.001), 0.0, 0.0); }), ref refusals);
+            SelfTest.Check(refusals == 7,
+                "risefall guards: Low >= High, min > max, negative min, NaN levels all refused (both the search and the stream ctor)");
+
+            // ---- EventCountTrigger — the delay-by-events goldens ------------
+            var ec1 = new EventCountTrigger(new ScriptedTrigger(10), new ScriptedTrigger(20, 35), 2, Fs, 0.0);
+            SelfTest.Check(Fires(ec1, 100).SequenceEqual(new long[] { 35 }),
+                "delay-by-events: A@10 arms, B@20 counts 1, the SECOND B event (35) fires - N=2");
+
+            var ec2 = new EventCountTrigger(new ScriptedTrigger(10, 30), new ScriptedTrigger(20, 40, 50), 2, Fs, 0.0);
+            SelfTest.Check(Fires(ec2, 100).SequenceEqual(new long[] { 50 }),
+                "re-arm discipline: A@10, B@20 (count 1), A@30 RE-ARMS AND RESETS, B@40 (1), B@50 (2) -> fires at 50 - the LATEST A wins");
+
+            var ec3 = new EventCountTrigger(new ScriptedTrigger(10), new ScriptedTrigger(20, 30), 1, Fs, 0.0);
+            SelfTest.Check(Fires(ec3, 100).SequenceEqual(new long[] { 20 }),
+                "N=1 IS edge-then-edge: fires at the FIRST B (20); after the fire the sequencer is disarmed - B@30 does not refire (a new A is needed)");
+
+            var ec4 = new EventCountTrigger(new ScriptedTrigger(10, 30, 50), new ScriptedTrigger(20, 40, 60), 1, Fs, 0.025);
+            SelfTest.Check(Fires(ec4, 100).SequenceEqual(new long[] { 20, 60 }),
+                "holdoff after a fire: fire@20 holdoff 25 -> A@30 and B@40 are IGNORED (both < 45); A@50 re-arms; B@60 fires");
+
+            var ec5 = new EventCountTrigger(new ScriptedTrigger(10), new ScriptedTrigger(10), 1, Fs, 0.0);
+            SelfTest.Check(ec5.Feed(10, 0.0) == 10,
+                "same-sample A+B: A is processed first (arms), then B counts -> N=1 fires on the SAME sample (10)");
+
+            int ecRefusals = 0;
+            TryDelegate(new Action(delegate { new EventCountTrigger(new ScriptedTrigger(1), new ScriptedTrigger(2), 0, Fs, 0.0); }), ref ecRefusals);
+            TryDelegate(new Action(delegate { new EventCountTrigger(null, new ScriptedTrigger(2), 1, Fs, 0.0); }), ref ecRefusals);
+            TryDelegate(new Action(delegate { new EventCountTrigger(new ScriptedTrigger(1), null, 1, Fs, 0.0); }), ref ecRefusals);
+            TryDelegate(new Action(delegate { new EventCountTrigger(new ScriptedTrigger(1), new ScriptedTrigger(2), 1, 0.0, 0.0); }), ref ecRefusals);
+            TryDelegate(new Action(delegate { new EventCountTrigger(new ScriptedTrigger(1), new ScriptedTrigger(2), 1, Fs, -0.001); }), ref ecRefusals);
+            SelfTest.Check(ecRefusals == 5,
+                "event-count guards: N=0 / null arm / null fire / fs 0 / negative holdoff all refused");
+        }
+
+        /// <summary>The fixture: a fast edge (1 ms), a slow edge (3 ms) and an
+        /// instant jump/drop (width 0) at fs = 1000, Low = 2, High = 8.</summary>
+        private static double[] BuildFixture()
+        {
+            var x = new double[100];
+            x[10] = 2.0;
+            x[11] = 8.0;
+            for (int i = 12; i <= 20; i++) x[i] = 10.0;
+            x[21] = 8.0;
+            x[22] = 2.0;
+            x[40] = 2.0;
+            x[41] = 4.0;
+            x[42] = 6.0;
+            x[43] = 8.0;
+            for (int i = 44; i <= 50; i++) x[i] = 10.0;
+            x[51] = 8.0;
+            x[52] = 6.0;
+            x[53] = 4.0;
+            x[54] = 2.0;
+            for (int i = 70; i <= 79; i++) x[i] = 10.0;
+            x[80] = 0.0;
+            return x;
+        }
+
+        private static WaveformRule RiseFallRule(WaveformRuleKind kind,
+            double minSeconds, double maxSeconds)
+        {
+            return new WaveformRule
+            {
+                Kind = kind,
+                LowLevel = Low,
+                HighLevel = High,
+                MinSeconds = minSeconds,
+                MaxSeconds = maxSeconds,
+                Mode = WaveformWidthMode.Inside
+            };
+        }
+
+        /// <summary>A scripted child: fires exactly at the given indices.</summary>
+        private sealed class ScriptedTrigger : IStreamTrigger
+        {
+            private readonly long[] _fires;
+
+            public ScriptedTrigger(params long[] fires)
+            {
+                _fires = fires == null ? new long[0] : fires;
+            }
+
+            public void Reset() { }
+
+            public long Feed(long index, double sample)
+            {
+                for (int i = 0; i < _fires.Length; i++)
+                {
+                    if (_fires[i] == index) return index;
+                }
+                return -1;
+            }
+        }
+
+        private static List<long> Fires(IStreamTrigger trigger, double[] samples)
+        {
+            var fires = new List<long>();
+            for (long i = 0; i < samples.Length; i++)
+            {
+                long f = trigger.Feed(i, samples[i]);
+                if (f >= 0) fires.Add(f);
+            }
+            return fires;
+        }
+
+        private static List<long> Fires(IStreamTrigger trigger, int count)
+        {
+            var fires = new List<long>();
+            for (long i = 0; i < count; i++)
+            {
+                long f = trigger.Feed(i, 0.0);
+                if (f >= 0) fires.Add(f);
+            }
+            return fires;
+        }
+
+        private static void TryDelegate(Action action, ref int refusals)
+        {
+            try
+            {
+                action();
+            }
+            catch
+            {
+                refusals++;
+            }
+        }
+    }
+
     // ====================================================================
     // E4.7 (R163): PRBS (G7) + BANDWIDTH-ADJUSTABLE NOISE (G8) + THE
     // HARMONIC EDITOR (G10). PrbsGenerator: a maximal GALOIS LFSR over
