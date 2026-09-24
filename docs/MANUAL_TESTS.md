@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R177 (E4.7 decoder wave 2 — I²S + Manchester + SMBus)
+## Current card — R178 (E3.7 the Script Lab — C# automation over SCPI)
+
+Prereq: the Workbench. The Script Lab drives the oscilloscope through the same SCPI engine the console speaks; scripts are C# 5 (the in-box compiler — no string interpolation, no ?. operator).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **2057/0**" (9 new checks: the skeleton, the error format, the blank script, the round trip, the USER-line compile errors, the runtime error, the cancellation, the sleep slicing, the engine integration — the seven REAL compiles add ~2-4 s to the run) |
+| 2 | Workbench → **Script Lab — C# automation…** | The window opens with the example script loaded; the output pane says "Script Lab ready…"; the scope window appears behind it |
+| 3 | Press **Run ▶** | Output: `hello from the script`, `identity: ENF,…`, `VDC(CH1) = <number or 9.91E+307>`, `done`; the status line reads `OK · x.x s`; the UI stays responsive throughout |
+| 4 | Edit the script: change `app.Sleep(500);` to `app.Sleep(5000);` → **Run ▶** → press **Stop ■** while it sleeps | Status `cancelled`, `[cancelled]` in the output, the run ends within ~100 ms (the cooperative flag cancels at the next api call — no freeze, no abort) |
+| 5 | Delete a semicolon (any line) → **Run ▶** | `[compile]` + the error list with YOUR line and column numbers (e.g. `line 6 col 1: CS1002: ; expected`); status `compile error` |
+| 6 | Replace the script with `throw new System.Exception("boom");` → **Run ▶** | `[error] System.Exception: boom`; status `runtime error` |
+| 7 | Press **Example** | The starter script reloads; **Open…/Save As…** round-trip a .cs file |
+
+## Previous card — R177 (E4.7 decoder wave 2 — I²S + Manchester + SMBus)
 
 Prereq: the Logic Analyzer window. Three new decoders (the decoder family is now 13), three new demo sources, and the I²C decode is UNCHANGED by the shared-engine refactor (the regression check pins it).
 

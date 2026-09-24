@@ -17986,6 +17986,277 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // E3.7 (R178): THE SCRIPT HOST - the in-app script editor's Core
+    // engine. The mirror (mirror_r178.py, 17/17) pinned everything
+    // AROUND the compile: the skeleton (the #line 1 "script" trick - the
+    // COMPILER itself reports user line numbers), the error format, the
+    // guard contract (stop-flag check before every call, null->"" Log
+    // normalization, 50 ms sleep slicing) and the outcome rules. These
+    // checks do the REAL compiles (the in-box CSharpCodeProvider, C# 5 -
+    // seven compiles, ~2-4 s): the blank script, the round trip, the
+    // USER-line compile errors, the runtime error, the cancellation,
+    // the sleep slicing and the ScpiEngine integration.
+    // ====================================================================
+
+    internal static class ScriptHostTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The script host - C# scripting over SCPI (E3.7)");
+
+            // ---- the skeleton (no compile - the mirror golden) -------------
+            string composed = ScriptHost.ComposeSource("app.Log(\"hi\");");
+            string[] lines = composed.Split('\n');
+            SelfTest.Check(lines[4] == "using System;"
+                && lines[5] == "using Enf.OcsFFT.Core.Automation;"
+                && lines[9] == "    public static void Run(IScriptApi app)"
+                && lines[10] == "    {"
+                && lines[11] == "#line 1 \"script\""
+                && lines[12] == "app.Log(\"hi\");"
+                && lines[13] == "#line hidden"
+                && lines[14] == "    }"
+                && lines[15] == "}"
+                && composed.EndsWith("}\n")
+                && ScriptHost.PrefixLines == 12,
+                "script skeleton: the body sits verbatim after #line 1 (the compiler reports USER lines), the guard braces close, and the prefix-line pin holds");
+
+            // ---- the error format (no compile - the mirror golden) ----------
+            var formatted = new System.CodeDom.Compiler.CompilerErrorCollection();
+            formatted.Add(new System.CodeDom.Compiler.CompilerError
+            {
+                Line = 1, Column = 8, ErrorNumber = "CS1002", ErrorText = "; expected"
+            });
+            formatted.Add(new System.CodeDom.Compiler.CompilerError
+            {
+                Line = 99, Column = 1, ErrorNumber = "CS0168", ErrorText = "a warning",
+                IsWarning = true
+            });
+            formatted.Add(new System.CodeDom.Compiler.CompilerError
+            {
+                Line = 3, Column = 1, ErrorNumber = "CS1519", ErrorText = "Invalid token '}' in class"
+            });
+            SelfTest.Check(ScriptHost.FormatErrors(formatted) ==
+                "compile failed - 2 error(s):\n"
+                + "line 1 col 8: CS1002: ; expected\n"
+                + "line 3 col 1: CS1519: Invalid token '}' in class",
+                "script error format: user line/col + number + text, one per line, WARNINGS SKIPPED");
+
+            // ---- the blank script is an Ok empty method ---------------------
+            var blankApi = new FakeScriptApi();
+            ScriptOutcome blank = ScriptHost.Run("", blankApi);
+            SelfTest.Check(blank.Status == ScriptStatus.Ok && blank.Error == null
+                && blankApi.Logs.Count == 0 && blank.DurationSeconds >= 0.0,
+                "script blank: an empty source compiles to an empty method - Ok, no logs",
+                "status " + blank.Status);
+
+            // ---- the round trip: Log, Scpi, null passthrough, null Log ------
+            var fake = new FakeScriptApi();
+            fake.Responses["*IDN?"] = "ENF,OcsFFT,Fake,UT-R178";
+            ScriptOutcome round = ScriptHost.Run(
+                "app.Log(\"hello\");\n"
+                + "string idn = app.Scpi(\"*IDN?\");\n"
+                + "app.Log(idn);\n"
+                + "string none = app.Scpi(\"ACQuire:RUN\");\n"
+                + "app.Log(none == null ? \"null\" : \"not null\");\n"
+                + "app.Log(null);", fake);
+            SelfTest.Check(round.Status == ScriptStatus.Ok
+                && fake.Logs.Count == 4
+                && fake.Logs[0] == "hello"
+                && fake.Logs[1] == "ENF,OcsFFT,Fake,UT-R178"
+                && fake.Logs[2] == "null"
+                && fake.Logs[3] == ""
+                && fake.ScpiCalls.Count == 2 && fake.ScpiCalls[0] == "*IDN?",
+                "script round trip: Log, Scpi (query response, command null passthrough), Log(null) normalized to empty",
+                "status " + round.Status + " logs " + fake.Logs.Count);
+
+            // ---- compile errors report USER line numbers --------------------
+            ScriptOutcome broken = ScriptHost.Run(
+                "app.Log(\"one\");\n"
+                + "int x = ;\n"
+                + "app.Log(\"two\");", new FakeScriptApi());
+            SelfTest.Check(broken.Status == ScriptStatus.CompileError
+                && broken.Error != null
+                && broken.Error.StartsWith("compile failed - ")
+                && broken.Error.Contains("line 2 col")
+                && broken.Error.Contains("CS"),
+                "script compile error: reported with the USER line and column (the #line mapping) - never swallowed",
+                broken.Error ?? "null");
+
+            // ---- a runtime exception is reported, never thrown ---------------
+            ScriptOutcome boom = ScriptHost.Run(
+                "throw new System.Exception(\"boom\");", new FakeScriptApi());
+            SelfTest.Check(boom.Status == ScriptStatus.RuntimeError
+                && boom.Error == "System.Exception: boom",
+                "script runtime error: the inner exception as TypeFullName: message",
+                (boom.Status.ToString()) + " " + (boom.Error ?? "null"));
+
+            // ---- cancellation: the flag cancels at the NEXT call -------------
+            var stopping = new FakeScriptApi();
+            stopping.StopAfterLogs = 1;
+            ScriptOutcome cancelled = ScriptHost.Run(
+                "app.Log(\"one\");\n"
+                + "app.Log(\"two\");\n"
+                + "app.Log(\"three\");", stopping);
+            SelfTest.Check(cancelled.Status == ScriptStatus.Cancelled
+                && cancelled.Error == null
+                && stopping.Logs.Count == 1 && stopping.Logs[0] == "one",
+                "script cancellation: the stop flag set after the first Log cancels the second call - Cancelled, never an error",
+                cancelled.Status.ToString());
+
+            // ---- the sleep slicing (deterministic: the fake sleeps 0 ms) -----
+            var sleeper = new FakeScriptApi();
+            ScriptOutcome nap = ScriptHost.Run("app.Sleep(120);", sleeper);
+            SelfTest.Check(nap.Status == ScriptStatus.Ok
+                && sleeper.Slept.Count == 3
+                && sleeper.Slept[0] == 50 && sleeper.Slept[1] == 50 && sleeper.Slept[2] == 20,
+                "script sleep: Sleep(120) runs in Stop-aware 50 ms slices (50+50+20)",
+                "slept " + sleeper.Slept.Count);
+
+            // ---- the ScpiEngine integration ----------------------------------
+            var instrument = new LocalFakeInstrument();
+            var engine = new ScpiEngine(instrument);
+            var engineApi = new EngineScriptApi(engine);
+            ScriptOutcome integrated = ScriptHost.Run(
+                "string idn = app.Scpi(\"*IDN?\");\n"
+                + "app.Log(idn);\n"
+                + "app.Log(app.Scpi(\"SYSTem:VERSion?\"));", engineApi);
+            SelfTest.Check(integrated.Status == ScriptStatus.Ok
+                && engineApi.Logs.Count == 2
+                && engineApi.Logs[0] == "ENF,OcsFFT,Fake-01,UT-R178"
+                && engineApi.Logs[1] == ScpiEngine.ScpiVersion,
+                "script integration: the api's Scpi rides the REAL engine - the fake instrument's identity and the SCPI version",
+                "status " + integrated.Status + " logs " + engineApi.Logs.Count);
+        }
+
+        // ---- fixtures -----------------------------------------------------------
+
+        /// <summary>A deterministic IScriptApi: records everything, sleeps
+        /// zero milliseconds, answers canned SCPI responses, and can flip
+        /// its stop flag after N logs (the cancellation scenarios).</summary>
+        private sealed class FakeScriptApi : IScriptApi
+        {
+            public readonly List<string> Logs = new List<string>();
+            public readonly List<string> ScpiCalls = new List<string>();
+            public readonly List<int> Slept = new List<int>();
+            public readonly Dictionary<string, string> Responses =
+                new Dictionary<string, string>();
+            public int StopAfterLogs = -1;
+            public bool StopRequested { get; set; }
+
+            public void Log(string text)
+            {
+                Logs.Add(text);
+                if (StopAfterLogs >= 0 && Logs.Count >= StopAfterLogs)
+                {
+                    StopRequested = true;
+                }
+            }
+
+            public string Scpi(string command)
+            {
+                ScpiCalls.Add(command);
+                string response;
+                return Responses.TryGetValue(command, out response) ? response : null;
+            }
+
+            public void Sleep(int milliseconds)
+            {
+                Slept.Add(milliseconds);   // deterministic: never really waits
+            }
+        }
+
+        /// <summary>The engine-backed api: Scpi delegates to a REAL ScpiEngine
+        /// over the local fake instrument (the console's wiring, headless).</summary>
+        private sealed class EngineScriptApi : IScriptApi
+        {
+            public readonly List<string> Logs = new List<string>();
+            private readonly ScpiEngine _engine;
+
+            public EngineScriptApi(ScpiEngine engine)
+            {
+                _engine = engine;
+            }
+
+            public bool StopRequested
+            {
+                get { return false; }
+            }
+
+            public void Log(string text)
+            {
+                Logs.Add(text);
+            }
+
+            public string Scpi(string command)
+            {
+                return _engine.Execute(command);
+            }
+
+            public void Sleep(int milliseconds)
+            {
+            }
+        }
+
+        /// <summary>A minimal IScpiInstrument (the R116 test fake's shape,
+        /// this class's own copy per the file convention).</summary>
+        private sealed class LocalFakeInstrument : IScpiInstrument
+        {
+            public string Identity()
+            {
+                return "ENF,OcsFFT,Fake-01,UT-R178";
+            }
+
+            public void Clear()
+            {
+            }
+
+            public int ChannelCount
+            {
+                get { return 4; }
+            }
+
+            public double GetSampleRate()
+            {
+                return 1e6;
+            }
+
+            public void SetSampleRate(double hz)
+            {
+            }
+
+            public void Run()
+            {
+            }
+
+            public void Stop()
+            {
+            }
+
+            public bool IsRunning()
+            {
+                return false;
+            }
+
+            public bool IsChannelEnabled(int channel)
+            {
+                return channel == 1 || channel == 2;
+            }
+
+            public void SetChannelEnabled(int channel, bool enabled)
+            {
+            }
+
+            public ScpiMeasurement Measure(int channel)
+            {
+                var m = new ScpiMeasurement();
+                m.Count = 1000;
+                m.Mean = 0.5;
+                return m;
+            }
+        }
+    }
+
+    // ====================================================================
     // E4.7 (R163): PRBS (G7) + BANDWIDTH-ADJUSTABLE NOISE (G8) + THE
     // HARMONIC EDITOR (G10). PrbsGenerator: a maximal GALOIS LFSR over
     // the standard BERT masks (PN3..PN25, PN28..PN32 - 26/27 are not in

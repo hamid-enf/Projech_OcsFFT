@@ -3738,7 +3738,14 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **ENF's machine:** **2048/0** — «خب اکی ادامه». R177 confirmed first try; decoder wave 2 stands machine-tested. Catch #32 closed; the round's run-catch ledger reads a/b — two catches, three permanent guards (#43/#44/#45).
 
-**This round (the standard order's next item):** R178 — the in-app script editor (G13 / domain D4 / roadmap 3.7), the last open generation gap: drive instruments, automate captures. This entry continues with the round.
+**The round (R178 — the Script Lab):** the language decision is the headline: C# ITSELF via the in-box CSharpCodeProvider (csc, C# 5) — zero NuGet per the standing rule, and the product's own tongue (a documented reversal of the scan's JS/Python wording: those ship as bundled engines we won't take as binaries). The engine: the #line 1 "script" trick (the compiler reports USER line numbers — mapping is csc's job), the GuardedApi contract (stop-flag before every call, null->"" logging, 50 ms sleep slices), never-throwing outcomes (Ok / CompileError verbatim / RuntimeError TypeFullName: message / Cancelled). The API: app.Log / app.Scpi (the console's own ScpiEngine) / app.Sleep / app.StopRequested. The window: worker-thread Run, cooperative Stop, async Log, Scpi marshaled onto the engine's UI thread (deadlock-free by design — the UI never waits on the script).
+
+**The verification split (a first):** the mirror (17/17, BEFORE any C#) pinned everything AROUND the compile — the skeleton verbatim, the line arithmetic, the error format, the guard and outcome rules — but the compile itself has no Python counterpart BY CONSTRUCTION, so the real compiles (7 of them, ~2-4 s) live in the self-test and ran first on ENF's machine. The mirror also caught two of its own golden bugs before they could mislead (the prefix line count and a sloppy blank-script scenario).
+
+**Battery:** static_checks 45/45 (the BCL-usings check caught a comment saying "worker Task" in a file with no Task using — reworded) · struct_scan 210 (+2 files) · mirror_r178 17/17 · verify71 green (tag -> R178). Sites +9, expected **2057/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) and reports (expected 2057/0) — then the Script Lab card, then R179 (the console tail) per the standard order.
 
 ---
 

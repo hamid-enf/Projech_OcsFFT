@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R177b · 2026-09-24 · E4.7 decoder wave 2 — the definite-assignment run fix";
+        public const string Tag = "R178 · 2026-09-24 · E3.7 the Script Lab — C# scripting over SCPI";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";

@@ -59,6 +59,7 @@
                 <MenuItem Header="Scope _demo — Phase 2 smoke test…" Click="OnScopeDemo" />
                 <Separator />
                 <MenuItem Header="SCPI _Console — script the scope…" Click="OnScpiConsole" />
+                <MenuItem Header="_Script Lab — C# automation…" Click="OnScriptLab" />
                 <MenuItem Header="Serial _Dashboard — name=value frames…" Click="OnDashboard" />
                 <MenuItem Header="Test _Sequences — YAML ATE · HTML report…" Click="OnTestSequences" />
                 <MenuItem Header="IoT _Power Profiler — states · battery · A/B…" Click="OnPowerProfiler" />

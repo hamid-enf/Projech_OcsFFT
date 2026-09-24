@@ -1026,6 +1026,8 @@ namespace Enf.OcsFFT.App
         }
 
         private ScpiConsoleWindow _scpiConsole;
+        private ScriptLabWindow _scriptLab;
+        private Window _scriptLabScope;
         private Window _scpiConsoleScope;
 
         private void OnDashboard(object sender, RoutedEventArgs e)
@@ -1077,6 +1079,29 @@ namespace Enf.OcsFFT.App
             _scpiConsoleScope = window;
             _scpiConsole = new ScpiConsoleWindow(scope.CreateScpiInstrument()) { Owner = this };
             _scpiConsole.Show();
+        }
+
+        private void OnScriptLab(object sender, RoutedEventArgs e)
+        {
+            // R178 (E3.7): the in-app script editor — C# scripts drive the
+            // oscilloscope through the same ScpiEngine the console speaks
+            // (the Core ScriptHost owns every rule; this window owns the
+            // editor, the worker thread and the marshalling).
+            ShowInstrument(WorkbenchInstruments.Oscilloscope);
+            Window window;
+            if (!_instrumentWindows.TryGetValue(WorkbenchInstruments.Oscilloscope, out window)) return;
+            var scope = window as Enf.OcsFFT.App.Views.OscilloscopeWindow;
+            if (scope == null) return;
+            if (_scriptLab != null && _scriptLab.IsLoaded
+                && ReferenceEquals(_scriptLabScope, window))
+            {
+                _scriptLab.Activate();
+                return;
+            }
+            if (_scriptLab != null && _scriptLab.IsLoaded) _scriptLab.Close();
+            _scriptLabScope = window;
+            _scriptLab = new ScriptLabWindow(scope.CreateScpiInstrument()) { Owner = this };
+            _scriptLab.Show();
         }
 
         private void OnTestSequences(object sender, RoutedEventArgs e)
