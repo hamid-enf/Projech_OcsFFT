@@ -1,0 +1,156 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / Decoders / I2cBytes.cs
+// ---------------------------------------------------------------------------
+// R177 (decoder wave 2): the SHARED I2C transaction engine — the UartBytes
+// pattern applied to the two-wire bus. The I2cDecoder (stage 6.3) rendered
+// its bytes straight into rows; SMBus (R177) needs the BYTES AND THE
+// CONDITIONS with their sample spans to group transactions. One extraction
+// core now serves every I2C-level protocol — the one-truth rule: the bytes
+// an SMBus transaction is judged on are the SAME bytes the I2C view shows.
+//
+// The algorithm is the shipped I2cDecoder.Decode walk verbatim (its
+// mirror63-verified semantics, unchanged): START/RESTART = SDA falls while
+// SCL is high; STOP = SDA rises while SCL is high; data bits sampled at
+// SCL rising edges, MSB-first; the 9th clock of a byte is ACK (low = ACK).
+// I2cDecoder now formats its rows FROM these items — the existing I2C
+// self-tests are the byte-identical regression net.
+//
+// Honesty rules (unchanged):
+//   * a partial byte (fewer than 9 clocks at the capture end) is never
+//     invented — extraction simply stops contributing it;
+//   * data-level problems are FLAGS on the items (Acked false = NACK);
+//   * argument problems (null capture, lanes outside the capture) throw:
+//     programmer error, checked by the callers before decoding.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Core.Signals.Decoders
+{
+    /// <summary>One extracted I2C event: a condition or a completed byte.</summary>
+    public sealed class I2cItem
+    {
+        /// <summary>SDA fell while SCL was high (a transaction begins).</summary>
+        public const int KindStart = 0;
+        /// <summary>A START during a transaction (the address phase repeats).</summary>
+        public const int KindRestart = 1;
+        /// <summary>SDA rose while SCL was high (the transaction ends).</summary>
+        public const int KindStop = 2;
+        /// <summary>Eight data bits plus the ACK clock completed.</summary>
+        public const int KindByte = 3;
+
+        /// <summary>One of KindStart/KindRestart/KindStop/KindByte.</summary>
+        public readonly int Kind;
+        /// <summary>The byte value (KindByte only; MSB-first accumulation).</summary>
+        public readonly int Value;
+        /// <summary>True when this byte is the first after a START/RESTART
+        /// (the 7-bit address + R/W).</summary>
+        public readonly bool IsAddress;
+        /// <summary>True when the 9th clock sampled low (ACK).</summary>
+        public readonly bool Acked;
+        /// <summary>KindByte: the sample of the first bit's rising edge.</summary>
+        public readonly long StartSample;
+        /// <summary>KindByte: the ACK rising-edge sample + 1 (the row end).</summary>
+        public readonly double EndSample;
+        /// <summary>Conditions: the sample where the condition happened.</summary>
+        public readonly long ConditionSample;
+
+        public I2cItem(int kind, int value, bool isAddress, bool acked,
+            long startSample, double endSample, long conditionSample)
+        {
+            Kind = kind;
+            Value = value;
+            IsAddress = isAddress;
+            Acked = acked;
+            StartSample = startSample;
+            EndSample = endSample;
+            ConditionSample = conditionSample;
+        }
+    }
+
+    /// <summary>The shared I2C extraction core (the I2cDecoder algorithm,
+    /// item-based — the UartBytes pattern for the two-wire bus).</summary>
+    public static class I2cBytes
+    {
+        /// <summary>Extract every condition and completed byte as items.
+        /// Partial bytes are never invented; NACK is a flag, never a throw.</summary>
+        public static List<I2cItem> Extract(LogicCapture capture, int scl, int sda)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            if (scl < 0 || scl >= capture.LaneCount)
+            {
+                throw new ArgumentOutOfRangeException("scl",
+                    "SCL lane must be 0.." + (capture.LaneCount - 1) + ", got " + scl + ".");
+            }
+            if (sda < 0 || sda >= capture.LaneCount)
+            {
+                throw new ArgumentOutOfRangeException("sda",
+                    "SDA lane must be 0.." + (capture.LaneCount - 1) + ", got " + sda + ".");
+            }
+
+            int n = capture.SampleCount;
+            var items = new List<I2cItem>();
+            bool inTransaction = false;
+            bool isFirstByte = false;
+            int bitCount = 0;
+            int value = 0;
+            int firstRise = 0;
+
+            int i = 1;
+            while (i < n)
+            {
+                bool sclBothHigh = capture.Level(scl, i - 1) == 1
+                    && capture.Level(scl, i) == 1;
+                bool sdaFalls = capture.Level(sda, i - 1) == 1
+                    && capture.Level(sda, i) == 0;
+                bool sdaRises = capture.Level(sda, i - 1) == 0
+                    && capture.Level(sda, i) == 1;
+                bool sclRises = capture.Level(scl, i - 1) == 0
+                    && capture.Level(scl, i) == 1;
+
+                if (sclBothHigh && sdaFalls)          // START / RESTART
+                {
+                    items.Add(new I2cItem(
+                        inTransaction ? I2cItem.KindRestart : I2cItem.KindStart,
+                        0, false, false, 0, 0, i));
+                    inTransaction = true;
+                    isFirstByte = true;
+                    bitCount = 0;
+                    value = 0;
+                    i++;
+                    continue;
+                }
+                if (sclBothHigh && sdaRises)          // STOP
+                {
+                    items.Add(new I2cItem(I2cItem.KindStop, 0, false, false, 0, 0, i));
+                    inTransaction = false;
+                    bitCount = 0;
+                    value = 0;
+                    i++;
+                    continue;
+                }
+                if (inTransaction && sclRises)        // clock in a bit
+                {
+                    int bit = capture.Level(sda, i);
+                    if (bitCount == 0) firstRise = i;
+                    if (bitCount == 8)                // the 9th clock = ACK/NACK
+                    {
+                        items.Add(new I2cItem(I2cItem.KindByte, value, isFirstByte,
+                            bit == 0, firstRise, i + 1, i));
+                        isFirstByte = false;
+                        bitCount = 0;
+                        value = 0;
+                    }
+                    else
+                    {
+                        value = (value << 1) | bit;
+                        bitCount++;
+                    }
+                }
+                i++;
+            }
+            return items;
+        }
+    }
+}

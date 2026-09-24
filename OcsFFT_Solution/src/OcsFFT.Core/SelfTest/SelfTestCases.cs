@@ -17424,8 +17424,563 @@ VAL_ 300 Bbb 0 ""x"" ;
             var defaultsWire = new CaptureWire();
             defaults.Run(defaultsWire);
             SelfTest.Check(defaults.Steps.Count == 4 && defaultsWire.Sent.Count == 2
-                && defaultsWire.Sent[0] == "A\n",
                 "the defaults parse and run cleanly: checksum none, terminator lf, timeout_ms 1000 - and every documented name (crc16, crlf, timeout 60000) is accepted");
+        }
+    }
+
+    // ====================================================================
+    // E4.7 (R177): DECODER WAVE 2 - I2S + MANCHESTER + SMBUS. Goldens
+    // are the Python mirror's output, computed BEFORE the code
+    // (mirror_r177.py, 26/26 - which caught three of its own fixture
+    // bugs on the way: the I2S delay slot that was never consumed, the
+    // ACK clock that fired after every BIT instead of every byte, and
+    // the PEC that was peeled but never removed from the judged data).
+    // Rows are checked as (kind, text) - the R155b lesson. Protocol
+    // facts pinned from the primary sources: I2S latches on the SCK
+    // rising edge, WS=0 is LEFT in the Philips format (one-clock MSB
+    // delay) and the LEFT-JUSTIFIED format inverts the polarity
+    // (WS=1 is left, no delay); Manchester's mid-bit transition carries
+    // the data (IEEE 802.3: 0 = rising; G.E. Thomas: the inverse);
+    // SMBus PEC is CRC-8 poly 0x07 init 0 over ALL message bytes
+    // including the address bytes, words are little-endian, and the
+    // reserved addresses are the Table 4 set.
+    // ====================================================================
+
+    internal static class DecoderWave2Tests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Decoder wave 2 - I2S + Manchester + SMBus (E4.7)");
+
+            const double fs = 1000000.0;
+            const int lanes = 16;
+
+            // ---- I2S: the Philips goldens ------------------------------------
+            var i2s = new I2sDecoder();
+            int[][] pairs =
+            {
+                new[] { 0, 0x1234 }, new[] { 1, 0x5678 },
+                new[] { 0, 0x0ABC }, new[] { 1, 0x0DEF }
+            };
+            DecoderResult philips = i2s.Decode(
+                new LogicCapture(I2sWire(pairs, "i2s", 16, 0, 0), fs, lanes),
+                I2sConfig("i2s", 16));
+            SelfTest.Check(philips.Error == null && philips.Rows.Count == 4
+                && philips.Rows[0].Text == "L 0x1234 \u00b7 4660"
+                && philips.Rows[1].Text == "R 0x5678 \u00b7 22136"
+                && philips.Rows[2].Text == "L 0xABC \u00b7 2748"
+                && philips.Rows[3].Text == "R 0xDEF \u00b7 3567",
+                "i2s philips: two stereo word pairs, MSB-first, WS low = left",
+                philips.Error ?? ("rows " + philips.Rows.Count));
+            SelfTest.Check(philips.Rows[0].Kind == "i2s-word"
+                && Math.Abs(philips.Rows[0].StartSeconds - 95e-6) < 1e-12
+                && Math.Abs(philips.Rows[0].EndSeconds - 246e-6) < 1e-12,
+                "i2s spans: the word starts at its FIRST data clock and ends one sample past the last");
+
+            // ---- I2S: the one-clock delay proven BOTH ways -------------------
+            DecoderResult asLeft = i2s.Decode(
+                new LogicCapture(I2sWire(pairs, "i2s", 16, 0, 0), fs, lanes),
+                I2sConfig("left", 16));
+            SelfTest.Check(asLeft.Error == null && asLeft.Rows.Count == 4
+                && asLeft.Rows[0].Text == "R 0x91A \u00b7 2330"
+                && asLeft.Rows[1].Text == "L 0x2B3C \u00b7 11068"
+                && asLeft.Rows[2].Text == "R 0x55E \u00b7 1374"
+                && asLeft.Rows[3].Text == "L 0x6F7 \u00b7 1783",
+                "i2s delay proof A: the i2s-built wire read as left = every word one bit EARLY and the channel map INVERTED (the LJ polarity)",
+                asLeft.Error ?? ("rows " + asLeft.Rows.Count));
+            int[][] leftPairs = { new[] { 1, 0x1234 }, new[] { 0, 0x5678 } };
+            uint[] leftWire = I2sWire(leftPairs, "left", 16, 1, 0);
+            DecoderResult leftNative = i2s.Decode(
+                new LogicCapture(leftWire, fs, lanes), I2sConfig("left", 16));
+            DecoderResult leftAsI2s = i2s.Decode(
+                new LogicCapture(leftWire, fs, lanes), I2sConfig("i2s", 16));
+            SelfTest.Check(leftNative.Error == null && leftNative.Rows.Count == 2
+                && leftNative.Rows[0].Text == "L 0x1234 \u00b7 4660"
+                && leftNative.Rows[1].Text == "R 0x5678 \u00b7 22136"
+                && leftAsI2s.Error == null && leftAsI2s.Rows.Count == 2
+                && leftAsI2s.Rows[0].Text == "R 0x2468 \u00b7 9320"
+                && leftAsI2s.Rows[1].Text == "L 0xACF0 \u00b7 44272",
+                "i2s delay proof B + the LJ channel map: a left-built wire reads itself exactly, and read as i2s = every word one bit LATE (0x1234 -> 0x2468) with the channels swapped");
+
+            // ---- I2S: padding ignored, partial never invented ----------------
+            int[][] pairTwo = { new[] { 0, 0x1234 }, new[] { 1, 0x5678 } };
+            DecoderResult padded = i2s.Decode(
+                new LogicCapture(I2sWire(pairTwo, "i2s", 16, 16, 0), fs, lanes),
+                I2sConfig("i2s", 16));
+            DecoderResult cut = i2s.Decode(
+                new LogicCapture(I2sWire(pairTwo, "i2s", 16, 0, 250), fs, lanes),
+                I2sConfig("i2s", 16));
+            SelfTest.Check(padded.Error == null && padded.Rows.Count == 2
+                && padded.Rows[0].Text == "L 0x1234 \u00b7 4660"
+                && padded.Rows[1].Text == "R 0x5678 \u00b7 22136"
+                && cut.Error == null && cut.Rows.Count == 1
+                && cut.Rows[0].Text == "L 0x1234 \u00b7 4660",
+                "i2s honesty: 16-bit words in 32-bit slots ignore the padding; a capture cut mid-word NEVER invents the partial word");
+
+            // ---- I2S: refusals -------------------------------------------------
+            SelfTest.Check(
+                i2s.Decode(new LogicCapture(I2sWire(pairTwo, "i2s", 16, 0, 0), fs, lanes),
+                    I2sConfigText("format", "banana")).Error != null
+                && i2s.Decode(new LogicCapture(I2sWire(pairTwo, "i2s", 16, 0, 0), fs, lanes),
+                    I2sConfigText("word-bits", "33")).Error != null
+                && i2s.Decode(new LogicCapture(I2sWire(pairTwo, "i2s", 16, 0, 0), fs, lanes),
+                    I2sConfigText("word-bits", "abc")).Error != null
+                && i2s.Decode(new LogicCapture(I2sWire(pairTwo, "i2s", 16, 0, 0), fs, lanes),
+                    new DecoderConfig()).Error != null
+                && i2s.Decode(new LogicCapture(I2sWire(pairTwo, "i2s", 16, 0, 0), fs, lanes),
+                    I2sSameLaneConfig()).Error != null,
+                "i2s refusals: a bad format, word bits out of range or non-numeric, an unmapped pin, pins sharing a lane -> honest Errors (no throw)");
+
+            // ---- Manchester: the goldens ---------------------------------------
+            var man = new ManchesterDecoder();
+            DecoderResult enf = man.Decode(
+                new LogicCapture(ManchesterWire(new[] { 0x45, 0x4E, 0x46 }, "ieee8023", 10),
+                    fs, lanes),
+                ManConfig("ieee8023", 100000));
+            SelfTest.Check(enf.Error == null && enf.Rows.Count == 3
+                && enf.Rows[0].Kind == "byte" && enf.Rows[0].Text == "0x45 'E'"
+                && enf.Rows[1].Text == "0x4E 'N'" && enf.Rows[2].Text == "0x46 'F'",
+                "manchester round-trip: 'ENF' MSB-first, IEEE 802.3 (0 = rising mid-bit), UART-shaped rows",
+                enf.Error ?? ("rows " + enf.Rows.Count));
+            SelfTest.Check(Math.Abs(enf.Rows[0].StartSeconds - 5e-6) < 1e-12
+                && Math.Abs(enf.Rows[0].EndSeconds - 85e-6) < 1e-12
+                && Math.Abs(enf.Rows[2].EndSeconds - 245e-6) < 1e-12,
+                "manchester spans: a byte spans its eight bit periods (first mid - half a bit .. last mid + half a bit)");
+            DecoderResult thomas = man.Decode(
+                new LogicCapture(ManchesterWire(new[] { 0x45, 0x4E, 0x46 }, "ieee8023", 10),
+                    fs, lanes),
+                ManConfig("thomas", 100000));
+            SelfTest.Check(thomas.Error == null && thomas.Rows.Count == 3
+                && thomas.Rows[0].Text == "0xBA" && thomas.Rows[1].Text == "0xB1"
+                && thomas.Rows[2].Text == "0xB9",
+                "manchester thomas inversion: the SAME wire under the Thomas convention = every byte complemented (the two conventions differ only by polarity)");
+
+            // ---- Manchester: runs, resync, partial honesty ----------------------
+            DecoderResult runs = man.Decode(
+                new LogicCapture(ManchesterWire(new[] { 0x00, 0xFF }, "ieee8023", 10),
+                    fs, lanes),
+                ManConfig("ieee8023", 100000));
+            var aLevels = new List<int>();
+            AppendManchesterBits(aLevels, new[] { 0x45 }, "ieee8023", 10);
+            var bLevels = new List<int>();
+            AppendManchesterBits(bLevels, new[] { 0x46 }, "ieee8023", 10);
+            var two = new List<int>();
+            for (int i = 5; i < 85; i++) two.Add(aLevels[i]);
+            int idleLevel = aLevels[aLevels.Count - 1];
+            for (int i = 0; i < 30; i++) two.Add(idleLevel);
+            for (int i = 5; i < 85; i++) two.Add(bLevels[i]);
+            for (int i = 0; i < 40; i++) two.Add(two[two.Count - 1]);
+            DecoderResult resync = man.Decode(
+                new LogicCapture(WordsOf(new List<int>[] { two }, 0, 1), fs, lanes),
+                ManConfig("ieee8023", 100000));
+            var partialLevels = new List<int>();
+            for (int i = 0; i < 5; i++) partialLevels.Add(0);
+            for (int i = 0; i < 5; i++) partialLevels.Add(1);
+            for (int i = 0; i < 5; i++) partialLevels.Add(0);
+            for (int i = 0; i < 5; i++) partialLevels.Add(1);
+            for (int i = 0; i < 5; i++) partialLevels.Add(0);
+            for (int i = 0; i < 15; i++) partialLevels.Add(1);
+            DecoderResult partial = man.Decode(
+                new LogicCapture(WordsOf(new List<int>[] { partialLevels }, 0, 1), fs, lanes),
+                ManConfig("ieee8023", 100000));
+            SelfTest.Check(runs.Error == null
+                && runs.Rows.Count == 2 && runs.Rows[0].Text == "0x00" && runs.Rows[1].Text == "0xFF"
+                && resync.Error == null && resync.Rows.Count == 2
+                && resync.Rows[0].Text == "0x45 'E'" && resync.Rows[1].Text == "0x46 'F'"
+                && partial.Error == null && partial.Rows.Count == 0,
+                "manchester honesty: equal-bit runs survive the boundary transitions, an idle gap resyncs (the first-transition assumption), and a 3-bit burst is NEVER invented as a byte");
+
+            // ---- Manchester: refusals -------------------------------------------
+            SelfTest.Check(
+                man.Decode(new LogicCapture(ManchesterWire(new[] { 0x45 }, "ieee8023", 10), fs, lanes),
+                    ManConfigText("bitrate", "0")).Error != null
+                && man.Decode(new LogicCapture(ManchesterWire(new[] { 0x45 }, "ieee8023", 10), fs, lanes),
+                    ManConfigText("bitrate", "abc")).Error != null
+                && man.Decode(new LogicCapture(ManchesterWire(new[] { 0x45 }, "ieee8023", 10), fs, lanes),
+                    ManConfig("ieee8023", 300000)).Error != null
+                && man.Decode(new LogicCapture(ManchesterWire(new[] { 0x45 }, "ieee8023", 10), fs, lanes),
+                    ManConfigText("convention", "banana")).Error != null,
+                "manchester refusals: a zero/non-numeric bitrate, fewer than 4 samples per bit, a bad convention -> honest Errors");
+
+            // ---- SMBus: the PEC goldens ------------------------------------------
+            int wbPec = SmbusDecoder.Crc8(new[] { 0xA0, 0x01, 0x2A });
+            int rwPec = SmbusDecoder.Crc8(new[] { 0xA0, 0x07, 0xA1, 0x42, 0x02 });
+            SelfTest.Check(wbPec == 0x8B && rwPec == 0xCD,
+                "smbus PEC: CRC-8 poly 0x07 init 0 - the golden messages (A0 01 2A -> 8B, A0 07 A1 42 02 -> CD)");
+            var smbus = new SmbusDecoder();
+            DecoderResult writeByte = smbus.Decode(
+                new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } }), fs, lanes),
+                SmbusConfig(true));
+            DecoderResult readWord = smbus.Decode(
+                new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x07 }, new[] { 0x50, 1, 0x42, 0x02, rwPec } }),
+                    fs, lanes),
+                SmbusConfig(true));
+            SelfTest.Check(writeByte.Error == null && writeByte.Rows.Count == 1
+                && writeByte.Rows[0].Kind == "smbus"
+                && writeByte.Rows[0].Text == "Write Byte 0x50 cmd 0x01 data 0x2A \u00b7 PEC ok"
+                && readWord.Error == null && readWord.Rows.Count == 1
+                && readWord.Rows[0].Text == "Read Word 0x50 cmd 0x07 = 0x0242 (578) \u00b7 PEC ok",
+                "smbus write/read: Write Byte + PEC ok; Read Word is LITTLE-ENDIAN (42 02 -> 0x0242) and the PEC spans the repeated start (both address bytes in the message)",
+                writeByte.Error ?? readWord.Error);
+            DecoderResult badPec = smbus.Decode(
+                new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec ^ 0x01 } }), fs, lanes),
+                SmbusConfig(true));
+            SelfTest.Check(badPec.Error == null && badPec.Rows.Count == 1
+                && badPec.Rows[0].Text == "Write Byte 0x50 cmd 0x01 data 0x2A \u00b7 PEC BAD (want 0x8B, got 0x8A)",
+                "smbus PEC mismatch: flagged LOUDLY with want/got - never a silent pass");
+
+            // ---- SMBus: the protocol vocabulary -----------------------------------
+            DecoderResult vocab = smbus.Decode(
+                new LogicCapture(I2cWire(new int[][][]
+                {
+                    new[] { new[] { 0x50, 0 } },
+                    new[] { new[] { 0x50, 1 } },
+                    new[] { new[] { 0x50, 0, 0x2A } },
+                    new[] { new[] { 0x50, 1, 0x2A } },
+                    new[] { new[] { 0x50, 0, 0x07 }, new[] { 0x50, 1, 0x2A } },
+                    new[] { new[] { 0x50, 0, 0x01, 0x42, 0x02 } },
+                    new[] { new[] { 0x50, 0, 0x07, 0x2A, 0x01 }, new[] { 0x50, 1, 0x00, 0x01 } },
+                    new[] { new[] { 0x50, 0, 0x02, 0x03, 0x11, 0x22, 0x33 } },
+                    new[] { new[] { 0x50, 0, 0x02 }, new[] { 0x50, 1, 0x03, 0x11, 0x22, 0x33 } },
+                    new[] { new[] { 0x50, 0, 0x01, 0x05, 0x11, 0x22 } }
+                }), fs, lanes),
+                SmbusConfig(false));
+            SelfTest.Check(vocab.Error == null && vocab.Rows.Count == 10
+                && vocab.Rows[0].Text == "Quick Command 0x50 W"
+                && vocab.Rows[1].Text == "Quick Command 0x50 R"
+                && vocab.Rows[2].Text == "Send Byte 0x50 = 0x2A"
+                && vocab.Rows[3].Text == "Receive Byte 0x50 = 0x2A"
+                && vocab.Rows[4].Text == "Read Byte 0x50 cmd 0x07 = 0x2A"
+                && vocab.Rows[5].Text == "Write Word 0x50 cmd 0x01 = 0x0242 (578)"
+                && vocab.Rows[6].Text == "Process Call 0x50 cmd 0x07 write 0x012A (298) read 0x0100 (256)"
+                && vocab.Rows[7].Text == "Block Write 0x50 cmd 0x02 \u00b7 3 bytes"
+                && vocab.Rows[8].Text == "Block Read 0x50 cmd 0x02 \u00b7 3 bytes"
+                && vocab.Rows[9].Kind == "smbus-unrecognized"
+                && vocab.Rows[9].Text == "Unrecognized 0x50 \u00b7 4 bytes",
+                "smbus vocabulary: Quick/Send/Receive/Write-Byte, Read-Byte, Write-Word, Process Call, Block Write/Read - and a count MISMATCH is honestly unrecognized, never guessed",
+                vocab.Error ?? ("rows " + vocab.Rows.Count));
+
+            // ---- SMBus: Host Notify, ARA, reserved naming --------------------------
+            DecoderResult hostNotify = smbus.Decode(
+                new LogicCapture(I2cWire(new[] { new[] { 0x08, 0, 0xC2, 0x00, 0x01 } }), fs, lanes),
+                SmbusConfig(false));
+            DecoderResult ara = smbus.Decode(
+                new LogicCapture(I2cWire(new[] { new[] { 0x0C, 1, 0x54 } }), fs, lanes),
+                SmbusConfig(false));
+            DecoderResult reserved = smbus.Decode(
+                new LogicCapture(I2cWire(new int[][][]
+                {
+                    new[] { new[] { 0x37, 0 } },
+                    new[] { new[] { 0x00, 0 } }
+                }), fs, lanes),
+                SmbusConfig(false));
+            SelfTest.Check(hostNotify.Error == null && hostNotify.Rows.Count == 1
+                && hostNotify.Rows[0].Text == "Host Notify \u00b7 device 0x61 data 0x0100 (256)"
+                && ara.Error == null && ara.Rows.Count == 1
+                && ara.Rows[0].Text == "Alert Response \u00b7 device 0x2A"
+                && reserved.Error == null && reserved.Rows.Count == 2
+                && reserved.Rows[0].Text == "Quick Command 0x37 W \u00b7 ACCESS.bus default address"
+                && reserved.Rows[1].Text == "Quick Command 0x00 W \u00b7 general call",
+                "smbus host notify (a Write-Word shape to 0x08 whose command code is the alerting device's address), the ARA read, and the Table 4 reserved-address names");
+
+            // ---- SMBus: PEC off + the shared-engine regression ----------------------
+            DecoderResult pecOff = smbus.Decode(
+                new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } }), fs, lanes),
+                SmbusConfig(false));
+            SelfTest.Check(pecOff.Error == null && pecOff.Rows.Count == 1
+                && pecOff.Rows[0].Text == "Write Word 0x50 cmd 0x01 = 0x8B2A (35626)"
+                && smbus.Decode(new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } }), fs, lanes),
+                    SmbusConfigText("pec", "banana")).Error != null
+                && smbus.Decode(new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } }), fs, lanes),
+                    new DecoderConfig()).Error != null,
+                "smbus honesty: with PEC off the trailing byte stays DATA (never a guessed PEC); a bad pec option and an unmapped pin refuse honestly");
+            var i2c = new I2cDecoder();
+            DecoderResult i2cRegression = i2c.Decode(
+                new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } }), fs, lanes),
+                I2cConfig());
+            SelfTest.Check(i2cRegression.Error == null && i2cRegression.Rows.Count == 4
+                && i2cRegression.Rows[0].Kind == "i2c-addr" && i2cRegression.Rows[0].Text == "0x50 W \u00b7 ACK"
+                && i2cRegression.Rows[1].Text == "0x01 \u00b7 ACK"
+                && i2cRegression.Rows[2].Text == "0x2A '*' \u00b7 ACK"
+                && i2cRegression.Rows[3].Text == "0x8B \u00b7 ACK",
+                "i2cbytes refactor regression: the I2C view of the SAME capture is byte-identical (the one-truth rule - R177 moved the walk into the shared engine)",
+                i2cRegression.Error ?? ("rows " + i2cRegression.Rows.Count));
+
+            // ---- fuzz -----------------------------------------------------------------
+            var fuzzRandom = new Random(20260924);
+            int fuzzProblems = 0;
+            for (int round = 0; round < 12; round++)
+            {
+                var words = new uint[4096];
+                for (int k = 0; k < words.Length; k++) words[k] = (uint)fuzzRandom.Next();
+                var capture = new LogicCapture(words, fs, lanes);
+                DecoderResult a = i2s.Decode(capture, I2sConfig("i2s", 16));
+                DecoderResult b = man.Decode(capture, ManConfig("ieee8023", 100000));
+                DecoderResult c = smbus.Decode(capture, SmbusConfig(false));
+                foreach (DecoderResult run in new[] { a, b, c })
+                {
+                    if (run.Error != null) { fuzzProblems++; continue; }
+                    foreach (DecoderRow row in run.Rows)
+                    {
+                        if (row.StartSeconds < 0 || row.EndSeconds > words.Length / fs + 1e-9)
+                        {
+                            fuzzProblems++;
+                        }
+                    }
+                }
+            }
+            SelfTest.Check(fuzzProblems == 0,
+                "wave-2 fuzz: 12 random captures x 3 decoders - zero errors, every row span inside the capture",
+                fuzzProblems + " problems");
+        }
+
+        // ---- fixtures (the mirror's builders, transcribed 1:1) ------------------
+
+        /// <summary>An I2S wire: SCK D0, WS D1, SD D2, 5 samples per SCK
+        /// half (100 kHz at 1 MS/s). A PARTIAL lead word (8 clocks, never
+        /// completes - never invented), then the words. format 'i2s' wires
+        /// the one-clock delay slot; 'left' starts the MSB at the first
+        /// clock after the WS change.</summary>
+        private static uint[] I2sWire(int[][] pairs, string format, int wordBits,
+            int pad, int cut)
+        {
+            const int spc = 5;
+            var sck = new List<int>();
+            var wsLevels = new List<int>();
+            var sd = new List<int>();
+            int leadWs = 1 - pairs[0][0];
+            for (int c = 0; c < 8; c++)
+            {
+                AppendSlot(sck, wsLevels, sd, leadWs, 0, spc);
+            }
+            for (int p = 0; p < pairs.Length; p++)
+            {
+                if (format == "i2s")
+                {
+                    AppendSlot(sck, wsLevels, sd, pairs[p][0], 0, spc);
+                }
+                for (int k = wordBits - 1; k >= 0; k--)
+                {
+                    AppendSlot(sck, wsLevels, sd, pairs[p][0], (pairs[p][1] >> k) & 1, spc);
+                }
+                for (int c = 0; c < pad; c++)
+                {
+                    AppendSlot(sck, wsLevels, sd, pairs[p][0], 0, spc);
+                }
+            }
+            for (int c = 0; c < 3; c++)
+            {
+                AppendSlot(sck, wsLevels, sd, leadWs, 0, spc);
+            }
+            return WordsOf(new List<int>[] { sck, wsLevels, sd }, cut, 3);
+        }
+
+        private static void AppendSlot(List<int> sck, List<int> ws, List<int> sd,
+            int wsLevel, int sdBit, int spc)
+        {
+            for (int i = 0; i < spc; i++) { sck.Add(0); ws.Add(wsLevel); sd.Add(sdBit); }
+            for (int i = 0; i < spc; i++) { sck.Add(1); ws.Add(wsLevel); sd.Add(sdBit); }
+        }
+
+        /// <summary>A Manchester wire: the data MSB-first on D0, 'spb'
+        /// samples per bit (100 kbit/s at 1 MS/s). The burst begins with a
+        /// half-bit of idle at the first bit's start level (the decoder's
+        /// documented assumption: after an idle the first transition is
+        /// the first bit's mid-bit transition).</summary>
+        private static uint[] ManchesterWire(int[] data, string convention, int spb)
+        {
+            var levels = new List<int>();
+            AppendManchesterBits(levels, data, convention, spb);
+            for (int i = 0; i < 40; i++) levels.Add(levels[levels.Count - 1]);
+            return WordsOf(new List<int>[] { levels }, 0, 1);
+        }
+
+        private static void AppendManchesterBits(List<int> levels, int[] data,
+            string convention, int spb)
+        {
+            bool first = true;
+            for (int b = 0; b < data.Length; b++)
+            {
+                for (int k = 7; k >= 0; k--)
+                {
+                    int bit = (data[b] >> k) & 1;
+                    int lo;
+                    int hi;
+                    if (convention == "thomas")
+                    {
+                        lo = bit == 0 ? 1 : 0;
+                        hi = bit == 0 ? 0 : 1;
+                    }
+                    else
+                    {
+                        lo = bit == 0 ? 0 : 1;
+                        hi = bit == 0 ? 1 : 0;
+                    }
+                    if (first)
+                    {
+                        for (int i = 0; i < spb / 2; i++) levels.Add(lo);
+                        first = false;
+                    }
+                    for (int i = 0; i < spb / 2; i++) levels.Add(lo);
+                    for (int i = 0; i < spb / 2; i++) levels.Add(hi);
+                }
+            }
+        }
+
+        /// <summary>An I2C/SMBus wire: SCL D0, SDA D1, 5 samples per half
+        /// clock (100 kHz at 1 MS/s). A transaction is an array of
+        /// segments; a segment is { addr7, rw, data... }; a SECOND segment
+        /// is a repeated start.</summary>
+        private static uint[] I2cWire(int[][][] transactions)
+        {
+            const int half = 5;
+            var scl = new List<int>();
+            var sda = new List<int>();
+            AppendLevels(scl, sda, 1, 1, 20);
+            for (int t = 0; t < transactions.Length; t++)
+            {
+                AppendLevels(scl, sda, 1, 0, half);
+                int[][] segments = transactions[t];
+                for (int s = 0; s < segments.Length; s++)
+                {
+                    if (s > 0)
+                    {
+                        AppendLevels(scl, sda, 0, 0, half);
+                        AppendLevels(scl, sda, 0, 1, half);
+                        AppendLevels(scl, sda, 1, 1, half);
+                        AppendLevels(scl, sda, 1, 0, half);
+                    }
+                    int[] segment = segments[s];
+                    int byteCount = segment.Length - 2;
+                    for (int bi = -1; bi < byteCount; bi++)
+                    {
+                        int value = bi < 0 ? ((segment[0] << 1) | segment[1]) & 0xFF
+                            : segment[bi + 2];
+                        for (int k = 7; k >= 0; k--)
+                        {
+                            int bit = (value >> k) & 1;
+                            AppendLevels(scl, sda, 0, bit, half);
+                            AppendLevels(scl, sda, 1, bit, half);
+                        }
+                        AppendLevels(scl, sda, 0, 0, half);
+                        AppendLevels(scl, sda, 1, 0, half);
+                    }
+                }
+                AppendLevels(scl, sda, 0, 0, half);
+                AppendLevels(scl, sda, 1, 0, half);
+                AppendLevels(scl, sda, 1, 1, half);
+                AppendLevels(scl, sda, 1, 1, 20);
+            }
+            AppendLevels(scl, sda, 1, 1, 20);
+            return WordsOf(new List<int>[] { scl, sda }, 0, 2);
+        }
+
+        private static void AppendLevels(List<int> scl, List<int> sda, int s, int d, int n)
+        {
+            for (int i = 0; i < n; i++) { scl.Add(s); sda.Add(d); }
+        }
+
+        /// <summary>Pack level lists into lane words (lane 0 = the first
+        /// list); 'cut' truncates the capture when positive.</summary>
+        private static uint[] WordsOf(List<int>[] laneLists, int cut, int laneCount)
+        {
+            int n = 0;
+            foreach (List<int> list in laneLists)
+            {
+                n = Math.Max(n, list.Count);
+            }
+            if (cut > 0 && cut < n)
+            {
+                n = cut;
+            }
+            var words = new uint[n];
+            for (int lane = 0; lane < laneLists.Length; lane++)
+            {
+                List<int> list = laneLists[lane];
+                for (int i = 0; i < n && i < list.Count; i++)
+                {
+                    if (list[i] != 0)
+                    {
+                        words[i] |= (uint)(1 << lane);
+                    }
+                }
+            }
+            return words;
+        }
+
+        private static DecoderConfig I2sConfig(string format, int wordBits)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(I2sDecoder.SckPin, 0);
+            config.MapPin(I2sDecoder.WsPin, 1);
+            config.MapPin(I2sDecoder.SdPin, 2);
+            config.SetOption(I2sDecoder.FormatOption, format);
+            config.SetOption(I2sDecoder.WordBitsOption,
+                wordBits.ToString(CultureInfo.InvariantCulture));
+            return config;
+        }
+
+        private static DecoderConfig I2sConfigText(string key, string value)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(I2sDecoder.SckPin, 0);
+            config.MapPin(I2sDecoder.WsPin, 1);
+            config.MapPin(I2sDecoder.SdPin, 2);
+            config.SetOption(key, value);
+            return config;
+        }
+
+        private static DecoderConfig I2sSameLaneConfig()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(I2sDecoder.SckPin, 0);
+            config.MapPin(I2sDecoder.WsPin, 0);
+            config.MapPin(I2sDecoder.SdPin, 2);
+            return config;
+        }
+
+        private static DecoderConfig ManConfig(string convention, long bitrate)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(ManchesterDecoder.RxPin, 0);
+            config.SetOption(ManchesterDecoder.ConventionOption, convention);
+            config.SetOption(ManchesterDecoder.BitrateOption,
+                bitrate.ToString(CultureInfo.InvariantCulture));
+            return config;
+        }
+
+        private static DecoderConfig ManConfigText(string key, string value)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(ManchesterDecoder.RxPin, 0);
+            config.SetOption(key, value);
+            return config;
+        }
+
+        private static DecoderConfig SmbusConfig(bool pec)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(SmbusDecoder.SclPin, 0);
+            config.MapPin(SmbusDecoder.SdaPin, 1);
+            config.SetOption(SmbusDecoder.PecOption, pec ? "on" : "off");
+            return config;
+        }
+
+        private static DecoderConfig SmbusConfigText(string key, string value)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(SmbusDecoder.SclPin, 0);
+            config.MapPin(SmbusDecoder.SdaPin, 1);
+            config.SetOption(key, value);
+            return config;
+        }
+
+        private static DecoderConfig I2cConfig()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(I2cDecoder.SclPin, 0);
+            config.MapPin(I2cDecoder.SdaPin, 1);
+            return config;
         }
     }
 

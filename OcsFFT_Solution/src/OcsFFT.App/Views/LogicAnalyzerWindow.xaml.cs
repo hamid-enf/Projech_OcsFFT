@@ -39,7 +39,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly IDecoder[] _decoders =
             { new ActivityDecoder(), new UartDecoder(), new I2cDecoder(), new SpiDecoder(),
               new ModbusRtuDecoder(), new ModbusAsciiDecoder(), new ParallelBusDecoder(),
-              new LinDecoder(), new OneWireDecoder(), new CanWireDecoder() };
+              new LinDecoder(), new OneWireDecoder(), new CanWireDecoder(),
+              new I2sDecoder(), new ManchesterDecoder(), new SmbusDecoder() };
         private readonly ComboBox[] _triggerQualifiers = new ComboBox[ChannelCatalog.DigitalInputCount];
         // R80 (stage 7.4): the FULL decoded row set + the filtered/visible
         // subset (table<->chart sync + filter + export).
@@ -222,6 +223,42 @@ namespace Enf.OcsFFT.App.Views
                     DecoderCombo.SelectedIndex = 9;
                     LaneCombo.SelectedIndex = 0;
                     BaudBox.Text = "125000";
+                    break;
+                case 11:
+                    // R177 demo: a REAL Philips-I2S stream - a partial
+                    // lead word (never completes - never invented), then
+                    // L 0x1234 / R 0x5678 / L 0x0ABC / R 0x0DEF, 16-bit
+                    // words at a 100 kHz SCK (10 samples per clock at
+                    // 1 MS/s). SCK D0, WS D1, SD D2.
+                    words = BuildI2sDemo(depth);
+                    sourceName = "I\u00b2S demo \u2014 stereo 16-bit words, 100 kHz SCK";
+                    DecoderCombo.SelectedIndex = 10;
+                    LaneCombo.SelectedIndex = 0;   // SCK = D0
+                    I2sFormatCombo.SelectedIndex = 0;
+                    I2sBitsBox.Text = "16";
+                    break;
+                case 12:
+                    // R177 demo: a REAL Manchester stream - 'ENF' at
+                    // 100 kbit/s on D0, IEEE 802.3 convention (0 =
+                    // rising mid-bit transition), the burst starting
+                    // the documented way (first half at the idle level).
+                    words = BuildManchesterDemo(depth);
+                    sourceName = "Manchester demo \u2014 'ENF', 100 kbit/s on D0";
+                    DecoderCombo.SelectedIndex = 11;
+                    LaneCombo.SelectedIndex = 0;
+                    BaudBox.Text = "100000";
+                    ManchesterConventionCombo.SelectedIndex = 0;
+                    break;
+                case 13:
+                    // R177 demo: a REAL SMBus exchange - Write Byte
+                    // (0x50, cmd 0x01, data 0x2A) and Read Word (cmd
+                    // 0x07 -> 0x0242), both with a TRUE PEC computed
+                    // with SmbusDecoder.Crc8 (never hand-written).
+                    words = BuildSmbusDemo(depth);
+                    sourceName = "SMBus demo \u2014 Write Byte + Read Word, PEC on";
+                    DecoderCombo.SelectedIndex = 12;
+                    LaneCombo.SelectedIndex = 0;   // SCL = D0, SDA = D1
+                    SmbusPecCheck.IsChecked = true;
                     break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
@@ -508,19 +545,31 @@ namespace Enf.OcsFFT.App.Views
         {
             // Guard: the ctor sets SelectedIndex after InitializeComponent, but
             // a defensive null keeps any future XAML change safe (R59b).
-            if (UartOptionsPanel == null || SpiOptionsPanel == null) return;
+            if (UartOptionsPanel == null || SpiOptionsPanel == null
+                || I2sOptionsPanel == null || ManchesterOptionsPanel == null
+                || SmbusOptionsPanel == null) return;
             // R155: the serial options panel (baud/bits/parity) also feeds the
             // Modbus RTU/ASCII decoders - the shared UART byte engine.
             int serialDecoderIndex = DecoderCombo.SelectedIndex;
             // R155c: LIN (index 7) and R156: CAN (index 9) take their
-            // baud/bit rate from the same panel.
+            // baud/bit rate from the same panel; R177: Manchester (index
+            // 11) takes its BIT RATE from the baud box (the data bits /
+            // parity / stop boxes are irrelevant to it - the hint says so).
             bool serialOptions = serialDecoderIndex == 1
                 || serialDecoderIndex == 4 || serialDecoderIndex == 5
-                || serialDecoderIndex == 7 || serialDecoderIndex == 9;
+                || serialDecoderIndex == 7 || serialDecoderIndex == 9
+                || serialDecoderIndex == 11;
             UartOptionsPanel.Visibility =
                 serialOptions ? Visibility.Visible : Visibility.Collapsed;
             SpiOptionsPanel.Visibility =
                 DecoderCombo.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+            // R177 (decoder wave 2): the three new panels.
+            I2sOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 10 ? Visibility.Visible : Visibility.Collapsed;
+            ManchesterOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 11 ? Visibility.Visible : Visibility.Collapsed;
+            SmbusOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 12 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnDecode(object sender, RoutedEventArgs e)
@@ -632,6 +681,54 @@ namespace Enf.OcsFFT.App.Views
                     // comes from the serial panel's baud box.
                     config.MapPin(CanWireDecoder.RxPin, lane);
                     config.SetOption(CanWireDecoder.BitrateOption, BaudBox.Text.Trim());
+                }
+                I2sDecoder i2s = decoder as I2sDecoder;
+                if (i2s != null)
+                {
+                    // I2S: SCK = the selected lane, WS/SD = +1/+2 (the
+                    // hint line says so; lanes beyond D15 are simply
+                    // unmapped and the decoder's own Error explains any
+                    // shortage).
+                    config.MapPin(I2sDecoder.SckPin, lane);
+                    if (lane < ChannelCatalog.DigitalInputCount - 1)
+                    {
+                        config.MapPin(I2sDecoder.WsPin, lane + 1);
+                    }
+                    if (lane < ChannelCatalog.DigitalInputCount - 2)
+                    {
+                        config.MapPin(I2sDecoder.SdPin, lane + 2);
+                    }
+                    config.SetOption(I2sDecoder.FormatOption,
+                        I2sFormatCombo.SelectedIndex == 1 ? "left" : "i2s");
+                    config.SetOption(I2sDecoder.WordBitsOption, I2sBitsBox.Text.Trim());
+                }
+                ManchesterDecoder manchester = decoder as ManchesterDecoder;
+                if (manchester != null)
+                {
+                    // Manchester: rx = the selected lane, tx = the next
+                    // one when checked (the UART pattern); the bit rate
+                    // is the serial panel's baud box.
+                    config.MapPin(ManchesterDecoder.RxPin, lane);
+                    if (TxCheck.IsChecked == true && lane < ChannelCatalog.DigitalInputCount - 1)
+                    {
+                        config.MapPin(ManchesterDecoder.TxPin, lane + 1);
+                    }
+                    config.SetOption(ManchesterDecoder.BitrateOption, BaudBox.Text.Trim());
+                    config.SetOption(ManchesterDecoder.ConventionOption,
+                        ManchesterConventionCombo.SelectedIndex == 1 ? "thomas" : "ieee8023");
+                }
+                SmbusDecoder smbus = decoder as SmbusDecoder;
+                if (smbus != null)
+                {
+                    // SMBus: the I2C wiring (SCL = the selected lane,
+                    // SDA = +1) + the PEC toggle.
+                    config.MapPin(SmbusDecoder.SclPin, lane);
+                    if (lane < ChannelCatalog.DigitalInputCount - 1)
+                    {
+                        config.MapPin(SmbusDecoder.SdaPin, lane + 1);
+                    }
+                    config.SetOption(SmbusDecoder.PecOption,
+                        SmbusPecCheck.IsChecked == true ? "on" : "off");
                 }
                 ParallelBusDecoder parallelBus = decoder as ParallelBusDecoder;
                 if (parallelBus != null)
@@ -1209,6 +1306,179 @@ namespace Enf.OcsFFT.App.Views
             {
                 bits.Add((value >> i) & 1);
             }
+        }
+
+        /// <summary>
+        /// The I2S demo stream (R177): SCK D0, WS D1, SD D2, Philips
+        /// format, 16-bit words, 5 samples per SCK half (100 kHz at
+        /// 1 MS/s). A PARTIAL lead word (8 clocks - never completes, so
+        /// the first row is honest), then L 0x1234, R 0x5678, L 0x0ABC,
+        /// R 0x0DEF.
+        /// </summary>
+        private static uint[] BuildI2sDemo(int depth)
+        {
+            const int spc = 5;
+            var sck = new List<int>();
+            var ws = new List<int>();
+            var sd = new List<int>();
+            int[][] words = { new[] { 0, 0x1234 }, new[] { 1, 0x5678 },
+                new[] { 0, 0x0ABC }, new[] { 1, 0x0DEF } };
+            AppendI2sSlot(sck, ws, sd, 1, 0, spc, 8);       // the partial lead (WS high)
+            foreach (int[] word in words)
+            {
+                AppendI2sSlot(sck, ws, sd, word[0], 0, spc, 1);   // the delay bit
+                for (int k = 15; k >= 0; k--)
+                {
+                    AppendI2sSlot(sck, ws, sd, word[0], (word[1] >> k) & 1, spc, 1);
+                }
+            }
+            AppendI2sSlot(sck, ws, sd, 1, 0, spc, 3);
+            return DemoWords(depth, sck.Count, delegate(int sample, int laneIndex)
+            {
+                if (laneIndex == 0) return sck[sample];
+                if (laneIndex == 1) return ws[sample];
+                return sd[sample];
+            });
+        }
+
+        private static void AppendI2sSlot(List<int> sck, List<int> ws, List<int> sd,
+            int wsLevel, int sdBit, int spc, int count)
+        {
+            for (int c = 0; c < count; c++)
+            {
+                for (int i = 0; i < spc; i++) { sck.Add(0); ws.Add(wsLevel); sd.Add(sdBit); }
+                for (int i = 0; i < spc; i++) { sck.Add(1); ws.Add(wsLevel); sd.Add(sdBit); }
+            }
+        }
+
+        /// <summary>
+        /// The Manchester demo stream (R177): 'ENF' on D0 at 100 kbit/s
+        /// (10 samples per bit at 1 MS/s), IEEE 802.3 convention. The
+        /// burst starts with a half-bit of idle at the first bit's start
+        /// level - the decoder's documented assumption (after an idle
+        /// the first transition is the first bit's mid-bit transition).
+        /// </summary>
+        private static uint[] BuildManchesterDemo(int depth)
+        {
+            const int spb = 10;
+            var levels = new List<int>();
+            int[] data = { 0x45, 0x4E, 0x46 };
+            bool first = true;
+            foreach (int value in data)
+            {
+                for (int k = 7; k >= 0; k--)
+                {
+                    int bit = (value >> k) & 1;
+                    int lo = bit == 0 ? 0 : 1;    // IEEE 802.3: 0 = rising mid-bit
+                    int hi = bit == 0 ? 1 : 0;
+                    if (first)
+                    {
+                        for (int i = 0; i < spb / 2; i++) levels.Add(lo);
+                        first = false;
+                    }
+                    for (int i = 0; i < spb / 2; i++) levels.Add(lo);
+                    for (int i = 0; i < spb / 2; i++) levels.Add(hi);
+                }
+            }
+            for (int i = 0; i < 40; i++) levels.Add(levels[levels.Count - 1]);
+            return DemoWords(depth, levels.Count, delegate(int sample, int laneIndex)
+            {
+                return laneIndex == 0 ? levels[sample] : 0;
+            });
+        }
+
+        /// <summary>
+        /// The SMBus demo stream (R177): a Write Byte (0x50, cmd 0x01,
+        /// data 0x2A) and a Read Word (cmd 0x07 -> 0x0242, little-endian)
+        /// on the I2C wiring (SCL D0, SDA D1, 100 kHz), both with a TRUE
+        /// PEC computed with SmbusDecoder.Crc8 - never hand-written.
+        /// </summary>
+        private static uint[] BuildSmbusDemo(int depth)
+        {
+            const int half = 5;
+            int wbPec = SmbusDecoder.Crc8(new[] { 0xA0, 0x01, 0x2A });
+            int rwPec = SmbusDecoder.Crc8(new[] { 0xA0, 0x07, 0xA1, 0x42, 0x02 });
+            var scl = new List<int>();
+            var sda = new List<int>();
+            AppendI2cLevels(scl, sda, 1, 1, 20);
+            AppendSmbusTransaction(scl, sda, half,
+                new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } });
+            AppendSmbusTransaction(scl, sda, half,
+                new[] { new[] { 0x50, 0, 0x07 }, new[] { 0x50, 1, 0x42, 0x02, rwPec } });
+            AppendI2cLevels(scl, sda, 1, 1, 20);
+            return DemoWords(depth, scl.Count, delegate(int sample, int laneIndex)
+            {
+                if (laneIndex == 0) return scl[sample];
+                return sda[sample];
+            });
+        }
+
+        private static void AppendSmbusTransaction(List<int> scl, List<int> sda,
+            int half, int[][] segments)
+        {
+            AppendI2cLevels(scl, sda, 1, 0, half);          // START
+            for (int s = 0; s < segments.Length; s++)
+            {
+                if (s > 0)
+                {
+                    AppendI2cLevels(scl, sda, 0, 0, half);  // repeated start setup
+                    AppendI2cLevels(scl, sda, 0, 1, half);
+                    AppendI2cLevels(scl, sda, 1, 1, half);
+                    AppendI2cLevels(scl, sda, 1, 0, half);  // RESTART
+                }
+                int[] segment = segments[s];
+                for (int bi = -1; bi < segment.Length - 2; bi++)
+                {
+                    int value = bi < 0 ? ((segment[0] << 1) | segment[1]) & 0xFF
+                        : segment[bi + 2];
+                    for (int k = 7; k >= 0; k--)
+                    {
+                        int bit = (value >> k) & 1;
+                        AppendI2cLevels(scl, sda, 0, bit, half);
+                        AppendI2cLevels(scl, sda, 1, bit, half);
+                    }
+                    AppendI2cLevels(scl, sda, 0, 0, half);  // the 9th clock: ACK
+                    AppendI2cLevels(scl, sda, 1, 0, half);
+                }
+            }
+            AppendI2cLevels(scl, sda, 0, 0, half);          // STOP setup
+            AppendI2cLevels(scl, sda, 1, 0, half);
+            AppendI2cLevels(scl, sda, 1, 1, half);          // STOP
+            AppendI2cLevels(scl, sda, 1, 1, 20);
+        }
+
+        private static void AppendI2cLevels(List<int> scl, List<int> sda,
+            int sclLevel, int sdaLevel, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                scl.Add(sclLevel);
+                sda.Add(sdaLevel);
+            }
+        }
+
+        /// <summary>Pack demo lane levels into capture words: 'levelAt'
+        /// answers the level of (sample, lane); samples past the stream
+        /// are idle-zero (D0 idles high in the CAN builder's convention
+        /// and that builder does not use this helper).</summary>
+        private static uint[] DemoWords(int depth, int streamLength,
+            Func<int, int, int> levelAt)
+        {
+            int total = Math.Max(depth, streamLength + 100);
+            var words = new uint[total];
+            for (int sample = 0; sample < total; sample++)
+            {
+                uint word = 0;
+                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                {
+                    if (sample < streamLength && levelAt(sample, lane) != 0)
+                    {
+                        word |= (uint)(1 << lane);
+                    }
+                }
+                words[sample] = word;
+            }
+            return words;
         }
 
         /// <summary>

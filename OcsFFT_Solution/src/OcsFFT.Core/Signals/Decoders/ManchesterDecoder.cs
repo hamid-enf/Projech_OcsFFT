@@ -1,0 +1,234 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / Decoders / ManchesterDecoder.cs
+// ---------------------------------------------------------------------------
+// R177 (decoder wave 2): the Manchester line-code decoder — the L1 tail's
+// self-clocking row (the Kingst/sigrok long tail lists it in every
+// catalog). One data lane (optionally a second one as tx, the UART
+// pattern).
+//
+// The code (pinned from the primary definitions):
+//   * EVERY bit has a transition at its MIDDLE; the direction of that
+//     mid-bit transition IS the data. Boundary transitions (at bit
+//     starts) carry NO data — they only return the line to the level
+//     the next bit's first half needs (they occur exactly when two
+//     consecutive bits are EQUAL);
+//   * IEEE 802.3 (the Ethernet convention, our default): 0 = a LOW-to-
+//     HIGH mid-bit transition, 1 = HIGH-to-LOW;
+//   * G.E. Thomas (the 1949 original): the INVERSE — 0 = HIGH-to-LOW,
+//     1 = LOW-to-HIGH. The two conventions differ only by polarity.
+//
+// THE V1 SYNC ASSUMPTION (documented honestly): after an idle (the line
+// stable for more than ~1.5 bit times) the decoder assumes the FIRST
+// transition is the mid-bit transition of the first bit — i.e. the burst
+// begins with its first half-bit at the idle level. A transmitter that
+// starts a burst the other way is misdecoded by one bit time; real
+// Manchester streams resolve this with a known preamble, which is data
+// we do not have. The demo encoder starts bursts the assumed way.
+//
+// HONESTY RULES:
+//   * a partial byte at a burst's end (fewer than 8 bits) is NEVER
+//     invented — dropped, exactly like the UART engine's partial frames;
+//   * bit rate needs at least 4 samples per bit at the capture rate —
+//     below that the mid/boundary windows overlap and the decoder
+//     refuses HONESTLY (an Error, never a guess);
+//   * config problems (bad bitrate, bad convention, unmapped pin) go to
+//     DecoderResult.Error BEFORE any decoding.
+//
+// All semantics were verified by the Python mirror (mirror_r177.py)
+// BEFORE this file existed — bytes, spans, the inversion proof, the
+// boundary runs, the resync and the error paths are mirror-exact.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Signals.Decoders
+{
+    /// <summary>
+    /// Manchester decoder: one data pin (rx, required; tx optional on the
+    /// next lane — the UART pattern). Options: bitrate (default 100000)
+    /// and convention (ieee8023|thomas, default ieee8023).
+    /// </summary>
+    public sealed class ManchesterDecoder : IDecoder
+    {
+        /// <summary>Pin role of the data line (required).</summary>
+        public const string RxPin = "rx";
+        /// <summary>Optional second data lane (the tx side).</summary>
+        public const string TxPin = "tx";
+        /// <summary>Option: the bit rate in bits per second.</summary>
+        public const string BitrateOption = "bitrate";
+        /// <summary>Option: ieee8023 (default) or thomas.</summary>
+        public const string ConventionOption = "convention";
+        /// <summary>The default bit rate (the demo class).</summary>
+        public const long DefaultBitrate = 100000;
+
+        public string Name { get { return "Manchester"; } }
+        public string Description
+        {
+            get
+            {
+                return "Manchester line code: the mid-bit transition carries the data (IEEE "
+                    + "802.3: 0 = rising, 1 = falling; G.E. Thomas: the inverse). Boundary "
+                    + "transitions carry none.";
+            }
+        }
+        public DecoderPin[] Pins
+        {
+            get
+            {
+                return new[]
+                {
+                    new DecoderPin(RxPin, true),
+                    new DecoderPin(TxPin, false)
+                };
+            }
+        }
+
+        public DecoderResult Decode(LogicCapture capture, DecoderConfig config)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            var result = new DecoderResult();
+            if (config == null) config = new DecoderConfig();
+
+            int? rx = config.LaneOf(RxPin);
+            if (rx == null)
+            {
+                result.Error = "Manchester needs the '" + RxPin + "' pin mapped to a lane.";
+                return result;
+            }
+            if (rx.Value < 0 || rx.Value >= capture.LaneCount)
+            {
+                result.Error = "Manchester lane " + rx.Value + " is outside this capture's 0.."
+                    + (capture.LaneCount - 1) + " lanes.";
+                return result;
+            }
+
+            string convention = config.Option(ConventionOption, "ieee8023");
+            if (convention != "ieee8023" && convention != "thomas")
+            {
+                result.Error = "Manchester convention must be ieee8023 or thomas, got '"
+                    + convention + "'.";
+                return result;
+            }
+            long bitrate;
+            string bitrateText = config.Option(BitrateOption,
+                DefaultBitrate.ToString(CultureInfo.InvariantCulture));
+            if (!long.TryParse(bitrateText, NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out bitrate) || bitrate <= 0)
+            {
+                result.Error = "Manchester bitrate must be a positive whole number, got '"
+                    + bitrateText + "'.";
+                return result;
+            }
+            double spb = capture.SampleRateHz / bitrate;
+            if (spb < 4.0)
+            {
+                result.Error = "Manchester bitrate " + bitrate.ToString(CultureInfo.InvariantCulture)
+                    + " needs at least 4 samples per bit at the capture rate (got "
+                    + spb.ToString("F2", CultureInfo.InvariantCulture) + ").";
+                return result;
+            }
+
+            DecodeLane(capture, rx.Value, "byte", convention, bitrate, result);
+
+            int? tx = config.LaneOf(TxPin);
+            if (tx != null)
+            {
+                if (tx.Value < 0 || tx.Value >= capture.LaneCount)
+                {
+                    result.Error = "Manchester lane " + tx.Value + " is outside this capture's 0.."
+                        + (capture.LaneCount - 1) + " lanes.";
+                    return result;
+                }
+                DecodeLane(capture, tx.Value, "byte", convention, bitrate, result);
+            }
+            return result;
+        }
+
+        /// <summary>Decode one lane: walk the transitions, classify each as
+        /// the expected mid-bit, a boundary, or an idle resync; group the
+        /// bits into MSB-first bytes. Partial bytes are never invented.</summary>
+        private static void DecodeLane(LogicCapture capture, int lane, string kind,
+            string convention, long bitrate, DecoderResult result)
+        {
+            double fs = capture.SampleRateHz;
+            double spb = fs / bitrate;
+            double tolerance = spb / 4.0;
+            int n = capture.SampleCount;
+            double captureEnd = (n - 1) / fs;
+
+            var bits = new List<int>();
+            var mids = new List<long>();
+            double nextMid = double.NaN;
+
+            for (int i = 1; i < n; i++)
+            {
+                if (capture.Level(lane, i - 1) == capture.Level(lane, i)) continue;
+                int rising = capture.Level(lane, i) == 1 ? 1 : 0;
+                int bit;
+                if (convention == "ieee8023")
+                {
+                    bit = rising == 1 ? 0 : 1;
+                }
+                else
+                {
+                    bit = rising == 1 ? 1 : 0;
+                }
+
+                if (double.IsNaN(nextMid))
+                {
+                    bits.Add(bit);
+                    mids.Add(i);
+                    nextMid = i + spb;
+                }
+                else if (Math.Abs(i - nextMid) <= tolerance)
+                {
+                    bits.Add(bit);
+                    mids.Add(i);
+                    nextMid += spb;
+                }
+                else if (Math.Abs(i - (nextMid - spb / 2.0)) <= tolerance)
+                {
+                    // a boundary transition: no data, the phase is unchanged
+                }
+                else
+                {
+                    EmitBurst(bits, mids, spb, fs, captureEnd, kind, lane, result);
+                    bits.Clear();
+                    mids.Clear();
+                    bits.Add(bit);
+                    mids.Add(i);
+                    nextMid = i + spb;
+                }
+            }
+            EmitBurst(bits, mids, spb, fs, captureEnd, kind, lane, result);
+        }
+
+        /// <summary>Emit every COMPLETE byte of one burst (MSB-first) and
+        /// drop the honest partial remainder.</summary>
+        private static void EmitBurst(List<int> bits, List<long> mids, double spb,
+            double fs, double captureEnd, string kind, int lane, DecoderResult result)
+        {
+            for (int k = 0; k + 8 <= bits.Count; k += 8)
+            {
+                int value = 0;
+                for (int j = 0; j < 8; j++)
+                {
+                    value = (value << 1) | bits[k + j];
+                }
+                double startSeconds = (mids[k] - spb / 2.0) / fs;
+                // the row never runs past the capture end (a burst that
+                // reaches the last sample ends AT it, honestly)
+                double endSeconds = Math.Min((mids[k + 7] + spb / 2.0) / fs, captureEnd);
+                string text = "0x" + value.ToString("X2", CultureInfo.InvariantCulture);
+                if (value >= 0x20 && value <= 0x7E)
+                {
+                    text += " '" + (char)value + "'";
+                }
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind, text));
+                result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, text));
+            }
+        }
+    }
+}

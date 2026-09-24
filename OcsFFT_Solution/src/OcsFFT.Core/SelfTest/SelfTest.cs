@@ -180,6 +180,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Decoder wave 1 - Modbus + parallel bus (E4.7)", ModbusTests.Run);
             RunCase("Decoder wave 1 - LIN + 1-Wire (E4.7)", LinOneWireTests.Run);
             RunCase("CAN from lanes - the wire-level bridge (E4.7)", CanWireTests.Run);
+            RunCase("Decoder wave 2 - I2S + Manchester + SMBus (E4.7)", DecoderWave2Tests.Run);
             RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);
             RunCase("Spectrum markers - prominence, deltas, hold (E4.7)", SpectrumMarkerTests.Run);
             RunCase("Sequence + burst - the playlist engine (E4.7)", SequenceBurstTests.Run);

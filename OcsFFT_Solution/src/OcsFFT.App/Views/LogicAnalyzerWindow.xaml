@@ -38,6 +38,9 @@
                         <ComboBoxItem Content="LIN demo (frame id 0x10, D0)" />
                         <ComboBoxItem Content="1-Wire demo (read ROM, DS18B20, D0)" />
                         <ComboBoxItem Content="CAN demo (frame 0x123, 8 bytes, D0)" />
+                        <ComboBoxItem Content="I²S demo (stereo words, SCK D0 · WS D1 · SD D2)" />
+                        <ComboBoxItem Content="Manchester demo ('ENF' on D0, 100 kbit/s)" />
+                        <ComboBoxItem Content="SMBus demo (Write Byte + Read Word with PEC)" />
                     </ComboBox>
 
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="14,0,6,0" />
@@ -94,7 +97,7 @@
                             IsEnabled="False" />
                     <TextBlock x:Name="DecodeHint" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}"
-                               Text="Activity = per-lane stats · UART = async serial · I²C = SCL lane + SDA +1 · SPI = SCLK lane + MOSI/MISO/CS +1..3" />
+                               Text="Activity = per-lane stats · UART = async serial · I²C/SMBus = SCL lane + SDA +1 · SPI = SCLK + MOSI/MISO/CS +1..3 · I²S = SCK + WS/SD +1/+2 · Manchester = data lane" />
                 </StackPanel>
                 <!-- UART options (stage 6.2) — visible only when UART is selected.
                      SelectedIndex is set here for the option combos only: they
@@ -144,6 +147,38 @@
                         <ComboBoxItem Content="lsb" />
                     </ComboBox>
                     <TextBlock Text="SCLK = lane · MOSI = +1 · MISO = +2 · CS = +3" VerticalAlignment="Center"
+                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <!-- I2S options (R177, decoder wave 2) — visible only when
+                     I2S is selected. No handlers on these combos: nothing
+                     fires during InitializeComponent (the R59b rule). -->
+                <StackPanel x:Name="I2sOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="format:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox x:Name="I2sFormatCombo" MinWidth="150" SelectedIndex="0">
+                        <ComboBoxItem Content="I2S (Philips)" />
+                        <ComboBoxItem Content="Left-justified" />
+                    </ComboBox>
+                    <TextBlock Text="word bits:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                    <TextBox x:Name="I2sBitsBox" MinWidth="48" Text="16" VerticalAlignment="Center" />
+                    <TextBlock Text="SCK = lane · WS = +1 · SD = +2" VerticalAlignment="Center"
+                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <!-- Manchester options (R177) — the convention picker; the
+                     bit rate comes from the shared serial panel's baud box. -->
+                <StackPanel x:Name="ManchesterOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="convention:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox x:Name="ManchesterConventionCombo" MinWidth="120" SelectedIndex="0">
+                        <ComboBoxItem Content="IEEE 802.3" />
+                        <ComboBoxItem Content="G.E. Thomas" />
+                    </ComboBox>
+                    <TextBlock Text="0 = rising mid-bit (IEEE) · the bit rate is the baud box" VerticalAlignment="Center"
+                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <!-- SMBus options (R177) — the PEC toggle; the wiring is the
+                     I2C one (SCL lane + SDA +1). -->
+                <StackPanel x:Name="SmbusOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <CheckBox x:Name="SmbusPecCheck" Content="verify PEC (CRC-8)" VerticalAlignment="Center" />
+                    <TextBlock Text="SCL = lane · SDA = +1" VerticalAlignment="Center"
                                Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
 

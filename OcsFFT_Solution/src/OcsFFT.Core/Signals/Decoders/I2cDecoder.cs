@@ -15,6 +15,11 @@
 // genuinely clocked; pin problems go to DecoderResult.Error before any
 // decoding. Data-level problems (NACK) are reported in the row text.
 //
+// R177: the bit-level walk moved into the SHARED engine (I2cBytes.cs —
+// the UartBytes pattern) so SMBus can judge the SAME bytes; this class
+// formats the rows. Output is byte-identical to the pre-R177 decoder —
+// the stage-6.3 tests and the 8.2 fuzz goldens are the regression net.
+//
 // All semantics were verified by the Python mirror (mirror63) BEFORE this
 // file existed — timings, texts, restart and error paths are mirror-exact.
 // =====================================================================
@@ -83,81 +88,36 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
 
             double fs = capture.SampleRateHz;
-            int n = capture.SampleCount;
-            bool inTransaction = false;
-            bool isFirstByte = false;
-            int bitCount = 0;
-            int value = 0;
-            int firstRise = 0;
 
-            int i = 1;
-            while (i < n)
+            // R177: the walk lives in the SHARED engine now (I2cBytes —
+            // the UartBytes pattern); this decoder only formats the rows.
+            // The existing I2C self-tests are the byte-identical
+            // regression net for the extraction.
+            foreach (I2cItem item in I2cBytes.Extract(capture, scl.Value, sda.Value))
             {
-                bool sclBothHigh = capture.Level(scl.Value, i - 1) == 1
-                    && capture.Level(scl.Value, i) == 1;
-                bool sdaFalls = capture.Level(sda.Value, i - 1) == 1
-                    && capture.Level(sda.Value, i) == 0;
-                bool sdaRises = capture.Level(sda.Value, i - 1) == 0
-                    && capture.Level(sda.Value, i) == 1;
-                bool sclRises = capture.Level(scl.Value, i - 1) == 0
-                    && capture.Level(scl.Value, i) == 1;
-
-                if (sclBothHigh && sdaFalls)          // START / RESTART
+                if (item.Kind != I2cItem.KindByte) continue;
+                string baseText;
+                string kind;
+                if (item.IsAddress)
                 {
-                    inTransaction = true;
-                    isFirstByte = true;
-                    bitCount = 0;
-                    value = 0;
-                    i++;
-                    continue;
+                    baseText = "0x" + (item.Value >> 1).ToString("X2", CultureInfo.InvariantCulture)
+                        + ((item.Value & 1) == 1 ? " R" : " W");
+                    kind = "i2c-addr";
                 }
-                if (sclBothHigh && sdaRises)          // STOP
+                else
                 {
-                    inTransaction = false;
-                    bitCount = 0;
-                    value = 0;
-                    i++;
-                    continue;
-                }
-                if (inTransaction && sclRises)        // clock in a bit
-                {
-                    int bit = capture.Level(sda.Value, i);
-                    if (bitCount == 0) firstRise = i;
-                    if (bitCount == 8)                // the 9th clock = ACK/NACK
+                    baseText = "0x" + item.Value.ToString("X2", CultureInfo.InvariantCulture);
+                    if (item.Value >= 0x20 && item.Value <= 0x7E)
                     {
-                        string baseText;
-                        string kind;
-                        if (isFirstByte)
-                        {
-                            baseText = "0x" + (value >> 1).ToString("X2", CultureInfo.InvariantCulture)
-                                + ((value & 1) == 1 ? " R" : " W");
-                            kind = "i2c-addr";
-                        }
-                        else
-                        {
-                            baseText = "0x" + value.ToString("X2", CultureInfo.InvariantCulture);
-                            if (value >= 0x20 && value <= 0x7E)
-                            {
-                                baseText += " '" + (char)value + "'";
-                            }
-                            kind = "i2c-data";
-                        }
-                        string ack = bit == 0 ? " · ACK" : " · NACK";
-                        result.Rows.Add(new DecoderRow(firstRise / fs, (i + 1) / fs,
-                            kind, baseText + ack));
-                        result.Annotations.Add(new DecoderAnnotation(firstRise / fs, (i + 1) / fs,
-                            sda.Value, baseText));
-                        isFirstByte = false;
-                        bitCount = 0;
-                        value = 0;
+                        baseText += " '" + (char)item.Value + "'";
                     }
-                    else
-                    {
-                        value = (value << 1) | bit;
-                        bitCount++;
-                    }
+                    kind = "i2c-data";
                 }
-                i++;
+                string ack = item.Acked ? " · ACK" : " · NACK";
+                result.Rows.Add(new DecoderRow(item.StartSample / fs, item.EndSample / fs,
+                    kind, baseText + ack));
+                result.Annotations.Add(new DecoderAnnotation(item.StartSample / fs,
+                    item.EndSample / fs, sda.Value, baseText));
             }
             return result;
         }

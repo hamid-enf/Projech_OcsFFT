@@ -13,7 +13,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R175 (E4.7 the C-row closure — the send/expect wire steps)
+## Current card — R177 (E4.7 decoder wave 2 — I²S + Manchester + SMBus)
+
+Prereq: the Logic Analyzer window. Three new decoders (the decoder family is now 13), three new demo sources, and the I²C decode is UNCHANGED by the shared-engine refactor (the regression check pins it).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **2048/0**" (19 new checks: the I2S words/delay-both-ways/padding/partial/refusals, the Manchester round-trip/spans/Thomas inversion/runs/resync/refusals, the SMBus PEC goldens/vocabulary/Host-Notify+ARA/reserved names, the I2cBytes refactor regression, the wave-2 fuzz) |
+| 2 | Workbench → Logic Analyzer → Source = **I²S demo (stereo words, SCK D0 · WS D1 · SD D2)** → depth 10,000 → **Capture** | The decoder pre-selects **I2S** (format I2S (Philips), word bits 16); lanes D0/D1/D2 show the clock/word-select/data streams |
+| 3 | Press **Decode** | 4 rows: `L 0x1234 · 4660`, `R 0x5678 · 22136`, `L 0xABC · 2748`, `R 0xDEF · 3567` — the partial lead word is honestly absent |
+| 4 | Format → **Left-justified** → **Decode** | Every word shifts one bit and the channels swap (`R 0x91A · 2330`, …) — the one-clock delay and the LJ polarity are both real |
+| 5 | Source = **Manchester demo ('ENF' on D0, 100 kbit/s)** → Capture → **Decode** | 3 rows `0x45 'E'` / `0x4E 'N'` / `0x46 'F'` (kind byte — the UART row shape) |
+| 6 | Convention → **G.E. Thomas** → **Decode** | `0xBA` / `0xB1` / `0xB9` — every byte complemented (the two conventions differ only by polarity) |
+| 7 | Source = **SMBus demo (Write Byte + Read Word with PEC)** → Capture → **Decode** | 2 rows: `Write Byte 0x50 cmd 0x01 data 0x2A · PEC ok` and `Read Word 0x50 cmd 0x07 = 0x0242 (578) · PEC ok` (the PEC toggle is pre-checked by the demo) |
+| 8 | Uncheck **verify PEC** → **Decode** | `Write Word 0x50 cmd 0x01 = 0x8B2A (35626)` — the trailing PEC byte stays DATA when PEC is off (never a guessed PEC) |
+| 9 | Decoder → **I2C** on the same SMBus capture → **Decode** | The byte-level view (0x50 W · ACK, 0x01 · ACK, …) — unchanged by the R177 refactor (the one-truth rule: same bytes, two views) |
+
+## Previous card — R175 (E4.7 the C-row closure — the send/expect wire steps)
 
 Prereq: the Test Sequences window (workbench). The wire steps need a CONNECTED serial console; without one they Error honestly — that honesty is itself testable.
 

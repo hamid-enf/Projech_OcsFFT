@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.261 — 2026-09-24 — "R177: decoder wave 2 — the quotes never rode this wire"
+
+**ENF's pick:** "به ترتیب استاندارد جلو برو" — the state scan's recommended order, so R177 = decoder wave 2 (I2S + Manchester + SMBus), the highest value-per-round Tier-1 item.
+
+**The round:** three decoders, mirror-first (26/26 before any C#). The mirror earned its keep AGAIN — three fixture bugs it caught in itself: the I2S delay slot that was never consumed (every word silently missing), the wire builder's ACK clock that fired after every BIT instead of every byte (garbage bytes), and the SMBus PEC that was peeled for the message but never removed from the judged data (Write Byte decoded as Write Word). Protocol facts pinned from primary sources before any code: I2S latches on the rising edge, WS low = left in the Philips format, the left-justified format inverts BOTH the delay (none) and the polarity (WS high = left); Manchester's IEEE 802.3 vs G.E. Thomas differ only by polarity; SMBus PEC is CRC-8 poly 0x07 init 0 over all message bytes including address bytes across repeated starts, words are little-endian, Host Notify is a Write-Word shape to 0x08 with the command code replaced by the alerting device's address.
+
+**The refactor:** the I2C walk moved into I2cBytes.cs (the UartBytes pattern) so SMBus judges the SAME bytes the I2C view shows — I2cDecoder only formats now, byte-identical, with the stage-6.3 tests plus a new explicit regression check as the net.
+
+**Honest scope:** auto-detect NOT extended (SMBus is wire-identical to I2C; Manchester is indistinguishable from a 50%-duty clock; the I2S scorer needs calibration against the synthetic patterns) — documented in the decoder header. The remaining decoder tail (JTAG/PS2/DMX512/NEC-IR) stays parked in the scan's ledger.
+
+**Battery:** mirror_r177 26/26 · static_checks 42/42 · struct_scan 208 (+4 files) · verify71 green (tag -> R177). Check count 1842 -> 1861 sites (19 new checks), expected **2048/0**.
+
+**Next session should**
+1. ENF rebuilds and reports (expected 2048/0) — then R178, the in-app script editor (the standard order).
+
+---
+
 ## Session 3.260 — 2026-09-24 — "2029/0: the C-row stands"
 
 **ENF's machine:** **2029/0** — «اکی ادامه». The R175c fix confirmed first try, the expected count exactly. With it the whole three-row arc is closed AND machine-tested: **S-row** (scope, R170/R171/R172/R173), **F-row** (spectrum, R158+R162+R174), **C-row** (console/sequences, R161+R164+R175). Catch #30 closed; the run-catch ledger for the R175 cycle alone reads a/b/c — three catches, three permanent guards added (#41 sibling helpers, #42 string literals, the load-time quoted-scalar refusal with its mirror goldens).
