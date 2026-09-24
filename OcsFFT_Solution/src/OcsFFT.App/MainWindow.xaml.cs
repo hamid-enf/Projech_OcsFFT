@@ -956,6 +956,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.MixedSignalWindow();
                 case WorkbenchInstruments.MeasurementSuite:
                     return new Enf.OcsFFT.App.Views.MeasurementSuiteWindow();
+                case WorkbenchInstruments.PatternOut:
+                    return new Enf.OcsFFT.App.Views.PatternOutWindow();
                 case WorkbenchInstruments.FftAnalyzer:
                     return new Enf.OcsFFT.App.Views.FftAnalyzerWindow(profile);
                 case WorkbenchInstruments.Spectrogram:
@@ -1043,6 +1045,14 @@ namespace Enf.OcsFFT.App
             // histograms (vertical + horizontal) and measurement logging
             // with an alarms feed — the scope measurement bench.
             ShowInstrument(WorkbenchInstruments.MeasurementSuite);
+        }
+
+        private void OnPatternOut(object sender, RoutedEventArgs e)
+        {
+            // R169 (G12): the 16-lane digital pattern output — the
+            // PatternGenerator as a first-class instrument (the 2.6
+            // bridge rehearsal: serial-stream playback).
+            ShowInstrument(WorkbenchInstruments.PatternOut);
         }
 
         private void OnScpiConsole(object sender, RoutedEventArgs e)

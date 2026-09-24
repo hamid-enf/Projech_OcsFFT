@@ -1,0 +1,92 @@
+﻿<!-- =====================================================================
+     Enf.OcsFFT · App / Views / PatternOutWindow.xaml
+     ·····································································
+     R169 (Epoch 4.7, gap G12): THE DIGITAL PATTERN OUTPUT — the 16-lane
+     PatternGenerator as a first-class instrument, and THE 2.6 BRIDGE
+     REHEARSAL: serial-stream playback is the digital sibling of the H7's
+     DAC arbitrary-playback role (a deterministic table played out as a
+     live stream through the standard play path — only the source
+     differs).
+
+     Three compose paths onto one player:
+       · the hex word table (the 16-bit bus — "0001 0002 0004 0008"),
+         with the Counter and Walking-one quick fills;
+       · the serial row: text -> UART wire framing (start, LSB-first
+         data, stop — the words our own Logic Analyzer + UartDecoder can
+         decode back: type "ENF", run, capture, decode);
+       · Run/Stop streams whatever table is loaded through the EXISTING
+         PatternGenerator (loop or run-once), into the lane chart.
+     ===================================================================== -->
+<Window x:Class="Enf.OcsFFT.App.Views.PatternOutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="Pattern Out — 16-lane digital output"
+        Width="1020" Height="640"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- the hex word table row -->
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Hex words:" VerticalAlignment="Center" />
+            <TextBox x:Name="HexBox" Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center"
+                     Text="0001 0002 0004 0008" />
+            <Button x:Name="SetTableButton" Grid.Column="2" Content="Set table" MinWidth="88" Margin="8,0,0,0" Click="OnSetTable" />
+            <Button x:Name="WalkingButton" Grid.Column="3" Content="Walking one (16)" MinWidth="112" Margin="8,0,0,0" Click="OnWalkingOne" />
+            <Button x:Name="CounterButton" Grid.Column="4" Content="Counter (16)" MinWidth="96" Margin="8,0,0,0" Click="OnCounter" />
+        </Grid>
+
+        <!-- the serial row -->
+        <Grid Grid.Row="1" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Serial text:" VerticalAlignment="Center" />
+            <TextBox x:Name="SerialTextBox" Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center" Text="ENF" />
+            <TextBlock Grid.Column="2" Text="samples/bit:" VerticalAlignment="Center" Margin="12,0,0,0" />
+            <TextBox x:Name="SpbBox" Grid.Column="3" Width="52" Margin="6,0,0,0" VerticalAlignment="Center" Text="10" />
+            <Button x:Name="FrameButton" Grid.Column="4" Content="Frame as UART" MinWidth="112" Margin="8,0,0,0" Click="OnFrameAsUart" />
+        </Grid>
+
+        <!-- the play row -->
+        <Grid Grid.Row="2" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Word rate (Hz):" VerticalAlignment="Center" />
+            <TextBox x:Name="RateBox" Width="96" Margin="6,0,0,0" VerticalAlignment="Center" Text="1000000" />
+            <CheckBox x:Name="LoopCheck" Grid.Column="2" Content="Loop" IsChecked="True" Margin="16,0,0,0" VerticalAlignment="Center" />
+            <Button x:Name="RunButton" Grid.Column="3" Content="Run" MinWidth="96" Margin="12,0,0,0" HorizontalAlignment="Left" Click="OnRunStop" />
+        </Grid>
+
+        <!-- the lanes -->
+        <charting:DigitalLaneChart x:Name="LaneChart" Grid.Row="3" MinHeight="200" />
+
+        <!-- the status -->
+        <TextBlock x:Name="StatusText" Grid.Row="4" Margin="0,8,0,0"
+                   Foreground="{DynamicResource Brush.TextDim}"
+                   Text="no table loaded — set a hex table, quick-fill one, or frame serial text as UART" />
+    </Grid>
+</Window>

@@ -3751,6 +3751,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.246 — 2026-09-24 — "R169: our output feeds our input"
+
+**ENF's machine:** green **1966/0** on R168 — the R168 chain closed first-try (exactly 1945 + 21). "اکی ادامه" — R169.
+
+**R169 (G12) — the digital pattern output.** The scan gap: "digital pattern OUTPUT (16-bit bus, PWM outs, serial-stream playback) — SDG7000A, Kingst, AD3, ADALM2000"; the ROADMAP's framing: the 16-lane PatternGenerator as a first-class instrument, THE 2.6 BRIDGE REHEARSAL (serial-stream playback = the digital sibling of the H7's DAC arbitrary-playback role). `Signals/PatternOut.cs`, two pure composers: **PatternTable** (ParseHexWords with the 0x-prefix-as-a-unit rule and the 0xFFFF bus width; Counter; WalkingOne with the 1..16 lane standard) and **SerialPattern** (the UART wire framing — start, 8 LSB-first data bits, stop, every bit held spb samples, spb >= 2 the two-samples-per-bit bench rule; lead/trail idle >= 1 so the start edge exists — the catch #22 lesson, now an OUTPUT-side guarantee). THE FORMALIZATION PIN: StreamToWords([0x45,0x4E,0x46], 10, 3, 2) reproduces the historical 'ENF' decoder fixture bit-for-bit — the same words the UartDecoder golden decodes, now produced by the output engine instead of a test helper. And THE ROUND-TRIP, pinned in the tests: FromText("ENF") → LogicCapture → our own UartDecoder → the exact rows E/N/F at 30..330 µs, rate-independent (spb 4 @ 400 kHz = the same 100 kbaud). Our output engine feeds our acquisition engine — the 2.6 rehearsal in our own house. The player is REUSED (PatternGenerator, table + loop, chunk-continuous) — no second playback engine. UI: `Views/PatternOutWindow.xaml` — hex row + quick fills, the serial row, rate/Loop/Run-Stop, the lane chart with the live emitted/loops readout; catalogue 20 -> 21.
+
+**Mirror-first, 12/12 — after two catches:** a hex-boundary token that was never 16-bit ("65535" parses as 0x65535 — the boundary is "FFFF"), and a fresh-instance fixture that could never observe the non-loop exhaustion (each call built a NEW generator, so "then empty" never happened — the instance must be REUSED). The second is exactly the class of bug the C# test would have inherited blindly.
+
+**Battery:** mirror_r169 12/12 · static_checks 39/39 · struct_scan **202** (+2) · verify71 green (tag -> R169) · check count **1795** (expected **1981/0**). The R168 round's two sandbox rules held this round: sequential edits only (no parallel edit_file to one file — zero lost edits), and the scripted BOM audit as the last pre-battery step.
+
+**Next session should**
+1. E4.7 continuation — the next gap per the scan order; mirror-first, golden before code, grep the pin catalogue (21) before growing the registry.
+
+---
+
 ## Session 3.239 — 2026-09-24 — "R164 firmware: the dashboard needs a talker"
 
 **ENF's machine:** green **1899/0** on R164 — the arithmetic closed (1880 + 19). Then the question: "can I send these frames myself from an ESP32?" — yes: the dashboard listens on the connected port's RX stream; any device that PRINTS `name=value` lines drives it.

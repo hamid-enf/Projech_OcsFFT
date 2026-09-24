@@ -13,7 +13,19 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R168 (E4.7 the measurement suite — thresholds · histograms · logging)
+## Current card — R169 (E4.7 the digital pattern output — the 16-lane instrument)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1981/0**" (15 new checks: the UART framing structure/extremes/LSB-first pin, THE FORMALIZATION PIN — the engine reproduces the historical 'ENF' fixture bit-for-bit, the stream structure, THE ROUND-TRIP through our own UartDecoder + its timing lock + rate independence, the hex table + guards, counter/walking-one, the table/serial guards, the reuse pin) |
+| 2 | View menu → **Pattern Out — 16-lane digital output…** | The window opens: the hex row (`0001 0002 0004 0008`), the serial row (`ENF`, samples/bit 10), word rate `1000000`, Loop ticked, "no table loaded" |
+| 3 | Press **Walking one (16)** → **Run** | The lanes rotate — exactly one line high, D0 → D15, wrapping; the status counts words emitted and complete loops |
+| 4 | **Stop** → untick **Loop** → **Run** | The pattern runs ONCE and stops honestly: "pattern complete — N words emitted" (never fabricated levels past the table end) |
+| 5 | Press **Frame as UART** | The status reads `loaded the UART framing of 'ENF' (350 words, 10 samples/bit — decode it back with the Logic Analyzer)` — the table is now the UART wire |
+| 6 | **Run** and watch D0 | D0 shows the wire shape: idle-high, the low start dips, the data bits (E=0x45, N=0x4E, F=0x46 — LSB first), the stop highs; at 1 MHz word rate that is 100 kbaud on screen |
+| 7 | Set the hex table to `FFFF 0000` → **Set table** → Run | All 16 lanes toggle together — the 16-bit bus output, all lines in step |
+
+## Previous card — R168 (E4.7 the measurement suite — thresholds · histograms · logging)
 
 | # | Action | Expected |
 |---|--------|----------|

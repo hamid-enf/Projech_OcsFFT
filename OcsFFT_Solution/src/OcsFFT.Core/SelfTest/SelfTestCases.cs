@@ -3088,11 +3088,11 @@ namespace Enf.OcsFFT.Core
             // Analyzer) -> 12 (3-Phase & Efficiency) -> 13 (Motor Analyzer)
             // -> 14 (CAN Analyzer) -> 15 (Lab Player) -> 16 (Audio Analyzer)
             // -> 17 (Static I/O) -> 18 (Serial Dashboard, C2) -> 19 (Mixed
-            // Signal MSO, L6) -> 20 (Measurement Suite, S4+S5+S6) — the
-            // rail, the menu and the soak tests all iterate dynamically;
-            // this count is the only pinned expectation (grep it whenever
-            // a registry grows — catch #25).
-            SelfTest.CheckEqual(20, WorkbenchInstruments.All.Length, "instrument catalogue has 20 entries");
+            // Signal MSO, L6) -> 20 (Measurement Suite, S4+S5+S6) -> 21
+            // (Pattern Out 16-lane, G12) — the rail, the menu and the soak
+            // tests all iterate dynamically; this count is the only pinned
+            // expectation (grep it whenever a registry grows — catch #25).
+            SelfTest.CheckEqual(21, WorkbenchInstruments.All.Length, "instrument catalogue has 21 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -16673,6 +16673,197 @@ VAL_ 300 Bbb 0 ""x"" ;
             TryDelegate(new Action(delegate { log.Add(0.0, "X", double.PositiveInfinity, null, null); }), ref logRefusals);
             SelfTest.Check(logRefusals == 4,
                 "log guards: blank label / NaN value / NaN time / infinite value all refused");
+        }
+
+        private static void TryDelegate(Action action, ref int refusals)
+        {
+            try
+            {
+                action();
+            }
+            catch
+            {
+                refusals++;
+            }
+        }
+    }
+
+    internal static class PatternOutTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The digital pattern output - 16-lane instrument (E4.7)");
+
+            // ---- the serial framing ---------------------------------------
+            uint[] f55 = SerialPattern.UartFrameWords(0x55, 4);
+            bool alternating = f55.Length == 40;
+            for (int i = 0; i < 40 && alternating; i++)
+            {
+                if (f55[i] != ((i / 4) % 2 == 0 ? 0u : 1u)) alternating = false;
+            }
+            SelfTest.Check(alternating,
+                "frame: 0x55 @ spb 4 -> exactly 40 words in TEN groups of 4, alternating 0/1 starting with the START bit (0x55 = 0b01010101, LSB first)");
+
+            uint[] f00 = SerialPattern.UartFrameWords(0x00, 4);
+            uint[] fff = SerialPattern.UartFrameWords(0xFF, 4);
+            bool extremes = true;
+            for (int i = 0; i < 40; i++)
+            {
+                if (f00[i] != (i >= 36 ? 1u : 0u)) extremes = false;
+                if (fff[i] != (i < 4 ? 0u : 1u)) extremes = false;
+            }
+            SelfTest.Check(extremes,
+                "frame extremes: 0x00 -> 36 zeros + 4 ones (only the stop bit is high); 0xFF -> 4 zeros + 36 ones (only the start bit is low)");
+
+            uint[] f01 = SerialPattern.UartFrameWords(0x01, 4);
+            bool lsbFirst = true;
+            for (int i = 0; i < 40; i++)
+            {
+                uint expected = 0;
+                if (i >= 4 && i < 8) expected = 1;      // the LSB lands right after the start bit
+                if (i >= 36) expected = 1;              // the stop bit
+                if (f01[i] != expected) lsbFirst = false;
+            }
+            SelfTest.Check(lsbFirst,
+                "frame LSB-first pin: 0x01 -> the single data ONE lands IMMEDIATELY after the start bit (words 4..7 high) - MSB-first would put it at the end");
+
+            // ---- THE FORMALIZATION PIN: the historical 'ENF' fixture -------
+            uint[] enf = SerialPattern.StreamToWords(new byte[] { 0x45, 0x4E, 0x46 }, 10, 3, 2);
+            uint[] historical = HistoricalEnfWords();
+            bool identical = enf.Length == 350 && historical.Length == 350;
+            for (int i = 0; i < 350 && identical; i++)
+            {
+                if (enf[i] != historical[i]) identical = false;
+            }
+            SelfTest.Check(identical,
+                "THE FORMALIZATION PIN: StreamToWords([0x45,0x4E,0x46], 10, 3, 2) reproduces the historical 'ENF' decoder fixture BIT FOR BIT (35 bits x 10 = 350 words)");
+
+            bool structure = true;
+            for (int i = 0; i < 30; i++)
+            {
+                if (enf[i] != 1u) structure = false;         // the 3-bit lead idle
+            }
+            if (enf[30] != 0u) structure = false;            // the first start bit
+            for (int i = 330; i < 350; i++)
+            {
+                if (enf[i] != 1u) structure = false;         // the 2-bit trail idle
+            }
+            SelfTest.Check(structure,
+                "stream structure: 3 lead idle bits (words 0..29 high), the FIRST start bit begins at word 30, the last 20 words are the 2-bit idle trail");
+
+            uint[] fromText = SerialPattern.FromText("ENF", 10, 3, 2);
+            bool textMatches = fromText.Length == enf.Length;
+            for (int i = 0; i < fromText.Length && textMatches; i++)
+            {
+                if (fromText[i] != enf[i]) textMatches = false;
+            }
+            SelfTest.Check(textMatches,
+                "from text: FromText('ENF', 10, 3, 2) is exactly the bytes path");
+
+            // ---- THE 2.6 BRIDGE REHEARSAL: output -> wire -> our own decoder
+            var capture = new LogicCapture(fromText, 1000000.0, ChannelCatalog.DigitalInputCount);
+            var decoder = new Enf.OcsFFT.Core.Signals.Decoders.UartDecoder();
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            config.MapPin(Enf.OcsFFT.Core.Signals.Decoders.UartDecoder.RxPin, 0);
+            config.SetOption(Enf.OcsFFT.Core.Signals.Decoders.UartDecoder.BaudOption, "100000");
+            var result = decoder.Decode(capture, config);
+            SelfTest.Check(result.Error == null && result.Rows.Count == 3
+                && result.Rows[0].Text == "0x45 'E'" && result.Rows[1].Text == "0x4E 'N'" && result.Rows[2].Text == "0x46 'F'",
+                "THE ROUND-TRIP (the 2.6 bridge rehearsal): FromText('ENF') -> LogicCapture -> our own UartDecoder -> the exact three rows E/N/F - our output engine feeds our acquisition engine",
+                result.Error ?? ("rows " + result.Rows.Count));
+
+            SelfTest.Check(result.Rows.Count == 3
+                && Math.Abs(result.Rows[0].StartSeconds - 30e-6) < 1e-12
+                && Math.Abs(result.Rows[2].EndSeconds - 330e-6) < 1e-12,
+                "round-trip timing: the frames land at 30..330 us - the output schedule LOCKS to the decoder's own golden (the whole chain is one clock)");
+
+            // the rate independence: spb 4 at 400 kHz = the same 100 kbaud
+            uint[] fast = SerialPattern.FromText("ENF", 4, 3, 2);
+            var fastCapture = new LogicCapture(fast, 400000.0, ChannelCatalog.DigitalInputCount);
+            var fastResult = decoder.Decode(fastCapture, config);
+            SelfTest.Check(fastResult.Error == null && fastResult.Rows.Count == 3
+                && fastResult.Rows[0].Text == "0x45 'E'" && fastResult.Rows[2].Text == "0x46 'F'",
+                "round-trip rate independence: spb 4 at 400 kHz is the same 100 kbaud wire - the same three rows");
+
+            // ---- the bus composers ----------------------------------------
+            uint[] hex1 = PatternTable.ParseHexWords("0001 0002 0ABC");
+            uint[] hex2 = PatternTable.ParseHexWords("0x1, 0x002A; FFFF\n0010");
+            SelfTest.Check(hex1.Length == 3 && hex1[0] == 1 && hex1[1] == 2 && hex1[2] == 0xABC
+                && hex2.Length == 4 && hex2[0] == 1 && hex2[1] == 0x2A && hex2[2] == 0xFFFF && hex2[3] == 0x10,
+                "hex table: '0001 0002 0ABC' -> [1, 2, 0xABC]; mixed separators + 0x prefixes + the FFFF boundary all parse");
+
+            int hexRefusals = 0;
+            TryDelegate(new Action(delegate { PatternTable.ParseHexWords("   "); }), ref hexRefusals);
+            TryDelegate(new Action(delegate { PatternTable.ParseHexWords("0x"); }), ref hexRefusals);
+            TryDelegate(new Action(delegate { PatternTable.ParseHexWords("12 34 5G"); }), ref hexRefusals);
+            TryDelegate(new Action(delegate { PatternTable.ParseHexWords("12345"); }), ref hexRefusals);
+            SelfTest.Check(hexRefusals == 4,
+                "hex guards: blank text / a bare 0x / a non-hex token / a word over FFFF (12345) all refused");
+
+            uint[] counter = PatternTable.Counter(5);
+            uint[] walk4 = PatternTable.WalkingOne(4);
+            uint[] walk16 = PatternTable.WalkingOne(16);
+            bool tablesOk = counter.Length == 5 && counter[0] == 0 && counter[4] == 4
+                && walk4.Length == 4 && walk4[0] == 1 && walk4[1] == 2 && walk4[2] == 4 && walk4[3] == 8
+                && walk16.Length == 16 && walk16[0] == 1 && walk16[15] == 0x8000;
+            SelfTest.Check(tablesOk,
+                "counter/walking-one: Counter(5) = [0..4]; WalkingOne(4) = [1,2,4,8]; WalkingOne(16) rotates the full bus D0..D15 (last = 0x8000)");
+
+            // ---- the guards ------------------------------------------------
+            int tableRefusals = 0;
+            TryDelegate(new Action(delegate { PatternTable.Counter(0); }), ref tableRefusals);
+            TryDelegate(new Action(delegate { PatternTable.WalkingOne(0); }), ref tableRefusals);
+            TryDelegate(new Action(delegate { PatternTable.WalkingOne(17); }), ref tableRefusals);
+            SelfTest.Check(tableRefusals == 3,
+                "table guards: Counter(0), WalkingOne(0) and WalkingOne(17) refused (the 1..16 lane bench standard)");
+
+            int serialRefusals = 0;
+            TryDelegate(new Action(delegate { SerialPattern.StreamToWords(null, 10, 3, 2); }), ref serialRefusals);
+            TryDelegate(new Action(delegate { SerialPattern.StreamToWords(new byte[0], 10, 3, 2); }), ref serialRefusals);
+            TryDelegate(new Action(delegate { SerialPattern.StreamToWords(new byte[] { 0x45 }, 1, 3, 2); }), ref serialRefusals);
+            TryDelegate(new Action(delegate { SerialPattern.StreamToWords(new byte[] { 0x45 }, 10, 0, 2); }), ref serialRefusals);
+            TryDelegate(new Action(delegate { SerialPattern.StreamToWords(new byte[] { 0x45 }, 10, 3, 0); }), ref serialRefusals);
+            TryDelegate(new Action(delegate { SerialPattern.FromText("\u0646", 10, 3, 2); }), ref serialRefusals);
+            TryDelegate(new Action(delegate { SerialPattern.FromText("", 10, 3, 2); }), ref serialRefusals);
+            SelfTest.Check(serialRefusals == 7,
+                "serial guards: null/empty bytes, spb 1 (below the two-samples-per-bit bench rule), lead 0, trail 0, a char over 0xFF, empty text all refused");
+
+            // ---- the reuse: the EXISTING player plays the composed table ---
+            var looped = new PatternGenerator(PatternTable.WalkingOne(4), 1000, true);
+            uint[] chunk = looped.Generate(10);
+            bool wrapped = chunk.Length == 10
+                && chunk[0] == 1 && chunk[1] == 2 && chunk[2] == 4 && chunk[3] == 8
+                && chunk[4] == 1 && chunk[5] == 2 && chunk[6] == 4 && chunk[7] == 8
+                && chunk[8] == 1 && chunk[9] == 2 && looped.SamplesEmitted == 10;
+            var once = new PatternGenerator(PatternTable.WalkingOne(4), 1000, false);
+            uint[] first = once.Generate(6);
+            uint[] second = once.Generate(6);
+            SelfTest.Check(wrapped && first.Length == 4 && first[3] == 8 && second.Length == 0,
+                "the reuse pin: the EXISTING PatternGenerator plays a composed table - WalkingOne(4) looped, Generate(10) wraps [1,2,4,8,1,2,4,8,1,2]; the SAME non-loop instance returns the true remainder then empty (no second playback engine was written)");
+        }
+
+        /// <summary>The historical 'ENF' fixture shape (DecoderFuzzTests.UartWords) — the formalization target.</summary>
+        private static uint[] HistoricalEnfWords()
+        {
+            var bits = new List<int> { 1, 1, 1 };
+            foreach (int value in new int[] { 0x45, 0x4E, 0x46 })
+            {
+                bits.Add(0);
+                for (int k = 0; k < 8; k++) bits.Add((value >> k) & 1);
+                bits.Add(1);
+            }
+            bits.Add(1);
+            bits.Add(1);
+            var words = new uint[bits.Count * 10];
+            int i = 0;
+            foreach (int bit in bits)
+            {
+                for (int r = 0; r < 10; r++, i++)
+                {
+                    words[i] = bit == 0 ? 0u : 1u;
+                }
+            }
+            return words;
         }
 
         private static void TryDelegate(Action action, ref int refusals)

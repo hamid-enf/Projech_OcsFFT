@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core
         public const string DigitalScope = "digital-scope";
         public const string MixedSignal = "mixed-signal";
         public const string MeasurementSuite = "measurement-suite";
+        public const string PatternOut = "pattern-out";
         public const string FftAnalyzer = "fft-analyzer";
         public const string Spectrogram = "spectrogram";
         public const string LogicAnalyzer = "logic-analyzer";
@@ -72,6 +73,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(DigitalScope, "Digital Inputs D0..D9"),
             new Instrument(MixedSignal, "Mixed Signal MSO"),
             new Instrument(MeasurementSuite, "Measurement Suite"),
+            new Instrument(PatternOut, "Pattern Out 16-lane"),
             new Instrument(FftAnalyzer, "FFT Analyzer"),
             new Instrument(Spectrogram, "STFT Spectrogram"),
             new Instrument(LogicAnalyzer, "Logic Analyzer"),

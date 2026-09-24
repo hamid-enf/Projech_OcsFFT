@@ -192,6 +192,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Capture to AWG one-click replay (E4.7)", CaptureToRecipeTests.Run);
             RunCase("The mixed-signal view - one timebase (E4.7)", MixedSignalTests.Run);
             RunCase("The measurement suite - thresholds, histograms, logging (E4.7)", MeasurementSuiteTests.Run);
+            RunCase("The digital pattern output - 16-lane instrument (E4.7)", PatternOutTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 
