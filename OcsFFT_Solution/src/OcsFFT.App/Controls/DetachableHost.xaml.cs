@@ -111,12 +111,22 @@ namespace Enf.OcsFFT.App.Controls
                 OnDetach(null, null);
                 if (_floating != null)
                 {
+                    // R181: a saved layout can reference a disconnected
+                    // monitor - clamp into the CURRENT virtual screen
+                    // before applying (Core ScreenMath, mirror-pinned).
+                    ScreenRect clamped = ScreenMath.ClampToScreen(
+                        new ScreenRect(entry.Left, entry.Top, entry.Width, entry.Height),
+                        new ScreenRect(SystemParameters.VirtualScreenLeft,
+                            SystemParameters.VirtualScreenTop,
+                            SystemParameters.VirtualScreenWidth,
+                            SystemParameters.VirtualScreenHeight),
+                        280.0, 200.0);
                     // Manual: CenterOwner would override the saved bounds
                     _floating.WindowStartupLocation = WindowStartupLocation.Manual;
-                    _floating.Left = entry.Left;
-                    _floating.Top = entry.Top;
-                    _floating.Width = Math.Max(280, entry.Width);
-                    _floating.Height = Math.Max(200, entry.Height);
+                    _floating.Left = clamped.Left;
+                    _floating.Top = clamped.Top;
+                    _floating.Width = clamped.Width;
+                    _floating.Height = clamped.Height;
                     PersistLayout();
                 }
             }
@@ -185,6 +195,23 @@ namespace Enf.OcsFFT.App.Controls
             DetachedHint.Visibility = Visibility.Visible;
             floating.Show();
             PersistLayout();
+        }
+
+        /// <summary>R181: dock back programmatically. The persistence-mode
+        /// rule uses it (the phosphor swap needs the main window, so a
+        /// floating waveform comes home instead of blanking its window).
+        /// Closing the floating window performs the dock - the same path
+        /// as the user's close button.</summary>
+        public void Redock()
+        {
+            if (!IsFloating) return;
+            Window window = _floating;
+            if (window != null)
+            {
+                window.Close();          // OnFloatingClosing performs the dock
+                return;
+            }
+            OnFloatingClosing(this, new CancelEventArgs());
         }
 
         private void OnFloatingClosing(object sender, CancelEventArgs e)

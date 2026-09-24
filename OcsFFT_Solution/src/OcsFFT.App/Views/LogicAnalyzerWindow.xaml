@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
         Title="{DynamicResource Str.LaTitle}"
         Width="1250" Height="780" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterOwner"
@@ -53,7 +54,8 @@
                     <TextBlock Text="1 MS/s (synthetic)" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
 
-                    <Button x:Name="CaptureButton" Content="{DynamicResource Str.CaptureButton}" MinWidth="92" Margin="16,0,0,0" Click="OnCapture" />
+                    <Button x:Name="CaptureButton" Content="{DynamicResource Str.CaptureButton}" MinWidth="92" Margin="16,0,0,0" Click="OnCapture"
+                            ToolTip="Capture — shortcut: Space" />
                     <Button x:Name="ClearButton" Content="{DynamicResource Str.Clear}" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
                     <Button x:Name="AutoDetectButton" Content="Auto-detect" MinWidth="92" Margin="12,0,0,0" Click="OnAutoDetect"
                             ToolTip="Recognise what is on the lanes (PWM / I2C / SPI / UART) with suggested settings — an unrecognised capture stays unrecognised." />
@@ -98,7 +100,7 @@
                     <TextBlock Text="{DynamicResource Str.Decoder}" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="DecoderCombo" MinWidth="110" SelectionChanged="OnDecoderChanged" />
                     <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="80" Margin="8,0,0,0" Click="OnDecode"
-                            IsEnabled="False" />
+                            IsEnabled="False" ToolTip="Decode — shortcut: D" />
                     <TextBlock x:Name="DecodeHint" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}"
                                Text="Activity = per-lane stats · UART = async serial · I²C/SMBus = SCL lane + SDA +1 · SPI = SCLK + MOSI/MISO/CS +1..3 · I²S = SCK + WS/SD +1/+2 · Manchester = data lane" />
@@ -267,7 +269,12 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Grid Grid.Row="0">
-                <charting:DigitalLaneChart x:Name="LaneChart" />
+                <!-- R181 (the free-SKU polish): the lane chart detaches into
+                     its own window for the second monitor (the R79 namescope
+                     lesson: the chart is created in code-behind and handed
+                     to the host). -->
+                <controls:DetachableHost x:Name="LaneHost"
+                     WindowTitle="Logic Analyzer — lanes" HostId="la/lanes" />
                 <!-- R66: full navigation (X axis only — lane geometry is fixed). -->
                 <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
                                       VerticalAlignment="Top" Margin="0,8,8,0"

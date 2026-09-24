@@ -1001,8 +1001,14 @@
             <!-- Chart (always the CENTRE cell; R68 fixes the missing Grid.Column) -->
             <Grid Grid.Row="2" Grid.Column="2">
             <!-- Stage 4.5: Y-T/X-Y use the line chart; Persistence swaps in
-                 the heatmap (phosphor-style hit histogram). -->
-            <charting:SimpleLineChart x:Name="ScopeChart" />
+                 the heatmap (phosphor-style hit histogram).
+                 R181 (the free-SKU polish): the waveform detaches into its
+                 own window for the second monitor (the R79 namescope lesson:
+                 the chart is created in code-behind and handed to the host).
+                 Persistence mode redocks it (the phosphor view owns the
+                 main window). -->
+            <controls:DetachableHost x:Name="WaveformHost"
+                 WindowTitle="Oscilloscope — waveform" HostId="scope/waveform" />
             <charting:SimpleHeatmapChart x:Name="ScopeHeatmap" Visibility="Collapsed" />
             <!-- R66: full navigation toolbar, overlaid top-right. -->
             <charting:ZoomToolbar x:Name="ScopeZoomBar" HorizontalAlignment="Right"

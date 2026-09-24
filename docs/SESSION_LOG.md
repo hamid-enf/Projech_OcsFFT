@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.273 — 2026-09-24 — "R181: the charts learn to leave home"
+
+**ENF confirmed R180: 2106/0** — the micro-closures stand. Per the standing "standard order" directive, the next (and closing) Tier-1 item: **the free-SKU polish (A5/A10) — multi-monitor layouts finished + the keyboard-first operation map.**
+
+**The round:** (1) `Core/Ui/ScreenMath.cs` (mirror-first, 10/10) — the containment rule: a saved layout can reference a disconnected monitor; the clamp sanitizes corrupt bounds, enforces the size window, strands nothing (origin+32 fallback), pulls overhangs inside, negative-coordinate dual-head rects untouched. (2) The scope's main waveform and the LA's lane chart now DETACH (the R78/R79 namescope lesson applied: the chart is built in code-behind and handed to the host — one instance, docked or floating, every existing reference intact). Persistence mode redocks a floating waveform (a new public DetachableHost.Redock()). (3) The keyboard map: the LA gets Space/D/F with the scope's text-entry guard; F1 opens the new Keyboard Map window; static guard #50 makes the discipline permanent (a bare-typing-key handler must reference Keyboard.FocusedElement or Keyboard.Modifiers).
+
+**The scares this round were names, not logic:** the KeyboardMapWindow first draft carried a stray `}` inside a FindResource string and a nonsense `.Replace(x, x)` — caught on re-read before any build; the BOM dropped twice on edit_file (DetachableHost, both times) and the sweep caught both. The scope conversion itself (78 ScopeChart references) needed no code changes beyond the field + handoff — the R79 pattern paid for itself.
+
+**Battery:** static_checks **50/50** (new #50, fidelity-pinned: the unguarded form trips, the guarded form stays clean) · struct_scan 216 (+2) · mirror_r181 **10/10** · mirror_r180 26/26 · verify71 green (tag -> R181). Sites +10, expected **2116/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected 2116/0 — then the R181 card (docs/MANUAL_TESTS.md: the two new detach surfaces, the persistence redock, the LA keys, F1). **The Tier-1 queue is closed** — everything beyond it is the parked tail (S7 video triggers, S8 eye/TIE, transports 2.6, licensing, packs) or a fresh scan. ENF's call.
+
+---
+
 ## Session 3.272 — 2026-09-24 — "R180b: the self-test bit twice — once the product, once me"
 
 **ENF's R180a build: 2104/2 — both failures in the LA container, and both were REAL catches, just not the same kind.**

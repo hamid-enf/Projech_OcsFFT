@@ -59,9 +59,22 @@ namespace Enf.OcsFFT.App.Views
         private List<ProtocolMatch> _patternMatches = new List<ProtocolMatch>();
         private int _patternMatchIndex = -1;
 
+        /// <summary>R181: the lane chart. Created in code-behind (the
+        /// R78/R79 namescope lesson: a UserControl is a XAML namescope
+        /// boundary, so an x:Name'd chart inside DetachableHost.HostContent
+        /// cannot compile) and handed to LaneHost — every existing
+        /// LaneChart reference keeps resolving to this same instance.</summary>
+        private readonly DigitalLaneChart LaneChart;
+
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+            // R181: build the lane chart FIRST, then hand it to the host.
+            LaneChart = new DigitalLaneChart();
+            LaneHost.HostContent = LaneChart;
+            // R181 (the free-SKU polish): the keyboard map — Space Capture,
+            // D Decode, F pattern search (the scope's guarded pattern).
+            PreviewKeyDown += OnWindowPreviewKeyDown;
 
             // Stage 7.0: zoom toolbar (X axis; the Y lane geometry is fixed).
             LaneZoomBar.Target = LaneChart;
@@ -128,6 +141,45 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Capture
         // ==================================================================
+        // ==================================================================
+        // R181 (the free-SKU polish): the keyboard map — the scope's
+        // guarded pattern, LA edition. Space = Capture, D = Decode,
+        // F = focus the pattern search. The text-entry guard first: a
+        // focused box owns its keys (typing a baud rate must never
+        // fire a capture).
+        // ==================================================================
+        private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            object focused = Keyboard.FocusedElement;
+            if (focused is TextBox || focused is ComboBox || focused is System.Windows.Controls.Primitives.ButtonBase
+                || focused is Slider || focused is CheckBox || focused is PasswordBox)
+            {
+                return;   // the control owns its keys
+            }
+            if (e.Key == Key.Space)
+            {
+                OnCapture(CaptureButton, new RoutedEventArgs());
+                e.Handled = true;
+                HintText.Text = "Space — Capture.";
+            }
+            else if (e.Key == Key.D)
+            {
+                if (DecodeButton.IsEnabled)
+                {
+                    OnDecode(DecodeButton, new RoutedEventArgs());
+                    e.Handled = true;
+                    HintText.Text = "D — Decode.";
+                }
+            }
+            else if (e.Key == Key.F)
+            {
+                PatternBox.Focus();
+                PatternBox.SelectAll();
+                e.Handled = true;
+                HintText.Text = "F — pattern search (Enter cycles the matches).";
+            }
+        }
+
         private void OnCapture(object sender, RoutedEventArgs e)
         {
             int depth = SelectedDepth();

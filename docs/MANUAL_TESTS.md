@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R180 (the micro-closures — LA session · trigger coupling · layout persistence)
+## Current card — R181 (the free-SKU polish — multi-monitor finished + the keyboard map)
+
+Prereq: the Workbench, ideally a second monitor (items 2-4 degrade gracefully without one). The Tier-1 queue's closing round.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **2116/0**" (10 new checks — the multi-monitor containment math) |
+| 2 | Oscilloscope → detach the waveform (⤢ top-left of the chart) → move/resize the floating window (to the second monitor if present) → close the app → reopen | The waveform window comes back FLOATING at the same place/size (`scope/waveform` in layout.json); dock it back (✕) → close + reopen → it stays docked |
+| 3 | With the waveform floating, switch the display mode to **Persistence** | The waveform REDOCKS automatically (hint: "Persistence mode uses the main window — the waveform docked back") — never a blanked floating window |
+| 4 | Logic Analyzer → Capture → detach the lanes (⤢) → move the floating window → close + reopen the app | The lane window comes back floating at the same place (`la/lanes`); decoding/jumping still work while it floats |
+| 5 | LA: click an empty area of the window (no box focused) → press **Space**, then **D** after a capture, then **F** | Space = Capture, D = Decode, F = focuses the pattern search (Enter cycles the matches) — each announced in the hint bar |
+| 6 | LA: click into the **baud box**, type `115 200` (with spaces) | The Space keys TYPE SPACES — no capture fires (the text-entry guard: a focused box owns its keys); click away, then Space captures |
+| 7 | Console → press **F1** (or Help → Keyboard map…) | The keyboard map window — every shortcut the app ships, grouped per surface |
+
+## Previous card — R180 (the micro-closures — LA session · trigger coupling · layout persistence)
 
 Prereq: the Workbench. Three honest gaps from the R176 scan closed in one round; the engines are machine-verified headless (24 new checks), the card verifies the UI flow.
 

@@ -17986,6 +17986,85 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R181 (the free-SKU polish): SCREEN MATH - the multi-monitor
+    // containment rule for restored floating charts. A saved layout can
+    // reference a disconnected monitor; restoring verbatim strands the
+    // window in the void. Pure math, App supplies the screen - the same
+    // ten goldens the mirror pinned BEFORE this C# (mirror_r181.py).
+    // ====================================================================
+
+    internal static class ScreenMathTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The multi-monitor containment math (R181)");
+
+            SelfTest.Check(RectEq(ScreenMath.ClampToScreen(
+                    Rect(100, 80, 900, 600), Rect(0, 0, 1920, 1040), 280, 200),
+                    100, 80, 900, 600),
+                "screen math: a rect inside the screen stays untouched");
+
+            SelfTest.Check(RectEq(ScreenMath.ClampToScreen(
+                    Rect(-1900, 100, 900, 600), Rect(-1920, 0, 3840, 1040), 280, 200),
+                    -1900, 100, 900, 600),
+                "screen math: the negative-coordinate monitor (a dual-head virtual screen) stays untouched");
+
+            SelfTest.Check(RectEq(ScreenMath.ClampToScreen(
+                    Rect(1500, 900, 900, 600), Rect(0, 0, 1920, 1040), 280, 200),
+                    1020, 440, 900, 600),
+                "screen math: an overhanging rect is pulled fully inside, size kept");
+
+            SelfTest.Check(RectEq(ScreenMath.ClampToScreen(
+                    Rect(2500, 100, 900, 600), Rect(0, 0, 1920, 1040), 280, 200),
+                    32, 32, 900, 600),
+                "screen math: a rect stranded right of a disconnected monitor lands at the fallback corner (origin + 32)");
+
+            SelfTest.Check(RectEq(ScreenMath.ClampToScreen(
+                    Rect(100, -700, 900, 600), Rect(0, 0, 1920, 1040), 280, 200),
+                    32, 32, 900, 600),
+                "screen math: stranded above the screen - the same fallback");
+
+            SelfTest.Check(RectEq(ScreenMath.ClampToScreen(
+                    Rect(0, 0, 5000, 3000), Rect(0, 0, 1920, 1040), 280, 200),
+                    0, 0, 1920, 1040),
+                "screen math: a rect bigger than the screen is clamped to the screen");
+
+            SelfTest.Check(RectEq(ScreenMath.ClampToScreen(
+                    Rect(double.NaN, double.NaN, 0, 0), Rect(0, 0, 1920, 1040), 280, 200),
+                    0, 0, 280, 200),
+                "screen math: corrupt bounds (NaN + zero size) are sanitized, never a crash");
+
+            SelfTest.Check(RectEq(ScreenMath.ClampToScreen(
+                    Rect(-1920, 0, 1920, 1040), Rect(-1920, 0, 1920, 1040), 280, 200),
+                    -1920, 0, 1920, 1040),
+                "screen math: the exact-fit edge stays (touching counts as inside)");
+
+            SelfTest.Check(RectEq(ScreenMath.ClampToScreen(
+                    Rect(0, 0, 100, 100), Rect(0, 0, 100, 50), 280, 200),
+                    0, 0, 100, 50),
+                "screen math: a degenerate minimum larger than the screen is capped by the screen");
+
+            SelfTest.Check(RectEq(ScreenMath.ClampToScreen(
+                    Rect(50, 60, 700, 500), Rect(0, 0, 0, 0), 280, 200),
+                    50, 60, 700, 500),
+                "screen math: a broken screen rect cannot clamp - sanitized passthrough");
+        }
+
+        private static ScreenRect Rect(double left, double top,
+            double width, double height)
+        {
+            return new ScreenRect(left, top, width, height);
+        }
+
+        private static bool RectEq(ScreenRect rect, double left, double top,
+            double width, double height)
+        {
+            return rect.Left == left && rect.Top == top
+                && rect.Width == width && rect.Height == height;
+        }
+    }
+
+    // ====================================================================
     // R180 (the micro-closures): THE TRIGGER COUPLING - the noise/HF
     // reject modes the A-row union list named and the R176 scan recorded
     // as the honest micro-gap. The mirror (mirror_r180.py, 26/26, green

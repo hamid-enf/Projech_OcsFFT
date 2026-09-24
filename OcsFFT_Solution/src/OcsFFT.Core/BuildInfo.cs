@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R180b · 2026-09-24 · the golden was wrong: 0xFF00FF00 little-endian is 00 FF 00 FF";
+        public const string Tag = "R181 · 2026-09-24 · the free-SKU polish: multi-monitor finished + the keyboard map";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";

@@ -82,6 +82,7 @@
                 <MenuItem Header="Open _config folder" Click="OnOpenConfigFolder" />
             </MenuItem>
             <MenuItem Header="_Help">
+                <MenuItem Header="_Keyboard map…" Click="OnKeyboardMap" InputGestureText="F1" />
                 <MenuItem Header="_About ENF OcsFFT…" Click="OnAbout" />
             </MenuItem>
         </Menu>

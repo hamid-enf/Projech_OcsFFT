@@ -272,9 +272,21 @@ namespace Enf.OcsFFT.App.Views
         // R67: debounced re-arm when the timebase knob turns in Triggered mode.
         private readonly DispatcherTimer _rearmTimer = new DispatcherTimer();
 
+        /// <summary>R181: the main waveform chart. Created in code-behind
+        /// (the R78/R79 namescope lesson: a UserControl is a XAML
+        /// namescope boundary, so an x:Name'd chart inside
+        /// DetachableHost.HostContent cannot compile) and handed to
+        /// WaveformHost — every existing ScopeChart reference keeps
+        /// resolving to this same instance, docked or floating.</summary>
+        private readonly SimpleLineChart ScopeChart;
+
         public OscilloscopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+            // R181: build the waveform FIRST (before any wiring below
+            // touches it), then hand it to the detachable host.
+            ScopeChart = new SimpleLineChart();
+            WaveformHost.HostContent = ScopeChart;
             BuildStatsPanel();   // R104: the gated statistics table
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
             ScopeChart.CursorMoved += OnChartCursorMoved;
@@ -3410,6 +3422,13 @@ namespace Enf.OcsFFT.App.Views
             XyXCombo.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
             XyYCombo.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
             PersistDecayCombo.Visibility = persist ? Visibility.Visible : Visibility.Collapsed;
+            // R181: the phosphor view owns the MAIN window — a floating
+            // waveform comes home instead of blanking its window.
+            if (persist && WaveformHost.IsFloating)
+            {
+                WaveformHost.Redock();
+                ConfigHint.Text = "Persistence mode uses the main window — the waveform docked back.";
+            }
             ScopeChart.Visibility = persist ? Visibility.Collapsed : Visibility.Visible;
             ScopeHeatmap.Visibility = persist ? Visibility.Visible : Visibility.Collapsed;
 

@@ -2863,6 +2863,41 @@ def check_sentinel_calls_in_bool_context():
     return problems
 
 
+def check_bare_key_handlers_guard_focus():
+    """R181 (product polish): a keyboard handler that consumes BARE
+    typing keys (Space / letters - the ones that type into boxes) must
+    be focus-aware: reference Keyboard.FocusedElement (the scope/LA
+    text-entry guard) or Keyboard.Modifiers (the console's ctrl-combo
+    discipline). Otherwise Space fires a capture while the user types a
+    baud rate. Enter/arrow/F-keys are exempt - they type nothing."""
+    bare = re.compile(r"e\.Key\s*==\s*Key\.(?:Space|[A-Z])\b")
+    problems = []
+    for path in iter_files(SOLUTION, (".cs",)):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = _strip_keep_positions(code)
+        # method spans: a decl line through the next decl of the same
+        # indentation class (crude but stable for this codebase's style)
+        methods = list(re.finditer(
+            r"\n(?:[ \t]*(?:private|public|protected|internal)[^\n]*\([^;]*?\)\s*\{)",
+            stripped))
+        for i, m in enumerate(methods):
+            start = m.start()
+            end = methods[i + 1].start() if i + 1 < len(methods) else len(stripped)
+            body = stripped[start:end]
+            if not bare.search(body):
+                continue
+            if "e.Handled" not in body:
+                continue        # it compares but never consumes - a viewer
+            if ("Keyboard.FocusedElement" in body
+                    or "Keyboard.Modifiers" in body):
+                continue
+            problems.append("%s:%d: a bare-key handler (Space/letters) must "
+                            "guard the text-entry focus or check modifiers"
+                            % (os.path.relpath(path, SOLUTION),
+                               code.count("\n", 0, start) + 1))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -2913,6 +2948,7 @@ CHECKS = [
     ("sequence result rows come from the SequenceReport (R179a CS1061)", check_sequence_report_rows),
     ("a corrupted scripted wire carries the resend (R179b)", check_corrupt_retry_scenarios),
     ("a sentinel-index call is never a whole if/while condition (R180a CS0029)", check_sentinel_calls_in_bool_context),
+    ("a bare-key handler guards the text-entry focus (R181)", check_bare_key_handlers_guard_focus),
 ]
 
 

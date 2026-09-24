@@ -1335,6 +1335,17 @@ namespace Enf.OcsFFT.App
         // ==================================================================
         // Keyboard shortcuts (window level, preview so TextBoxes don't swallow)
         // ==================================================================
+        // R181: Help -> Keyboard map (the keyboard-first operation map,
+        // the free-SKU polish tier's discoverability half).
+        private void OnKeyboardMap(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Enf.OcsFFT.App.Dialogs.KeyboardMapWindow
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
+        }
+
         protected override void OnPreviewKeyDown(KeyEventArgs e)
         {
             base.OnPreviewKeyDown(e);
@@ -1342,6 +1353,15 @@ namespace Enf.OcsFFT.App
 
             bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
             bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+
+            // R181: F1 = the keyboard map (a convention key — types nothing,
+            // so it needs no text-entry guard)
+            if (e.Key == Key.F1)
+            {
+                e.Handled = true;
+                OnKeyboardMap(this, new RoutedEventArgs());
+                return;
+            }
 
             if (ctrl && !shift && e.Key == Key.D)
             {
