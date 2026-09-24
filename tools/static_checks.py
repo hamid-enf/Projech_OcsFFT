@@ -1949,6 +1949,382 @@ def check_string_literals_close():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 43. string literals are preceded by an operator (R177a CS1003)
+# ---------------------------------------------------------------------------
+# R177a run catch: the test-insertion script dropped ONE line - the
+# '&& defaultsWire.Sent[0] == "A\\n",' argument of a SelfTest.Check call -
+# leaving '... == 2' directly followed by the name string: CS1003 "',''
+# expected. Brace balance passed (still balanced) and the string-close
+# check passed (the literal closed fine) - the missing COMMA between
+# arguments is invisible to both. This check scans every .cs file with a
+# full string/comment/char-aware lexer and flags any string literal whose
+# preceding non-whitespace token is an identifier, a number, ')' ']' '}'
+# or a closing quote/char - i.e. no operator or comma between the previous
+# expression and the literal. The two legal keyword predecessors ('case'
+# and 'return', plus 'in' for foreach) are whitelisted.
+_STRING_PRECEDENCE_KEYWORDS = {"case", "return", "in"}
+
+
+def check_string_precedence():
+    problems = []
+    for path in iter_files("OcsFFT_Solution", {".cs"}):
+        text = read_text(path).decode("utf-8-sig")
+        rel = os.path.relpath(path, ROOT)
+        i, n = 0, len(text)
+        line = 1
+
+        def flag(why):
+            problems.append(
+                "%s:%d: a string literal follows %s - a missing comma or "
+                "operator? (R177a CS1003)" % (rel, line, why))
+
+        while i < n:
+            c = text[i]
+            if c == "\n":
+                line += 1
+                i += 1
+            elif c == "/" and i + 1 < n and text[i + 1] == "/":
+                while i < n and text[i] != "\n":
+                    i += 1
+            elif c == "/" and i + 1 < n and text[i + 1] == "*":
+                i += 2
+                while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                    if text[i] == "\n":
+                        line += 1
+                    i += 1
+                i += 2
+            elif c == "'":
+                i += 1
+                while i < n:
+                    if text[i] == "\\":
+                        i += 2
+                        continue
+                    if text[i] == "'" or text[i] == "\n":
+                        i += 1
+                        break
+                    i += 1
+            elif c == "@" and i + 1 < n and text[i + 1] == chr(34):
+                _check_precedence(text, i, _STRING_PRECEDENCE_KEYWORDS, flag)
+                i += 2
+                while i < n:
+                    if text[i] == chr(34):
+                        if i + 1 < n and text[i + 1] == chr(34):
+                            i += 2
+                            continue
+                        i += 1
+                        break
+                    if text[i] == "\n":
+                        line += 1
+                    i += 1
+            elif c == chr(34):
+                _check_precedence(text, i, _STRING_PRECEDENCE_KEYWORDS, flag)
+                i += 1
+                while i < n:
+                    if text[i] == "\\":
+                        i += 2
+                        continue
+                    if text[i] == chr(34):
+                        i += 1
+                        break
+                    if text[i] == "\n":
+                        break   # the #42 check owns the unclosed case
+                    i += 1
+            else:
+                i += 1
+    return problems
+
+
+def _check_precedence(text, pos, keywords, flag):
+    """Look back from the string opener at pos and flag an expression
+    boundary with no operator between it and the literal."""
+    j = pos - 1
+    while j >= 0 and text[j] in " \t\r\n":
+        j -= 1
+    if j < 0:
+        return
+    p = text[j]
+    if p in ")]}" or p in chr(34) + "'":
+        if p == ")" and _closes_a_cast(text, j):
+            return   # '(object)""' / '(char)34' - a legal cast
+        flag("a '%s'" % p)
+        return
+    if p.isalnum() or p == "_":
+        k = j
+        while k >= 0 and (text[k].isalnum() or text[k] == "_"):
+            k -= 1
+        word = text[k + 1:j + 1]
+        if word not in keywords:
+            flag("the identifier '%s'" % word)
+
+
+def _closes_a_cast(text, close_paren):
+    """True when the ')' at close_paren closes a CAST: '(object)', '(char)',
+    '(Dictionary<string, object>)' - the paren content is a bare type (no
+    nested parens, no operators). '(Check(cond))' fails: content has a
+    paren, so a call followed by a string still flags."""
+    depth = 0
+    k = close_paren
+    while k >= 0:
+        if text[k] == ")":
+            depth += 1
+        elif text[k] == "(":
+            depth -= 1
+            if depth == 0:
+                content = text[k + 1:close_paren]
+                if "(" in content or not content.strip():
+                    return False
+                return re.match(r"^[\w\s\.<>\[\],]+$", content) is not None
+        k -= 1
+    return False
+
+
+# ---------------------------------------------------------------------------
+# 44. fixture-helper calls: argument count + literal-array depth (R177a CS1503)
+# ---------------------------------------------------------------------------
+# The SECOND R177a bug class (latent behind the CS1003): nine I2cWire calls
+# passed 'new[] { new[] {...} }' (an int[][]) to an 'int[][][] transactions'
+# parameter - a CS1503 the sandbox cannot see without a compiler. Within
+# every SelfTestCases.cs test class, each call to a PRIVATE helper declared
+# in the SAME class must (a) pass between the required and total declared
+# parameter count (defaults honoured) and (b) when the parameter is a
+# jagged/array type and the argument is a literal new-array, the 'new'
+# NESTING DEPTH must equal the parameter's array rank (new[] {...} = 1,
+# new[] { new[] {...} } = 2, ...).
+def _split_top_level(text, seps, track_angles=False):
+    """Split text at top-level separators (strings/comments already
+    stripped by the caller). (), [] and {} always nest; <> nests only
+    when track_angles is set (parameter lists are type-safe; argument
+    lists may contain comparisons, where '<' is NOT a bracket)."""
+    parts = []
+    depth = 0
+    current = []
+    for ch in text:
+        if ch in "([{":
+            depth += 1
+            current.append(ch)
+        elif ch in ")]}":
+            depth -= 1
+            current.append(ch)
+        elif ch == "<" and track_angles:
+            depth += 1
+            current.append(ch)
+        elif ch == ">" and track_angles:
+            depth -= 1
+            current.append(ch)
+        elif ch in seps and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(ch)
+    parts.append("".join(current))
+    return parts
+
+
+_SCALAR_TYPES = ("int", "long", "short", "byte", "sbyte", "uint", "ulong",
+                 "ushort", "double", "float", "bool", "char", "string")
+
+
+def _literal_rank(arg, scalars, array_ranks):
+    """The array RANK of a literal argument when it is fully inferable:
+    'new int[][][] {...}' -> 3 (the explicit type); 'new[] { e, ... }' ->
+    1 + max(element ranks) where an element is a scalar (literal, known
+    scalar name, or a scalar expression), a known array name (its rank)
+    or a nested literal (recursion). Anything else (a method call, a
+    'var' name, a List<T> array...) -> None: not inferable, skipped."""
+    arg = arg.strip()
+    m = re.match(r"new\s+int\s*((?:\[\s*\]\s*)+)", arg)
+    if m:
+        return len(re.findall(r"\[\s*\]", m.group(1)))   # the explicit type
+    if not re.match(r"new\s*\[\s*\]", arg):
+        return None
+    brace = arg.find("{")
+    if brace < 0:
+        return None
+    depth = 0
+    end = -1
+    for k in range(brace, len(arg)):
+        if arg[k] == "{":
+            depth += 1
+        elif arg[k] == "}":
+            depth -= 1
+            if depth == 0:
+                end = k
+                break
+    if end < 0:
+        return None
+    elements = [e for e in _split_top_level(arg[brace + 1:end], ",") if e.strip()]
+    if not elements:
+        return None
+    best = 0
+    for element in elements:
+        r = _element_rank(element, scalars, array_ranks)
+        if r is None:
+            return None
+        if r > best:
+            best = r
+    return 1 + best
+
+
+def _element_rank(text, scalars, array_ranks):
+    """The rank contribution of one array element (0 = scalar)."""
+    text = text.strip()
+    if not text:
+        return None
+    if re.match(r"new\s*\[", text) or re.match(r"new\s+int\s*\[", text):
+        return _literal_rank(text, scalars, array_ranks)
+    if re.match(r"^-?(0[xX][0-9a-fA-F]+|\d+(\.\d+)?([eE][+-]?\d+)?)$", text) \
+            or text in ("true", "false"):
+        return 0
+    if text in scalars:
+        return 0
+    if text in array_ranks:
+        return array_ranks[text]
+    if text.startswith("(") and text.endswith(")"):
+        return _element_rank(text[1:-1], scalars, array_ranks)
+    # a binary expression over scalar operands: replace every identifier
+    # and number with 0 and see whether only operators remain
+    reduced = re.sub(r"\b\w+\b", "0", text)
+    if re.match(r"^[-\s\d()+*/%&|^<>~,.]*$", reduced) and re.search(r"\d", reduced):
+        # '.ToArray()' style member calls keep letters -> not scalar
+        if not re.search(r"[A-Za-z]", text):
+            return 0
+    return None
+
+
+def check_fixture_helper_calls():
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                        "SelfTestCases.cs")
+    code = read_text(path).decode("utf-8-sig")
+    stripped = _strip_keep_positions(code)
+    problems = []
+    for m in re.finditer(r"\binternal\s+static\s+class\s+(\w+)", stripped):
+        open_brace = stripped.find("{", m.end())
+        if open_brace < 0:
+            continue
+        depth, i = 0, open_brace
+        while i < len(stripped):
+            if stripped[i] == "{":
+                depth += 1
+            elif stripped[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        body = stripped[open_brace:i + 1]
+        body_start = open_brace
+
+        # declared names for the literal-rank inference: scalars and
+        # typed arrays ('var' declarations are deliberately unknown)
+        scalars = set()
+        array_ranks = {}
+        scalar_alt = "|".join(_SCALAR_TYPES)
+        for d in re.finditer(
+                r"\b(?:const\s+)?(" + scalar_alt + r")\s+((?:\[\s*\]\s*)*)(\w+)\s*[=;]", body):
+            name = d.group(3)
+            brackets = re.findall(r"\[\s*\]", d.group(2))
+            if brackets:
+                array_ranks[name] = len(brackets)
+            else:
+                scalars.add(name)
+
+        # declarations: name -> [signatures]; a signature is
+        # (param types, required count, total count or None for params)
+        decls = {}
+        decl_spans = []
+        for d in re.finditer(
+                r"\b(?:private|internal|public|protected)\s+static\s+"
+                r"[\w<>\[\],\.\?\s]+?(\w+)\s*\(([^)]*)\)", body):
+            name = d.group(1)
+            params = _split_top_level(d.group(2), ",", track_angles=True)
+            params = [p for p in params if p.strip()]
+            has_params = bool(params) and re.match(r"^params\b", params[-1].strip())
+            required = 0
+            types = []
+            for p in params:
+                p = p.strip()
+                if "=" in p:
+                    optional = True
+                    p = re.sub(r"\s*=.*$", "", p)
+                else:
+                    optional = False
+                is_params_array = re.match(r"^params\b", p) is not None
+                p = re.sub(r"^(?:ref|out|params|this)\s+", "", p)
+                p = re.sub(r"\b\w+$", "", p).strip()   # drop the name
+                types.append(p)
+                if not optional and not is_params_array:
+                    required += 1
+            total = None if has_params else len(params)
+            decls.setdefault(name, []).append((types, required, total))
+            decl_spans.append((d.start(), d.end()))
+
+        for call in re.finditer(r"(?<![\w.])(\w+)\s*\(", body):
+            name = call.group(1)
+            if name not in decls:
+                continue
+            # skip the declaration itself (its own 'Name(' match)
+            cs = call.start()
+            if any(a <= cs < b for a, b in decl_spans):
+                continue
+            # extract the argument span (balanced parens)
+            p = body.find("(", cs)
+            depth2, q = 0, p
+            while q < len(body):
+                if body[q] == "(":
+                    depth2 += 1
+                elif body[q] == ")":
+                    depth2 -= 1
+                    if depth2 == 0:
+                        break
+                q += 1
+            inner = body[p + 1:q]
+            if "<" in inner or ">" in inner:
+                # generic type arguments vs comparisons - ambiguous for a
+                # textual splitter; the count/depth checks skip this call
+                continue
+            args = _split_top_level(inner, ",")
+            args = [a for a in args if a.strip()]
+            signatures = decls[name]
+            # a call is valid when SOME overload accepts its arg count
+            # (overloads and 'params' arrays make calls variadic)
+            matching = [
+                sig for sig in signatures
+                if sig[1] <= len(args) and (sig[2] is None or len(args) <= sig[2])
+            ]
+            if not matching:
+                line = stripped.count("\n", 0, body_start + cs) + 1
+                problems.append(
+                    "SelfTestCases.cs:%d: '%s' is called with %d argument(s) "
+                    "but no overload accepts that count (declared: %s) - a "
+                    "truncated or padded call? (R177a)"
+                    % (line, name, len(args),
+                       "; ".join("%d..%s" % (sig[1], sig[2] if sig[2] is not None
+                                             else "n")
+                                 for sig in signatures)))
+                continue
+            # the depth check only runs when exactly ONE overload matches
+            # (an ambiguous overload set is skipped, honestly)
+            if len(matching) != 1:
+                continue
+            types = matching[0][0]
+            for k, arg in enumerate(args):
+                if k >= len(types):
+                    break
+                rank_match = re.search(r"(\[\])+$", types[k].strip())
+                if not rank_match:
+                    continue
+                rank = len(rank_match.group(0)) // 2
+                d = _literal_rank(arg, scalars, array_ranks)
+                if d is not None and d != rank:
+                    line = stripped.count("\n", 0, body_start + cs) + 1
+                    problems.append(
+                        "SelfTestCases.cs:%d: argument %d of '%s' is a literal "
+                        "array of rank %d but the parameter is rank %d ('%s') "
+                        "- a missing array level? (R177a CS1503)"
+                        % (line, k + 1, name, d, rank, types[k]))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1992,6 +2368,8 @@ CHECKS = [
     ("no duplicate field declarations in a type (R170a CS0102)", check_duplicate_fields),
     ("test-class helper invocations resolve in their own class (R175a CS0103)", check_test_class_helpers),
     ("plain string literals close before the line ends (R175b CS1010)", check_string_literals_close),
+    ("string literals are preceded by an operator (R177a CS1003)", check_string_precedence),
+    ("fixture-helper calls: arg count + array depth (R177a CS1503)", check_fixture_helper_calls),
 ]
 
 

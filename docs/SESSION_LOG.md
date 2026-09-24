@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.262 — 2026-09-24 — "R177a: one dropped line, two new guards"
+
+**ENF's machine:** CS1003 ',' expected at SelfTestCases.cs:17426 (+ the MC3074×12 / CS0006×5 cascade). The root: my test-insertion script's anchor replacement dropped ONE LINE - the '&& defaultsWire.Sent[0] == "A\\n",' argument of SendExpectTests' final check - so the name string followed '... == 2' with no comma. Brace balance AND the string-close check both passed it: a missing comma is invisible to both.
+
+**The second bug found in the review pass:** once the comma was fixed, NINE latent CS1503s were waiting - 'new[] { new[] {...} }' (int[][]) passed to I2cWire's int[][][] in every SMBus golden call. All nine wrapped to the explicit 'new int[][][] { new[] { new[] {...} } }' in the same fix. (The lesson of #28/#29 repeats: an insertion is not done until a compile-level pass over the whole inserted region - the sandbox has no compiler, so the pass must be manual AND the guards must grow.)
+
+**Catch #31 - two permanent guards:** #43 'string literals are preceded by an operator' (string/comment/char-aware lexer; flags a literal after an identifier/number/)/]/}/quote; a cast lookback keeps '(object)""' legal; case/return/in whitelisted - calibrated to zero false positives on the tree) and #44 'fixture-helper calls: arg count + array depth' (overload- and params-aware argument-count matching, and for a unique match a fully-inferable literal array must carry the parameter's RANK - the type-aware inference ranks declared scalars as 0, declared arrays as their rank, scalar expressions as 0, and gives up honestly on method calls and 'var' names, so the file's 'new[] { frame }' idiom never flags). Fidelity pins: the dropped comma flags exactly line 17427; both unwrapped-I2cWire variants flag rank 2 vs 3 at their lines; the clean tree passes.
+
+**Battery:** static_checks **44/44** (the two new guards) · struct_scan 208 · mirror_r177 26/26 · verify71 green (tag -> R177a). Check sites unchanged 1861, expected **2048/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj first) and reports - expected 2048/0 - then R178 (the script editor) per the standard order.
+
+---
+
 ## Session 3.261 — 2026-09-24 — "R177: decoder wave 2 — the quotes never rode this wire"
 
 **ENF's pick:** "به ترتیب استاندارد جلو برو" — the state scan's recommended order, so R177 = decoder wave 2 (I2S + Manchester + SMBus), the highest value-per-round Tier-1 item.

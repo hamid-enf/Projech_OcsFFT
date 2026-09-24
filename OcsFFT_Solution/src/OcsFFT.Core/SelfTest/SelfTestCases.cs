@@ -17424,6 +17424,7 @@ VAL_ 300 Bbb 0 ""x"" ;
             var defaultsWire = new CaptureWire();
             defaults.Run(defaultsWire);
             SelfTest.Check(defaults.Steps.Count == 4 && defaultsWire.Sent.Count == 2
+                && defaultsWire.Sent[0] == "A\n",
                 "the defaults parse and run cleanly: checksum none, terminator lf, timeout_ms 1000 - and every documented name (crc16, crlf, timeout 60000) is accepted");
         }
     }
@@ -17609,10 +17610,10 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "smbus PEC: CRC-8 poly 0x07 init 0 - the golden messages (A0 01 2A -> 8B, A0 07 A1 42 02 -> CD)");
             var smbus = new SmbusDecoder();
             DecoderResult writeByte = smbus.Decode(
-                new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } }), fs, lanes),
+                new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } } }), fs, lanes),
                 SmbusConfig(true));
             DecoderResult readWord = smbus.Decode(
-                new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x07 }, new[] { 0x50, 1, 0x42, 0x02, rwPec } }),
+                new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x50, 0, 0x07 }, new[] { 0x50, 1, 0x42, 0x02, rwPec } } }),
                     fs, lanes),
                 SmbusConfig(true));
             SelfTest.Check(writeByte.Error == null && writeByte.Rows.Count == 1
@@ -17623,7 +17624,7 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "smbus write/read: Write Byte + PEC ok; Read Word is LITTLE-ENDIAN (42 02 -> 0x0242) and the PEC spans the repeated start (both address bytes in the message)",
                 writeByte.Error ?? readWord.Error);
             DecoderResult badPec = smbus.Decode(
-                new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec ^ 0x01 } }), fs, lanes),
+                new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec ^ 0x01 } } }), fs, lanes),
                 SmbusConfig(true));
             SelfTest.Check(badPec.Error == null && badPec.Rows.Count == 1
                 && badPec.Rows[0].Text == "Write Byte 0x50 cmd 0x01 data 0x2A \u00b7 PEC BAD (want 0x8B, got 0x8A)",
@@ -17662,10 +17663,10 @@ VAL_ 300 Bbb 0 ""x"" ;
 
             // ---- SMBus: Host Notify, ARA, reserved naming --------------------------
             DecoderResult hostNotify = smbus.Decode(
-                new LogicCapture(I2cWire(new[] { new[] { 0x08, 0, 0xC2, 0x00, 0x01 } }), fs, lanes),
+                new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x08, 0, 0xC2, 0x00, 0x01 } } }), fs, lanes),
                 SmbusConfig(false));
             DecoderResult ara = smbus.Decode(
-                new LogicCapture(I2cWire(new[] { new[] { 0x0C, 1, 0x54 } }), fs, lanes),
+                new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x0C, 1, 0x54 } } }), fs, lanes),
                 SmbusConfig(false));
             DecoderResult reserved = smbus.Decode(
                 new LogicCapture(I2cWire(new int[][][]
@@ -17685,18 +17686,18 @@ VAL_ 300 Bbb 0 ""x"" ;
 
             // ---- SMBus: PEC off + the shared-engine regression ----------------------
             DecoderResult pecOff = smbus.Decode(
-                new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } }), fs, lanes),
+                new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } } }), fs, lanes),
                 SmbusConfig(false));
             SelfTest.Check(pecOff.Error == null && pecOff.Rows.Count == 1
                 && pecOff.Rows[0].Text == "Write Word 0x50 cmd 0x01 = 0x8B2A (35626)"
-                && smbus.Decode(new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } }), fs, lanes),
+                && smbus.Decode(new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } } }), fs, lanes),
                     SmbusConfigText("pec", "banana")).Error != null
-                && smbus.Decode(new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } }), fs, lanes),
+                && smbus.Decode(new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } } }), fs, lanes),
                     new DecoderConfig()).Error != null,
                 "smbus honesty: with PEC off the trailing byte stays DATA (never a guessed PEC); a bad pec option and an unmapped pin refuse honestly");
             var i2c = new I2cDecoder();
             DecoderResult i2cRegression = i2c.Decode(
-                new LogicCapture(I2cWire(new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } }), fs, lanes),
+                new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } } }), fs, lanes),
                 I2cConfig());
             SelfTest.Check(i2cRegression.Error == null && i2cRegression.Rows.Count == 4
                 && i2cRegression.Rows[0].Kind == "i2c-addr" && i2cRegression.Rows[0].Text == "0x50 W \u00b7 ACK"
