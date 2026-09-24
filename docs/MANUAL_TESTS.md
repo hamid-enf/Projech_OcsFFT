@@ -24,6 +24,8 @@ and what appeared instead.
 | 5 | Send frames with more than 7 distinct names | Lines 1..7 chart; the 8th+ names list as `(no line)` and the "pairs refused (cap 7)" counter grows — the cap is honest |
 | 6 | Press **Clear** | Channels, chart and every counter reset |
 
+An ESP32 transmitter ships at `firmware/esp32-dashboard-demo` (Arduino, no sensor needed, 115200): send `d` (demo — temp/hum/pressure, step 3), `f` (flood — 9 names, step 5; press Clear first), `x` (bad lines — step 4), `s` (stop) from the SendPanel; its `#` lines are info lines (counted as skipped, never charted).
+
 ## Previous card — R163 (E4.7 PRBS + bandwidth noise + the harmonic editor)
 
 | # | Action | Expected |

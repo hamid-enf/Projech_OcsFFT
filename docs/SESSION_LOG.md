@@ -3657,6 +3657,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Battery:** mirror_r164 17/17 · static_checks 38/38 (one self-caught XAML trap: a dashed underline inside an XML comment is illegal '--' — the header convention is '····') · struct_scan **194** (+2 files) · verify71 green (tag -> R164) · check count **1713** (expected **1899/0**).
 
+---
+
+## Session 3.239 — 2026-09-24 — "R164 firmware: the dashboard needs a talker"
+
+**ENF's machine:** green **1899/0** on R164 — the arithmetic closed (1880 + 19). Then the question: "can I send these frames myself from an ESP32?" — yes: the dashboard listens on the connected port's RX stream; any device that PRINTS `name=value` lines drives it.
+
+**Delivered:** `firmware/esp32-dashboard-demo/esp32-dashboard-demo.ino` — the stage-4.8 tap-test transmitter's sibling (the same conventions: Biram-32-friendly, values simulated in code so NO sensor or analogRead is needed, single-letter commands from the app's own SendPanel, `#` info lines that the engine honestly counts as skipped). Modes: `d` demo (temp/hum/pressure, slow sines — first-seen order), `f` flood (9 distinct names in one frame — exercises the honest 7-line cap; the sketch tells the user to Clear first), `x` bad (the card's garbage/NaN/empty-name/double-= lines — nothing charts, the skip counters grow), `s` stop. A commented DHT22 hint shows where a real sensor slots in (with the honest NaN note: the engine refuses NaN anyway, but holding the last good value is cleaner). The card gained the firmware pointer. The 11th sandbox reset struck before the work (the proven fetch+checkout recipe restored `f88c2d9` in one step; nothing uncommitted was lost — R164 was pushed).
+
+**Battery:** static_checks 38/38 · verify71 green (tag R164 stands) · no engine or UI code changed — a firmware example + a docs note; the check count stands at 1713 (expected **1899/0**, confirmed on ENF's machine).
+
+**Next session should**
+1. R165 — dual-channel output (G9), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
 **Next session should**
 1. R164 — the console (C2), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
 
