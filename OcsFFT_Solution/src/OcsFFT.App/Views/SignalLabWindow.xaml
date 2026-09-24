@@ -696,6 +696,9 @@
                             <Button Content="Open .enfcap…" MinWidth="110" Click="OnOpenCapture" />
                             <Button x:Name="LoadPreviewButton" Content="Show in preview" MinWidth="110"
                                     Margin="8,0,0,0" IsEnabled="False" Click="OnShowLoaded" />
+                            <Button x:Name="LoadPlayButton" Content="Play as AWG" MinWidth="100"
+                                    Margin="8,0,0,0" IsEnabled="False" Click="OnPlayLoadedCapture"
+                                    ToolTip="One-click replay (G11): a recipe capture restores THE recipe (exact, parametric); anything else plays its samples as the AWG table (up to 1,000,000 - refused above, never silently decimated)." />
                         </StackPanel>
                         <TextBlock x:Name="LoadedInfo" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Brush.TextDim}" />

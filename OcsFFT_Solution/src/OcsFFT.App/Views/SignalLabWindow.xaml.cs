@@ -927,6 +927,7 @@ namespace Enf.OcsFFT.App.Views
             _playSource = null;
             _playPair = null;
             PlayButton.Content = "Play";
+            LoadPlayButton.Content = "Play as AWG";
             PreviewChart.EndStream();
         }
 
@@ -1133,15 +1134,57 @@ namespace Enf.OcsFFT.App.Views
                                   (_loadedCapture.Samples.Length / _loadedCapture.SampleRateHz).ToString("0.###") + " s · " +
                                   "source: " + (string.IsNullOrEmpty(_loadedCapture.SourceType) ? "unknown" : _loadedCapture.SourceType) + " · " +
                                   (_loadedCapture.CreatedUtc == default(DateTime) ? "date unknown" : _loadedCapture.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"));
-                LoadPreviewButton.IsEnabled = true;
+                LoadPlayButton.IsEnabled = LoadPreviewButton.IsEnabled = true;
                 Log.Info("SignalLab: loaded capture " + dialog.FileName);
             }
             catch (Exception ex)
             {
                 _loadedCapture = null;
-                LoadPreviewButton.IsEnabled = false;
+                LoadPlayButton.IsEnabled = LoadPreviewButton.IsEnabled = false;
                 LoadedInfo.Text = "";
                 MessageBox.Show(this, ex.Message, "Cannot open capture", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        /// <summary>R166 (G11): the one-click replay — a loaded capture
+        /// becomes the AWG output. A recipe capture restores THE recipe
+        /// (exact, parametric); anything else plays its samples as the
+        /// table. The play path is the standard one (streaming, the rate
+        /// ladder, Stop) — only the source differs.</summary>
+        private void OnPlayLoadedCapture(object sender, RoutedEventArgs e)
+        {
+            if (_loadedCapture == null) return;
+            if (_playing)
+            {
+                StopPlay();
+                return;
+            }
+            try
+            {
+                bool parametric;
+                SignalRecipe recipe = CaptureToRecipe.FromCapture(_loadedCapture, out parametric);
+                string error = recipe.Validate();
+                if (error != null)
+                {
+                    MessageBox.Show(this, error, "Capture cannot replay", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                _playSource = SignalFactory.Create(recipe);
+                _playPair = null;
+                _previewShows = "loaded";
+                PreviewChart.ClearMarkers();
+                PreviewChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
+                _playTimer.Start();
+                _playing = true;
+                PlayButton.Content = "Stop";
+                LoadPlayButton.Content = "Stop";
+                UpdateStatus("playing the capture " + (parametric
+                    ? "parametrically (the original recipe restored)"
+                    : "as the AWG table (" + Format.Points((int)Math.Min(int.MaxValue, _loadedCapture.Samples.Length)) + " samples)"));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Capture cannot replay", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 

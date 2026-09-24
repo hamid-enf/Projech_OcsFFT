@@ -3693,6 +3693,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Battery:** static_checks 39/39 · struct_scan 195 · verify71 green (tag -> R165b) · check count **1732** (expected **1918/0**).
 
+---
+
+## Session 3.243 — 2026-09-24 — "R166: the recipe or the table, never silent"
+
+**ENF's machine:** green **1918/0** on R165b — the R165 chain closed. "ادامه" — R166.
+
+**R166 (G11) — capture-to-AWG one-click.** The scan gap: "our Signal Lab loads a capture for inspection only; the Arb Editor takes WAV/CSV — no .enfcap -> play path" (PicoScope, AD3) — the scan's own name for it: free-SKU signal resurrection. The design found the differentiator in our OWN save format: OnSaveCapture already writes SourceType = "recipe/<kind>" + SourceParams = recipe.ToDict() — so the one-click restores THE RECIPE a capture was recorded from (exact, parametric regeneration on the seeded deterministic engines; pinned sample-exact) instead of a dead sample table; anything else (scope captures, WAV-derived, unknown) plays its samples as the Arbitrary table. The honesty stack, all mirror-pinned: a kind mismatch, a missing explicit kind key, or a restored recipe that fails validation all FALL THROUGH to the sample path (never a silent semantic loss — the samples still replay), and the table cap is inclusive at 1,000,000 (the R160 arb anchor) with a plain refusal above — never a silent decimation. The table is a CLONE (mutating the capture cannot change the recipe). UI: Play as AWG beside Show in preview, riding the standard play path — only the source differs; the status line names the path.
+
+**Mirror-first, 11/11 on its FIRST run** — the first mirror of the epoch with zero self-caught fixture bugs (the transform is pure data; the discipline is paying off).
+
+**Battery:** mirror_r166 11/11 · static_checks 39/39 · struct_scan **196** (+1) · verify71 green (tag -> R166) · check count **1747** (expected **1933/0**).
+
+**Next session should**
+1. R167 — the mixed view (L6), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
 **Next session should**
 1. R166 — capture-to-AWG one-click (G11), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
 

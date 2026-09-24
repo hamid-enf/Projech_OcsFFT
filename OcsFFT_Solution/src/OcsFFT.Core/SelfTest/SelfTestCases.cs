@@ -16156,6 +16156,183 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
+
+    // ====================================================================
+    // E4.7 (R166, gap G11): CAPTURE -> AWG ONE-CLICK REPLAY — the
+    // .enfcap -> play path (the PicoScope/AD3 gap; our Signal Lab
+    // loaded captures for inspection only). TWO honest paths: the
+    // PARAMETRIC path restores the RECIPE a capture was recorded from
+    // (SourceType "recipe/<kind>" + SourceParams -> FromDict, the kind
+    // must match the suffix and Validate must pass — exact regeneration
+    // on the deterministic seeded engines; our differentiator, the
+    // competitors only copy samples), and the SAMPLE path builds an
+    // Arbitrary recipe (Table = a CLONE of the capture's samples, fs =
+    // the capture's, capped honestly at 1,000,000 — the R160 arb
+    // anchor; above that REFUSED, never a silent decimation). Pinned
+    // by mirror_r166.py (11/11, written BEFORE the engine — green on
+    // its first run, no self-caught fixture bugs).
+    // ====================================================================
+
+    internal static class CaptureToRecipeTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Capture to AWG one-click replay (E4.7)");
+
+            // ---- the parametric path ------------------------------------
+            var original = new SignalRecipe();
+            original.Kind = SignalRecipeKind.Tones;
+            original.SampleRateHz = 48000;
+            original.Seed = 7;
+            original.Tones.Add(new ToneRecipe { FrequencyHz = 100, Amplitude = 0.8, PhaseDeg = 0 });
+            var recipeCapture = new CaptureData
+            {
+                SampleRateHz = 48000,
+                Samples = new double[] { 0.0, 0.25, 0.5, 0.75 },
+                SourceType = "recipe/tones",
+                SourceParams = original.ToDict()
+            };
+            bool parametric;
+            SignalRecipe restored = CaptureToRecipe.FromCapture(recipeCapture, out parametric);
+            SelfTest.Check(parametric && restored.Kind == SignalRecipeKind.Tones
+                && restored.SampleRateHz == 48000 && restored.Seed == 7
+                && restored.Tones.Count == 1 && restored.Tones[0].FrequencyHz == 100
+                && restored.Tones[0].Amplitude == 0.8,
+                "parametric path: a recipe/tones capture restores THE RECIPE (kind, fs, seed, tones) - not a dead table");
+
+            double[] regen = SignalFactory.Create(restored).Generate(100);
+            double[] orig = SignalFactory.Create(
+                SignalRecipe.FromDict(original.ToDict())).Generate(100);
+            SelfTest.Check(Same(regen, orig),
+                "parametric path: the restored recipe REGENERATES the signal exactly (the deterministic seeded engines - the replay is parametric, not a sample copy)");
+
+            // ---- the honesty guards (each falls through to the samples) --
+            var mismatch = new CaptureData
+            {
+                SampleRateHz = 48000,
+                Samples = new double[] { 1.0, 2.0 },
+                SourceType = "recipe/pwm",
+                SourceParams = original.ToDict()
+            };
+            SignalRecipe viaMismatch = CaptureToRecipe.FromCapture(mismatch, out parametric);
+            SelfTest.Check(!parametric && viaMismatch.Kind == SignalRecipeKind.Arbitrary
+                && Same(viaMismatch.Table, new double[] { 1.0, 2.0 }),
+                "honesty: a kind mismatch (recipe/pwm vs a tones dict) falls through to the SAMPLE path");
+
+            var noKind = new CaptureData
+            {
+                SampleRateHz = 48000,
+                Samples = new double[] { 1.0, 2.0 },
+                SourceType = "recipe/tones",
+                SourceParams = new System.Collections.Generic.Dictionary<string, object> { { "sample_rate_hz", 48000.0 } }
+            };
+            SignalRecipe viaNoKind = CaptureToRecipe.FromCapture(noKind, out parametric);
+            SelfTest.Check(!parametric && viaNoKind.Kind == SignalRecipeKind.Arbitrary,
+                "honesty: SourceParams without an explicit kind key falls through (no silent coercion to Tones)");
+
+            var badFs = new CaptureData
+            {
+                SampleRateHz = 48000,
+                Samples = new double[] { 3.0 },
+                SourceType = "recipe/tones",
+                SourceParams = new System.Collections.Generic.Dictionary<string, object>
+                { { "kind", "tones" }, { "sample_rate_hz", 0.0 } }
+            };
+            SignalRecipe viaBadFs = CaptureToRecipe.FromCapture(badFs, out parametric);
+            SelfTest.Check(!parametric && viaBadFs.Kind == SignalRecipeKind.Arbitrary
+                && Same(viaBadFs.Table, new double[] { 3.0 }),
+                "honesty: a restored recipe that fails validation (fs 0) falls through to the SAMPLE path");
+
+            var scopeCapture = new CaptureData
+            {
+                SampleRateHz = 1000000,
+                Samples = new double[] { 0.1, 0.2, 0.3 },
+                SourceType = "scope/ch1"
+            };
+            SignalRecipe viaScope = CaptureToRecipe.FromCapture(scopeCapture, out parametric);
+            SelfTest.Check(!parametric && viaScope.Kind == SignalRecipeKind.Arbitrary
+                && Same(viaScope.Table, new double[] { 0.1, 0.2, 0.3 })
+                && viaScope.SampleRateHz == 1000000,
+                "a non-recipe source (scope/ch1) -> the SAMPLE path (table + the capture's fs)");
+
+            var nullType = new CaptureData
+            {
+                SampleRateHz = 48000,
+                Samples = new double[] { 1.0 },
+                SourceType = null,
+                SourceParams = original.ToDict()
+            };
+            SignalRecipe viaNullType = CaptureToRecipe.FromCapture(nullType, out parametric);
+            SelfTest.Check(!parametric && viaNullType.Kind == SignalRecipeKind.Arbitrary,
+                "SourceType null (params present) -> the SAMPLE path");
+
+            // ---- the sample path -----------------------------------------
+            var plain = new CaptureData
+            {
+                SampleRateHz = 48000,
+                Samples = new double[] { 0.0, 0.25, 0.5, 0.75, 1.0 },
+                SourceType = "scope/ch1"
+            };
+            SignalRecipe table = CaptureToRecipe.FromCapture(plain, out parametric);
+            SelfTest.Check(!parametric && table.Kind == SignalRecipeKind.Arbitrary
+                && Same(table.Table, new double[] { 0.0, 0.25, 0.5, 0.75, 1.0 })
+                && table.SampleRateHz == 48000
+                && table.Describe() == "Arbitrary 5 samples @ 48000 Hz",
+                "sample path: the table is the capture EXACTLY, fs propagates, the describe golden");
+
+            plain.Samples[0] = 99.0;   // mutate the CAPTURE after the transform
+            SelfTest.Check(table.Table[0] == 0.0,
+                "sample path: the table is a CLONE, not a reference (mutating the capture cannot change the recipe)");
+
+            // ---- the cap ---------------------------------------------------
+            var boundary = new CaptureData
+            {
+                SampleRateHz = 48000,
+                Samples = new double[CaptureToRecipe.MaxTableSamples],
+                SourceType = "scope/ch1"
+            };
+            SignalRecipe viaBoundary = CaptureToRecipe.FromCapture(boundary, out parametric);
+            SelfTest.Check(!parametric && viaBoundary.Table.Length == CaptureToRecipe.MaxTableSamples,
+                "the cap is INCLUSIVE: exactly 1,000,000 samples is accepted (the R160 arb anchor)");
+
+            var over = new CaptureData
+            {
+                SampleRateHz = 48000,
+                Samples = new double[CaptureToRecipe.MaxTableSamples + 1],
+                SourceType = "scope/ch1"
+            };
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            { CaptureToRecipe.FromCapture(over, out parametric); },
+                "above the cap -> REFUSED (never a silent decimation - the no-silent-loss rule)");
+
+            // ---- the guards -------------------------------------------------
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            { CaptureToRecipe.FromCapture(null, out parametric); }, "guard: a null capture refused");
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            {
+                CaptureToRecipe.FromCapture(new CaptureData { SampleRateHz = 48000, Samples = new double[0] }, out parametric);
+            }, "guard: empty samples refused");
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            {
+                CaptureToRecipe.FromCapture(new CaptureData { SampleRateHz = 0, Samples = new double[] { 1.0 } }, out parametric);
+            }, "guard: fs 0 refused");
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            {
+                CaptureToRecipe.FromCapture(new CaptureData { SampleRateHz = -5, Samples = new double[] { 1.0 } }, out parametric);
+            }, "guard: a negative fs refused");
+        }
+
+        private static bool Same(double[] a, double[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+    }
+
     // ====================================================================
     // E4.7 (R163): PRBS (G7) + BANDWIDTH-ADJUSTABLE NOISE (G8) + THE
     // HARMONIC EDITOR (G10). PrbsGenerator: a maximal GALOIS LFSR over

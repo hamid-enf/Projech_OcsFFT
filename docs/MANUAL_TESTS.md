@@ -13,7 +13,17 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R165 (E4.7 dual-channel coherent output — one tick, both channels)
+## Current card — R166 (E4.7 capture → AWG one-click replay)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1933/0**" (15 new checks: the parametric path + exact regeneration, the three honesty fall-throughs, the sample path + clone + describe golden, the inclusive 1M cap + the over-cap refusal, the four guards) |
+| 2 | Signal Lab → record a Tones recipe (e.g. 100 Hz) → **Save capture** (.enfcap) → **Open capture** | The capture loads; the info line reads `source: recipe/tones` |
+| 3 | Press **Play as AWG** | The capture replays as a LIVE stream; the status bar reads `playing the capture parametrically (the original recipe restored)` — the RECIPE was restored, not a table |
+| 4 | Open a NON-recipe capture (e.g. a scope .enfcap) → **Play as AWG** | The status reads `playing the capture as the AWG table (N samples)` — the sample path; the trace matches the loaded capture exactly |
+| 5 | Open a capture with more than 1,000,000 samples → **Play as AWG** | The honest refusal (the AWG table holds 1,000,000 — trim or decimate first, never silent) |
+
+## Previous card — R165 (E4.7 dual-channel coherent output — one tick, both channels)
 
 | # | Action | Expected |
 |---|--------|----------|
