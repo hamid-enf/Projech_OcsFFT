@@ -954,6 +954,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.DigitalScopeWindow(profile);
                 case WorkbenchInstruments.MixedSignal:
                     return new Enf.OcsFFT.App.Views.MixedSignalWindow();
+                case WorkbenchInstruments.MeasurementSuite:
+                    return new Enf.OcsFFT.App.Views.MeasurementSuiteWindow();
                 case WorkbenchInstruments.FftAnalyzer:
                     return new Enf.OcsFFT.App.Views.FftAnalyzerWindow(profile);
                 case WorkbenchInstruments.Spectrogram:
@@ -1033,6 +1035,14 @@ namespace Enf.OcsFFT.App
             // R167 (L6): analog channels + LA lanes on ONE timebase (the
             // MSO view) — both charts render the same window slice.
             ShowInstrument(WorkbenchInstruments.MixedSignal);
+        }
+
+        private void OnMeasurementSuite(object sender, RoutedEventArgs e)
+        {
+            // R168 (S4+S5+S6): user measurement thresholds, waveform
+            // histograms (vertical + horizontal) and measurement logging
+            // with an alarms feed — the scope measurement bench.
+            ShowInstrument(WorkbenchInstruments.MeasurementSuite);
         }
 
         private void OnScpiConsole(object sender, RoutedEventArgs e)

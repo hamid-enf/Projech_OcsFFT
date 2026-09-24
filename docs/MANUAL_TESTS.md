@@ -13,7 +13,20 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R167 (E4.7 the mixed-signal view — one timebase)
+## Current card — R168 (E4.7 the measurement suite — thresholds · histograms · logging)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → Tools → Run self-test… | `Failed: 0` → reply "green **1966/0**" (21 new checks: the threshold mapping + guards, the demo trapezoid goldens + the 48/64 period alternation, rise/fall = exactly 8 samples at 10/50/90, widths/duty 38/10/38⁄48, the absolute-threshold sensitivity pin, the two honest-NaN pins, the histogram hand case + flat + demo vertical + DeepMeasure horizontal, the log/alarms/CSV pins) |
+| 2 | View menu → **Measurement Suite — histograms · thresholds · logging…** | The window opens: the waveform chart on top, the thresholds panel with Relative % / 10 / 50 / 90, the measurements panel all "—", the two empty histogram frames, the log row |
+| 3 | Press **Capture (demo)** | The trapezoid train draws (10-sample ramps, high/low plateaus); **Rise = Fall = 166.667 µs** (exactly 8 samples @ 48 kHz), Width+ = 791.667 µs, Width− = 208.333 µs, Duty = 0.7917; levels read `0.1 / 0.5 / 0.9 V (relative to 0..1)` |
+| 4 | The two histograms | Vertical: the mode bar highlighted at bin 31 (the 1.0 plateau), stats read mode/mean/σ/median; Horizontal: TWO bars apart (the 48/64-sample period jitter), the stats read `19 complete cycles · mean 1.16 ms · σ …` |
+| 5 | Mode → **Absolute V**, Low/Mid/High = 0.4 / 0.5 / 0.6 → **Apply thresholds** | The measurements MOVE: Rise = Fall = 41.667 µs (exactly 2 samples) — the user's thresholds are the measurement engine, not a settings page; levels read `0.4 / 0.5 / 0.6 V (absolute)` |
+| 6 | Limits — min: (empty), max: `0.00005` → **Log measurements** | The counters read `5 entries · 5 alarms` — every value exceeds 50 µs (the times are ~167–792 µs, duty 0.79), and the alarms feed lists all five out-of-limits lines |
+| 7 | Clear the limit boxes, set min: `0.5`, max: (empty) → **Log measurements** | `10 entries · 9 alarms` — this batch: Duty 0.7917 ≥ 0.5 → OK, but the four time measurements (seconds, all ≪ 0.5) alarm — the limits apply per logged value, honestly across units |
+| 8 | **Save CSV…** | The file opens in a spreadsheet with the header `index,time_s,label,value,min_limit,max_limit,verdict` — empty limit fields for unlimited, OK/ALARM verdicts |
+
+## Previous card — R167 (E4.7 the mixed-signal view — one timebase)
 
 | # | Action | Expected |
 |---|--------|----------|

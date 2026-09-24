@@ -3088,10 +3088,11 @@ namespace Enf.OcsFFT.Core
             // Analyzer) -> 12 (3-Phase & Efficiency) -> 13 (Motor Analyzer)
             // -> 14 (CAN Analyzer) -> 15 (Lab Player) -> 16 (Audio Analyzer)
             // -> 17 (Static I/O) -> 18 (Serial Dashboard, C2) -> 19 (Mixed
-            // Signal MSO, L6) — the rail, the menu and the soak tests all
-            // iterate dynamically; this count is the only pinned
-            // expectation (grep it whenever a registry grows — catch #25).
-            SelfTest.CheckEqual(19, WorkbenchInstruments.All.Length, "instrument catalogue has 19 entries");
+            // Signal MSO, L6) -> 20 (Measurement Suite, S4+S5+S6) — the
+            // rail, the menu and the soak tests all iterate dynamically;
+            // this count is the only pinned expectation (grep it whenever
+            // a registry grows — catch #25).
+            SelfTest.CheckEqual(20, WorkbenchInstruments.All.Length, "instrument catalogue has 20 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -16467,6 +16468,211 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(ok.AnalogChannelCount == 2 && ok.SampleCount == 3
                 && ok.Level(0, 0) == 1 && ok.Level(2, 0) == 1 && ok.Level(0, 1) == 0,
                 "capture: the happy path - 2 channels, 3 samples, Level reads bit k of word i");
+        }
+
+        private static void TryDelegate(Action action, ref int refusals)
+        {
+            try
+            {
+                action();
+            }
+            catch
+            {
+                refusals++;
+            }
+        }
+    }
+
+    internal static class MeasurementSuiteTests
+    {
+        private const double Fs = 48000;
+
+        public static void Run()
+        {
+            SelfTest.Section("The measurement suite - thresholds, histograms, logging (E4.7)");
+
+            // ---- S4: ThresholdSet -----------------------------------------
+            ThresholdSet rel = ThresholdSet.Relative(10, 50, 90);
+            double lo, mid, hi;
+            rel.Levels(0.0, 1.0, out lo, out mid, out hi);
+            bool m1 = lo == 0.1 && mid == 0.5 && hi == 0.9;
+            rel.Levels(-1.0, 3.0, out lo, out mid, out hi);
+            bool m2 = lo == -0.6 && mid == 1.0 && hi == 2.6;
+            SelfTest.Check(m1 && m2,
+                "thresholds: relative 10/50/90 maps the measured window amplitude - Levels(0,1) = (0.1, 0.5, 0.9), Levels(-1,3) = (-0.6, 1.0, 2.6)");
+
+            ThresholdSet.Relative(20, 50, 80).Levels(0.0, 1.0, out lo, out mid, out hi);
+            bool r1 = lo == 0.2 && mid == 0.5 && hi == 0.8;
+            ThresholdSet.Absolute(0.2, 0.5, 0.8).Levels(-9.0, 9.0, out lo, out mid, out hi);
+            SelfTest.Check(r1 && lo == 0.2 && mid == 0.5 && hi == 0.8,
+                "thresholds: relative 20/50/80 custom + absolute 0.2/0.5/0.8 passes the stored volts through unchanged");
+
+            int thresholdRefusals = 0;
+            TryDelegate(new Action(delegate { ThresholdSet.Relative(double.NaN, 50, 90); }), ref thresholdRefusals);
+            TryDelegate(new Action(delegate { ThresholdSet.Relative(-1, 50, 90); }), ref thresholdRefusals);
+            TryDelegate(new Action(delegate { ThresholdSet.Relative(10, 50, 101); }), ref thresholdRefusals);
+            TryDelegate(new Action(delegate { ThresholdSet.Relative(50, 10, 90); }), ref thresholdRefusals);
+            TryDelegate(new Action(delegate { ThresholdSet.Absolute(double.NaN, 0.5, 0.8); }), ref thresholdRefusals);
+            TryDelegate(new Action(delegate { ThresholdSet.Absolute(0.8, 0.5, 0.2); }), ref thresholdRefusals);
+            SelfTest.Check(thresholdRefusals == 6,
+                "threshold guards: relative NaN / negative / >100 / disordered, absolute NaN / disordered all refused");
+
+            int spanRefusals = 0;
+            TryDelegate(new Action(delegate
+            {
+                double t0, t1, t2;
+                rel.Levels(double.NaN, 1.0, out t0, out t1, out t2);
+            }), ref spanRefusals);
+            TryDelegate(new Action(delegate
+            {
+                double t0, t1, t2;
+                rel.Levels(1.0, 0.0, out t0, out t1, out t2);
+            }), ref spanRefusals);
+            rel.Levels(1.0, 1.0, out lo, out mid, out hi);
+            SelfTest.Check(spanRefusals == 2 && lo == 1.0 && mid == 1.0 && hi == 1.0,
+                "levels guard: a NaN span and vmax < vmin are refused, the degenerate flat span (vmin == vmax) is ALLOWED - every level collapses onto it and the measurements then honestly report NaN");
+
+            // ---- the demo goldens ------------------------------------------
+            double[] demo = MeasurementDemo.Generate(Fs, 1120);
+            SelfTest.Check(demo[0] == 0.0 && demo[9] == 0.9 && demo[10] == 1.0 && demo[37] == 1.0
+                && demo[47] == 0.1 && demo[48] == 0.0 && demo[53] == 0.5 && demo[112] == 0.0,
+                "demo: the trapezoid goldens - v[0]=0.0, v[9]=0.9, v[10]=1.0, v[37]=1.0, v[47]=0.1, v[48]=0.0, v[53]=0.5, v[112]=0.0 (cycle 2 starts at 48+64)");
+
+            var crossings = new List<int>();
+            for (int i = 1; i < 300; i++)
+            {
+                if (demo[i - 1] < 0.5 && demo[i] >= 0.5) crossings.Add(i);
+            }
+            SelfTest.Check(crossings.Count >= 4 && crossings[0] == 5 && crossings[1] == 53
+                && crossings[2] == 117 && crossings[3] == 165,
+                "demo: the period ALTERNATES 48/64 samples (the jitter the horizontal histogram exists to expose) - rising mid-crossings at 5, 53, 117, 165 (cycle starts 0, 48, 112, 160)");
+
+            int demoRefusals = 0;
+            TryDelegate(new Action(delegate { MeasurementDemo.Generate(0, 1120); }), ref demoRefusals);
+            TryDelegate(new Action(delegate { MeasurementDemo.Generate(Fs, 111); }), ref demoRefusals);
+            SelfTest.Check(demoRefusals == 2,
+                "demo guards: fs 0 and depth < 112 (two complete cycles) refused");
+
+            // ---- S4: ThresholdMath (all hand-derived) ----------------------
+            SelfTest.Check(ThresholdMath.RiseTime(demo, Fs, 0, 111, rel) == 8.0 / Fs
+                && ThresholdMath.FallTime(demo, Fs, 0, 111, rel) == 8.0 / Fs,
+                "rise/fall: relative 10/50/90 over the demo window -> EXACTLY 8 samples each (8/48000 s) - lo crossing t=1.0, hi t=9.0 up; hi t=39.0, lo t=47.0 down");
+
+            SelfTest.Check(ThresholdMath.PositiveWidth(demo, Fs, 0, 111, rel) == 38.0 / Fs
+                && ThresholdMath.NegativeWidth(demo, Fs, 0, 111, rel) == 10.0 / Fs
+                && Math.Abs(ThresholdMath.DutyCycle(demo, Fs, 0, 111, rel) - 38.0 / 48.0) < 1e-15,
+                "widths/duty: pos width 38 samples, neg width 10 samples, duty 38/48 - the strict-inequality rule puts an at-level sample on the high side");
+
+            ThresholdSet abs = ThresholdSet.Absolute(0.4, 0.5, 0.6);
+            SelfTest.Check(ThresholdMath.RiseTime(demo, Fs, 0, 111, abs) == 2.0 / Fs
+                && ThresholdMath.FallTime(demo, Fs, 0, 111, abs) == 2.0 / Fs,
+                "threshold sensitivity: absolute 0.4/0.5/0.6 -> rise = fall = EXACTLY 2.0 samples - the demo's 0.1 grid hits every threshold exactly, and BOTH directions land ON the at-level sample (rising as the right bracket, falling as the left)");
+
+            SelfTest.Check(double.IsNaN(ThresholdMath.RiseTime(demo, Fs, 5, 111, rel))
+                && ThresholdMath.FallTime(demo, Fs, 5, 111, rel) == 8.0 / Fs,
+                "honest NaN: a window starting mid-rise has NO lo crossing before the hi crossing -> rise NaN (the edge began before the window, never a borrowed crossing); fall still 8 samples");
+
+            bool flatNan = double.IsNaN(ThresholdMath.RiseTime(demo, Fs, 10, 37, rel))
+                && double.IsNaN(ThresholdMath.FallTime(demo, Fs, 10, 37, rel))
+                && double.IsNaN(ThresholdMath.PositiveWidth(demo, Fs, 10, 37, rel))
+                && double.IsNaN(ThresholdMath.NegativeWidth(demo, Fs, 10, 37, rel))
+                && double.IsNaN(ThresholdMath.DutyCycle(demo, Fs, 10, 37, rel));
+            SelfTest.Check(double.IsNaN(ThresholdMath.FallTime(demo, Fs, 0, 10, rel)) && flatNan,
+                "honest NaN: a ramp-only window has no falling crossing -> fall NaN; a genuinely flat window (the plateau [10..37]) has no crossings at all -> everything NaN");
+
+            double[] poisoned = { 0.0, double.NaN, 1.0, 0.5 };
+            int mathRefusals = 0;
+            TryDelegate(new Action(delegate { ThresholdMath.RiseTime(null, Fs, 0, 1, rel); }), ref mathRefusals);
+            TryDelegate(new Action(delegate { ThresholdMath.RiseTime(demo, 0, 0, 111, rel); }), ref mathRefusals);
+            TryDelegate(new Action(delegate { ThresholdMath.RiseTime(demo, Fs, 111, 0, rel); }), ref mathRefusals);
+            TryDelegate(new Action(delegate { ThresholdMath.RiseTime(demo, Fs, 0, 111, null); }), ref mathRefusals);
+            TryDelegate(new Action(delegate { ThresholdMath.RiseTime(poisoned, Fs, 0, 3, rel); }), ref mathRefusals);
+            SelfTest.Check(mathRefusals == 5,
+                "threshold-math guards: null samples / fs 0 / inverted gate / null thresholds / a non-finite sample in the window all refused");
+
+            // ---- S5: WaveHistogram ----------------------------------------
+            WaveHistogram h = WaveHistogram.Build(new double[] { 0.0, 0.0, 1.0, 1.0, 1.0, 2.0 }, 4);
+            SelfTest.Check(h.Counts[0] == 2 && h.Counts[1] == 0 && h.Counts[2] == 3 && h.Counts[3] == 1
+                && h.ModeIndex == 2 && h.ModeCount == 3 && h.ModeLevel == 1.25 && h.Mean == 1.0
+                && Math.Abs(h.StdDev - Math.Sqrt(0.3125)) < 1e-15
+                && h.MedianLevel == 1.25 && h.TotalCount == 6,
+                "histogram: [0,0,1,1,1,2] x 4 bins -> counts [2,0,3,1], mode bin 2 @ level 1.25, mean 1.0, sigma sqrt(0.3125), median 1.25 (all from the bins)");
+
+            WaveHistogram flatHist = WaveHistogram.Build(new double[] { 1.0, 1.0, 1.0 }, 8);
+            bool flatCounts = flatHist.Counts[0] == 3;
+            for (int k = 1; k < 8; k++)
+            {
+                if (flatHist.Counts[k] != 0) flatCounts = false;
+            }
+            SelfTest.Check(flatCounts && flatHist.BinWidth == 0.0 && flatHist.ModeLevel == 1.0
+                && flatHist.Mean == 1.0 && flatHist.StdDev == 0.0 && flatHist.TotalCount == 3,
+                "histogram: a flat signal is ONE bar - all counts in bin 0, width 0, mode level = mean = 1.0, sigma 0, total 3 (no exception, no invented bins)");
+
+            WaveHistogram hv = WaveHistogram.Build(demo, 32);
+            SelfTest.Check(hv.Low == 0.0 && hv.High == 1.0 && hv.TotalCount == 1120
+                && hv.ModeIndex == 31 && hv.ModeLevel == 31.5 / 32.0
+                && hv.Counts[0] == 20 && hv.Counts[31] >= 500,
+                "histogram vertical: the demo over 32 bins - span [0,1], total == 1120 (the LAST bin includes max), the mode is bin 31 (the 1.0 plateau), v=0.0 appears exactly once per cycle start");
+
+            // horizontal: the per-cycle periods via DeepMeasure (R164's engine feeding R168's)
+            DeepMeasureResult deep = DeepMeasure.Analyze(demo, Fs);
+            var periods = new List<double>();
+            foreach (DeepCycle cycle in deep.Cycles)
+            {
+                periods.Add(cycle.PeriodSeconds);
+            }
+            WaveHistogram hh = WaveHistogram.Build(periods.ToArray(), 16);
+            double bw = (64.0 / Fs - 48.0 / Fs) / 16.0;
+            double c0 = 48.0 / Fs + 0.5 * bw;
+            double c15 = 48.0 / Fs + 15.5 * bw;
+            double expMean = (10 * c0 + 9 * c15) / 19.0;
+            double expVar = (10 * (c0 - expMean) * (c0 - expMean)
+                + 9 * (c15 - expMean) * (c15 - expMean)) / 19.0;
+            SelfTest.Check(deep.CycleCount == 19 && hh.TotalCount == 19
+                && Math.Abs(hh.Mean - expMean) < 1e-15
+                && Math.Abs(hh.StdDev - Math.Sqrt(expVar)) < 1e-15
+                && hh.Low == 48.0 / Fs && hh.High == 64.0 / Fs
+                && hh.Counts[0] == 10 && hh.Counts[15] == 9,
+                "histogram horizontal: the per-cycle periods via DeepMeasure (19 complete cycles, 10 short + 9 long) - the bins see the 48/64 jitter; stats from bin centers (mean 1056.5/19 samples)");
+
+            double[] nanValues = { 1.0, double.NaN, 2.0 };
+            double[] infValues = { 1.0, double.PositiveInfinity, 2.0 };
+            int histRefusals = 0;
+            TryDelegate(new Action(delegate { WaveHistogram.Build(new double[0], 4); }), ref histRefusals);
+            TryDelegate(new Action(delegate { WaveHistogram.Build(new double[] { 1.0, 2.0 }, 1); }), ref histRefusals);
+            TryDelegate(new Action(delegate { WaveHistogram.Build(new double[] { 1.0, 2.0 }, 0); }), ref histRefusals);
+            TryDelegate(new Action(delegate { WaveHistogram.Build(nanValues, 4); }), ref histRefusals);
+            TryDelegate(new Action(delegate { WaveHistogram.Build(infValues, 4); }), ref histRefusals);
+            TryDelegate(new Action(delegate { h.PercentileLevel(0.0); }), ref histRefusals);
+            TryDelegate(new Action(delegate { h.PercentileLevel(1.5); }), ref histRefusals);
+            SelfTest.Check(histRefusals == 7,
+                "histogram guards: empty values / 1 bin / 0 bins / a NaN or infinite value all refused; percentile p outside (0,1] refused");
+
+            // ---- S6: MeasurementLog ---------------------------------------
+            var log = new MeasurementLog();
+            log.Add(0.0, "Rise", 8.0 / Fs, null, 0.0003);       // OK
+            log.Add(0.0, "Duty", 0.5, 0.5, 0.5);                 // OK - boundary INCLUSIVE
+            log.Add(1.25, "Vmax, corner", 1.62, null, 1.0);      // ALARM (also comma in label)
+            SelfTest.Check(log.Entries.Count == 3 && log.Alarms().Count == 1
+                && log.Alarms()[0].Label == "Vmax, corner"
+                && log.Entries[0].InLimits && log.Entries[1].InLimits && !log.Entries[2].InLimits,
+                "log: three entries, the boundary-inclusive limit rule, exactly one alarm - the alarms feed keeps order");
+
+            string csv = log.ToCsv();
+            string expectedCsv = "index,time_s,label,value,min_limit,max_limit,verdict\n"
+                + "0,0,Rise," + (8.0 / Fs).ToString("0.######", CultureInfo.InvariantCulture) + ",,0.0003,OK\n"
+                + "1,0,Duty,0.5,0.5,0.5,OK\n"
+                + "2,1.25,\"Vmax, corner\",1.62,,1,ALARM\n";
+            SelfTest.Check(csv == expectedCsv,
+                "log CSV: the exact file format - header, trimmed 6-decimal invariant numbers, empty limit fields, OK/ALARM verdict, comma labels quoted");
+
+            int logRefusals = 0;
+            TryDelegate(new Action(delegate { log.Add(0.0, "  ", 1.0, null, null); }), ref logRefusals);
+            TryDelegate(new Action(delegate { log.Add(0.0, "X", double.NaN, null, null); }), ref logRefusals);
+            TryDelegate(new Action(delegate { log.Add(double.NaN, "X", 1.0, null, null); }), ref logRefusals);
+            TryDelegate(new Action(delegate { log.Add(0.0, "X", double.PositiveInfinity, null, null); }), ref logRefusals);
+            SelfTest.Check(logRefusals == 4,
+                "log guards: blank label / NaN value / NaN time / infinite value all refused");
         }
 
         private static void TryDelegate(Action action, ref int refusals)

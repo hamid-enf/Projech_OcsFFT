@@ -1,0 +1,199 @@
+﻿<!-- =====================================================================
+     Enf.OcsFFT · App / Views / MeasurementSuiteWindow.xaml
+     ·····································································
+     R168 (Epoch 4.7, gaps S4+S5+S6): THE MEASUREMENT SUITE — the scope
+     measurement bench. One window, three panels, one engine:
+
+       · Thresholds (S4): relative %-of-amplitude (the 10/50/90 default)
+         or absolute volts — and the measurements (rise/fall/widths/duty)
+         are computed THROUGH that set, so changing the thresholds
+         changes the numbers (a measurement engine, not a settings page).
+       · Histograms (S5): the vertical distribution of the samples and
+         the horizontal distribution of the per-cycle periods (via
+         DeepMeasure) — one WaveHistogram engine, both directions, all
+         stats from the bins.
+       · Logging (S6): log the current measurements with limits, the
+         alarms feed lists every out-of-limits entry, Save CSV writes
+         the honest file format.
+
+     The demo is the alternating-period trapezoid (48/64 samples) — the
+     switching-regulator jitter the horizontal histogram exists to show.
+     ===================================================================== -->
+<Window x:Class="Enf.OcsFFT.App.Views.MeasurementSuiteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="Measurement Suite — thresholds · histograms · logging"
+        Width="1020" Height="760"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="150" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- the capture bar -->
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Samples:" VerticalAlignment="Center" />
+            <TextBox x:Name="DepthBox" Grid.Column="1" Width="90" Margin="6,0,0,0" Text="1120" />
+            <Button x:Name="CaptureButton" Grid.Column="2" Content="Capture (demo)" MinWidth="110" Margin="8,0,0,0" Click="OnCapture" />
+            <TextBlock x:Name="StatusText" Grid.Column="3" VerticalAlignment="Center" Margin="12,0,0,0"
+                       Foreground="{DynamicResource Brush.TextDim}" Text="no capture yet — Capture loads the alternating-period demo (48/64 samples, 10-sample ramps)" />
+        </Grid>
+
+        <!-- the waveform under measurement -->
+        <charting:SimpleLineChart x:Name="WaveChart" Grid.Row="1" MinHeight="120" />
+
+        <!-- thresholds + the thresholded measurements -->
+        <Grid Grid.Row="2" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <GroupBox Header="Thresholds (S4) — what the measurements use">
+                <Grid Margin="6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Mode:" VerticalAlignment="Center" />
+                        <ComboBox x:Name="ModeBox" Grid.Column="1" Width="110" Margin="6,0,0,0" SelectedIndex="0">
+                            <ComboBoxItem Content="Relative %" />
+                            <ComboBoxItem Content="Absolute V" />
+                        </ComboBox>
+                        <TextBlock Grid.Column="2" Text="Low:" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        <TextBox x:Name="LowBox" Grid.Column="3" Width="56" Margin="4,0,0,0" Text="10" />
+                        <TextBlock Grid.Column="4" Text="Mid:" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBox x:Name="MidBox" Grid.Column="5" Width="56" Margin="4,0,0,0" Text="50" />
+                        <TextBlock Grid.Column="6" Text="High:" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBox x:Name="HighBox" Grid.Column="7" Width="56" Margin="4,0,0,0" Text="90" />
+                    </Grid>
+                    <Grid Grid.Row="1" Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Content="Apply thresholds" MinWidth="120" Click="OnApplyThresholds" />
+                        <TextBlock x:Name="LevelsText" Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text="levels: —" />
+                    </Grid>
+                </Grid>
+            </GroupBox>
+            <GroupBox Grid.Column="2" Header="Thresholded measurements (the first complete edge/cycle, honestly NaN when absent)">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="24" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Rise:" VerticalAlignment="Center" />
+                    <TextBlock x:Name="RiseText" Grid.Column="1" Margin="8,0,0,0" Text="—" />
+                    <TextBlock Grid.Column="3" Text="Width +:" VerticalAlignment="Center" />
+                    <TextBlock x:Name="PosWidthText" Grid.Column="4" Margin="8,0,0,0" Text="—" />
+                    <TextBlock Grid.Row="1" Text="Fall:" VerticalAlignment="Center" />
+                    <TextBlock x:Name="FallText" Grid.Row="1" Grid.Column="1" Margin="8,0,0,0" Text="—" />
+                    <TextBlock Grid.Row="1" Grid.Column="3" Text="Width −:" VerticalAlignment="Center" />
+                    <TextBlock x:Name="NegWidthText" Grid.Row="1" Grid.Column="4" Margin="8,0,0,0" Text="—" />
+                    <TextBlock Grid.Row="2" Text="Duty:" VerticalAlignment="Center" />
+                    <TextBlock x:Name="DutyText" Grid.Row="2" Grid.Column="1" Margin="8,0,0,0" Text="—" />
+                </Grid>
+            </GroupBox>
+        </Grid>
+
+        <!-- the histograms -->
+        <Grid Grid.Row="3" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <GroupBox Header="Vertical histogram (S5) — sample distribution">
+                <Grid Margin="6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                        <Canvas x:Name="VerticalCanvas" SizeChanged="OnCanvasSizeChanged" />
+                    </Border>
+                    <TextBlock x:Name="VerticalStatsText" Grid.Row="1" Margin="0,6,0,0"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="—" />
+                </Grid>
+            </GroupBox>
+            <GroupBox Grid.Column="2" Header="Horizontal histogram (S5) — per-cycle period distribution (DeepMeasure)">
+                <Grid Margin="6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                        <Canvas x:Name="HorizontalCanvas" SizeChanged="OnCanvasSizeChanged" />
+                    </Border>
+                    <TextBlock x:Name="HorizontalStatsText" Grid.Row="1" Margin="0,6,0,0"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="—" />
+                </Grid>
+            </GroupBox>
+        </Grid>
+
+        <!-- the log + alarms feed -->
+        <GroupBox Grid.Row="4" Header="Measurement log (S6) — log with limits, the alarms feed, save the CSV" Margin="0,8,0,0">
+            <Grid Margin="6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Limits — min:" VerticalAlignment="Center" />
+                    <TextBox x:Name="MinLimitBox" Grid.Column="1" Width="90" Margin="6,0,0,0" />
+                    <TextBlock Grid.Column="2" Text="max:" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    <TextBox x:Name="MaxLimitBox" Grid.Column="3" Width="90" Margin="6,0,0,0" />
+                    <Button Grid.Column="4" Content="Log measurements" MinWidth="120" Margin="12,0,0,0" Click="OnLog" />
+                    <Button Grid.Column="5" Content="Save CSV…" MinWidth="96" Margin="8,0,0,0" Click="OnSaveCsv" />
+                    <TextBlock x:Name="LogCountText" Grid.Column="6" VerticalAlignment="Center" Margin="12,0,0,0"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="0 entries · 0 alarms" />
+                </Grid>
+                <ListBox x:Name="AlarmsList" Grid.Row="1" Height="86" Margin="0,6,0,0" />
+            </Grid>
+        </GroupBox>
+    </Grid>
+</Window>

@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.245 — 2026-09-24 — "R168: the thresholds are the engine"
+
+**ENF's machine:** green **1945/0** on R167 — the R167 chain closed first-try (exactly 1933 + 12). "اکی ادامه" — R168.
+
+**R168 (S4+S5+S6) — the measurement suite.** Three scan gaps in one round, one file (`Signals/MeasurementSuite.cs`, five cohesive pieces): **S4** ThresholdSet as a TYPE (Relative 10/50/90 percent-of-the-measured-window or Absolute volts; finite, ordered, 0..100 for relative; the degenerate flat span allowed → honest NaN downstream) + ThresholdMath where the user's set IS the measurement engine — rise/fall/widths/duty recomputed through it. The crossing rules pinned to the EdgeTrigger convention (an at-level sample is HIGH): rising x[i-1] < L <= x[i], falling x[i-1] >= L > x[i], linear interpolation; rise = first rising-hi minus the LAST rising-lo before it (same step allowed); a missing crossing is an honest NaN, never a borrowed one. The demo goldens: rise = fall = EXACTLY 8 samples at 10/50/90, 2.0 at absolute 0.4/0.5/0.6; widths 38/10, duty 38/48 — all hand-derivable from the trapezoid. **S5** WaveHistogram — one engine, both directions (vertical = the samples, horizontal = the per-cycle periods DeepMeasure extracts): half-open bins except the last includes max (total == N always), a flat signal is one bar, stats FROM THE BINS (mode/mean/σ/percentile at bin centers). **S6** MeasurementLog — boundary-inclusive limits, the alarms feed, ToCsv with the exact honest format (quoted labels included). UI: `Views/MeasurementSuiteWindow.xaml` — waveform, thresholds panel (apply → the numbers move), two bar-canvases with stats, log row + alarms + Save CSV; catalogue 19 -> 20.
+
+**Mirror-first, 21/21 — after SIX golden corrections.** The mirror's own first run failed 15/21 and every failure was MY golden/fixture error, not the engine design: a cycle-start arithmetic slip (160, not 176), a hand-derivation error that invented a rise/fall "asymmetry" (fall 2.5 — the interpolated left bracket lands exactly ON the at-level sample: 2.0, symmetric), a "flat" fixture that was actually a ramp, bin-center-vs-raw-value stats confusion in the horizontal pin, and a duty fixture outside its own limits. Plus one structural catch BEFORE any C#: the crossing chains must link by STEP INDEX, not int(t) — the demo's integer crossing times hid the hazard. This is the mirror discipline working exactly as designed (R167 was zero-catch; R168 was six-catch — both beats writing the C# first).
+
+**Two sandbox traps this round (both self-caught, both now rules):** (a) **parallel edit_file calls to the SAME file race** — two edits in one block, the last writer wins, the loser's change silently vanishes (hit TWICE: MainWindow.xaml.cs handler, Workbench.cs id constant — both caught by the battery's own XAML-handler check and a grep). Never place two edits to one file in one parallel block; verify multi-edit files with grep after. (b) edit_file **strips the UTF-8 BOM** every time — BOM restoration is now the LAST step before the battery, run as a scripted audit over every changed file (catch #19 generalised).
+
+**Battery:** mirror_r168 21/21 · static_checks 39/39 (after the BOM+handler fixes) · struct_scan **200** (+2) · verify71 green (tag -> R168) · check count **1780** (expected **1966/0**).
+
+**Next session should**
+1. R169 — the digital pattern output (G12, the 2.6 bridge rehearsal), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue (20) before growing the registry.
+
+---
+
 ## Session 3.239 — 2026-09-24 — "R164 firmware: the dashboard needs a talker"
 
 **ENF's machine:** green **1899/0** on R164 — the arithmetic closed (1880 + 19). Then the question: "can I send these frames myself from an ESP32?" — yes: the dashboard listens on the connected port's RX stream; any device that PRINTS `name=value` lines drives it.
