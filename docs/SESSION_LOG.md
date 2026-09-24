@@ -3736,7 +3736,7 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ## Session 3.265 — 2026-09-24 — "R178a: the ternary that could not type"
 
-**ENF's machine:** CS8957 at ScriptLabWindow.xaml.cs:93 — the run continuation's fault path folded a null guard into a ternary with a string TRUE branch and the AggregateException OBJECT as the FALSE branch; C# 7.3 finds no common type (CS0173 on the older compilers), the App did not compile. Single error, single root — the whole rest of R178 reviewed clean by eye (the sandbox has no compiler; the review is the only local layer).
+**ENF's machine (confirmed):** CS8957 at ScriptLabWindow.xaml.cs:93 → after the flat-unwrap fix, **2057/0** — the expected count first try. R178 stands delivered and machine-tested (the Script Lab's seven REAL compiles all ran green on ENF's box). Catch #33 closed; the round's run-catch ledger reads a single catch, one permanent guard (#46). The run continuation's fault path had folded a null guard into a ternary with a string TRUE branch and the AggregateException OBJECT as the FALSE branch; C# 7.3 finds no common type (CS0173 on the older compilers), the App did not compile. Single error, single root — the whole rest of R178 reviewed clean by eye (the sandbox has no compiler; the review is the only local layer).
 
 **The fix (flat, per the standing 'simple patch, not a conditional' lesson):** a faulted Task ALWAYS carries a non-null Exception whose InnerException is the real fault (the Task invariant) — `task.Exception.InnerException.Message`, no conditional, no dead null guard. The comment in the window documents the invariant so nobody re-adds the guard.
 
