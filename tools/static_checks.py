@@ -1735,6 +1735,146 @@ def check_duplicate_fields():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# 41. test-class helper invocations resolve in their own class (R175a CS0103)
+# ---------------------------------------------------------------------------
+# R175a run catch: SendExpectTests called TryDelegate - a PRIVATE helper of
+# the sibling S1CompletionTests (the file's convention is one private copy
+# per test class) - CS0103 x9 on ENF's machine, invisible to every
+# sandbox check (no compiler). Every BARE invocation inside an
+# 'internal static class ...Tests' block of SelfTestCases.cs must resolve
+# to a method declared in the SAME class, or be a C# keyword / a
+# constructor (new-prefixed) / an attribute argument ([-prefixed).
+_CSHARP_KEYWORD_CALLS = frozenset((
+    "if", "while", "for", "foreach", "switch", "using", "lock", "fixed",
+    "checked", "unchecked", "nameof", "typeof", "sizeof", "default",
+    "new", "base", "this", "delegate", "return", "catch", "throw",
+    # BCL statics that are legitimately invoked bare inside a class body
+    "Equals",           # object.Equals(a, b)
+    "ReferenceEquals",  # object.ReferenceEquals(a, b)
+))
+
+
+def _strip_keep_positions(text):
+    """Comments/strings -> spaces, SAME LENGTH (line numbers stay true)."""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if c == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+        elif c == "/" and nxt == "*":
+            while i < n:
+                if text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                    break
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+        elif c == "@" and nxt == chr(34):
+            i += 2
+            while i < n:
+                if text[i] == chr(34) and i + 1 < n and text[i + 1] == chr(34):
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                    continue
+                if text[i] == chr(34):
+                    out[i] = " "
+                    i += 1
+                    break
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+        elif c == chr(34):
+            i += 1
+            while i < n:
+                ch = text[i]
+                if ch == "\\" and i + 1 < n:
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                    continue
+                if ch == chr(34):
+                    out[i] = " "
+                    i += 1
+                    break
+                if ch != "\n":
+                    out[i] = " "
+                i += 1
+        elif c == "'":
+            out[i] = " "
+            i += 1
+            while i < n and text[i] != "'":
+                if text[i] == "\\" and i + 1 < n:
+                    out[i] = " "
+                    i += 1
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+            if i < n:
+                out[i] = " "
+                i += 1
+        else:
+            i += 1
+    return "".join(out)
+
+
+def check_test_class_helpers():
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                        "SelfTestCases.cs")
+    code = read_text(path).decode("utf-8-sig")
+    stripped = _strip_keep_positions(code)
+    problems = []
+    for m in re.finditer(r"\binternal\s+static\s+class\s+(\w+)", stripped):
+        open_brace = stripped.find("{", m.end())
+        if open_brace < 0:
+            continue
+        depth, i = 0, open_brace
+        while i < len(stripped):
+            if stripped[i] == "{":
+                depth += 1
+            elif stripped[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        body = stripped[open_brace:i + 1]
+        # method declarations (return types may contain spaces inside
+        # generics - 'Dictionary<string, object> ReadParams('), nested
+        # type names, and constructor declarations (no return type).
+        declared = set(re.findall(
+            r"\b(?:public|private|internal|protected)\s+(?:static\s+)?"
+            r"[\w<>\[\],\.\?\s]+?(\w+)\s*\(", body))
+        declared |= set(re.findall(r"\b(?:class|struct)\s+(\w+)", body))
+        declared |= set(re.findall(
+            r"\b(?:public|private|internal|protected)\s+(?:static\s+)?"
+            r"(\w+)\s*\(", body))
+        for call in re.finditer(r"(?<![\w.])((?:new\s+)?[A-Za-z_]\w*)\s*\(", body):
+            token = call.group(1)
+            if token.startswith("new "):
+                continue   # a constructor call
+            # locals/lambdas/fields follow the camelCase convention -
+            # helper methods are PascalCase (R110)
+            if not token[0].isupper():
+                continue
+            if token in _CSHARP_KEYWORD_CALLS or token in declared:
+                continue
+            # an attribute argument? skip [-prefixed uses
+            before = stripped[:open_brace + call.start()].rstrip()
+            if before.endswith("["):
+                continue
+            line = stripped.count("\n", 0, open_brace + call.start()) + 1
+            problems.append(
+                "SelfTestCases.cs:%d: '%s' is invoked bare inside the test "
+                "class %s but not declared there - a private helper of a "
+                "SIBLING class? (R175a CS0103)"
+                % (line, token, m.group(1)))
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -1776,6 +1916,7 @@ CHECKS = [
     ("no local name collisions inside a switch block (R163b)", check_switch_local_collisions),
     ("declaration types are not repo-name mashups (R165a)", check_type_mashups),
     ("no duplicate field declarations in a type (R170a CS0102)", check_duplicate_fields),
+    ("test-class helper invocations resolve in their own class (R175a CS0103)", check_test_class_helpers),
 ]
 
 

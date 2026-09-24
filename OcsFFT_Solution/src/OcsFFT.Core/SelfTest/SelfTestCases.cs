@@ -17304,6 +17304,18 @@ VAL_ 300 Bbb 0 ""x"" ;
             }
         }
 
+        private static void TryDelegate(Action action, ref int refusals)
+        {
+            try
+            {
+                action();
+            }
+            catch
+            {
+                refusals++;
+            }
+        }
+
         internal static void Run()
         {
             // ---- the payload composition (the C1 AppendTo contract) ----

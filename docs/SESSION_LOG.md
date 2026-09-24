@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.257 — 2026-09-24 — "R175a: the helper that was not there"
+
+**ENF's machine:** the R175 build failed — CS0103 x9 (TryDelegate does not exist) plus the familiar CS0006/MC3074 cascade. Root cause: MY R175 test class called TryDelegate, the private per-class helper convention (S1CompletionTests got its copy in R170); SendExpectTests never got its own. The fix is the missing eight lines — plus a guard.
+
+**Catch #28 — the second compiler-only guard:** static check #41, 'test-class helper invocations resolve in their own class'. Every bare PascalCase invocation inside a SelfTestCases.cs test class must be declared in that same class (methods with spaced-generic return types, nested types, constructors all collected; keywords, new-prefixed ctors, attribute arguments and the bare BCL statics whitelisted; camelCase locals skipped — the R110 convention doing real work). Verified both ways: a planted bogus call is flagged with file/line/class, the clean tree passes. The three false-positive classes met while calibrating were each a real parsing lesson (spaced generics, ctor declarations, local delegates).
+
+**Battery:** mirror_r175 12/12 · static_checks **41/41** (the new guard) · struct_scan 204 · verify71 green (tag -> R175a). Check sites unchanged 1842, expected **2029/0**.
+
+**Next session should**
+1. ENF rebuilds and reports the self-test (expected 2029/0) — then the parked tail (C4 XMODEM, S7 video triggers, S8 eye/TIE) or a fresh state scan, ENF's call.
+
+---
+
 ## Session 3.256 — 2026-09-24 — "R175: the C-row closes"
 
 **ENF's machine:** 2017/0 confirmed — "اکی ادامه". The pre-round scan found the C-row stale like the F-row: C1 shipped in R161, C2 in R164; the remainder was C3's expect logic (the scan: "our YAML sequences are the honest 80%").
