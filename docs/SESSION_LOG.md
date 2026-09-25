@@ -3734,6 +3734,26 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.286 — 2026-09-25 — "R189: the exotic tail ends — and the hollow-file scare"
+
+**ENF's machine: green 2174/0 on R188** — "ادامه" — wave 2 per the announced queue: DMX512 + JTAG (the family 13 → 15).
+
+**R189 — the decoder exotic tail, wave 2.** The mirror-first rule earned its keep AGAIN — not by catching a design bug this time (wave 1's NEC repeat-merge was that), but by its own fixture lessons becoming the C#'s contract: the Capture→Shift ENTER edge shifts NO bit (the capture register clocks on entry — the first bit waits for the next edge), and the EXIT edge shifts the LAST one (the shift row spans first shift edge through exit). Two fixtures died on exactly that before the rule was pinned. The other fixture lessons: every JTAG fixture must open with 5×TMS=1 (the engine rightly starts UNKNOWN mid-stream); after the exit edge TMS=0 walks into Pause-DR, and the pause split must produce two rows whose bits never mix; a clock period under 4 samples trips the rate guard, so fixtures clock 2+2 samples; a fixture sitting exactly ON a tolerance boundary false-passes — test inside the window.
+
+**The engines:** DMX512 on one lane — BREAK ≥ 88 µs and MAB ≥ 8 µs are TIME thresholds (independent of the baud: no 8N2 byte can fake a break, and the nonstandard LED-pixel bauds keep the box); frames = start code + 0..512 slots at 8N2 centre-sampled; the next BREAK ends the frame; slot 513 refused LOUDLY ("the DMX universe is 512") with the error row AFTER the 512 slots, chronologically; a stop bit low aborts by slot name; a cut mid-slot invents nothing. JTAG on TCK+TMS(+TDI/TDO) — the 16-state TAP sampled on rising edges, mid-stream starts resync on 5 consecutive TMS=1 (counted, one row), "TAP reset" on entry only, one row per shift window (bits LSB-first, hex padded to the bit count, TDI/TDO each reported when mapped — TDI preferred in the annotation when both are), the rate guard and the same-lane guard both refusing loudly.
+
+**The scare that became check #52:** the twelfth sandbox reset struck again — this time it restored the two UNTRACKED engine files as ZERO-BYTE shells (BOM only). The static suite — no compiler here — passed 51/51 past the hollow files; the counter too (it counts Check( calls in the TEST file). What caught it: a file-size look while confirming the engines before writing the manual card — `DmxDecoder.cs` and `JtagDecoder.cs` were 3 bytes each, while the r189_recovery backup held the real 288+305 lines. Restored from the backup (with BOM), the demo streams re-simulated through the mirror's twin engines (9 DMX rows, 3 JTAG rows — the exact card expectations), and static check #52 added: "no hollow source files" — every .cs under src/ must declare a type or namespace, nothing may be an empty shell; negative-tested (a planted hollow .cs fails it). The near-miss lesson is now structural: untracked-file content does not survive a sandbox reset even when the files themselves come back, and hollowness is invisible to static checks unless you check for it.
+
+**UI:** the LA decoder combo +2 (DMX = the data lane + its baud box, default 250000; JTAG = TCK on the selected lane, TMS/TDI/TDO on +1/+2/+3, gated by the lane catalogue), two demo sources (a real spec-rate DMX frame — 100 µs break, 12 µs MAB, SC 0x00, an 8-slot chase with slot 1 = 255; a full TAP session — the reset burst, IR 0x02 = the IDCODE instruction, a 32-bit DR whose TDO is the arm-marker 0x149511C3), the hint line updated. The exact demo decodes were verified through the mirror engines BEFORE the card was written: DMX = `SC 0x00 · 8 slots` + slots 1..8; JTAG = `resynced after 5 clock(s) of unknown state` + `IR shift: 8 bits, TDI 0x02 · TDO 0xFF` + `DR shift: 32 bits, TDI 0xFFFFFFFF · TDO 0x149511C3`.
+
+**Battery:** static_checks 52/52 (#52 new) · struct_scan 225 (+2) · mirror_r189 18/18 · verify71 green (tag R189) · counter run BEFORE announcement: DecoderTail2Tests = 14 checks, expected **2188/0** (2174 + 14). One real test bug caught in this pass: JtagWords built the clock's HIGH phase with `0x8 |` — bit 3 is TDO, bit 0 is TCK — so the clock never rose and every JTAG check would have zeroed; fixed to `1 |` before the first run (the session-memory bug list earned its keep).
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected **2188/0** — then the R189 card (docs/MANUAL_TESTS.md, 7 numbered steps; steps 3 and 7 are the visible decodes).
+2. ENF chooses the next epoch — licensing/release hardening, transports 2.6, or a redirect (the decoder tail is CLOSED at 15).
+
+---
+
 ## Session 3.285 — 2026-09-25 — "R188: the exotic tail speaks"
 
 **ENF's machine: green 2159/0 on R186** and the scan's question answered: **(a) the decoder tail** — the appetite row. "ادامه" — R188.

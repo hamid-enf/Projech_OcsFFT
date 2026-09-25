@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R188 · 2026-09-25 · the exotic tail speaks: PS/2 keyboards and NEC remotes join the LA";
+        public const string Tag = "R189 · 2026-09-25 · the exotic tail ends: DMX512 lighting and the JTAG TAP join the LA";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";

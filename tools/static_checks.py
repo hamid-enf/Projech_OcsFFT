@@ -2920,6 +2920,31 @@ def check_no_control_chars_in_sources():
                     break   # one report per line is plenty
     return problems
 
+def check_no_hollow_sources():
+    """R189a (the near-miss): the twelfth sandbox reset restored two
+    untracked engine files as ZERO-BYTE shells - a .cs holding nothing
+    but the BOM. This suite is static, not a compiler, so all 51 checks
+    sailed past the hollow files; a wc -l look caught them only because
+    the recovery backup sat next door (a rebuild on ENF's machine would
+    have died on the missing DmxDecoder class, with the round already
+    announced). A source file that declares nothing is rot: every .cs
+    under src/ must declare a type or a namespace, and no source file
+    may be an empty shell."""
+    problems = []
+    for path in iter_files("OcsFFT_Solution", {".cs", ".xaml", ".csproj"}):
+        data = read_text(path)
+        rel = os.path.relpath(path, SOLUTION)
+        if len(data.strip()) < 10:
+            problems.append("%s: a hollow file (no content)" % rel)
+            continue
+        parts = rel.replace("\\", "/").split("/")
+        if path.endswith(".cs") and parts and parts[0] == "src":
+            body = data.decode("utf-8-sig", "replace")
+            if not re.search(r"\b(class|struct|interface|enum|namespace)\s",
+                             body):
+                problems.append("%s: no type or namespace declaration" % rel)
+    return problems
+
 
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
@@ -2973,6 +2998,7 @@ CHECKS = [
     ("a sentinel-index call is never a whole if/while condition (R180a CS0029)", check_sentinel_calls_in_bool_context),
     ("a bare-key handler guards the text-entry focus (R181)", check_bare_key_handlers_guard_focus),
     ("no control characters in sources (R185a: the backspaced word boundary)", check_no_control_chars_in_sources),
+    ("no hollow source files (R189a: the zero-byte engine shells)", check_no_hollow_sources),
 ]
 
 

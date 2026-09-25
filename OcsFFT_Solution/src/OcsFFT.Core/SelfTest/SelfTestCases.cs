@@ -18810,6 +18810,403 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R189: THE DECODER EXOTIC TAIL, WAVE 2 — DMX512 + JTAG. Mirror:
+    // mirror_r189.py, 18/18 pins green BEFORE this transcription (the
+    // R96/R100b rule). The mirror's own first runs caught the DMX row
+    // ORDER (errors must land AFTER the frame and its slots -
+    // chronological) and pinned the JTAG ENTER-edge convention (the
+    // Capture->Shift edge clocks the capture register, not the shift:
+    // the first shifted bit is on the NEXT edge; the EXIT edge shifts
+    // the last bit). This round also survived the 12th sandbox reset:
+    // the checkout returned to the base commit mid-round; the pushed
+    // branch restored everything in one fetch, and the two unwritten-
+    // to-git engine files were the only survivors to carry forward.
+    // ====================================================================
+    internal static class DecoderTail2Tests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Decoder tail wave 2 - DMX512 + JTAG (R189)");
+            const double fs = 1000000.0;
+            const int lanes = 16;
+
+            // ---- DMX512 --------------------------------------------------
+            var dmx = new DmxDecoder();
+            var segs = new List<int[]>();
+            AppendDmxFrame(segs, 0x00, new[] { 255, 128, 0 });
+            DecoderResult frame = dmx.Decode(
+                new LogicCapture(DmxWords(segs), fs, lanes), DmxConfig("250000"));
+            SelfTest.Check(frame.Error == null && frame.Rows.Count == 4
+                && frame.Rows[0].Kind == "dmx-frame"
+                && frame.Rows[0].Text == "SC 0x00 \u00b7 3 slots"
+                && Math.Abs(frame.Rows[0].StartSeconds - 200 / fs) < 1e-12
+                && frame.Rows[1].Text == "slot 1 = 255"
+                && frame.Rows[2].Text == "slot 2 = 128"
+                && frame.Rows[3].Text == "slot 3 = 0"
+                && Math.Abs(frame.Rows[1].StartSeconds - (200 + 100 + 12 + 44) / fs) < 1e-12
+                && Math.Abs(frame.Rows[1].EndSeconds - (200 + 100 + 12 + 44 + 44) / fs) < 1e-12
+                && frame.Annotations.Count == 1
+                && frame.Annotations[0].Label == "SC 0x00 \u00b7 3 slots",
+                "dmx: the small-universe golden - frame row + slot rows, spans at the byte's 11 bit-times (8N2), centre-sampled",
+                frame.Error ?? ("" + frame.Rows.Count));
+
+            var code = new List<int[]>();
+            AppendDmxFrame(code, 0xCC, new[] { 17 });
+            DecoderResult config = dmx.Decode(
+                new LogicCapture(DmxWords(code), fs, lanes), DmxConfig("250000"));
+            SelfTest.Check(config.Error == null && config.Rows.Count == 2
+                && config.Rows[0].Text == "SC 0xCC \u00b7 1 slots"
+                && config.Rows[1].Text == "slot 1 = 17",
+                "dmx: a non-zero start code shows itself (config frames are data too)",
+                config.Error ?? ("" + config.Rows.Count));
+
+            var two = new List<int[]>();
+            AppendDmxFrame(two, 0x00, new[] { 1, 2 });
+            AppendDmxFrame(two, 0x00, new[] { 3 });
+            DecoderResult twoFrames = dmx.Decode(
+                new LogicCapture(DmxWords(two), fs, lanes), DmxConfig("250000"));
+            SelfTest.Check(twoFrames.Error == null && twoFrames.Rows.Count == 5
+                && twoFrames.Rows[0].Kind == "dmx-frame"
+                && twoFrames.Rows[0].Text == "SC 0x00 \u00b7 2 slots"
+                && twoFrames.Rows[3].Kind == "dmx-frame"
+                && twoFrames.Rows[3].Text == "SC 0x00 \u00b7 1 slots",
+                "dmx: the next BREAK ends the frame - two frames, two frame rows",
+                twoFrames.Error ?? ("" + twoFrames.Rows.Count));
+
+            var big = new List<int[]>();
+            var chase = new int[513];
+            for (int k = 0; k < 513; k++) chase[k] = (k * 7) % 256;
+            AppendDmxFrame(big, 0x00, chase);
+            DecoderResult universe = dmx.Decode(
+                new LogicCapture(DmxWords(big), fs, lanes), DmxConfig("250000"));
+            SelfTest.Check(universe.Error == null && universe.Rows.Count == 514
+                && universe.Rows[0].Text == "SC 0x00 \u00b7 512 slots"
+                && universe.Rows[512].Kind == "dmx-slot"
+                && universe.Rows[512].Text == "slot 512 = 249"
+                && universe.Rows[513].Kind == "dmx-error"
+                && universe.Rows[513].Text == "slot 513 \u2014 the DMX universe is 512",
+                "dmx: slot 513 is refused LOUDLY and the frame keeps 512 - the error row lands AFTER the slots (chronological)",
+                universe.Error ?? ("" + universe.Rows.Count));
+
+            var broken = new List<int[]>();
+            broken.Add(new[] { 1, 200 });
+            broken.Add(new[] { 0, 100 });    // the break
+            broken.Add(new[] { 1, 12 });     // the MAB
+            AppendDmxSlot(broken, 0x00);     // the start code (good)
+            AppendDmxSlotRaw(broken, 0xFF, true);   // stop bits stripped
+            broken.Add(new[] { 0, 4 });      // a low where the stop must be
+            AppendDmxSlot(broken, 0x11);
+            DecoderResult stopLow = dmx.Decode(
+                new LogicCapture(DmxWords(broken), fs, lanes), DmxConfig("250000"));
+            SelfTest.Check(stopLow.Error == null && stopLow.Rows.Count == 2
+                && stopLow.Rows[0].Kind == "dmx-frame"
+                && stopLow.Rows[0].Text == "SC 0x00 \u00b7 0 slots"
+                && stopLow.Rows[1].Kind == "dmx-error"
+                && stopLow.Rows[1].Text == "slot 1: stop bit low",
+                "dmx: a stop bit read LOW aborts the frame loudly (named by slot)",
+                stopLow.Error ?? ("" + stopLow.Rows.Count));
+
+            var cutSegs = new List<int[]>();
+            AppendDmxFrame(cutSegs, 0x00, new[] { 9, 8, 7 });
+            uint[] dmxFull = DmxWords(cutSegs);
+            uint[] dmxCut = new uint[200 + 100 + 12 + 44 + 44 + 10];
+            Array.Copy(dmxFull, dmxCut, dmxCut.Length);
+            DecoderResult cut = dmx.Decode(
+                new LogicCapture(dmxCut, fs, lanes), DmxConfig("250000"));
+            SelfTest.Check(cut.Error == null && cut.Rows.Count == 2
+                && cut.Rows[0].Text == "SC 0x00 \u00b7 1 slots"
+                && cut.Rows[1].Text == "slot 1 = 9",
+                "dmx: a capture cut mid-slot never invents the slot",
+                cut.Error ?? ("" + cut.Rows.Count));
+
+            var shortMab = new List<int[]>();
+            shortMab.Add(new[] { 1, 200 });
+            shortMab.Add(new[] { 0, 100 });
+            shortMab.Add(new[] { 1, 4 });    // 4 samples < the 8 us MAB
+            AppendDmxSlot(shortMab, 0x00);
+            DecoderResult mab = dmx.Decode(
+                new LogicCapture(DmxWords(shortMab), fs, lanes), DmxConfig("250000"));
+            SelfTest.Check(mab.Error == null && mab.Rows.Count == 1
+                && mab.Rows[0].Kind == "dmx-error" && mab.Rows[0].Text == "MAB too short",
+                "dmx: a MAB shorter than 8 \u00b5s refuses the frame loudly",
+                mab.Error ?? ("" + mab.Rows.Count));
+
+            int dmxRefused = 0;
+            if (dmx.Decode(new LogicCapture(dmxFull, fs, lanes), DmxConfig("abc")).Error != null) dmxRefused++;
+            if (dmx.Decode(new LogicCapture(dmxFull, fs, lanes), DmxConfig("0")).Error != null) dmxRefused++;
+            if (dmx.Decode(new LogicCapture(dmxFull, fs, lanes), DmxConfig("-5")).Error != null) dmxRefused++;
+            if (dmx.Decode(new LogicCapture(dmxFull, fs, lanes), DmxConfig("600000")).Error != null) dmxRefused++;
+            SelfTest.Check(dmxRefused == 4,
+                "dmx: the refusals - garbage/zero/negative baud and a baud too high for the rate");
+
+            // ---- JTAG ---------------------------------------------------
+            var jtag = new JtagDecoder();
+            uint[] classic = JtagWords(TapEdgesIrDr(0x02, 8, -1, 32, 0x149511C3));
+            DecoderResult session = jtag.Decode(
+                new LogicCapture(classic, fs, lanes), JtagConfig());
+            SelfTest.Check(session.Error == null && session.Rows.Count == 3
+                && session.Rows[0].Kind == "jtag-resync"
+                && session.Rows[0].Text == "resynced after 5 clock(s) of unknown state"
+                && session.Rows[1].Kind == "jtag-ir"
+                && session.Rows[1].Text == "IR shift: 8 bits, TDI 0x02 \u00b7 TDO 0xFF"
+                && session.Rows[2].Kind == "jtag-dr"
+                && session.Rows[2].Text == "DR shift: 32 bits, TDI 0xFFFFFFFF \u00b7 TDO 0x149511C3"
+                && session.Annotations[0].Label == "IR 0x02"
+                && session.Annotations[1].Label == "DR 0xFFFFFFFF"
+                && Math.Abs(session.Rows[1].StartSeconds - (4 + 4 * 10 + 2) / fs) < 1e-12
+                && Math.Abs(session.Rows[1].EndSeconds - (4 + 4 * 17 + 2 + 1) / fs) < 1e-12,
+                "jtag: the classic session - resync on the reset burst, IR shift, DR shift, and the IR span runs first-shift-edge to EXIT edge",
+                session.Error ?? ("" + session.Rows.Count));
+
+            DecoderResult tdoOnly = jtag.Decode(
+                new LogicCapture(classic, fs, lanes), JtagConfigNoTdi());
+            SelfTest.Check(tdoOnly.Error == null && tdoOnly.Rows.Count == 3
+                && tdoOnly.Rows[1].Text == "IR shift: 8 bits, TDO 0xFF"
+                && tdoOnly.Rows[2].Text == "DR shift: 32 bits, TDO 0x149511C3"
+                && tdoOnly.Annotations[1].Label == "DR 0x149511C3",
+                "jtag: TDI unmapped - the shifts report TDO only (the label falls back to it)",
+                tdoOnly.Error ?? ("" + tdoOnly.Rows.Count));
+
+            var midStream = new List<int[]>();
+            midStream.Add(new[] { 0, 1, 1 });
+            midStream.Add(new[] { 1, 1, 1 });
+            midStream.Add(new[] { 0, 1, 1 });
+            midStream.Add(new[] { 1, 1, 1 });
+            midStream.Add(new[] { 1, 1, 1 });
+            midStream.Add(new[] { 1, 1, 1 });
+            midStream.Add(new[] { 1, 1, 1 });
+            midStream.Add(new[] { 1, 1, 1 });
+            foreach (int[] edge in TapEdgesIrDr(0x1, 4, 0x5, 4, 0xA)) midStream.Add(edge);
+            DecoderResult resync = jtag.Decode(
+                new LogicCapture(JtagWords(midStream), fs, lanes), JtagConfig());
+            SelfTest.Check(resync.Error == null && resync.Rows.Count == 3
+                && resync.Rows[0].Text == "resynced after 8 clock(s) of unknown state"
+                && resync.Rows[1].Text == "IR shift: 4 bits, TDI 0x1 \u00b7 TDO 0xF"
+                && resync.Rows[2].Text == "DR shift: 4 bits, TDI 0x5 \u00b7 TDO 0xA",
+                "jtag: a capture begun mid-stream resyncs on 5 consecutive TMS=1 - counted, one row, then decodes",
+                resync.Error ?? ("" + resync.Rows.Count));
+
+            var resetMid = new List<int[]>();
+            for (int i = 0; i < 5; i++) resetMid.Add(new[] { 1, 1, 1 });
+            resetMid.Add(new[] { 0, 1, 1 });   // idle
+            resetMid.Add(new[] { 1, 1, 1 });   // Select-DR
+            resetMid.Add(new[] { 1, 1, 1 });   // Select-IR
+            resetMid.Add(new[] { 1, 1, 1 });   // -> TLR: the reset row
+            resetMid.Add(new[] { 0, 1, 1 });   // idle
+            resetMid.Add(new[] { 1, 1, 1 });   // Select-DR
+            resetMid.Add(new[] { 0, 1, 1 });   // Capture-DR
+            resetMid.Add(new[] { 0, 1, 1 });   // -> Shift-DR (the ENTER edge)
+            resetMid.Add(new[] { 0, 1, 1 });   // bit 0
+            resetMid.Add(new[] { 1, 1, 1 });   // bit 1 + exit
+            resetMid.Add(new[] { 1, 1, 1 });   // Update-DR
+            resetMid.Add(new[] { 0, 1, 1 });   // idle
+            DecoderResult tapReset = jtag.Decode(
+                new LogicCapture(JtagWords(resetMid), fs, lanes), JtagConfig());
+            SelfTest.Check(tapReset.Error == null && tapReset.Rows.Count == 3
+                && tapReset.Rows[1].Kind == "jtag-reset"
+                && tapReset.Rows[1].Text == "TAP reset"
+                && tapReset.Rows[2].Kind == "jtag-dr"
+                && tapReset.Rows[2].Text == "DR shift: 2 bits, TDI 0x3 \u00b7 TDO 0x3",
+                "jtag: entering Test-Logic-Reset mid-stream (Select-IR + TMS=1) is its own row, once, on entry",
+                tapReset.Error ?? ("" + tapReset.Rows.Count));
+
+            var pause = new List<int[]>();
+            for (int i = 0; i < 5; i++) pause.Add(new[] { 1, 1, 1 });
+            pause.Add(new[] { 0, 1, 1 });   // idle
+            pause.Add(new[] { 1, 1, 1 });   // Select-DR
+            pause.Add(new[] { 0, 1, 1 });   // Capture-DR
+            pause.Add(new[] { 0, 1, 0 });   // -> Shift-DR (the ENTER edge)
+            pause.Add(new[] { 0, 0, 1 });   // bit 0 (TDI 0, TDO 1)
+            pause.Add(new[] { 1, 1, 1 });   // bit 1 (TDI 1, TDO 1) + exit
+            pause.Add(new[] { 0, 1, 1 });   // Exit1-DR -> Pause-DR
+            pause.Add(new[] { 1, 1, 1 });   // Pause-DR -> Exit2-DR
+            pause.Add(new[] { 0, 1, 1 });   // Exit2-DR -> Shift-DR (the re-enter)
+            pause.Add(new[] { 0, 1, 1 });   // bit 0
+            pause.Add(new[] { 0, 1, 0 });   // bit 1
+            pause.Add(new[] { 1, 0, 1 });   // bit 2 + exit
+            pause.Add(new[] { 1, 1, 1 });   // Update-DR
+            DecoderResult split = jtag.Decode(
+                new LogicCapture(JtagWords(pause), fs, lanes), JtagConfig());
+            SelfTest.Check(split.Error == null && split.Rows.Count == 3
+                && split.Rows[1].Text == "DR shift: 2 bits, TDI 0x2 \u00b7 TDO 0x3"
+                && split.Rows[2].Text == "DR shift: 3 bits, TDI 0x3 \u00b7 TDO 0x5",
+                "jtag: a pause splits the shift - two rows, bits never mixed",
+                split.Error ?? ("" + split.Rows.Count));
+
+            uint[] fastWords = new uint[100 + 6 * 3];
+            for (int i = 0; i < 100; i++) fastWords[i] = 1;
+            for (int bit = 0; bit < 6; bit++)
+            {
+                int baseIndex = 100 + bit * 3;
+                for (int i = 0; i < 2; i++) fastWords[baseIndex + i] = 0;
+                fastWords[baseIndex + 2] = 1;   // a 3-sample period
+            }
+            DecoderResult tooFast = jtag.Decode(
+                new LogicCapture(fastWords, fs, lanes), JtagConfig());
+            DecoderResult sameLane = jtag.Decode(
+                new LogicCapture(classic, fs, lanes), JtagConfigSameLane());
+            DecoderResult walkOnly = jtag.Decode(
+                new LogicCapture(classic, fs, lanes), JtagConfigWalkOnly());
+            SelfTest.Check(tooFast.Error != null && tooFast.Error.IndexOf("4+ needed") >= 0
+                && sameLane.Error != null && sameLane.Error.IndexOf("must differ") >= 0
+                && walkOnly.Error == null && walkOnly.Rows.Count == 3
+                && walkOnly.Rows[1].Text == "IR shift: 8 bits"
+                && walkOnly.Rows[2].Text == "DR shift: 32 bits",
+                "jtag: honesty - a TCK too fast for the rate, the clock and TMS on one lane, and no data lanes (the walk survives, the shifts report counts only)",
+                (tooFast.Error ?? "") + (sameLane.Error ?? "") + (walkOnly.Error ?? ""));
+        }
+
+        // ---- wire builders (the mirror's twins) -------------------------
+        private static DecoderConfig DmxConfig(string baud)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(DmxDecoder.DmxPin, 0);
+            config.SetOption(DmxDecoder.BaudOption, baud);
+            return config;
+        }
+
+        private static DecoderConfig JtagConfig()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(JtagDecoder.TckPin, 0);
+            config.MapPin(JtagDecoder.TmsPin, 1);
+            config.MapPin(JtagDecoder.TdiPin, 2);
+            config.MapPin(JtagDecoder.TdoPin, 3);
+            return config;
+        }
+
+        private static DecoderConfig JtagConfigNoTdi()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(JtagDecoder.TckPin, 0);
+            config.MapPin(JtagDecoder.TmsPin, 1);
+            config.MapPin(JtagDecoder.TdoPin, 3);
+            return config;
+        }
+
+        private static DecoderConfig JtagConfigSameLane()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(JtagDecoder.TckPin, 0);
+            config.MapPin(JtagDecoder.TmsPin, 0);
+            return config;
+        }
+
+        private static DecoderConfig JtagConfigWalkOnly()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(JtagDecoder.TckPin, 0);
+            config.MapPin(JtagDecoder.TmsPin, 1);
+            return config;
+        }
+
+        private static void AppendDmxSeg(List<int[]> segs, int level, int count)
+        {
+            segs.Add(new[] { level, count });
+        }
+
+        private static void AppendDmxSlot(List<int[]> segs, int value)
+        {
+            AppendDmxSlotRaw(segs, value, false);
+        }
+
+        private static void AppendDmxSlotRaw(List<int[]> segs, int value, bool stripStops)
+        {
+            AppendDmxSeg(segs, 0, 4);   // the start bit
+            for (int k = 0; k < 8; k++)
+            {
+                AppendDmxSeg(segs, (value >> k) & 1, 4);   // LSB first
+            }
+            if (!stripStops)
+            {
+                AppendDmxSeg(segs, 1, 8);   // TWO stop bits
+            }
+        }
+
+        private static void AppendDmxFrame(List<int[]> segs, int startCode, int[] slots)
+        {
+            AppendDmxSeg(segs, 1, 200);   // idle
+            AppendDmxSeg(segs, 0, 100);   // the break (>= 88 us)
+            AppendDmxSeg(segs, 1, 12);    // the MAB (>= 8 us)
+            AppendDmxSlot(segs, startCode);
+            for (int i = 0; i < slots.Length; i++)
+            {
+                AppendDmxSlot(segs, slots[i]);
+            }
+        }
+
+        private static uint[] DmxWords(List<int[]> segs)
+        {
+            int total = 0;
+            for (int i = 0; i < segs.Count; i++) total += segs[i][1];
+            var words = new uint[total];
+            int index = 0;
+            for (int i = 0; i < segs.Count; i++)
+            {
+                for (int c = 0; c < segs[i][1]; c++)
+                {
+                    if (segs[i][0] != 0) words[index] = 1;
+                    index++;
+                }
+            }
+            return words;
+        }
+
+        /// <summary>The TAP edge list: the 5xTMS=1 reset burst, idle, IR
+        /// shift (with the ENTER edge), update, idle, DR shift (with the
+        /// ENTER edge), update, idle. drIn = -1 shifts all ones.</summary>
+        private static List<int[]> TapEdgesIrDr(int irWord, int irBits,
+            int drIn, int drBits, int drOut)
+        {
+            var edges = new List<int[]>();
+            for (int i = 0; i < 5; i++) edges.Add(new[] { 1, 1, 1 });
+            edges.Add(new[] { 0, 1, 1 });   // idle
+            edges.Add(new[] { 1, 1, 1 });   // Select-DR
+            edges.Add(new[] { 1, 1, 1 });   // Select-IR
+            edges.Add(new[] { 0, 1, 1 });   // Capture-IR
+            edges.Add(new[] { 0, 1, 1 });   // -> Shift-IR (the ENTER edge)
+            for (int k = 0; k < irBits; k++)
+            {
+                edges.Add(new[] { k == irBits - 1 ? 1 : 0, (irWord >> k) & 1, 1 });
+            }
+            edges.Add(new[] { 1, 1, 1 });   // Update-IR
+            edges.Add(new[] { 0, 1, 1 });   // idle
+            edges.Add(new[] { 1, 1, 1 });   // Select-DR
+            edges.Add(new[] { 0, 1, 1 });   // Capture-DR
+            edges.Add(new[] { 0, 1, 1 });   // -> Shift-DR (the ENTER edge)
+            for (int k = 0; k < drBits; k++)
+            {
+                int inBit = drIn < 0 ? 1 : (drIn >> k) & 1;
+                edges.Add(new[] { k == drBits - 1 ? 1 : 0, inBit, (drOut >> k) & 1 });
+            }
+            edges.Add(new[] { 1, 1, 1 });   // Update-DR
+            edges.Add(new[] { 0, 1, 1 });   // idle
+            return edges;
+        }
+
+        /// <summary>Per-lane words from the edge list: a 4-sample idle
+        /// prefix, each edge as 2 low + 2 high samples (the rate guard's
+        /// own floor), a 4-sample tail. Lanes: TCK 0, TMS 1, TDI 2, TDO 3.</summary>
+        private static uint[] JtagWords(List<int[]> edges)
+        {
+            int total = 4 + edges.Count * 4 + 4;
+            var words = new uint[total];
+            int index = 0;
+            for (; index < 4; index++) words[index] = 0xF;   // all lines high
+            for (int e = 0; e < edges.Count; e++)
+            {
+                int tms = edges[e][0], tdi = edges[e][1], tdo = edges[e][2];
+                uint both = (uint)(0x1 | (tms << 1) | (tdi << 2) | (tdo << 3));
+                uint lowPhase = (uint)((tms << 1) | (tdi << 2) | (tdo << 3));
+                for (int i = 0; i < 2; i++) { words[index++] = lowPhase; }
+                for (int i = 0; i < 2; i++) { words[index++] = both; }
+            }
+            for (; index < total; index++) words[index] = 0xF;
+            return words;
+        }
+    }
+
+    // ====================================================================
     // R182b: THE DEMO COMPOSITE SOURCE - PalVideoSource, an endless
     // PAL-style field the video trigger locks on with no hardware (the
     // answer to "nothing to see in the manual test"). Mirror-pinned

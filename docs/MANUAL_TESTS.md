@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R188 (the decoder exotic tail, wave 1 — PS/2 + NEC-IR)
+## Current card — R189 (the decoder exotic tail, wave 2 — DMX512 + JTAG)
+
+Prereq: the Logic Analyzer window. The decoder family is now 15; two new demo sources. The engines are machine-verified headless (14 new checks; the mirror ran 18/18 before any C# existed, and caught its own fixture lessons on the way: the enter edge shifts no bit, the exit edge shifts the last one).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2188/0**" (14 new checks — the DMX512 + JTAG engines) |
+| 2 | Workbench → **Logic Analyzer** → Source = **"DMX512 demo (SC + 8-slot chase, D0)"** → **Capture** | The decoder pre-selects **DMX512** and the **"baud:"** box reads `250000`; lane D0 shows the ~100 µs break, the short MAB, then the 8N2 bytes |
+| 3 | Press **Decode** | 9 rows: `SC 0x00 · 8 slots`, then `slot 1 = 255` and `slot 2 = 0` … `slot 8 = 0` — the chase pixel; the frame's band on the lane carries the same frame text |
+| 4 | In the **"baud:"** box type `abc` → **Decode** | The hint line refuses loudly: "Decode: The baud rate must be a positive number." |
+| 5 | Set **"baud:"** back to `250000` → **Decode** | The 9 rows decode again — the refusal cost nothing |
+| 6 | Source = **"JTAG demo (IR 0x02, then a 32-bit DR, TCK D0)"** → **Capture** | The decoder pre-selects **JTAG**; lanes D0..D3 carry TCK/TMS/TDI/TDO at a 125 kHz clock |
+| 7 | Press **Decode** | 3 rows: `resynced after 5 clock(s) of unknown state`, `IR shift: 8 bits, TDI 0x02 · TDO 0xFF`, `DR shift: 32 bits, TDI 0xFFFFFFFF · TDO 0x149511C3` — the IDCODE instruction reading the arm-marker device ID; the TMS lane is annotated `IR 0x02` and `DR 0xFFFFFFFF` |
+
+## Previous card — R188 (the decoder exotic tail, wave 1 — PS/2 + NEC-IR)
 
 Prereq: the Logic Analyzer window. Two new decoders (the family is now 13), two new demo sources. The engines are machine-verified headless (15 new checks; the mirror caught a real design bug before any C# existed: a NEC repeat's space merges with the idle on a real line).
 

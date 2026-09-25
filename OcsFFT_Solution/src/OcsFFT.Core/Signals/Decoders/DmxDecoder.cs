@@ -1,0 +1,288 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / Decoders / DmxDecoder.cs
+// ---------------------------------------------------------------------
+// R189 (the decoder exotic tail, wave 2): DMX512 — the lighting
+// control bus. One data lane (EIA-485 levels), idle high:
+//
+//   BREAK = a LOW run >= 88 µs (time-based, the spec's own number —
+//           no byte can produce more than 9 low bit-times, so a run
+//           past that is unambiguously a break);
+//   MAB   = mark after break, HIGH >= 8 µs;
+//   frame = BREAK + MAB + start code + 0..512 slots, every byte 8N2
+//           (start 0 · 8 LSB-first data bits · TWO stop bits),
+//           centre-of-bit sampling at fs/baud (default 250 kbaud);
+//   the next BREAK ends the frame.
+//
+// HONESTY RULES (the IDecoder discipline):
+//   * a stop bit read LOW aborts the frame with a LOUD error row
+//     named by slot, and the scan resyncs at the next break;
+//   * a 513th slot is refused LOUDLY (the DMX universe is 512) and
+//     the frame keeps its 512 — the error row lands AFTER the slots
+//     (chronological order, like the rows it follows);
+//   * a capture cut mid-slot never invents the slot;
+//   * the start code is DATA, not an assumption: a non-zero SC shows
+//     itself in the frame text (config/RDM frames are frames too).
+//
+// All semantics were verified by the Python mirror (mirror_r189.py,
+// 18/18 pins) BEFORE this file existed — timings, texts, row order
+// and resync paths are mirror-exact.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Signals.Decoders
+{
+    /// <summary>
+    /// The DMX512 decoder: one required pin (the data lane), one
+    /// option (the baud rate, default 250 kbaud).
+    /// </summary>
+    public sealed class DmxDecoder : IDecoder
+    {
+        /// <summary>Pin role of the data lane (required).</summary>
+        public const string DmxPin = "dmx";
+        /// <summary>Option: baud rate (default "250000").</summary>
+        public const string BaudOption = "baud";
+
+        /// <summary>The spec's own break threshold (µs).</summary>
+        public const double BreakUs = 88.0;
+        /// <summary>The spec's own MAB minimum (µs).</summary>
+        public const double MabUs = 8.0;
+        /// <summary>The DMX universe (slots per frame).</summary>
+        public const int MaxSlots = 512;
+
+        private struct DmxRun
+        {
+            public int Level;
+            public int Start;
+            public int Length;
+        }
+
+        public string Name { get { return "DMX512"; } }
+        public string Description
+        {
+            get
+            {
+                return "DMX512 lighting frames: a >= 88 µs break, the mark after it, a start "
+                    + "code and up to 512 slots, every byte 8N2 (two stop bits), centre-sampled.";
+            }
+        }
+        public DecoderPin[] Pins
+        {
+            get { return new[] { new DecoderPin(DmxPin, true) }; }
+        }
+
+        public DecoderResult Decode(LogicCapture capture, DecoderConfig config)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            var result = new DecoderResult();
+            if (config == null) config = new DecoderConfig();
+
+            int? dmx = config.LaneOf(DmxPin);
+            if (dmx == null)
+            {
+                result.Error = "DMX512 needs the '" + DmxPin + "' pin mapped to a lane.";
+                return result;
+            }
+            if (dmx.Value < 0 || dmx.Value >= capture.LaneCount)
+            {
+                result.Error = DmxPin + " lane " + dmx.Value + " is outside this capture's 0.."
+                    + (capture.LaneCount - 1) + " lanes.";
+                return result;
+            }
+            double baud;
+            if (!double.TryParse(config.Option(BaudOption, "250000"),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out baud)
+                || double.IsNaN(baud) || baud <= 0)
+            {
+                result.Error = "The baud rate must be a positive number.";
+                return result;
+            }
+            double fs = capture.SampleRateHz;
+            double spb = fs / baud;
+            if (spb < 2)
+            {
+                result.Error = "The baud is too high for this rate ("
+                    + spb.ToString("0.##", CultureInfo.InvariantCulture)
+                    + " samples per bit \u2014 2+ needed).";
+                return result;
+            }
+            double breakSamples = BreakUs * fs / 1e6;
+            double mabSamples = MabUs * fs / 1e6;
+
+            List<DmxRun> runs = BuildRuns(capture, dmx.Value);
+            uint[] words = capture.Words;
+
+            int i = 0;
+            while (i < runs.Count)
+            {
+                if (runs[i].Level != 0 || runs[i].Length < breakSamples)
+                {
+                    i++;
+                    continue;
+                }
+                if (i + 1 >= runs.Count)
+                {
+                    break;   // the break itself is cut - nothing follows
+                }
+                DmxRun mab = runs[i + 1];
+                if (mab.Level != 1 || mab.Length < mabSamples)
+                {
+                    AddRow(result.Rows, runs[i], "MAB too short", fs);
+                    i += 2;
+                    continue;
+                }
+                int frameStart = runs[i].Start;
+                // walk the bytes from the first falling edge after the MAB
+                int j = i + 2;
+                var byteValues = new List<int[]>();   // { value, startSample }
+                int failedSlot = -1;
+                int failStart = 0, failLength = 0;
+                bool cut = false;
+                while (j < runs.Count)
+                {
+                    if (runs[j].Level == 1)
+                    {
+                        j++;
+                        continue;
+                    }
+                    if (runs[j].Length >= breakSamples)
+                    {
+                        break;   // the next BREAK ends the frame
+                    }
+                    int data = 0;
+                    bool bad = false;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        int? bit = SampleBit(words, dmx.Value, runs[j], k, spb);
+                        if (bit == null) { cut = true; break; }
+                        data |= bit.Value << k;
+                    }
+                    if (cut) break;
+                    int? stop1 = SampleBit(words, dmx.Value, runs[j], 8, spb);
+                    int? stop2 = SampleBit(words, dmx.Value, runs[j], 9, spb);
+                    if (stop1 == null || stop2 == null) { cut = true; break; }
+                    if (stop1.Value != 1 || stop2.Value != 1)
+                    {
+                        failedSlot = byteValues.Count;
+                        failStart = runs[j].Start;
+                        failLength = runs[j].Length;
+                        bad = true;
+                    }
+                    if (bad) break;
+                    byteValues.Add(new[] { data, runs[j].Start });
+                    int endSample = runs[j].Start + (int)Math.Round(11 * spb);
+                    int j2 = j;
+                    while (j2 < runs.Count && runs[j2].Start + runs[j2].Length <= endSample)
+                    {
+                        j2++;
+                    }
+                    j = j2;
+                }
+                int slotCount = byteValues.Count - 1;
+                var lateErrors = new List<int[]>();   // { start, length }
+                if (slotCount > MaxSlots)
+                {
+                    // the 513th slot completed: refuse it loudly, keep 512
+                    lateErrors.Add(new[] { byteValues[MaxSlots + 1][1] });
+                }
+                if (byteValues.Count == 0)
+                {
+                    // only a break + MAB, no bytes: nothing to show
+                    i += 2;
+                    continue;
+                }
+                int keep = Math.Min(byteValues.Count, MaxSlots + 1);
+                int sc = byteValues[0][0];
+                int lastEnd = byteValues[keep - 1][1] + (int)Math.Round(11 * spb);
+                string frameText = "SC " + Hex(sc) + " \u00b7 "
+                    + (keep - 1).ToString(CultureInfo.InvariantCulture) + " slots";
+                result.Rows.Add(new DecoderRow(frameStart / fs, lastEnd / fs,
+                    "dmx-frame", frameText));
+                result.Annotations.Add(new DecoderAnnotation(frameStart / fs,
+                    lastEnd / fs, dmx.Value, frameText));
+                for (int k = 1; k < keep; k++)
+                {
+                    int value = byteValues[k][0];
+                    int start = byteValues[k][1];
+                    result.Rows.Add(new DecoderRow(start / fs,
+                        (start + (int)Math.Round(11 * spb)) / fs, "dmx-slot",
+                        "slot " + k.ToString(CultureInfo.InvariantCulture) + " = "
+                        + value.ToString(CultureInfo.InvariantCulture)));
+                }
+                if (failedSlot >= 0)
+                {
+                    // chronological order: the frame row and its slots come
+                    // first, the error row lands at the slot that broke
+                    string which = failedSlot == 0 ? "SC" : "slot "
+                        + failedSlot.ToString(CultureInfo.InvariantCulture);
+                    result.Rows.Add(new DecoderRow(failStart / fs,
+                        (failStart + failLength) / fs, "dmx-error",
+                        which + ": stop bit low"));
+                }
+                for (int e = 0; e < lateErrors.Count; e++)
+                {
+                    int st513 = lateErrors[e][0];
+                    result.Rows.Add(new DecoderRow(st513 / fs,
+                        (st513 + (int)Math.Round(11 * spb)) / fs, "dmx-error",
+                        "slot 513 \u2014 the DMX universe is 512"));
+                }
+                if (cut)
+                {
+                    break;
+                }
+                i = j;
+            }
+            return result;
+        }
+
+        /// <summary>Centre-of-bit sample of bit k of the byte whose start
+        /// bit begins at the given run, on the given lane; null when off
+        /// the capture end.</summary>
+        private static int? SampleBit(uint[] words, int lane, DmxRun startRun,
+            int k, double spb)
+        {
+            int centre = (int)Math.Round(startRun.Start + (1.5 + k) * spb);
+            if (centre < 0 || centre >= words.Length)
+            {
+                return null;
+            }
+            return (int)((words[centre] >> lane) & 1);
+        }
+
+        private static List<DmxRun> BuildRuns(LogicCapture capture, int lane)
+        {
+            var runs = new List<DmxRun>();
+            uint[] words = capture.Words;
+            int i = 0;
+            while (i < words.Length)
+            {
+                int level = (int)((words[i] >> lane) & 1);
+                int j = i;
+                while (j < words.Length && (int)((words[j] >> lane) & 1) == level)
+                {
+                    j++;
+                }
+                DmxRun run;
+                run.Level = level;
+                run.Start = i;
+                run.Length = j - i;
+                runs.Add(run);
+                i = j;
+            }
+            return runs;
+        }
+
+        private static void AddRow(List<DecoderRow> rows, DmxRun run, string text, double fs)
+        {
+            rows.Add(new DecoderRow(run.Start / fs, (run.Start + run.Length) / fs,
+                "dmx-error", text));
+        }
+
+        private static string Hex(int value)
+        {
+            return "0x" + value.ToString("X2", CultureInfo.InvariantCulture);
+        }
+    }
+}

@@ -41,7 +41,8 @@ namespace Enf.OcsFFT.App.Views
               new ModbusRtuDecoder(), new ModbusAsciiDecoder(), new ParallelBusDecoder(),
               new LinDecoder(), new OneWireDecoder(), new CanWireDecoder(),
               new I2sDecoder(), new ManchesterDecoder(), new SmbusDecoder(),
-              new Ps2Decoder(), new NecIrDecoder() };
+              new Ps2Decoder(), new NecIrDecoder(), new DmxDecoder(),
+              new JtagDecoder() };
         private readonly ComboBox[] _triggerQualifiers = new ComboBox[ChannelCatalog.DigitalInputCount];
         // R80 (stage 7.4): the FULL decoded row set + the filtered/visible
         // subset (table<->chart sync + filter + export).
@@ -333,6 +334,27 @@ namespace Enf.OcsFFT.App.Views
                     DecoderCombo.SelectedIndex = 14;
                     LaneCombo.SelectedIndex = 0;
                     NecToleranceBox.Text = "25";
+                    break;
+                case 16:
+                    // R189 demo: a REAL DMX512 frame at the spec rate - the
+                    // 88 us break, the MAB, start code 0x00 and an 8-slot
+                    // chase (a moving bright pixel), 250 kbaud 8N2 on D0.
+                    words = BuildDmxDemo(depth);
+                    sourceName = "DMX512 demo \u2014 SC 0x00 + an 8-slot chase, 250 kbaud on D0";
+                    DecoderCombo.SelectedIndex = 15;
+                    LaneCombo.SelectedIndex = 0;
+                    DmxBaudBox.Text = "250000";
+                    break;
+                case 17:
+                    // R189 demo: a REAL JTAG TAP session - the 5xTMS=1 reset
+                    // burst, IR shift 0x02 (the IDCODE instruction), then a
+                    // 32-bit DR shift whose TDO is a device IDCODE. TCK D0,
+                    // TMS D1, TDI D2, TDO D3, a 125 kHz clock (8 samples per
+                    // period at 1 MS/s).
+                    words = BuildJtagDemo(depth);
+                    sourceName = "JTAG demo \u2014 IR 0x02, then the 32-bit DR (an IDCODE read)";
+                    DecoderCombo.SelectedIndex = 16;
+                    LaneCombo.SelectedIndex = 0;   // TCK = D0
                     break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
@@ -648,6 +670,10 @@ namespace Enf.OcsFFT.App.Views
                 DecoderCombo.SelectedIndex == 14 ? Visibility.Visible : Visibility.Collapsed;
             Ps2OptionsPanel.Visibility =
                 DecoderCombo.SelectedIndex == 13 ? Visibility.Visible : Visibility.Collapsed;
+            DmxOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 15 ? Visibility.Visible : Visibility.Collapsed;
+            JtagOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 16 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnDecode(object sender, RoutedEventArgs e)
@@ -833,6 +859,32 @@ namespace Enf.OcsFFT.App.Views
                     config.MapPin(NecIrDecoder.IrPin, lane);
                     config.SetOption(NecIrDecoder.ToleranceOption,
                         NecToleranceBox.Text.Trim());
+                }
+                DmxDecoder dmx = decoder as DmxDecoder;
+                if (dmx != null)
+                {
+                    config.MapPin(DmxDecoder.DmxPin, lane);
+                    config.SetOption(DmxDecoder.BaudOption, DmxBaudBox.Text.Trim());
+                }
+                JtagDecoder jtag = decoder as JtagDecoder;
+                if (jtag != null)
+                {
+                    // TCK = the selected lane; TMS/TDI/TDO = +1/+2/+3 (the
+                    // hint line says so; lanes beyond the capture are simply
+                    // unmapped and the decoder's own Error explains it).
+                    config.MapPin(JtagDecoder.TckPin, lane);
+                    if (lane < ChannelCatalog.DigitalInputCount - 1)
+                    {
+                        config.MapPin(JtagDecoder.TmsPin, lane + 1);
+                    }
+                    if (lane < ChannelCatalog.DigitalInputCount - 2)
+                    {
+                        config.MapPin(JtagDecoder.TdiPin, lane + 2);
+                    }
+                    if (lane < ChannelCatalog.DigitalInputCount - 3)
+                    {
+                        config.MapPin(JtagDecoder.TdoPin, lane + 3);
+                    }
                 }
                 result = decoder.Decode(_capture, config);
             }
@@ -1658,6 +1710,115 @@ namespace Enf.OcsFFT.App.Views
         private static void AppendNecLevels(List<int> levels, int level, int samples)
         {
             for (int i = 0; i < samples; i++) levels.Add(level);
+        }
+
+        /// <summary>
+        /// The DMX512 demo stream (R189): one frame at the spec rate -
+        /// idle, the 100 µs break, a 12 µs MAB, start code 0x00 and an
+        /// 8-slot chase (a moving bright pixel: 255 with a rolling
+        /// position), every byte 8N2 at 250 kbaud (4 samples per bit at
+        /// 1 MS/s).
+        /// </summary>
+        private static uint[] BuildDmxDemo(int depth)
+        {
+            var levels = new List<int>();
+            AppendNecLevels(levels, 1, 200);    // idle
+            AppendNecLevels(levels, 0, 100);    // the break (>= 88 µs)
+            AppendNecLevels(levels, 1, 12);     // the MAB (>= 8 µs)
+            AppendDmxByte(levels, 0x00);        // the start code
+            for (int slot = 0; slot < 8; slot++)
+            {
+                AppendDmxByte(levels, slot == 0 ? 255 : 0);   // the chase pixel
+            }
+            AppendNecLevels(levels, 1, 500);    // the inter-frame idle
+            return DemoWords(depth, levels.Count, delegate(int sample, int laneIndex)
+            {
+                return laneIndex == 0 ? levels[sample] : 0;
+            });
+        }
+
+        private static void AppendDmxByte(List<int> levels, int value)
+        {
+            AppendNecLevels(levels, 0, 4);      // the start bit
+            for (int k = 0; k < 8; k++)
+            {
+                AppendNecLevels(levels, (value >> k) & 1, 4);   // LSB first
+            }
+            AppendNecLevels(levels, 1, 8);      // TWO stop bits
+        }
+
+        /// <summary>
+        /// The JTAG demo stream (R189): the 5×TMS=1 reset burst, IR
+        /// shift 0x02 (the IDCODE instruction), then a 32-bit DR shift
+        /// whose TDO carries a device IDCODE (0x149511C3 - the classic
+        /// arm-marker pattern), TDI all ones. TCK D0 · TMS D1 · TDI D2
+        /// · TDO D3; a 125 kHz clock (8 samples per period, 2 per
+        /// phase - the rate guard's own floor).
+        /// </summary>
+        private static uint[] BuildJtagDemo(int depth)
+        {
+            const int phase = 2;   // samples per clock phase
+            var tck = new List<int>();
+            var tms = new List<int>();
+            var tdi = new List<int>();
+            var tdo = new List<int>();
+            AppendJtagIdle(tck, tms, tdi, tdo, 4);
+            for (int i = 0; i < 5; i++)
+            {
+                AppendJtagClock(tck, tms, tdi, tdo, 1, 1, 1, phase);   // the reset burst
+            }
+            AppendJtagClock(tck, tms, tdi, tdo, 0, 1, 1, phase);   // idle
+            AppendJtagClock(tck, tms, tdi, tdo, 1, 1, 1, phase);   // Select-DR
+            AppendJtagClock(tck, tms, tdi, tdo, 1, 1, 1, phase);   // Select-IR
+            AppendJtagClock(tck, tms, tdi, tdo, 0, 1, 1, phase);   // Capture-IR
+            AppendJtagClock(tck, tms, tdi, tdo, 0, 1, 1, phase);   // -> Shift-IR (the ENTER edge)
+            for (int k = 0; k < 8; k++)
+            {
+                AppendJtagClock(tck, tms, tdi, tdo, k == 7 ? 1 : 0,
+                    (0x02 >> k) & 1, 1, phase);   // IR bits, the last exits
+            }
+            AppendJtagClock(tck, tms, tdi, tdo, 1, 1, 1, phase);   // Update-IR
+            AppendJtagClock(tck, tms, tdi, tdo, 0, 1, 1, phase);   // idle
+            AppendJtagClock(tck, tms, tdi, tdo, 1, 1, 1, phase);   // Select-DR
+            AppendJtagClock(tck, tms, tdi, tdo, 0, 1, 1, phase);   // Capture-DR
+            AppendJtagClock(tck, tms, tdi, tdo, 0, 1, 1, phase);   // -> Shift-DR (the ENTER edge)
+            for (int k = 0; k < 32; k++)
+            {
+                AppendJtagClock(tck, tms, tdi, tdo, k == 31 ? 1 : 0,
+                    1, (0x149511C3 >> k) & 1, phase);   // DR bits, the last exits
+            }
+            AppendJtagClock(tck, tms, tdi, tdo, 1, 1, 1, phase);   // Update-DR
+            AppendJtagClock(tck, tms, tdi, tdo, 0, 1, 1, phase);   // idle
+            AppendJtagIdle(tck, tms, tdi, tdo, 4);
+            return DemoWords(depth, tck.Count, delegate(int sample, int laneIndex)
+            {
+                if (laneIndex == 0) return tck[sample];
+                if (laneIndex == 1) return tms[sample];
+                if (laneIndex == 2) return tdi[sample];
+                return tdo[sample];
+            });
+        }
+
+        private static void AppendJtagIdle(List<int> tck, List<int> tms,
+            List<int> tdi, List<int> tdo, int samples)
+        {
+            for (int i = 0; i < samples; i++)
+            {
+                tck.Add(1); tms.Add(1); tdi.Add(1); tdo.Add(1);
+            }
+        }
+
+        private static void AppendJtagClock(List<int> tck, List<int> tms,
+            List<int> tdi, List<int> tdo, int tmsBit, int tdiBit, int tdoBit, int phase)
+        {
+            for (int i = 0; i < phase; i++)
+            {
+                tck.Add(0); tms.Add(tmsBit); tdi.Add(tdiBit); tdo.Add(tdoBit);
+            }
+            for (int i = 0; i < phase; i++)
+            {
+                tck.Add(1); tms.Add(tmsBit); tdi.Add(tdiBit); tdo.Add(tdoBit);
+            }
         }
 
         private static uint[] BuildI2sDemo(int depth)

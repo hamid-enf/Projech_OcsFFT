@@ -44,6 +44,8 @@
                         <ComboBoxItem Content="SMBus demo (Write Byte + Read Word with PEC)" />
                         <ComboBoxItem Content="PS/2 demo ('ENF' make codes, CLK D0 · DAT D1)" />
                         <ComboBoxItem Content="NEC-IR demo (button + repeats + extended, D0)" />
+                        <ComboBoxItem Content="DMX512 demo (SC + 8-slot chase, D0)" />
+                        <ComboBoxItem Content="JTAG demo (IR 0x02, then a 32-bit DR, TCK D0)" />
                     </ComboBox>
 
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="14,0,6,0" />
@@ -105,7 +107,7 @@
                             IsEnabled="False" ToolTip="Decode — shortcut: D" />
                     <TextBlock x:Name="DecodeHint" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}"
-                               Text="Activity = per-lane stats · UART = async serial · I²C/SMBus = SCL lane + SDA +1 · SPI = SCLK + MOSI/MISO/CS +1..3 · I²S = SCK + WS/SD +1/+2 · Manchester = data lane · PS/2 = CLK + DAT +1 · NEC-IR = IR lane" />
+                               Text="Activity = per-lane stats · UART = async serial · I²C/SMBus = SCL lane + SDA +1 · SPI = SCLK + MOSI/MISO/CS +1..3 · I²S = SCK + WS/SD +1/+2 · Manchester = data lane · PS/2 = CLK + DAT +1 · NEC-IR = IR lane · DMX512 = data lane · JTAG = TCK + TMS/TDI/TDO +1..3" />
                 </StackPanel>
                 <!-- UART options (stage 6.2) — visible only when UART is selected.
                      SelectedIndex is set here for the option combos only: they
@@ -200,6 +202,19 @@
                 </StackPanel>
                 <StackPanel x:Name="Ps2OptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
                     <TextBlock Text="CLK = lane · DAT = +1 (device → host frames; 10–16.7 kHz clock)" VerticalAlignment="Center"
+                               FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <!-- R189: DMX512's baud (the bus is 250 kbaud 8N2 by spec; the
+                     box exists for the nonstandard LED-pixel rates). -->
+                <StackPanel x:Name="DmxOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="baud:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox x:Name="DmxBaudBox" MinWidth="72" Text="250000" VerticalAlignment="Center"
+                             ToolTip="The DMX512 rate is 250 kbaud 8N2 by spec; the box exists for the nonstandard LED-pixel rates. The break (≥ 88 µs) and MAB (≥ 8 µs) thresholds are time-based, independent of the baud." />
+                    <TextBlock Text="DMX = lane (8N2 · break ≥ 88 µs)" VerticalAlignment="Center"
+                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <StackPanel x:Name="JtagOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="TCK = lane · TMS/TDI/TDO = +1/+2/+3 (the 16-state TAP walk; a capture mid-stream resyncs on 5×TMS=1)" VerticalAlignment="Center"
                                FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
 
