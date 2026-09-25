@@ -3734,11 +3734,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.279 — 2026-09-25 — "R183b: catch #25 fires"
+
+**ENF's R183a build: 2136/1 — the failure is the catalogue pin doing exactly its job.** The workbench test has pinned the instrument count since the catalogue was nine entries, with a comment that literally says "grep it whenever a registry grows — catch #25". R183 grew the registry to 22 (Eye & Jitter) and did not grep. The pin fired on ENF's machine; the count is now 22, the comment chain extended, and the lesson written INTO the test: a pin only works if the grower greps it.
+
+**The second half of the same failure: my announced total was one high — again.** JitterAnalysisTests carries SEVEN checks (determinism+swing, histogram accounting, clean eye, clean TIE, jittered eye, jittered TIE, refusals), not the eight I announced; 2130 + 7 = 2137 = exactly ENF's 2136+1. Second miscount in three rounds (R182's +11 was +10) — the counter script exists and this time I simply skipped it. It is now a battery step: no expected total is announced without the per-class count run.
+
+**Battery:** static_checks 50/50 · struct_scan 220 · mirror_r182 11/11 · mirror_r183 10/10 · verify71 green (tag -> R183b). Expected **2137/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected **2137/0** — then the R183 card (docs/MANUAL_TESTS.md) unchanged.
+
+---
+
 ## Session 3.278 — 2026-09-25 — "R183a: two one-liners"
 
 **ENF's R183 build: one error, one warning — both mine, both one-liners.** (1) CS0029: the Eye & Jitter window called `CaptureFile.Load` (which returns the v1 `CaptureData`) into a `UnifiedCapture` receiver — the right method is `LoadUnified` (v1 files load transparently as one-channel captures; exactly what the window's Analog[0] walk expects). The FFT window's own Load usage was the misleading precedent — it declares `CaptureData` and stays consistent. (2) CS0414: `VideoTrigger._sawBroad` was a design-stage remnant — set on broad pulses, cleared at line starts, NEVER read (the spacing-based re-anchor made it redundant before the first commit). Retired everywhere: the field, its three assignments, the header comment's promise that "the broad flag tells a real train from a dropout" (a doc that lied about the machine), and the Python twin's dead state (the mirror re-ran 11/11 after — behavior identical, as a never-read field must be).
 
-**Battery:** static_checks 50/50 · struct_scan 220 · mirror_r182 11/11 · mirror_r183 10/10 · verify71 green (tag -> R183a). Count unchanged — expected **2138/0**.
+**Battery:** static_checks 50/50 · struct_scan 220 · mirror_r182 11/11 · mirror_r183 10/10 · verify71 green (tag -> R183a). Count unchanged — expected **2137/0** (the R183 announcement's 2138 was one high; see 3.279).
 
 **Next session should**
 1. ENF rebuilds (Clean bin/obj) — expected 2138/0 — then the R183 card (docs/MANUAL_TESTS.md) unchanged.
@@ -3753,7 +3766,7 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The mirror earned its keep AGAIN — three design bugs caught before any C#:** the first TIE draft divided SAMPLE-index edge times by a SECONDS unit interval (every time in the shipped code is seconds now, with a scar comment); the eye width was measured on the column LINE although the eye's open middle WRAPS across the phase boundary (cyclic now); and a remembered golden (99 bins) lost to the derived truth (100 — the boundary float 0.09999999999999998 lands the rail in row 9). Plus the honest-epsilon lesson: clean-signal TIEs are zero to ~1e-20, not bit-zero — the pin says < 1e-12 s and means it.
 
-**Battery:** static_checks 50/50 · struct_scan 220 (+2) · mirror_r183 10/10 · verify71 green (tag -> R183). Sites +8, expected **2138/0**.
+**Battery:** static_checks 50/50 · struct_scan 220 (+2) · mirror_r183 10/10 · verify71 green (tag -> R183). Sites +7 (announced as 8 - a miscount, again; the counter script is now mandatory before any announced total), expected **2137/0**.
 
 **Next session should**
 1. ENF rebuilds (Clean bin/obj) — expected 2138/0 — then the R183 card (docs/MANUAL_TESTS.md — 9 numbered steps; steps 5 and 6 show jitter vs slew eating different axes of the eye). Next in the parked tail: transports (2.6) is hardware-gated; licensing is a decision; what remains software-only is ENF's call — possibly a fresh scan for what the product still lacks.

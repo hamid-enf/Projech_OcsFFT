@@ -3089,10 +3089,12 @@ namespace Enf.OcsFFT.Core
             // -> 14 (CAN Analyzer) -> 15 (Lab Player) -> 16 (Audio Analyzer)
             // -> 17 (Static I/O) -> 18 (Serial Dashboard, C2) -> 19 (Mixed
             // Signal MSO, L6) -> 20 (Measurement Suite, S4+S5+S6) -> 21
-            // (Pattern Out 16-lane, G12) — the rail, the menu and the soak
-            // tests all iterate dynamically; this count is the only pinned
-            // expectation (grep it whenever a registry grows — catch #25).
-            SelfTest.CheckEqual(21, WorkbenchInstruments.All.Length, "instrument catalogue has 21 entries");
+            // (Pattern Out 16-lane, G12) -> 22 (Eye & Jitter, S8/R183) —
+            // the rail, the menu and the soak tests all iterate dynamically;
+            // this count is the only pinned expectation (grep it whenever a
+            // registry grows — catch #25, which fired on R183's catalogue
+            // addition: the pin works only if the grower greps it).
+            SelfTest.CheckEqual(22, WorkbenchInstruments.All.Length, "instrument catalogue has 22 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)

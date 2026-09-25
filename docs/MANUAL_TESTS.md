@@ -19,7 +19,7 @@ Prereq: the Workbench. The engines (PRBS demo generator, eye histogram, TIE cloc
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2138/0**" (8 new checks — the eye/TIE engines) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2137/0**" (7 new checks — the eye/TIE engines) |
 | 2 | Menu **View** → **Eye & Jitter — NRZ eye · TIE…** | The new analyzer window: Source **Demo PRBS**, Bit rate 1000000 Hz, Threshold 0, Jitter 2 %UI, Slew 4 %UI |
 | 3 | Click **Build** | A classic NRZ eye renders as a heatmap: one unit interval on the X axis (0..1 µs), voltage on Y — the eye opens in the middle, crossings smear at both ends |
 | 4 | Read the stats box under the chart | Three lines: eye height (~1.0 V) + eye width (~90 % UI) · TIE edges (~10,000) + TIE rms (~2 %UI ≈ 2 ns) + p-p · placed samples count |
