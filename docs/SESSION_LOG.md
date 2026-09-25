@@ -3734,6 +3734,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.278 — 2026-09-25 — "R183a: two one-liners"
+
+**ENF's R183 build: one error, one warning — both mine, both one-liners.** (1) CS0029: the Eye & Jitter window called `CaptureFile.Load` (which returns the v1 `CaptureData`) into a `UnifiedCapture` receiver — the right method is `LoadUnified` (v1 files load transparently as one-channel captures; exactly what the window's Analog[0] walk expects). The FFT window's own Load usage was the misleading precedent — it declares `CaptureData` and stays consistent. (2) CS0414: `VideoTrigger._sawBroad` was a design-stage remnant — set on broad pulses, cleared at line starts, NEVER read (the spacing-based re-anchor made it redundant before the first commit). Retired everywhere: the field, its three assignments, the header comment's promise that "the broad flag tells a real train from a dropout" (a doc that lied about the machine), and the Python twin's dead state (the mirror re-ran 11/11 after — behavior identical, as a never-read field must be).
+
+**Battery:** static_checks 50/50 · struct_scan 220 · mirror_r182 11/11 · mirror_r183 10/10 · verify71 green (tag -> R183a). Count unchanged — expected **2138/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected 2138/0 — then the R183 card (docs/MANUAL_TESTS.md) unchanged.
+
+---
+
 ## Session 3.277 — 2026-09-25 — "R183: the eye and the clock fit"
 
 **ENF confirmed 2130/0** (R182b closed — the PAL demo source stands watchable). Per the parked-tail order: **S8, the eye diagram + TIE jitter.**

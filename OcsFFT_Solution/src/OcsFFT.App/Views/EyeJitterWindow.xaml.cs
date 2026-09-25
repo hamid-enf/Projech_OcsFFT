@@ -48,7 +48,7 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                UnifiedCapture capture = CaptureFile.Load(dialog.FileName);
+                UnifiedCapture capture = CaptureFile.LoadUnified(dialog.FileName);
                 if (capture.Analog.Count == 0)
                 {
                     HintText.Text = "That capture has no analog channel — the eye analyzer needs a waveform.";

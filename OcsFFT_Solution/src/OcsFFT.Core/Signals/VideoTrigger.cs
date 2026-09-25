@@ -22,8 +22,7 @@
 //   * an H-class pulse is a LINE-START candidate: it advances the line
 //     count when its spacing from the last accepted line is 0.7..1.3
 //     line periods; a broken spacing re-anchors the count at 1 (the
-//     first line after the field-sync train - the broad flag tells a
-//     real train from a dropout).
+//     first line after the field-sync train).
 //   * eq and broad pulses never fire and never count as lines.
 //   * AllLines fires at every accepted line start; Line N fires when
 //     the count reaches N, counted per field from the train.
@@ -84,7 +83,6 @@ namespace Enf.OcsFFT.Core.Signals
         private long _pulseStart = -1;
         private long _lastLineStart = -1;
         private int _lineCount;
-        private bool _sawBroad;
         private long _lastFire = -1;
 
         /// <summary>Build the video trigger. sliceLevel defaults sensibly
@@ -161,7 +159,8 @@ namespace Enf.OcsFFT.Core.Signals
                     double duration = (index - _pulseStart) / _fs;
                     if (duration > _broadMin)
                     {
-                        _sawBroad = true;
+                        // broad: a field-sync pulse - never a line (the
+                        // spacing re-anchor below does the train recovery)
                     }
                     else if (duration >= _eqMax)
                     {
@@ -182,7 +181,6 @@ namespace Enf.OcsFFT.Core.Signals
                         {
                             _lineCount = 1;       // cold start
                         }
-                        _sawBroad = false;
                         _lastLineStart = _pulseStart;
                         bool fire = _mode == VideoLineMode.AllLines
                             || _lineCount == _line;
@@ -209,7 +207,6 @@ namespace Enf.OcsFFT.Core.Signals
             _pulseStart = -1;
             _lastLineStart = -1;
             _lineCount = 0;
-            _sawBroad = false;
             _lastFire = -1;
         }
     }
