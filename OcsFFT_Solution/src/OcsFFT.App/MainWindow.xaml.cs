@@ -978,6 +978,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.FftAnalyzerWindow(profile);
                 case WorkbenchInstruments.Spectrogram:
                     return new Enf.OcsFFT.App.Views.SpectrogramWindow(profile);
+                case WorkbenchInstruments.EyeJitter:
+                    return new Enf.OcsFFT.App.Views.EyeJitterWindow();
                 case WorkbenchInstruments.LogicAnalyzer:
                     return new Enf.OcsFFT.App.Views.LogicAnalyzerWindow(profile);
                 case WorkbenchInstruments.TestSequences:
@@ -1194,6 +1196,12 @@ namespace Enf.OcsFFT.App
             // Phase 5 flagship instrument: spectrum analysis (stage 5.1)
             // over the FFTA-aligned host engine; editor + STFT follow.
             ShowInstrument(WorkbenchInstruments.FftAnalyzer);
+        }
+
+        private void OnEyeJitter(object sender, RoutedEventArgs e)
+        {
+            // R183 (S8): the eye diagram + TIE jitter analysis.
+            ShowInstrument(WorkbenchInstruments.EyeJitter);
         }
 
         private void OnSpectrogram(object sender, RoutedEventArgs e)

@@ -207,6 +207,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The multi-monitor containment math (R181)", ScreenMathTests.Run);
             RunCase("The video trigger - PAL/NTSC line sync (S7/R182)", VideoTriggerTests.Run);
             RunCase("The demo composite video source (R182b)", PalVideoSourceTests.Run);
+            RunCase("The eye diagram + TIE jitter (S8/R183)", JitterAnalysisTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

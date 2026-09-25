@@ -38,6 +38,7 @@ namespace Enf.OcsFFT.Core
         public const string PatternOut = "pattern-out";
         public const string FftAnalyzer = "fft-analyzer";
         public const string Spectrogram = "spectrogram";
+        public const string EyeJitter = "eye-jitter";
         public const string LogicAnalyzer = "logic-analyzer";
         public const string TestSequences = "test-sequences";
         public const string PowerProfiler = "power-profiler";
@@ -76,6 +77,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(PatternOut, "Pattern Out 16-lane"),
             new Instrument(FftAnalyzer, "FFT Analyzer"),
             new Instrument(Spectrogram, "STFT Spectrogram"),
+            new Instrument(EyeJitter, "Eye & Jitter"),
             new Instrument(LogicAnalyzer, "Logic Analyzer"),
             new Instrument(TestSequences, "Test Sequences"),
             new Instrument(PowerProfiler, "Power Profiler"),

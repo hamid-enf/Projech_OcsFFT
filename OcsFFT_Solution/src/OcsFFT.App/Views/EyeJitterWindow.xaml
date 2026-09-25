@@ -1,0 +1,64 @@
+﻿<Window x:Class="Enf.OcsFFT.App.Views.EyeJitterWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="ENF OcsFFT — Eye &amp; Jitter Analyzer"
+        Width="1000" Height="700" MinWidth="720" MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <!-- R183 (S8): the eye diagram + TIE jitter analysis. Source = the
+         deterministic PRBS demo (with injected jitter + slew) or any
+         captured waveform (.enfcap). The eye renders as a persistence
+         heatmap over one unit interval; the TIE stats sit under it.
+         The engines are Core (JitterAnalysis.cs), mirror-verified. -->
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Source:" VerticalAlignment="Center" />
+                <ComboBox x:Name="SourceCombo" MinWidth="150" Margin="6,0,0,0" SelectedIndex="0">
+                    <ComboBoxItem Content="Demo PRBS (jitter + slew)" />
+                    <ComboBoxItem Content="Open .enfcap…" />
+                </ComboBox>
+                <Button x:Name="LoadButton" Content="Open…" MinWidth="76" Margin="8,0,0,0"
+                        Click="OnOpenCapture" Visibility="Collapsed"
+                        ToolTip="Open a captured waveform (.enfcap, schema v1/v2 — the first analog channel)." />
+                <TextBlock Text="Bit rate:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                <TextBox x:Name="BitRateBox" Width="76" Text="1000000"
+                         ToolTip="The nominal bit rate in Hz (the unit interval = 1/bit rate)." />
+                <TextBlock Text="Hz" VerticalAlignment="Center" Margin="4,0,0,0" />
+                <TextBlock Text="Threshold:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                <TextBox x:Name="ThresholdBox" Width="52" Text="0"
+                         ToolTip="The decision threshold in V (edges cross it; the eye width is measured at its row)." />
+                <TextBlock Text="Jitter (demo):" VerticalAlignment="Center" Margin="14,0,6,0" />
+                <TextBox x:Name="JitterBox" Width="52" Text="2"
+                         ToolTip="Demo only: the injected Gaussian edge jitter, in % of the unit interval." />
+                <TextBlock Text="%UI" VerticalAlignment="Center" Margin="4,0,0,0" />
+                <TextBlock Text="Slew (demo):" VerticalAlignment="Center" Margin="14,0,6,0" />
+                <TextBox x:Name="SlewBox" Width="52" Text="4"
+                         ToolTip="Demo only: the transition ramp, in % of the unit interval." />
+                <TextBlock Text="%UI" VerticalAlignment="Center" Margin="4,0,0,0" />
+                <Button x:Name="BuildButton" Content="Build" MinWidth="88" Margin="16,0,0,0"
+                        Click="OnBuild" IsDefault="True"
+                        ToolTip="Slice the waveform into unit intervals and build the eye + the TIE report." />
+            </StackPanel>
+        </Grid>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">
+            <TextBlock x:Name="HintText" TextWrapping="Wrap" FontSize="11.5"
+                       Foreground="{DynamicResource Brush.Text}" />
+        </Border>
+        <Grid Margin="10,4,10,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <charting:SimpleHeatmapChart x:Name="EyeChart" />
+            <Border Grid.Row="1" Margin="0,8,0,0" Background="{DynamicResource Brush.Surface}"
+                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="3"
+                    Padding="10,6">
+                <TextBlock x:Name="StatsText" FontFamily="Consolas" FontSize="12"
+                           TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}" />
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>

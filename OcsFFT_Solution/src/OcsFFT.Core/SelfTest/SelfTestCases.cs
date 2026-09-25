@@ -18065,6 +18065,126 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R183 (S8): THE EYE DIAGRAM + TIE JITTER - the serial-integrity
+    // pair. Mirror-first (mirror_r183.py, 10/10) - the mirror caught
+    // three DESIGN bugs before any C# existed: sample/second mixing in
+    // the TIE phase math, a non-cyclic eye width, divisions before
+    // validation. The pins below are structural / self-consistent /
+    // range-based where the math crosses libm (never pin what IEEE
+    // doesn't promise); exact only on clean signals.
+    // ====================================================================
+
+    internal static class JitterAnalysisTests
+    {
+        private const double Fs = 20e6;
+        private const double BitRate = 1e6;
+        private const double Ui = 1.0 / BitRate;
+
+        public static void Run()
+        {
+            SelfTest.Section("The eye diagram + TIE jitter (S8/R183)");
+
+            // ---- the demo generator ------------------------------------
+            double[] a = JitterDemo.Generate(Fs, BitRate, 400, 1234, 0, 0);
+            double[] b = JitterDemo.Generate(Fs, BitRate, 400, 1234, 0, 0);
+            bool same = a.Length == b.Length;
+            for (int i = 0; same && i < a.Length; i++)
+            {
+                if (a[i] != b[i]) same = false;
+            }
+            bool swingOk = true;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != 0.5 && a[i] != -0.5) { swingOk = false; break; }
+            }
+            SelfTest.Check(same && swingOk,
+                "jitter demo: deterministic (the same seed regenerates the same waveform) and the clean NRZ swing is exactly +/-0.5 V at every sample");
+
+            // ---- the eye histogram --------------------------------------
+            EyeResult eye = EyeDiagram.Build(a, Fs, BitRate, 0, 0, 100, 120, -0.6, 0.6);
+            long cells = 0;
+            for (int r = 0; r < 120; r++)
+            {
+                for (int c = 0; c < 100; c++) cells += eye.Histogram[r, c];
+            }
+            SelfTest.Check(eye.Placed + eye.Dropped == a.Length && cells == eye.Placed,
+                "eye histogram: placed + dropped accounts for every sample, and the cells sum to Placed (nothing faked into edge bins)");
+
+            // ---- the clean eye: full height, full width ------------------
+            // DERIVED (not remembered): (-0.5 - (-0.6)) = 0.09999999999999998
+            // lands the low rail in row 9, the high rail in row 110 -> the
+            // empty run is 100 bins x 0.01 V; the threshold row is empty so
+            // the cyclic width is the full UI.
+            SelfTest.Check(Math.Abs(eye.EyeHeightV - 1.0) < 1e-9
+                && eye.EyeWidthSeconds == Ui,
+                "eye on the clean signal: the full gap between the rails (1.0 V) and the fully open width (1 UI)");
+
+            // ---- the clean TIE: the phase fit absorbs the offset --------
+            int transitions = 0;
+            for (int i = 1; i < a.Length; i++)
+            {
+                if (a[i] != a[i - 1]) transitions++;
+            }
+            TieReport clean = TieAnalysis.Analyze(a, Fs, BitRate, 0);
+            bool tieZero = clean.EdgeCount == transitions;
+            for (int i = 0; tieZero && i < clean.TieSeconds.Length; i++)
+            {
+                if (Math.Abs(clean.TieSeconds[i]) >= 1e-12) tieZero = false;
+            }
+            SelfTest.Check(tieZero && clean.RmsSeconds < 1e-12
+                && clean.PeakToPeakSeconds < 1e-12,
+                "tie on the clean signal: the circular-mean clock fit absorbs the interpolation offset - every TIE zero to floating dust (< 1e-12 s)",
+                clean.EdgeCount + " edges vs " + transitions + " transitions");
+
+            // ---- the jittered eye shrinks honestly -----------------------
+            double[] jit = JitterDemo.Generate(Fs, BitRate, 2000, 77,
+                0.02 * Ui, 0.04);
+            EyeResult eyeJ = EyeDiagram.Build(jit, Fs, BitRate, 0, 0, 100, 120, -0.6, 0.6);
+            SelfTest.Check(eyeJ.EyeWidthSeconds >= 0.6 * Ui && eyeJ.EyeWidthSeconds <= 0.97 * Ui
+                && eyeJ.EyeHeightV >= 0.8,
+                "eye on the jittered signal: the width shrinks (the crossings smear) but stays well open (0.6..0.97 UI), the height still large (>= 0.8 V)",
+                "width " + (eyeJ.EyeWidthSeconds / Ui).ToString("0.000", CultureInfo.InvariantCulture)
+                    + " UI, height " + eyeJ.EyeHeightV.ToString("0.000", CultureInfo.InvariantCulture) + " V");
+
+            // ---- the jittered TIE tracks the injection (ranges) ----------
+            TieReport tieJ = TieAnalysis.Analyze(jit, Fs, BitRate, 0);
+            double mean = 0, sumSq = 0;
+            for (int i = 0; i < tieJ.TieSeconds.Length; i++)
+            {
+                mean += tieJ.TieSeconds[i];
+                sumSq += tieJ.TieSeconds[i] * tieJ.TieSeconds[i];
+            }
+            mean /= tieJ.EdgeCount;
+            double rmsCheck = Math.Sqrt(sumSq / tieJ.EdgeCount);
+            SelfTest.Check(tieJ.RmsSeconds >= 0.4 * 0.02 * Ui && tieJ.RmsSeconds <= 2.0 * 0.02 * Ui
+                && Math.Abs(mean) < 0.5 * tieJ.RmsSeconds
+                && tieJ.PeakToPeakSeconds >= 2.0 * tieJ.RmsSeconds
+                && tieJ.PeakToPeakSeconds <= 8.0 * tieJ.RmsSeconds
+                && Math.Abs(rmsCheck - tieJ.RmsSeconds) < 1e-18
+                && Math.Abs((tieJ.MaxSeconds - tieJ.MinSeconds) - tieJ.PeakToPeakSeconds) < 1e-18,
+                "tie on the jittered signal: rms tracks the injected 2%-UI within [0.4, 2]x, |mean| < 0.5 rms, p2p in [2, 8] rms, and the stats are self-consistent",
+                "rms " + (tieJ.RmsSeconds / Ui).ToString("0.0000", CultureInfo.InvariantCulture) + " UI");
+
+            // ---- the refusals ---------------------------------------------
+            int refusals = 0;
+            try { JitterDemo.Generate(Fs, 0, 100, 1, 0, 0); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            try { JitterDemo.Generate(Fs, BitRate, 100, 1, 0, 1.5); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            try { JitterDemo.Generate(100e3, BitRate, 100, 1, 0, 0); }
+            catch (ArgumentException) { refusals++; }
+            try { EyeDiagram.Build(a, Fs, BitRate, 0, 0, 4, 120, -0.6, 0.6); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            try { EyeDiagram.Build(a, Fs, BitRate, 0, 0, 100, 120, 0.6, -0.6); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            try { TieAnalysis.Analyze(a, Fs, BitRate, double.NaN); }
+            catch (ArgumentException) { refusals++; }
+            SelfTest.Check(refusals == 6,
+                "the honest refusals: bad rate, slew >= 1, UI < 4 samples, tiny bins, an inverted range, a NaN threshold - six loud refusals");
+        }
+    }
+
+    // ====================================================================
     // R182b: THE DEMO COMPOSITE SOURCE - PalVideoSource, an endless
     // PAL-style field the video trigger locks on with no hardware (the
     // answer to "nothing to see in the manual test"). Mirror-pinned

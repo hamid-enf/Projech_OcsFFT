@@ -13,7 +13,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R182b (S7 — the video trigger, now watchable: the PAL demo source + the On-mode fix)
+## Current card — R183 (S8 — the Eye & Jitter analyzer: NRZ eye · TIE)
+
+Prereq: the Workbench. The engines (PRBS demo generator, eye histogram, TIE clock fit) are machine-verified headless (8 new checks); this card verifies the window.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2138/0**" (8 new checks — the eye/TIE engines) |
+| 2 | Menu **View** → **Eye & Jitter — NRZ eye · TIE…** | The new analyzer window: Source **Demo PRBS**, Bit rate 1000000 Hz, Threshold 0, Jitter 2 %UI, Slew 4 %UI |
+| 3 | Click **Build** | A classic NRZ eye renders as a heatmap: one unit interval on the X axis (0..1 µs), voltage on Y — the eye opens in the middle, crossings smear at both ends |
+| 4 | Read the stats box under the chart | Three lines: eye height (~1.0 V) + eye width (~90 % UI) · TIE edges (~10,000) + TIE rms (~2 %UI ≈ 2 ns) + p-p · placed samples count |
+| 5 | Change **Jitter (demo)** to `10` → **Build** | The eye's horizontal opening visibly SHRINKS (crossings smear more) and TIE rms grows to ~10 %UI; the height stays ~unchanged |
+| 6 | Change **Jitter** back to `2`, **Slew (demo)** to `20` → **Build** | Now the eye's slanted edges get shallower — the HEIGHT shrinks (the ramps eat the vertical opening), the width barely changes |
+| 7 | Set **Bit rate** to `2000000` (2 MHz) → **Build** | Still a clean eye (the demo regenerates at the new rate; the X axis now spans 0..0.5 µs) |
+| 8 | **Source:** "Open .enfcap…" → **Open…** → pick any captured waveform → set its bit rate → **Build** | The eye/TIE build over the loaded capture (or an honest refusal message if the bit rate is implausible for the rate) |
+| 9 | Set **Bit rate** to `0` → **Build** | The honest refusal: "Bit rate must be > 0." — nothing renders |
+
+## Previous card — R182b (S7 — the video trigger, now watchable: the PAL demo source + the On-mode fix)
 
 Prereq: the Workbench. The R182a card's gap ("nothing to see without hardware") is closed: channel shape **"PAL video (demo)"** generates an endless PAL-style composite field, and the Line-box bug (stayed grey after selecting "Line") is fixed.
 

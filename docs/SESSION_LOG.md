@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.277 — 2026-09-25 — "R183: the eye and the clock fit"
+
+**ENF confirmed 2130/0** (R182b closed — the PAL demo source stands watchable). Per the parked-tail order: **S8, the eye diagram + TIE jitter.**
+
+**The round:** three engines in `Signals/JitterAnalysis.cs` — the deterministic PRBS demo generator (LCG bits + Box-Muller Gaussian edge jitter + linear slew), the eye histogram (UI-sliced persistence, heatmap-ready, with the eye height and the width), and the TIE analysis (interpolated crossings, the circular-mean clock fit, per-edge errors + stats) — and the **Eye & Jitter analyzer** window riding them (demo or any .enfcap; the eye renders through the heatmap's SetData with honest axis titles).
+
+**The mirror earned its keep AGAIN — three design bugs caught before any C#:** the first TIE draft divided SAMPLE-index edge times by a SECONDS unit interval (every time in the shipped code is seconds now, with a scar comment); the eye width was measured on the column LINE although the eye's open middle WRAPS across the phase boundary (cyclic now); and a remembered golden (99 bins) lost to the derived truth (100 — the boundary float 0.09999999999999998 lands the rail in row 9). Plus the honest-epsilon lesson: clean-signal TIEs are zero to ~1e-20, not bit-zero — the pin says < 1e-12 s and means it.
+
+**Battery:** static_checks 50/50 · struct_scan 220 (+2) · mirror_r183 10/10 · verify71 green (tag -> R183). Sites +8, expected **2138/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected 2138/0 — then the R183 card (docs/MANUAL_TESTS.md — 9 numbered steps; steps 5 and 6 show jitter vs slew eating different axes of the eye). Next in the parked tail: transports (2.6) is hardware-gated; licensing is a decision; what remains software-only is ENF's call — possibly a fresh scan for what the product still lacks.
+
+---
+
 ## Session 3.276 — 2026-09-25 — "R182b: television without hardware"
 
 **ENF confirmed 2126/0 and brought the card's two honest findings back:** nothing to SEE (the video trigger honestly waits forever without a composite source on the desk) and the Line box that stayed grey after selecting On: "Line" — a real wiring bug: the mode combo's SelectionChanged went to OnAcquisitionConfigChanged, which never re-runs the trigger panel's enable map; the enable was set only when the TYPE combo changed (at which point the mode sits at its "All lines" default = disabled).

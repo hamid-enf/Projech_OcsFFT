@@ -53,6 +53,7 @@
                 <MenuItem Header="_Pattern Out — 16-lane digital output…" Click="OnPatternOut" />
                 <MenuItem Header="FFT _Analyzer — spectrum…" Click="OnFftAnalyzer" />
                 <MenuItem Header="STFT _Spectrogram — time·frequency…" Click="OnSpectrogram" />
+                <MenuItem Header="E_ye &amp; Jitter — NRZ eye · TIE…" Click="OnEyeJitter" />
                 <Separator />
                 <MenuItem Header="_Signal Lab — create · record · replay…" Click="OnSignalLab" />
                 <MenuItem Header="Arbitrary _waveform editor — points · expression · import…" Click="OnArbWaveEditor" />
