@@ -18065,6 +18065,106 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R182b: THE DEMO COMPOSITE SOURCE - PalVideoSource, an endless
+    // PAL-style field the video trigger locks on with no hardware (the
+    // answer to "nothing to see in the manual test"). Mirror-pinned
+    // BEFORE the C# (mirror_r182b.py, 6/6).
+    // ====================================================================
+
+    internal static class PalVideoSourceTests
+    {
+        private const double Fs = 20e6;
+        private const int DemoLines = 300;
+
+        public static void Run()
+        {
+            SelfTest.Section("The demo composite video source (R182b)");
+
+            var source = new PalVideoSource(Fs);
+            int fieldLength = source.FieldLength;
+
+            // ---- chunk continuity (the ISampleSource contract) --------
+            var a = new List<double>();
+            a.AddRange(source.Generate(1000));
+            a.AddRange(source.Generate(1000));
+            a.AddRange(source.Generate(1000));
+            source.Reset();
+            var b = new List<double>();
+            while (b.Count < 3000)
+            {
+                b.AddRange(source.Generate(997));   // an awkward chunk size
+            }
+            bool same = a.Count == 3000;
+            for (int i = 0; same && i < 3000; i++)
+            {
+                if (a[i] != b[i]) same = false;
+            }
+            SelfTest.Check(same,
+                "video source: any chunking equals one large generation (the ISampleSource contract)");
+
+            // ---- Reset reproduces ----------------------------------------
+            source.Reset();
+            double[] first = source.Generate(500);
+            source.Reset();
+            double[] second = source.Generate(500);
+            bool resetOk = first.Length == 500 && second.Length == 500;
+            for (int i = 0; resetOk && i < 500; i++)
+            {
+                if (first[i] != second[i]) resetOk = false;
+            }
+            SelfTest.Check(resetOk, "video source: Reset restarts the field identically");
+
+            // ---- the integration: the video trigger locks on it --------
+            source.Reset();
+            double[] twoFields = source.Generate(fieldLength * 2);
+            var all = new VideoTrigger(VideoStandard.PAL, VideoLineMode.AllLines, 1,
+                -0.18, Fs, 0);
+            var fires = new List<long>();
+            for (long i = 0; i < twoFields.Length; i++)
+            {
+                long hit = all.Feed(i, twoFields[(int)i]);
+                if (hit >= 0) fires.Add(hit);
+            }
+            var five = new VideoTrigger(VideoStandard.PAL, VideoLineMode.Line, 5,
+                -0.18, Fs, 0);
+            var fires5 = new List<long>();
+            for (long i = 0; i < twoFields.Length; i++)
+            {
+                long hit = five.Feed(i, twoFields[(int)i]);
+                if (hit >= 0) fires5.Add(hit);
+            }
+            bool lockOk = fires.Count == 2 * DemoLines && fires5.Count == 2;
+            if (lockOk)
+            {
+                for (int i = 0; i < DemoLines; i++)
+                {
+                    if (fires[i] + fieldLength != fires[i + DemoLines]) lockOk = false;
+                }
+                if (fires5[1] - fires5[0] != fieldLength) lockOk = false;
+            }
+            SelfTest.Check(lockOk,
+                "video source x trigger: the R182 trigger locks on the demo source - every line of both field periods, and line 5 exactly once per period",
+                fires.Count + " all-lines fires, " + fires5.Count + " line-5 fires");
+
+            // ---- levels + the refusals -----------------------------------
+            double lo = double.MaxValue, hi = double.MinValue;
+            for (int i = 0; i < twoFields.Length; i++)
+            {
+                if (twoFields[i] < lo) lo = twoFields[i];
+                if (twoFields[i] > hi) hi = twoFields[i];
+            }
+            int refusals = 0;
+            try { new PalVideoSource(0); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            try { new PalVideoSource(100e3); }
+            catch (ArgumentException) { refusals++; }
+            SelfTest.Check(lo == -0.3 && hi <= 0.7 + 1e-9 && refusals == 2,
+                "video source: the sync tip at -0.3 V, active <= 0.7 V, and the two loud refusals (rate <= 0, rate too low for the 4.7 us H sync)");
+        }
+
+    }
+
+    // ====================================================================
     // R182 (S7, the parked tail's first row): THE VIDEO TRIGGER - the
     // analog composite PAL/NTSC line trigger, a new member of the
     // unified IStreamTrigger engine. Mirror-first (mirror_r182.py,

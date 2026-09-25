@@ -291,6 +291,7 @@
                                 <ComboBoxItem Content="Serial tap (text)" />
                                 <ComboBoxItem Content="Serial tap (hex)" />
                                 <ComboBoxItem Content="Device stream" />
+                                <ComboBoxItem Content="PAL video (demo)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -382,6 +383,7 @@
                                 <ComboBoxItem Content="Serial tap (text)" />
                                 <ComboBoxItem Content="Serial tap (hex)" />
                                 <ComboBoxItem Content="Device stream" />
+                                <ComboBoxItem Content="PAL video (demo)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -473,6 +475,7 @@
                                 <ComboBoxItem Content="Serial tap (text)" />
                                 <ComboBoxItem Content="Serial tap (hex)" />
                                 <ComboBoxItem Content="Device stream" />
+                                <ComboBoxItem Content="PAL video (demo)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -564,6 +567,7 @@
                                 <ComboBoxItem Content="Serial tap (text)" />
                                 <ComboBoxItem Content="Serial tap (hex)" />
                                 <ComboBoxItem Content="Device stream" />
+                                <ComboBoxItem Content="PAL video (demo)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -849,7 +853,7 @@
                         <ComboBoxItem Content="NTSC" />
                     </ComboBox>
                     <TextBlock Text="On:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                    <ComboBox x:Name="VideoModeCombo" MinWidth="86" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                    <ComboBox x:Name="VideoModeCombo" MinWidth="86" SelectedIndex="0" SelectionChanged="OnVideoModeChanged">
                         <ComboBoxItem Content="All lines" />
                         <ComboBoxItem Content="Line" />
                     </ComboBox>

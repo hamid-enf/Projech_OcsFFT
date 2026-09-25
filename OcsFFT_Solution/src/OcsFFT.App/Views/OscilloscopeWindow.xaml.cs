@@ -2066,6 +2066,15 @@ namespace Enf.OcsFFT.App.Views
                     _sources[ch] = new SerialTapSource(
                         shape == 6 ? SerialTapHub.Text : SerialTapHub.Hex, fs);
                 }
+                else if (shape == 9)
+                {
+                    // R182b: the demo composite-video source — an endless
+                    // PAL-style field the video trigger locks on. freq/amp/
+                    // duty/noise do not apply (the pattern is absolute-time
+                    // video); the trigger's own validation refuses rates
+                    // too low for the 4.7 us H sync.
+                    _sources[ch] = new PalVideoSource(fs);
+                }
                 else if (shape == 8)
                 {
                     // R115 (E2 App adoption): this channel is served by the
@@ -4763,6 +4772,21 @@ namespace Enf.OcsFFT.App.Views
         {
             UpdateCouplingUnit();
             ConfigChanged();
+        }
+
+        /// <summary>R182b: the video On: mode drives the Line box —
+        /// All lines leaves it inert (grey), Line enables it. A dedicated
+        /// handler: OnAcquisitionConfigChanged never re-runs the trigger
+        /// panel's enable map, so the shipped wiring left the Line box
+        /// greyed forever (caught on ENF's machine — the round's one
+        /// honest UI bug).</summary>
+        private void OnVideoModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (VideoLineBox != null && VideoModeCombo != null)
+            {
+                VideoLineBox.IsEnabled = Math.Max(0, VideoModeCombo.SelectedIndex) == 1;
+            }
+            OnAcquisitionConfigChanged(sender, e);
         }
 
         /// <summary>R180: the reject knob's unit label follows the coupling

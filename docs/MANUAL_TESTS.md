@@ -13,7 +13,22 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R182 (S7 — the video trigger: PAL/NTSC line sync)
+## Current card — R182b (S7 — the video trigger, now watchable: the PAL demo source + the On-mode fix)
+
+Prereq: the Workbench. The R182a card's gap ("nothing to see without hardware") is closed: channel shape **"PAL video (demo)"** generates an endless PAL-style composite field, and the Line-box bug (stayed grey after selecting "Line") is fixed.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2130/0**" (4 new checks — the demo composite source, incl. the trigger-lock integration) |
+| 2 | Open the **Oscilloscope** → channel CH1's **Shape** combo (currently "Sine") → select **"PAL video (demo)"** | The item appears at the bottom of the shape list, below "Device stream" |
+| 3 | Set the sample-rate combo (top deck, currently "2.5 MS/s") to **"25 MS/s"** | — |
+| 4 | Trigger **Type:** "Video" → **On:** "All lines" → click **Run** | The waveform shows a repeating composite field: sync tips down to -0.3 V, colour bursts, banded brightness ramps — and the trigger LOCKS at line rate (the trace is stable, not rolling) |
+| 5 | Stop → **On:** "Line" | **The Line box turns white/enabled** (the R182b fix — it used to stay grey) — type `5` |
+| 6 | Click **Run** again | The trace re-locks on the 5th line of each field period (a visibly different anchor point than All-lines) |
+| 7 | **On:** "Line", **Line:** `0` → **Single** | No run; the hint bar shows a parse error naming "video line" |
+| 8 | **Standard:** "NTSC", **Line:** `263` → **Single** → then **Line:** `314` → **Single** | 263 accepted (waits for trigger); 314 refused with the same parse error |
+
+## Previous card — R182 (S7 — the video trigger: PAL/NTSC line sync)
 
 Prereq: the Workbench. The machine side (full synthetic PAL/NTSC fields with colour burst and ±2% jitter) is machine-verified headless (11 new checks); this card verifies the UI wiring and the honest refusals.
 

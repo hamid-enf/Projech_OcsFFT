@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.276 — 2026-09-25 — "R182b: television without hardware"
+
+**ENF confirmed 2126/0 and brought the card's two honest findings back:** nothing to SEE (the video trigger honestly waits forever without a composite source on the desk) and the Line box that stayed grey after selecting On: "Line" — a real wiring bug: the mode combo's SelectionChanged went to OnAcquisitionConfigChanged, which never re-runs the trigger panel's enable map; the enable was set only when the TYPE combo changed (at which point the mode sits at its "All lines" default = disabled).
+
+**The round:** (1) the mode combo got its own handler (OnVideoModeChanged) that drives the Line box. (2) `PalVideoSource` — the demo composite source (mirror-first, 6/6): one pre-rendered PAL-style field (sync train + 300 lines, colour burst bottoming at -0.15 V safely above the -0.18 V slice, a banded brightness ramp), repeated by modulo addressing — chunk-continuous by construction, honest refusals, FieldLength exposed (the test's first draft computed the period by allocating a 2^30-sample probe — caught on re-read before any build; a repeating source should just say its period). Wired as the channel shape "PAL video (demo)". The card is now fully watchable: Run with On: All lines locks at line rate; On: Line 5 re-anchors visibly.
+
+**Battery:** static_checks 50/50 · struct_scan 218 (+1) · mirror_r182b 6/6 · verify71 green (tag -> R182b). Sites +4, expected **2130/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected 2130/0 — then the R182b card (docs/MANUAL_TESTS.md — 8 numbered steps, now with a visible lock). Next in the parked tail: eye/TIE (S8) or ENF's call.
+
+---
+
 ## Session 3.275 — 2026-09-25 — "R182a: the train that ended inside its own last pulse"
 
 **ENF's R182 build: 2125/1 — one failure, and the machine was INNOCENT.** The all-lines unit check failed while its Line-mode twin passed. The reproduction told the whole story in six lines: the C# pulse-train array ended with the PULSE (11 entries, no trailing gap) — the train ended INSIDE its last pulse, and a machine that classifies at the pulse's END can never classify a pulse the stream dies inside. The third fire (6400) vanished; Line-1 never fired there anyway (count 2), which is exactly why only the all-lines check fell. The Python mirror never had the bug — its spec list naturally paired every pulse with a gap. The lesson, now in the test's comment: test DATA ported between mirror and C# must be IDENTICAL, not "equivalent" — and a classification-at-END machine needs its final pulse CLOSED.
