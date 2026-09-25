@@ -13,7 +13,24 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R185 (the DSP filters, wired — the formula language + the presets)
+## Current card — R186 (the mask actions — on FAIL it can stop, save and log)
+
+Prereq: the Workbench. The mask verdict engine is R119/R123's; R186 wires the RESPONSE: three opt-in on-fail actions (Stop run / Save capture / Log event) + an in-app event log (CSV-exportable). The engines are machine-verified headless (12 new checks).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2159/0**" (12 new checks — the mask actions) |
+| 2 | Open the **Oscilloscope** → channel CH1: Shape "Sine", frequency `1000000`, amplitude `1` → mode "Rolling (free run)" → click **Run** | The live sine trace; the **Run** button now reads "Stop" |
+| 3 | Open the **WAVEFORM MASK — pass/fail (E3.1)** panel → tick **"enable"** → set the segments text to `-1, 1, -4.0, 4.0` | The mask status line reads "PASS — N in-mask samples" in green (the ±1 V sine fits the ±4 V pocket) |
+| 4 | In the new **On fail:** row tick all three: **"Stop run"**, **"Save capture"**, **"Log event"** | Nothing fires — the current window still PASSes; the feed below still reads "no mask events yet" |
+| 5 | Edit the segments text to `-1, 1, -0.001, 0.001` | Within a moment, all three at once: (a) the status line reads "FAIL — N of N in-mask samples OUT" in red; (b) the run STOPS BY ITSELF and the **Run** button reads "Run" again; (c) the hint line reads "Mask FAIL — the run stopped (the on-fail action).  Capture: …\mask-fails\maskfail-….enfcap"; (d) the feed shows ONE new line ending in "→ stop, save, log → maskfail-….enfcap" |
+| 6 | Open the folder named in the hint (`%APPDATA%\ENF\OcsFFT\mask-fails`) | A `maskfail-….enfcap` file is there (the failing window's raw samples — reopen it later with "Open .enfcap…" if you like) |
+| 7 | Click **"Save log CSV…"** → save the file → open it in a text editor | The header row `index,timestamp_utc,fail_count,judged,first_failure_s,first_failure_v,actions,saved_file` and one data row whose actions column reads `stop+save+log` and whose last column is the `maskfail-….enfcap` file name |
+| 8 | Click **"Clear"** | The feed reads "no mask events yet" again; the CSV you saved in step 7 is untouched on disk |
+| 9 | Untick **"Stop run"** and **"Save capture"** (leave **"Log event"** ticked) → click **Run** (the impossible mask from step 5 is still active) | The run KEEPS RUNNING this time, and the feed gains EXACTLY ONE new line ending in "→ log" — a continuous FAIL does not re-fire (the anti-spam edge) |
+| 10 | While it still runs, edit the segments back to `-1, 1, -4.0, 4.0`, wait for the green PASS, then edit back to `-1, 1, -0.001, 0.001` | A SECOND new feed line appears — the PASS reset the edge, so the next FAIL is a new episode |
+
+## Previous card — R185 (the DSP filters, wired — the formula language + the presets)
 
 Prereq: the Workbench. R100 built the filter kernels; R185 makes them REACHABLE: they are now callable inside the math formula (`lp(CH1, 1000)`, nested `lp(hp(CH1, 100), 5000)`, envelopes `envmax/envmin`), plus a preset row that composes the text for you. The expansion engine is machine-verified headless (10 new checks).
 

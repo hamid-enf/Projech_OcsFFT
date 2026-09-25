@@ -209,6 +209,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The demo composite video source (R182b)", PalVideoSourceTests.Run);
             RunCase("The eye diagram + TIE jitter (S8/R183)", JitterAnalysisTests.Run);
             RunCase("The filter formula language (R185)", FilterFormulaTests.Run);
+            RunCase("The mask actions (R186)", MaskActionTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

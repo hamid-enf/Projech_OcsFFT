@@ -18324,6 +18324,148 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R186: THE MASK ACTIONS — the on-fail response. The verdict engine
+    // is R119/R123's; this round wires the RESPONSE: the WHEN policy
+    // (edge-triggered episodes) + the event archive (the R168
+    // MeasurementLog pattern). Mirror: mirror_r186.py, 13/13 pins green
+    // BEFORE this transcription (the R96/R100b rule).
+    // ====================================================================
+    internal static class MaskActionTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The mask actions (R186)");
+            var all = new MaskActionSettings { StopRun = true, SaveCapture = true, LogEvent = true };
+
+            // ---- the WHEN rule (the edge) ------------------------------
+            var policy = new MaskActionPolicy();
+            MaskActionKind first = policy.Feed(false, all);
+            SelfTest.Check(first == (MaskActionKind.StopRun | MaskActionKind.SaveCapture
+                | MaskActionKind.LogEvent) && policy.FailEpisodes == 1,
+                "the first FAIL fires all three configured actions (one episode)");
+
+            MaskActionKind again = policy.Feed(false, all);
+            MaskActionKind still = policy.Feed(false, all);
+            SelfTest.Check(again == MaskActionKind.None && still == MaskActionKind.None
+                && policy.FailEpisodes == 1 && policy.FailVerdicts == 3,
+                "a continuous FAIL never re-fires (the anti-spam edge), but every verdict counts");
+
+            policy.Feed(true, all);
+            MaskActionKind second = policy.Feed(false, all);
+            SelfTest.Check(second == (MaskActionKind.StopRun | MaskActionKind.SaveCapture
+                | MaskActionKind.LogEvent) && policy.FailEpisodes == 2,
+                "a PASS resets the edge - the next FAIL is a NEW episode");
+
+            var quiet = new MaskActionPolicy();
+            MaskActionKind muted = quiet.Feed(false, new MaskActionSettings());
+            SelfTest.Check(muted == MaskActionKind.None && quiet.FailEpisodes == 1
+                && quiet.FailVerdicts == 1,
+                "all-off settings: nothing fires, but the episode still counts (fact vs response)");
+
+            var picky = new MaskActionPolicy();
+            MaskActionKind saveOnly = picky.Feed(false,
+                new MaskActionSettings { SaveCapture = true });
+            picky.Feed(true, new MaskActionSettings { SaveCapture = true });
+            MaskActionKind stopLog = picky.Feed(false,
+                new MaskActionSettings { StopRun = true, LogEvent = true });
+            SelfTest.Check(saveOnly == MaskActionKind.SaveCapture
+                && stopLog == (MaskActionKind.StopRun | MaskActionKind.LogEvent),
+                "per-action subsets fire exactly their own bits (save-only, then stop+log)");
+
+            var fresh = new MaskActionPolicy();
+            MaskActionKind passFirst = fresh.Feed(true, all);
+            MaskActionKind fires = fresh.Feed(false, all);
+            fresh.Reset();
+            MaskActionKind afterReset = fresh.Feed(false, all);
+            SelfTest.Check(passFirst == MaskActionKind.None && fires != MaskActionKind.None
+                && afterReset != MaskActionKind.None && fresh.FailEpisodes == 1,
+                "Reset clears the verdict memory and the counters (a new run)");
+
+            // ---- the archive (the event log) ---------------------------
+            var log = new MaskEventLog();
+            var t1 = new DateTime(2026, 9, 25, 14, 3, 2, 123);
+            var t2 = new DateTime(2026, 9, 25, 14, 3, 8, 9);
+            MaskEventEntry e1 = log.Add(t1, 3, 40, 0.000123, -0.512,
+                MaskActionKind.StopRun | MaskActionKind.LogEvent, null);
+            MaskEventEntry e2 = log.Add(t2, 17, 41, 0.000456789, 2.0,
+                MaskActionKind.SaveCapture, "maskfail-20260925-140302.123.enfcap");
+            SelfTest.Check(e1.Index == 0 && e2.Index == 1 && e1.FailCount == 3
+                && e2.JudgedCount == 41 && e1.SavedFile == null
+                && e2.Actions == MaskActionKind.SaveCapture && log.Entries.Count == 2,
+                "log rows round-trip (index sequence, fields verbatim)");
+
+            string wantCsv =
+                "index,timestamp_utc,fail_count,judged,first_failure_s,first_failure_v,actions,saved_file\n"
+                + "0,2026-09-25T14:03:02.123Z,3,40,0.000123,-0.512,stop+log,\n"
+                + "1,2026-09-25T14:03:08.009Z,17,41,0.000457,2,save,"
+                + "maskfail-20260925-140302.123.enfcap\n";
+            SelfTest.Check(log.ToCsv() == wantCsv,
+                "ToCsv is the exact file format (trimmed 6/3 decimals, the 9th ms zero-padded, "
+                + "'+'-joined actions, empty saved_file)");
+
+            var quoted = new MaskEventLog();
+            quoted.Add(t1, 1, 5, 0.0, 1.25, MaskActionKind.SaveCapture,
+                "C:\\folder, with comma\\fail.enfcap");
+            string wantQuoted =
+                "index,timestamp_utc,fail_count,judged,first_failure_s,first_failure_v,actions,saved_file\n"
+                + "0,2026-09-25T14:03:02.123Z,1,5,0,1.25,save,"
+                + "\"C:\\folder, with comma\\fail.enfcap\"\n";
+            SelfTest.Check(quoted.ToCsv() == wantQuoted,
+                "a saved path with a comma is CSV-quoted (inner quotes doubled - "
+                + "never a corrupt spreadsheet)");
+
+            int refused = 0;
+            try { new MaskEventLog().Add(t1, 0, 40, 0.0, 0.0, MaskActionKind.None, null); }
+            catch (ArgumentException) { refused++; }
+            try { new MaskEventLog().Add(t1, 5, 4, 0.0, 0.0, MaskActionKind.None, null); }
+            catch (ArgumentException) { refused++; }
+            try { new MaskEventLog().Add(t1, 1, 4, double.NaN, 0.0, MaskActionKind.None, null); }
+            catch (ArgumentException) { refused++; }
+            try { new MaskEventLog().Add(t1, 1, 4, 0.0, 0.0, MaskActionKind.None, "  "); }
+            catch (ArgumentException) { refused++; }
+            SelfTest.Check(refused == 4,
+                "four loud refusals: a fail count of 0, judged below fails, NaN, a blank file name");
+
+            List<string> lines = log.RecentLines(6);
+            string wantA = "14:03:02.123  FAIL  3/40 out  first @ 0.000123 s, -0.512 V"
+                + "  \u2192  stop, log";
+            string wantB = "14:03:08.009  FAIL  17/41 out  first @ 0.000457 s, 2 V"
+                + "  \u2192  save  \u2192  maskfail-20260925-140302.123.enfcap";
+            SelfTest.Check(lines.Count == 2 && lines[0] == wantA && lines[1] == wantB
+                && log.RecentLines(1).Count == 1 && log.RecentLines(1)[0] == wantB
+                && new MaskEventLog().RecentLines(0).Count == 0,
+                "RecentLines is the exact feed format (stamp, n/N, the arrow chain, newest last, capped)");
+
+            // ---- the integration: a wobbling mask over one run ---------
+            var live = new MaskActionPolicy();
+            var trail = new MaskEventLog();
+            var kinds = new MaskActionKind[4];
+            bool[] verdicts = { true, false, true, false };
+            for (int i = 0; i < 4; i++)
+            {
+                MaskActionSettings liveSettings = i == 1
+                    ? all : new MaskActionSettings { LogEvent = true };
+                kinds[i] = live.Feed(verdicts[i], liveSettings);
+                if (!verdicts[i])
+                {
+                    trail.Add(new DateTime(2026, 9, 25, 15, 0, i, 500), 2 + i, 30,
+                        0.001 * (i + 1), -1.5, kinds[i], null);
+                }
+            }
+            List<string> last = trail.RecentLines(1);
+            SelfTest.Check(kinds[0] == MaskActionKind.None
+                && kinds[1] == (MaskActionKind.StopRun | MaskActionKind.SaveCapture
+                | MaskActionKind.LogEvent)
+                && kinds[2] == MaskActionKind.None && kinds[3] == MaskActionKind.LogEvent
+                && live.FailEpisodes == 2 && live.FailVerdicts == 2
+                && trail.Entries[0].Actions != trail.Entries[1].Actions
+                && last.Count == 1
+                && last[0] == "15:00:03.500  FAIL  5/30 out  first @ 0.004 s, -1.5 V  \u2192  log",
+                "the integration: P/F/P/F = two episodes, the actions follow the LIVE settings");
+        }
+    }
+
+    // ====================================================================
     // R182b: THE DEMO COMPOSITE SOURCE - PalVideoSource, an endless
     // PAL-style field the video trigger locks on with no hardware (the
     // answer to "nothing to see in the manual test"). Mirror-pinned

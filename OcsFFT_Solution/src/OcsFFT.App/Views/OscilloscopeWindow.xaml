@@ -721,6 +721,33 @@
                                  VerticalScrollBarVisibility="Auto" />
                         <TextBlock x:Name="MaskStatusText" Text="mask off" FontFamily="Consolas" FontSize="10.5"
                                    TextWrapping="Wrap" Margin="0,6,0,0" />
+                        <!-- R186 (the scan's Tier-1 item 2): the on-fail ACTIONS — the
+                             verdict engine is R119/R123's; this row is the RESPONSE.
+                             Each action is opt-in and read LIVE at every verdict. -->
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="On fail:" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <CheckBox x:Name="MaskActionStopCheck" Content="Stop run" Margin="10,0,0,0"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Stop the acquisition the moment a window FAILs. Fires once per fail episode — a continuous FAIL does not re-trigger (a PASS resets the edge)." />
+                            <CheckBox x:Name="MaskActionSaveCheck" Content="Save capture" Margin="10,0,0,0"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Auto-save the failing window's raw samples as a .enfcap in the app's mask-fails folder (the status line shows the full path). No dialog — it must never block the run." />
+                            <CheckBox x:Name="MaskActionLogCheck" Content="Log event" Margin="10,0,0,0"
+                                      VerticalAlignment="Center" IsChecked="True"
+                                      ToolTip="Append the event to the in-app mask log (the feed below, exportable as CSV)." />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <Button x:Name="MaskSaveLogButton" Content="Save log CSV…" MinHeight="24" Padding="8,1"
+                                    Margin="0,0,6,0" Click="OnMaskSaveLog"
+                                    ToolTip="Export the mask event log as CSV (index, timestamp, fail counts, first failure, actions, saved file)." />
+                            <Button x:Name="MaskClearLogButton" Content="Clear" MinHeight="24" Padding="8,1"
+                                    Click="OnMaskClearLog"
+                                    ToolTip="Clear the in-app mask event log (an already-exported CSV is not touched)." />
+                        </StackPanel>
+                        <TextBlock x:Name="MaskActionLogText" Text="no mask events yet" FontFamily="Consolas"
+                                   FontSize="10.5" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
                 </GroupBox>
                             </StackPanel>

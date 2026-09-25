@@ -3734,6 +3734,26 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.283 — 2026-09-25 — "R186: the mask grows teeth"
+
+**ENF's machine: green 2147/0 on R185a** — the R185 chain closed, the backspaced word boundary dead and buried behind check #51. "ادامه" — R186.
+
+**R186 (the scan's Tier-1 item 2) — the mask-test ACTIONS.** The scan had honestly reopened its own predecessor's row: R176 credited "mask testing with actions" that grep showed did not exist — the R119/R123 verdict engine and fail markers were real, the on-fail actions were ZERO. Until this round a FAIL only ever changed a label.
+
+**The design, one WHEN rule and one archive.** `Signals/MaskActions.cs` (mirror-first, mirror_r186.py 13/13 on its FIRST run — the second consecutive zero-self-caught mirror): (1) MaskActionPolicy is EDGE-TRIGGERED — a FAIL fires only on the TRANSITION into FAIL; a continuous FAIL never re-fires (the anti-spam edge every bench uses); a PASS resets the edge. Episodes and verdicts are counted as FACTS, independent of the configured response — all-off settings still count the episode, they just respond with nothing. (2) The ACTIONS — "Stop run" / "Save capture" / "Log event" checkboxes in the mask panel, read LIVE at every verdict; stop rides the same Stop() the Run button does; save auto-writes the failing window's RAW samples to the new `%APPDATA%\ENF\OcsFFT\mask-fails` (AppPaths.MaskFailDir, no dialog in the render path — ever); order: save first (the data is the evidence), log second, stop LAST. (3) The ARCHIVE (the R168 MeasurementLog pattern): caller-supplied UTC timestamps (the engine never reads the clock), exact ToCsv, the RecentLines feed, four loud refusals.
+
+**Two honest details found while wiring:** Stop() owns the hint line, so a save+stop would have OVERWRITTEN the saved path the same instant it appeared — the stop reason now carries the full path. And the mask panel never persisted in sessions, so the new checkboxes do not either (panel-consistent, no gold-plating).
+
+**Discipline note:** the counter script ran BEFORE the announcement (the R183b rule): MaskActionTests = 12 checks, expected **2159/0** (2147 + 12). FilterFormulaTests re-counted = 10, unchanged.
+
+**Battery:** static_checks 51/51 · struct_scan 221 (+1) · mirror_r186 13/13 · mirror_r185 12/12 (re-run, untouched) · verify71 green (tag -> R186).
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected **2159/0** — then the R186 card (docs/MANUAL_TESTS.md, 10 numbered steps; step 5 is the moment: the run stops by itself, the capture lands, one feed line; step 9 pins the anti-spam edge live).
+2. Per the scan's ledger the software HEADLINE gaps are now closed. The remaining rows are appetite (the decoder exotic tail — JTAG/PS/2/DMX512/NEC-IR), polish, hardware (transports 2.6) and decisions (licensing) — ENF's call; a fresh state scan is due before the next commitment either way.
+
+---
+
 ## Session 3.282 — 2026-09-25 — "R185a: catch #30 — the backspaced word boundary"
 
 **ENF's R185 build: 2139/1 — one uncaught FormatException, and the failure block told the whole story by itself:** "Unknown function 'lp' at position 1" from ExpressionEvaluator.ParseCall, stack straight through MathEngine.Evaluate into SampleChannels. The expansion was supposed to rewrite `lp(CH1, 1000)` into `__f0` BEFORE the evaluator ever saw it — the evaluator's refusal means the rewrite never fired. The arithmetic agreed exactly: 2139 + 1 = 2140 = 2137 baseline + the two envelope checks (kernels, no regex) + the FAIL; the seven checks after the throw never ran.

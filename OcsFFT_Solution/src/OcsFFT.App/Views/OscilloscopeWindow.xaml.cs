@@ -238,6 +238,11 @@ namespace Enf.OcsFFT.App.Views
         private DateTime _lastMaskMarkerRefresh = DateTime.MinValue;
         private const double MaskMarkerRefreshSeconds = 0.25;   // fail markers at most 4x/s
         private const int MaskMaxFailMarkers = 8;
+        // R186: the on-fail actions — the WHEN policy (edge rule) + the
+        // event archive. The settings are read LIVE from the checkboxes
+        // at every verdict (the panel is the source of truth).
+        private readonly MaskActionPolicy _maskPolicy = new MaskActionPolicy();
+        private MaskEventLog _maskEvents = new MaskEventLog();
         private double[] _refSamples;
         // R104 (E1.3/E1.4 UI): the math channel + the gated statistics panel.
         private string _mathFormula;                       // null = math off
@@ -916,6 +921,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _fps.Reset();
+            _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             _running = true;
             _cursorOffsetsValid = false;   // R47: re-adopt cursor offsets for the new run
             RunButton.Content = "Stop";
@@ -1137,6 +1143,7 @@ namespace Enf.OcsFFT.App.Views
             _captureCount = 0;
             _lastTriggerStatus = "armed";
             _streamTimer.Stop();
+            _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
 
             _running = true;
             RunButton.Content = "Stop";
@@ -4365,11 +4372,13 @@ namespace Enf.OcsFFT.App.Views
             int ch = MaskChannelCombo != null ? MaskChannelCombo.SelectedIndex : 0;
             double[] window = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
             if (window == null || window.Length == 0) return;   // status already says waiting
+            WaveformMaskResult verdict = null;   // R186: survives the try so the action policy can feed
             try
             {
                 double[] view = Transform(ch, window);   // the mask judges DISPLAY units
                 var mask = new WaveformMask(_maskSegments);
                 WaveformMaskResult result = mask.Evaluate(view, _activeSampleRate, _lastWindowT0);
+                verdict = result;
 
                 if (result.Passed)
                 {
@@ -4413,6 +4422,156 @@ namespace Enf.OcsFFT.App.Views
                 MaskStatusText.Text = "mask error — " + ex.Message;
                 MaskStatusText.Foreground = Brushes.IndianRed;
             }
+            if (verdict != null)
+            {
+                FeedMaskVerdict(ch, verdict);   // R186: every verdict feeds the action policy
+            }
+        }
+
+        // ==================================================================
+        // R186: the mask on-fail ACTIONS (the R184 scan's Tier-1 item 2)
+        // ==================================================================
+        private MaskActionSettings CurrentMaskActionSettings()
+        {
+            return new MaskActionSettings
+            {
+                StopRun = MaskActionStopCheck != null && MaskActionStopCheck.IsChecked == true,
+                SaveCapture = MaskActionSaveCheck != null && MaskActionSaveCheck.IsChecked == true,
+                LogEvent = MaskActionLogCheck != null && MaskActionLogCheck.IsChecked == true
+            };
+        }
+
+        /// <summary>Every window verdict feeds the policy (PASS and FAIL
+        /// both — the edge rule needs both); a FAIL TRANSITION asks for
+        /// the configured actions, and this is where they run. Order:
+        /// save first (the data is the evidence), log second, stop LAST
+        /// (Stop mutates the run state this method returns into).</summary>
+        private void FeedMaskVerdict(int channel, WaveformMaskResult result)
+        {
+            MaskActionKind fire = _maskPolicy.Feed(result.Passed, CurrentMaskActionSettings());
+            if (result.Passed || fire == MaskActionKind.None)
+            {
+                return;
+            }
+            string saved = null;
+            if ((fire & MaskActionKind.SaveCapture) != 0)
+            {
+                double[] window = (channel >= 0 && channel < _deepWindow.Length)
+                    ? _deepWindow[channel] : null;
+                saved = SaveMaskFailCapture(channel, window, result);
+            }
+            if ((fire & MaskActionKind.LogEvent) != 0)
+            {
+                try
+                {
+                    _maskEvents.Add(DateTime.UtcNow, result.FailCount,
+                        result.PassCount + result.FailCount,
+                        result.FirstFailure.TimeSeconds, result.FirstFailure.Value,
+                        fire, saved == null ? null : Path.GetFileName(saved));
+                }
+                catch (ArgumentException ex)
+                {
+                    ConfigHint.Text = "Mask event refused: " + ex.Message;
+                }
+            }
+            UpdateMaskActionFeed();
+            if ((fire & MaskActionKind.StopRun) != 0 && _running)
+            {
+                // The stop reason carries the saved path: Stop() owns the hint
+                // line, so a save would otherwise vanish the moment it stops.
+                string reason = "Mask FAIL — the run stopped (the on-fail action).";
+                if (saved != null)
+                {
+                    reason += "  Capture: " + saved;
+                }
+                Stop(reason);
+            }
+        }
+
+        /// <summary>Auto-save the failing window's RAW samples — the
+        /// evidence the verdict judged (replay reproduces the verdict
+        /// through the same channel config). No dialog: an action must
+        /// never block the render path. Returns the full PATH (the stop
+        /// reason and the hint carry it; the log row keeps just the
+        /// name), or null on a refusal — the hint says why, the log row
+        /// stays honest.</summary>
+        private string SaveMaskFailCapture(int channel, double[] window, WaveformMaskResult result)
+        {
+            if (window == null || window.Length == 0)
+            {
+                ConfigHint.Text = "Mask-fail save skipped: the failing window is gone.";
+                return null;
+            }
+            try
+            {
+                string dir = AppPaths.MaskFailDir();
+                Directory.CreateDirectory(dir);
+                string name = "maskfail-"
+                    + DateTime.Now.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture)
+                    + ".enfcap";
+                string path = Path.Combine(dir, name);
+                var parameters = new Dictionary<string, object>();
+                parameters["channel"] = "CH" + (channel + 1).ToString(CultureInfo.InvariantCulture);
+                parameters["maskFails"] = result.FailCount;
+                CaptureFile.Save(path, new CaptureData
+                {
+                    SampleRateHz = _activeSampleRate,
+                    Samples = window,
+                    CreatedUtc = DateTime.UtcNow,
+                    SourceType = "scope/maskfail",
+                    SourceParams = parameters,
+                    SchemaVersion = CaptureFile.SchemaVersion
+                });
+                ConfigHint.Text = "Mask-fail capture saved: " + path;
+                return path;
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Mask-fail capture save failed: " + ex.Message;
+                return null;
+            }
+        }
+
+        private void UpdateMaskActionFeed()
+        {
+            if (MaskActionLogText == null) return;   // during InitializeComponent
+            List<string> lines = _maskEvents.RecentLines(6);
+            MaskActionLogText.Text = lines.Count == 0
+                ? "no mask events yet"
+                : string.Join("\n", lines.ToArray());
+        }
+
+        private void OnMaskSaveLog(object sender, RoutedEventArgs e)
+        {
+            if (_maskEvents.Entries.Count == 0)
+            {
+                ConfigHint.Text = "No mask events to save yet.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "CSV log (*.csv)|*.csv|All files|*.*",
+                FileName = "mask-events-"
+                    + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                File.WriteAllText(dialog.FileName, _maskEvents.ToCsv(),
+                    new System.Text.UTF8Encoding(true));   // BOM: Excel opens it clean
+                ConfigHint.Text = "Mask event log saved: " + dialog.FileName;
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Mask log save failed: " + ex.Message;
+            }
+        }
+
+        private void OnMaskClearLog(object sender, RoutedEventArgs e)
+        {
+            _maskEvents = new MaskEventLog();
+            UpdateMaskActionFeed();
+            ConfigHint.Text = "Mask event log cleared.";
         }
 
         /// <summary>The STATIC overlay — envelope (line 6) + bands, redrawn

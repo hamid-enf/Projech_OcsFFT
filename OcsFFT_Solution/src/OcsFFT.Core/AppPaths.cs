@@ -58,6 +58,14 @@ namespace Enf.OcsFFT.Core
             return Path.Combine(AppDataDir(), "logs");
         }
 
+        /// <summary>R186: the mask-fail auto-saves (the on-fail "Save
+        /// capture" action writes here, never a dialog in the render
+        /// path).</summary>
+        public static string MaskFailDir()
+        {
+            return Path.Combine(AppDataDir(), "mask-fails");
+        }
+
         /// <summary>Directory for quarantined corrupt configs (beside the config).</summary>
         public static string QuarantineDir()
         {
@@ -75,6 +83,7 @@ namespace Enf.OcsFFT.Core
             {
                 Directory.CreateDirectory(AppDataDir());
                 Directory.CreateDirectory(LogDir());
+                Directory.CreateDirectory(MaskFailDir());
                 Directory.CreateDirectory(QuarantineDir());
             }
             catch (Exception)
