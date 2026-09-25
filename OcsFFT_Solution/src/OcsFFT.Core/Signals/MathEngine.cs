@@ -309,10 +309,16 @@ namespace Enf.OcsFFT.Core.Signals
         private static string ExpandFilterCalls(string expression,
             Dictionary<string, double[]> working, double sampleRateHz)
         {
+            // R185a (catch #30): the alternation is built from FilterCallNames
+            // (one list, one place; the R185 array was declared and never
+            // used). The R185 literal carried a raw BACKSPACE byte where the
+            // word boundary belonged (a scripted patch decoded the escape in
+            // flight), so the pattern compiled and matched nothing.
+            string alternation = string.Join("|", FilterCallNames);
             var callPattern = new System.Text.RegularExpressions.Regex(
-                @"(lp|hp|movavg|bandpass|envmax|envmin)\s*\(");
+                "\\b(" + alternation + ")\\s*\\(");
             var nestedPattern = new System.Text.RegularExpressions.Regex(
-                @"^(lp|hp|movavg|bandpass|envmax|envmin)\s*\(");
+                "^(" + alternation + ")\\s*\\(");
             int syntheticCounter = 0;
             for (int round = 0; round < 64; round++)
             {

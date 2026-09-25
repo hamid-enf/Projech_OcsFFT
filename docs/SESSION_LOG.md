@@ -3734,6 +3734,26 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.282 — 2026-09-25 — "R185a: catch #30 — the backspaced word boundary"
+
+**ENF's R185 build: 2139/1 — one uncaught FormatException, and the failure block told the whole story by itself:** "Unknown function 'lp' at position 1" from ExpressionEvaluator.ParseCall, stack straight through MathEngine.Evaluate into SampleChannels. The expansion was supposed to rewrite `lp(CH1, 1000)` into `__f0` BEFORE the evaluator ever saw it — the evaluator's refusal means the rewrite never fired. The arithmetic agreed exactly: 2139 + 1 = 2140 = 2137 baseline + the two envelope checks (kernels, no regex) + the FAIL; the seven checks after the throw never ran.
+
+**Root cause, one byte:** the callPattern literal in ExpandFilterCalls carried a raw BACKSPACE (0x08) where the regex word boundary belonged — the four-part R185 patch script wrote the C# through a non-raw Python string, and backslash-b decoded in flight (the unknown escapes backslash-s and backslash-paren survived verbatim, which is why the line read as intended in every eyeball review). A verbatim C# string accepts any byte, so the regex COMPILED — it just never matched anything, and Evaluate passed the raw formula through untouched. The mirror could not catch this by construction: mirror_r185.py is the algorithm's twin, not the transcript's — 12/12 green certified the DESIGN, not the bytes that landed.
+
+**The fix (and the dead field it retired):** both patterns now build their alternation from FilterCallNames itself (`string.Join`), one list in one place — and the R185 FilterCallNames array turned out to be declared and never used (a warning waiting to happen, now it earns its keep). The word boundary is a plain `"\\b("` concatenation now — no verbatim escape games. A full-tree byte scan (275 cs/xaml/csproj files) confirmed the damage was exactly that one byte, nowhere else.
+
+**The guard (static check #51):** check_no_control_chars_in_sources reads RAW BYTES of every .cs/.xaml/.csproj under the solution — any byte below 0x20 except TAB/LF/CR, plus 0x7F, is a corrupted wire, loud not lucky. It would have failed R185's own commit on the spot; the class is now mechanically closed.
+
+**Lesson (the mirror's honest limit, written down):** a green mirror certifies the algorithm, never the transcription. Scripted patches that carry backslashes must be written raw — or the diff audited bytewise — and the check enforces the byte level from now on, so the lesson is not carried on memory.
+
+**Battery:** static_checks 51/51 (+1) · struct_scan 220 · mirror_r185 12/12 (re-run, unchanged — the algorithm did not move) · verify71 green (tag -> R185a) · the self-test count UNCHANGED: the counter re-ran, FilterFormulaTests is still 10 checks, expected **2147/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected **2147/0** — then the R185 card (docs/MANUAL_TESTS.md, 10 numbered steps; step 3's low-pass at fc=500 on the 5 kHz sine is the visible bite: ~10x attenuation).
+2. R186 = mask-test actions per the scan's order, unless ENF redirects.
+
+---
+
 ## Session 3.281 — 2026-09-25 — "R185: the filters learn to speak formula"
 
 **The round opened with an honest reframe:** the R184 scan said "write the DSP filters" — investigation found the KERNELS were R100's all along (MovingAverage, RC LowPass/HighPass, BandPass, mirror-pinned in their day), but grep-verified ZERO product callers and a formula language that could not express them. A dead API, not a missing feature. R185 wired them: the formula language grew `lp/hp/movavg/bandpass` + the new `envmax/envmin` (each call expands into a reserved synthetic channel, the per-point evaluator untouched, the caller's dictionary never mutated, loud specific refusals), and the scope's MATH panel grew a preset row that composes the transparent, editable text.

@@ -2898,6 +2898,29 @@ def check_bare_key_handlers_guard_focus():
     return problems
 
 
+def check_no_control_chars_in_sources():
+    """R185a (catch #30): a scripted patch wrote the C# callPattern literal
+    through a non-raw Python string, and the two characters backslash-b
+    decoded into a raw BACKSPACE byte inside the verbatim literal - the
+    regex compiled (a verbatim string accepts any byte) and matched
+    nothing, so every filter formula reached the evaluator untouched and
+    died as 'Unknown function lp'. Control characters have no business in
+    source: any byte below 0x20 except TAB/LF/CR, plus 0x7F, is a
+    corrupted wire. The check reads RAW bytes, so no encoding story can
+    talk it out of a finding."""
+    problems = []
+    for path in iter_files("OcsFFT_Solution", {".cs", ".xaml", ".csproj"}):
+        data = read_text(path)
+        for lineno, line in enumerate(data.split(b"\n"), 1):
+            for col, byte in enumerate(line.rstrip(b"\r"), 1):
+                if (byte < 0x20 and byte != 0x09) or byte == 0x7F:
+                    problems.append("%s:%d: control byte 0x%02X at column %d"
+                                    % (os.path.relpath(path, SOLUTION),
+                                       lineno, byte, col))
+                    break   # one report per line is plenty
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -2949,6 +2972,7 @@ CHECKS = [
     ("a corrupted scripted wire carries the resend (R179b)", check_corrupt_retry_scenarios),
     ("a sentinel-index call is never a whole if/while condition (R180a CS0029)", check_sentinel_calls_in_bool_context),
     ("a bare-key handler guards the text-entry focus (R181)", check_bare_key_handlers_guard_focus),
+    ("no control characters in sources (R185a: the backspaced word boundary)", check_no_control_chars_in_sources),
 ]
 
 
