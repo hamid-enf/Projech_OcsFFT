@@ -22858,22 +22858,22 @@ steps:
             Array.Copy(okStim, nanStim, nanStim.Length);
             nanStim[5] = double.NaN;
             SelfTest.Check(
-                Refuses(0.0, Step(1.0, okStim, okResp),
+                Refuses(0.0, new[] { Step(1.0, okStim, okResp) },
                     "The sample rate must be positive.")
                 && Refuses(Fs, new FraStep[0], "The step list is empty.")
-                && Refuses(Fs, Step(0.0, okStim, okResp),
+                && Refuses(Fs, new[] { Step(0.0, okStim, okResp) },
                     "Step 1: the frequency must be positive.")
-                && Refuses(Fs, Step(1000.0, new double[0], new double[0]),
+                && Refuses(Fs, new[] { Step(1000.0, new double[0], new double[0]) },
                     "Step 1: the stimulus and response must not be empty.")
-                && Refuses(Fs, Step(1000.0, okStim, shortArr),
+                && Refuses(Fs, new[] { Step(1000.0, okStim, shortArr) },
                     "Step 1: the stimulus and response lengths differ.")
-                && Refuses(Fs, Step(1000.0, shortArr, shortArr),
+                && Refuses(Fs, new[] { Step(1000.0, shortArr, shortArr) },
                     "Step 1: a step needs at least 2 cycles and 16 samples to fit.")
-                && Refuses(Fs, Step(1000.0, tinyArr, tinyArr),
+                && Refuses(Fs, new[] { Step(1000.0, tinyArr, tinyArr) },
                     "Step 1: a step needs at least 2 cycles and 16 samples to fit.")
-                && Refuses(Fs, Step(1000.0, nanStim, okResp),
+                && Refuses(Fs, new[] { Step(1000.0, nanStim, okResp) },
                     "Step 1: the samples must be finite.")
-                && Refuses(Fs, Step(1000.0, new double[600], new double[600]),
+                && Refuses(Fs, new[] { Step(1000.0, new double[600], new double[600]) },
                     "Step 1: the stimulus amplitude is zero - gain is meaningless."),
                 "the refusals: fs, empty list, bad freq, empty arrays, length "
                 + "mismatch, too-short, non-finite, silent stimulus");

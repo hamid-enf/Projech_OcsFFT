@@ -3012,6 +3012,136 @@ def check_debt_ledger_wiring():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 54. a single instance never lands in an array-typed parameter (R191a CS1503)
+# ---------------------------------------------------------------------------
+# R191a run catch: FraAnalyzerTests' F6 called Refuses(fs, Step(...), msg)
+# EIGHT times — Step builds ONE FraStep, the parameter is FraStep[], and
+# C# 7.3 converts nothing: CS1503 x8 killed the Core build, and the whole
+# documented cascade followed (CS0006 missing metadata, MC3074 chart
+# tags — BUILD.md's 'fix the FIRST error only'). The R177a rank check
+# ranks LITERALS ('new[] {...}') and known local variables, but a bare
+# helper CALL has no rank to read — this check supplies the missing
+# dimension: the element TYPE. Every static helper in the test classes
+# is parsed (return type + parameter types); at every call site (single
+# matching overload, the #15 honesty policy), an argument in a rank-1
+# array parameter slot that BUILDS A SINGLE ELEMENT — a call to a
+# helper whose return type is exactly the element type, or a
+# 'new T(' / 'new T {' — is flagged. Arrays pass ('new T[...]', 'new[]
+# {...}'), variables pass, the params-array slot passes (the expanded
+# form is legal), and generic-bearing argument lists are skipped (the
+# same '<'/'> ambiguity policy). Calibrated BOTH ways on the live tree:
+# it flagged EXACTLY the eight shipped CS1503 sites, then went silent
+# after the fix.
+def check_helper_array_params():
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                        "SelfTestCases.cs")
+    code = read_text(path).decode("utf-8-sig")
+    stripped = _strip_keep_positions(code)
+    problems = []
+    for m in re.finditer(r"\binternal\s+static\s+class\s+(\w+)", stripped):
+        open_brace = stripped.find("{", m.end())
+        if open_brace < 0:
+            continue
+        depth, i = 0, open_brace
+        while i < len(stripped):
+            if stripped[i] == "{":
+                depth += 1
+            elif stripped[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        body = stripped[open_brace:i + 1]
+        body_start = open_brace
+
+        # declarations: name -> [(return type, [param types...], params?)]
+        decls = {}
+        ret_types = {}
+        decl_spans = []
+        for d in re.finditer(
+                r"\b(?:private|internal|public|protected)\s+static\s+"
+                r"([\w<>\[\],\.\?\s]+?)\s*(\w+)\s*\(([^)]*)\)", body):
+            ret = d.group(1).strip()
+            name = d.group(2)
+            params = _split_top_level(d.group(3), ",", track_angles=True)
+            params = [q for q in params if q.strip()]
+            has_params = bool(params) and re.match(r"^params\b",
+                                                   params[-1].strip())
+            types = []
+            for q in params:
+                q = re.sub(r"\s*=.*$", "", q.strip())
+                q = re.sub(r"^(?:ref|out|params|this)\s+", "", q)
+                q = re.sub(r"\b\w+$", "", q).strip()
+                types.append(q)
+            decls.setdefault(name, []).append((ret, types, has_params))
+            decl_spans.append((d.start(), d.end()))
+        # a helper name is a KNOWN single-instance builder of T only when
+        # every overload returns exactly T (disagreeing overloads -> skip)
+        for name, sigs in decls.items():
+            if len({s[0] for s in sigs}) == 1:
+                ret_types[name] = sigs[0][0]
+
+        for call in re.finditer(r"(?<![\w.])(\w+)\s*\(", body):
+            name = call.group(1)
+            if name not in decls:
+                continue
+            cs = call.start()
+            if any(a <= cs < b for a, b in decl_spans):
+                continue
+            p2 = body.find("(", cs)
+            depth2, q2 = 0, p2
+            while q2 < len(body):
+                if body[q2] == "(":
+                    depth2 += 1
+                elif body[q2] == ")":
+                    depth2 -= 1
+                    if depth2 == 0:
+                        break
+                q2 += 1
+            inner = body[p2 + 1:q2]
+            if "<" in inner or ">" in inner:
+                continue   # generic args vs comparisons — the #15 policy
+            args = _split_top_level(inner, ",")
+            args = [a for a in args if a.strip()]
+            matching = []
+            for sig in decls[name]:
+                if len(args) == len(sig[1]):
+                    matching.append(sig)
+                elif sig[2] and len(args) + 1 >= len(sig[1]) and args:
+                    matching.append(sig)   # the params expanded form
+            if len(matching) != 1:
+                continue   # ambiguous overload set — skipped, honestly
+            ret, types, has_params = matching[0]
+            for k, arg in enumerate(args):
+                if k >= len(types):
+                    break
+                if has_params and k == len(types) - 1:
+                    continue   # the params slot — the expanded form is legal
+                em = re.match(r"^([\w\.]+)\[\]$", types[k].strip())
+                if not em:
+                    continue
+                elem = em.group(1)
+                a = arg.strip()
+                line = stripped.count("\n", 0, body_start + cs) + 1
+                cm = re.match(r"^(\w+)\s*\(", a)
+                if cm and ret_types.get(cm.group(1)) == elem:
+                    problems.append(
+                        "SelfTestCases.cs:%d: argument %d of '%s' builds ONE "
+                        "'%s' (the call to '%s') but the parameter is '%s[]' "
+                        "- wrap it in 'new[] { ... }'? (R191a CS1503)"
+                        % (line, k + 1, name, elem, cm.group(1), elem))
+                    continue
+                nm = re.match(r"^new\s+([\w\.]+)\s*[\(\{]", a)
+                if nm and nm.group(1) == elem:
+                    problems.append(
+                        "SelfTestCases.cs:%d: argument %d of '%s' constructs "
+                        "ONE '%s' but the parameter is '%s[]' - wrap it in "
+                        "'new[] { ... }'? (R191a CS1503)"
+                        % (line, k + 1, name, elem, elem))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -3066,6 +3196,7 @@ CHECKS = [
     ("no control characters in sources (R185a: the backspaced word boundary)", check_no_control_chars_in_sources),
     ("no hollow source files (R189a: the zero-byte engine shells)", check_no_hollow_sources),
     ("the debt ledger wiring: filter channel + mask panel ride the session (R190)", check_debt_ledger_wiring),
+    ("a single instance never lands in an array-typed parameter (R191a CS1503)", check_helper_array_params),
 ]
 
 

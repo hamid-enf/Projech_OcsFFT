@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.289 — 2026-09-25 — "R191a: catch #34 — eight bare steps into an array parameter"
+
+**ENF's machine:** the R191 build died — CS1503 ×8 at SelfTestCases.cs:22861-22876 (all in FraAnalyzerTests' F6), then the familiar cascade (CS0006 ×5, MC3074 ×15). One real bug, twenty-eight symptoms — BUILD.md's "fix the FIRST error only" rule, again.
+
+**Root cause:** F6's refusal pins called `Refuses(fs, Step(…), msg)` with a BARE step. `Step` builds ONE `FraStep`; the parameter is `FraStep[]`; C# 7.3 converts nothing. The F6b two-step call used `new[] { good, zeroed }` correctly — eight siblings forgot the wrapper. The engine, the window, the wiring: all stood (the C# compiler binds the whole file before failing — NOTHING else in SelfTestCases.cs was flagged, so TrendSeriesTests and the rest are type-clean).
+
+**Fix + guard:** the eight calls wrap in `new[] { … }`. Catch #34 → static check **#54** "a single instance never lands in an array-typed parameter": R177a's rank check ranks literals and known locals, but a bare helper CALL has no rank to read — #54 adds the element TYPE (helper return types parsed per test class; a rank-1 array slot receiving a helper call that returns exactly the element type, or a `new T(`, is flagged; params slots exempt; generic-bearing argument lists skipped per the #15 policy). Calibrated BOTH ways live: pre-fix it flagged EXACTLY the eight sites (the same line numbers as ENF's list), post-fix zero — and zero false positives across the rest of the 22k-line file.
+
+**The 14th sandbox reset** struck at round start (fresh clone at the base commit, the upload archives back in the root); the proven `git fetch + checkout -B` recipe restored `c7520b9` in one step — nothing lost (R191 was pushed) — and mirror_r191.py was recreated verbatim from the record.
+
+**Battery:** mirror_r191 12/12 (recreated) · static_checks **54/54** (#54 new) · struct_scan 227 · verify71 green (tag R191) · check count unchanged — expected **2211/0** stands.
+
+**Next session should**
+1. ENF: pull → clean bin/obj → Rebuild → self-test ("green 2211/0") → the R191 card steps 2-12. Then batch 2: A3 CAN FD + A4 DMM view + A5 disk logger — mirror-first, batch-wise.
+
+---
+
 ## Session 3.288 — 2026-09-25 — "R191: the harvest begins in batches — and the battery caught its own agent"
 
 **ENF's directive (the batching rule):** the scan harvest proceeds in MULTI-ITEM batches — "چندتا چندتا بیا جلو بریم به جای یکی، و بعد با هم تستشون میکنم" — a joint manual test after each. Batch map: 1 = A1 FRA/Bode + A2 trend (this round) · 2 = A3 CAN FD + A4 DMM view + A5 disk logger · 3 = A6 FIR/IIR + A7 WAV + A8 correlation/coherence · 4 = A9 IP3/SNR presets + A10 mask library.
