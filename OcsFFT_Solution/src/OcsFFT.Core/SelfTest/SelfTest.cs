@@ -212,6 +212,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The mask actions (R186)", MaskActionTests.Run);
             RunCase("The decoder tail wave 1 - PS/2 + NEC-IR (R188)", DecoderTailTests.Run);
             RunCase("The decoder tail wave 2 - DMX512 + JTAG (R189)", DecoderTail2Tests.Run);
+            RunCase("The small debt ledger, closed - the mask log rides the session (R190)", DebtLedgerTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

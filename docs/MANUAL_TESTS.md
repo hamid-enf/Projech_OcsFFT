@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R189 (the decoder exotic tail, wave 2 — DMX512 + JTAG)
+## Current card — R190 (the small debt ledger, closed — the filter channel + the mask panel and its log ride the session)
+
+Prereq: the Oscilloscope window. Three debts from the R187 scan's ledger, all closed: the filter preset picks its channel, the mask panel persists in sessions, and the mask event log rides the session (10 new engine checks; the live feed stays in-memory by design — CSV export unchanged).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2198/0**" (10 new checks — the session-config round-trip of the mask event log) |
+| 2 | In the **MATH & STATS** panel, **Filter:** row → channel combo = **"CH2"**, preset = **"Low-pass"**, parameter = `1000` → press **"Preset →"** | The math box reads `lp(CH2, 1000)` — the channel follows the combo (the R185 hardcoded CH1 is gone) |
+| 3 | **WAVEFORM MASK** panel → tick **"enable"**, in the segments box type `0, 800u, -0.1, 0.1`, tick **"Log event"** → run until a FAIL lands | The feed under **"Save log CSV…"** shows a `FAIL n/m out first @ … s, … V → log` row — the mask cannot hold the default amplitude |
+| 4 | Press **"Save session…"** → save anywhere | The status line confirms the session saved |
+| 5 | Untick **"enable"**, press **"Clear"** (the log empties) → press **"Open session…"** → pick the file from step 4 | The panel returns EXACTLY: **"enable"** back on, the segments text, the channel, the action ticks — and the FAIL row is back in the feed (the log rode the session) |
+| 6 | Check the **Filter:** row | The channel combo still reads **"CH2"** and the preset **"Low-pass"** — the composer state rode the session too |
+| 7 | Press **"Save log CSV…"** | The CSV still exports (the share-out path is unchanged by the session persistence) |
+
+## Previous card — R189 (the decoder exotic tail, wave 2 — DMX512 + JTAG)
 
 Prereq: the Logic Analyzer window. The decoder family is now 15; two new demo sources. The engines are machine-verified headless (14 new checks; the mirror ran 18/18 before any C# existed, and caught its own fixture lessons on the way: the enter edge shifts no bit, the exit edge shifts the last one).
 

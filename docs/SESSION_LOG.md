@@ -3734,6 +3734,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.287 — 2026-09-25 — "R190: the debt ledger closed — before the 50-brand scan"
+
+**ENF's machine: green 2188/0 on R189** — and the order: the small debt ledger FIRST, then a full internet re-scan of ~50 major brands for any capability we still lack ("با دقت"). This session is the debt; the scan is its own deliverable (docs/research/COMPETITOR_SCAN_R190.md).
+
+**R190 — the R187 scan's §4, all three rows.** (1) The filter preset's hardcoded CH1 ("the honest cheap form" — the tooltip literally apologized: "channel CH1 — edit the text for another") became a CH1..CH4 combo; the composed formula follows the pick. (2) The mask panel rides the session — ten new config keys, and the restore ORDER is the design point: segments first (TextChanged parses + draws the overlay), channel and action ticks next, the event log (a refusal there is loud but never kills the session), and the enable LAST so checking it fires the full OnMaskChanged redraw exactly once with every piece in place. (3) The event log rides the session — the R186 design unchanged where it was right (the live feed in-memory, the run path never blocked, CSV the share-out), volatile no more: ToConfigRows/FromConfigRows with 7-value rows, positional indices, and a machine-independent timestamp gate — the row must DECLARE its zone ("Z" or ±HH:MM), then DateTimeOffset lands the exact instant; the first draft used DateTime+RoundtripKind, whose treatment of non-local offsets is machine-dependent — replaced before it could bite.
+
+**The mirror caught a real bug again — in the C# draft this time, during review against the pins:** ParseRowActions first counted consumed tokens against the split length, which accepts "stop+stop" (each occurrence consumes) — mirror P7 refuses duplicates; fixed with a seen-set before any build. And two of this session's own tool lessons: edit_file DROPS the UTF-8 BOM (the R177a/BOM checks caught it — always re-sweep after edit_file), and a static-check authoring trap: a call site appearing before a method definition makes `split(name)[1]` start at the CALL — the new check #53 anchors on method SIGNATURES (the first run failed on exactly that, plus a uniform ContainsKey assumption where the code rightly uses TryGetValue for a list value).
+
+**Battery:** static_checks 53/53 (#53 new — "the debt ledger wiring": the XAML combo, the save keys, the restore order, and the non-empty guard, pinned textually because the headless battery can't click) · struct_scan 225 · mirror_r190 10/10 · verify71 green (tag R190) · counter run BEFORE announcement: DebtLedgerTests = 10 checks, expected **2198/0** (2188 + 10).
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected **2198/0** — then the R190 card (docs/MANUAL_TESTS.md, 7 numbered steps; steps 2, 5 and 6 are the visible closures).
+2. The competitor scan (50 brands, "با دقت") — docs/research/COMPETITOR_SCAN_R190.md — then the epoch decision: licensing/release, transports 2.6, or a redirect.
+
+---
+
 ## Session 3.286 — 2026-09-25 — "R189: the exotic tail ends — and the hollow-file scare"
 
 **ENF's machine: green 2174/0 on R188** — "ادامه" — wave 2 per the announced queue: DMX512 + JTAG (the family 13 → 15).

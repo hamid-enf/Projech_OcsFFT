@@ -32,6 +32,15 @@
 // Goldens in MaskActionTests were derived from mirror_r186.py (written
 // and run BEFORE this file — the R96/R100b rule; 13/13 on its first
 // run, the design contract pinned before any C# existed).
+//
+// R190 (the R187 scan's small debt ledger): the log rides the SESSION.
+// ToConfigRows()/FromConfigRows() are the .enfsession config format —
+// seven values per event (ISO-8601 UTC timestamp, fail count, judged
+// count, first-failure seconds, first-failure value, action tokens,
+// saved file or null), the index POSITIONAL (re-numbered on load),
+// the tokens the very ones ActionsCsv writes, and every refusal loud
+// (ArgumentException) — Add's own R186 rules still apply THROUGH the
+// parse. Contract pinned in mirror_r190.py (10/10 before this code).
 // =====================================================================
 
 using System;
@@ -287,6 +296,187 @@ namespace Enf.OcsFFT.Core.Signals
                 lines.Add(line.ToString());
             }
             return lines;
+        }
+
+        // ---------------------------------------------------------------
+        // R190: the .enfsession config format (mirror_r190.py is the
+        // contract). One row per event, SEVEN values in this order:
+        //   [0] timestamp — ISO-8601 UTC, the "o" round-trip form
+        //       (tick-exact; an offset row is normalized to UTC)
+        //   [1] fail count        [2] judged count
+        //   [3] first-failure s   [4] first-failure V
+        //   [5] actions — "none" or '+'-joined stop/save/log (the
+        //       ActionsCsv tokens, canonical order)
+        //   [6] saved file name, or null when nothing was saved
+        // The index is POSITIONAL — the row carries none; loading
+        // re-numbers 0..n-1. Unknown keys in a session simply mean an
+        // empty log (the App writes the key only when non-empty).
+        // ---------------------------------------------------------------
+        public List<object> ToConfigRows()
+        {
+            var rows = new List<object>();
+            foreach (MaskEventEntry e in _entries)
+            {
+                var row = new List<object>
+                {
+                    e.TimestampUtc.ToUniversalTime().ToString(
+                        "o", CultureInfo.InvariantCulture),
+                    (long)e.FailCount,
+                    (long)e.JudgedCount,
+                    e.FirstFailureSeconds,
+                    e.FirstFailureValue,
+                    ActionsCsv(e.Actions),
+                    e.SavedFile
+                };
+                rows.Add(row);
+            }
+            return rows;
+        }
+
+        /// <summary>Rebuild a log from .enfsession config rows — strict:
+        /// any inconsistency throws ArgumentException (never a silent
+        /// partial restore), and Add's own R186 refusals still apply
+        /// through the parse (fail ≥ 1, judged ≥ fail, finite numbers,
+        /// non-blank saved names).</summary>
+        public static MaskEventLog FromConfigRows(object rowsRaw)
+        {
+            var rows = rowsRaw as System.Collections.IEnumerable;
+            if (rows == null || rowsRaw is string)
+            {
+                throw new ArgumentException("The config rows must be a list.");
+            }
+            var log = new MaskEventLog();
+            foreach (object rowRaw in rows)
+            {
+                var row = rowRaw as System.Collections.IEnumerable;
+                if (row == null || rowRaw is string)
+                {
+                    throw new ArgumentException(
+                        "A mask event row must be a list of 7 values.");
+                }
+                var values = new List<object>();
+                foreach (object value in row)
+                {
+                    values.Add(value);
+                }
+                if (values.Count != 7)
+                {
+                    throw new ArgumentException(
+                        "A mask event row must be a list of 7 values.");
+                }
+                DateTime timestamp = ParseRowTimestamp(values[0]);
+                int failCount = RowCount(values[1]);
+                int judgedCount = RowCount(values[2]);
+                double firstSeconds = RowNumber(values[3]);
+                double firstValue = RowNumber(values[4]);
+                MaskActionKind actions = ParseRowActions(values[5]);
+                string savedFile = values[6] as string;   // null is honest
+                log.Add(timestamp, failCount, judgedCount, firstSeconds,
+                    firstValue, actions, savedFile);
+            }
+            return log;
+        }
+
+        private static DateTime ParseRowTimestamp(object value)
+        {
+            string text = value as string;
+            // The gate is EXPLICIT and machine-independent: the row must
+            // DECLARE its zone — a trailing "Z" or a trailing ±HH:MM. A
+            // zone-less string is refused (the writer always writes UTC
+            // "Z"; a hand-made row must be equally explicit). Then
+            // DateTimeOffset parses the instant with no Kind ambiguity:
+            // "Z" and ±HH:MM both land on the exact UTC moment, on every
+            // machine, whatever the local time zone is.
+            if (text == null || text.Length < 6
+                || !(text.EndsWith("Z", StringComparison.Ordinal)
+                    || ((text[text.Length - 6] == '+' || text[text.Length - 6] == '-')
+                        && text[text.Length - 3] == ':')))
+            {
+                throw new ArgumentException(
+                    "The mask event timestamp must be an ISO-8601 string.");
+            }
+            DateTimeOffset parsed;
+            if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out parsed))
+            {
+                throw new ArgumentException(
+                    "The mask event timestamp must be an ISO-8601 string.");
+            }
+            return parsed.UtcDateTime;
+        }
+
+        private static int RowCount(object value)
+        {
+            // The .enfsession reader hands numbers back as doubles (or
+            // longs); integral doubles are counts, fractions are not.
+            long asLong;
+            if (value is long) asLong = (long)value;
+            else if (value is int) asLong = (int)value;
+            else if (value is double)
+            {
+                double d = (double)value;
+                if (d != Math.Floor(d) || d < int.MinValue || d > int.MaxValue)
+                {
+                    throw new ArgumentException(
+                        "The mask event counts must be integers.");
+                }
+                asLong = (long)d;
+            }
+            else
+            {
+                throw new ArgumentException(
+                    "The mask event counts must be integers.");
+            }
+            if (asLong < int.MinValue || asLong > int.MaxValue)
+            {
+                throw new ArgumentException(
+                    "The mask event counts must be integers.");
+            }
+            return (int)asLong;
+        }
+
+        private static double RowNumber(object value)
+        {
+            if (value is double) return (double)value;
+            if (value is long) return (long)value;
+            if (value is int) return (int)value;
+            throw new ArgumentException(
+                "The mask event numbers must be numbers.");
+        }
+
+        private static MaskActionKind ParseRowActions(object value)
+        {
+            string text = value as string;
+            if (text == null || text.Length == 0)
+            {
+                throw new ArgumentException(
+                    "The actions must be 'none' or '+'-joined stop/save/log tokens.");
+            }
+            if (text == "none")
+            {
+                return MaskActionKind.None;
+            }
+            MaskActionKind kind = MaskActionKind.None;
+            var seen = new HashSet<MaskActionKind>();
+            foreach (string token in text.Split('+'))
+            {
+                MaskActionKind bit;
+                if (token == "stop") bit = MaskActionKind.StopRun;
+                else if (token == "save") bit = MaskActionKind.SaveCapture;
+                else if (token == "log") bit = MaskActionKind.LogEvent;
+                else
+                {
+                    throw new ArgumentException(
+                        "The actions must be 'none' or '+'-joined stop/save/log tokens.");
+                }
+                if (!seen.Add(bit))   // "stop+stop" — a duplicate is not a token
+                {
+                    throw new ArgumentException(
+                        "The actions must be 'none' or '+'-joined stop/save/log tokens.");
+                }
+                kind |= bit;
+            }
+            return kind;
         }
 
         internal static string ActionsCsv(MaskActionKind kind)

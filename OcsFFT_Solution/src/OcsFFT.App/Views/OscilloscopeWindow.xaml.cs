@@ -1806,6 +1806,24 @@ namespace Enf.OcsFFT.App.Views
             config["segment.count"] = _segmentCount;
             config["math.formula"] = MathFormulaBox.Text == null ? "" : MathFormulaBox.Text;
             config["math.active"] = _mathFormula != null;
+            // R190 (the R187 debt ledger): the filter composer and the WHOLE
+            // mask panel now ride the session — a reloaded session restores
+            // the panel exactly as it was left. mask.events is written ONLY
+            // when the log is non-empty (an absent key = an empty log).
+            config["filter.preset"] = FilterPresetCombo.SelectedIndex;
+            config["filter.param"] = FilterParamBox.Text == null ? "" : FilterParamBox.Text;
+            config["filter.channel"] = FilterChannelCombo != null ? FilterChannelCombo.SelectedIndex : 0;
+            config["mask.enable"] = MaskCheck != null && MaskCheck.IsChecked == true;
+            config["mask.channel"] = MaskChannelCombo != null ? MaskChannelCombo.SelectedIndex : 0;
+            config["mask.segments"] = MaskSegmentsBox == null || MaskSegmentsBox.Text == null
+                ? "" : MaskSegmentsBox.Text;
+            config["mask.stop"] = MaskActionStopCheck != null && MaskActionStopCheck.IsChecked == true;
+            config["mask.save"] = MaskActionSaveCheck != null && MaskActionSaveCheck.IsChecked == true;
+            config["mask.log"] = MaskActionLogCheck != null && MaskActionLogCheck.IsChecked == true;
+            if (_maskEvents != null && _maskEvents.Entries.Count > 0)
+            {
+                config["mask.events"] = _maskEvents.ToConfigRows();
+            }
 
             // Captures, OLDEST FIRST (the ring is newest-first; the file is a
             // timeline). Provenance rides the channel names (CH1..CH4) and
@@ -1915,6 +1933,64 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("math.active") && CfgBool(config, "math.active", false))
             {
                 OnMathApply(null, new RoutedEventArgs());   // re-arm the math channel
+            }
+            // R190 (the R187 debt ledger): the filter composer + the mask
+            // panel. Order: the segments text FIRST (its TextChanged parses
+            // and draws the overlay), then the channel and the action
+            // checkboxes, the EVENT LOG next (a refusal is loud but never
+            // kills the session), and the enable LAST — checking it fires
+            // the full OnMaskChanged redraw path exactly once, with every
+            // other piece already in place.
+            if (config.ContainsKey("filter.preset"))
+            {
+                FilterPresetCombo.SelectedIndex = (int)CfgDouble(config, "filter.preset", 0);
+            }
+            if (config.ContainsKey("filter.param"))
+            {
+                FilterParamBox.Text = CfgString(config, "filter.param", "16");
+            }
+            if (config.ContainsKey("filter.channel"))
+            {
+                FilterChannelCombo.SelectedIndex = (int)CfgDouble(config, "filter.channel", 0);
+            }
+            if (config.ContainsKey("mask.segments"))
+            {
+                MaskSegmentsBox.Text = CfgString(config, "mask.segments", "");
+            }
+            if (config.ContainsKey("mask.channel"))
+            {
+                MaskChannelCombo.SelectedIndex = (int)CfgDouble(config, "mask.channel", 0);
+            }
+            if (config.ContainsKey("mask.stop"))
+            {
+                MaskActionStopCheck.IsChecked = CfgBool(config, "mask.stop", false);
+            }
+            if (config.ContainsKey("mask.save"))
+            {
+                MaskActionSaveCheck.IsChecked = CfgBool(config, "mask.save", false);
+            }
+            if (config.ContainsKey("mask.log"))
+            {
+                MaskActionLogCheck.IsChecked = CfgBool(config, "mask.log", true);
+            }
+            object maskEventRows;
+            if (config.TryGetValue("mask.events", out maskEventRows) && maskEventRows != null)
+            {
+                try
+                {
+                    _maskEvents = MaskEventLog.FromConfigRows(maskEventRows);
+                    UpdateMaskActionFeed();
+                }
+                catch (Exception ex)
+                {
+                    // The session itself is fine — the workbench already
+                    // restored around it. The corrupt log is refused LOUDLY.
+                    ConfigHint.Text = "Mask event log restore refused: " + ex.Message;
+                }
+            }
+            if (config.ContainsKey("mask.enable"))
+            {
+                MaskCheck.IsChecked = CfgBool(config, "mask.enable", false);
             }
         }
 
@@ -4043,18 +4119,23 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "FILTER: the parameter box is empty.";
                 return;
             }
+            // R190 (the R187 debt ledger): the channel is the COMBO's pick,
+            // not a hardcoded CH1 (the R185 "cheap form" closed).
+            int channel = 1 + (FilterChannelCombo != null
+                ? Math.Max(0, Math.Min(3, FilterChannelCombo.SelectedIndex)) : 0);
+            string source = "CH" + channel.ToString(CultureInfo.InvariantCulture);
             string formula;
             switch (preset)
             {
-                case 1: formula = "movavg(CH1, " + parameter + ")"; break;
-                case 2: formula = "lp(CH1, " + parameter + ")"; break;
-                case 3: formula = "hp(CH1, " + parameter + ")"; break;
+                case 1: formula = "movavg(" + source + ", " + parameter + ")"; break;
+                case 2: formula = "lp(" + source + ", " + parameter + ")"; break;
+                case 3: formula = "hp(" + source + ", " + parameter + ")"; break;
                 case 4:
                     string band = parameter.Replace(';', ',');
-                    formula = "bandpass(CH1, " + band + ")";
+                    formula = "bandpass(" + source + ", " + band + ")";
                     break;
-                case 5: formula = "envmax(CH1, " + parameter + ")"; break;
-                default: formula = "envmin(CH1, " + parameter + ")"; break;
+                case 5: formula = "envmax(" + source + ", " + parameter + ")"; break;
+                default: formula = "envmin(" + source + ", " + parameter + ")"; break;
             }
             MathFormulaBox.Text = formula;
             OnMathApply(null, new RoutedEventArgs());

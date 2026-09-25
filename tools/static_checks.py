@@ -2945,6 +2945,72 @@ def check_no_hollow_sources():
                 problems.append("%s: no type or namespace declaration" % rel)
     return problems
 
+def check_debt_ledger_wiring():
+    """R190 (the R187 scan's small debt ledger, closed): the UI wiring the
+    headless battery cannot see is pinned here. (1) The filter preset
+    composes the SELECTED channel (FilterChannelCombo in the XAML, used
+    by OnFilterPreset) — the R185 hardcoded-CH1 cheap form is gone.
+    (2) The mask panel rides the session: BuildSessionDocument writes
+    mask.enable/channel/segments/stop/save/log (and mask.events ONLY
+    under the non-empty guard) plus filter.preset/param/channel, and
+    ApplySessionConfig restores every one of them, segments FIRST and
+    the enable LAST (the redraw fires once, with everything in place).
+    (3) The log itself is Core's ToConfigRows/FromConfigRows (covered
+    by DebtLedgerTests; this check only pins its existence)."""
+    problems = []
+    core = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                  "Signals", "MaskActions.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "OscilloscopeWindow.xaml")).decode("utf-8-sig")
+    code = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+
+    if 'x:Name="FilterChannelCombo"' not in xaml \
+            or xaml.count('<ComboBoxItem Content="CH') < 4 \
+            or "FilterChannelCombo" not in code.split("OnFilterPreset")[1][:2500]:
+        problems.append("the filter preset must compose the SELECTED channel "
+                        "(FilterChannelCombo in the XAML, read by OnFilterPreset)")
+
+    # anchor on the method SIGNATURE — a call site earlier in the file
+    # would otherwise cut the block short (the OnLoadSession flow between
+    # the BuildSessionDocument call and its definition does exactly that).
+    save_block = code.split(
+        "private SessionDocument BuildSessionDocument(string name)")[1] \
+        .split("return document;")[0]
+    for key in ["filter.preset", "filter.param", "filter.channel",
+                "mask.enable", "mask.channel", "mask.segments",
+                "mask.stop", "mask.save", "mask.log"]:
+        if 'config["%s"]' % key not in save_block:
+            problems.append("BuildSessionDocument must persist %s" % key)
+    if 'config["mask.events"] = ' not in save_block \
+            or "Entries.Count > 0" not in save_block.split('config["mask.events"]')[0][-400:]:
+        problems.append("BuildSessionDocument must write mask.events only "
+                        "when the log is non-empty")
+
+    restore_block = code.split(
+        "private void ApplySessionConfig(Dictionary<string, object> config)")[1] \
+        .split("\n        }")[0]
+    for key in ["filter.preset", "filter.param", "filter.channel",
+                "mask.enable", "mask.channel", "mask.segments",
+                "mask.stop", "mask.save", "mask.log"]:
+        if 'ContainsKey("%s")' % key not in restore_block:
+            problems.append("ApplySessionConfig must restore %s" % key)
+    # mask.events is a LIST value — TryGetValue, not ContainsKey+indexer.
+    if 'TryGetValue("mask.events"' not in restore_block:
+        problems.append("ApplySessionConfig must restore mask.events "
+                        "(TryGetValue — the value is a list)")
+    enable_at = restore_block.find('ContainsKey("mask.enable")')
+    segments_at = restore_block.find('ContainsKey("mask.segments")')
+    events_at = restore_block.find('TryGetValue("mask.events"')
+    if not (0 <= segments_at < events_at < enable_at):
+        problems.append("the restore order must be segments -> events -> enable "
+                        "(the enable fires the full redraw path once)")
+
+    if "ToConfigRows" not in core or "FromConfigRows" not in core:
+        problems.append("MaskEventLog must carry the session format "
+                        "(ToConfigRows/FromConfigRows)")
+    return problems
+
 
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
@@ -2999,6 +3065,7 @@ CHECKS = [
     ("a bare-key handler guards the text-entry focus (R181)", check_bare_key_handlers_guard_focus),
     ("no control characters in sources (R185a: the backspaced word boundary)", check_no_control_chars_in_sources),
     ("no hollow source files (R189a: the zero-byte engine shells)", check_no_hollow_sources),
+    ("the debt ledger wiring: filter channel + mask panel ride the session (R190)", check_debt_ledger_wiring),
 ]
 
 

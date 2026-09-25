@@ -672,11 +672,20 @@
                                 <ComboBoxItem Content="Envelope max" />
                                 <ComboBoxItem Content="Envelope min" />
                             </ComboBox>
+                            <!-- R190 (the R187 debt ledger): the preset's channel —
+                                 was a hardcoded CH1 (the R185 "cheap form"). -->
+                            <ComboBox x:Name="FilterChannelCombo" MinWidth="60" Margin="6,0,0,0" SelectedIndex="0"
+                                      ToolTip="The channel the preset composes into the formula (CH1..CH4 — the composed text stays editable).">
+                                <ComboBoxItem Content="CH1" />
+                                <ComboBoxItem Content="CH2" />
+                                <ComboBoxItem Content="CH3" />
+                                <ComboBoxItem Content="CH4" />
+                            </ComboBox>
                             <TextBox x:Name="FilterParamBox" Width="96" Margin="6,0,0,0" Text="16"
                                      ToolTip="The preset's parameter: N samples (moving avg / envelope), fc in Hz (low/high-pass), or 'lo, hi' in Hz (band-pass)." />
                             <Button x:Name="FilterPresetButton" Content="{DynamicResource Str.FilterPreset}"
                                     MinWidth="76" MinHeight="30" Margin="6,0,0,0" Click="OnFilterPreset"
-                                    ToolTip="Compose the filter formula into the math box (channel CH1 — edit the text for another) and apply it." />
+                                    ToolTip="Compose the filter formula into the math box (the selected channel — edit the text for anything else) and apply it." />
                         </StackPanel>
                         <TextBlock x:Name="MathHint" Text="{DynamicResource Str.MathHint}" FontSize="10.5"
                                    TextWrapping="Wrap" Margin="0,6,0,0"

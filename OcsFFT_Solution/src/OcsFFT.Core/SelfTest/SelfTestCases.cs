@@ -22529,4 +22529,229 @@ steps:
         }
     }
 
+    /// <summary>
+    /// R190 — the R187 scan's small debt ledger, closed. The mask event
+    /// log now rides the .enfsession config (ToConfigRows/FromConfigRows,
+    /// the mirror_r190.py contract: 7-value rows, ISO-8601 UTC timestamps,
+    /// the R186 action tokens, positional indices, loud refusals — Add's
+    /// own rules still enforced through the parse). The filter channel
+    /// combo and the mask panel persistence are UI wiring, pinned by
+    /// static check #53 instead (no UI harness in the battery).
+    /// </summary>
+    internal static class DebtLedgerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The small debt ledger, closed (R190)");
+            DateTime t1 = new DateTime(2026, 9, 25, 14, 30, 5,
+                123, DateTimeKind.Utc).AddTicks(4560);   // .1234560 exactly
+            DateTime t2 = new DateTime(2026, 9, 25, 14, 30, 6, 654, DateTimeKind.Utc)
+                .AddTicks(3210);
+            DateTime t3 = new DateTime(2026, 9, 25, 12, 31, 0, DateTimeKind.Utc);
+
+            var log = new MaskEventLog();
+            MaskEventEntry e1 = log.Add(t1, 12, 400, 0.000125, -0.375,
+                MaskActionKind.None, null);
+            MaskEventEntry e2 = log.Add(t2, 1, 1, 1.5, 2.25,
+                MaskActionKind.StopRun | MaskActionKind.SaveCapture
+                | MaskActionKind.LogEvent, "mask-fails/fail-20260925-143006.enfcap");
+            MaskEventEntry e3 = log.Add(t3, 5, 50, -0.5, 4.0,
+                MaskActionKind.LogEvent, "weird, name.enfcap");
+
+            // ---- the row shape ------------------------------------------
+            List<object> rows = log.ToConfigRows();
+            var row1 = (List<object>)rows[0];
+            SelfTest.Check(rows.Count == 3 && row1.Count == 7
+                && (string)row1[0] == "2026-09-25T14:30:05.1234560Z"
+                && row1[1].Equals(12L) && row1[2].Equals(400L)
+                && (double)row1[3] == 0.000125 && (double)row1[4] == -0.375
+                && (string)row1[5] == "none" && row1[6] == null,
+                "the config row: 7 values — ISO-8601 UTC 'o' timestamp, counts, "
+                + "first-failure numbers, action tokens, saved file or null");
+
+            // ---- the round-trip identity ---------------------------------
+            MaskEventLog back = MaskEventLog.FromConfigRows(rows);
+            bool identity = back.Entries.Count == 3;
+            for (int i = 0; identity && i < 3; i++)
+            {
+                MaskEventEntry a = log.Entries[i];
+                MaskEventEntry b = back.Entries[i];
+                identity = a.TimestampUtc == b.TimestampUtc
+                    && a.FailCount == b.FailCount && a.JudgedCount == b.JudgedCount
+                    && a.FirstFailureSeconds == b.FirstFailureSeconds
+                    && a.FirstFailureValue == b.FirstFailureValue
+                    && a.Actions == b.Actions
+                    && (a.SavedFile == null ? b.SavedFile == null
+                        : a.SavedFile == b.SavedFile);
+            }
+            SelfTest.Check(identity,
+                "the round-trip identity: all 7 fields survive, tick-exact, "
+                + "file names with commas intact");
+
+            // ---- the indices are positional ------------------------------
+            SelfTest.Check(back.Entries[0].Index == 0 && back.Entries[1].Index == 1
+                && back.Entries[2].Index == 2,
+                "the indices are positional — a loaded log re-numbers 0..n-1");
+
+            // ---- an offset row normalizes to UTC -------------------------
+            var offsetRow = new List<object>
+            {
+                "2026-09-25T14:31:00.0000000+02:00", 3.0, 3.0, 0.0, 0.0, "stop", null
+            };
+            MaskEventLog normalized = MaskEventLog.FromConfigRows(
+                new List<object> { offsetRow });
+            SelfTest.Check(
+                normalized.Entries[0].TimestampUtc == t3
+                && normalized.Entries[0].Actions == MaskActionKind.StopRun,
+                "a hand-made +02:00 row normalizes to the UTC instant "
+                + "(machine-independent — the row declares its own zone)");
+
+            // ---- JSON float normalization ---------------------------------
+            var floatRows = new List<object>();
+            foreach (List<object> row in rows)
+            {
+                floatRows.Add(new List<object>
+                {
+                    row[0], (double)(long)row[1], (double)(long)row[2],
+                    (double)row[3], (double)row[4], row[5], row[6]
+                });
+            }
+            MaskEventLog fromFloats = MaskEventLog.FromConfigRows(floatRows);
+            SelfTest.Check(fromFloats.Entries.Count == 3
+                && fromFloats.Entries[0].FailCount == 12
+                && fromFloats.Entries[1].FailCount == 1
+                && fromFloats.Entries[2].JudgedCount == 50,
+                "the .enfsession reader hands numbers back as doubles — "
+                + "integral doubles are counts");
+
+            // ---- the empty log --------------------------------------------
+            var empty = new MaskEventLog();
+            SelfTest.Check(empty.ToConfigRows().Count == 0
+                && MaskEventLog.FromConfigRows(new List<object>()).Entries.Count == 0,
+                "an empty log round-trips (and an ABSENT key means empty too)");
+
+            // ---- the refusals, shape level ---------------------------------
+            SelfTest.Check(Refuses("not a list", "The config rows must be a list.")
+                && Refuses(42, "The config rows must be a list.")
+                && Refuses(Row6(), "A mask event row must be a list of 7 values.")
+                && Refuses(Row8(), "A mask event row must be a list of 7 values.")
+                && Refuses(BadRow(123, 1.0, 1.0, 0.0, 0.0, "none", null),
+                    "The mask event timestamp must be an ISO-8601 string.")
+                && Refuses(BadRow("not a date", 1.0, 1.0, 0.0, 0.0, "none", null),
+                    "The mask event timestamp must be an ISO-8601 string.")
+                && Refuses(BadRow("2026-09-25T14:30:05", 1.0, 1.0, 0.0, 0.0, "none", null),
+                    "The mask event timestamp must be an ISO-8601 string."),
+                "the shape refusals: not-a-list, wrong arity (6 and 8), a "
+                + "non-string/garbage/zone-less timestamp");
+
+            // ---- the refusals, values level --------------------------------
+            string tokenError = "The actions must be 'none' or "
+                + "'+'-joined stop/save/log tokens.";
+            SelfTest.Check(
+                Refuses(BadRow("2026-09-25T14:30:05Z", 1.5, 1.0, 0.0, 0.0, "none", null),
+                    "The mask event counts must be integers.")
+                && Refuses(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, "x", 0.0, "none", null),
+                    "The mask event numbers must be numbers.")
+                && Refuses(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "stop+delete", null),
+                    tokenError)
+                && Refuses(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "stop+stop", null),
+                    tokenError)
+                && Refuses(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "", null),
+                    tokenError)
+                && Refuses(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "none", "   "),
+                    "The saved file name must not be blank."),
+                "the value refusals: fractional counts, non-numbers, "
+                + "unknown/duplicate/empty tokens, a blank saved name");
+
+            // ---- Add's own rules still apply THROUGH the parse -------------
+            SelfTest.Check(
+                Refuses(BadRow("2026-09-25T14:30:05Z", 0.0, 1.0, 0.0, 0.0, "none", null),
+                    "The fail count must be >= 1.")
+                && Refuses(BadRow("2026-09-25T14:30:05Z", 5.0, 2.0, 0.0, 0.0, "none", null),
+                    "The judged count must cover the fail count."),
+                "Add's R186 rules are enforced through the parse (fail >= 1, "
+                + "judged covers fail)");
+
+            // ---- the session round-trip ------------------------------------
+            string path = Path.Combine(Path.GetTempPath(),
+                "enf-debt-" + Guid.NewGuid().ToString("N") + ".enfsession");
+            try
+            {
+                var document = new SessionDocument { Name = "debt-ledger" };
+                document.Captures.Add(new SessionCapture
+                {
+                    Label = "one",
+                    SampleRateHz = 1000.0,
+                    Channels = new[] { new double[] { 1.0, 2.0, 3.0 } },
+                    TriggerIndex = 1
+                });
+                document.Config["mask.events"] = log.ToConfigRows();
+                document.Config["mask.enable"] = true;
+                document.Config["mask.segments"] = "-200u, 800u, -4.0, 4.0";
+                document.Config["filter.channel"] = 2;
+                SessionFile.Save(path, document);
+
+                SessionDocument loaded = SessionFile.Load(path);
+                MaskEventLog restored = MaskEventLog.FromConfigRows(
+                    loaded.Config["mask.events"]);
+                bool same = restored.Entries.Count == 3;
+                for (int i = 0; same && i < 3; i++)
+                {
+                    MaskEventEntry a = log.Entries[i];
+                    MaskEventEntry b = restored.Entries[i];
+                    same = a.TimestampUtc == b.TimestampUtc
+                        && a.FailCount == b.FailCount
+                        && a.JudgedCount == b.JudgedCount
+                        && a.FirstFailureSeconds == b.FirstFailureSeconds
+                        && a.FirstFailureValue == b.FirstFailureValue
+                        && a.Actions == b.Actions
+                        && (a.SavedFile == null ? b.SavedFile == null
+                            : a.SavedFile == b.SavedFile);
+                }
+                SelfTest.Check(same
+                    && Convert.ToBoolean(loaded.Config["mask.enable"])
+                    && (string)loaded.Config["mask.segments"] == "-200u, 800u, -4.0, 4.0"
+                    && Convert.ToDouble(loaded.Config["filter.channel"]) == 2.0,
+                    "the .enfsession round-trip: the event log rides the config "
+                    + "and comes back tick-exact, panel keys and all");
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        private static List<object> Row6()
+        {
+            return new List<object> { "2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "none" };
+        }
+
+        private static List<object> Row8()
+        {
+            return new List<object>
+            {
+                "2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "none", null, 8.0
+            };
+        }
+
+        private static List<object> BadRow(object ts, object fail, object judged,
+            object firstS, object firstV, object actions, object savedFile)
+        {
+            return new List<object> { ts, fail, judged, firstS, firstV, actions, savedFile };
+        }
+
+        private static bool Refuses(object rowsRaw, string message)
+        {
+            try
+            {
+                MaskEventLog.FromConfigRows(rowsRaw);
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
 }
