@@ -10,6 +10,14 @@
 //     one-pole RC LowPass / its complement HighPass, BandPass = the
 //     cascade LPF(HPF(x)). All pure array transforms — a math CHAIN is
 //     calling them in sequence (documented composition).
+//   * R185: THE FORMULA LANGUAGE GREW THE FILTERS — lp/hp/movavg/bandpass
+//     and the new envmax/envmin envelopes are callable INSIDE a formula:
+//     "lp(CH1, 1000)", "hp(CH1, 100) * 2", "lp(hp(CH1, 100), 5000)"
+//     (nested: innermost expands first). Each call expands into a
+//     synthetic channel (__f0, __f1, ...) and the formula is rewritten;
+//     the per-point evaluator then runs UNCHANGED. The first argument
+//     must be a channel name or a nested filter call; the caller's
+//     dictionary is never mutated. Mirror-pinned: mirror_r185.py, 12/12.
 //
 // Honesty rules (the data-integrity doctrine):
 //   * every channel must share ONE length — mismatch is an error, never
@@ -91,7 +99,36 @@ namespace Enf.OcsFFT.Core.Signals
                 names.Add(entry.Key);
                 rows.Add(entry.Value);
             }
-            return ExpressionEvaluator.SampleChannels(expression, names.ToArray(),
+
+            // R185: expand in-formula filter calls into synthetic channels.
+            // The synthetic namespace is reserved up front so a user channel
+            // can never collide with (or spoof) an expansion result.
+            foreach (KeyValuePair<string, double[]> entry in channels)
+            {
+                if (entry.Key.StartsWith("__f", StringComparison.Ordinal))
+                {
+                    throw new ArgumentException("Channel names may not start "
+                        + "with __f (reserved for filter expansion).");
+                }
+            }
+            var working = new Dictionary<string, double[]>(channels.Count + 8,
+                StringComparer.Ordinal);
+            foreach (KeyValuePair<string, double[]> entry in channels)
+            {
+                working[entry.Key] = entry.Value;
+            }
+            string expanded = ExpandFilterCalls(expression, working, sampleRateHz);
+            if (!ReferenceEquals(expanded, expression))
+            {
+                names.Clear();
+                rows.Clear();
+                foreach (KeyValuePair<string, double[]> entry in working)
+                {
+                    names.Add(entry.Key);
+                    rows.Add(entry.Value);
+                }
+            }
+            return ExpressionEvaluator.SampleChannels(expanded, names.ToArray(),
                 rows.ToArray(), sampleRateHz, length);
         }
 
@@ -171,6 +208,211 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("The band needs 0 < low cutoff < high cutoff.");
             }
             return LowPass(HighPass(samples, lowHz, sampleRateHz), highHz, sampleRateHz);
+        }
+
+        /// <summary>
+        /// Centered rolling MAXIMUM (the envelope's upper rail). The window
+        /// is MovingAverage's (left = w/2, right = w-1-left; partial windows
+        /// at the edges, never a shorter output). Mirror-pinned (R185).
+        /// </summary>
+        public static double[] EnvelopeMax(double[] samples, int windowSamples)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (windowSamples < 1)
+            {
+                throw new ArgumentException("The window must be at least 1 sample.");
+            }
+            int n = samples.Length;
+            var result = new double[n];
+            int left = windowSamples / 2;
+            int right = windowSamples - 1 - left;
+            for (int i = 0; i < n; i++)
+            {
+                int lo = i - left; if (lo < 0) lo = 0;
+                int hi = i + right; if (hi > n - 1) hi = n - 1;
+                double best = samples[lo];
+                for (int k = lo + 1; k <= hi; k++)
+                {
+                    if (samples[k] > best) best = samples[k];
+                }
+                result[i] = best;
+            }
+            return result;
+        }
+
+        /// <summary>Centered rolling MINIMUM (the envelope's lower rail).</summary>
+        public static double[] EnvelopeMin(double[] samples, int windowSamples)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (windowSamples < 1)
+            {
+                throw new ArgumentException("The window must be at least 1 sample.");
+            }
+            int n = samples.Length;
+            var result = new double[n];
+            int left = windowSamples / 2;
+            int right = windowSamples - 1 - left;
+            for (int i = 0; i < n; i++)
+            {
+                int lo = i - left; if (lo < 0) lo = 0;
+                int hi = i + right; if (hi > n - 1) hi = n - 1;
+                double best = samples[lo];
+                for (int k = lo + 1; k <= hi; k++)
+                {
+                    if (samples[k] < best) best = samples[k];
+                }
+                result[i] = best;
+            }
+            return result;
+        }
+
+        // ------------------------------------------------------------------
+        // R185: the in-formula filter expansion (mirror_r185.py's twin)
+        // ------------------------------------------------------------------
+        private static readonly string[] FilterCallNames =
+            { "lp", "hp", "movavg", "bandpass", "envmax", "envmin" };
+
+        private static int FilterCallArity(string name)
+        {
+            return name == "bandpass" ? 3 : 2;
+        }
+
+        private static double[] ApplyFilterCall(string name, double[] samples,
+            double[] args, double sampleRateHz)
+        {
+            switch (name)
+            {
+                case "lp": return LowPass(samples, args[0], sampleRateHz);
+                case "hp": return HighPass(samples, args[0], sampleRateHz);
+                case "movavg": return MovingAverage(samples, (int)args[0]);
+                case "bandpass": return BandPass(samples, args[0], args[1], sampleRateHz);
+                case "envmax": return EnvelopeMax(samples, (int)args[0]);
+                default: return EnvelopeMin(samples, (int)args[0]);
+            }
+        }
+
+        private static bool IsIdentifier(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            if (!char.IsLetter(text[0]) && text[0] != '_') return false;
+            for (int i = 1; i < text.Length; i++)
+            {
+                if (!char.IsLetterOrDigit(text[i]) && text[i] != '_') return false;
+            }
+            return true;
+        }
+
+        /// <summary>Rewrite every expandable filter call into a synthetic
+        /// channel (added to the working dictionary). Innermost calls
+        /// expand first; the rewrite is exact-text (ranges recomputed after
+        /// every expansion).</summary>
+        private static string ExpandFilterCalls(string expression,
+            Dictionary<string, double[]> working, double sampleRateHz)
+        {
+            var callPattern = new System.Text.RegularExpressions.Regex(
+                @"(lp|hp|movavg|bandpass|envmax|envmin)\s*\(");
+            var nestedPattern = new System.Text.RegularExpressions.Regex(
+                @"^(lp|hp|movavg|bandpass|envmax|envmin)\s*\(");
+            int syntheticCounter = 0;
+            for (int round = 0; round < 64; round++)
+            {
+                bool expanded = false;
+                System.Text.RegularExpressions.Match match = callPattern.Match(expression);
+                while (match.Success)
+                {
+                    string name = match.Groups[1].Value;
+                    // the balanced-paren argument scan
+                    int open = expression.IndexOf('(', match.Index + match.Length - 1);
+                    int depth = 1, i = open + 1;
+                    var args = new List<string>();
+                    var current = new System.Text.StringBuilder();
+                    while (i < expression.Length && depth > 0)
+                    {
+                        char c = expression[i];
+                        if (c == '(') { depth++; current.Append(c); }
+                        else if (c == ')')
+                        {
+                            depth--;
+                            if (depth > 0) current.Append(c);
+                        }
+                        else if (c == ',' && depth == 1)
+                        {
+                            args.Add(current.ToString().Trim());
+                            current.Length = 0;
+                        }
+                        else
+                        {
+                            current.Append(c);
+                        }
+                        i++;
+                    }
+                    if (depth != 0)
+                    {
+                        throw new FormatException(name + "(): unbalanced parentheses.");
+                    }
+                    args.Add(current.ToString().Trim());
+
+                    if (args.Count != FilterCallArity(name))
+                    {
+                        throw new FormatException(name + "(): expected "
+                            + (FilterCallArity(name) - 1).ToString(CultureInfo.InvariantCulture)
+                            + " argument(s) after the channel, got "
+                            + (args.Count - 1).ToString(CultureInfo.InvariantCulture) + ".");
+                    }
+                    string first = args[0];
+                    if (nestedPattern.IsMatch(first))
+                    {
+                        match = match.NextMatch();     // innermost expands first
+                        continue;
+                    }
+                    if (!IsIdentifier(first))
+                    {
+                        throw new FormatException(name + "(): the first argument must "
+                            + "be a channel name or a nested filter call.");
+                    }
+                    if (!working.ContainsKey(first))
+                    {
+                        throw new FormatException(name + "(): '" + first
+                            + "' is not a loaded channel.");
+                    }
+                    var numbers = new double[args.Count - 1];
+                    for (int a = 1; a < args.Count; a++)
+                    {
+                        if (!double.TryParse(args[a], NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out numbers[a - 1]))
+                        {
+                            throw new FormatException(name + "(): '" + args[a]
+                                + "' is not a number.");
+                        }
+                    }
+                    if (name == "movavg" || name == "envmax" || name == "envmin")
+                    {
+                        if (numbers[0] != Math.Floor(numbers[0]) || numbers[0] < 1)
+                        {
+                            throw new FormatException(name + "(): the window must "
+                                + "be a whole number >= 1.");
+                        }
+                    }
+                    string synthetic;
+                    do
+                    {
+                        synthetic = "__f" + syntheticCounter.ToString(
+                            CultureInfo.InvariantCulture);
+                        syntheticCounter++;
+                    } while (working.ContainsKey(synthetic));
+                    working[synthetic] = ApplyFilterCall(name, working[first],
+                        numbers, sampleRateHz);
+                    expression = expression.Substring(0, match.Index) + synthetic
+                        + expression.Substring(i);
+                    expanded = true;
+                    break;                          // rescan (ranges moved)
+                }
+                if (!expanded)
+                {
+                    return expression;
+                }
+            }
+            throw new FormatException("Filter nesting too deep (64 rounds).");
         }
 
         private static void ValidateCutoff(double cutoffHz, double sampleRateHz)

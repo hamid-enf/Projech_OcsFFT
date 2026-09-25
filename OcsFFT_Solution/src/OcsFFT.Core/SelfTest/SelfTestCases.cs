@@ -18187,6 +18187,143 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R185: THE FILTER FORMULA LANGUAGE - lp/hp/movavg/bandpass and the
+    // new envmax/envmin envelopes, callable INSIDE a math formula. The
+    // RC/movavg kernels are R100's (their goldens live in MathEngineTests,
+    // untouched); what is pinned here is the NEW logic: the envelope
+    // kernels and the EXPANSION (each call -> a synthetic channel, the
+    // formula rewritten, the per-point evaluator unchanged). Mirror-first
+    // (mirror_r185.py, 12/12). Equivalence pins are EXACT - both sides
+    // run the same MathEngine kernels, so bit-identical output is the
+    // contract, not a hope.
+    // ====================================================================
+
+    internal static class FilterFormulaTests
+    {
+        private const double Fs = 20e3;
+
+        public static void Run()
+        {
+            SelfTest.Section("The filter formula language (R185)");
+            double[] ch1 = { 1.0, 5.0, 2.0, 8.0, 3.0, 4.0, 7.0, 0.0 };
+
+            // ---- the envelope kernels (the new math) --------------------
+            double[] envMax = MathEngine.EnvelopeMax(ch1, 3);
+            double[] envMaxWant = { 5, 5, 8, 8, 8, 7, 7, 7 };
+            double[] envMin = MathEngine.EnvelopeMin(ch1, 3);
+            double[] envMinWant = { 1, 1, 2, 2, 3, 3, 0, 0 };
+            bool maxOk = envMax.Length == 8 && envMax[0] == envMaxWant[0]
+                && envMax[2] == envMaxWant[2] && envMax[4] == envMaxWant[4]
+                && envMax[7] == envMaxWant[7];
+            bool minOk = envMin.Length == 8 && envMin[0] == envMinWant[0]
+                && envMin[2] == envMinWant[2] && envMin[4] == envMinWant[4]
+                && envMin[7] == envMinWant[7];
+            bool identity = true;
+            double[] envOne = MathEngine.EnvelopeMax(ch1, 1);
+            for (int i = 0; i < 8; i++)
+            {
+                if (envOne[i] != ch1[i]) identity = false;
+            }
+            SelfTest.Check(maxOk && identity,
+                "envelope max: the centered rolling maximum with partial edges (w=3 on the fixture), w=1 the identity");
+            SelfTest.Check(minOk,
+                "envelope min: the lower rail, same window semantics");
+
+            // ---- the expansion: exact equivalence with the kernels -------
+            var channels = new Dictionary<string, double[]> { { "CH1", ch1 } };
+            double[] byFormula = MathEngine.Evaluate("lp(CH1, 1000)", channels, Fs);
+            double[] direct = MathEngine.LowPass(ch1, 1000, Fs);
+            bool same = byFormula.Length == direct.Length;
+            for (int i = 0; same && i < direct.Length; i++)
+            {
+                if (byFormula[i] != direct[i]) same = false;
+            }
+            SelfTest.Check(same,
+                "formula lp(CH1, 1000) is bit-identical to the direct LowPass kernel (one code path)");
+
+            double[] nested = MathEngine.Evaluate("lp(hp(CH1, 100), 5000)", channels, Fs);
+            double[] cascade = MathEngine.LowPass(MathEngine.HighPass(ch1, 100, Fs), 5000, Fs);
+            same = nested.Length == cascade.Length;
+            for (int i = 0; same && i < cascade.Length; i++)
+            {
+                if (nested[i] != cascade[i]) same = false;
+            }
+            SelfTest.Check(same,
+                "formula nesting lp(hp(CH1, 100), 5000): innermost expands first, equals the direct cascade");
+
+            var two = new Dictionary<string, double[]>
+            {
+                { "CH1", ch1 }, { "CH2", new double[] { 2, 2, 2, 2, 2, 2, 2, 2 } }
+            };
+            double[] mixed = MathEngine.Evaluate("movavg(CH1, 4) * 2 + CH2", two, Fs);
+            double[] movAvg = MathEngine.MovingAverage(ch1, 4);
+            same = mixed.Length == 8;
+            for (int i = 0; same && i < 8; i++)
+            {
+                if (mixed[i] != movAvg[i] * 2 + 2) same = false;
+            }
+            SelfTest.Check(same,
+                "a filter inside a bigger formula: movavg(CH1, 4) * 2 + CH2 is pointwise-exact");
+
+            double[] both = MathEngine.Evaluate("envmax(CH1, 3) - envmin(CH1, 3)", channels, Fs);
+            same = both.Length == 8;
+            for (int i = 0; same && i < 8; i++)
+            {
+                if (both[i] != envMax[i] - envMin[i]) same = false;
+            }
+            SelfTest.Check(same,
+                "both envelopes in one formula: envmax - envmin (the instantaneous swing)");
+
+            double[] bandByFormula = MathEngine.Evaluate("bandpass(CH1, 300, 3000)", channels, Fs);
+            double[] bandDirect = MathEngine.BandPass(ch1, 300, 3000, Fs);
+            same = bandByFormula.Length == bandDirect.Length;
+            for (int i = 0; same && i < bandDirect.Length; i++)
+            {
+                if (bandByFormula[i] != bandDirect[i]) same = false;
+            }
+            SelfTest.Check(same,
+                "bandpass(CH1, 300, 3000) is bit-identical to the direct BandPass kernel");
+
+            // ---- honesty: the caller's dictionary is never mutated --------
+            var caller = new Dictionary<string, double[]> { { "CH1", ch1 } };
+            MathEngine.Evaluate("lp(CH1, 1000) + CH1", caller, Fs);
+            int reservedRefused = 0;
+            try
+            {
+                MathEngine.Evaluate("CH1", new Dictionary<string, double[]>
+                    { { "__f0", ch1 } }, Fs);
+            }
+            catch (ArgumentException) { reservedRefused++; }
+            SelfTest.Check(caller.Count == 1 && caller.ContainsKey("CH1") && reservedRefused == 1,
+                "the caller's channel dictionary is untouched, and the __f namespace is reserved for the expansion");
+
+            // ---- the expansion's own refusals (FormatException) -----------
+            int refused = 0;
+            try { MathEngine.Evaluate("lp(CH9, 100)", channels, Fs); }
+            catch (FormatException) { refused++; }
+            try { MathEngine.Evaluate("lp(CH1*2, 100)", channels, Fs); }
+            catch (FormatException) { refused++; }
+            try { MathEngine.Evaluate("lp(CH1, x)", channels, Fs); }
+            catch (FormatException) { refused++; }
+            try { MathEngine.Evaluate("bandpass(CH1, 100)", channels, Fs); }
+            catch (FormatException) { refused++; }
+            try { MathEngine.Evaluate("movavg(CH1, 2.5)", channels, Fs); }
+            catch (FormatException) { refused++; }
+            SelfTest.Check(refused == 5,
+                "the expansion's refusals: an unloaded channel, a non-channel first argument, a non-number, a wrong arity, a fractional window - five loud FormatExceptions");
+
+            // ---- the kernels' refusals bubble through (ArgumentException) --
+            int kernelRefused = 0;
+            try { MathEngine.Evaluate("lp(CH1, 20000)", channels, Fs); }
+            catch (ArgumentException) { kernelRefused++; }
+            try { MathEngine.Evaluate("bandpass(CH1, 3000, 300)", channels, Fs); }
+            catch (ArgumentException) { kernelRefused++; }
+            SelfTest.Check(kernelRefused == 2,
+                "the kernels' own refusals bubble through unmasked: a cutoff above Nyquist, an inverted band");
+        }
+    }
+
+    // ====================================================================
     // R182b: THE DEMO COMPOSITE SOURCE - PalVideoSource, an endless
     // PAL-style field the video trigger locks on with no hardware (the
     // answer to "nothing to see in the manual test"). Mirror-pinned

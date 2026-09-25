@@ -655,6 +655,29 @@
                             <Button x:Name="MathOffButton" Content="{DynamicResource Str.MathOff}"
                                     MinWidth="60" MinHeight="30" Margin="6,0,0,0" Click="OnMathOff" />
                         </StackPanel>
+                        <!-- R185: DSP filter presets — compose the formula into the
+                             box (transparent: the text stays editable) and apply.
+                             The formula language accepts lp/hp/movavg/bandpass/
+                             envmax/envmin with a channel first argument. -->
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="{DynamicResource Str.FilterLabel}" FontSize="11"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="FilterPresetCombo" MinWidth="96" Margin="6,0,0,0" SelectedIndex="0">
+                                <ComboBoxItem Content="None" />
+                                <ComboBoxItem Content="Moving avg" />
+                                <ComboBoxItem Content="Low-pass" />
+                                <ComboBoxItem Content="High-pass" />
+                                <ComboBoxItem Content="Band-pass" />
+                                <ComboBoxItem Content="Envelope max" />
+                                <ComboBoxItem Content="Envelope min" />
+                            </ComboBox>
+                            <TextBox x:Name="FilterParamBox" Width="96" Margin="6,0,0,0" Text="16"
+                                     ToolTip="The preset's parameter: N samples (moving avg / envelope), fc in Hz (low/high-pass), or 'lo, hi' in Hz (band-pass)." />
+                            <Button x:Name="FilterPresetButton" Content="{DynamicResource Str.FilterPreset}"
+                                    MinWidth="76" MinHeight="30" Margin="6,0,0,0" Click="OnFilterPreset"
+                                    ToolTip="Compose the filter formula into the math box (channel CH1 — edit the text for another) and apply it." />
+                        </StackPanel>
                         <TextBlock x:Name="MathHint" Text="{DynamicResource Str.MathHint}" FontSize="10.5"
                                    TextWrapping="Wrap" Margin="0,6,0,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />

@@ -13,7 +13,24 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R183 (S8 — the Eye & Jitter analyzer: NRZ eye · TIE)
+## Current card — R185 (the DSP filters, wired — the formula language + the presets)
+
+Prereq: the Workbench. R100 built the filter kernels; R185 makes them REACHABLE: they are now callable inside the math formula (`lp(CH1, 1000)`, nested `lp(hp(CH1, 100), 5000)`, envelopes `envmax/envmin`), plus a preset row that composes the text for you. The expansion engine is machine-verified headless (10 new checks).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2147/0**" (10 new checks — the filter formula language) |
+| 2 | Open the **Oscilloscope** → channel CH1: Shape "Sine", frequency `5000`, amplitude `1` → click **Single** | The sine trace on CH1 |
+| 3 | Find the **MATH** panel → in the new **Filter:** row select **"Low-pass"**, parameter box `500` → click **Preset →** | The formula box fills with `lp(CH1, 500)`; math line 5 draws a MUCH smaller sine (~10× attenuation: a 5 kHz sine through a 500 Hz one-pole) — the filter visibly bites |
+| 4 | Filter: **"High-pass"**, parameter `500` → **Preset →** | Formula `hp(CH1, 500)`; line 5 is now ~FULL SIZE (5 kHz passes a 500 Hz high-pass almost untouched) |
+| 5 | Filter: **"Moving avg"**, parameter `16` → **Preset →** | Formula `movavg(CH1, 16)`; line 5 hugs the sine (a light smoothing on a pure sine) |
+| 6 | Filter: **"Envelope max"**, parameter `32` → **Preset →** | Formula `envmax(CH1, 32)`; line 5 rides the TOP of the sine like a ceiling; **"Envelope min"** mirrors it as a floor |
+| 7 | In the formula box, hand-edit the text to `lp(hp(CH1, 100), 5000)` → click **Apply** | The nested cascade evaluates (innermost first) — no error, a valid trace |
+| 8 | Hand-edit to `lp(CH9, 100)` → **Apply** | The honest refusal in the status line: "'CH9' is not a loaded channel" |
+| 9 | Hand-edit to `lp(CH1, 20000)` → **Apply** | The kernel's own refusal: the cutoff must stay below Nyquist (fs/2) |
+| 10 | Hand-edit to `movavg(CH1, 2.5)` → **Apply** | The window refusal: a whole number >= 1 |
+
+## Previous card — R183 (S8 — the Eye & Jitter analyzer: NRZ eye · TIE)
 
 Prereq: the Workbench. The engines (PRBS demo generator, eye histogram, TIE clock fit) are machine-verified headless (8 new checks); this card verifies the window.
 

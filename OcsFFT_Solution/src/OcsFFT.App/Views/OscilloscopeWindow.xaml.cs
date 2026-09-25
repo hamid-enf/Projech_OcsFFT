@@ -4017,6 +4017,42 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>R185: the DSP filter presets — compose the formula into
+        /// the math box (transparent and editable) and apply. The formula
+        /// language itself carries the filters (MathEngine's expansion):
+        /// lp/hp take fc Hz, movavg/envmax/envmin take N samples, bandpass
+        /// takes 'lo, hi' Hz; the first argument is the channel.</summary>
+        private void OnFilterPreset(object sender, RoutedEventArgs e)
+        {
+            int preset = Math.Max(0, FilterPresetCombo.SelectedIndex);
+            string parameter = (FilterParamBox.Text ?? "").Trim();
+            if (preset == 0)
+            {
+                ConfigHint.Text = "FILTER: pick a filter — the preset composes a formula you can edit.";
+                return;
+            }
+            if (parameter.Length == 0)
+            {
+                ConfigHint.Text = "FILTER: the parameter box is empty.";
+                return;
+            }
+            string formula;
+            switch (preset)
+            {
+                case 1: formula = "movavg(CH1, " + parameter + ")"; break;
+                case 2: formula = "lp(CH1, " + parameter + ")"; break;
+                case 3: formula = "hp(CH1, " + parameter + ")"; break;
+                case 4:
+                    string band = parameter.Replace(';', ',');
+                    formula = "bandpass(CH1, " + band + ")";
+                    break;
+                case 5: formula = "envmax(CH1, " + parameter + ")"; break;
+                default: formula = "envmin(CH1, " + parameter + ")"; break;
+            }
+            MathFormulaBox.Text = formula;
+            OnMathApply(null, new RoutedEventArgs());
+        }
+
         private void OnMathOff(object sender, RoutedEventArgs e)
         {
             _mathFormula = null;

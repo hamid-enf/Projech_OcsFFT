@@ -3734,6 +3734,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.281 — 2026-09-25 — "R185: the filters learn to speak formula"
+
+**The round opened with an honest reframe:** the R184 scan said "write the DSP filters" — investigation found the KERNELS were R100's all along (MovingAverage, RC LowPass/HighPass, BandPass, mirror-pinned in their day), but grep-verified ZERO product callers and a formula language that could not express them. A dead API, not a missing feature. R185 wired them: the formula language grew `lp/hp/movavg/bandpass` + the new `envmax/envmin` (each call expands into a reserved synthetic channel, the per-point evaluator untouched, the caller's dictionary never mutated, loud specific refusals), and the scope's MATH panel grew a preset row that composes the transparent, editable text.
+
+**Mirror-first (12/12), and the mirror's first draft had the classic bug:** the nested-call detection compared the first ARGUMENT against a bare filter NAME (`hp`) when the argument is the whole call TEXT (`hp(CH1, 100)`) — the nesting pin caught it in one run. The mirror's refusal helper also had to learn that kernel exceptions (ValueError in Python, ArgumentException in C#) bubble through the expansion unmasked — that IS the contract, not a leak.
+
+**Discipline note:** the counter script ran BEFORE the announcement this time (the R183b rule): FilterFormulaTests = 10 checks, expected **2147/0** — no arithmetic on memory.
+
+**Battery:** static_checks 50/50 · struct_scan 220 · mirror_r185 12/12 · verify71 green (tag -> R185).
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected 2147/0 — then the R185 card (docs/MANUAL_TESTS.md — 10 numbered steps; step 3's low-pass on a 5 kHz sine at fc=500 is the visible bite: ~10x attenuation).
+2. R186 = mask-test actions per the scan's order, unless ENF redirects.
+
+---
+
 ## Session 3.280 — 2026-09-25 — "R184: the map, redrawn — and the old map was wrong three times"
 
 **ENF confirmed 2137/0** (R183b closed). Per the accepted proposal: the fresh state scan. Method per house tradition — every claim grep-verified this round, never from memory.

@@ -24,6 +24,8 @@
     <sys:String x:Key="Str.MathFormula">Math channel (CH1..CH4, t/n/fs):</sys:String>
     <sys:String x:Key="Str.MathApply">Apply</sys:String>
     <sys:String x:Key="Str.MathOff">Off</sys:String>
+    <sys:String x:Key="Str.FilterLabel">Filter:</sys:String>
+    <sys:String x:Key="Str.FilterPreset">Preset &#8594;</sys:String>
     <sys:String x:Key="Str.MathHint">The math trace is computed on raw volts and drawn on line 5 at CH1's V/div; formula errors show in the status line.</sys:String>
     <sys:String x:Key="Str.Statistics">STATISTICS — A/B gate</sys:String>
     <sys:String x:Key="Str.StatsHint">Gated by the A/B time cursors over the raw window (triggered/file views; rolling follows in 1.5).</sys:String>
