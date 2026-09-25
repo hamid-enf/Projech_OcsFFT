@@ -1,6 +1,6 @@
 # ENF OcsFFT
 
-**Serial Console · Oscilloscope · FFT/IFFT Analyzer · Signal Lab · Logic Analyzer**
+**Serial Console · Oscilloscope · FFT/IFFT Analyzer · Signal Lab · Logic Analyzer — and 17 more: a 22-instrument workbench**
 *A commercial-grade, industrial signal workbench for Windows — an ENF project.*
 
 > **فارسی:** این مخزن پروژه‌ی اصلی OcsFFT است: یک برنامه‌ی WPF (‎.NET Framework 4.7.2) که با استانداردهای صنعتی توسعه می‌یابد — بخش سریال مانیتور (فاز ۱، بازپیاده‌سازی کامل [ENF Serial Command Console پایتون](https://github.com/hamid-enf/Serial_App))، سپس اسیلوسکوپ، آنالایزر FFT/IFFT، آزمایشگاه سیگنال و لاجیک آنالایزر. چارت‌ها با SciChart SDK v8 و ریاضیات FFT با کتابخانه‌ی C خودمان (FFTA). **مخزن خصوصی است؛ لطفاً عمومی نکنید.**
@@ -13,8 +13,10 @@
 | --- | --- | --- |
 | 0 | Repo, libs, foundations | ✅ done |
 | 1 | Serial console (C# port of the Python app) | 🔶 code complete — **awaiting acceptance test on hardware** ([checklist](docs/phases/PHASE1_REPORT.md)) |
-| 2 | SciChart deep-dive + competitor research | ⬜ next |
-| 3–7 | Oscilloscope → FFT analyzer → signal lab/logic → high-speed transports (Ethernet, ≥1 MHz) → licensing activation | ⬜ planned |
+| 2 | SciChart deep-dive + competitor research | ✅ done (SciChart v8 integrated; five competitor scans in `docs/research/`) |
+| 3–5 | Oscilloscope → FFT analyzer → signal lab/logic → the analyzer packs | ✅ software delivered — stages 3.7–3.9 · 4.3 · 5.2–5.5, the 22-instrument workbench (details: [`docs/ROADMAP.md`](docs/ROADMAP.md)) |
+| 6 | High-speed transports (the hardware epoch: STM32H7 + real AFE) | ⬜ the frontier — the workbench rides demo/file sources until it lands |
+| 7 | Licensing activation | ⬜ model decision pending (the `OcsFFT.Licensing` engine is wired) |
 
 Full roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md) · Continuity log: [`docs/SESSION_LOG.md`](docs/SESSION_LOG.md)
 
@@ -23,7 +25,7 @@ Full roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md) · Continuity log: [`docs/SES
 ```text
 1. Open OcsFFT_Solution/OcsFFT.sln     (no NuGet restore needed — zero packages)
 2. F5                                    → Enf.OcsFFT.App.exe
-3. tests/run-tests.bat                   → core test suite (~60 checks)
+3. tests/run-tests.bat                   → core test suite (2159 checks + the licensing/transport integration tests)
 ```
 
 Details & troubleshooting: [`docs/BUILD.md`](docs/BUILD.md)

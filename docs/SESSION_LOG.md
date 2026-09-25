@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.284 — 2026-09-25 — "R187: the map redrawn again — and the README was the rot"
+
+**ENF's machine: green 2159/0 on R186** — the mask actions chain closed first-try. "ادامه" — the fresh state scan, per the accepted recommendation.
+
+**R187 — the scan** (`docs/research/STATE_SCAN_R187.md`, every claim grep-verified at `6ed8523`, never from memory). The ledger: R185/R185a/R186 closed the R184 Tier-1 headline rows, and with them **the software side is feature-complete against every scan we have ever run** — 22 instruments, 2159 checks, 51 static guards.
+
+**The staleness catch — the project's own README, the third occurrence of the tables-rot class and the first at the front door:** the Status table still said phase 2 "⬜ next" (SciChart v8 and five competitor scans shipped years-of-rounds ago), phases 3–7 "planned" (stages 3.7–3.9 · 4.3 · 5.2–5.5 delivered), and the test harness "~60 checks" (2159 + the licensing/transport integration tests). Fixed same-round: the table, the build line, the tagline (22-instrument workbench). Nobody scans the front door — until the scan does.
+
+**The honest open remainder, ranked with evidence:** (a) APPETITE — the decoder exotic tail (JTAG/PS-2/DMX512/NEC-IR: grep-zero across src/, the pattern proven ×11 in Signals/Decoders/) and responsive polish; (b) THE DECISION — licensing model + release hardening (OcsFFT.Licensing is wired; the model is ENF's call); (c) THE HARDWARE EPOCH — transports 2.6 (Serial + Loopback only today; the whole workbench rides demo/file sources until the STM32H7 lands). The debt ledger is small and honest (the CH1-hardcoded filter preset, the non-persisted mask panel, the in-memory event log) — none blocking.
+
+**Battery:** static_checks 51/51 · struct_scan 221 · verify71 green (tag -> R187) · no engine/UI code changed — a scan + docs round, count unchanged, expected **2159/0** (FilterFormulaTests 10 + MaskActionTests 12 re-counted).
+
+**Next session should**
+1. ENF picks the epoch: (a) decoder tail by appetite, (b) licensing/release hardening — the scan's recommendation if the goal is a shippable product, or (c) transports 2.6 — if the goal is real signals on the bench. The map is a choice, not a queue.
+
+---
+
 ## Session 3.283 — 2026-09-25 — "R186: the mask grows teeth"
 
 **ENF's machine: green 2147/0 on R185a** — the R185 chain closed, the backspaced word boundary dead and buried behind check #51. "ادامه" — R186.
