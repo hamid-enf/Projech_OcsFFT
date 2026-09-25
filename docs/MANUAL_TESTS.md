@@ -19,7 +19,7 @@ Prereq: the Workbench. The machine side (full synthetic PAL/NTSC fields with col
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2127/0**" (11 new checks — the video trigger) |
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2126/0**" (10 new checks — the video trigger) |
 | 2 | Open the **Oscilloscope** → find the trigger **Type** combo (second row of the trigger deck, currently showing "Edge") → click it | A 12th entry **"Video"** at the bottom of the list, below "A→N×B (events)" |
 | 3 | Select **"Video"** | A new options row appears: **Standard:** [PAL], **On:** [All lines], a **Line** number box (greyed out), **Slice:** [-0.18] V. The Level/Edge/Coupling controls of the Edge family are hidden |
 | 4 | In **On:** select **"Line"** | The **Line** box becomes enabled (white); type `5` |

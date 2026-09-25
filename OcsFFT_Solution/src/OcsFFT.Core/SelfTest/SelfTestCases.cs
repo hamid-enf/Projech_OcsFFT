@@ -18091,10 +18091,15 @@ VAL_ 300 Bbb 0 ""x"" ;
 
             // ---- the unit classification bands (a bare pulse train) ----
             // H, H, eq, broad, H, H  ->  counts 1, 2, (eq), (broad), 1, 2
+            // R182a: the array MUST end with a gap - the machine classifies
+            // a pulse at its END, and a train that ends INSIDE the last
+            // pulse never closes it (the shipped 11-entry array lost the
+            // mirror's trailing gap and the last fire vanished - caught on
+            // ENF's machine as the round's only failure).
             double[] train;
             long[] trainStarts;
             BuildPulseTrain(new[] { 4.7, 59.3, 4.7, 59.3, 2.35, 61.65,
-                27.3, 36.7, 4.7, 59.3, 4.7 }, out train, out trainStarts);
+                27.3, 36.7, 4.7, 59.3, 4.7, 59.3 }, out train, out trainStarts);
             // the observed H starts: index 0 opened below the slice (never
             // observed); the eq (2560) and broad (3840) pulses are not lines
             long[] observed = { trainStarts[1], trainStarts[4], trainStarts[5] };

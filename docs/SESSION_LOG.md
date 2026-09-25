@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.275 — 2026-09-25 — "R182a: the train that ended inside its own last pulse"
+
+**ENF's R182 build: 2125/1 — one failure, and the machine was INNOCENT.** The all-lines unit check failed while its Line-mode twin passed. The reproduction told the whole story in six lines: the C# pulse-train array ended with the PULSE (11 entries, no trailing gap) — the train ended INSIDE its last pulse, and a machine that classifies at the pulse's END can never classify a pulse the stream dies inside. The third fire (6400) vanished; Line-1 never fired there anyway (count 2), which is exactly why only the all-lines check fell. The Python mirror never had the bug — its spec list naturally paired every pulse with a gap. The lesson, now in the test's comment: test DATA ported between mirror and C# must be IDENTICAL, not "equivalent" — and a classification-at-END machine needs its final pulse CLOSED.
+
+**The second honest correction:** the round announcement said +11 checks / 2127 - a miscount. The C# test merges the jitter pair into one check: **+10, expected 2126/0**. ENF's own total (2125+1=2126) exposed my arithmetic before I noticed it.
+
+**Fix:** the trailing gap restored (12 entries); counts corrected in the card, roadmap and log. The machine itself untouched — its behavior (an unclosed pulse is never classified) is the honest contract, the same rule as the unobserved pulse start.
+
+**Battery:** static_checks 50/50 · struct_scan 217 · mirror_r182 11/11 · verify71 green (tag -> R182a). Count unchanged — expected **2126/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected **2126/0** — then the R182 card (docs/MANUAL_TESTS.md) unchanged.
+
+---
+
 ## Session 3.274 — 2026-09-25 — "R182: the scope learns to watch television"
 
 **A sandbox reset opened the session** — the workspace came back as a fresh clone at the base commit. Nothing was lost: every round was pushed, so `git fetch + reset --hard` restored the branch to 3cf5e9f in one move, and mirror_r181.py was recreated verbatim (the out-of-repo mirrors r180/r179-pins are gone for good — their goldens live in the ENF-verified C# tests, which was always the durable record). The battery re-ran green on the fresh machine before any new work.
@@ -3742,10 +3757,10 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The rider fix:** the two file-path loops used the CONFIRMING sample index instead of the position Feed returns — for the delayed-candidate triggers (HF reject since R180, video now) that misplaced every search hit by the stable width / sync width. Both loops now honor the reported contract.
 
-**Battery:** static_checks 50/50 · struct_scan 217 (+1) · mirror_r182 11/11 · mirror_r181 10/10 · verify71 green (tag -> R182). Sites +11, expected **2127/0**.
+**Battery:** static_checks 50/50 · struct_scan 217 (+1) · mirror_r182 11/11 · mirror_r181 10/10 · verify71 green (tag -> R182). Sites +10, expected **2126/0** (the announcement said 11 - a miscount: the C# test merges the jitter pair into one check; ENF's 2126 total exposed it).
 
 **Next session should**
-1. ENF rebuilds (Clean bin/obj) — expected 2127/0 — then the R182 card (docs/MANUAL_TESTS.md — 9 numbered steps, the UI wiring and the honest refusals). Next in the parked tail: eye/TIE (S8) or ENF's call.
+1. ENF rebuilds (Clean bin/obj) — expected 2126/0 — then the R182 card (docs/MANUAL_TESTS.md — 9 numbered steps, the UI wiring and the honest refusals). Next in the parked tail: eye/TIE (S8) or ENF's call.
 
 ---
 
