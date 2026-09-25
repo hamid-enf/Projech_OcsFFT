@@ -172,6 +172,11 @@ namespace Enf.OcsFFT.App.Views
         private double _cmbWindowSeconds = double.PositiveInfinity;
         private int _cmbEvents = 2;
         private double _holdoffSeconds;
+        // R182 (S7): the video trigger - PAL/NTSC line sync
+        private VideoStandard _videoStandard;
+        private VideoLineMode _videoMode;
+        private int _videoLine = 1;
+        private double _videoSlice = -0.18;
         private int _preSamples;
         private int _postSamples;
         private string _lastTriggerStatus = "";
@@ -1047,6 +1052,17 @@ namespace Enf.OcsFFT.App.Views
             if (_trigType != 0 && _trigType != 2)
             {
                 _holdoffSeconds = Parse(TrigHoldoffBox.Text, 0, ref error, "trigger holdoff");
+            }
+            if (_trigType == 11)
+            {
+                // R182: the video trigger - PAL/NTSC line sync
+                _videoStandard = Math.Max(0, VideoStdCombo.SelectedIndex) == 1
+                    ? VideoStandard.NTSC : VideoStandard.PAL;
+                _videoMode = Math.Max(0, VideoModeCombo.SelectedIndex) == 1
+                    ? VideoLineMode.Line : VideoLineMode.AllLines;
+                _videoSlice = Parse(VideoSliceBox.Text, -0.18, ref error, "video slice level");
+                int maxLine = _videoStandard == VideoStandard.PAL ? 313 : 263;
+                _videoLine = ParseInt(VideoLineBox.Text, 1, 1, maxLine, ref error, "video line");
             }
             if (error != null)
             {
@@ -2556,7 +2572,11 @@ namespace Enf.OcsFFT.App.Views
                 {
                     for (int i = 0; i < samples.Length && t < 0; i++)
                     {
-                        if (fileTrigger.Feed(i, samples[i]) >= 0) t = i;
+                        // R182: use the REPORTED position - the delayed-
+                        // candidate triggers (HF reject, video) fire at the
+                        // crossing/line START, not at the confirming sample
+                        long hit = fileTrigger.Feed(i, samples[i]);
+                        if (hit >= 0) t = (int)Math.Max(0, hit);
                     }
                 }
                 if (t >= 0)
@@ -2654,6 +2674,13 @@ namespace Enf.OcsFFT.App.Views
             double holdoff = type == 0 || type == 2
                 ? 0
                 : Parse(TrigHoldoffBox.Text, 0, ref parseError, "trigger holdoff");
+            VideoStandard videoStd = Math.Max(0, VideoStdCombo.SelectedIndex) == 1
+                ? VideoStandard.NTSC : VideoStandard.PAL;
+            VideoLineMode videoMode = Math.Max(0, VideoModeCombo.SelectedIndex) == 1
+                ? VideoLineMode.Line : VideoLineMode.AllLines;
+            int videoMaxLine = videoStd == VideoStandard.PAL ? 313 : 263;
+            double videoSlice = Parse(VideoSliceBox.Text, -0.18, ref parseError, "video slice level");
+            int videoLine = ParseInt(VideoLineBox.Text, 1, 1, videoMaxLine, ref parseError, "video line");
             PulseCondition cond = PulseCondCombo.SelectedIndex == 1 ? PulseCondition.GreaterThan
                 : PulseCondCombo.SelectedIndex == 2 ? PulseCondition.InRange
                 : PulseCondCombo.SelectedIndex == 3 ? PulseCondition.OutOfRange
@@ -2721,6 +2748,9 @@ namespace Enf.OcsFFT.App.Views
                         int events = ParseInt(CmbEventsBox.Text, 2, 1, 1000000, ref parseError, "event count");
                         return new EventCountTrigger(arm, fire, events, fs, holdoff);
                     }
+                    case 11:
+                        return new VideoTrigger(videoStd, videoMode, videoLine,
+                            videoSlice, fs, holdoff);
                     default:
                         if (coupling == TriggerCoupling.DC)
                         {
@@ -2964,7 +2994,10 @@ namespace Enf.OcsFFT.App.Views
             var fires = new List<long>();
             for (long i = 0; i < view.Length; i++)
             {
-                if (trigger.Feed(i, view[(int)i]) >= 0) fires.Add(i);
+                // R182: the REPORTED position, not the confirming sample
+                // (the HF-reject/video delayed-candidate contract)
+                long hit = trigger.Feed(i, view[(int)i]);
+                if (hit >= 0) fires.Add(hit);
             }
 
             var times = new List<double>();
@@ -4787,6 +4820,8 @@ namespace Enf.OcsFFT.App.Views
             ComboTrigPanel.Visibility = (type == 9 || type == 10) ? Visibility.Visible : Visibility.Collapsed;
             ComboWindowPanel.Visibility = type == 9 ? Visibility.Visible : Visibility.Collapsed;
             ComboEventsPanel.Visibility = type == 10 ? Visibility.Visible : Visibility.Collapsed;
+            VideoTrigPanel.Visibility = type == 11 ? Visibility.Visible : Visibility.Collapsed;
+            VideoLineBox.IsEnabled = Math.Max(0, VideoModeCombo.SelectedIndex) == 1;
             HoldoffTrigPanel.Visibility = (type != 0 && type != 2) ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -4962,6 +4997,9 @@ namespace Enf.OcsFFT.App.Views
                         sampleRateHz, 0);
                     return new EventCountTrigger(arm, fire, _cmbEvents, sampleRateHz, _holdoffSeconds);
                 }
+                case 11:
+                    return new VideoTrigger(_videoStandard, _videoMode, _videoLine,
+                        _videoSlice, sampleRateHz, _holdoffSeconds);
                 default:
                     return null;
             }

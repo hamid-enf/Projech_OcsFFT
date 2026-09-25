@@ -205,6 +205,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The LA session container (L9/R180)", LaSessionFileTests.Run);
             RunCase("The dock layout store (R180)", DockLayoutTests.Run);
             RunCase("The multi-monitor containment math (R181)", ScreenMathTests.Run);
+            RunCase("The video trigger - PAL/NTSC line sync (S7/R182)", VideoTriggerTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

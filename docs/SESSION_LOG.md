@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.274 — 2026-09-25 — "R182: the scope learns to watch television"
+
+**A sandbox reset opened the session** — the workspace came back as a fresh clone at the base commit. Nothing was lost: every round was pushed, so `git fetch + reset --hard` restored the branch to 3cf5e9f in one move, and mirror_r181.py was recreated verbatim (the out-of-repo mirrors r180/r179-pins are gone for good — their goldens live in the ENF-verified C# tests, which was always the durable record). The battery re-ran green on the fresh machine before any new work.
+
+**The round (R182 — S7, the parked tail's first row): the video trigger.** PAL/NTSC composite line sync as the 12th member of the unified trigger engine. Mirror-first as always — and the mirror earned its keep twice over: it caught three golden bugs in its own test construction (an index-0 pulse whose start is unobservable — the machine must skip it, the Runt house rule; field-B indices that forgot field A's offset; and a want that pointed at the wrong pulse), and it forced the design decision up front: a pulse END with no observed START is not a pulse. The C# port then went clean on the first pass, and the R177a argument-count guard caught a leftover 6-arg call in the test cleanup — the guard stack now routinely catches the author, not just the code.
+
+**The rider fix:** the two file-path loops used the CONFIRMING sample index instead of the position Feed returns — for the delayed-candidate triggers (HF reject since R180, video now) that misplaced every search hit by the stable width / sync width. Both loops now honor the reported contract.
+
+**Battery:** static_checks 50/50 · struct_scan 217 (+1) · mirror_r182 11/11 · mirror_r181 10/10 · verify71 green (tag -> R182). Sites +11, expected **2127/0**.
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected 2127/0 — then the R182 card (docs/MANUAL_TESTS.md — 9 numbered steps, the UI wiring and the honest refusals). Next in the parked tail: eye/TIE (S8) or ENF's call.
+
+---
+
 ## Session 3.273 — 2026-09-24 — "R181: the charts learn to leave home"
 
 **ENF confirmed R180: 2106/0** — the micro-closures stand. Per the standing "standard order" directive, the next (and closing) Tier-1 item: **the free-SKU polish (A5/A10) — multi-monitor layouts finished + the keyboard-first operation map.**

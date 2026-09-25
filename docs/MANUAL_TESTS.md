@@ -13,7 +13,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R181 (the free-SKU polish — multi-monitor finished + the keyboard map)
+## Current card — R182 (S7 — the video trigger: PAL/NTSC line sync)
+
+Prereq: the Workbench. The machine side (full synthetic PAL/NTSC fields with colour burst and ±2% jitter) is machine-verified headless (11 new checks); this card verifies the UI wiring and the honest refusals.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2127/0**" (11 new checks — the video trigger) |
+| 2 | Open the **Oscilloscope** → find the trigger **Type** combo (second row of the trigger deck, currently showing "Edge") → click it | A 12th entry **"Video"** at the bottom of the list, below "A→N×B (events)" |
+| 3 | Select **"Video"** | A new options row appears: **Standard:** [PAL], **On:** [All lines], a **Line** number box (greyed out), **Slice:** [-0.18] V. The Level/Edge/Coupling controls of the Edge family are hidden |
+| 4 | In **On:** select **"Line"** | The **Line** box becomes enabled (white); type `5` |
+| 5 | Set **Line** to `0` → click **Single** | The run does NOT start; the hint bar shows a parse error naming "video line" |
+| 6 | Set **Standard:** to **NTSC**, **Line** to `263` → click **Single** | No parse error (263 = the NTSC maximum) — it starts and waits for a trigger |
+| 7 | Set **Line** to `314` (still NTSC) → click **Single** | The honest refusal again (the NTSC maximum is 263) |
+| 8 | With any video setting, run on a NON-video source (the sine/square demo) | The trigger honestly WAITS — it never fires on a non-video waveform (no false locks) |
+| 9 | (If you have a composite-video source or a generator that makes one) **Standard:** PAL, **On:** All lines, **Slice:** -0.18 → Run | Locks at line rate; **On:** Line with 5 → only the 5th line of each field |
+
+## Previous card — R181 (the free-SKU polish — multi-monitor finished + the keyboard map)
 
 Prereq: the Workbench, ideally a second monitor (items 2-4 degrade gracefully without one). The Tier-1 queue's closing round.
 

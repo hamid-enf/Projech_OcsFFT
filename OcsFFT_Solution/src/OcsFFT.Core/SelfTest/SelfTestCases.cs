@@ -18065,6 +18065,269 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R182 (S7, the parked tail's first row): THE VIDEO TRIGGER - the
+    // analog composite PAL/NTSC line trigger, a new member of the
+    // unified IStreamTrigger engine. Mirror-first (mirror_r182.py,
+    // 11/11) - and the mirror caught three golden bugs in its own test
+    // constructor before any C# existed: an index-0 pulse whose start
+    // is unobservable (the machine must skip it - the Runt house rule),
+    // and field-B indices that forgot the offset of field A. The pins
+    // below compare fires against the GENERATOR's own ground truth
+    // (membership + order), never remembered numbers.
+    // ====================================================================
+
+    internal static class VideoTriggerTests
+    {
+        private const double Tip = -0.3;
+        private const double Blank = 0.0;
+        private const double Peak = 0.7;
+        private const double Slice = -0.18;      // below the burst bottom (-0.15)
+        private const double BurstAmp = 0.15;
+        private const double Fs = 20e6;          // 20 MS/s: H = 94 samples
+
+        public static void Run()
+        {
+            SelfTest.Section("The video trigger - PAL/NTSC line sync (S7/R182)");
+
+            // ---- the unit classification bands (a bare pulse train) ----
+            // H, H, eq, broad, H, H  ->  counts 1, 2, (eq), (broad), 1, 2
+            double[] train;
+            long[] trainStarts;
+            BuildPulseTrain(new[] { 4.7, 59.3, 4.7, 59.3, 2.35, 61.65,
+                27.3, 36.7, 4.7, 59.3, 4.7 }, out train, out trainStarts);
+            // the observed H starts: index 0 opened below the slice (never
+            // observed); the eq (2560) and broad (3840) pulses are not lines
+            long[] observed = { trainStarts[1], trainStarts[4], trainStarts[5] };
+            long[] line1 = Fires(VideoStandard.PAL, VideoLineMode.Line, 1, 0, train);
+            SelfTest.Check(line1.Length == 2
+                && line1[0] == observed[0] && line1[1] == observed[1],
+                "video unit: the classification bands - line 1 fires at the observed first H and the post-broad H (eq and broad never fire; the unobserved index-0 pulse is honestly skipped)");
+            long[] all = Fires(VideoStandard.PAL, VideoLineMode.AllLines, 1, 0, train);
+            SelfTest.Check(all.Length == 3 && all.SequenceEqual(observed),
+                "video unit: all-lines fires at every observed H");
+
+            // ---- the full fields ----------------------------------------
+            List<double> pal = new List<double>();
+            List<long> palStarts = new List<long>();
+            AppendField(pal, palStarts, VideoStandard.PAL, 40, null);
+            int palALength = pal.Count;
+            AppendField(pal, palStarts, VideoStandard.PAL, 40, null);
+            long[] palAll = Fires(VideoStandard.PAL, VideoLineMode.AllLines, 1, 0, pal.ToArray());
+            SelfTest.Check(palAll.Length == 80 && palAll.SequenceEqual(palStarts),
+                "video PAL: every line of both fields fires, at the H falling edge (80 lines)");
+
+            long[] palFive = Fires(VideoStandard.PAL, VideoLineMode.Line, 5, 0, pal.ToArray());
+            SelfTest.Check(palFive.Length == 2
+                && palFive[0] == palStarts[4] && palFive[1] == palStarts[44],
+                "video PAL: line 5 = exactly the 5th line of each field");
+
+            List<double> ntsc = new List<double>();
+            List<long> ntscStarts = new List<long>();
+            AppendField(ntsc, ntscStarts, VideoStandard.NTSC, 40, null);
+            int ntscALength = ntsc.Count;
+            AppendField(ntsc, ntscStarts, VideoStandard.NTSC, 40, null);
+            long[] ntscAll = Fires(VideoStandard.NTSC, VideoLineMode.AllLines, 1, 0, ntsc.ToArray());
+            SelfTest.Check(ntscAll.Length == 80 && ntscAll.SequenceEqual(ntscStarts),
+                "video NTSC: both fields, every line");
+
+            long[] ntscOne = Fires(VideoStandard.NTSC, VideoLineMode.Line, 1, 0, ntsc.ToArray());
+            SelfTest.Check(ntscOne.Length == 2
+                && ntscOne[0] == ntscStarts[0] && ntscOne[1] == ntscStarts[40],
+                "video NTSC: line 1 = the first line after each field-sync train");
+
+            // ---- jitter tolerance ----------------------------------------
+            var jitter = new Random(182);
+            List<double> jit = new List<double>();
+            List<long> jitStarts = new List<long>();
+            AppendField(jit, jitStarts, VideoStandard.PAL, 40, jitter);
+            int jitALength = jit.Count;
+            AppendField(jit, jitStarts, VideoStandard.PAL, 40, jitter);
+            long[] jitAll = Fires(VideoStandard.PAL, VideoLineMode.AllLines, 1, 0, jit.ToArray());
+            long[] jitFive = Fires(VideoStandard.PAL, VideoLineMode.Line, 5, 0, jit.ToArray());
+            SelfTest.Check(jitAll.Length == 80 && jitAll.SequenceEqual(jitStarts)
+                && jitFive.Length == 2 && jitFive[0] == jitStarts[4] && jitFive[1] == jitStarts[44],
+                "video jitter: +-2% edge jitter keeps the lock (all lines both fields, and line 5 still exactly the 5th)");
+
+            // ---- Reset re-anchors ----------------------------------------
+            var trigger = new VideoTrigger(VideoStandard.PAL, VideoLineMode.Line, 5,
+                Slice, Fs, 0);
+            double[] fieldA = Field(VideoStandard.PAL, 40, null);
+            long[] first = RunTrigger(trigger, fieldA);
+            trigger.Reset();
+            long[] second = RunTrigger(trigger, fieldA);
+            SelfTest.Check(first.Length == 1 && second.Length == 1
+                && first[0] == second[0] && first[0] == ExpectedStart(VideoStandard.PAL, 40, 4),
+                "video reset: the same field after Reset realigns and fires again");
+
+            // ---- holdoff ---------------------------------------------------
+            var hold = new VideoTrigger(VideoStandard.PAL, VideoLineMode.AllLines, 1,
+                Slice, Fs, 3.5 * 64.0e-6);
+            long[] held = RunTrigger(hold, fieldA);
+            bool heldOk = held.Length == 10;
+            if (heldOk)
+            {
+                for (int i = 0; i < held.Length; i++)
+                {
+                    if (held[i] != ExpectedStart(VideoStandard.PAL, 40, i * 4)) heldOk = false;
+                }
+            }
+            SelfTest.Check(heldOk,
+                "video holdoff 3.5 lines: every 4th line fires (10 of 40)");
+
+            // ---- the honest refusals ---------------------------------------
+            int refusals = 0;
+            try { new VideoTrigger(VideoStandard.PAL, VideoLineMode.Line, 0, Slice, Fs, 0); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            try { new VideoTrigger(VideoStandard.PAL, VideoLineMode.Line, 314, Slice, Fs, 0); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            try { new VideoTrigger(VideoStandard.NTSC, VideoLineMode.Line, 264, Slice, Fs, 0); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            try { new VideoTrigger(VideoStandard.PAL, VideoLineMode.Line, 5, Slice, 100e3, 0); }
+            catch (ArgumentException) { refusals++; }
+            try { new VideoTrigger(VideoStandard.PAL, VideoLineMode.Line, 5, double.NaN, Fs, 0); }
+            catch (ArgumentException) { refusals++; }
+            try { new VideoTrigger(VideoStandard.PAL, VideoLineMode.Line, 5, Slice, Fs, -1); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            SelfTest.Check(refusals == 6,
+                "video refusals: line 0 / line 314 / NTSC 264 / fs 100 kHz / NaN slice / negative holdoff - six loud refusals");
+        }
+
+        // ---- the synthetic composite generator (the mirror's twin) ----
+        private static double LinePeriod(VideoStandard standard)
+        {
+            return standard == VideoStandard.PAL ? 64.0e-6 : 63.5556e-6;
+        }
+
+        private static double HalfLine(VideoStandard standard)
+        {
+            return LinePeriod(standard) / 2.0;
+        }
+
+        private static double BroadWidth(VideoStandard standard)
+        {
+            return standard == VideoStandard.PAL ? 27.3e-6 : 27.1e-6;
+        }
+
+        /// <summary>One field: the sync train (5 eq + 5 broad + 5 eq at
+        /// half-line spacing) then nLines lines (H sync, breezeway, colour
+        /// burst, active ramp, front porch). hStarts gets the falling-edge
+        /// index of every line's H sync (the ground truth).</summary>
+        private static void AppendField(List<double> samples, List<long> hStarts,
+            VideoStandard standard, int nLines, Random jitter)
+        {
+            // hStarts records ABSOLUTE positions in the shared list, so
+            // consecutive fields land offset correctly with no bookkeeping
+            Action<double> blank = delegate(double seconds)
+            {
+                int n = Math.Max(1, (int)Math.Round(seconds * Fs));
+                if (jitter != null)
+                {
+                    n = Math.Max(1, n + (int)Math.Round(
+                        (jitter.NextDouble() * 4.0 - 2.0) * 0.01 * LinePeriod(standard) * Fs));
+                }
+                for (int i = 0; i < n; i++) samples.Add(Blank);
+            };
+            // the field-sync train: eq and broad pulses never register as
+            // line starts (eq is too short, broad too long - the machine
+            // classifies by duration; the generator mirrors that truth)
+            for (int i = 0; i < 5; i++)
+            {
+                Pulse(samples, Tip, 2.35e-6);
+                blank(HalfLine(standard) - 2.35e-6);
+            }
+            for (int i = 0; i < 5; i++)
+            {
+                Pulse(samples, Tip, BroadWidth(standard));
+                blank(HalfLine(standard) - BroadWidth(standard));
+            }
+            for (int i = 0; i < 5; i++)
+            {
+                Pulse(samples, Tip, 2.35e-6);
+                blank(HalfLine(standard) - 2.35e-6);
+            }
+            for (int line = 0; line < nLines; line++)
+            {
+                hStarts.Add(samples.Count);
+                Pulse(samples, Tip, 4.7e-6);
+                blank(0.9e-6);
+                int cycle = Math.Max(1, (int)Math.Round(Fs / 4.43e6));
+                int nBurst = Math.Max(1, (int)Math.Round(5.0e-6 * Fs));
+                for (int i = 0; i < nBurst; i++)
+                {
+                    samples.Add(BurstAmp * Math.Sin(2.0 * Math.PI * i / cycle));
+                }
+                double active = LinePeriod(standard) - 4.7e-6 - 0.9e-6 - 5.0e-6 - 6.1e-6;
+                int nActive = Math.Max(1, (int)Math.Round(active * Fs));
+                for (int i = 0; i < nActive; i++)
+                {
+                    samples.Add(Peak * (i + 1) / nActive);
+                }
+                blank(6.1e-6);
+            }
+        }
+
+        private static void Pulse(List<double> samples, double level, double seconds)
+        {
+            int n = Math.Max(1, (int)Math.Round(seconds * Fs));
+            for (int i = 0; i < n; i++) samples.Add(level);
+        }
+
+        private static double[] Field(VideoStandard standard, int nLines,
+            Random jitter)
+        {
+            var samples = new List<double>();
+            var starts = new List<long>();
+            AppendField(samples, starts, standard, nLines, jitter);
+            return samples.ToArray();
+        }
+
+        /// <summary>The generator's ground truth for line k (0-based) of a
+        /// fresh 40-line field.</summary>
+        private static long ExpectedStart(VideoStandard standard, int nLines, int k)
+        {
+            var samples = new List<double>();
+            var starts = new List<long>();
+            AppendField(samples, starts, standard, nLines, null);
+            return starts[k];
+        }
+
+        private static void BuildPulseTrain(double[] micros,
+            out double[] samples, out long[] hStarts)
+        {
+            var list = new List<double>();
+            var starts = new List<long>();
+            for (int i = 0; i < micros.Length; i += 2)
+            {
+                starts.Add(list.Count);
+                Pulse(list, Tip, micros[i] * 1e-6);
+                if (i + 1 >= micros.Length) break;   // a trailing pulse, no gap
+                int gap = Math.Max(1, (int)Math.Round(micros[i + 1] * 1e-6 * Fs));
+                for (int g = 0; g < gap; g++) list.Add(Blank);
+            }
+            samples = list.ToArray();
+            hStarts = starts.ToArray();
+        }
+
+        private static long[] Fires(VideoStandard standard, VideoLineMode mode,
+            int line, double holdoff, double[] samples)
+        {
+            var trigger = new VideoTrigger(standard, mode, line, Slice, Fs, holdoff);
+            return RunTrigger(trigger, samples);
+        }
+
+        private static long[] RunTrigger(VideoTrigger trigger, double[] samples)
+        {
+            var fires = new List<long>();
+            for (long i = 0; i < samples.Length; i++)
+            {
+                long hit = trigger.Feed(i, samples[(int)i]);
+                if (hit >= 0) fires.Add(hit);
+            }
+            return fires.ToArray();
+        }
+    }
+
+    // ====================================================================
     // R180 (the micro-closures): THE TRIGGER COUPLING - the noise/HF
     // reject modes the A-row union list named and the R176 scan recorded
     // as the honest micro-gap. The mirror (mirror_r180.py, 26/26, green

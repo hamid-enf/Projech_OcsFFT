@@ -716,6 +716,7 @@
                         <ComboBoxItem Content="Fall time" />
                         <ComboBoxItem Content="A→B (time)" />
                         <ComboBoxItem Content="A→N×B (events)" />
+                        <ComboBoxItem Content="Video" />
                     </ComboBox>
                     <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="CH1" />
@@ -840,6 +841,24 @@
                                ToolTip="The Nth B event after the arm fires (N = 1 is edge-then-edge — the delay-by-events trigger). The LATEST A re-arms and restarts the count." />
                     <TextBox x:Name="CmbEventsBox" Width="48" Text="2" />
                     <TextBlock Text="× B" VerticalAlignment="Center" Margin="4,0,0,0" />
+                </StackPanel>
+                <StackPanel x:Name="VideoTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Standard:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox x:Name="VideoStdCombo" MinWidth="70" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                        <ComboBoxItem Content="PAL" />
+                        <ComboBoxItem Content="NTSC" />
+                    </ComboBox>
+                    <TextBlock Text="On:" VerticalAlignment="Center" Margin="10,0,6,0" />
+                    <ComboBox x:Name="VideoModeCombo" MinWidth="86" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                        <ComboBoxItem Content="All lines" />
+                        <ComboBoxItem Content="Line" />
+                    </ComboBox>
+                    <TextBox x:Name="VideoLineBox" Width="44" Margin="6,0,0,0" Text="1" TextChanged="OnAcquisitionConfigChanged"
+                             ToolTip="The line number (1..313 PAL / 1..263 NTSC), counted per field from the field-sync train." />
+                    <TextBlock Text="Slice:" VerticalAlignment="Center" Margin="10,0,6,0" />
+                    <TextBox x:Name="VideoSliceBox" Width="56" Text="-0.18" TextChanged="OnAcquisitionConfigChanged"
+                             ToolTip="The sync slicing level in V - default -0.18 sits below the colour-burst bottom (-0.15) and safely inside the -0.3 sync tip." />
+                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
                 <StackPanel x:Name="HoldoffTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="Holdoff:" VerticalAlignment="Center" Margin="0,0,6,0"
