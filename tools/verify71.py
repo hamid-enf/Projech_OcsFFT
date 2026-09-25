@@ -414,7 +414,7 @@ n = block.count("SelfTest.Check(")
 check("shipped NavigationModelTests carries 35 checks (mirror71 parity)", n == 35, n)
 
 build = open(BUILDINFO, "rb").read().decode("utf-8-sig")
-check("BuildInfo tag is R183b", "R183b" in build)
+check("BuildInfo tag is R184", "R184" in build)
 check("Python SDK ships (E3.4)", os.path.isfile("sdk/python/enf/reader.py")
      and os.path.isfile("sdk/python/test_reader.py"))
 

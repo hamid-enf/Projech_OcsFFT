@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.280 — 2026-09-25 — "R184: the map, redrawn — and the old map was wrong three times"
+
+**ENF confirmed 2137/0** (R183b closed). Per the accepted proposal: the fresh state scan. Method per house tradition — every claim grep-verified this round, never from memory.
+
+**The ledger:** R177–R183 closed the R176 Tier-1 queue 5/5 AND two parked rows (S7 video, S8 eye/TIE). What remains of the parked tail is hardware-gated (transports 2.6 — THE boundary: the whole workbench rides demo sources until real hardware streams land), a decision (licensing), or by-directive (packs, CI/installer).
+
+**The staleness record — the scan's own predecessors caught out three times:** (1) UX row 43's math half was stale (R104 shipped the formula math channel years-of-rounds before; only the FILTERS half of the row honestly stands — ExpressionEvaluator has no array functions); (2) the decoder count 8 → 11; (3) the R176 scan itself was optimistic: "mask testing with actions" credited actions that grep shows do not exist (verdict + markers real, zero on-fail actions). Tables rot faster than code — the scan-before-choosing precedent pays again.
+
+**The fresh ranked remainder:** Tier 1 — DSP filters as first-class scope presets (the last headline software gap) · mask-test actions · the decoder exotic tail · NFC/USB triggers (parked-leaning) · responsive polish. Recommended: R185 = DSP filters, R186 = mask actions — then the software side is feature-complete against every scan we have ever run, and the frontier moves to hardware and decisions.
+
+**A scan round — no code changes.** Battery: static_checks 50/50 · struct_scan 220 · verify71 green (tag -> R184). Count unchanged: **2137/0**.
+
+**Next session should**
+1. R185 (DSP filters) unless ENF redirects: mirror-first on the array builtins (avg/lowpass/envelope), then the scope preset UI on math line 5.
+
+---
+
 ## Session 3.279 — 2026-09-25 — "R183b: catch #25 fires"
 
 **ENF's R183a build: 2136/1 — the failure is the catalogue pin doing exactly its job.** The workbench test has pinned the instrument count since the catalogue was nine entries, with a comment that literally says "grep it whenever a registry grows — catch #25". R183 grew the registry to 22 (Eye & Jitter) and did not grep. The pin fired on ENF's machine; the count is now 22, the comment chain extended, and the lesson written INTO the test: a pin only works if the grower greps it.
