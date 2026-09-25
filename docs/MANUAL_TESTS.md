@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R186 (the mask actions — on FAIL it can stop, save and log)
+## Current card — R188 (the decoder exotic tail, wave 1 — PS/2 + NEC-IR)
+
+Prereq: the Logic Analyzer window. Two new decoders (the family is now 13), two new demo sources. The engines are machine-verified headless (15 new checks; the mirror caught a real design bug before any C# existed: a NEC repeat's space merges with the idle on a real line).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2174/0**" (15 new checks — the PS/2 + NEC-IR engines) |
+| 2 | Workbench → **Logic Analyzer** → Source = **"PS/2 demo ('ENF' make codes, CLK D0 · DAT D1)"** → **Capture** | The decoder pre-selects **PS/2**; lanes D0/D1 show the 10 kHz clock and the data stream |
+| 3 | Press **Decode** | 3 rows: `0x24 · 36`, `0x31 · 49`, `0x21 · 33` — the 'E' 'N' 'F' make codes of scancode set 2, odd parity true (no flags) |
+| 4 | Source = **"NEC-IR demo (button + repeats + extended, D0)"** → **Capture** | The decoder pre-selects **NEC-IR**; lane D0 shows the 9 ms leaders and the pulse-distance bits |
+| 5 | Press **Decode** | 4 rows: `addr 0x04 · cmd 0x08`, `repeat`, `repeat`, `addr 0xFF · cmd 0x09 · inverse mismatch (extended address?)` — the last one flags the extended address honestly |
+| 6 | In the **"tolerance %:"** box type `abc` → **Decode** | The hint line refuses loudly: "Decode: The tolerance must be a percent in (0, 50]." |
+| 7 | Set **"tolerance %:"** back to `25` → **Decode** | The 4 rows decode again — the refusal cost nothing |
+
+## Previous card — R186 (the mask actions — on FAIL it can stop, save and log)
 
 Prereq: the Workbench. The mask verdict engine is R119/R123's; R186 wires the RESPONSE: three opt-in on-fail actions (Stop run / Save capture / Log event) + an in-app event log (CSV-exportable). The engines are machine-verified headless (12 new checks).
 

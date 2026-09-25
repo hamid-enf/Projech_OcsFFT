@@ -3734,6 +3734,26 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.285 — 2026-09-25 — "R188: the exotic tail speaks"
+
+**ENF's machine: green 2159/0 on R186** and the scan's question answered: **(a) the decoder tail** — the appetite row. "ادامه" — R188.
+
+**R188 — the decoder exotic tail, wave 1: PS/2 + NEC-IR** (the family 11 → 13; DMX512 + JTAG stay for wave 2). The ×11-proven IDecoder pattern, mirror-first.
+
+**The mirror earned its keep again — a REAL design bug caught before any C# existed:** the first mirror draft classified a NEC repeat as "the space after the leader sits in the 2.25 ms window" — but on a real line the space MERGES with the idle (the line just stays high until the next leader), so that window is something a real capture never shows. The rule that survived: a repeat is "a leader with no burst-shaped low after it" (a short low means a data frame — even a malformed one, which then fails loudly inside the bit parse), and the repeat row covers the nominal 9 ms + 2.25 ms, never the idle. The mirror also caught five of its own fixture bugs on the way (a None-parity that decoded as a 0 bit, hand arithmetic that forgot the 32 bursts, a 700 "malformed" burst sitting exactly ON the tolerance boundary, a 4-sample "under-4" fixture, a repeat-gap fixture that merged spaces into the frame window).
+
+**The engines:** PS/2 device→host only (the host direction rides line-pull states an LA cannot see — documented, not faked): DATA sampled at every CLOCK falling edge, 11-bit frames, odd parity, data-level problems in the row text, mid-frame capture starts skip+count into one summary row, a period under 4 samples refuses. NEC-IR on the demodulated baseband: 9 ms leader, 32 pulse-distance bits (addr · !addr · cmd · !cmd, LSB first), trailing burst, tolerance (0, 50] with the overlap reason in the refusal, erratic runs abort LOUDLY and resync at the next leader, inverses validated (extended addressing flagged, not failed).
+
+**UI:** the LA decoder combo +2, two demo sources (PS/2 'ENF' make codes 0x24/0x31/0x21 at a 10 kHz clock; NEC button 0x04:0x08 + two repeats + an extended-address 0xFF:0x09), the hint line updated. One naming catch by static check #18: a private struct named `Run` in NecIrDecoder collided with System.Windows.Documents.Run in the repo-type catalog — renamed `NecRun` (the checker was right; the name was bad).
+
+**Battery:** static_checks 51/51 · struct_scan 223 (+2) · mirror_r188 20/20 · verify71 green (tag R188) · counter run BEFORE announcement: DecoderTailTests = 15 checks, expected **2174/0** (2159 + 15).
+
+**Next session should**
+1. ENF rebuilds (Clean bin/obj) — expected **2174/0** — then the R188 card (docs/MANUAL_TESTS.md, 7 numbered steps; steps 3 and 5 are the visible decodes).
+2. Wave 2 by appetite — DMX512 + JTAG — or ENF redirects (licensing/release hardening and transports 2.6 remain the other epochs).
+
+---
+
 ## Session 3.284 — 2026-09-25 — "R187: the map redrawn again — and the README was the rot"
 
 **ENF's machine: green 2159/0 on R186** — the mask actions chain closed first-try. "ادامه" — the fresh state scan, per the accepted recommendation.

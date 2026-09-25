@@ -1,0 +1,207 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / Decoders / Ps2Decoder.cs
+// ---------------------------------------------------------------------
+// R188 (the decoder exotic tail, wave 1): the PS/2 keyboard/mouse
+// protocol, DEVICE-TO-HOST direction only in v1 (the host-to-device
+// direction rides line-pull states the LA cannot see honestly —
+// documented, not faked).
+//
+//   sampling: the DATA line is sampled at every CLOCK falling edge
+//             (the device changes data while the clock is high, so
+//             the falling edge is the stable sampling point);
+//   frame:    11 bits — start(0), D0..D7 LSB first, ODD parity
+//             (the 1-count of data+parity is odd), stop(1);
+//   idle:     both lines sit high; a falling edge that samples 1
+//             while idle means the capture began mid-frame — the
+//             edge is skipped, COUNTED, and one summary row reports
+//             the resync at the end (never a silent drop).
+//
+// HONESTY RULES (the IDecoder discipline):
+//   * data-level problems (a wrong parity bit, a low stop bit) stay
+//     in the row text — never thrown, never dropped;
+//   * a capture cut mid-frame never invents the partial byte;
+//   * the rate guard: a clock period under 4 samples refuses the
+//     whole decode (the data setup around a falling edge needs at
+//     least two samples per clock phase).
+//
+// All semantics were verified by the Python mirror (mirror_r188.py,
+// 20/20 pins) BEFORE this file existed — timings, texts and the
+// resync path are mirror-exact.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Signals.Decoders
+{
+    /// <summary>
+    /// The PS/2 device-to-host decoder: clock and data pins, both
+    /// required, no options.
+    /// </summary>
+    public sealed class Ps2Decoder : IDecoder
+    {
+        /// <summary>Pin role of the clock line (required).</summary>
+        public const string ClkPin = "clk";
+        /// <summary>Pin role of the data line (required).</summary>
+        public const string DatPin = "dat";
+
+        public string Name { get { return "PS/2"; } }
+        public string Description
+        {
+            get
+            {
+                return "PS/2 keyboard/mouse frames (device to host): start, 8 LSB-first "
+                    + "data bits, odd parity, stop — sampled on every clock falling edge.";
+            }
+        }
+        public DecoderPin[] Pins
+        {
+            get { return new[] { new DecoderPin(ClkPin, true), new DecoderPin(DatPin, true) }; }
+        }
+
+        public DecoderResult Decode(LogicCapture capture, DecoderConfig config)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            var result = new DecoderResult();
+            if (config == null) config = new DecoderConfig();
+
+            int? clk = config.LaneOf(ClkPin);
+            int? dat = config.LaneOf(DatPin);
+            if (clk == null)
+            {
+                result.Error = "PS/2 needs the '" + ClkPin + "' pin mapped to a lane.";
+                return result;
+            }
+            if (dat == null)
+            {
+                result.Error = "PS/2 needs the '" + DatPin + "' pin mapped to a lane.";
+                return result;
+            }
+            if (clk.Value < 0 || clk.Value >= capture.LaneCount)
+            {
+                result.Error = ClkPin + " lane " + clk.Value + " is outside this capture's 0.."
+                    + (capture.LaneCount - 1) + " lanes.";
+                return result;
+            }
+            if (dat.Value < 0 || dat.Value >= capture.LaneCount)
+            {
+                result.Error = DatPin + " lane " + dat.Value + " is outside this capture's 0.."
+                    + (capture.LaneCount - 1) + " lanes.";
+                return result;
+            }
+            if (clk.Value == dat.Value)
+            {
+                result.Error = "The clock and data lanes must differ.";
+                return result;
+            }
+
+            double fs = capture.SampleRateHz;
+            uint[] words = capture.Words;
+
+            // the falling edges of the clock lane
+            var falling = new List<int>();
+            for (int i = 1; i < words.Length; i++)
+            {
+                if (((words[i - 1] >> clk.Value) & 1) == 1 && ((words[i] >> clk.Value) & 1) == 0)
+                {
+                    falling.Add(i);
+                }
+            }
+            if (falling.Count >= 2)
+            {
+                int minPeriod = int.MaxValue;
+                for (int e = 1; e < falling.Count; e++)
+                {
+                    int period = falling[e] - falling[e - 1];
+                    if (period < minPeriod) minPeriod = period;
+                }
+                if (minPeriod < 4)
+                {
+                    result.Error = "the clock is too fast for this rate (a period spans "
+                        + minPeriod.ToString(CultureInfo.InvariantCulture)
+                        + " sample(s) \u2014 4+ needed).";
+                    return result;
+                }
+            }
+
+            int frameStart = -1;
+            int bitCount = 0;
+            int dataBits = 0;
+            int parityBit = 0;
+            int stopBit = 0;
+            int firstSkipped = -1;
+            int lastSkipped = -1;
+            int skippedCount = 0;
+            for (int e = 0; e < falling.Count; e++)
+            {
+                int edge = falling[e];
+                int bit = (int)((words[edge] >> dat.Value) & 1);
+                if (frameStart < 0)
+                {
+                    if (bit == 0)
+                    {
+                        frameStart = edge;
+                        bitCount = 1;
+                        dataBits = 0;
+                        parityBit = 0;
+                        stopBit = 0;
+                    }
+                    else
+                    {
+                        if (firstSkipped < 0) firstSkipped = edge;
+                        lastSkipped = edge;
+                        skippedCount++;
+                    }
+                    continue;
+                }
+                bitCount++;
+                if (bitCount <= 9)
+                {
+                    dataBits |= bit << (bitCount - 2);
+                }
+                else if (bitCount == 10)
+                {
+                    parityBit = bit;
+                }
+                else
+                {
+                    stopBit = bit;
+                    int ones = 0;
+                    for (int b = 0; b < 8; b++)
+                    {
+                        if (((dataBits >> b) & 1) == 1) ones++;
+                    }
+                    int wantParity = ones % 2 == 0 ? 1 : 0;
+                    string text = Hex(dataBits) + " \u00b7 "
+                        + dataBits.ToString(CultureInfo.InvariantCulture);
+                    if (parityBit != wantParity)
+                    {
+                        text += " \u00b7 parity!";
+                    }
+                    if (stopBit != 1)
+                    {
+                        text += " \u00b7 stop!";
+                    }
+                    result.Rows.Add(new DecoderRow(frameStart / fs, (edge + 1) / fs,
+                        "ps2-byte", text));
+                    result.Annotations.Add(new DecoderAnnotation(frameStart / fs,
+                        (edge + 1) / fs, dat.Value, Hex(dataBits)));
+                    frameStart = -1;
+                }
+            }
+            if (skippedCount > 0)
+            {
+                result.Rows.Add(new DecoderRow(firstSkipped / fs, lastSkipped / fs,
+                    "ps2-desync", skippedCount.ToString(CultureInfo.InvariantCulture)
+                    + " clock edge(s) skipped while resyncing"));
+            }
+            return result;
+        }
+
+        private static string Hex(int value)
+        {
+            return "0x" + value.ToString("X2", CultureInfo.InvariantCulture);
+        }
+    }
+}

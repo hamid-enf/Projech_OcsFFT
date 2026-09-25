@@ -42,6 +42,8 @@
                         <ComboBoxItem Content="I²S demo (stereo words, SCK D0 · WS D1 · SD D2)" />
                         <ComboBoxItem Content="Manchester demo ('ENF' on D0, 100 kbit/s)" />
                         <ComboBoxItem Content="SMBus demo (Write Byte + Read Word with PEC)" />
+                        <ComboBoxItem Content="PS/2 demo ('ENF' make codes, CLK D0 · DAT D1)" />
+                        <ComboBoxItem Content="NEC-IR demo (button + repeats + extended, D0)" />
                     </ComboBox>
 
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="14,0,6,0" />
@@ -103,7 +105,7 @@
                             IsEnabled="False" ToolTip="Decode — shortcut: D" />
                     <TextBlock x:Name="DecodeHint" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}"
-                               Text="Activity = per-lane stats · UART = async serial · I²C/SMBus = SCL lane + SDA +1 · SPI = SCLK + MOSI/MISO/CS +1..3 · I²S = SCK + WS/SD +1/+2 · Manchester = data lane" />
+                               Text="Activity = per-lane stats · UART = async serial · I²C/SMBus = SCL lane + SDA +1 · SPI = SCLK + MOSI/MISO/CS +1..3 · I²S = SCK + WS/SD +1/+2 · Manchester = data lane · PS/2 = CLK + DAT +1 · NEC-IR = IR lane" />
                 </StackPanel>
                 <!-- UART options (stage 6.2) — visible only when UART is selected.
                      SelectedIndex is set here for the option combos only: they
@@ -186,6 +188,19 @@
                     <CheckBox x:Name="SmbusPecCheck" Content="verify PEC (CRC-8)" VerticalAlignment="Center" />
                     <TextBlock Text="SCL = lane · SDA = +1" VerticalAlignment="Center"
                                Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <!-- R188: the NEC-IR tolerance (the only option the IR decoder
+                     takes — the PS/2 decoder has none). -->
+                <StackPanel x:Name="NecOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="tolerance %:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox x:Name="NecToleranceBox" MinWidth="48" Text="25" VerticalAlignment="Center"
+                             ToolTip="Acceptance window around the NEC nominals (9 ms leader, 560 µs bursts, 560/1687.5 µs bit spaces). A percent in (0, 50]." />
+                    <TextBlock Text="IR = lane (demodulated)" VerticalAlignment="Center"
+                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <StackPanel x:Name="Ps2OptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="CLK = lane · DAT = +1 (device → host frames; 10–16.7 kHz clock)" VerticalAlignment="Center"
+                               FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
 
                 <!-- R80 (stage 7.4): search/filter + export + table<->chart sync.

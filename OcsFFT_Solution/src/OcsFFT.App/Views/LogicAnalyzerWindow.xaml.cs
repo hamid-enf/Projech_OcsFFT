@@ -40,7 +40,8 @@ namespace Enf.OcsFFT.App.Views
             { new ActivityDecoder(), new UartDecoder(), new I2cDecoder(), new SpiDecoder(),
               new ModbusRtuDecoder(), new ModbusAsciiDecoder(), new ParallelBusDecoder(),
               new LinDecoder(), new OneWireDecoder(), new CanWireDecoder(),
-              new I2sDecoder(), new ManchesterDecoder(), new SmbusDecoder() };
+              new I2sDecoder(), new ManchesterDecoder(), new SmbusDecoder(),
+              new Ps2Decoder(), new NecIrDecoder() };
         private readonly ComboBox[] _triggerQualifiers = new ComboBox[ChannelCatalog.DigitalInputCount];
         // R80 (stage 7.4): the FULL decoded row set + the filtered/visible
         // subset (table<->chart sync + filter + export).
@@ -311,6 +312,27 @@ namespace Enf.OcsFFT.App.Views
                     DecoderCombo.SelectedIndex = 12;
                     LaneCombo.SelectedIndex = 0;   // SCL = D0, SDA = D1
                     SmbusPecCheck.IsChecked = true;
+                    break;
+                case 14:
+                    // R188 demo: a REAL PS/2 keyboard stream - the 'E' 'N' 'F'
+                    // MAKE codes of scancode set 2 (0x24 0x31 0x21) at a 10 kHz
+                    // clock (100 samples per period at 1 MS/s), TRUE odd parity,
+                    // honest inter-frame gaps. CLK on D0, DAT on D1.
+                    words = BuildPs2Demo(depth);
+                    sourceName = "PS/2 demo \u2014 'ENF' make codes, 10 kHz clock";
+                    DecoderCombo.SelectedIndex = 13;
+                    LaneCombo.SelectedIndex = 0;   // CLK = D0, DAT = D1
+                    break;
+                case 15:
+                    // R188 demo: a REAL NEC infrared sequence on a demodulated
+                    // line - a button (addr 0x04, cmd 0x08), two repeats, then
+                    // an extended-address frame (addr 0xFF with a non-inverted
+                    // second byte - the mismatch flag is the point).
+                    words = BuildNecIrDemo(depth);
+                    sourceName = "NEC-IR demo \u2014 button + repeats + extended address";
+                    DecoderCombo.SelectedIndex = 14;
+                    LaneCombo.SelectedIndex = 0;
+                    NecToleranceBox.Text = "25";
                     break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
@@ -622,6 +644,10 @@ namespace Enf.OcsFFT.App.Views
                 DecoderCombo.SelectedIndex == 11 ? Visibility.Visible : Visibility.Collapsed;
             SmbusOptionsPanel.Visibility =
                 DecoderCombo.SelectedIndex == 12 ? Visibility.Visible : Visibility.Collapsed;
+            NecOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 14 ? Visibility.Visible : Visibility.Collapsed;
+            Ps2OptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 13 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnDecode(object sender, RoutedEventArgs e)
@@ -789,6 +815,24 @@ namespace Enf.OcsFFT.App.Views
                     // lanes from it (the decoder's own Error explains shortages).
                     config.MapPin(ParallelBusDecoder.D0Pin, lane);
                     config.SetOption(ParallelBusDecoder.WidthOption, "8");
+                }
+                Ps2Decoder ps2 = decoder as Ps2Decoder;
+                if (ps2 != null)
+                {
+                    // PS/2: CLK = the selected lane, DAT = the next one (D9
+                    // has no next lane -> the decoder's own Error explains it).
+                    config.MapPin(Ps2Decoder.ClkPin, lane);
+                    if (lane < ChannelCatalog.DigitalInputCount - 1)
+                    {
+                        config.MapPin(Ps2Decoder.DatPin, lane + 1);
+                    }
+                }
+                NecIrDecoder necIr = decoder as NecIrDecoder;
+                if (necIr != null)
+                {
+                    config.MapPin(NecIrDecoder.IrPin, lane);
+                    config.SetOption(NecIrDecoder.ToleranceOption,
+                        NecToleranceBox.Text.Trim());
                 }
                 result = decoder.Decode(_capture, config);
             }
@@ -1510,6 +1554,112 @@ namespace Enf.OcsFFT.App.Views
         /// the first row is honest), then L 0x1234, R 0x5678, L 0x0ABC,
         /// R 0x0DEF.
         /// </summary>
+        /// <summary>
+        /// The PS/2 demo stream (R188): the 'E' 'N' 'F' MAKE codes of
+        /// scancode set 2 (0x24 0x31 0x21) at a 10 kHz clock (100
+        /// samples per period at 1 MS/s), TRUE odd parity (computed,
+        /// never hand-written), honest inter-frame gaps. CLK on D0,
+        /// DAT on D1; the data is held across each bit's full clock
+        /// period (it changes on the rising edge - the protocol rule).
+        /// </summary>
+        private static uint[] BuildPs2Demo(int depth)
+        {
+            var clk = new List<int>();
+            var dat = new List<int>();
+            int[] makeCodes = { 0x24, 0x31, 0x21 };
+            for (int idle = 0; idle < 500; idle++) { clk.Add(1); dat.Add(1); }
+            for (int c = 0; c < makeCodes.Length; c++)
+            {
+                int data = makeCodes[c];
+                int ones = 0;
+                for (int b = 0; b < 8; b++)
+                {
+                    if (((data >> b) & 1) == 1) ones++;
+                }
+                int parity = ones % 2 == 0 ? 1 : 0;
+                var bits = new int[11];
+                bits[0] = 0;   // start
+                for (int k = 0; k < 8; k++) bits[1 + k] = (data >> k) & 1;
+                bits[9] = parity;
+                bits[10] = 1;   // stop
+                for (int i = 0; i < 11; i++)
+                {
+                    for (int s = 0; s < 50; s++) { clk.Add(0); dat.Add(bits[i]); }
+                    for (int s = 0; s < 50; s++) { clk.Add(1); dat.Add(bits[i]); }
+                }
+                for (int gap = 0; gap < 300; gap++) { clk.Add(1); dat.Add(1); }
+            }
+            for (int tail = 0; tail < 200; tail++) { clk.Add(1); dat.Add(1); }
+            return DemoWords(depth, clk.Count, delegate(int sample, int laneIndex)
+            {
+                if (laneIndex == 0) return clk[sample];
+                if (laneIndex == 1) return dat[sample];
+                return 0;
+            });
+        }
+
+        /// <summary>
+        /// The NEC-IR demo stream (R188), on a demodulated line: a
+        /// button (addr 0x04, cmd 0x08), two repeats, then an
+        /// extended-address frame (addr 0xFF whose second byte is NOT
+        /// the inverse - the mismatch flag is the point). All timings
+        /// at the NEC nominals; the inverses are computed.
+        /// </summary>
+        private static uint[] BuildNecIrDemo(int depth)
+        {
+            var levels = new List<int>();
+            AppendNecIdle(levels, 2000);
+            AppendNecFrame(levels, 0x04, 0x08, true);
+            AppendNecIdle(levels, 8000);
+            AppendNecRepeat(levels);
+            AppendNecIdle(levels, 8000);
+            AppendNecRepeat(levels);
+            AppendNecIdle(levels, 8000);
+            AppendNecFrame(levels, 0xFF, 0x09, false);
+            AppendNecIdle(levels, 5000);
+            return DemoWords(depth, levels.Count, delegate(int sample, int laneIndex)
+            {
+                return laneIndex == 0 ? levels[sample] : 0;
+            });
+        }
+
+        private static void AppendNecFrame(List<int> levels, int addr, int cmd,
+            bool inverseAddr)
+        {
+            AppendNecLevels(levels, 0, 9000);   // the leader
+            AppendNecLevels(levels, 1, 4500);   // the data-frame space
+            AppendNecBits(levels, addr);
+            AppendNecBits(levels, inverseAddr ? (addr ^ 0xFF) : 0x1F);
+            AppendNecBits(levels, cmd);
+            AppendNecBits(levels, cmd ^ 0xFF);
+            AppendNecLevels(levels, 0, 560);    // the trailing burst
+        }
+
+        private static void AppendNecBits(List<int> levels, int value)
+        {
+            for (int k = 0; k < 8; k++)
+            {
+                AppendNecLevels(levels, 0, 560);
+                AppendNecLevels(levels, 1, ((value >> k) & 1) == 1 ? 1687 : 560);
+            }
+        }
+
+        private static void AppendNecRepeat(List<int> levels)
+        {
+            AppendNecLevels(levels, 0, 9000);
+            AppendNecLevels(levels, 1, 2250);
+        }
+
+        private static void AppendNecIdle(List<int> levels, int samples)
+        {
+            AppendNecLevels(levels, 1, samples);
+        }
+
+        private static void AppendNecLevels(List<int> levels, int level, int samples)
+        {
+            for (int i = 0; i < samples; i++) levels.Add(level);
+        }
+
         private static uint[] BuildI2sDemo(int depth)
         {
             const int spc = 5;

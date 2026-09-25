@@ -18466,6 +18466,350 @@ VAL_ 300 Bbb 0 ""x"" ;
     }
 
     // ====================================================================
+    // R188: THE DECODER EXOTIC TAIL, WAVE 1 — PS/2 + NEC-IR. Mirror:
+    // mirror_r188.py, 20/20 pins green BEFORE this transcription (the
+    // R96/R100b rule) — and the mirror caught a REAL design bug on its
+    // first run: the NEC repeat space MERGES with the idle on a real
+    // line (the line just stays high), so a repeat is "a leader with
+    // no burst-shaped low after it", not "a space in the 2.25 ms
+    // window" (which a real capture would never show).
+    // ====================================================================
+    internal static class DecoderTailTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Decoder tail wave 1 - PS/2 + NEC-IR (R188)");
+            const double fs = 1000000.0;
+            const int lanes = 16;
+
+            // ---- NEC-IR: the frame golden -------------------------------
+            var nec = new NecIrDecoder();
+            var segs = new List<int[]>();
+            AppendNecFrame(segs, 0x04, 0x08, 0x04 ^ 0xFF, 560, 4500, 1687);
+            DecoderResult frame = nec.Decode(
+                new LogicCapture(NecWords(segs), fs, lanes), NecConfig("25"));
+            // end = idle 2000 + leader 9000 + space 4500 + 32 bursts + 16
+            // zero-spaces + 16 one-spaces + the trailing burst
+            double wantEnd = (2000 + 9000 + 4500 + 32 * 560 + 16 * 560 + 16 * 1687 + 560) / fs;
+            SelfTest.Check(frame.Error == null && frame.Rows.Count == 1
+                && frame.Rows[0].Kind == "nec-frame"
+                && frame.Rows[0].Text == "addr 0x04 \u00b7 cmd 0x08"
+                && Math.Abs(frame.Rows[0].StartSeconds - 0.002) < 1e-12
+                && Math.Abs(frame.Rows[0].EndSeconds - wantEnd) < 1e-12
+                && frame.Annotations.Count == 1
+                && frame.Annotations[0].Label == "0x04:0x08"
+                && frame.Annotations[0].Lane == 0,
+                "nec: the full-frame golden - text, span leader-to-trailing-burst, annotation",
+                frame.Error ?? ("" + frame.Rows.Count));
+
+            var two = new List<int[]>();
+            AppendNecFrame(two, 0x21, 0x42, 0x21 ^ 0xFF, 560, 4500, 1687);
+            AppendNecFrame(two, 0x7F, 0x00, 0x7F ^ 0xFF, 560, 4500, 1687);
+            DecoderResult assembly = nec.Decode(
+                new LogicCapture(NecWords(two), fs, lanes), NecConfig("25"));
+            SelfTest.Check(assembly.Error == null && assembly.Rows.Count == 2
+                && assembly.Rows[0].Text == "addr 0x21 \u00b7 cmd 0x42"
+                && assembly.Rows[1].Text == "addr 0x7F \u00b7 cmd 0x00"
+                && assembly.Annotations[1].Label == "0x7F:0x00",
+                "nec: the LSB-first assembly proof - two different frames decode exactly",
+                assembly.Error ?? ("" + assembly.Rows.Count));
+
+            var withRepeats = new List<int[]>();
+            AppendNecFrame(withRepeats, 0x04, 0x08, 0x04 ^ 0xFF, 560, 4500, 1687);
+            AppendNecRepeat(withRepeats);
+            AppendNecRepeat(withRepeats);
+            DecoderResult repeats = nec.Decode(
+                new LogicCapture(NecWords(withRepeats), fs, lanes), NecConfig("25"));
+            SelfTest.Check(repeats.Error == null && repeats.Rows.Count == 3
+                && repeats.Rows[1].Kind == "nec-repeat" && repeats.Rows[1].Text == "repeat"
+                && repeats.Rows[2].Kind == "nec-repeat"
+                && repeats.Annotations[1].Label == "repeat"
+                && Math.Abs((repeats.Rows[1].EndSeconds - repeats.Rows[1].StartSeconds)
+                    - (9000 + 2250) / fs) < 1e-12
+                && Math.Abs((repeats.Rows[2].EndSeconds - repeats.Rows[2].StartSeconds)
+                    - (9000 + 2250) / fs) < 1e-12,
+                "nec: the repeat code - the space MERGES with the idle on a real line, so a repeat is 'a leader with no burst after it', and its row covers the nominal 9 ms + 2.25 ms",
+                repeats.Error ?? ("" + repeats.Rows.Count));
+
+            var extended = new List<int[]>();
+            AppendNecFrame(extended, 0xFF, 0x09, 0x1F, 560, 4500, 1687);
+            DecoderResult ext = nec.Decode(
+                new LogicCapture(NecWords(extended), fs, lanes), NecConfig("25"));
+            SelfTest.Check(ext.Error == null && ext.Rows.Count == 1
+                && ext.Rows[0].Text ==
+                    "addr 0xFF \u00b7 cmd 0x09 \u00b7 inverse mismatch (extended address?)",
+                "nec: the extended address - a non-inverted second byte flags the mismatch",
+                ext.Error ?? ("" + ext.Rows.Count));
+
+            var erraticBit = new List<int[]>();
+            AppendNecFrame(erraticBit, 0x04, 0x08, 0x04 ^ 0xFF, 560, 4500, 900);
+            AppendNecFrame(erraticBit, 0x21, 0x42, 0x21 ^ 0xFF, 560, 4500, 1687);
+            DecoderResult badBit = nec.Decode(
+                new LogicCapture(NecWords(erraticBit), fs, lanes), NecConfig("25"));
+            SelfTest.Check(badBit.Error == null && badBit.Rows.Count == 2
+                && badBit.Rows[0].Kind == "nec-error"
+                && badBit.Rows[0].Text == "erratic bit space 0.9 ms"
+                && badBit.Rows[1].Text == "addr 0x21 \u00b7 cmd 0x42",
+                "nec: an erratic bit space aborts the frame LOUDLY and the next leader still decodes",
+                badBit.Error ?? ("" + badBit.Rows.Count));
+
+            var erraticBurst = new List<int[]>();
+            AppendNecFrame(erraticBurst, 0x04, 0x08, 0x04 ^ 0xFF, 750, 4500, 1687);
+            AppendNecFrame(erraticBurst, 0x21, 0x42, 0x21 ^ 0xFF, 560, 4500, 1687);
+            DecoderResult badBurst = nec.Decode(
+                new LogicCapture(NecWords(erraticBurst), fs, lanes), NecConfig("25"));
+            SelfTest.Check(badBurst.Error == null && badBurst.Rows.Count == 2
+                && badBurst.Rows[0].Kind == "nec-error"
+                && badBurst.Rows[0].Text == "erratic burst 0.75 ms"
+                && badBurst.Rows[1].Text == "addr 0x21 \u00b7 cmd 0x42",
+                "nec: an erratic burst (the LOW leg) is its own loud error",
+                badBurst.Error ?? ("" + badBurst.Rows.Count));
+
+            var badLeader = new List<int[]>();
+            AppendNecFrame(badLeader, 0x04, 0x08, 0x04 ^ 0xFF, 560, 3000, 1687);
+            AppendNecFrame(badLeader, 0x21, 0x42, 0x21 ^ 0xFF, 560, 4500, 1687);
+            DecoderResult leader = nec.Decode(
+                new LogicCapture(NecWords(badLeader), fs, lanes), NecConfig("25"));
+            SelfTest.Check(leader.Error == null && leader.Rows.Count == 2
+                && leader.Rows[0].Kind == "nec-error"
+                && leader.Rows[0].Text == "bad leader space 3 ms"
+                && leader.Rows[1].Text == "addr 0x21 \u00b7 cmd 0x42",
+                "nec: a bad leader space refuses the frame and resyncs at the next leader",
+                leader.Error ?? ("" + leader.Rows.Count));
+
+            var cutSegs = new List<int[]>();
+            AppendNecFrame(cutSegs, 0x04, 0x08, 0x04 ^ 0xFF, 560, 4500, 1687);
+            uint[] full = NecWords(cutSegs);
+            uint[] cut = new uint[30000];
+            Array.Copy(full, cut, cut.Length);
+            DecoderResult cutResult = nec.Decode(new LogicCapture(cut, fs, lanes), NecConfig("25"));
+            SelfTest.Check(cutResult.Error == null && cutResult.Rows.Count == 0,
+                "nec: a capture cut mid-frame NEVER invents the partial frame",
+                cutResult.Error ?? ("" + cutResult.Rows.Count));
+
+            var wide = new List<int[]>();
+            AppendNecFrame(wide, 0x04, 0x08, 0x04 ^ 0xFF, 560, 4500, 700);
+            DecoderResult at30 = nec.Decode(
+                new LogicCapture(NecWords(wide), fs, lanes), NecConfig("30"));
+            DecoderResult at10 = nec.Decode(
+                new LogicCapture(NecWords(wide), fs, lanes), NecConfig("10"));
+            SelfTest.Check(at30.Error == null && at30.Rows.Count == 1
+                && at30.Rows[0].Kind == "nec-frame"
+                && at10.Error == null && at10.Rows.Count == 1
+                && at10.Rows[0].Kind == "nec-error",
+                "nec: the tolerance option is real - a 700 \u00b5s one-space passes at 30%, errors at 10%",
+                (at30.Error ?? "") + (at10.Error ?? ""));
+
+            int necRefused = 0;
+            if (nec.Decode(new LogicCapture(full, fs, lanes), NecConfig("0")).Error != null) necRefused++;
+            if (nec.Decode(new LogicCapture(full, fs, lanes), NecConfig("55")).Error != null) necRefused++;
+            if (nec.Decode(new LogicCapture(full, fs, lanes), NecConfig("abc")).Error != null) necRefused++;
+            if (nec.Decode(new LogicCapture(full, 5000.0, lanes), NecConfig("25")).Error != null) necRefused++;
+            SelfTest.Check(necRefused == 4,
+                "nec: the bounds - tolerance 0/55/garbage and a rate too low for the 560 \u00b5s burst all refuse loudly");
+
+            // ---- PS/2 ---------------------------------------------------
+            var ps2 = new Ps2Decoder();
+            DecoderResult eKey = ps2.Decode(
+                new LogicCapture(Ps2Words(new int[][] { new[] { 0x24, -1, 1 } }, 0), fs, lanes),
+                Ps2Config());
+            SelfTest.Check(eKey.Error == null && eKey.Rows.Count == 1
+                && eKey.Rows[0].Kind == "ps2-byte"
+                && eKey.Rows[0].Text == "0x24 \u00b7 36"
+                && Math.Abs(eKey.Rows[0].StartSeconds - 500 / fs) < 1e-12
+                && Math.Abs(eKey.Rows[0].EndSeconds - (500 + 10 * 100 + 1) / fs) < 1e-12
+                && eKey.Annotations.Count == 1 && eKey.Annotations[0].Lane == 1
+                && eKey.Annotations[0].Label == "0x24",
+                "ps2: the 'E' make-code golden - text, span, annotation on the data lane",
+                eKey.Error ?? ("" + eKey.Rows.Count));
+
+            DecoderResult enf = ps2.Decode(
+                new LogicCapture(Ps2Words(new int[][]
+                {
+                    new[] { 0x24, -1, 1 }, new[] { 0x31, -1, 1 }, new[] { 0x21, -1, 1 }
+                }, 0), fs, lanes), Ps2Config());
+            SelfTest.Check(enf.Error == null && enf.Rows.Count == 3
+                && enf.Rows[0].Text == "0x24 \u00b7 36"
+                && enf.Rows[1].Text == "0x31 \u00b7 49"
+                && enf.Rows[2].Text == "0x21 \u00b7 33",
+                "ps2: 'ENF' in scancode set 2 - three make codes with TRUE odd parity",
+                enf.Error ?? ("" + enf.Rows.Count));
+
+            DecoderResult parityBad = ps2.Decode(
+                new LogicCapture(Ps2Words(new int[][] { new[] { 0x24, 0, 1 } }, 0), fs, lanes),
+                Ps2Config());
+            DecoderResult stopBad = ps2.Decode(
+                new LogicCapture(Ps2Words(new int[][] { new[] { 0x24, -1, 0 } }, 0), fs, lanes),
+                Ps2Config());
+            SelfTest.Check(parityBad.Error == null && parityBad.Rows.Count == 1
+                && parityBad.Rows[0].Text == "0x24 \u00b7 36 \u00b7 parity!"
+                && stopBad.Error == null && stopBad.Rows.Count == 1
+                && stopBad.Rows[0].Text == "0x24 \u00b7 36 \u00b7 stop!",
+                "ps2: a wrong parity bit and a low stop bit stay in the row text - never thrown",
+                (parityBad.Error ?? "") + (stopBad.Error ?? ""));
+
+            DecoderResult desync = ps2.Decode(
+                new LogicCapture(Ps2Words(new int[][] { new[] { 0x24, -1, 1 } }, 2), fs, lanes),
+                Ps2Config());
+            SelfTest.Check(desync.Error == null && desync.Rows.Count == 2
+                && desync.Rows[0].Kind == "ps2-byte" && desync.Rows[0].Text == "0x24 \u00b7 36"
+                && desync.Rows[1].Kind == "ps2-desync"
+                && desync.Rows[1].Text == "2 clock edge(s) skipped while resyncing"
+                && Math.Abs(desync.Rows[1].StartSeconds - 500 / fs) < 1e-12
+                && Math.Abs(desync.Rows[1].EndSeconds - 600 / fs) < 1e-12,
+                "ps2: a capture begun mid-frame - 2 skipped edges counted, ONE summary row, then the frame decodes",
+                desync.Error ?? ("" + desync.Rows.Count));
+
+            uint[] ps2Full = Ps2Words(new int[][] { new[] { 0x24, -1, 1 } }, 0);
+            uint[] ps2Cut = new uint[1000];
+            Array.Copy(ps2Full, ps2Cut, ps2Cut.Length);
+            DecoderResult ps2CutResult = ps2.Decode(
+                new LogicCapture(ps2Cut, fs, lanes), Ps2Config());
+            int fastClkSamples = 100 + 11 * 3;
+            var fastWords = new uint[fastClkSamples];
+            for (int i = 0; i < 100; i++) fastWords[i] = 1;   // dat high, clk high
+            for (int bit = 0; bit < 11; bit++)
+            {
+                int baseIndex = 100 + bit * 3;
+                // clk: 2 low + 1 high (a 3-sample period - under the 4-sample guard)
+                for (int i = 0; i < 2; i++) fastWords[baseIndex + i] = 0;
+                fastWords[baseIndex + 2] = 1;   // clk high, dat high
+            }
+            DecoderResult tooFast = ps2.Decode(new LogicCapture(fastWords, fs, lanes), Ps2Config());
+            DecoderResult sameLane = ps2.Decode(new LogicCapture(ps2Full, fs, lanes),
+                Ps2ConfigSameLane());
+            SelfTest.Check(ps2CutResult.Error == null && ps2CutResult.Rows.Count == 0
+                && tooFast.Error != null && tooFast.Error.IndexOf("4+ needed") >= 0
+                && sameLane.Error != null && sameLane.Error.IndexOf("must differ") >= 0,
+                "ps2: honesty - a cut mid-frame, a clock too fast for the rate, and the same lane twice",
+                (ps2CutResult.Error ?? "") + (tooFast.Error ?? "") + (sameLane.Error ?? ""));
+        }
+
+        // ---- wire builders (the mirror's twins) -------------------------
+        private static DecoderConfig NecConfig(string tolerance)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(NecIrDecoder.IrPin, 0);
+            config.SetOption(NecIrDecoder.ToleranceOption, tolerance);
+            return config;
+        }
+
+        private static DecoderConfig Ps2Config()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(Ps2Decoder.ClkPin, 0);
+            config.MapPin(Ps2Decoder.DatPin, 1);
+            return config;
+        }
+
+        private static DecoderConfig Ps2ConfigSameLane()
+        {
+            var config = new DecoderConfig();
+            config.MapPin(Ps2Decoder.ClkPin, 0);
+            config.MapPin(Ps2Decoder.DatPin, 0);
+            return config;
+        }
+
+        private static void AppendSeg(List<int[]> segs, int level, int count)
+        {
+            segs.Add(new[] { level, count });
+        }
+
+        private static void AppendNecFrame(List<int[]> segs, int addr, int cmd,
+            int invAddr, int burstLen, int fspaceLen, int oneLen)
+        {
+            AppendSeg(segs, 1, 2000);   // idle
+            AppendSeg(segs, 0, 9000);   // the leader
+            AppendSeg(segs, 1, fspaceLen);
+            AppendNecBits(segs, addr, burstLen, oneLen);
+            AppendNecBits(segs, invAddr, burstLen, oneLen);
+            AppendNecBits(segs, cmd, burstLen, oneLen);
+            AppendNecBits(segs, cmd ^ 0xFF, burstLen, oneLen);
+            AppendSeg(segs, 0, burstLen);   // the trailing burst
+        }
+
+        private static void AppendNecBits(List<int[]> segs, int value, int burstLen, int oneLen)
+        {
+            for (int k = 0; k < 8; k++)
+            {
+                AppendSeg(segs, 0, burstLen);
+                AppendSeg(segs, 1, ((value >> k) & 1) == 1 ? oneLen : 560);
+            }
+        }
+
+        private static void AppendNecRepeat(List<int[]> segs)
+        {
+            AppendSeg(segs, 1, 2000);
+            AppendSeg(segs, 0, 9000);
+            AppendSeg(segs, 1, 2250);
+        }
+
+        private static uint[] NecWords(List<int[]> segs)
+        {
+            int total = 0;
+            for (int i = 0; i < segs.Count; i++) total += segs[i][1];
+            var words = new uint[total];
+            int index = 0;
+            for (int i = 0; i < segs.Count; i++)
+            {
+                for (int c = 0; c < segs[i][1]; c++)
+                {
+                    if (segs[i][0] != 0) words[index] = 1;   // lane 0
+                    index++;
+                }
+            }
+            return words;
+        }
+
+        /// <summary>PS/2 wire: frames of {data, parity (-1 = compute the
+        /// true odd parity), stop}, an idle prefix, optional stray clock
+        /// edges (a capture begun mid-frame), 300-sample gaps.</summary>
+        private static uint[] Ps2Words(int[][] frames, int strayEdges)
+        {
+            var clk = new List<int>();
+            var dat = new List<int>();
+            for (int idle = 0; idle < 500; idle++) { clk.Add(1); dat.Add(1); }
+            for (int stray = 0; stray < strayEdges; stray++)
+            {
+                for (int s = 0; s < 50; s++) { clk.Add(0); dat.Add(1); }
+                for (int s = 0; s < 50; s++) { clk.Add(1); dat.Add(1); }
+            }
+            for (int f = 0; f < frames.Length; f++)
+            {
+                int data = frames[f][0];
+                int parity = frames[f][1];
+                if (parity < 0)
+                {
+                    int ones = 0;
+                    for (int b = 0; b < 8; b++)
+                    {
+                        if (((data >> b) & 1) == 1) ones++;
+                    }
+                    parity = ones % 2 == 0 ? 1 : 0;
+                }
+                var bits = new int[11];
+                bits[0] = 0;
+                for (int k = 0; k < 8; k++) bits[1 + k] = (data >> k) & 1;
+                bits[9] = parity;
+                bits[10] = frames[f][2];
+                for (int i = 0; i < 11; i++)
+                {
+                    for (int s = 0; s < 50; s++) { clk.Add(0); dat.Add(bits[i]); }
+                    for (int s = 0; s < 50; s++) { clk.Add(1); dat.Add(bits[i]); }
+                }
+                for (int gap = 0; gap < 300; gap++) { clk.Add(1); dat.Add(1); }
+            }
+            for (int tail = 0; tail < 200; tail++) { clk.Add(1); dat.Add(1); }
+            var words = new uint[clk.Count];
+            for (int i = 0; i < clk.Count; i++)
+            {
+                words[i] = (uint)((clk[i] != 0 ? 1 : 0) | (dat[i] != 0 ? 2 : 0));
+            }
+            return words;
+        }
+    }
+
+    // ====================================================================
     // R182b: THE DEMO COMPOSITE SOURCE - PalVideoSource, an endless
     // PAL-style field the video trigger locks on with no hardware (the
     // answer to "nothing to see in the manual test"). Mirror-pinned

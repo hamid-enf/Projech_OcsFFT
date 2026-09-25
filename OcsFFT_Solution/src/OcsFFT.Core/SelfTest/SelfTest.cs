@@ -210,6 +210,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The eye diagram + TIE jitter (S8/R183)", JitterAnalysisTests.Run);
             RunCase("The filter formula language (R185)", FilterFormulaTests.Run);
             RunCase("The mask actions (R186)", MaskActionTests.Run);
+            RunCase("The decoder tail wave 1 - PS/2 + NEC-IR (R188)", DecoderTailTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 
