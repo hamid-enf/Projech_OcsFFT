@@ -13,7 +13,26 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R190 (the small debt ledger, closed — the filter channel + the mask panel and its log ride the session)
+## Current card — R191 (batch 1 of the scan harvest — FRA/Bode + the measurement trend)
+
+Prereq: none — both windows are demo-driven. ENF's batching directive: the Tier-A harvest lands in multi-item batches, each followed by this joint manual test. Batch 1 = the #1 gap (FRA/Bode) + the trend (A2 narrowed: the histograms were already R168's). 13 new engine checks; mirror_r191.py ran 12/12 before any C# existed.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2211/0**" (13 new checks — 7 FRA + 6 trend) |
+| 2 | **View** menu → **FRA / Bode — gain · phase…** | The window opens: **DUT:** combo = "RC low-pass (fc = 1 kHz)", **Run sweep** + **Save CSV…**, the two empty charts "Gain (dB) vs log10(f)" / "Phase (deg) vs log10(f)", the Bode table area reading "no sweep yet", the hint line names build R191 |
+| 3 | Press **Run sweep** | The Bode table fills with EXACTLY: `100 Hz −0.043 / −5.621` · `200 Hz −0.170 / −11.131` · `500 Hz −0.969 / −26.117` · `1 kHz −3.010 / −44.105` · `2 kHz −6.988 / −61.644` · `5 kHz −14.141 / −74.214` · `10 kHz −20.007 / −75.337` (gain dB / phase deg — the honest golden is the digital one-pole's z-response; the textbook analog corner −3.01/−45 sits within 0.001 dB / 1° of the 1 kHz row). Gain chart: flat then −20 dB/decade; phase chart: 0° rolling toward −90°; both x-axes run 2..4 (log10 of 100 Hz..10 kHz) |
+| 4 | **DUT:** = **Attenuator ×0.5** → **Run sweep** | Every row reads `−6.021 dB / 0.000°`; both charts are flat lines |
+| 5 | **DUT:** = **Gain ×2** → **Run sweep** | Every row reads `+6.021 dB / 0.000°` |
+| 6 | **DUT:** = **Inverter ×−2.5** → **Run sweep** | Every row reads `+7.959 dB` and a phase of exactly `±180.000°` (the boundary angle — either sign is the same angle; the wrap convention is (−180, +180]) |
+| 7 | **DUT:** back to **RC low-pass** → **Run sweep** → **Save CSV…** | The CSV carries the header `freq_hz,gain_db,phase_deg` + 7 data rows and opens clean in a spreadsheet (UTF-8 BOM) |
+| 8 | **View** menu → **Measurement Suite — histograms · thresholds · logging…** → **Capture (demo)** | The R168 demo as before: the trapezoid train, 19 complete cycles — plus the new **"Measurement trend (R191)"** panel under the histograms |
+| 9 | Trend panel, **Metric:** = `period` | The trend chart alternates TWO levels (the 48/64-sample periods); the stats line reads `period · 19 cycles · min 0.001 · max 0.001333 · mean 0.001158 · σ 0.000166` — no "skipped" (every cycle carries a period; the skip/holes path is engine-pinned headless) |
+| 10 | **Metric:** = `frequency` | Two levels again — the reciprocals: `min 750 · max 1000` |
+| 11 | **Metric:** = `duty` | Two plateau levels `0.791667 / 0.84375` — the duty differs between the short and long cycles (38/48 vs 54/64 samples above mid) |
+| 12 | **Save trend CSV…** | The CSV carries the header `cycle_index,period` + 19 rows (the original cycle indices 0..18 with their values); spreadsheet-clean (BOM) |
+
+## Previous card — R190 (the small debt ledger, closed — the filter channel + the mask panel and its log ride the session)
 
 Prereq: the Oscilloscope window. Three debts from the R187 scan's ledger, all closed: the filter preset picks its channel, the mask panel persists in sessions, and the mask event log rides the session (10 new engine checks; the live feed stays in-memory by design — CSV export unchanged).
 

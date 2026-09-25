@@ -39,6 +39,7 @@ namespace Enf.OcsFFT.Core
         public const string FftAnalyzer = "fft-analyzer";
         public const string Spectrogram = "spectrogram";
         public const string EyeJitter = "eye-jitter";
+        public const string FraBode = "fra-bode";
         public const string LogicAnalyzer = "logic-analyzer";
         public const string TestSequences = "test-sequences";
         public const string PowerProfiler = "power-profiler";
@@ -78,6 +79,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(FftAnalyzer, "FFT Analyzer"),
             new Instrument(Spectrogram, "STFT Spectrogram"),
             new Instrument(EyeJitter, "Eye & Jitter"),
+            new Instrument(FraBode, "FRA / Bode"),
             new Instrument(LogicAnalyzer, "Logic Analyzer"),
             new Instrument(TestSequences, "Test Sequences"),
             new Instrument(PowerProfiler, "Power Profiler"),

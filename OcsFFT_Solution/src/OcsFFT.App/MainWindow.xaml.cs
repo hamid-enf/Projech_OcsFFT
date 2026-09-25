@@ -980,6 +980,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.SpectrogramWindow(profile);
                 case WorkbenchInstruments.EyeJitter:
                     return new Enf.OcsFFT.App.Views.EyeJitterWindow();
+                case WorkbenchInstruments.FraBode:
+                    return new Enf.OcsFFT.App.Views.FraAnalyzerWindow();
                 case WorkbenchInstruments.LogicAnalyzer:
                     return new Enf.OcsFFT.App.Views.LogicAnalyzerWindow(profile);
                 case WorkbenchInstruments.TestSequences:
@@ -1202,6 +1204,13 @@ namespace Enf.OcsFFT.App
         {
             // R183 (S8): the eye diagram + TIE jitter analysis.
             ShowInstrument(WorkbenchInstruments.EyeJitter);
+        }
+
+        private void OnFraBode(object sender, RoutedEventArgs e)
+        {
+            // R191 (batch 1 of the R190b scan harvest, gap A1): the
+            // frequency response analyzer — gain/phase vs frequency.
+            ShowInstrument(WorkbenchInstruments.FraBode);
         }
 
         private void OnSpectrogram(object sender, RoutedEventArgs e)

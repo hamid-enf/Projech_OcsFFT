@@ -173,6 +173,16 @@ Legend: **»GAP»** = they have it, we lack it (see §3). † = category-level e
    [2]. R&S exports per-acquisition measurement data with history [9]. We
    have running statistics (current/min/max/mean) but **no trend plot, no
    histogram** — the two views that turn statistics into diagnosis.
+
+   **Correction (2026-09-25, the R191 recon — this row was half wrong):**
+   the waveform histograms were ALREADY shipped in R168 (S5: the vertical
+   sample-distribution and the horizontal per-cycle period histograms live
+   in the Measurement Suite — the lesson: grep the tree before claiming a
+   gap). What was actually missing was the TREND. R191 delivers exactly
+   that and nothing more: TrendSeries over DeepMeasure's per-cycle rows
+   (8 metrics, null/NaN skipped honestly with the holes kept in the
+   indices), the suite's trend panel + CSV. The row narrows to
+   "measurement trend".
 3. **»A3» CAN FD + the modern bus long tail.** CAN FD: Tek [5], LeCroy [65],
    Serial Studio (with **DBC signal import**) [58]; SENT: Tek [5], TiePie
    [23], IKALogic [43]; I3C: Tek [5], PicoScope [22]; 10BASE-T1S / automotive
@@ -182,6 +192,11 @@ Legend: **»GAP»** = they have it, we lack it (see §3). † = category-level e
    honest resync semantics) but stops at CAN classic. CAN FD is the highest-
    value single addition (same frame family we already parse); DBC import is
    the deep version.
+
+   **Correction (2026-09-25, the R191 recon):** DBC import ALREADY EXISTS
+   here (Core/Can/CanDatabase.cs, shipped with the CAN analyzer) — the
+   "DBC import is the deep version" framing overstated the gap. What is
+   actually missing is CAN FD alone (batch 2).
 4. **»A4» A real DMM/volteter + counter view.** Tek includes a 4-digit DVM
    and 8-digit trigger counter free with registration [5]; WaveForms has a
    Voltmeter instrument [25]; TiePie a multimeter with gauge display [23];
@@ -321,11 +336,20 @@ The software side is still feature-complete against *bench basics*, but this
 scan shows ten specific, software-side capabilities the market now treats as
 table-stakes (Tier A). Ranked by value-per-round with our architecture:
 
-1. **R191 candidate — FRA/Bode (»A1»):** the #1 gap; gen+scope in one app is
-   the exact architecture it needs; mirror-first with golden gain/phase
-   tables; demo DUT = our own filters (lp/bandpass) as the device under test.
-2. **R192 candidate — measurement trend + histogram (»A2»):** the two views
-   every big brand has; pure Core + chart work on existing measurements.
+1. **R191 — FRA/Bode (»A1») — DELIVERED (batch 1 of the harvest, with »A2»):**
+   the #1 gap; gen+scope in one app is the exact architecture it needs.
+   Mirror-first (mirror_r191.py, 12/12); demo DUTs = the one-pole RC
+   low-pass (fc = 1 kHz, the honest golden is its z-domain response:
+   −3.00994 dB / −44.105° at the corner) plus the trivial ×0.5 / ×2 /
+   ×−2.5 references.
+2. **The measurement TREND (»A2», narrowed) — DELIVERED in the same R191
+   batch:** pure Core + chart work on existing DeepMeasure rows (the
+   histograms were already there since R168 — see the Tier-A correction).
+   ENF's batching directive (2026-09-25): the harvest proceeds in
+   multi-item batches with a joint manual test after each — batch 1 =
+   A1+A2 (this round); batch 2 = A3 CAN FD + A4 DMM view + A5 disk
+   logger; batch 3 = A6 FIR/IIR + A7 WAV + A8 correlation/coherence;
+   batch 4 = A9 IP3/SNR presets + A10 mask library.
 3. **R193 candidate — CAN FD decoder + DBC import (»A3»):** the ×15 pattern's
    natural wave 3; CAN FD alone is one round, DBC signal naming a second.
 4. **R194 candidate — the meter/logger pair (»A4»+»A5»):** always-on DMM face

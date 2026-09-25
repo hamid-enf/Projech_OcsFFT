@@ -712,4 +712,121 @@ namespace Enf.OcsFFT.Core.Signals
             return samples;
         }
     }
+
+    /// <summary>
+    /// S7 (R191, the R190b scan's gap A2 narrowed): the MEASUREMENT
+    /// TREND — the per-cycle measurement value against the cycle
+    /// index, the view every big brand ships alongside its histograms
+    /// (Tek's "trend plots", LeCroy's Tracks) and the piece our S5
+    /// histograms lacked. Values come from DeepMeasure's per-cycle
+    /// rows; null and non-finite values (duty/rise/fall are honestly
+    /// nullable) are SKIPPED and counted, never invented — and the
+    /// kept CycleIndices remember where the holes were, so the plot
+    /// shows the gaps. Stats over the kept values use the POPULATION
+    /// standard deviation. Contract pinned in mirror_r191.py (T pins).
+    /// </summary>
+    public sealed class TrendSeries
+    {
+        /// <summary>The kept values, in cycle order.</summary>
+        public double[] Values;
+        /// <summary>The ORIGINAL cycle index of each kept value
+        /// (skips leave holes — the plot shows where they were).</summary>
+        public int[] CycleIndices;
+        /// <summary>How many cycles were skipped (null or non-finite).</summary>
+        public int SkippedCount;
+        public int Count;
+        public double Min;
+        public double Max;
+        public double Mean;
+        public double StdDev;
+
+        /// <summary>The metric catalogue (the DeepCycle fields).</summary>
+        public static readonly string[] Metrics = { "period", "frequency",
+            "duty", "rise", "fall", "vpp", "mean", "rms" };
+
+        /// <summary>Build the trend. Throws ArgumentException with the
+        /// contract message on refusal — never an invented value.</summary>
+        public static TrendSeries Build(IList<DeepCycle> cycles, string metric)
+        {
+            if (cycles == null || cycles.Count == 0)
+            {
+                throw new ArgumentException("The cycle list is empty.");
+            }
+            if (!IsValidMetric(metric))
+            {
+                throw new ArgumentException("Unknown metric '" + (metric ?? "")
+                    + "' - period, frequency, duty, rise, fall, vpp, mean or rms.");
+            }
+            var values = new List<double>();
+            var indices = new List<int>();
+            for (int i = 0; i < cycles.Count; i++)
+            {
+                double? raw = MetricOf(cycles[i], metric);
+                if (raw == null || double.IsNaN(raw.Value)
+                    || double.IsInfinity(raw.Value))
+                {
+                    continue;   // an honest absence — skipped, counted
+                }
+                values.Add(raw.Value);
+                indices.Add(i);
+            }
+            if (values.Count == 0)
+            {
+                throw new ArgumentException("No cycle has a finite '"
+                    + metric + "' value - the trend is empty.");
+            }
+            var series = new TrendSeries
+            {
+                Values = values.ToArray(),
+                CycleIndices = indices.ToArray(),
+                SkippedCount = cycles.Count - values.Count,
+                Count = values.Count
+            };
+            double min = values[0], max = values[0], sum = 0;
+            for (int i = 0; i < values.Count; i++)
+            {
+                if (values[i] < min) min = values[i];
+                if (values[i] > max) max = values[i];
+                sum += values[i];
+            }
+            double mean = sum / values.Count;
+            double variance = 0;
+            for (int i = 0; i < values.Count; i++)
+            {
+                double d = values[i] - mean;
+                variance += d * d;
+            }
+            variance /= values.Count;
+            series.Min = min;
+            series.Max = max;
+            series.Mean = mean;
+            series.StdDev = Math.Sqrt(variance);
+            return series;
+        }
+
+        private static bool IsValidMetric(string metric)
+        {
+            for (int i = 0; i < Metrics.Length; i++)
+            {
+                if (Metrics[i] == metric) return true;
+            }
+            return false;
+        }
+
+        private static double? MetricOf(DeepCycle cycle, string metric)
+        {
+            switch (metric)
+            {
+                case "period": return cycle.PeriodSeconds;
+                case "frequency": return cycle.FrequencyHz;
+                case "duty": return cycle.Duty;
+                case "rise": return cycle.RiseSeconds;
+                case "fall": return cycle.FallSeconds;
+                case "vpp": return cycle.Vpp;
+                case "mean": return cycle.Mean;
+                case "rms": return cycle.Rms;
+                default: return null;
+            }
+        }
+    }
 }

@@ -34,6 +34,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- the capture bar -->
@@ -165,8 +166,50 @@
             </GroupBox>
         </Grid>
 
+        <!-- R191 (batch 1 of the R190b scan harvest, gap A2 narrowed): the
+             MEASUREMENT TREND — the per-cycle value against the cycle
+             index (Tek's trend plots, LeCroy's Tracks), the view the S5
+             histograms lacked. Null/non-finite cycles are skipped and
+             counted; the x positions remember where the holes were. -->
+        <GroupBox Grid.Row="4" Header="Measurement trend (R191) — per-cycle value vs cycle index" Margin="0,8,0,0">
+            <Grid Margin="6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="130" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Metric:" VerticalAlignment="Center" />
+                    <ComboBox x:Name="TrendMetricCombo" Grid.Column="1" MinWidth="96" Margin="6,0,0,0"
+                              SelectedIndex="0" SelectionChanged="OnTrendMetricChanged"
+                              ToolTip="The DeepCycle field to trend: period, frequency, duty, rise, fall, vpp, mean or rms.">
+                        <ComboBoxItem Content="period" />
+                        <ComboBoxItem Content="frequency" />
+                        <ComboBoxItem Content="duty" />
+                        <ComboBoxItem Content="rise" />
+                        <ComboBoxItem Content="fall" />
+                        <ComboBoxItem Content="vpp" />
+                        <ComboBoxItem Content="mean" />
+                        <ComboBoxItem Content="rms" />
+                    </ComboBox>
+                    <Button Grid.Column="2" Content="Save trend CSV…" MinWidth="120" Margin="12,0,0,0"
+                            Click="OnSaveTrendCsv"
+                            ToolTip="Export the trend (cycle index, value) as CSV." />
+                </Grid>
+                <charting:SimpleLineChart x:Name="TrendChart" Grid.Row="1" Margin="0,6,0,0" MinHeight="110" />
+                <TextBlock x:Name="TrendStatsText" Grid.Row="2" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}" Text="no capture yet" />
+            </Grid>
+        </GroupBox>
+
         <!-- the log + alarms feed -->
-        <GroupBox Grid.Row="4" Header="Measurement log (S6) — log with limits, the alarms feed, save the CSV" Margin="0,8,0,0">
+        <GroupBox Grid.Row="5" Header="Measurement log (S6) — log with limits, the alarms feed, save the CSV" Margin="0,8,0,0">
             <Grid Margin="6">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />

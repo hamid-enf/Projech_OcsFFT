@@ -22754,4 +22754,374 @@ steps:
         }
     }
 
+    /// <summary>
+    /// R191 (batch 1 of the R190b scan harvest, gap A1): the FRA / Bode
+    /// analyzer — the 3-parameter sine fit, gain/phase, the wrap, and
+    /// every refusal. The goldens are the mirror_r191.py literals (F
+    /// pins); the demo builder here is the EXACT twin of the window's
+    /// builder (settle sliced away, 12 tau / 2 cycles, 6 measured
+    /// cycles, fs = 200 kHz, fc = 1 kHz).
+    /// </summary>
+    internal static class FraAnalyzerTests
+    {
+        private const double Fs = 200000.0;
+        private const double Fc = 1000.0;
+        private const int MeasureCycles = 6;
+        private const double SettleTau = 12.0;
+
+        public static void Run()
+        {
+            SelfTest.Section("The FRA / Bode analyzer (R191)");
+
+            // ---- F1: the fit is exact on pure sines ---------------------
+            var pureStim = new double[600];
+            var pureResp = new double[600];
+            for (int k = 0; k < 600; k++)
+            {
+                pureStim[k] = 2.0 * Math.Sin(2.0 * Math.PI * 1000.0 * k / Fs);
+                pureResp[k] = Math.Sin(2.0 * Math.PI * 1000.0 * k / Fs
+                    + 37.0 * Math.PI / 180.0);
+            }
+            FraPoint pure = RunOne(1000.0, pureStim, pureResp);
+            SelfTest.Check(
+                Math.Abs(pure.GainDb - 20.0 * Math.Log10(0.5)) < 1e-9
+                && Math.Abs(pure.PhaseDeg - 37.0) < 1e-9,
+                "the fit is exact: a pure pair measures -6.0206 dB at +37 deg");
+
+            // ---- F2: the RC demo matches the analytic z-response --------
+            double[] freqs = { 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 };
+            var points = new List<FraPoint>();
+            bool analyticMatch = true;
+            foreach (double freq in freqs)
+            {
+                FraPoint point = RunOne(BuildStep(freq, 0));
+                points.Add(point);
+                double expGain, expPhase;
+                RcAnalyticDiscrete(freq, out expGain, out expPhase);
+                if (Math.Abs(point.GainDb - expGain) > 1e-4
+                    || Math.Abs(point.PhaseDeg - expPhase) > 0.01)
+                {
+                    analyticMatch = false;
+                }
+            }
+            SelfTest.Check(analyticMatch && points.Count == 7,
+                "the RC demo matches the analytic z-response (7 steps, "
+                + "1e-4 dB / 0.01 deg) - an independent derivation, not a replay");
+
+            // ---- F3: the pinned literals --------------------------------
+            SelfTest.Check(
+                Math.Abs(points[0].GainDb + 0.04321) < 1e-3
+                && Math.Abs(points[0].PhaseDeg + 5.621) < 0.01
+                && Math.Abs(points[3].GainDb + 3.00994) < 1e-3
+                && Math.Abs(points[3].PhaseDeg + 44.105) < 0.01
+                && Math.Abs(points[6].GainDb + 20.007) < 1e-3
+                && Math.Abs(points[6].PhaseDeg + 75.337) < 0.01
+                && Math.Abs(points[3].GainDb + 3.01030) < 1e-3
+                && Math.Abs(points[3].PhaseDeg + 45.0) < 1.0,
+                "the pinned literals: -0.04321 dB/-5.621 deg @ 100 Hz, "
+                + "-3.00994 dB/-44.105 deg @ 1 kHz, -20.007 dB/-75.337 deg "
+                + "@ 10 kHz (the textbook corner within 0.001 dB / 1 deg)");
+
+            // ---- F4: the trivial DUTs + the wrap boundary ---------------
+            FraPoint att = RunOne(BuildStep(1000.0, 1));
+            FraPoint amp = RunOne(BuildStep(1000.0, 2));
+            FraPoint inv = RunOne(BuildStep(1000.0, 3));
+            SelfTest.Check(
+                Math.Abs(att.GainDb - 20.0 * Math.Log10(0.5)) < 1e-9
+                && Math.Abs(att.PhaseDeg) < 1e-9
+                && Math.Abs(amp.GainDb - 20.0 * Math.Log10(2.0)) < 1e-9
+                && Math.Abs(amp.PhaseDeg) < 1e-9
+                && Math.Abs(inv.GainDb - 20.0 * Math.Log10(2.5)) < 1e-9
+                && Math.Abs(Math.Abs(inv.PhaseDeg) - 180.0) < 1e-6,
+                "the trivial DUTs: x0.5 / x2 exact, the inverter reads "
+                + "|phase| = 180 (the boundary angle - the last bit of "
+                + "atan2 picks the side)");
+
+            // ---- F5: the wrap -------------------------------------------
+            SelfTest.Check(
+                FraAnalyzer.WrapDegrees(190.0) == -170.0
+                && FraAnalyzer.WrapDegrees(-190.0) == 170.0
+                && FraAnalyzer.WrapDegrees(180.0) == 180.0
+                && FraAnalyzer.WrapDegrees(-180.0) == 180.0
+                && FraAnalyzer.WrapDegrees(540.0) == 180.0,
+                "the phase wraps into (-180, +180]");
+
+            // ---- F6: the refusals ----------------------------------------
+            double[] okStim;
+            double[] okResp;
+            BuildArrays(1000.0, 0, out okStim, out okResp);
+            var shortArr = new double[20];
+            var tinyArr = new double[15];
+            Array.Copy(okStim, shortArr, 20);
+            Array.Copy(okStim, tinyArr, 15);
+            var nanStim = new double[okStim.Length];
+            Array.Copy(okStim, nanStim, nanStim.Length);
+            nanStim[5] = double.NaN;
+            SelfTest.Check(
+                Refuses(0.0, Step(1.0, okStim, okResp),
+                    "The sample rate must be positive.")
+                && Refuses(Fs, new FraStep[0], "The step list is empty.")
+                && Refuses(Fs, Step(0.0, okStim, okResp),
+                    "Step 1: the frequency must be positive.")
+                && Refuses(Fs, Step(1000.0, new double[0], new double[0]),
+                    "Step 1: the stimulus and response must not be empty.")
+                && Refuses(Fs, Step(1000.0, okStim, shortArr),
+                    "Step 1: the stimulus and response lengths differ.")
+                && Refuses(Fs, Step(1000.0, shortArr, shortArr),
+                    "Step 1: a step needs at least 2 cycles and 16 samples to fit.")
+                && Refuses(Fs, Step(1000.0, tinyArr, tinyArr),
+                    "Step 1: a step needs at least 2 cycles and 16 samples to fit.")
+                && Refuses(Fs, Step(1000.0, nanStim, okResp),
+                    "Step 1: the samples must be finite.")
+                && Refuses(Fs, Step(1000.0, new double[600], new double[600]),
+                    "Step 1: the stimulus amplitude is zero - gain is meaningless."),
+                "the refusals: fs, empty list, bad freq, empty arrays, length "
+                + "mismatch, too-short, non-finite, silent stimulus");
+
+            // ---- F6b: the step index names the culprit --------------------
+            FraStep good = Step(1000.0, okStim, okResp);
+            FraStep zeroed = Step(0.0, okStim, okResp);
+            SelfTest.Check(Refuses(Fs, new[] { good, zeroed },
+                    "Step 2: the frequency must be positive."),
+                "the refusal names the STEP (a two-step list refuses at "
+                + "step 2, the second step's frequency)");
+        }
+
+        /// <summary>The exact twin of the window's demo builder: settle
+        /// region sliced away, 12 tau or 2 cycles, 6 measured cycles.</summary>
+        private static FraStep BuildStep(double freqHz, int dut)
+        {
+            double[] stim;
+            double[] resp;
+            BuildArrays(freqHz, dut, out stim, out resp);
+            return Step(freqHz, stim, resp);
+        }
+
+        private static void BuildArrays(double freqHz, int dut,
+            out double[] stimulus, out double[] response)
+        {
+            double cycle = Fs / freqHz;
+            double settle = Math.Max(2.0 * cycle, SettleTau * Fs / (2.0 * Math.PI * Fc));
+            int settleN = (int)Math.Round(settle);
+            int total = settleN + (int)Math.Round(MeasureCycles * cycle);
+            stimulus = new double[total];
+            response = new double[total];
+            double a = 1.0 - Math.Exp(-2.0 * Math.PI * Fc / Fs);
+            double y = 0.0;
+            for (int k = 0; k < total; k++)
+            {
+                double v = Math.Sin(2.0 * Math.PI * freqHz * k / Fs);
+                stimulus[k] = v;
+                if (dut == 1) response[k] = 0.5 * v;
+                else if (dut == 2) response[k] = 2.0 * v;
+                else if (dut == 3) response[k] = -2.5 * v;
+                else
+                {
+                    y += a * (v - y);
+                    response[k] = y;
+                }
+            }
+            int measured = total - settleN;
+            var stim = new double[measured];
+            var resp = new double[measured];
+            Buffer.BlockCopy(stimulus, settleN * 8, stim, 0, measured * 8);
+            Buffer.BlockCopy(response, settleN * 8, resp, 0, measured * 8);
+            stimulus = stim;
+            response = resp;
+        }
+
+        private static FraStep Step(double freqHz, double[] stim, double[] resp)
+        {
+            return new FraStep { FreqHz = freqHz, Stimulus = stim, Response = resp };
+        }
+
+        private static FraPoint RunOne(FraStep step)
+        {
+            return FraAnalyzer.Analyze(Fs, new[] { step }).Points[0];
+        }
+
+        private static FraPoint RunOne(double freqHz, double[] stim, double[] resp)
+        {
+            return FraAnalyzer.Analyze(Fs, new[] { Step(freqHz, stim, resp) }).Points[0];
+        }
+
+        /// <summary>The analytic z-response of the one-pole IIR — an
+        /// independent derivation the fit must reproduce.</summary>
+        private static void RcAnalyticDiscrete(double freqHz,
+            out double gainDb, out double phaseDeg)
+        {
+            double a = 1.0 - Math.Exp(-2.0 * Math.PI * Fc / Fs);
+            double w = 2.0 * Math.PI * freqHz / Fs;
+            double denRe = 1.0 - (1.0 - a) * Math.Cos(w);
+            double denIm = (1.0 - a) * Math.Sin(w);
+            gainDb = 20.0 * Math.Log10(a / Math.Sqrt(denRe * denRe + denIm * denIm));
+            phaseDeg = -Math.Atan2(denIm, denRe) * (180.0 / Math.PI);
+        }
+
+        private static bool Refuses(double fs, FraStep[] steps, string message)
+        {
+            try
+            {
+                FraAnalyzer.Analyze(fs, steps);
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+
+    }
+
+    /// <summary>
+    /// R191 (the scan's gap A2, narrowed): the MEASUREMENT TREND —
+    /// TrendSeries over DeepMeasure's per-cycle rows. The goldens are
+    /// the mirror_r191.py T pins; the last check runs the REAL
+    /// MeasurementDemo + DeepMeasure + TrendSeries chain end to end.
+    /// </summary>
+    internal static class TrendSeriesTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The measurement trend (R191)");
+
+            // ---- T1: the alternating-period trend ------------------------
+            var cycles = new List<DeepCycle>();
+            for (int i = 0; i < 8; i++)
+            {
+                cycles.Add(Cycle(i % 2 == 0 ? 48e-6 : 64e-6));
+            }
+            TrendSeries trend = TrendSeries.Build(cycles, "period");
+            bool alternates = trend.Count == 8 && trend.SkippedCount == 0
+                && trend.CycleIndices.Length == 8;
+            for (int i = 0; alternates && i < 8; i++)
+            {
+                alternates = trend.CycleIndices[i] == i
+                    && Math.Abs(trend.Values[i] - (i % 2 == 0 ? 48e-6 : 64e-6)) < 1e-18;
+            }
+            SelfTest.Check(alternates
+                && Math.Abs(trend.Min - 48e-6) < 1e-18
+                && Math.Abs(trend.Max - 64e-6) < 1e-18
+                && Math.Abs(trend.Mean - 56e-6) < 1e-15
+                && Math.Abs(trend.StdDev - 8e-6) < 1e-12,
+                "the period trend: the alternating 48/64 us demo, exact "
+                + "values and order, mean 56 us, population sdev 8 us");
+
+            // ---- T2: holes are skipped, indices remember -----------------
+            var holed = new List<DeepCycle>();
+            holed.Add(CycleDuty(10e-6, 0.5));
+            holed.Add(CycleDuty(10e-6, null));
+            holed.Add(CycleDuty(12e-6, 0.25));
+            holed.Add(CycleDuty(10e-6, double.NaN));
+            holed.Add(CycleDuty(11e-6, 0.5));
+            TrendSeries duty = TrendSeries.Build(holed, "duty");
+            SelfTest.Check(
+                duty.Count == 3 && duty.SkippedCount == 2
+                && duty.CycleIndices[0] == 0 && duty.CycleIndices[1] == 2
+                && duty.CycleIndices[2] == 4
+                && Math.Abs(duty.Values[0] - 0.5) < 1e-12
+                && Math.Abs(duty.Values[1] - 0.25) < 1e-12
+                && Math.Abs(duty.Values[2] - 0.5) < 1e-12,
+                "duty with holes: nulls and NaN are skipped and counted, "
+                + "the kept indices remember where they were");
+
+            // ---- T3: the stats are the population convention -------------
+            var textbook = new List<DeepCycle>();
+            double[] set = { 2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0 };
+            foreach (double value in set)
+            {
+                textbook.Add(Cycle(value));
+            }
+            TrendSeries stats = TrendSeries.Build(textbook, "period");
+            SelfTest.Check(
+                Math.Abs(stats.Mean - 5.0) < 1e-12
+                && Math.Abs(stats.StdDev - 2.0) < 1e-12
+                && stats.Min == 2.0 && stats.Max == 9.0,
+                "the stats: mean 5, population sdev 2 (the textbook set)");
+
+            // ---- T4: the metric catalogue --------------------------------
+            var one = new List<DeepCycle>();
+            one.Add(CycleFull(1.0, 0.5, 2e-3, 3.0, 0.25, 1.5));
+            SelfTest.Check(
+                TrendSeries.Build(one, "period").Values[0] == 1.0
+                && TrendSeries.Build(one, "frequency").Values[0] == 1.0
+                && TrendSeries.Build(one, "duty").Values[0] == 0.5
+                && TrendSeries.Build(one, "rise").Values[0] == 2e-3
+                && TrendSeries.Build(one, "fall").Values[0] == 2e-3
+                && TrendSeries.Build(one, "vpp").Values[0] == 3.0
+                && TrendSeries.Build(one, "mean").Values[0] == 0.25
+                && TrendSeries.Build(one, "rms").Values[0] == 1.5,
+                "the metric catalogue: period/frequency/duty/rise/fall/"
+                + "vpp/mean/rms all map to their DeepCycle field");
+
+            // ---- T5: the refusals ----------------------------------------
+            SelfTest.Check(
+                Refuses(new DeepCycle[0], "period", "The cycle list is empty.")
+                && Refuses(null, "period", "The cycle list is empty.")
+                && Refuses(new[] { Cycle(1.0) }, "width",
+                    "Unknown metric 'width' - period, frequency, duty, "
+                    + "rise, fall, vpp, mean or rms.")
+                && Refuses(new[] { CycleDuty(1.0, null), CycleDuty(1.0, null) },
+                    "duty", "No cycle has a finite 'duty' value - the trend is empty."),
+                "the refusals: empty list, unknown metric, all-null duty");
+
+            // ---- T6: the real chain end to end ----------------------------
+            double[] demo = MeasurementDemo.Generate(48000.0, 1120);
+            DeepMeasureResult deep = DeepMeasure.Analyze(demo, 48000.0);
+            TrendSeries live = TrendSeries.Build(deep.Cycles, "period");
+            SelfTest.Check(live.Count >= 2
+                && Math.Abs(live.Min - 48.0 / 48000.0) < 1e-12
+                && Math.Abs(live.Max - 64.0 / 48000.0) < 1e-12
+                && Math.Abs(live.Mean - 56.0 / 48000.0) < 1e-12,
+                "the real chain end to end: MeasurementDemo -> DeepMeasure "
+                + "-> TrendSeries trends the 48/64-sample alternation");
+        }
+
+        private static DeepCycle Cycle(double period)
+        {
+            return new DeepCycle
+            {
+                PeriodSeconds = period,
+                FrequencyHz = 1.0 / period,
+                Vpp = 1.0,
+                Mean = 0.0,
+                Rms = 0.5
+            };
+        }
+
+        private static DeepCycle CycleDuty(double period, double? duty)
+        {
+            DeepCycle cycle = Cycle(period);
+            cycle.Duty = duty;
+            return cycle;
+        }
+
+        private static DeepCycle CycleFull(double period, double? duty,
+            double? rise, double vpp, double mean, double rms)
+        {
+            DeepCycle cycle = Cycle(period);
+            cycle.Duty = duty;
+            cycle.RiseSeconds = rise;
+            cycle.FallSeconds = rise;
+            cycle.Vpp = vpp;
+            cycle.Mean = mean;
+            cycle.Rms = rms;
+            return cycle;
+        }
+
+        private static bool Refuses(IList<DeepCycle> cycles, string metric,
+            string message)
+        {
+            try
+            {
+                TrendSeries.Build(cycles, metric);
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
 }

@@ -3734,6 +3734,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.288 — 2026-09-25 — "R191: the harvest begins in batches — and the battery caught its own agent"
+
+**ENF's directive (the batching rule):** the scan harvest proceeds in MULTI-ITEM batches — "چندتا چندتا بیا جلو بریم به جای یکی، و بعد با هم تستشون میکنم" — a joint manual test after each. Batch map: 1 = A1 FRA/Bode + A2 trend (this round) · 2 = A3 CAN FD + A4 DMM view + A5 disk logger · 3 = A6 FIR/IIR + A7 WAV + A8 correlation/coherence · 4 = A9 IP3/SNR presets + A10 mask library.
+
+**R191 (batch 1) delivered:**
+1. **A1 — FRA/Bode, the scan's #1 gap:** `Core/Signals/FraAnalyzer.cs` — 3-parameter sine fit per side (Cramer 3×3), amp = hypot(A,B), phase = atan2(B,A), gain = 20·log10(ampR/ampS), phase wrapped to (−180, +180]; the engine settles NOTHING (the window is exactly the samples given); 9 refusal messages, the mirror's contract verbatim. UI: the FRA / Bode window (View menu + workbench rail) — DUT combo (RC lp fc = 1 kHz / ×0.5 / ×2 / ×−2.5), 7-step sweep 100 Hz..10 kHz @ 200 kHz, gain+phase charts vs log10(f), the Bode table, CSV with BOM.
+2. **A2 — narrowed to the TREND (the recon correction):** the scan's "no histogram" claim was half wrong — S5's histograms are R168's; DBC import also already exists (A3 narrows to CAN FD, batch 2). The real gap: `TrendSeries` (MeasurementSuite.cs) — 8 metrics over DeepCycle rows, null/NaN skipped + counted with holes kept in CycleIndices, population σ, 3 refusals; the suite's trend panel (metric combo · chart · stats line · CSV).
+
+**Mirror-first, mirror_r191.py 12/12** — and the mirror pinned two design facts before any C#: the demo builder must SLICE its settle region (a same-frequency decaying transient absorbs into the fit as 1.1° at 1 kHz), and the honest goldens are the one-pole's z-DOMAIN response (−3.00994 dB / −44.105° at fc, −0.04321/−5.621 @ 100 Hz, −20.007/−75.337 @ 10 kHz; the trivial DUTs −6.02060/0°, +6.02060/0°, +7.95880/|180°|).
+
+**The incident — the battery caught its own agent:** the scripted BOM-sweep one-liner ran `open(p,'wb')` BEFORE its paired read — Python truncates AT OPEN, so the three NEW R191 files (FraAnalyzer.cs, FraAnalyzerWindow.xaml/.cs) came back as 3-byte BOM-only shells. Static check #52 (hollow files) + the XAML well-formed check flagged all three on the very next run (the check born in the 12th-reset scare earning its keep), and R175b flagged the trend CSV's raw-newline char literals — a genuine CS1010 left by the PREVIOUS session's heredoc, caught the same breath. All three files were rebuilt from the durable record: the mirror's contract, the shipped tests' API pins, and the EyeJitter/MeasurementSuite window patterns — then the full battery re-ran green. Two rules sharpened: the BOM sweep READS FULLY, THEN WRITES (never open-for-write beside a read of the same path), and any scripted write's escape literals get a byte-look after (`"\n"` must be two characters, never a real newline).
+
+**Battery:** mirror_r191 12/12 · static_checks **53/53** · struct_scan **227** · verify71 green (tag R191) · +13 checks counter-verified in the file (FraAnalyzerTests 7 + TrendSeriesTests 6) · expected **2211/0** (= 2198 + 13; the sandbox has no compiler — ENF's machine confirms).
+
+**Next session should**
+1. Run the R191 card WITH ENF (the joint manual test), then open batch 2: A3 CAN FD + A4 DMM view + A5 disk logger — mirror-first, batch-wise, one joint card per batch.
+
+---
+
 ## Session 3.287 — 2026-09-25 — "R190: the debt ledger closed — before the 50-brand scan"
 
 **ENF's machine: green 2188/0 on R189** — and the order: the small debt ledger FIRST, then a full internet re-scan of ~50 major brands for any capability we still lack ("با دقت"). This session is the debt; the scan is its own deliverable (docs/research/COMPETITOR_SCAN_R190.md).

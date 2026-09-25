@@ -33,6 +33,11 @@ namespace Enf.OcsFFT.App.Views
         private double[] _samples;
         private ThresholdSet _thresholds = ThresholdSet.Relative10_50_90();
         private readonly MeasurementLog _log = new MeasurementLog();
+        // R191: the trend rides the SAME DeepMeasure pass the horizontal
+        // histogram uses — one extractor, three views (histogram, trend,
+        // the log).
+        private DeepMeasureResult _deep;
+        private TrendSeries _trend;
 
         public MeasurementSuiteWindow()
         {
@@ -159,6 +164,7 @@ namespace Enf.OcsFFT.App.Views
 
             // the horizontal histogram — the per-cycle period distribution
             DeepMeasureResult deep = DeepMeasure.Analyze(_samples, DemoFs);
+            _deep = deep;
             var periods = new List<double>();
             foreach (DeepCycle cycle in deep.Cycles)
             {
@@ -181,6 +187,99 @@ namespace Enf.OcsFFT.App.Views
             }
 
             RefreshLogReadout();
+            UpdateTrend();
+        }
+
+        // ------------------------------------------------------------------
+        // R191: the measurement trend (the S7 engine)
+        // ------------------------------------------------------------------
+        private void UpdateTrend()
+        {
+            if (TrendStatsText == null || TrendChart == null) return;   // during InitializeComponent
+            if (_deep == null)
+            {
+                TrendStatsText.Text = "no capture yet";
+                return;
+            }
+            string metric = TrendMetricCombo.SelectedIndex >= 0 && TrendMetricCombo.Text != null
+                ? TrendMetricCombo.Text.Trim() : "period";
+            try
+            {
+                _trend = TrendSeries.Build(_deep.Cycles, metric);
+            }
+            catch (Exception ex)
+            {
+                _trend = null;
+                TrendChart.ClearAll();
+                TrendStatsText.Text = ex.Message;
+                return;
+            }
+            int count = _trend.Count;
+            var xs = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                xs[i] = _trend.CycleIndices[i];
+            }
+            TrendChart.SetParametricData(0, xs, _trend.Values);
+            TrendStatsText.Text = metric + " · " + count.ToString(CultureInfo.InvariantCulture)
+                + " cycles" + (_trend.SkippedCount > 0
+                    ? " · " + _trend.SkippedCount.ToString(CultureInfo.InvariantCulture)
+                        + " skipped (no value)"
+                    : "")
+                + " · min " + FormatTrend(_trend.Min)
+                + " · max " + FormatTrend(_trend.Max)
+                + " · mean " + FormatTrend(_trend.Mean)
+                + " · σ " + FormatTrend(_trend.StdDev);
+        }
+
+        private void OnTrendMetricChanged(object sender, SelectionChangedEventArgs e)
+        {
+            UpdateTrend();
+        }
+
+        private void OnSaveTrendCsv(object sender, RoutedEventArgs e)
+        {
+            if (_trend == null)
+            {
+                StatusText.Text = "No trend to save yet — capture a waveform first.";
+                return;
+            }
+            string metric = TrendMetricCombo.Text != null ? TrendMetricCombo.Text.Trim() : "period";
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "CSV trend (*.csv)|*.csv|All files|*.*",
+                FileName = "trend-" + metric + "-"
+                    + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                var builder = new System.Text.StringBuilder();
+                builder.Append("cycle_index,");
+                builder.Append(metric);
+                builder.Append("\n");
+                for (int i = 0; i < _trend.Count; i++)
+                {
+                    builder.Append(_trend.CycleIndices[i].ToString(
+                        CultureInfo.InvariantCulture));
+                    builder.Append(',');
+                    builder.Append(_trend.Values[i].ToString("R",
+                        CultureInfo.InvariantCulture));
+                    builder.Append("\n");
+                }
+                File.WriteAllText(dialog.FileName, builder.ToString(),
+                    new System.Text.UTF8Encoding(true));   // BOM: Excel opens it clean
+                StatusText.Text = "Trend saved: " + dialog.FileName;
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Trend save failed: " + ex.Message;
+            }
+        }
+
+        private static string FormatTrend(double value)
+        {
+            return value.ToString("0.######", CultureInfo.InvariantCulture);
         }
 
         // ------------------------------------------------------------------

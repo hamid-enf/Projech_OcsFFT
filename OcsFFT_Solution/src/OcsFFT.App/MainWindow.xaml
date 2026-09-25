@@ -54,6 +54,7 @@
                 <MenuItem Header="FFT _Analyzer — spectrum…" Click="OnFftAnalyzer" />
                 <MenuItem Header="STFT _Spectrogram — time·frequency…" Click="OnSpectrogram" />
                 <MenuItem Header="E_ye &amp; Jitter — NRZ eye · TIE…" Click="OnEyeJitter" />
+                <MenuItem Header="FRA / _Bode — gain · phase…" Click="OnFraBode" />
                 <Separator />
                 <MenuItem Header="_Signal Lab — create · record · replay…" Click="OnSignalLab" />
                 <MenuItem Header="Arbitrary _waveform editor — points · expression · import…" Click="OnArbWaveEditor" />
