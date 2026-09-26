@@ -26046,7 +26046,170 @@ steps:
         }
     }
 
+    // R203 (the B6 tail, part 2): the free-air Thiele/Small
+    // identification. The pins are mirror_r203.py's verbatim (20/20
+    // green before this class existed) - the exact resonance sample,
+    // the log-symmetry, the low-frequency limit, the recovered
+    // fs/Rmax/Qms/Qes/Qts (the interpolation floor measured in the
+    // mirror: Qms within 3.3e-7, pinned at 1e-5), the f1*f2 = fs^2
+    // physics symmetry, and the eight refusals. HONEST SCOPE: Re is a
+    // measurement input; Le = 0 (the classical method's domain); Vas
+    // needs a second measurement (added mass / test box) - a stated
+    // later epoch, never a faked constant.
+    internal static class ThieleSmallTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The Thiele-Small identification (R203)");
 
+            const double re = 6.2;
+            const double fs = 47.3;
+            const double qms = 2.85;
+            const double qes = 0.52;
 
+            double zres = ThieleSmallMath.DriverMagnitudeOhms(re, fs, qms, qes, fs);
+            SelfTest.Check(
+                zres == re + re * qms / qes,
+                "the model at fs: |Z| = Re + Re*Qms/Qes exactly (bit-for-bit)");
+            SelfTest.Check(
+                Math.Abs(ThieleSmallMath.DriverMagnitudeOhms(re, fs, qms, qes, fs * 2.0)
+                    - ThieleSmallMath.DriverMagnitudeOhms(re, fs, qms, qes, fs / 2.0)) < 1e-12,
+                "the model's log-symmetry: |Z(2fs)| == |Z(fs/2)| (z(nu) = z(1/nu))");
+            SelfTest.Check(
+                ThieleSmallMath.DriverMagnitudeOhms(re, fs, qms, qes, fs / 10000.0) - re > 0.0
+                && ThieleSmallMath.DriverMagnitudeOhms(re, fs, qms, qes, fs / 10000.0) - re < 1e-6,
+                "the model below resonance: |Z| -> Re (the motional branch vanishes like nu)");
 
+            // The demo curve: 12001 log steps, a decade each side of fs
+            // (the UI construction verbatim) - the k = 0 sample lands
+            // EXACTLY on fs, so fs and Rmax come back exact; f1/f2 carry
+            // only the log-linear interpolation floor of the sampled
+            // curve (measured in the mirror: 1.4e-6 Hz).
+            double[] freq = new double[12001];
+            double[] z = new double[12001];
+            for (int k = -6000; k <= 6000; k++)
+            {
+                int i = k + 6000;
+                freq[i] = fs * Math.Pow(10.0, k / 6000.0);
+                z[i] = ThieleSmallMath.DriverMagnitudeOhms(re, fs, qms, qes, freq[i]);
+            }
+            ThieleSmallResult r = ThieleSmallMath.Identify(freq, z, re);
+            double qtsTrue = qms * qes / (qms + qes);
+            SelfTest.Check(
+                r.FsHz == fs,
+                "fs recovered exactly (the grid sample at k = 0 IS the resonance)");
+            SelfTest.Check(
+                r.RmaxOhms == zres,
+                "Rmax = the model's resonance value exactly");
+            SelfTest.Check(
+                Math.Abs(r.Qms - qms) < 1e-5,
+                "Qms = sqrt(r0)*fs/(f2-f1) within the interpolation floor");
+            SelfTest.Check(
+                Math.Abs(r.Qes - qes) < 2e-6,
+                "Qes = Qms/(r0-1) with r0 exact");
+            SelfTest.Check(
+                Math.Abs(r.Qts - qtsTrue) < 1e-6,
+                "Qts = Qms*Qes/(Qms+Qes)");
+            SelfTest.Check(
+                Math.Abs(r.F1Hz * r.F2Hz - fs * fs) < 1e-9 * fs * fs,
+                "the physics symmetry: f1*f2 = fs^2");
+            double r0 = (re + re * qms / qes) / re;
+            double a = Math.Sqrt(r0) / qms;
+            double nu2 = (a + Math.Sqrt(a * a + 4.0)) / 2.0;
+            SelfTest.Check(
+                Math.Abs(r.F1Hz - fs / nu2) < 1e-3
+                && Math.Abs(r.F2Hz - fs * nu2) < 1e-3,
+                "f1/f2 within the log-linear interpolation floor of the closed form");
+
+            // The subwoofer: a second, very different driver.
+            const double re2 = 3.5;
+            const double fs2 = 28.0;
+            const double qms2 = 4.5;
+            const double qes2 = 0.38;
+            double[] freq2 = new double[12001];
+            double[] z2 = new double[12001];
+            for (int k = -6000; k <= 6000; k++)
+            {
+                int i = k + 6000;
+                freq2[i] = fs2 * Math.Pow(10.0, k / 6000.0);
+                z2[i] = ThieleSmallMath.DriverMagnitudeOhms(re2, fs2, qms2, qes2, freq2[i]);
+            }
+            ThieleSmallResult r2 = ThieleSmallMath.Identify(freq2, z2, re2);
+            SelfTest.Check(
+                r2.FsHz == fs2
+                && Math.Abs(r2.Qts - qms2 * qes2 / (qms2 + qes2)) < 1e-6,
+                "the subwoofer: fs exact and Qts recovered (grid generality)");
+
+            bool g1 = Refuses(delegate { ThieleSmallMath.Identify(null, z, re); },
+                "The impedance curve must not be null.")
+                && Refuses(delegate { ThieleSmallMath.Identify(freq, null, re); },
+                "The impedance curve must not be null.");
+            bool g2 = Refuses(delegate { ThieleSmallMath.Identify(
+                new double[2] { 100.0, 200.0 }, new double[3] { 1.0, 2.0, 3.0 }, 1.0); },
+                "The frequency and impedance arrays must have the same length.");
+            bool g3 = Refuses(delegate { ThieleSmallMath.Identify(
+                new double[3] { 100.0, 100.0, 200.0 },
+                new double[3] { 1.0, 2.0, 3.0 }, 1.0); },
+                "The frequencies must be strictly ascending and positive.")
+                && Refuses(delegate { ThieleSmallMath.Identify(
+                new double[2] { 200.0, 100.0 }, new double[2] { 1.0, 2.0 }, 1.0); },
+                "The frequencies must be strictly ascending and positive.")
+                && Refuses(delegate { ThieleSmallMath.Identify(
+                new double[2] { 0.0, 100.0 }, new double[2] { 1.0, 2.0 }, 1.0); },
+                "The frequencies must be strictly ascending and positive.");
+            bool g4 = Refuses(delegate { ThieleSmallMath.Identify(
+                new double[2] { 100.0, 200.0 }, new double[2] { 1.0, -2.0 }, 1.0); },
+                "The impedance magnitudes must be positive.")
+                && Refuses(delegate { ThieleSmallMath.Identify(
+                new double[2] { 100.0, 200.0 }, new double[2] { 1.0, 0.0 }, 1.0); },
+                "The impedance magnitudes must be positive.")
+                && Refuses(delegate { ThieleSmallMath.Identify(
+                new double[2] { 100.0, 200.0 },
+                new double[2] { 1.0, double.NaN }, 1.0); },
+                "The impedance magnitudes must be positive.");
+            bool g5 = Refuses(delegate { ThieleSmallMath.Identify(
+                new double[2] { 100.0, 200.0 }, new double[2] { 1.0, 2.0 }, 0.0); },
+                "The DC resistance must be positive.")
+                && Refuses(delegate { ThieleSmallMath.Identify(
+                new double[2] { 100.0, 200.0 }, new double[2] { 1.0, 2.0 }, -1.0); },
+                "The DC resistance must be positive.");
+            bool g6 = Refuses(delegate { ThieleSmallMath.Identify(
+                new double[3] { 100.0, 200.0, 300.0 },
+                new double[3] { 1.0, 2.0, 3.0 }, 1.0); },
+                "The resonance peak must sit inside the sweep, not at an endpoint.")
+                && Refuses(delegate { ThieleSmallMath.Identify(
+                new double[3] { 100.0, 200.0, 300.0 },
+                new double[3] { 3.0, 2.0, 1.0 }, 1.0); },
+                "The resonance peak must sit inside the sweep, not at an endpoint.");
+            bool g7 = Refuses(delegate { ThieleSmallMath.Identify(
+                new double[3] { 10.0, 11.0, 12.0 },
+                new double[3] { 8.0, 8.5, 8.2 }, 9.0); },
+                "The curve shows no resonance peak above the DC resistance.");
+            double[] narrow = new double[5] { fs * 0.98, fs * 0.99, fs, fs * 1.01, fs * 1.02 };
+            double[] zn = new double[5];
+            for (int i = 0; i < 5; i++)
+            {
+                zn[i] = ThieleSmallMath.DriverMagnitudeOhms(re, fs, qms, qes, narrow[i]);
+            }
+            bool g8 = Refuses(delegate { ThieleSmallMath.Identify(narrow, zn, re); },
+                "The sweep must cover both resonance shoulders down to sqrt(Re*Rmax).");
+            SelfTest.Check(g1 && g2 && g3 && g4,
+                "the first four refusals, message-exact");
+            SelfTest.Check(g5 && g6 && g7 && g8,
+                "the second four refusals, message-exact");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
 }

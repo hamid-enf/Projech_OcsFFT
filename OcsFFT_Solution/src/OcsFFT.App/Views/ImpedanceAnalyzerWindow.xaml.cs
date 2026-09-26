@@ -139,6 +139,48 @@ namespace Enf.OcsFFT.App.Views
             return hz.ToString("0.##", CultureInfo.InvariantCulture);
         }
 
+        // R203 (the B6 tail, part 2): the free-air Thiele/Small
+        // identification off the synthesized demo curve — the self-test
+        // construction verbatim (12001 log steps, a decade each side of
+        // fs; the k = 0 sample lands exactly on fs).
+        private void OnIdentifyTs(object sender, RoutedEventArgs e)
+        {
+            double re, fs, qms, qes;
+            if (TsDriverCombo.SelectedIndex == 1)
+            {
+                re = 3.5; fs = 28.0; qms = 4.5; qes = 0.38;
+            }
+            else
+            {
+                re = 6.2; fs = 47.3; qms = 2.85; qes = 0.52;
+            }
+            var freq = new double[12001];
+            var z = new double[12001];
+            for (int k = -6000; k <= 6000; k++)
+            {
+                int i = k + 6000;
+                freq[i] = fs * Math.Pow(10.0, k / 6000.0);
+                z[i] = ThieleSmallMath.DriverMagnitudeOhms(re, fs, qms, qes, freq[i]);
+            }
+            try
+            {
+                ThieleSmallResult r = ThieleSmallMath.Identify(freq, z, re);
+                TsText.Text = "fs " + r.FsHz.ToString("F3", CultureInfo.InvariantCulture)
+                    + " Hz · Rmax " + r.RmaxOhms.ToString("F3", CultureInfo.InvariantCulture)
+                    + " Ω · f1 " + r.F1Hz.ToString("F3", CultureInfo.InvariantCulture)
+                    + " Hz · f2 " + r.F2Hz.ToString("F3", CultureInfo.InvariantCulture) + " Hz"
+                    + "\r\nQms " + r.Qms.ToString("F4", CultureInfo.InvariantCulture)
+                    + " · Qes " + r.Qes.ToString("F4", CultureInfo.InvariantCulture)
+                    + " · Qts " + r.Qts.ToString("F4", CultureInfo.InvariantCulture)
+                    + "\r\nhonest scope: free-air off |Z| with Le = 0; Vas needs a second"
+                    + " measurement (added mass / test box) — a later epoch.";
+            }
+            catch (ArgumentException ex)
+            {
+                TsText.Text = ex.Message;
+            }
+        }
+
         private void OnSaveCsv(object sender, RoutedEventArgs e)
         {
             if (_points == null || _points.Length == 0)

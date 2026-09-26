@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
         Title="ENF OcsFFT — Impedance / LCR Analyzer"
-        Width="1000" Height="720" MinWidth="720" MinHeight="520"
+        Width="1000" Height="800" MinWidth="720" MinHeight="600"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource WindowStyle}">
     <!-- R196 (B2): the impedance / LCR analyzer — the UI face of Core's
@@ -33,6 +33,35 @@
                         ToolTip="Export the impedance table (freq Hz, |Z| ohm, phase deg, R, X, Ls/Cs) as CSV with a BOM." />
             </StackPanel>
         </Grid>
+        <!-- R203 (the B6 tail, part 2): THE THIELE-SMALL IDENTIFICATION —
+             the classical free-air method off the |Z| curve: fs = argmax
+             |Z|, the sqrt(Re*Rmax) crossings f1/f2 (log-f interpolated),
+             Qms = sqrt(r0)*fs/(f2-f1), Qes = Qms/(r0-1),
+             Qts = Qms*Qes/(Qms+Qes). HONEST SCOPE (the R196 convention):
+             the demo drivers are COMPUTED models — a real curve needs the
+             real reference-resistor measurement; Le = 0 (the classical
+             method's domain); Vas needs a SECOND measurement (added mass /
+             test box) — a stated later epoch, never a faked constant. -->
+        <GroupBox DockPanel.Dock="Top" Margin="10,4,10,4"
+                  Header="THIELE-SMALL (R203) — the free-air identification off the impedance curve">
+            <StackPanel Margin="4">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="driver:" VerticalAlignment="Center" />
+                    <ComboBox x:Name="TsDriverCombo" MinWidth="340" Margin="6,0,0,0" SelectedIndex="0"
+                              ToolTip="The demo drivers (computed models — the R196 honest-calibration convention): the curve is synthesized from the exact motional model (12001 log steps, a decade each side of fs), then the identification must recover the parameters.">
+                        <ComboBoxItem Content="Classic midwoofer — Re 6.2 Ω · fs 47.3 Hz · Qms 2.85 · Qes 0.52" />
+                        <ComboBoxItem Content="Subwoofer — Re 3.5 Ω · fs 28 Hz · Qms 4.5 · Qes 0.38" />
+                    </ComboBox>
+                    <Button Content="Identify T/S" MinWidth="100" Margin="12,0,0,0"
+                            VerticalAlignment="Center" Click="OnIdentifyTs"
+                            ToolTip="fs = argmax |Z|; the sqrt(Re*Rmax) crossings f1/f2 (log-f interpolated); Qms = sqrt(r0)*fs/(f2-f1); Qes = Qms/(r0-1); Qts = Qms*Qes/(Qms+Qes)." />
+                </StackPanel>
+                <TextBlock x:Name="TsText" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap"
+                           Margin="0,6,0,0"
+                           Text="no identification yet — pick a driver and Identify T/S." />
+            </StackPanel>
+        </GroupBox>
+
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">
             <TextBlock x:Name="HintText" TextWrapping="Wrap" FontSize="11.5"

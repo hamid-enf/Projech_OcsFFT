@@ -3734,6 +3734,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.319 — 2026-09-26 — "the pin moves only after the two paths agree"
+
+**R202b confirmed green on the machine (2318/0)** → the B6 tail, part 2: the free-air Thiele/Small identification. The method is the classical one (fs = argmax |Z|; the sqrt(Re·Rmax) crossings; Qms/Qes/Qts), and the engine is small — the round's craft was in the EXACTNESS CONTRACT: the model formula is written so at ν = 1 the x term IS the D denominator term, making |Z(fs)| = Re + Re·Qms/Qes bit-for-bit, and the demo grid (12001 log steps, a decade each side) puts a sample exactly ON fs, so the identification's fs and Rmax come back exact while f1/f2 carry only the measured log-linear interpolation floor (1.4e-6 Hz). **The round's honesty catch:** the mirror's first low-frequency pin FAILed — the hand estimate was off by 10× (zi = 0.0119 Ω, not 1.19e-5; a dropped exponent in mental arithmetic). The discipline held: the pin did NOT move to fit the engine — the twin formula and the direct complex division were cross-checked (agreement to the last bits), the true value understood, and only then the pin reset with a 6× margin. Also caught in-round: edit_file strips the BOM just like write_file — the pre-commit sweep now covers BOTH tools.
+
+**Battery:** mirror_r203 **20/20** · static_checks **62/62** · census **+13** exactly → expected **2331/0**.
+
+**Next session should**
+1. ENF: rebuild → "green **2331/0**" → the R203 overall card (steps 2-4).
+2. Then Rub&Buzz (the B6 tail's last piece) or B9's continuation — ENF's call.
+
+---
+
 ## Session 3.318 — 2026-09-26 — "R202 green on the machine + the crushed workbench"
 
 **R202 CONFIRMED on the machine: green 2318/0** — the B6 tail part 1 delivered. The follow-up was a LAYOUT bug, reported by ENF: the Audio Analyzer had grown five Top-docked tool panels (sound channel · analysis · room acoustics · distortion sweep · STI) whose natural stack is ~550 px on a 660 px window — the tail panels fell off-screen and the results area (READOUT/BANDS + the octave canvas) was crushed to nothing. **The fix (R202b):** the four measurement panels now scroll AS ONE STACK inside a `ScrollViewer MaxHeight=300 + StackPanel` (the house pattern from SignalLab/FftAnalyzer) — every panel keeps its natural height (nothing shrinks), the stack scrolls, and the results area keeps the remaining space (≈213 px at the default size); the sound-channel loader stays pinned above. No code-behind change (no named elements touched).

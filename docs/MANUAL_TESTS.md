@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R202 (the B6 electroacoustics tail — STI + the honest-scope cut) — the OVERALL-TEST style
+## Current card — R203 (the B6 tail, part 2 — Thiele/Small + the honest-calibration convention) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. R203 closes B6's tail with the free-air THIELE/SMALL identification (`Core/Signals/ThieleSmallMath`, mirror_r203 **20/20** before any C#): fs = argmax |Z|, Rmax, the sqrt(Re·Rmax) crossings f1/f2 (log-f interpolated), Qms = sqrt(r0)·fs/(f2−f1), Qes = Qms/(r0−1), Qts = Qms·Qes/(Qms+Qes). THE ROUND'S OWN CATCH: the resonance is written so the k=0 grid sample IS exact — at nu = 1 the x term IS the D denominator term, so |Z(fs)| = Re + Re·Qms/Qes BIT-FOR-BIT (the first mirror draft's hand-estimate of the low-frequency limit was also off by 10× — the pin moved only after the two independent float paths agreed). HONEST SCOPE: Re is a measurement input (a DC reading); Le = 0 (the classical method's domain); Vas needs a SECOND measurement (added mass / test box) — a stated later epoch, never a faked constant; the demo drivers are computed models per the R196 convention. +13 checks.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → **Run self-test…** | `Failed: 0` → "green **2331/0**" (13 new T/S checks) |
+| 2 | **View** → **Impedance / LCR Analyzer…** → the **THIELE-SMALL (R203)** panel → driver = **Classic midwoofer** → **Identify T/S** | `fs 47.300 Hz · Rmax 40.181 Ω · f1 30.678 Hz · f2 72.928 Hz` · `Qms 2.8500 · Qes 0.5200 · Qts 0.4398` + the honest-scope line (Vas = a second measurement) |
+| 3 | driver = **Subwoofer** → Identify T/S | `fs 28.000 Hz … Qms 4.5000 · Qes 0.3800 · Qts 0.3504` |
+| 4 | The window as a whole: the |Z|/phase charts and the impedance table still fit (the window grew 720 → 800 for the panel — nothing shrinks) | charts readable, table rows visible, the T/S readout wraps on two lines |
+
+## Previous card — R202 (the B6 electroacoustics tail — STI + the honest-scope cut) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. R202 opens B6's tail with the SPEECH TRANSMISSION INDEX — the classical IEC 60268-16 modulation method (`Core/Audio/SpeechIntelligibility`, mirror_r202 **13/13** before any C#): the MTF (7 octave bands × 14 modulation frequencies) in, snr_eff = 10·log10(m/(1−m)) per (band, mod), ti = (snr+15)/30 clipped to [0,1], the band index = the mean of 14, STI = the mean of 7. THE ROUND'S OWN HONESTY CATCH: the first draft carried band-level and masking-floor parameters that were validated-but-UNUSED (a no-op parameter is a lie) — cut from BOTH twins before any C# shipped; the masking model is a stated later epoch. +8 checks.
 
