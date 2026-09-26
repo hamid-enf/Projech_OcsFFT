@@ -215,6 +215,10 @@ namespace Enf.OcsFFT.App.Views
         private bool _deepWindowFullRate;   // R173: false on the decimated full view (the search must not feed strided samples at the true rate)
         private int _deepGeneration;   // guards async DeepMeasure results
 
+        // R192 (batch 2, gaps A4+A5): the DMM face + the disk logger.
+        private readonly DispatcherTimer _dmmTimer;
+        private readonly DiskLogger _dmmLogger = new DiskLogger();
+
         // Stage 4.7: deep memory — streaming disk recording + big-file lazy open.
         private DeepRecorder _recorder;
         private int _recChannel;
@@ -394,6 +398,14 @@ namespace Enf.OcsFFT.App.Views
             _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             _statusTimer.Tick += OnStatusTick;
             _statusTimer.Start();
+
+            // R192: the DMM logger's one-row-per-second heartbeat. The
+            // SelectedIndex lives HERE, not in the XAML (the R59b lesson:
+            // setting it in markup fires SelectionChanged during
+            // InitializeComponent).
+            DmmChannelCombo.SelectedIndex = 0;
+            _dmmTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _dmmTimer.Tick += OnDmmLogTick;
 
             CompositionTarget.Rendering += OnCompositionFrame;
             Closed += OnWindowClosed;
@@ -4244,6 +4256,196 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // ==================================================================
+        // R192 (batch 2, gaps A4+A5): THE DMM + LOGGER. The meter rides the
+        // same A/B gate as the statistics panel; the engine (Core/
+        // Signals/DmmAnalysis) computes the true AC RMS — never the
+        // sine-assumption Vpp/(2√2) — plus the mid-crossing frequency
+        // and the event counter. The logger (Core/Signals/DiskLogger)
+        // writes one UTC 'Z' row per second, flushed per row, rotating at
+        // the cap: the 24/7 data logger the scan found in TiePie/Pico.
+        // ==================================================================
+        private void UpdateDmmPanel()
+        {
+            if (DmmReadoutText == null || DmmGateText == null) return;
+            DmmReading reading = DmmGateReading();
+            if (reading == null)
+            {
+                DmmGateText.Text = DisplayMode != 0 ? "gate — (Y-T only)" : "gate —";
+                DmmReadoutText.Text = "—";
+                return;
+            }
+            DmmGateText.Text = "gate "
+                + Math.Min(_cursorTimeA, _cursorTimeB).ToString("0.######", CultureInfo.InvariantCulture)
+                + " .. " + Math.Max(_cursorTimeA, _cursorTimeB).ToString("0.######", CultureInfo.InvariantCulture)
+                + " s";
+            string freqText = double.IsNaN(reading.FrequencyHz)
+                ? "—"
+                : reading.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture);
+            DmmReadoutText.Text =
+                "Vdc  " + reading.Vdc.ToString("0.0000", CultureInfo.InvariantCulture) + " V"
+                + "   Vac  " + reading.Vac.ToString("0.0000", CultureInfo.InvariantCulture) + " V"
+                + "\n" +
+                "Vrms " + reading.Vrms.ToString("0.0000", CultureInfo.InvariantCulture) + " V"
+                + "   Vpp  " + reading.Vpp.ToString("0.0000", CultureInfo.InvariantCulture) + " V"
+                + "\n" +
+                "f    " + freqText + " Hz"
+                + "   edges " + reading.CounterEdges.ToString(CultureInfo.InvariantCulture)
+                + " (" + reading.CounterHz.ToString("0.###", CultureInfo.InvariantCulture) + "/s)";
+        }
+
+        /// <summary>The meter reading over the selected channel's gate,
+        /// or null when there is nothing honest to show (no window, no
+        /// Y-T view, or a gate that misses every sample).</summary>
+        private DmmReading DmmGateReading()
+        {
+            if (DisplayMode != 0) return null;
+            int ch = Math.Max(0, DmmChannelCombo == null ? 0 : DmmChannelCombo.SelectedIndex);
+            if (ch > 3) ch = 0;
+            double[] window = _deepWindow[ch];
+            if (window == null || window.Length == 0 || _activeSampleRate <= 0) return null;
+            double a = Math.Min(_cursorTimeA, _cursorTimeB);
+            double b = Math.Max(_cursorTimeA, _cursorTimeB);
+            try
+            {
+                int i0, i1;
+                MeasurementMath.GateWindow(_activeSampleRate, window.Length,
+                    a - _lastWindowT0, b - _lastWindowT0, out i0, out i1);
+                int count = i1 - i0 + 1;
+                if (count < 1) return null;
+                var gated = new double[count];
+                Array.Copy(window, i0, gated, 0, count);
+                return DmmAnalysis.Analyze(gated, _activeSampleRate);
+            }
+            catch (ArgumentException)
+            {
+                return null;   // the gate misses every sample — honest empties
+            }
+        }
+
+        private void OnDmmChannelChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (DmmReadoutText == null) return;   // during InitializeComponent (R59b)
+            UpdateDmmPanel();
+        }
+
+        private void OnDmmLogBrowse(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "The DMM log file",
+                Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
+                AddExtension = true,
+                DefaultExt = ".csv"
+            };
+            if (dialog.ShowDialog(this) == true)
+            {
+                DmmLogPathBox.Text = dialog.FileName;
+            }
+        }
+
+        private void OnDmmLogToggle(object sender, RoutedEventArgs e)
+        {
+            if (_dmmLogger.IsStarted)
+            {
+                StopDmmLogger();
+                return;
+            }
+            double capMb;
+            if (!double.TryParse(DmmLogCapBox.Text.Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out capMb))
+            {
+                capMb = -1;   // the engine's own refusal names the problem
+            }
+            try
+            {
+                _dmmLogger.Start(DmmLogPathBox.Text.Trim(), new[]
+                    { "vdc", "vac", "vrms", "vpp", "freq", "edges" }, capMb);
+            }
+            catch (ArgumentException ex)
+            {
+                DmmLogStatusText.Text = ex.Message;
+                return;
+            }
+            catch (System.IO.IOException ex)
+            {
+                DmmLogStatusText.Text = "log start failed: " + ex.Message;
+                return;
+            }
+            DmmLogButton.Content = "Stop";
+            DmmLogPathBox.IsEnabled = false;
+            DmmLogCapBox.IsEnabled = false;
+            DmmLogStatusText.Text = "logging — 1 row/s, flushed per row";
+            _dmmTimer.Start();
+            OnDmmLogTick(null, EventArgs.Empty);   // the first row lands NOW
+        }
+
+        private void StopDmmLogger()
+        {
+            if (_dmmTimer != null) _dmmTimer.Stop();
+            if (!_dmmLogger.IsStarted) return;
+            try
+            {
+                _dmmLogger.Stop();
+            }
+            catch (System.IO.IOException ex)
+            {
+                DmmLogStatusText.Text = "log stop failed: " + ex.Message;
+                return;
+            }
+            DmmLogStatusText.Text = "stopped — " + _dmmLogger.RowsWritten.ToString(
+                "N0", CultureInfo.InvariantCulture) + " rows in "
+                + _dmmLogger.FilesWritten.ToString(CultureInfo.InvariantCulture)
+                + (FilesWord(_dmmLogger.FilesWritten)) + " ("
+                + _dmmLogger.CurrentPath + ")";
+        }
+
+        private static string FilesWord(int files)
+        {
+            return files == 1 ? " file" : " files";
+        }
+
+        private void OnDmmLogTick(object sender, EventArgs e)
+        {
+            if (!_dmmLogger.IsStarted) return;
+            DmmReading reading = DmmGateReading();
+            if (reading == null)
+            {
+                DmmLogStatusText.Text = "logging — no window in the gate, row skipped";
+                return;
+            }
+            try
+            {
+                _dmmLogger.Log(new[]
+                {
+                    reading.Vdc.ToString("0.000000", CultureInfo.InvariantCulture),
+                    reading.Vac.ToString("0.000000", CultureInfo.InvariantCulture),
+                    reading.Vrms.ToString("0.000000", CultureInfo.InvariantCulture),
+                    reading.Vpp.ToString("0.000000", CultureInfo.InvariantCulture),
+                    double.IsNaN(reading.FrequencyHz)
+                        ? "nan"
+                        : reading.FrequencyHz.ToString("0.000000", CultureInfo.InvariantCulture),
+                    reading.CounterEdges.ToString(CultureInfo.InvariantCulture)
+                });
+            }
+            catch (ArgumentException ex)
+            {
+                DmmLogStatusText.Text = ex.Message;
+                return;
+            }
+            catch (System.IO.IOException ex)
+            {
+                DmmLogStatusText.Text = "log write failed: " + ex.Message + " — stopped";
+                StopDmmLogger();
+                return;
+            }
+            UpdateDmmPanel();   // the meter stays honest with the logged row
+            DmmLogStatusText.Text = "logging — " + _dmmLogger.RowsWritten.ToString(
+                "N0", CultureInfo.InvariantCulture) + " rows, "
+                + (_dmmLogger.BytesWritten / 1024).ToString("N0", CultureInfo.InvariantCulture)
+                + " KiB in " + _dmmLogger.CurrentPath;
+        }
+
         /// <summary>Refresh the statistics rows for the A/B gate over the raw
         /// windows. Dashes when there is no window, no gate, or the gate
         /// misses every sample — honest empties.</summary>
@@ -4910,6 +5112,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (CursorReadoutText == null) return;
             UpdateStatsPanel();   // R104: the gated statistics ride every cursor/window refresh
+            UpdateDmmPanel();     // R192: the DMM face rides the same refreshes
             if (DisplayMode != 0)
             {
                 CursorReadoutText.Text = "";   // cursors are a Y-T concept
@@ -5360,6 +5563,7 @@ namespace Enf.OcsFFT.App.Views
         {
             FinalizeRecording();   // stage 4.7: never lose a recording on close
             StopRunDevice();       // R115: never leak a device on close
+            StopDmmLogger();       // R192: never leak the CSV logger on close
             _running = false;
             _stopTriggered = true;
             _streamTimer.Stop();

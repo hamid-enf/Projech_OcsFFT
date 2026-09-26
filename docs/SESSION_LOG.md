@@ -3734,6 +3734,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.291 — 2026-09-26 — "R192: batch 2 lands — the two-rate feeder and five battery catches"
+
+**The batch:** A3 CAN FD + A4 DMM + A5 logger, mirror-first per the standing rule. mirror_r192.py ran **16/16** before any C# existed (after four debug rounds — the phase-flag rule, the per-bit feeder, the honest tolerances, the square-census fix), then **17/17** with the no-ACK honesty pin the round itself added.
+
+**A3 — the engine:** `CanFdWireDecoder.cs`, the structural twin of R156's classic decoder at two rates. The four mirror lessons carried into C# verbatim: (1) the BRS bit is the LAST arbitration bit (`k > idxBrs`, and BRS off → NO data phase, not even the CRC field); (2) the feeder consumes exactly ONE bit-time per pull — run quantization breaks on a mixed-width run straddling the BRS hop; (3) the CRC input = the stuffed stream + the 4 count bits, CRC-17 (0x1685B/0x10000) ≤16 bytes, CRC-21 (0x102899/0x100000) above; (4) FSBs after every complete group of 4 in the CRC field. The anchor: CANalyzer's 0x5AA/8×0xFF example → CRC17 0x6BD over 98 stuffed bits + count 1100 — our arithmetic reproduces it, and the shipped pin does too.
+
+**The honesty add:** the classic twin reports a silent ACK slot (R156); the FD mirror first assumed it away — wrong. Both grew `CAN FD ACK error - the slot stayed recessive (nobody acknowledged)` (mirror pin F6b; the tail index is 9 back: EOF(7)+ack-del(1)+ACK(1) — the first attempt used 8 and flipped the ACK *delimiter* instead, which the pin's error text exposed immediately).
+
+**A4/A5:** `DmmAnalysis.cs` (Vdc/Vac(=population σ, the true AC RMS)/Vrms/Vpp + the mid-crossing frequency, NaN under 2 crossings, the event counter; 3 refusals) and `DiskLogger.cs` (UTC 'Z' rows flushed per row, byte-capped rotation to `.001` with a fresh header, BOM; 7 refusals). The UI: the 18th decoder + the two-rate panel + the CAN FD demo in the Logic Analyzer (everything computed with CanFdWire's own arithmetic — the demo is the transmitter, the decoder the receiver), and the **DMM + LOGGER** panel in the Oscilloscope window (the A/B gate's channel meter at 4 decimals + the 1 Hz logger with honest skip/no-window behavior and a stop-on-close).
+
+**The battery earned its keep — five in-round catches, all before any machine run:** (1) the decoder's private `Run` class clashed with WPF's `System.Windows.Documents.Run` — check #18 flagged TerminalView's `new Run(...)` "without its using" and was RIGHT (reader trap); renamed `LevelRun`. (2) R175a caught the test's bare `AppendBits` calls — a SIBLING class's private helper; the helper was added to the new class. (3) The XAML well-formed check caught a raw `<name>` inside the cap ToolTip attribute (`&lt;name&gt;` now). (4)+(5) The BOM check caught six files the edit tools wrote BOM-less — the sweep re-runs after every scripted write, and it now also runs after `edit_file`-style edits (the lesson: ANY tool that rewrites a file must re-earn the BOM).
+
+**Count math:** +17 top-level checks (8 FD + 5 DMM + 4 logger), counter-verified (no loop-carried Check calls) — expected **2228/0** (2211 + 17). Static **56/56**; struct_scan and verify71 unchanged (no struct/console surface touched). NOT yet on ENF's machine — no sandbox compiler; the first real build is ENF's Rebuild.
+
+**Next session should**
+1. ENF: pull → clean bin/obj → Rebuild → self-test ("green **2228/0**") → the R192 card (steps 2-11, the joint manual test — CAN FD demo density hop + the two config refusals + the classic-frame refusal + the DMM meter + the logger round-trip). Then batch 3: A6 FIR/IIR + A7 WAV + A8 correlation/coherence — mirror-first, batch-wise. The R191 card (steps 2-12) stays open for any session that wants it.
+
+---
+
 ## Session 3.290 — 2026-09-26 — "R191b: 2206/5 — three roots, five symptoms, all test-side"
 
 **ENF's machine:** the R191a build ran — **2206/5**. The count math held (2206+5 = 2211), so every check executed; five failures, three roots, and every one of them was a TEST bug — the FRA engine, TrendSeries, MaskActions and the workbench wiring all stood.

@@ -215,6 +215,9 @@ namespace Enf.OcsFFT.Core
             RunCase("The small debt ledger, closed - the mask log rides the session (R190)", DebtLedgerTests.Run);
             RunCase("The FRA / Bode analyzer - the sine fit, gain and phase (R191)", FraAnalyzerTests.Run);
             RunCase("The measurement trend - per-cycle values vs index (R191)", TrendSeriesTests.Run);
+            RunCase("CAN FD from lanes - the two-rate wire decoder (R192)", CanFdWireDecoderTests.Run);
+            RunCase("The DMM face - the always-on meter (R192)", DmmAnalysisTests.Run);
+            RunCase("The disk logger - long-duration CSV with rotation (R192)", DiskLoggerTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

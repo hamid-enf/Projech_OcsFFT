@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.App.Views
               new LinDecoder(), new OneWireDecoder(), new CanWireDecoder(),
               new I2sDecoder(), new ManchesterDecoder(), new SmbusDecoder(),
               new Ps2Decoder(), new NecIrDecoder(), new DmxDecoder(),
-              new JtagDecoder() };
+              new JtagDecoder(), new CanFdWireDecoder() };
         private readonly ComboBox[] _triggerQualifiers = new ComboBox[ChannelCatalog.DigitalInputCount];
         // R80 (stage 7.4): the FULL decoded row set + the filtered/visible
         // subset (table<->chart sync + filter + export).
@@ -356,6 +356,20 @@ namespace Enf.OcsFFT.App.Views
                     DecoderCombo.SelectedIndex = 16;
                     LaneCombo.SelectedIndex = 0;   // TCK = D0
                     break;
+                case 18:
+                    // R192 demo: a REAL CAN FD frame with the bit-rate
+                    // switch - id 0x123, DLC 9 (the FD step: 12 data
+                    // bytes), a BRS hop from 125 kbit/s to 500 kbit/s
+                    // (8 -> 2 samples per bit at 1 MS/s), the gray-code
+                    // stuff count, a CRC-17 computed with CanFdWire.Crc17,
+                    // fixed stuff bits in the CRC field, acked, on D0.
+                    words = BuildCanFdDemo(depth);
+                    sourceName = "CAN FD demo \u2014 BRS 125k\u2192500k, frame 0x123 with 12 data bytes, D0";
+                    DecoderCombo.SelectedIndex = 17;
+                    LaneCombo.SelectedIndex = 0;   // rx = D0
+                    FdArbBox.Text = "125000";
+                    FdDataBox.Text = "500000";
+                    break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
                     sourceName = "walking one";
@@ -643,7 +657,7 @@ namespace Enf.OcsFFT.App.Views
             // a defensive null keeps any future XAML change safe (R59b).
             if (UartOptionsPanel == null || SpiOptionsPanel == null
                 || I2sOptionsPanel == null || ManchesterOptionsPanel == null
-                || SmbusOptionsPanel == null) return;
+                || SmbusOptionsPanel == null || CanFdOptionsPanel == null) return;
             // R155: the serial options panel (baud/bits/parity) also feeds the
             // Modbus RTU/ASCII decoders - the shared UART byte engine.
             int serialDecoderIndex = DecoderCombo.SelectedIndex;
@@ -674,6 +688,8 @@ namespace Enf.OcsFFT.App.Views
                 DecoderCombo.SelectedIndex == 15 ? Visibility.Visible : Visibility.Collapsed;
             JtagOptionsPanel.Visibility =
                 DecoderCombo.SelectedIndex == 16 ? Visibility.Visible : Visibility.Collapsed;
+            CanFdOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 17 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnDecode(object sender, RoutedEventArgs e)
@@ -885,6 +901,18 @@ namespace Enf.OcsFFT.App.Views
                     {
                         config.MapPin(JtagDecoder.TdoPin, lane + 3);
                     }
+                }
+                CanFdWireDecoder canFd = decoder as CanFdWireDecoder;
+                if (canFd != null)
+                {
+                    // CAN FD: the selected lane is the bus; the arbitration
+                    // and data rates come from the FD panel's two boxes (the
+                    // serial baud box stays with the single-rate decoders).
+                    config.MapPin(CanFdWireDecoder.RxPin, lane);
+                    config.SetOption(CanFdWireDecoder.BitrateOption,
+                        FdArbBox.Text.Trim());
+                    config.SetOption(CanFdWireDecoder.DataBitrateOption,
+                        FdDataBox.Text.Trim());
                 }
                 result = decoder.Decode(_capture, config);
             }
@@ -1806,6 +1834,121 @@ namespace Enf.OcsFFT.App.Views
             {
                 tck.Add(1); tms.Add(1); tdi.Add(1); tdo.Add(1);
             }
+        }
+
+        /// <summary>
+        /// The CAN FD demo stream (R192): id 0x123, DLC 9 (12 data
+        /// bytes), BRS on with the 125k→500k hop (8 → 2 samples per
+        /// bit at 1 MS/s). The stuff count, CRC-17, fixed stuff bits
+        /// and two-rate rendering are all COMPUTED (CanFdWire's own
+        /// arithmetic — never hand-written); the builder is the
+        /// transmitter, the decoder is the receiver.
+        /// </summary>
+        private static uint[] BuildCanFdDemo(int depth)
+        {
+            // SOF..data, UNstuffed (the stuffing comes next)
+            var fields = new List<int> { 0 };                  // SOF
+            AppendDemoBits(fields, 0x123, 11);                 // id
+            fields.Add(0);                                     // RRS
+            fields.Add(0);                                     // IDE
+            fields.Add(1);                                     // FDF (recessive = FD)
+            fields.Add(0);                                     // res
+            fields.Add(1);                                     // BRS (recessive = switch)
+            fields.Add(0);                                     // ESI (error-active)
+            AppendDemoBits(fields, 9, 4);                      // DLC 9 -> 12 bytes
+            int[] payload = { 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF,
+                0xFF, 0xFF, 0x55, 0xAA, 0x00, 0xFF };
+            foreach (int value in payload) AppendDemoBits(fields, value, 8);
+
+            // the transmitter: after 5 identical bits insert the
+            // complement (SOF..last data byte, both phases). The
+            // stuffing loop also records the STUFFED index of the BRS
+            // bit — the phase switch point — and counts the stuff bits.
+            var stuffed = new List<int>();
+            int run = 0;
+            int last = -1;
+            int stuffCount = 0;
+            int idxBrs = -1;
+            for (int i = 0; i < fields.Count; i++)
+            {
+                int bit = fields[i];
+                if (run == 5)
+                {
+                    stuffed.Add(1 - last);
+                    stuffCount++;
+                    run = 0;
+                }
+                if (i == 16) idxBrs = stuffed.Count;   // SOF+id+RRS+IDE+FDF+res+BRS
+                stuffed.Add(bit);
+                if (bit == last) run++;
+                else { run = 1; last = bit; }
+            }
+
+            // the gray-coded stuff count + its parity (the CRC's last input)
+            int gray = CanFdWire.Gray3(stuffCount % 8);
+            var countBits = new List<int>
+            {
+                (gray >> 2) & 1, (gray >> 1) & 1, gray & 1,
+                CanFdWire.Parity3(gray)
+            };
+
+            // the CRC-17 over the stuffed stream + the count field...
+            var crcInput = new List<int>(stuffed.Count + countBits.Count);
+            crcInput.AddRange(stuffed);
+            crcInput.AddRange(countBits);
+            AppendDemoBits(countBits, CanFdWire.Crc17(crcInput), 17);
+            // ...then the fixed stuff bits: after every complete group
+            // of 4 CRC-field bits, the complement of the previous bit.
+            var body = new List<int>();
+            for (int i = 0; i < countBits.Count; i++)
+            {
+                body.Add(countBits[i]);
+                if ((i + 1) % 4 == 0 && (i + 1) < countBits.Count)
+                {
+                    body.Add(1 - countBits[i]);
+                }
+            }
+
+            // the wire: stuffed bits at the arbitration rate up to and
+            // including BRS, then the data rate (ESI..CRC); the fixed
+            // tail (delimiter, ACK, delimiter, EOF) is back at the
+            // arbitration rate. <level, isData>
+            var wireBits = new List<int>();
+            var wireData = new List<bool>();
+            for (int i = 0; i < stuffed.Count; i++)
+            {
+                wireBits.Add(stuffed[i]);
+                wireData.Add(i > idxBrs);
+            }
+            for (int i = 0; i < body.Count; i++)
+            {
+                wireBits.Add(body[i]);
+                wireData.Add(true);
+            }
+            wireBits.Add(1); wireData.Add(false);   // CRC delimiter
+            wireBits.Add(0); wireData.Add(false);   // ACK (acked)
+            wireBits.Add(1); wireData.Add(false);   // ACK delimiter
+            for (int i = 0; i < 7; i++)             // EOF
+            {
+                wireBits.Add(1); wireData.Add(false);
+            }
+
+            // the two-rate render: 8 samples per arbitration bit,
+            // 2 per data bit (125k / 500k at 1 MS/s)
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            for (int i = 0; i < wireBits.Count; i++)
+            {
+                int samplesPerBit = wireData[i] ? 2 : 8;
+                for (int s = 0; s < samplesPerBit; s++) levels.Add(wireBits[i]);
+            }
+            int total = Math.Max(depth, levels.Count + 100);
+            var words = new uint[total];
+            for (int i = 0; i < total; i++)
+            {
+                words[i] = (i >= levels.Count || levels[i] == 1) ? 1u : 0u;
+            }
+            return words;
         }
 
         private static void AppendJtagClock(List<int> tck, List<int> tms,

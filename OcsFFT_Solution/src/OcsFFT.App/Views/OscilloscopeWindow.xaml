@@ -701,6 +701,49 @@
                     </StackPanel>
                 </GroupBox>
 
+                <!-- R192 (batch 2, gaps A4+A5): THE DMM + DISK LOGGER —
+                     the always-on meter face the scan found everywhere
+                     (Tek's free 4-digit DVM ships IN the scope; PicoScope
+                     logs measurements to file). The engine is
+                     Core/Signals/DmmAnalysis (the true AC RMS, the
+                     mid-crossing frequency, the event counter); the
+                     durable half is Core/Signals/DiskLogger (UTC 'Z'
+                     stamps, per-row flush, size-cap rotation). -->
+                <GroupBox Header="DMM + LOGGER — the always-on meter (R192)" Margin="0,10,0,0">
+                    <StackPanel Margin="4">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="channel:" VerticalAlignment="Center" FontSize="11" />
+                            <ComboBox x:Name="DmmChannelCombo" MinWidth="64" Margin="6,0,0,0"
+                                      SelectionChanged="OnDmmChannelChanged"
+                                      ToolTip="The meter reads the A/B gate over this channel's window (the statistics panel's gate).">
+                                <ComboBoxItem Content="CH1" />
+                                <ComboBoxItem Content="CH2" />
+                                <ComboBoxItem Content="CH3" />
+                                <ComboBoxItem Content="CH4" />
+                            </ComboBox>
+                            <TextBlock x:Name="DmmGateText" Text="gate —" FontFamily="Consolas"
+                                       FontSize="10.5" Margin="12,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock x:Name="DmmReadoutText" Text="—" FontFamily="Consolas"
+                                   FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap" />
+                        <Separator Margin="0,8,0,6" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox x:Name="DmmLogPathBox" MinWidth="170" VerticalAlignment="Center"
+                                     ToolTip="The CSV the logger appends to (timestamp_utc + vdc, vac, vrms, vpp, freq, edges). Blank = the honest refusal at Start." />
+                            <Button Content="..." MinWidth="30" Margin="4,0,0,0" Click="OnDmmLogBrowse"
+                                    ToolTip="Pick the log file." />
+                            <TextBlock Text="cap MB:" Margin="8,0,6,0" VerticalAlignment="Center" FontSize="11" />
+                            <TextBox x:Name="DmmLogCapBox" MinWidth="44" Text="10" VerticalAlignment="Center"
+                                     ToolTip="The per-file cap in MB; at the cap the file closes and the next opens as &lt;name&gt;.001.csv with a fresh header." />
+                            <Button x:Name="DmmLogButton" Content="Start" MinWidth="64" Margin="8,0,0,0"
+                                    Click="OnDmmLogToggle"
+                                    ToolTip="Log one meter row per second: UTC timestamp + the six columns. Every row is flushed before the next." />
+                        </StackPanel>
+                        <TextBlock x:Name="DmmLogStatusText" Text="idle" FontSize="10.5" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
+
                 <!-- R123 (E3.1 UI): the pass/fail WAVEFORM MASK — the R119
                      engine, drawn on the MAIN chart (R72): upper/lower
                      envelope lines, shaded segment bands and fail markers.

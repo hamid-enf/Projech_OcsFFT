@@ -13,7 +13,25 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R191 (batch 1 of the scan harvest — FRA/Bode + the measurement trend)
+## Current card — R192 (batch 2 of the scan harvest — CAN FD + the DMM face + the disk logger)
+
+Prereq: none — everything is demo-driven. Batch 2 of ENF's directive: A3 CAN FD from lanes + A4 the always-on DMM + A5 the CSV logger. 17 new engine checks (8 CAN FD + 5 DMM + 4 logger); mirror_r192.py ran 17/17 before any C# existed, and the CRC-17 arithmetic carries the CANalyzer-verified anchor (ID 0x5AA, 8×0xFF, BRS on → CRC17 0x6BD over 98 stuffed bits + the count field).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2228/0**" (17 new checks — 8 CAN FD + 5 DMM + 4 logger) |
+| 2 | **View** menu → **Logic Analyzer — 16 lanes…** → **Source:** = **"CAN FD demo (BRS 125k→500k, 12 bytes, D0)"** → **Capture** | The capture lands and the decoder combo flips to **"CAN FD"** on its own; the options panel shows **arb:** `125000` + **data:** `500000` (the two-rate panel — the serial baud box stays collapsed); the lane strip shows the frame visibly CHANGE DENSITY at the BRS hop (8-sample arb bits → 2-sample data bits) |
+| 3 | Press **Decode** | EXACTLY one row: `CAN FD 0x123 std · 12 data bytes (00 00 00 00 FF FF FF FF 55 AA 00 FF) · BRS 125k→500k · ESI error-active · stuff 14 · CRC17 OK · ACK` — and an amber `CANFD` band on D0 spanning the frame (SOF to the last EOF bit) |
+| 4 | Options panel, **data:** = `fast` → **Decode** | `Decode: CAN FD option 'databitrate' must be a positive whole number, got 'fast'.` — nothing crashes |
+| 5 | Options panel, **arb:** = `500000`, **data:** = `125000` → **Decode** | `Decode: CAN FD data bit rate 125000 must be at least the arbitration bit rate 500000.` |
+| 6 | Restore `125000`/`500000` → **Source:** = **"CAN demo (frame 0x123, 8 bytes, D0)"** → **Capture** → **Decode** | The FD decoder refuses the CLASSIC frame honestly: `CAN FD decoder: the FDF bit is dominant - a classic CAN frame, decode it with the CAN decoder` (an ERR band, no invented row) |
+| 7 | Close the Logic Analyzer → **View** menu → **Oscilloscope — 4CH…** → run the demo sine (CH1) → move the A/B cursors over a few cycles | The **DMM + LOGGER** panel (below STATISTICS): the channel combo defaults **CH1**, the gate line names the A/B span, and the meter reads Vdc `2.5000` · Vac `0.7071` · Vrms `2.5981` · Vpp ≈ `2.0000` · f ≈ the demo frequency · edges + rate (the true AC RMS — never the sine-assumption Vpp/(2√2)) |
+| 8 | **channel:** = a channel with no window (or collapse the gate to nothing) | The meter reads `—` honestly (no window in the gate = no invented reading) |
+| 9 | DMM panel: pick a log path with **...** → **cap MB:** `10` → **Start** | The button flips to **Stop**, the status line counts up `logging — N rows, X KiB in <path>` at one row per second |
+| 10 | Wait ~5 s → **Stop** | The status reads `stopped — N rows in 1 file (<path>)`; the CSV on disk opens clean in a spreadsheet: header `timestamp_utc,vdc,vac,vrms,vpp,freq,edges` + one row per second, every timestamp UTC `...Z` (UTF-8 BOM) |
+| 11 | **Start** again → close the Oscilloscope window with the logger RUNNING | Nothing hangs; the file on disk ends cleanly on a row boundary (the per-row flush — a logger never loses its tail) |
+
+## Previous card — R191 (batch 1 of the scan harvest — FRA/Bode + the measurement trend)
 
 Prereq: none — both windows are demo-driven. ENF's batching directive: the Tier-A harvest lands in multi-item batches, each followed by this joint manual test. Batch 1 = the #1 gap (FRA/Bode) + the trend (A2 narrowed: the histograms were already R168's). 13 new engine checks; mirror_r191.py ran 12/12 before any C# existed.
 

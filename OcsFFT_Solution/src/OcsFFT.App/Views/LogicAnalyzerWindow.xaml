@@ -46,6 +46,7 @@
                         <ComboBoxItem Content="NEC-IR demo (button + repeats + extended, D0)" />
                         <ComboBoxItem Content="DMX512 demo (SC + 8-slot chase, D0)" />
                         <ComboBoxItem Content="JTAG demo (IR 0x02, then a 32-bit DR, TCK D0)" />
+                        <ComboBoxItem Content="CAN FD demo (BRS 125k→500k, 12 bytes, D0)" />
                     </ComboBox>
 
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="14,0,6,0" />
@@ -216,6 +217,20 @@
                 <StackPanel x:Name="JtagOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
                     <TextBlock Text="TCK = lane · TMS/TDI/TDO = +1/+2/+3 (the 16-state TAP walk; a capture mid-stream resyncs on 5×TMS=1)" VerticalAlignment="Center"
                                FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <!-- R192: CAN FD's two rates — the arbitration rate (the baud
+                     box's CAN twin) and the data rate the BRS bit switches
+                     to. FDF dominant = a classic frame: the decoder says so
+                     and points at the CAN decoder. -->
+                <StackPanel x:Name="CanFdOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="arb:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBox x:Name="FdArbBox" MinWidth="72" Text="125000" VerticalAlignment="Center"
+                             ToolTip="The arbitration-phase bit rate (SOF..BRS). Together with the capture rate it must give at least 2 samples per bit." />
+                    <TextBlock Text="data:" VerticalAlignment="Center" Margin="8,0,6,0" />
+                    <TextBox x:Name="FdDataBox" MinWidth="72" Text="500000" VerticalAlignment="Center"
+                             ToolTip="The data-phase bit rate after the BRS bit (ESI..CRC). Must be at least the arbitration rate and give at least 2 samples per bit at the capture rate." />
+                    <TextBlock Text="CAN FD = lane (FDF dominant = a classic frame → the CAN decoder)" VerticalAlignment="Center"
+                               Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
 
                 <!-- R80 (stage 7.4): search/filter + export + table<->chart sync.

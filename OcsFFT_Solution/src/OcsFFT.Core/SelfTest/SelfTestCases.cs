@@ -23144,4 +23144,723 @@ steps:
         }
     }
 
+    /// <summary>
+    /// R192 (batch 2, gap A3): CAN FD FROM LANES — the wire decoder.
+    /// The goldens are mirror_r192.py's F pins (17/17 before any C#),
+    /// and the CRC-17 arithmetic carries an INDEPENDENT authority: the
+    /// CANalyzer-verified worked example (StackExchange 76852533).
+    /// </summary>
+    internal static class CanFdWireDecoderTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("CAN FD from lanes (R192)");
+
+            const double fs = 1000000.0;
+            const long arb = 125000;
+            const long dataRate = 500000;
+
+            // ---- the CANalyzer anchor ------------------------------------
+            List<int> anchorFields = FdFields(0x5AA, false, 8,
+                Repeat(0xFF, 8), true, false);
+            var anchorPositions = new List<int>();
+            var anchorFieldAt = new List<int>();
+            List<int> anchorStuffed = FdStuff(anchorFields, anchorPositions,
+                anchorFieldAt);
+            int gray = CanFdWire.Gray3(anchorPositions.Count % 8);
+            var anchorCount = new List<int>
+            {
+                (gray >> 2) & 1, (gray >> 1) & 1, gray & 1,
+                CanFdWire.Parity3(gray)
+            };
+            SelfTest.Check(anchorStuffed.Count == 98
+                && anchorPositions.Count == 12
+                && anchorPositions[0] == 27 && anchorPositions[11] == 93
+                && anchorCount[0] == 1 && anchorCount[1] == 1
+                && anchorCount[2] == 0 && anchorCount[3] == 0
+                && CanFdWire.Crc17(Concat(anchorStuffed, anchorCount)) == 0x6BD,
+                "fd the CANalyzer anchor: 98 stuffed bits, 12 stuffs at "
+                + "27..93, count field 1100, CRC17 0x6BD (an independent "
+                + "authority over our own arithmetic)");
+
+            // ---- the golden FD frame --------------------------------------
+            var goldenData = new int[]
+            {
+                0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
+                0x55, 0xAA, 0x00, 0xFF
+            };
+            FdWire golden = FdWireBits(0x123, false, 9, goldenData, true, false);
+            uint[] goldenLevels = FdLevels(new[] { golden });
+            var decoder = new CanFdWireDecoder();
+            DecoderResult goldenResult = decoder.Decode(
+                new LogicCapture(goldenLevels, fs, 16), FdConfig(arb, dataRate));
+            SelfTest.Check(goldenResult.Error == null
+                && goldenResult.Rows.Count == 1
+                && goldenResult.Rows[0].Kind == "canfd"
+                && goldenResult.Rows[0].Text == FdRow(0x123, false, goldenData,
+                    true, false, golden.StuffCount, golden.CrcName, arb, dataRate),
+                "fd the golden frame: DLC 9 -> 12 bytes, BRS 125k->500k, the "
+                + "stuff count and the CRC in the row",
+                goldenResult.Error ?? (goldenResult.Rows.Count > 0
+                    ? goldenResult.Rows[0].Text : "no rows"));
+            SelfTest.Check(goldenResult.Rows[0].StartSeconds == 100e-6
+                && Math.Abs(goldenResult.Rows[0].EndSeconds
+                    - (goldenLevels.Length - 100) / fs) < 1e-12,
+                "fd the golden frame: the span runs from the SOF (100 us in) "
+                + "to the last EOF bit");
+
+            // ---- the DLC catalogue + the CRC-21 path ----------------------
+            bool mappingOk = true;
+            int[] wantLengths = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24,
+                32, 48, 64 };
+            for (int dlc = 0; dlc <= 15; dlc++)
+            {
+                if (CanFdWire.DataLengthOf(dlc) != wantLengths[dlc])
+                {
+                    mappingOk = false;
+                }
+            }
+            var bigData = new int[64];
+            for (int i = 0; i < 64; i++) bigData[i] = i;
+            FdWire big = FdWireBits(0x456, false, 15, bigData, true, false);
+            DecoderResult bigResult = decoder.Decode(
+                new LogicCapture(FdLevels(new[] { big }), fs, 16),
+                FdConfig(arb, dataRate));
+            SelfTest.Check(mappingOk
+                && bigResult.Error == null && bigResult.Rows.Count == 1
+                && bigResult.Rows[0].Text == FdRow(0x456, false, bigData,
+                    true, false, big.StuffCount, big.CrcName, arb, dataRate),
+                "fd the DLC catalogue: 9..15 -> 12/16/20/24/32/48/64, the "
+                + "64-byte frame round-trips on the CRC-21 path",
+                bigResult.Error ?? (bigResult.Rows.Count > 0
+                    ? bigResult.Rows[0].Text : "no rows"));
+
+            // ---- BRS off ---------------------------------------------------
+            FdWire noSwitch = FdWireBits(0x123, false, 9, goldenData,
+                false, false);
+            DecoderResult noSwitchResult = decoder.Decode(
+                new LogicCapture(FdLevels(new[] { noSwitch }), fs, 16),
+                FdConfig(arb, arb));
+            SelfTest.Check(noSwitchResult.Error == null
+                && noSwitchResult.Rows.Count == 1
+                && noSwitchResult.Rows[0].Text == FdRow(0x123, false,
+                    goldenData, false, false, noSwitch.StuffCount,
+                    noSwitch.CrcName, arb, arb),
+                "fd BRS off: an FD frame at one rate decodes with 'BRS off'",
+                noSwitchResult.Error ?? (noSwitchResult.Rows.Count > 0
+                    ? noSwitchResult.Rows[0].Text : "no rows"));
+
+            // ---- extended + ESI error-passive ------------------------------
+            var extData = new int[] { 0xDE, 0xAD, 0x01 };
+            FdWire ext = FdWireBits(0x1ABCDE, true, 3, extData, true, true);
+            DecoderResult extResult = decoder.Decode(
+                new LogicCapture(FdLevels(new[] { ext }), fs, 16),
+                FdConfig(arb, dataRate));
+            SelfTest.Check(extResult.Error == null && extResult.Rows.Count == 1
+                && extResult.Rows[0].Text == FdRow(0x1ABCDE, true, extData,
+                    true, true, ext.StuffCount, ext.CrcName, arb, dataRate),
+                "fd the extended id (0x1ABCDE) + ESI error-passive round-trip",
+                extResult.Error ?? (extResult.Rows.Count > 0
+                    ? extResult.Rows[0].Text : "no rows"));
+
+            // ---- the honest failures + the resync --------------------------
+            List<int> classicFields = new List<int> { 0 };
+            AppendBits(classicFields, 0x123, 11);
+            classicFields.Add(0);       // RTR
+            classicFields.Add(0);       // IDE
+            classicFields.Add(0);       // r0
+            AppendBits(classicFields, 8, 4);
+            for (int i = 0; i < 8; i++) AppendBits(classicFields, 0x00, 8);
+            var classicPositions = new List<int>();
+            var classicFieldAt = new List<int>();
+            List<int> classicStuffed = FdStuff(classicFields, classicPositions,
+                classicFieldAt);
+            var classicLevels = new List<int>();
+            for (int i = 0; i < 100; i++) classicLevels.Add(1);
+            foreach (int bit in classicStuffed)
+            {
+                for (int s = 0; s < 8; s++) classicLevels.Add(bit);
+            }
+            for (int i = 0; i < 100; i++) classicLevels.Add(1);
+            DecoderResult classicResult = decoder.Decode(
+                new LogicCapture(ToWords(classicLevels), fs, 16),
+                FdConfig(arb, dataRate));
+
+            FdWire okFrame = FdWireBits(0x200, false, 2,
+                new int[] { 0x11, 0x22 }, true, false);
+            FdWire badCount = FlipBit(okFrame, okFrame.DataBits);
+            FdWire badCrc = FlipBit(okFrame, okFrame.Bits.Count - 11);
+            FdWire noAck = FlipBit(okFrame, okFrame.Bits.Count - 9);
+            DecoderResult badCountResult = decoder.Decode(
+                new LogicCapture(FdLevels(new[] { badCount }), fs, 16),
+                FdConfig(arb, dataRate));
+            DecoderResult pairResult = decoder.Decode(
+                new LogicCapture(FdLevels(new FdWire[] { badCrc, okFrame }),
+                    fs, 16),
+                FdConfig(arb, dataRate));
+            DecoderResult noAckResult = decoder.Decode(
+                new LogicCapture(FdLevels(new[] { noAck }), fs, 16),
+                FdConfig(arb, dataRate));
+            SelfTest.Check(classicResult.Error == null
+                && classicResult.Rows.Count == 1
+                && classicResult.Rows[0].Kind == "error"
+                && classicResult.Rows[0].Text == "CAN FD decoder: the FDF bit "
+                    + "is dominant - a classic CAN frame, decode it with the "
+                    + "CAN decoder"
+                && badCountResult.Rows.Count == 1
+                && badCountResult.Rows[0].Text.StartsWith("CAN FD stuff count "
+                    + "mismatch (want ", StringComparison.Ordinal)
+                && pairResult.Rows.Count == 2
+                && pairResult.Rows[0].Kind == "error"
+                && pairResult.Rows[0].Text.StartsWith("CAN FD CRC17 error",
+                    StringComparison.Ordinal)
+                && pairResult.Rows[1].Kind == "canfd"
+                && noAckResult.Rows.Count == 1
+                && noAckResult.Rows[0].Text == "CAN FD ACK error - the slot "
+                    + "stayed recessive (nobody acknowledged)",
+                "fd the honest failures: the classic frame is refused with "
+                + "the CAN decoder pointer, a corrupted count and CRC are "
+                + "error rows, the frame after the CRC error still decodes "
+                + "(resync), a silent ACK slot is a loud error",
+                classicResult.Error ?? classicResult.Rows.Count
+                    + " rows; " + (classicResult.Rows.Count > 0
+                    ? classicResult.Rows[0].Text : ""));
+
+            // ---- the config refusals ---------------------------------------
+            var badOption = new DecoderConfig();
+            badOption.MapPin(CanFdWireDecoder.RxPin, 0);
+            badOption.SetOption(CanFdWireDecoder.BitrateOption, "125000");
+            badOption.SetOption(CanFdWireDecoder.DataBitrateOption, "fast");
+            DecoderResult badOptionResult = decoder.Decode(
+                new LogicCapture(goldenLevels, fs, 16), badOption);
+            var tooFast = new DecoderConfig();
+            tooFast.MapPin(CanFdWireDecoder.RxPin, 0);
+            tooFast.SetOption(CanFdWireDecoder.BitrateOption, "125000");
+            tooFast.SetOption(CanFdWireDecoder.DataBitrateOption, "900000");
+            DecoderResult tooFastResult = decoder.Decode(
+                new LogicCapture(goldenLevels, fs, 16), tooFast);
+            var inverted = new DecoderConfig();
+            inverted.MapPin(CanFdWireDecoder.RxPin, 0);
+            inverted.SetOption(CanFdWireDecoder.BitrateOption, "500000");
+            inverted.SetOption(CanFdWireDecoder.DataBitrateOption, "125000");
+            DecoderResult invertedResult = decoder.Decode(
+                new LogicCapture(goldenLevels, fs, 16), inverted);
+            bool dlcRefusal = false;
+            try
+            {
+                CanFdWire.DataLengthOf(16);
+            }
+            catch (ArgumentException)
+            {
+                dlcRefusal = true;
+            }
+            SelfTest.Check(badOptionResult.Error == "CAN FD option "
+                    + "'databitrate' must be a positive whole number, got "
+                    + "'fast'."
+                && tooFastResult.Error == "CAN FD data bit rate 900000 needs "
+                    + "at least 2 samples per bit at the capture rate (got "
+                    + "1.11)."
+                && invertedResult.Error == "CAN FD data bit rate 125000 must "
+                    + "be at least the arbitration bit rate 500000."
+                && dlcRefusal,
+                "fd the config refusals: a garbage data rate, an unsampleable "
+                + "data rate, an inverted rate pair, a DLC out of range");
+        }
+
+        private sealed class FdWire
+        {
+            public List<int> Bits = new List<int>();
+            public List<bool> DataPhase = new List<bool>();
+            public int StuffCount;
+            public string CrcName;
+            /// <summary>The wire index where the CRC field (count bits)
+            /// starts — the corruption anchor.</summary>
+            public int DataBits;
+        }
+
+        private static int[] Repeat(int value, int count)
+        {
+            var data = new int[count];
+            for (int i = 0; i < count; i++) data[i] = value;
+            return data;
+        }
+
+        private static void AppendBits(List<int> bits, int value, int width)
+        {
+            for (int i = width - 1; i >= 0; i--)
+            {
+                bits.Add((value >> i) & 1);
+            }
+        }
+
+        private static List<int> FdFields(int id, bool ext, int dlc,
+            int[] data, bool brs, bool esi)
+        {
+            var bits = new List<int> { 0 };                        // SOF
+            if (ext)
+            {
+                AppendBits(bits, id >> 18, 11);
+                bits.Add(1);                                       // SRR
+                bits.Add(1);                                       // IDE
+                AppendBits(bits, id & 0x3FFFF, 18);
+                bits.Add(0);                                       // RRS
+                bits.Add(0);                                       // r1
+            }
+            else
+            {
+                AppendBits(bits, id, 11);
+                bits.Add(0);                                       // RRS
+                bits.Add(0);                                       // IDE
+            }
+            bits.Add(1);                                           // FDF
+            bits.Add(0);                                           // res
+            bits.Add(brs ? 1 : 0);
+            bits.Add(esi ? 1 : 0);
+            AppendBits(bits, dlc, 4);
+            foreach (int value in data) AppendBits(bits, value, 8);
+            return bits;
+        }
+
+        private static List<int> FdStuff(List<int> fields,
+            List<int> positions, List<int> fieldAt)
+        {
+            var stuffed = new List<int>();
+            int run = 0;
+            int last = -1;
+            foreach (int bit in fields)
+            {
+                if (run == 5)
+                {
+                    stuffed.Add(1 - last);
+                    positions.Add(stuffed.Count - 1);
+                    run = 0;
+                }
+                fieldAt.Add(stuffed.Count);
+                stuffed.Add(bit);
+                if (bit == last) run++;
+                else { run = 1; last = bit; }
+            }
+            return stuffed;
+        }
+
+        private static FdWire FdWireBits(int id, bool ext, int dlc,
+            int[] data, bool brs, bool esi)
+        {
+            List<int> fields = FdFields(id, ext, dlc, data, brs, esi);
+            var positions = new List<int>();
+            var fieldAt = new List<int>();
+            List<int> stuffed = FdStuff(fields, positions, fieldAt);
+            int head = ext ? 34 : 16;
+            int idxBrs = fieldAt[head];
+            var wire = new FdWire();
+            wire.StuffCount = positions.Count;
+            int gray = CanFdWire.Gray3(positions.Count % 8);
+            var countBits = new List<int>
+            {
+                (gray >> 2) & 1, (gray >> 1) & 1, gray & 1,
+                CanFdWire.Parity3(gray)
+            };
+            int length = CanFdWire.DataLengthOf(dlc);
+            List<int> crcInput = Concat(stuffed, countBits);
+            var crcBits = new List<int>();
+            if (length <= 16)
+            {
+                int value = CanFdWire.Crc17(crcInput);
+                for (int i = 16; i >= 0; i--) crcBits.Add((value >> i) & 1);
+                wire.CrcName = "CRC17";
+            }
+            else
+            {
+                int value = CanFdWire.Crc21(crcInput);
+                for (int i = 20; i >= 0; i--) crcBits.Add((value >> i) & 1);
+                wire.CrcName = "CRC21";
+            }
+            var body = new List<int>();
+            body.AddRange(countBits);
+            body.AddRange(crcBits);
+            for (int i = 0; i < body.Count; i++)
+            {
+                wire.Bits.Add(body[i]);
+                wire.DataPhase.Add(brs);
+                if ((i + 1) % 4 == 0 && (i + 1) < body.Count)
+                {
+                    wire.Bits.Add(1 - body[i]);       // the fixed stuff bit
+                    wire.DataPhase.Add(brs);
+                }
+            }
+            // prepend the stuffed SOF..data with the phase tags
+            int tailBits = wire.Bits.Count;
+            for (int i = 0; i < tailBits; i++)
+            {
+                wire.Bits.Insert(0, 0);
+                wire.DataPhase.Insert(0, false);
+            }
+            for (int k = 0; k < stuffed.Count; k++)
+            {
+                wire.Bits[k] = stuffed[k];
+                wire.DataPhase[k] = brs && k > idxBrs;
+            }
+            wire.DataBits = stuffed.Count;
+            // the fixed tail: delimiter, ACK, delimiter, EOF
+            wire.Bits.Add(1); wire.DataPhase.Add(false);
+            wire.Bits.Add(0); wire.DataPhase.Add(false);
+            wire.Bits.Add(1); wire.DataPhase.Add(false);
+            for (int i = 0; i < 7; i++) { wire.Bits.Add(1); wire.DataPhase.Add(false); }
+            return wire;
+        }
+
+        private static FdWire FlipBit(FdWire source, int index)
+        {
+            var copy = new FdWire
+            {
+                StuffCount = source.StuffCount,
+                CrcName = source.CrcName,
+                DataBits = source.DataBits
+            };
+            copy.Bits.AddRange(source.Bits);
+            copy.DataPhase.AddRange(source.DataPhase);
+            copy.Bits[index] = 1 - copy.Bits[index];
+            return copy;
+        }
+
+        /// <summary>Renders frames to lane levels: a 100-sample idle
+        /// lead, 2 idle bit times between frames, a 100-sample tail;
+        /// arbitration bits 8 samples, data bits 2 (1 MS/s, 125k/500k).
+        /// 1 = recessive, 0 = dominant.</summary>
+        private static uint[] FdLevels(FdWire[] frames)
+        {
+            var levels = new List<int>();
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            for (int f = 0; f < frames.Length; f++)
+            {
+                if (f > 0)
+                {
+                    for (int i = 0; i < 16; i++) levels.Add(1);
+                }
+                FdWire frame = frames[f];
+                for (int b = 0; b < frame.Bits.Count; b++)
+                {
+                    int spb = frame.DataPhase[b] ? 2 : 8;
+                    for (int s = 0; s < spb; s++) levels.Add(frame.Bits[b]);
+                }
+            }
+            for (int i = 0; i < 100; i++) levels.Add(1);
+            return ToWords(levels);
+        }
+
+        private static uint[] ToWords(List<int> levels)
+        {
+            var words = new uint[levels.Count];
+            for (int s = 0; s < levels.Count; s++)
+            {
+                words[s] = levels[s] == 1 ? 1u : 0u;
+            }
+            return words;
+        }
+
+        private static List<int> Concat(List<int> a, List<int> b)
+        {
+            var joined = new List<int>(a.Count + b.Count);
+            joined.AddRange(a);
+            joined.AddRange(b);
+            return joined;
+        }
+
+        private static DecoderConfig FdConfig(long arbitration, long dataRate)
+        {
+            var config = new DecoderConfig();
+            config.MapPin(CanFdWireDecoder.RxPin, 0);
+            config.SetOption(CanFdWireDecoder.BitrateOption,
+                arbitration.ToString(CultureInfo.InvariantCulture));
+            config.SetOption(CanFdWireDecoder.DataBitrateOption,
+                dataRate.ToString(CultureInfo.InvariantCulture));
+            return config;
+        }
+
+        private static string FdRow(int id, bool ext, int[] data, bool brs,
+            bool esi, int stuff, string crcName, long arbitration,
+            long dataRate)
+        {
+            string idText = ext
+                ? "0x" + id.ToString("X8", CultureInfo.InvariantCulture) + " ext"
+                : "0x" + id.ToString("X3", CultureInfo.InvariantCulture) + " std";
+            var payload = new System.Text.StringBuilder();
+            if (data.Length == 0)
+            {
+                payload.Append("0 data bytes");
+            }
+            else
+            {
+                payload.Append(data.Length.ToString(
+                    CultureInfo.InvariantCulture)).Append(" data bytes (");
+                for (int i = 0; i < data.Length; i++)
+                {
+                    if (i > 0) payload.Append(' ');
+                    payload.Append(data[i].ToString("X2",
+                        CultureInfo.InvariantCulture));
+                }
+                payload.Append(')');
+            }
+            string rate = brs
+                ? "BRS " + (arbitration / 1000).ToString(
+                    CultureInfo.InvariantCulture) + "k\u2192"
+                    + (dataRate / 1000).ToString(
+                        CultureInfo.InvariantCulture) + "k"
+                : "BRS off";
+            return "CAN FD " + idText + " \u00b7 " + payload + " \u00b7 " + rate
+                + " \u00b7 ESI " + (esi ? "error-passive" : "error-active")
+                + " \u00b7 stuff " + stuff.ToString(
+                    CultureInfo.InvariantCulture)
+                + " \u00b7 " + crcName + " OK \u00b7 ACK";
+        }
+    }
+
+    /// <summary>
+    /// R192 (batch 2, gap A4): THE DMM FACE — the always-on meter.
+    /// The goldens are mirror_r192.py's D pins (computed before any C#).
+    /// </summary>
+    internal static class DmmAnalysisTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The DMM face (R192)");
+
+            // ---- D1: the sine --------------------------------------------
+            var sine = new double[1000];
+            for (int k = 0; k < 1000; k++)
+            {
+                sine[k] = 2.5 + Math.Sin(2.0 * Math.PI * 1000.0 * k / 100000.0
+                    + 0.3);
+            }
+            DmmReading d1 = DmmAnalysis.Analyze(sine, 100000.0);
+            SelfTest.Check(
+                Math.Abs(d1.Vdc - 2.5) < 1e-9
+                && Math.Abs(d1.Vac - 1.0 / Math.Sqrt(2)) < 1e-9
+                && Math.Abs(d1.Vrms - Math.Sqrt(6.75)) < 1e-8
+                && Math.Abs(d1.Vpp - 2.0) < 2e-3
+                && Math.Abs(d1.FrequencyHz - 1000.0) < 1e-9
+                && d1.CounterEdges == 10
+                && Math.Abs(d1.CounterHz - 1000.0) < 1e-9,
+                "dmm the sine: Vdc 2.5, Vac 0.70711 (the true AC RMS), Vrms "
+                + "2.59808, Vpp 2 within the sampled-peak bound, freq 1000, "
+                + "10 counted edges");
+
+            // ---- D2: the square -------------------------------------------
+            var square = new double[4000];
+            for (int k = 0; k < 4000; k++)
+            {
+                square[k] = (k % 4 < 2) ? 1.0 : -1.0;
+            }
+            DmmReading d2 = DmmAnalysis.Analyze(square, 1000.0);
+            SelfTest.Check(
+                Math.Abs(d2.Vdc) < 1e-12
+                && Math.Abs(d2.Vac - 1.0) < 1e-12
+                && Math.Abs(d2.Vrms - 1.0) < 1e-12
+                && d2.CounterEdges == 999
+                && d2.FrequencyHz == 250.0,
+                "dmm the square (250 Hz at 1 kS/s): Vdc 0, Vac = Vrms = 1 "
+                + "(the true-RMS pair), freq exactly 250, 999 edges");
+
+            // ---- D3: DC ----------------------------------------------------
+            DmmReading d3 = DmmAnalysis.Analyze(RepeatD(3.3, 500), 1000.0);
+            SelfTest.Check(
+                Math.Abs(d3.Vac) < 1e-12
+                && Math.Abs(d3.Vdc - 3.3) < 1e-12
+                && Math.Abs(d3.Vrms - 3.3) < 1e-12
+                && double.IsNaN(d3.FrequencyHz)
+                && d3.CounterEdges == 0,
+                "dmm DC 3.3 V: Vac 0 (within float dust), Vdc = Vrms = 3.3, "
+                + "frequency honestly NaN, 0 edges");
+
+            // ---- D4: one edge -----------------------------------------------
+            DmmReading d4 = DmmAnalysis.Analyze(
+                new double[] { 0.0, 0.0, 1.0, 1.0 }, 4.0);
+            SelfTest.Check(double.IsNaN(d4.FrequencyHz) && d4.CounterEdges == 1,
+                "dmm one edge: the frequency stays NaN (< 2 crossings), the "
+                + "counter still counts 1");
+
+            // ---- D5: the refusals --------------------------------------------
+            SelfTest.Check(
+                Refuses(null, 1000.0, "The sample array is null or empty.")
+                && Refuses(new double[0], 1000.0,
+                    "The sample array is null or empty.")
+                && Refuses(new[] { 1.0 }, 0.0,
+                    "The sample rate must be positive.")
+                && Refuses(new[] { 1.0, double.NaN }, 1000.0,
+                    "The samples must be finite."),
+                "dmm the refusals: null/empty, bad rate, non-finite");
+        }
+
+        private static double[] RepeatD(double value, int count)
+        {
+            var data = new double[count];
+            for (int i = 0; i < count; i++) data[i] = value;
+            return data;
+        }
+
+        private static bool Refuses(double[] samples, double fs, string message)
+        {
+            try
+            {
+                DmmAnalysis.Analyze(samples, fs);
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R192 (batch 2, gap A5): THE DISK LOGGER — long-duration CSV
+    /// logging with rotation. The goldens are mirror_r192.py's L pins.
+    /// </summary>
+    internal static class DiskLoggerTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The disk logger (R192)");
+
+            // ---- L1: the round-trip ---------------------------------------
+            string path1 = Path.Combine(Path.GetTempPath(),
+                "enf-r192-log-" + Guid.NewGuid().ToString("N") + ".csv");
+            var logger = new DiskLogger();
+            logger.Start(path1, new[] { "vdc", "vac", "vrms" }, 10.0);
+            logger.Log(new[] { "2.5", "0.7071", "2.5981" });
+            logger.Log(new[] { "0", "1", "1" });
+            logger.Log(new[] { "3.3", "0", "3.3" });
+            logger.Stop();
+            string[] lines = File.ReadAllLines(path1);
+            bool stampsOk = true;
+            foreach (string line in lines)
+            {
+                if (line.StartsWith("timestamp_utc", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                string stamp = line.Split(',')[0];
+                DateTimeOffset parsed;
+                if (!stamp.EndsWith("Z", StringComparison.Ordinal)
+                    || !DateTimeOffset.TryParse(stamp,
+                        CultureInfo.InvariantCulture, DateTimeStyles.None,
+                        out parsed))
+                {
+                    stampsOk = false;
+                }
+            }
+            SelfTest.Check(lines.Length == 4
+                && lines[0] == "timestamp_utc,vdc,vac,vrms"
+                && lines[1].EndsWith(",2.5,0.7071,2.5981",
+                    StringComparison.Ordinal)
+                && lines[2].EndsWith(",0,1,1", StringComparison.Ordinal)
+                && lines[3].EndsWith(",3.3,0,3.3", StringComparison.Ordinal)
+                && stampsOk
+                && logger.RowsWritten == 3 && logger.FilesWritten == 1,
+                "logger the round-trip: the header + 3 rows, every "
+                + "timestamp UTC 'Z' and ISO-parseable, the values verbatim");
+
+            // ---- L2: the rotation ------------------------------------------
+            string path2 = Path.Combine(Path.GetTempPath(),
+                "enf-r192-rot-" + Guid.NewGuid().ToString("N") + ".csv");
+            var rotator = new DiskLogger();
+            rotator.Start(path2, new[] { "a", "b" }, 10000.0 / 1024 / 1024);
+            for (int i = 0; i < 200; i++)
+            {
+                string index = i.ToString(CultureInfo.InvariantCulture);
+                rotator.Log(new[] { index, new string('x', 40) });
+            }
+            rotator.Stop();
+            string rotated = Path.Combine(Path.GetDirectoryName(path2),
+                Path.GetFileNameWithoutExtension(path2) + ".001"
+                + Path.GetExtension(path2));
+            string[] firstFile = File.ReadAllLines(path2);
+            string[] secondFile = File.ReadAllLines(rotated);
+            SelfTest.Check(rotator.FilesWritten == 2
+                && firstFile[0] == "timestamp_utc,a,b"
+                && secondFile[0] == "timestamp_utc,a,b"
+                && firstFile.Length + secondFile.Length == 202
+                && rotator.RowsWritten == 200,
+                "logger the rotation: at the cap the file closes and the "
+                + "next opens as .001 with a fresh header; rows and files "
+                + "counted");
+
+            // ---- L3: the refusals -------------------------------------------
+            bool blankPath = Refuses(delegate { new DiskLogger().Start("",
+                new[] { "a" }, 1.0); }, "The log path must not be blank.");
+            bool noColumns = Refuses(delegate
+            {
+                new DiskLogger().Start(path1, new string[0], 1.0);
+            }, "The log needs at least one column.");
+            bool blankColumn = Refuses(delegate
+            {
+                new DiskLogger().Start(path1, new[] { "a", " " }, 1.0);
+            }, "The column name 'X' must not be blank.");
+            bool badCap = Refuses(delegate
+            {
+                new DiskLogger().Start(path1, new[] { "a" }, 0.0);
+            }, "The maximum file size must be positive.");
+            bool notStartedLog = Refuses(delegate
+            {
+                new DiskLogger().Log(new[] { "1" });
+            }, "The logger is not started.");
+            bool notStartedStop = Refuses(delegate
+            {
+                new DiskLogger().Stop();
+            }, "The logger is not started.");
+            var started = new DiskLogger();
+            started.Start(path1, new[] { "a", "b" }, 1.0);
+            bool doubleStart = Refuses(delegate
+            {
+                started.Start(path1, new[] { "a" }, 1.0);
+            }, "The logger is already started - stop it first.");
+            bool arity = Refuses(delegate
+            {
+                started.Log(new[] { "1" });
+            }, "The row needs 2 value(s), got 1.");
+            started.Stop();
+            SelfTest.Check(blankPath && noColumns && blankColumn && badCap
+                && notStartedLog && notStartedStop && doubleStart && arity,
+                "logger the refusals: blank path, no columns, blank column, "
+                + "bad cap, not started (log + stop), double start, arity");
+
+            // ---- L4: the byte accounting ------------------------------------
+            string path4 = Path.Combine(Path.GetTempPath(),
+                "enf-r192-bytes-" + Guid.NewGuid().ToString("N") + ".csv");
+            var counter = new DiskLogger();
+            counter.Start(path4, new[] { "a" }, 10.0);
+            counter.Log(new[] { "1" });
+            counter.Log(new[] { "2" });
+            long reported = counter.BytesWritten;
+            counter.Stop();
+            SelfTest.Check(reported == new FileInfo(path4).Length
+                && counter.RowsWritten == 2,
+                "logger the byte accounting: BytesWritten equals the file on "
+                + "disk after the flush");
+            try
+            {
+                File.Delete(path1);
+                File.Delete(path2);
+                File.Delete(rotated);
+                File.Delete(path4);
+            }
+            catch (IOException)
+            {
+                // temp cleanup is best-effort; the assertions are done
+            }
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
 }
