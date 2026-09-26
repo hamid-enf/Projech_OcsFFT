@@ -7,8 +7,15 @@
 //   * 16 digital inputs — logic-style capture (an SPI bus needs 4 lines;
 //                         protocol decoding arrives later, logic-analyzer
 //                         style, exactly like the commercial LA tools)
-//   * 16 digital outputs — 0/1 generation with per-line PWM frequency and
-//                         duty, or pattern playback (bitmask bus states)
+//   * 2 analog outputs  — the TWO INDEPENDENT DAC channels of ENF's
+//                         output architecture decision (R212/SL-1): each
+//                         channel generates any signal shape on its own;
+//                         the R165 coherent pair drives them when the
+//                         channels are coupled (one shared phase origin)
+//   * 16 digital outputs — the output latch: every line independently a
+//                         held LATCH level or a PWM train (frequency +
+//                         duty), plus pattern playback (bitmask bus
+//                         states) — see Signals/OutputRack.cs
 //
 // The constants live in Core (not in UI) so every layer — capture pipeline,
 // licence limits, workbench UI, future transport framing — agrees on ONE
@@ -25,6 +32,10 @@ namespace Enf.OcsFFT.Core.Channels
     {
         /// <summary>Analog input channels of the analog oscilloscope.</summary>
         public const int AnalogInputCount = 4;
+
+        /// <summary>The two independent DAC output channels (AO1, AO2) —
+        /// ENF's output architecture decision (R212/SL-1).</summary>
+        public const int AnalogOutputCount = 2;
 
         /// <summary>Digital input lines (logic capture / decoding) — 16, the bench standard.</summary>
         public const int DigitalInputCount = 16;
@@ -45,7 +56,14 @@ namespace Enf.OcsFFT.Core.Channels
             return "CH" + (index + 1);
         }
 
-        /// <summary>D0..D9</summary>
+        /// <summary>AO1..AO2 — the independent DAC outputs.</summary>
+        public static string AnalogOutputName(int index)
+        {
+            CheckIndex(index, AnalogOutputCount, "analog output");
+            return "AO" + (index + 1);
+        }
+
+        /// <summary>D0..D15</summary>
         public static string DigitalInputName(int index)
         {
             CheckIndex(index, DigitalInputCount, "digital input");
@@ -64,6 +82,11 @@ namespace Enf.OcsFFT.Core.Channels
             return index >= 0 && index < AnalogInputCount;
         }
 
+        public static bool IsValidAnalogOutput(int index)
+        {
+            return index >= 0 && index < AnalogOutputCount;
+        }
+
         public static bool IsValidDigitalInput(int index)
         {
             return index >= 0 && index < DigitalInputCount;
@@ -79,6 +102,7 @@ namespace Enf.OcsFFT.Core.Channels
         {
             return AnalogInputCount + " analog in (CH1..CH" + AnalogInputCount + ") · " +
                    DigitalInputCount + " digital in (D0..D" + (DigitalInputCount - 1) + ") · " +
+                   AnalogOutputCount + " analog out (AO1..AO" + AnalogOutputCount + ") · " +
                    DigitalOutputCount + " digital out (OUT0..OUT" + (DigitalOutputCount - 1) + ")";
         }
 

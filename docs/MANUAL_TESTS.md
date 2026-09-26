@@ -13,7 +13,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R208 (the small-window polish — the LAST software-side item) — the OVERALL-TEST style
+## Current card — SL-1 / R212 (the Signal Lab epoch opens — the output architecture) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. R212 delivers the epoch's foundation — ENF's output architecture: **2 independent analog DAC channels (AO1/AO2, now named in the ChannelCatalog)** + **the 16-line digital output rack** (`Core/Signals/OutputRack.cs` — every line independently LATCH (a held 0/1) or PWM (frequency + duty), packed one uint word per sample, bit k = line k, the same words the LA side reads). Mirror-first: `tools/mirrors/mirror_r212.py` **16/16 BEFORE the C# existed**. The Signal Lab gains the DIGITAL OUTPUTS panel: a collapsed Expander (LAW-C3), 16 line-cards in a 2-column scrollable grid (LAW-C4), each card = mode combo + latch toggle or freq/duty boxes + a live LED. During Play the rack streams beside the analog channels and the LEDs follow the generated words — the DIGITAL SIMULATION of the output latch (LAW-T provenance, declared). +17 checks (census-verified 17); expected **2393/0**.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… | `Failed: 0` → reply "green 2393/0" |
+| 2 | Workbench → Signal Lab | the window opens; DIGITAL OUTPUTS sits collapsed under the signal definition |
+| 3 | Expand DIGITAL OUTPUTS | 16 line-cards (D0..D15, two columns, the panel scrolls); every card starts Latch, LEDs gray |
+| 4 | Set D0 = PWM (250 Hz, 25%), D1 = Latch + High, D5 = PWM (1000 Hz, 50%) | the mode switch swaps the controls (latch toggle <-> freq/duty boxes) |
+| 5 | Build any signal (e.g. the 1 kHz preset) → **Play** | RackStatus: "16-line rack streaming @ … Hz"; D1's LED stays green; the PWM lines' LEDs toggle/flicker; the analog preview streams as before |
+| 6 | **Stop** | "rack stopped - the LEDs hold the last word."; the LEDs freeze |
+| 7 | Narrow the window with the panel open | the rack panel scrolls (MaxHeight 230) — the chart keeps its space, nothing is pushed away |
+
+If every row matches, reply "card SL-1 OK"; otherwise the row number + what you saw.
+
+## Previous card — R208 (the small-window polish — the LAST software-side item) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. R208 closes the R184 scan's last open row: the responsive small-window polish. The new informational audit `tools/wrap_audit.py` (NOT a static gate — width estimates are heuristics) found 14 estimated overflow rows; after excluding the 4 host-sized UserControls the real offenders were five windows. Two fix classes: (1) nine dense option rows → **WrapPanel** (the house pattern — the row flows horizontally when wide, wraps when narrow; nothing shrinks); (2) THREE long hint texts TRAPPED inside horizontal rows (the wrap trap: a TextBlock in a horizontal stack gets infinite width and never wraps — one pushed its row ~2100 px) pulled OUT to their own full-width wrapping lines. Final audit: **0 overflowing rows in 29 windows**. No code-behind change, no check change (suite stays 2376).
 

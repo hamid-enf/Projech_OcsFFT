@@ -1,9 +1,9 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / DigitalGenerators.cs
 // ---------------------------------------------------------------------------
-// Digital-side sources for the 10 output lines (and digital channel
+// Digital-side sources for the 16 output lines (and digital channel
 // testing): PwmGenerator produces a 0/1 train from frequency + duty;
-// PatternGenerator plays back 10-bit bus states (bitmask words).
+// PatternGenerator plays back 16-bit bus states (bitmask words).
 //
 // House rules as everywhere in Signals/: deterministic, chunk-continuous,
 // honest exhaustion (no padded or invented levels — everything is real).
@@ -79,7 +79,7 @@ namespace Enf.OcsFFT.Core.Signals
     }
 
     /// <summary>
-    /// Playback of 10-bit bus states (one uint per sample step, bits = line
+    /// Playback of 16-bit bus states (one uint per sample step, bits = line
     /// levels). This is the pattern player for digital outputs and the
     /// replay source for captured digital buses. The table is defensively
     /// copied; when not looping and the table is exhausted, Generate returns

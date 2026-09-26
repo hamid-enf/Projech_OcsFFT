@@ -240,6 +240,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The PSK/APSK modulation families (R205)", PskApskTests.Run);
             RunCase("The run-until campaign engine (R206)", RunUntilTests.Run);
             RunCase("The mask run-until campaign (R207)", MaskRunCampaignTests.Run);
+            RunCase("The output rack (R212/SL-1)", OutputRackTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

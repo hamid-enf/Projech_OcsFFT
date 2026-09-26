@@ -27102,4 +27102,195 @@ steps:
             }
         }
     }
+
+    // ------------------------------------------------------------------
+    // R212 (SL-1): the OUTPUT RACK — the 16 digital output lines of the
+    // output architecture (each LATCH or PWM), packed one uint word per
+    // sample (bit k = line k).  LAW-T provenance: DIGITAL-SIM — every
+    // fixture is a declared, deterministic simulation of the output
+    // latch; the twin is tools/mirrors/mirror_r212.py (16/16 BEFORE the
+    // C# existed).  The catalog checks pin the TWO independent analog
+    // outputs (AO1/AO2) the same round added.
+    // ------------------------------------------------------------------
+    internal static class OutputRackTests
+    {
+        public static void Run()
+        {
+            // --- the catalog: the output architecture is now named.
+            SelfTest.Check(ChannelCatalog.AnalogOutputCount == 2,
+                "two independent analog outputs (the DAC pair)");
+            SelfTest.Check(
+                ChannelCatalog.AnalogOutputName(0) == "AO1" &&
+                ChannelCatalog.AnalogOutputName(1) == "AO2",
+                "analog output names are AO1/AO2");
+            SelfTest.Check(
+                ChannelCatalog.IsValidAnalogOutput(1) &&
+                !ChannelCatalog.IsValidAnalogOutput(2) &&
+                !ChannelCatalog.IsValidAnalogOutput(-1),
+                "analog output index bounds");
+            SelfTest.Check(ChannelCatalog.Describe().Contains("2 analog out"),
+                "describe names the analog outputs");
+
+            // --- the default rack: all-latch-0 words.
+            var rack = new OutputRack(1000, OutputRack.DefaultConfigs());
+            uint[] words = rack.GenerateWords(10);
+            bool zero = words.Length == 10;
+            foreach (uint w in words) { if (w != 0) zero = false; }
+            SelfTest.Check(zero, "default all-latch words are zero");
+
+            // --- a latch map {0, 3, 15} holds 0x8009 forever.
+            var cfg = OutputRack.DefaultConfigs();
+            cfg[0].LatchLevel = true;
+            cfg[3].LatchLevel = true;
+            cfg[15].LatchLevel = true;
+            rack = new OutputRack(1000, cfg);
+            words = rack.GenerateWords(6);
+            bool map = true;
+            foreach (uint w in words) { if (w != 0x8009) map = false; }
+            SelfTest.Check(map, "latch map 0/3/15 -> 0x8009 every word");
+
+            // --- PWM line 0: the exact 1,0,0,0 train, packed to bits.
+            cfg = OutputRack.DefaultConfigs();
+            cfg[0].Mode = OutputLineMode.Pwm;
+            cfg[0].FrequencyHz = 250;
+            cfg[0].Duty = 0.25;
+            rack = new OutputRack(1000, cfg);
+            words = rack.GenerateWords(8);
+            SelfTest.Check(words[0] == 1 && words[1] == 0 && words[2] == 0 &&
+                words[3] == 0 && words[4] == 1,
+                "pwm line0 train packs to bits");
+
+            // --- the same PWM on line 5 lands in bit 5.
+            cfg = OutputRack.DefaultConfigs();
+            cfg[5].Mode = OutputLineMode.Pwm;
+            cfg[5].FrequencyHz = 250;
+            cfg[5].Duty = 0.25;
+            rack = new OutputRack(1000, cfg);
+            words = rack.GenerateWords(8);
+            SelfTest.Check(words[0] == 0x20 && words[1] == 0 && words[4] == 0x20,
+                "pwm line5 -> 0x0020/0x0000 words");
+
+            // --- mixed: latch 2+15 high, PWM line 7.
+            cfg = OutputRack.DefaultConfigs();
+            cfg[2].LatchLevel = true;
+            cfg[15].LatchLevel = true;
+            cfg[7].Mode = OutputLineMode.Pwm;
+            cfg[7].FrequencyHz = 250;
+            cfg[7].Duty = 0.25;
+            rack = new OutputRack(1000, cfg);
+            words = rack.GenerateWords(8);
+            SelfTest.Check(words[0] == 0x8084 && words[1] == 0x8004 &&
+                words[4] == 0x8084,
+                "mixed latch+pwm word composition");
+
+            // --- chunk continuity: 10 x 100 == 1 x 1000, word-exact.
+            cfg = OutputRack.DefaultConfigs();
+            cfg[1].Mode = OutputLineMode.Pwm;
+            cfg[1].FrequencyHz = 123;
+            cfg[1].Duty = 0.37;
+            cfg[9].LatchLevel = true;
+            var wholeRack = new OutputRack(48000, cfg);
+            uint[] whole = wholeRack.GenerateWords(1000);
+            var partRack = new OutputRack(48000, cfg);
+            bool same = true;
+            for (int c = 0; c < 10; c++)
+            {
+                uint[] part = partRack.GenerateWords(100);
+                for (int i = 0; i < 100; i++)
+                {
+                    if (part[i] != whole[c * 100 + i]) same = false;
+                }
+            }
+            SelfTest.Check(same, "chunk-continuous words");
+
+            // --- 50% duty at 10 kHz: exactly 5000 high words.
+            cfg = OutputRack.DefaultConfigs();
+            cfg[0].Mode = OutputLineMode.Pwm;
+            cfg[0].FrequencyHz = 100;
+            cfg[0].Duty = 0.5;
+            rack = new OutputRack(10000, cfg);
+            words = rack.GenerateWords(10000);
+            int high = 0;
+            foreach (uint w in words) { if ((w & 1) == 1) high++; }
+            SelfTest.CheckEqual(5000, high, "pwm 50% duty exact high count");
+
+            // --- Reset restores the fresh train.
+            cfg = OutputRack.DefaultConfigs();
+            cfg[4].Mode = OutputLineMode.Pwm;
+            cfg[4].FrequencyHz = 250;
+            cfg[4].Duty = 0.25;
+            rack = new OutputRack(1000, cfg);
+            rack.GenerateWords(700);
+            rack.Reset();
+            var fresh = new OutputRack(1000, cfg);
+            uint[] a = rack.GenerateWords(8);
+            uint[] b = fresh.GenerateWords(8);
+            bool eq = a.Length == 8 && b.Length == 8;
+            for (int i = 0; eq && i < 8; i++) eq = a[i] == b[i];
+            SelfTest.Check(eq, "reset restores the fresh train");
+
+            // --- the rack's own refusals, message-exact.
+            SelfTest.Check(
+                Refuses(delegate { new OutputRack(1000, null); },
+                    "The line configurations must not be null.")
+                && Refuses(delegate { new OutputRack(1000, new OutputLineConfig[15]); },
+                    "The output rack needs exactly 16 line configurations.")
+                && Refuses(delegate { new OutputRack(1000, new OutputLineConfig[17]); },
+                    "The output rack needs exactly 16 line configurations.")
+                && Refuses(delegate { new OutputRack(0, OutputRack.DefaultConfigs()); },
+                    "The rack sample rate must be positive.")
+                && Refuses(delegate
+                    {
+                        var withNull = OutputRack.DefaultConfigs();
+                        withNull[3] = null;
+                        new OutputRack(1000, withNull);
+                    },
+                    "A line configuration must not be null."),
+                "the rack's own refusals, message-exact");
+
+            // --- the inherited PWM guards (type-only, PwmGenerator's contract).
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                var bad = OutputRack.DefaultConfigs();
+                bad[0].Mode = OutputLineMode.Pwm;
+                bad[0].FrequencyHz = 600;
+                bad[0].Duty = 0.5;
+                new OutputRack(1000, bad);
+            }, "pwm above nyquist rejected through the rack");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            {
+                var bad = OutputRack.DefaultConfigs();
+                bad[0].Mode = OutputLineMode.Pwm;
+                bad[0].FrequencyHz = 100;
+                bad[0].Duty = 0;
+                new OutputRack(1000, bad);
+            }, "pwm zero duty rejected through the rack");
+
+            // --- words-emitted accounting + the config defensive copy.
+            rack = new OutputRack(1000, OutputRack.DefaultConfigs());
+            rack.GenerateWords(5);
+            rack.GenerateWords(2);
+            rack.GenerateWords(9);
+            SelfTest.Check(rack.WordsEmitted == 16, "words-emitted accounting");
+            var mine = OutputRack.DefaultConfigs();
+            mine[0].LatchLevel = true;
+            rack = new OutputRack(1000, mine);
+            mine[0].LatchLevel = false;
+            SelfTest.Check(rack.GenerateWords(1)[0] == 1,
+                "config defensive copy (caller mutation blocked)");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
 }

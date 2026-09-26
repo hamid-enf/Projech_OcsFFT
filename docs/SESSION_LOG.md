@@ -3734,6 +3734,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.333 — 2026-09-27 — "the epoch's first stone — and the BOM direction"
+
+**ENF: «اکی با تمرکز بر سیگنال لب شروع کن» → SL-1 (R212), the output architecture round.** The TWELFTH sandbox reset struck before the first command (the tree was back at `adbfd`); the proven fetch+reset recipe restored `f60a820` in one step — zero loss, everything was pushed.
+
+**The round:** mirror-first (`tools/mirrors/mirror_r212.py`, **16/16 on its first run** — the pins written BEFORE any C#: default all-latch words, the 0x8009 latch map, PWM-bit packing, mixed composition, chunk continuity, 50%-duty exact count, Reset, five message-exact refusals + two inherited guards, null-entry, accounting). Then `Core/Signals/OutputRack.cs`: the 16 digital output lines of ENF's architecture (each LATCH or PWM, one uint word per sample, bit k = line k) — PWM DELEGATED to PwmGenerator (one validation), configs defensively cloned, non-positive fs refused even for a silent rack. ChannelCatalog v2: **AnalogOutputCount = 2 (AO1/AO2)** + names/validity/Describe — the two independent DACs are now part of the ONE channel model. UI: the Signal Lab's DIGITAL OUTPUTS panel (collapsed Expander, 16 code-built line-cards, 2-column scrollable grid, per-line mode/latch/PWM controls + live LEDs; the rack streams during Play — the LEDs follow the words, the first LAW-T-declared digital-sim case).
+
+**In-round catches:** (1) comment-rot swept — the catalog said "D0..D9", DigitalGenerators said "10 output lines/10-bit bus", and **DigitalTrigger's refusal message LIED ("10-bit bus 0x3FF") while the code correctly enforces 0xFFFF** — message + comments fixed; (2) a python splice left one extra closing brace in SelfTestCases (caught by the tail assert + brace balance, fixed before anything ran); (3) **THE BOM DISCOVERY — static check #1 REQUIRES UTF-8 BOMs on sources**: my sweep STRIPPED pre-existing BOMs (the memory-rule's direction was backwards for sources) and the battery failed 1/62; the sweep direction is RESTORE (the agent tools eat BOMs; the repo mandates them). The rule is now recorded correctly in ROADMAP.
+
+**Battery:** mirror_r212 **16/16** · static_checks **62/62** (after the BOM fix; baseline before changes was also 62/62 — the battery takes ~6 min in this sandbox, patience not timeout) · struct_scan 259 balanced · wrap_audit 0 rows · census **+17** (4 catalog + 13 rack; the raw git-diff count, not a head number). Expected **2393/0**. Card SL-1 written (7 steps incl. the LAW-C3/C4 narrow-window row).
+
+**Next session should**
+1. ENF: rebuild → "green **2393/0**" → the SL-1 card (the LEDs during Play are the visible proof).
+2. SL-2 — speaker playback (the per-channel checkbox, in-box audio, no NuGet) per the SL queue.
+
+---
+
 ## Session 3.332 — 2026-09-26 — "the constitution — the section-by-section era opens"
 
 **ENF's roadmap reset (a long directive):** (1) every capability lives ONLY on incoming-analog / incoming-digital / self-generated data — nothing else; tests likewise on audited simulated data (a NEW test roadmap: all tests redone from scratch under this audit — simulated Ethernet-class inputs included, same analysis, simulated data); (2) ALL charts need standard units + manual unit choice + auto unit-switch on zoom, X/Y zoom control (the scope's V/div & t/div pattern), collapsible option panels so charts keep their space, multi-row panel layouts (the scope's single-row TRIGGER section named as the offender), semi-hideable overlays, and MASK/MARKER LABEL COLLISION fixed (FFT Analyzer texts unreadable); (3) the app must never freeze/crash — infinite-loop avoidance, error sensitivity, no RAM/CPU limits (free processing/storage; must run well on a decent target); (4) spacing review for crowded texts/buttons; (5) the OUTPUT architecture: 2 independent DAC channels + 16 digital lines (PWM or latch each); (6) **the roadmap is now SECTION-BY-SECTION, starting with SIGNAL LAB to full completion** — research first, then implement item by item, with creativity; speaker playback (checkbox) and an XY view of the generated pair are explicitly wanted; the next section is ENF's call.

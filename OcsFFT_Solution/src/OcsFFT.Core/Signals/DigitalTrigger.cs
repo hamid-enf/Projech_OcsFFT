@@ -17,7 +17,7 @@
 //     (previous word false, current true): consecutive matching words
 //     fire once. A match already true on the first sample never fires
 //     (its entry was not observed) — the same honesty rule as RuntTrigger.
-//   * 10-bit domain: lanes 0..9 (D0..D9), value/mask within 0x3FF —
+//   * 16-bit domain: lanes 0..15 (D0..D15), value/mask within 0xFFFF —
 //     anything wider is rejected with a plain-language error.
 // =====================================================================
 
@@ -121,7 +121,7 @@ namespace Enf.OcsFFT.Core.Signals
             if ((value & ~Channels.ChannelCatalog.DigitalInputMask) != 0
                 || (mask & ~Channels.ChannelCatalog.DigitalInputMask) != 0)
             {
-                throw new ArgumentException("Bus pattern value/mask must stay within the 10-bit bus (0x3FF).");
+                throw new ArgumentException("Bus pattern value/mask must stay within the 16-bit bus (0xFFFF).");
             }
             _value = value;
             _mask = mask;

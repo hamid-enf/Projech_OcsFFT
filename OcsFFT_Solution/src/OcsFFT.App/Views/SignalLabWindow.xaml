@@ -656,6 +656,21 @@
                     </StackPanel>
                 </GroupBox>
 
+                <!-- =========== Digital outputs · the 16-line rack (R212/SL-1) =========== -->
+                <Expander x:Name="DigitalRackExpander" Header="DIGITAL OUTPUTS — 16 lines (latch / PWM)"
+                          Margin="0,10,0,0" IsExpanded="False">
+                    <StackPanel Margin="2,6,0,0">
+                        <TextBlock Text="AO1 and AO2 (the two independent DAC channels) carry the analog signal defined above. These 16 lines share the output latch: each line is either a held LATCH level or a PWM train (frequency + duty). During Play the LEDs follow the generated words — the digital simulation of what the latch will carry."
+                                   TextWrapping="Wrap" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                            <UniformGrid x:Name="RackLinesHost" Columns="2" />
+                        </ScrollViewer>
+                        <TextBlock x:Name="RackStatus" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </Expander>
+
                 <TextBlock x:Name="ValidationText" TextWrapping="Wrap" Margin="2,8,0,0" FontSize="11.5" />
 
                 <GroupBox Header="RECORD TO CAPTURE" Margin="0,10,0,0">

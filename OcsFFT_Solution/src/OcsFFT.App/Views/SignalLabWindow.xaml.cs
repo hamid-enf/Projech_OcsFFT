@@ -69,6 +69,13 @@ namespace Enf.OcsFFT.App.Views
         private SignalRecipe _recordedRecipe;
         private CaptureData _loadedCapture;
         private bool _playing;
+        // R212 (SL-1): the 16-line digital output rack (latch / PWM per line).
+        private readonly OutputLineConfig[] _rackConfigs = OutputRack.DefaultConfigs();
+        private OutputRack _playRack;              // streams during Play (digital simulation)
+        private Border[] _rackLeds;                // per-line live level indicators
+        private TextBox[] _rackFreqBoxes;
+        private TextBox[] _rackDutyBoxes;
+        private CheckBox[] _rackLatchToggles;
 
         // Stage 3.8: annotations of the CURRENT capture (recorded or loaded)
         // + which context they belong to. They never leak from one capture
@@ -135,6 +142,8 @@ namespace Enf.OcsFFT.App.Views
                 Interval = TimeSpan.FromMilliseconds(Math.Max(4.0, _profile.FrameIntervalMs))
             };
             _playTimer.Tick += OnPlayTick;
+
+            BuildRackPanel();
 
             Closed += OnWindowClosed;
             UpdateValidation();
@@ -886,6 +895,30 @@ namespace Enf.OcsFFT.App.Views
                 _playSource = SignalFactory.Create(recipe);
                 _playPair = recipe.ChannelB != null ? SignalFactory.CreatePair(recipe) : null;
                 _playPairSum = recipe.ChannelBSumEnabled;
+
+                // R212 (SL-1): the 16-line rack rides the same stream — the
+                // words the output latch will carry (digital simulation).
+                string rackError;
+                if (!TryUpdateRackPwmValues(out rackError))
+                {
+                    MessageBox.Show(this, rackError, "Digital outputs",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                try
+                {
+                    _playRack = new OutputRack(recipe.SampleRateHz, _rackConfigs);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, ex.Message, "Digital outputs",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                RackStatus.Text = "16-line rack streaming @ " +
+                    Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) +
+                    " Hz - the words the output latch will carry.";
+
                 _previewShows = null;
                 PreviewChart.ClearMarkers();
                 PreviewChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
@@ -903,6 +936,15 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_playing) return;
             int pointsPerTick = 2048;
+
+            // R212 (SL-1): the rack streams beside the analog channels —
+            // bounded (16 lines), the LEDs show the LAST word of the tick.
+            if (_playRack != null)
+            {
+                uint[] rackWords = _playRack.GenerateWords(pointsPerTick);
+                if (rackWords.Length > 0) UpdateRackLeds(rackWords[rackWords.Length - 1]);
+            }
+
             if (_playPair != null)
             {
                 // R165 (G9): the coherent pair streams BOTH channels
@@ -934,6 +976,11 @@ namespace Enf.OcsFFT.App.Views
             _playing = false;
             _playSource = null;
             _playPair = null;
+            _playRack = null;
+            if (RackStatus != null)
+            {
+                RackStatus.Text = "rack stopped - the LEDs hold the last word.";
+            }
             PlayButton.Content = "Play";
             LoadPlayButton.Content = "Play as AWG";
             PreviewChart.EndStream();
@@ -1643,5 +1690,146 @@ namespace Enf.OcsFFT.App.Views
             RatePresetCombo.SelectedIndex = -1;
         }
 
+
+        // ------------------------------------------------------------------
+        // R212 (SL-1): the 16-line digital output rack panel. The cards are
+        // code-built (the preset-chip pattern): each line = label + mode
+        // combo + (latch toggle | PWM freq/duty boxes) + a live LED. The
+        // layout is a 2-column UniformGrid inside a MaxHeight ScrollViewer
+        // (LAW-C3/C4: collapsible, multi-row, never one long row), and the
+        // Expander starts collapsed so the chart keeps its space.
+        // ------------------------------------------------------------------
+        private void BuildRackPanel()
+        {
+            int count = _rackConfigs.Length;
+            _rackLeds = new Border[count];
+            _rackFreqBoxes = new TextBox[count];
+            _rackDutyBoxes = new TextBox[count];
+            _rackLatchToggles = new CheckBox[count];
+
+            for (int k = 0; k < count; k++)
+            {
+                int line = k;
+                var card = new Border
+                {
+                    CornerRadius = new CornerRadius(3),
+                    Background = (Brush)FindResource("Brush.Surface"),
+                    BorderBrush = (Brush)FindResource("Brush.Border"),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(6, 4, 6, 4),
+                    Margin = new Thickness(0, 0, 6, 6)
+                };
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+
+                var name = new TextBlock
+                {
+                    Text = "D" + line,
+                    Width = 34,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontSize = 11.5,
+                    Foreground = (Brush)FindResource("Brush.Text")
+                };
+
+                var mode = new ComboBox { Width = 66, SelectedIndex = 0 };
+                mode.Items.Add("Latch");
+                mode.Items.Add("PWM");
+
+                var latchBox = new CheckBox
+                {
+                    Content = "High",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(6, 0, 0, 0)
+                };
+
+                var freqBox = new TextBox { Width = 62, Text = "1000", Margin = new Thickness(6, 0, 0, 0) };
+                var dutyBox = new TextBox { Width = 40, Text = "50", Margin = new Thickness(4, 0, 0, 0) };
+                var dutyLabel = new TextBlock
+                {
+                    Text = "%",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(2, 0, 0, 0),
+                    FontSize = 11
+                };
+                var pwmPanel = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Visibility = Visibility.Collapsed
+                };
+                pwmPanel.Children.Add(freqBox);
+                pwmPanel.Children.Add(dutyBox);
+                pwmPanel.Children.Add(dutyLabel);
+
+                var led = new Border
+                {
+                    Width = 10,
+                    Height = 10,
+                    CornerRadius = new CornerRadius(5),
+                    Background = Brushes.DimGray,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 0, 0),
+                    ToolTip = "The line's level while the rack streams (digital simulation)."
+                };
+
+                mode.SelectionChanged += delegate
+                {
+                    bool pwm = mode.SelectedIndex == 1;
+                    pwmPanel.Visibility = pwm ? Visibility.Visible : Visibility.Collapsed;
+                    latchBox.Visibility = pwm ? Visibility.Collapsed : Visibility.Visible;
+                    _rackConfigs[line].Mode = pwm ? OutputLineMode.Pwm : OutputLineMode.Latch;
+                };
+                latchBox.Checked += delegate { _rackConfigs[line].LatchLevel = true; };
+                latchBox.Unchecked += delegate { _rackConfigs[line].LatchLevel = false; };
+
+                row.Children.Add(name);
+                row.Children.Add(mode);
+                row.Children.Add(latchBox);
+                row.Children.Add(pwmPanel);
+                row.Children.Add(led);
+                card.Child = row;
+                RackLinesHost.Children.Add(card);
+
+                _rackLeds[k] = led;
+                _rackFreqBoxes[k] = freqBox;
+                _rackDutyBoxes[k] = dutyBox;
+                _rackLatchToggles[k] = latchBox;
+            }
+        }
+
+        /// <summary>
+        /// Parse the PWM text boxes into the configs (duty in PERCENT on the
+        /// card; the engine wants the fraction). A non-numeric box refuses
+        /// with the line's name — never a silent default.
+        /// </summary>
+        private bool TryUpdateRackPwmValues(out string error)
+        {
+            for (int k = 0; k < _rackConfigs.Length; k++)
+            {
+                if (_rackConfigs[k].Mode != OutputLineMode.Pwm) continue;
+                double freq, dutyPercent;
+                if (!double.TryParse(_rackFreqBoxes[k].Text, NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out freq)
+                    || !double.TryParse(_rackDutyBoxes[k].Text, NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out dutyPercent))
+                {
+                    error = "Digital output D" + k +
+                        ": frequency and duty must be numbers (duty in percent, e.g. 50).";
+                    return false;
+                }
+                _rackConfigs[k].FrequencyHz = freq;
+                _rackConfigs[k].Duty = dutyPercent / 100.0;
+            }
+            error = null;
+            return true;
+        }
+
+        /// <summary>The LEDs follow the rack's words (bit k = line k).</summary>
+        private void UpdateRackLeds(uint word)
+        {
+            for (int k = 0; k < _rackLeds.Length; k++)
+            {
+                bool high = (word & (1u << k)) != 0;
+                _rackLeds[k].Background = high ? Brushes.LimeGreen : Brushes.DimGray;
+            }
+        }
     }
 }
