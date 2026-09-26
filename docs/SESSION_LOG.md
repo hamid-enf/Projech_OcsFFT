@@ -3734,6 +3734,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.309 — 2026-09-26 — "the strategy turn: complete the features, trust the master test"
+
+**ENF'S DIRECTIVE (standing, this round forward):** focus on COMPLETING the options and fixing the deficiencies; the deep per-section debugging happens LATER, separately; verification rides the MASTER SELF-TEST plus ONE overall pass — not the granular step-by-step cards. The R194-R196 joint-round cards stay on file for that later round.
+
+**The delivery — the scan's B9, the last big Tier-B domain:** `Core/Signals/ModulationMath` (the square-QAM family at unit average power, Gray labels, nearest-ideal slicing, EVM/MER, reference-aided BER — NaN without the known pattern, never blind — and the CCDF tail) · `SetScatterMode` on the chart facade (constellation dots; the verified-API discipline held: the marker property set is documented exact-word in the shipped XML, and the earlier scare — the XML documents only marker METHODS on the surface — resolved by searching the FULL member list: BasePointMarker.Fill/Stroke/StrokeThickness, IPointMarker.Width/Height) · the new Modulation instrument (catalog 28, pin updated): known-pattern demo through a Gaussian channel, constellation + CCDF + error-magnitude charts, all on the R198/R199 epoch standard.
+
+**The mirror earned its keep again:** 17/17, after catching THREE author pin errors before any C# (the 1/√2 vs √0.5 last-bit inequivalence; the 16-QAM index-0 corner is (−3,−3)/√10 not (−1,·); a mislabeled quadrant index) and one dishonest refusal message (the all-zero CCDF stream). And the demo-golden replica caught its own twin bug (raw vs normalized levels in the nearest-level scan — the C# was right, the replica wrong).
+
+**Battery:** mirror_r200 **17/17** · static_checks **61/61** · census **+10** exactly → expected **2300/0**.
+
+**Next session should**
+1. ENF: rebuild → "green **2300/0**" → the R200 overall card (steps 2-4).
+2. Then per the directive: the next feature-completion batch (the epochs decision — licensing/release or transports 2.6 — or the deferred debugging round when ENF calls it).
+
+---
+
 ## Session 3.308 — 2026-09-26 — "the ctor-made chart and the fixed 150 px"
 
 The machine's R199 pass: everything green EXCEPT two items. (1) **The FFT Analyzer threw NullReferenceException at open** — the R199 wiring styled `WaveformChart` right after `InitializeComponent`, but the FFT window's waveform chart is a CTOR-MADE FIELD, not a XAML one (the R79 namescope law: a named chart inside the DetachableHost cannot compile, so `WaveformChart = new SimpleLineChart()` runs LATER in the ctor). The fix moves the waveform's wiring after the creation line; the lesson is in the field's own comment — CHECK WHETHER A CHART IS XAML-NAMED OR CTOR-MADE before wiring it in the header. (2) **The Measurement Suite charts felt vertically cramped** — the wave row was a FIXED 150 px. It now takes 2 shares of the leftover height (histograms keep 1) with a 200 px floor; the trend 170 px. PowerProfiler/MixedSignal/Scalogram/Eye/Spectrogram confirmed green as shipped.

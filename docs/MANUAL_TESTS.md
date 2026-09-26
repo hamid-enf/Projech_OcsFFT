@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R199 (the chart epoch, wave 2 — every remaining chart)
+## Current card — R200 (the scan's B9 — the modulation analyzer) — the OVERALL-TEST style
+
+Per ENF's directive (this round forward): the master self-test + ONE overall pass carry the verification; the deep per-section debugging comes later, separately. R200 delivers the scan's last big Tier-B domain — DIGITAL MODULATION ANALYSIS: `Core/Signals/ModulationMath` (mirror_r200 **17/17** before any C#, and the mirror caught three of its author's own pin errors first), the constellation scatter mode on the chart facade (the verified-API set: BasePointMarker.Fill/Stroke/StrokeThickness, IPointMarker.Width/Height — exact-word matches), and the new **Modulation** instrument (catalog 28): EVM/MER/BER (reference-aided, never blind — NaN without the known pattern), the CCDF power tail, the I/Q constellation, and the per-symbol error magnitude. +10 checks.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → **Run self-test…** | `Failed: 0` → "green **2300/0**" (10 new modulation checks + the catalogue pin now 28) |
+| 2 | **View** → **Modulation — EVM · MER · BER · CCDF…** → **Compute** (QPSK · 2000 symbols · SNR 20) | `EVM 13.748 % (-17.24 dB)   MER 17.31 dB   BER 0 / 4000 bits (none seen)   ·   2000 symbols @ SNR 20 dB (sigma 0.1)` — the constellation: an orange Gaussian cloud on each of the four cyan ideal points; the CCDF curve drops fast (P(>3 dB) = 0 at this SNR); the error-magnitude chart is noise around 0.14 |
+| 3 | **order:** = **16-QAM** · **SNR dB:** = `25` → **Compute** · then **64-QAM** · `30` → **Compute** | 16-QAM: `EVM 7.731 % (-22.24 dB)   MER 22.32 dB   BER 0 / 8000 bits (none seen)` — 16 clouds on the ±1/±3 grid; CCDF(3 dB) ≈ 1.25 % (the higher order, the fatter tail). 64-QAM: `EVM 4.347 % (-27.24 dB)   MER 27.12 dB   BER 0 / 12000 bits (none seen)` — CCDF(3 dB) ≈ 5.9 %. Wheel-zoom the constellation into one ideal point; double-click fits |
+| 4 | **Save CSV…** | `Saved 2000 rows → <path>` — the header `symbol_index,i,q,reference_label,decided_label`, BOM, spreadsheet-clean |
+
+## Previous card — R199 (the chart epoch, wave 2 — every remaining chart)
 
 Prereq: the R198 card green. Wave 2 finishes the epoch: EVERY remaining chart in the app gets titled axes + the mirror-pinned SI ticks, and every line chart that lived on `AutoRange="Always"` gets zoom-that-sticks + the scope's ZoomToolbar. Wired: the FFT Analyzer's spectrum (Hz/dB — its range management stays the window's own) and waveform (sticky) · the Measurement Suite's wave + trend (the trend's Y axis follows the metric: Period (s) / Frequency (Hz) / Duty) · Dashboard (honest "Sample/Level" — its channels are index-spaced) · PowerProfiler (s/A) · MixedSignal (s/V) · ArbWaveEditor + SignalLab previews (s/amplitude) · the heatmap facade gained `SetAxisTicks` (Scalogram, Eye/Jitter, Spectrogram, and the scope's own spectrogram panel). Pure wiring — no new engine checks (suite stays 2290).
 

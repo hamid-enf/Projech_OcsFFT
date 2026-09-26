@@ -986,6 +986,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.FilterDesignerWindow();
                 case WorkbenchInstruments.Correlation:
                     return new Enf.OcsFFT.App.Views.CorrelationWindow();
+                case WorkbenchInstruments.Modulation:
+                    return new Enf.OcsFFT.App.Views.ModulationAnalyzerWindow();
                 case WorkbenchInstruments.Impedance:
                     return new Enf.OcsFFT.App.Views.ImpedanceAnalyzerWindow();
                 case WorkbenchInstruments.Scalogram:
@@ -1234,6 +1236,11 @@ namespace Enf.OcsFFT.App
             // R193 (batch 3 of the scan harvest, gap A8): the correlation
             // view — cross-correlation, coherence, cepstrum.
             ShowInstrument(WorkbenchInstruments.Correlation);
+        }
+
+        private void OnModulation(object sender, RoutedEventArgs e)
+        {
+            ShowInstrument(WorkbenchInstruments.Modulation);
         }
 
         private void OnImpedance(object sender, RoutedEventArgs e)

@@ -23,6 +23,7 @@ using System.Windows.Threading;
 using Enf.OcsFFT.Core.Ui;
 using SciChart.Charting;
 using SciChart.Charting.ChartModifiers;
+using SciChart.Charting.Visuals.PointMarkers;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
@@ -472,6 +473,50 @@ namespace Enf.OcsFFT.Charting.Views
             if (yTitle != null) ya.AxisTitle = yTitle;
             xa.LabelProvider = new EngineeringLabelProvider(xTicks);
             ya.LabelProvider = new EngineeringLabelProvider(yTicks);
+        }
+
+        // R200: the scatter mode's original strokes (per line, cached
+        // on the first switch so SetScatterMode(false) restores them)
+        private readonly Brush[] _scatterOriginalStrokes = new Brush[LineCount];
+
+        /// <summary>R200 (the modulation epoch): switch one line to
+        /// SCATTER mode — the connecting polyline hides and every point
+        /// renders as a 5 px ellipse (the constellation view). The
+        /// marker keeps the line's own colour; passing on=false
+        /// restores the original stroke and removes the marker.
+        /// Verified v8 API: BasePointMarker.Fill/Stroke/StrokeThickness,
+        /// IPointMarker.Width/Height, BaseRenderableSeries.PointMarker,
+        /// EllipsePointMarker (exact-word matches in the shipped XML
+        /// docs — the R198a rule).</summary>
+        public void SetScatterMode(int line, bool on)
+        {
+            CheckLine(line);
+            var series = _lines[line];
+            if (on)
+            {
+                if (_scatterOriginalStrokes[line] == null)
+                {
+                    _scatterOriginalStrokes[line] = series.Stroke;
+                }
+                Brush colour = _scatterOriginalStrokes[line];
+                series.PointMarker = new EllipsePointMarker
+                {
+                    Width = 5,
+                    Height = 5,
+                    Fill = colour,
+                    Stroke = colour,
+                    StrokeThickness = 1
+                };
+                series.Stroke = Brushes.Transparent;
+            }
+            else
+            {
+                series.PointMarker = null;
+                if (_scatterOriginalStrokes[line] != null)
+                {
+                    series.Stroke = _scatterOriginalStrokes[line];
+                }
+            }
         }
 
         /// <summary>When true, the first user zoom input (wheel,

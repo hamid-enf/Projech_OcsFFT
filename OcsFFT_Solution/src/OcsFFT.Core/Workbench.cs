@@ -53,6 +53,8 @@ namespace Enf.OcsFFT.Core
         public const string FilterDesigner = "filter-designer";
         /// <summary>R193 (A8): the correlation / coherence / cepstrum window.</summary>
         public const string Correlation = "correlation";
+        /// <summary>R200 (the scan's B9): the modulation analyzer.</summary>
+        public const string Modulation = "modulation";
         /// <summary>R196 (B2): the impedance / LCR analyzer window.</summary>
         public const string Impedance = "impedance";
         /// <summary>R196 (B4): the Morlet scalogram window.</summary>
@@ -90,6 +92,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(FraBode, "FRA / Bode"),
             new Instrument(FilterDesigner, "Filter Designer"),
             new Instrument(Correlation, "Correlation · Coherence"),
+            new Instrument(Modulation, "Modulation EVM · Constellation"),
             new Instrument(Impedance, "Impedance / LCR"),
             new Instrument(Scalogram, "Morlet Scalogram"),
             new Instrument(LogicAnalyzer, "Logic Analyzer"),

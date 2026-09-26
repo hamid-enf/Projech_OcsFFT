@@ -3097,7 +3097,7 @@ namespace Enf.OcsFFT.Core
             // which fired on R183's catalogue addition, and again on R191's:
             // the grower forgot the grep and the machine caught it; static
             // check #56 now syncs the pin to Workbench.cs automatically).
-            SelfTest.CheckEqual(27, WorkbenchInstruments.All.Length, "instrument catalogue has 27 entries");
+            SelfTest.CheckEqual(28, WorkbenchInstruments.All.Length, "instrument catalogue has 28 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -25656,5 +25656,129 @@ steps:
                 "the plain ticks: dB, degrees, samples - trimmed, never a bare 0 for a small value");
         }
     }
+    // R200 (the scan's B9): the digital-modulation engine. The pins are
+    // mirror_r200.py's 17 verbatim (17/17 green before this class
+    // existed) - the ideal square-QAM grids at unit average power, the
+    // Gray labels, the nearest-point decisions, the EVM/MER/BER toys,
+    // the CCDF tail, and the refusals.
+    internal static class ModulationMathTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The digital modulation analysis (R200)");
+            const double r5 = 0.7071067811865476;
+
+            double[] pi4 = ModulationMath.IdealI(4);
+            double[] pq4 = ModulationMath.IdealQ(4);
+            double power4 = 0;
+            for (int j = 0; j < 4; j++) power4 += pi4[j] * pi4[j] + pq4[j] * pq4[j];
+            SelfTest.Check(
+                Math.Abs(Math.Abs(pi4[0]) - r5) < 1e-15
+                && Math.Abs(Math.Abs(pq4[3]) - r5) < 1e-15
+                && Math.Abs(pi4[3] - pq4[3]) < 1e-15
+                && Math.Abs(power4 / 4 - 1.0) < 1e-15,
+                "the QPSK ideal set: (±sqrt(.5), ±sqrt(.5)), unit average power");
+
+            double[] pi16 = ModulationMath.IdealI(16);
+            double[] pq16 = ModulationMath.IdealQ(16);
+            double power16 = 0;
+            for (int j = 0; j < 16; j++) power16 += pi16[j] * pi16[j] + pq16[j] * pq16[j];
+            SelfTest.Check(
+                Math.Abs(power16 / 16 - 1.0) < 1e-12
+                && Math.Abs(pi16[0] + 3 / Math.Sqrt(10)) < 1e-15
+                && Math.Abs(pi16[15] - 3 / Math.Sqrt(10)) < 1e-15,
+                "16-QAM: unit average power, index 0 = (-3,-3)/sqrt(10), index 15 = (3,3)/sqrt(10)");
+
+            double[] pi64 = ModulationMath.IdealI(64);
+            double[] pq64 = ModulationMath.IdealQ(64);
+            double power64 = 0;
+            for (int j = 0; j < 64; j++) power64 += pi64[j] * pi64[j] + pq64[j] * pq64[j];
+            SelfTest.Check(
+                Math.Abs(power64 / 64 - 1.0) < 1e-12
+                && Math.Abs(pi64[63] - 7 / Math.Sqrt(42)) < 1e-15,
+                "64-QAM: unit average power, the 7/sqrt(42) corner");
+
+            int[] lab4 = ModulationMath.IdealLabels(4);
+            SelfTest.Check(
+                lab4[0] == 0 && lab4[1] == 1 && lab4[2] == 2 && lab4[3] == 3,
+                "the QPSK Gray labels: (-,-)=0 (-,+)=1 (+,-)=2 (+,+)=3");
+
+            ModulationResult dec = ModulationMath.Analyze(
+                new[] { 0.71, -0.2 }, new[] { 0.05, 0.6 }, 4, null);
+            SelfTest.Check(
+                dec.DecidedIndices[0] == 3 && dec.DecidedIndices[1] == 1,
+                "the nearest-point decisions (per-axis quadrant slicing)");
+
+            ModulationResult evm = ModulationMath.Analyze(
+                new[] { r5 + 0.01 }, new[] { r5 + 0.01 }, 4, null);
+            double wantEvm = Math.Sqrt(2e-4);
+            SelfTest.Check(
+                Math.Abs(evm.EvmPercent - 100.0 * wantEvm) < 1e-12
+                && Math.Abs(evm.EvmDb - 20 * Math.Log10(wantEvm)) < 1e-12
+                && ModulationMath.Analyze(new[] { r5 }, new[] { r5 }, 4, null).EvmDb == double.NegativeInfinity
+                && ModulationMath.Analyze(new[] { r5 }, new[] { r5 }, 4, null).MerDb == double.PositiveInfinity,
+                "EVM rides the unit-power reference (100·sqrt(2)·0.01 = 1.41421…%); a zero error reads the honest infinities");
+
+            double pr = (r5 + 0.01) * (r5 + 0.01) * 2;
+            SelfTest.Check(
+                Math.Abs(evm.MerDb - 10 * Math.Log10(pr / 2e-4)) < 1e-12,
+                "MER = 10·log10(mean|r|²/mean|e|²) on the same toy");
+
+            ModulationResult ber = ModulationMath.Analyze(
+                new[] { -r5, r5 + 1e-3 }, new[] { -r5, r5 + 1e-3 }, 4,
+                new[] { 2, 3 });
+            SelfTest.Check(
+                ber.BitErrors == 1 && ber.BitsTotal == 4
+                && Math.Abs(ber.Ber - 0.25) < 1e-15
+                && double.IsNaN(ModulationMath.Analyze(
+                    new[] { r5 }, new[] { r5 }, 4, null).Ber),
+                "BER: the Gray-label Hamming distance over N·k bits (1 of 4 = 0.25); NaN without a reference - never blind");
+
+            double[] tail = ModulationMath.Ccdf(
+                new[] { 1.0, 1.0, 1.0, 3.0 }, new[] { 0.0, 0.0, 0.0, 0.0 },
+                new[] { 0.0, 4.0, 4.7, 5.0 });
+            SelfTest.Check(
+                Math.Abs(tail[0] - 0.25) < 1e-12
+                && Math.Abs(tail[1] - 0.25) < 1e-12
+                && Math.Abs(tail[2] - 0.25) < 1e-12
+                && tail[3] == 0.0,
+                "the CCDF toy: powers [1,1,1,9] mean 3 - P(>0)=P(>4)=P(>4.7)=0.25, P(>5)=0");
+
+            // the refusals, message-exact (the mirror twins)
+            string[] messages =
+            {
+                "The modulation order must be 4, 16 or 64.",
+                "The I and Q arrays must have equal length.",
+                "The symbol stream is empty.",
+                "The symbol values must be finite.",
+                "The reference labels must have the same length as the symbol stream.",
+                "The reference label 5 is out of range for the order 4.",
+                "The symbol stream has no power - the CCDF needs a non-zero mean."
+            };
+            bool r1 = Refuses(delegate { ModulationMath.Analyze(new[] { 0.0 }, new[] { 0.0 }, 8, null); }, messages[0]);
+            bool r2 = Refuses(delegate { ModulationMath.Analyze(new[] { 0.0, 0.0 }, new[] { 0.0 }, 4, null); }, messages[1]);
+            bool r3 = Refuses(delegate { ModulationMath.Analyze(new double[0], new double[0], 4, null); }, messages[2]);
+            bool r4 = Refuses(delegate { ModulationMath.Analyze(new[] { double.NaN }, new[] { 0.0 }, 4, null); }, messages[3]);
+            bool r5b = Refuses(delegate { ModulationMath.Analyze(new[] { 0.0 }, new[] { 0.0 }, 4, new[] { 0, 0 }); }, messages[4]);
+            bool r6 = Refuses(delegate { ModulationMath.Analyze(new[] { 0.0 }, new[] { 0.0 }, 4, new[] { 5 }); }, messages[5]);
+            bool r7 = Refuses(delegate { ModulationMath.Ccdf(new[] { 0.0, 0.0 }, new[] { 0.0, 0.0 }, new[] { 0.0 }); }, messages[6]);
+            SelfTest.Check(r1 && r2 && r3 && r4 && r5b && r6 && r7,
+                "the seven refusals, message-exact");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
 
 }

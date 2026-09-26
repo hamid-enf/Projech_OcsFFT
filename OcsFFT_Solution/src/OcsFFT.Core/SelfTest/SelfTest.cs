@@ -232,6 +232,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The spectrum mask (R197)", SpectrumMaskTests.Run);
             RunCase("The room-acoustics metrics - Schroeder (R197)", RoomAcousticsTests.Run);
             RunCase("The engineering unit formatter (R198)", EngineeringFormatTests.Run);
+            RunCase("The digital modulation analysis (R200)", ModulationMathTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

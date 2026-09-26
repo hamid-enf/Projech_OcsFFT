@@ -1,0 +1,253 @@
+﻿// R200 (the scan's B9): the modulation analyzer window — the UI face
+// of Core/Signals/ModulationMath (mirror_r200.py 17/17 before any C#).
+// The demo is a KNOWN-pattern square-QAM stream through a Gaussian
+// channel (sigma = 10^(-SNR/20) on the unit-power grid), so the BER is
+// reference-aided — never blind. The constellation rides the new
+// scatter mode (line 0 = the received symbols, line 1 = the ideal
+// grid); the CCDF and the per-symbol error magnitude ride the line
+// charts. HONEST SCOPE: baseband I/Q per symbol — no equalizer, no
+// carrier/clock recovery, no coding.
+
+using System;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class ModulationAnalyzerWindow : Window
+    {
+        private double[] _rxI;
+        private double[] _rxQ;
+        private int[] _refLabels;
+        private ModulationResult _result;
+        private int _order = 4;
+        private double _snrDb = 20.0;
+
+        // the deterministic demo channel (the house LCG + Marsaglia
+        // polar, both seeded — every Compute is bit-identical)
+        private uint _randomState = 0x454E46;   // "ENF"
+        private double _gaussCache = double.NaN;
+
+        public ModulationAnalyzerWindow()
+        {
+            InitializeComponent();
+            HintText.Text = "build " + BuildInfo.Tag
+                + " — pick an order and press Compute. The demo sends a "
+                + "KNOWN Gray-labelled pattern through a Gaussian channel "
+                + "(sigma = 10^(-SNR/20) on the unit-power grid), so the "
+                + "BER is reference-aided — never blind. Honest scope: "
+                + "baseband I/Q per symbol; no equalizer, no carrier/clock "
+                + "recovery, no coding.";
+
+            // R198 wiring: titled axes, SI/plain ticks, sticky zoom + the
+            // scope's toolbar on every chart of the view
+            ConstellationChart.SetAxisStyle("I (V)", "Q (V)",
+                AxisTickStyle.Plain, AxisTickStyle.Plain);
+            ConstellationChart.AutoStickyZoom = true;
+            ConstellationZoomBar.Target = ConstellationChart;
+            ConstellationChart.SetScatterMode(0, true);   // received (orange)
+            ConstellationChart.SetScatterMode(1, true);   // ideal grid (cyan)
+
+            CcdfChart.SetAxisStyle("dB above the mean power",
+                "P(power > x) (%)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            CcdfChart.AutoStickyZoom = true;
+            CcdfZoomBar.Target = CcdfChart;
+
+            ErrorChart.SetAxisStyle("Symbol", "Error magnitude",
+                AxisTickStyle.Plain, AxisTickStyle.Plain);
+            ErrorChart.AutoStickyZoom = true;
+            ErrorZoomBar.Target = ErrorChart;
+        }
+
+        private double NextUniform()
+        {
+            _randomState = _randomState * 1664525u + 1013904223u;
+            return ((_randomState >> 8) & 0xFFFFFF) / 16777216.0;
+        }
+
+        private double NextGauss()
+        {
+            if (!double.IsNaN(_gaussCache))
+            {
+                double v = _gaussCache;
+                _gaussCache = double.NaN;
+                return v;
+            }
+            while (true)
+            {
+                double u1 = 2.0 * NextUniform() - 1.0;
+                double u2 = 2.0 * NextUniform() - 1.0;
+                double s = u1 * u1 + u2 * u2;
+                if (s >= 1.0 || s == 0.0) continue;
+                double m = Math.Sqrt(-2.0 * Math.Log(s) / s);
+                _gaussCache = u2 * m;
+                return u1 * m;
+            }
+        }
+
+        private void OnCompute(object sender, RoutedEventArgs e)
+        {
+            int order = OrderCombo != null && OrderCombo.SelectedIndex == 1
+                ? 16 : (OrderCombo != null && OrderCombo.SelectedIndex == 2 ? 64 : 4);
+            int n;
+            if (!int.TryParse(SymbolsBox != null ? SymbolsBox.Text.Trim() : "",
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out n)
+                || n < 16 || n > 200000)
+            {
+                ReadoutText.Text = "INVALID — the symbol count must sit "
+                    + "between 16 and 200000.";
+                return;
+            }
+            double snr;
+            if (!double.TryParse(SnrBox != null ? SnrBox.Text.Trim() : "",
+                NumberStyles.Float, CultureInfo.InvariantCulture, out snr)
+                || double.IsNaN(snr) || double.IsInfinity(snr))
+            {
+                ReadoutText.Text = "INVALID — the SNR must be a number "
+                    + "(dB).";
+                return;
+            }
+            _order = order;
+            _snrDb = snr;
+
+            double[] ptsI = ModulationMath.IdealI(order);
+            double[] ptsQ = ModulationMath.IdealQ(order);
+            int[] labels = ModulationMath.IdealLabels(order);
+            double sigma = Math.Pow(10.0, -snr / 20.0);
+
+            _rxI = new double[n];
+            _rxQ = new double[n];
+            _refLabels = new int[n];
+            _randomState = 0x454E46;          // every Compute is identical
+            _gaussCache = double.NaN;
+            for (int s = 0; s < n; s++)
+            {
+                int grid = (int)(NextUniform() * order);
+                if (grid >= order) grid = order - 1;
+                _refLabels[s] = labels[grid];
+                _rxI[s] = ptsI[grid] + sigma * NextGauss();
+                _rxQ[s] = ptsQ[grid] + sigma * NextGauss();
+            }
+
+            _result = ModulationMath.Analyze(_rxI, _rxQ, order, _refLabels);
+
+            string evmDb = double.IsNegativeInfinity(_result.EvmDb)
+                ? "-inf dB — a perfect stream"
+                : _result.EvmDb.ToString("0.##", CultureInfo.InvariantCulture) + " dB";
+            string merDb = double.IsPositiveInfinity(_result.MerDb)
+                ? "+inf dB — a perfect stream"
+                : _result.MerDb.ToString("0.##", CultureInfo.InvariantCulture) + " dB";
+            string berText = _result.BitErrors == 0
+                ? _result.BitErrors.ToString(CultureInfo.InvariantCulture)
+                    + " / " + _result.BitsTotal.ToString(
+                        CultureInfo.InvariantCulture) + " bits (none seen)"
+                : _result.BitErrors.ToString(CultureInfo.InvariantCulture)
+                    + " / " + _result.BitsTotal.ToString(
+                        CultureInfo.InvariantCulture) + " bits = "
+                    + _result.Ber.ToString("0.0e0", CultureInfo.InvariantCulture);
+            ReadoutText.Text = "EVM "
+                + _result.EvmPercent.ToString("0.###", CultureInfo.InvariantCulture)
+                + " % (" + evmDb + ")   MER " + merDb
+                + "   BER " + berText
+                + "   ·   " + n.ToString(CultureInfo.InvariantCulture)
+                + " symbols @ SNR "
+                + snr.ToString("0.##", CultureInfo.InvariantCulture)
+                + " dB (sigma "
+                + sigma.ToString("0.####", CultureInfo.InvariantCulture) + ")";
+
+            // the constellation: received symbols + the ideal grid, scatter
+            ConstellationChart.SetParametricData(0, _rxI, _rxQ);
+            ConstellationChart.SetParametricData(1, ptsI, ptsQ);
+            ConstellationChart.ZoomExtents();
+
+            // the CCDF tail (0 .. 12 dB above the mean, half-dB steps)
+            var thresholds = new double[25];
+            for (int t = 0; t < thresholds.Length; t++)
+            {
+                thresholds[t] = 0.5 * t;
+            }
+            double[] tail = ModulationMath.Ccdf(_rxI, _rxQ, thresholds);
+            var tailPercent = new double[tail.Length];
+            for (int t = 0; t < tail.Length; t++)
+            {
+                tailPercent[t] = 100.0 * tail[t];
+            }
+            CcdfChart.SetParametricData(0, thresholds, tailPercent);
+            CcdfChart.ZoomExtents();
+
+            // the per-symbol error magnitude (the EVM is its rms)
+            var errorXs = new double[n];
+            var errorYs = new double[n];
+            for (int s = 0; s < n; s++)
+            {
+                int d = _result.DecidedIndices[s];
+                double ex = _rxI[s] - ptsI[d];
+                double eq = _rxQ[s] - ptsQ[d];
+                errorXs[s] = s;
+                errorYs[s] = Math.Sqrt(ex * ex + eq * eq);
+            }
+            ErrorChart.SetParametricData(0, errorXs, errorYs);
+            ErrorChart.ZoomExtents();
+
+            HintText.Text = "The decisions are nearest-ideal (per-axis "
+                + "slicing on the unit-power grid); EVM rides the "
+                + "constellation's own average power as the reference. "
+                + "BER compares the decided Gray labels with the KNOWN "
+                + "pattern — reference-aided, never blind. Zoom the "
+                + "constellation into a single ideal point to see the "
+                + "Gaussian cloud (double-click fits again).";
+        }
+
+        private void OnSaveCsv(object sender, RoutedEventArgs e)
+        {
+            if (_rxI == null || _result == null)
+            {
+                HintText.Text = "Nothing to save yet — press Compute first.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "The modulation stream",
+                Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
+                AddExtension = true,
+                DefaultExt = ".csv"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            var builder = new StringBuilder();
+            builder.Append("symbol_index,i,q,reference_label,decided_label\n");
+            int[] labels = ModulationMath.IdealLabels(_order);
+            for (int s = 0; s < _rxI.Length; s++)
+            {
+                builder.Append(s.ToString(CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(_rxI[s].ToString("R", CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(_rxQ[s].ToString("R", CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(_refLabels[s].ToString(CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(labels[_result.DecidedIndices[s]].ToString(
+                        CultureInfo.InvariantCulture))
+                    .Append('\n');
+            }
+            try
+            {
+                File.WriteAllText(dialog.FileName,
+                    builder.ToString(), new UTF8Encoding(true));
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Save failed: " + ex.Message;
+                return;
+            }
+            HintText.Text = "Saved " + _rxI.Length.ToString(
+                CultureInfo.InvariantCulture) + " rows → " + dialog.FileName;
+        }
+    }
+}
