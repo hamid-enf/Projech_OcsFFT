@@ -49,6 +49,10 @@ namespace Enf.OcsFFT.Core
         public const string Can = "can";
         public const string LabPlayer = "lab-player";
         public const string AudioAnalyzer = "audio-analyzer";
+        /// <summary>R193 (A6): the Filter Designer window.</summary>
+        public const string FilterDesigner = "filter-designer";
+        /// <summary>R193 (A8): the correlation / coherence / cepstrum window.</summary>
+        public const string Correlation = "correlation";
         public const string StaticIo = "static-io";
 
         /// <summary>One rail entry.</summary>
@@ -80,6 +84,8 @@ namespace Enf.OcsFFT.Core
             new Instrument(Spectrogram, "STFT Spectrogram"),
             new Instrument(EyeJitter, "Eye & Jitter"),
             new Instrument(FraBode, "FRA / Bode"),
+            new Instrument(FilterDesigner, "Filter Designer"),
+            new Instrument(Correlation, "Correlation · Coherence"),
             new Instrument(LogicAnalyzer, "Logic Analyzer"),
             new Instrument(TestSequences, "Test Sequences"),
             new Instrument(PowerProfiler, "Power Profiler"),

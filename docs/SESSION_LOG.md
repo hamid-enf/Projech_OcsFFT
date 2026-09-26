@@ -3734,6 +3734,27 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.294 — 2026-09-26 — "R193: batch 3 — the house window convention and the leading-silence peak"
+
+**ENF's machine:** green **2228/0** — batch 2 fully closed (R192/R192a/R192b). «ادامه» → batch 3: A6 FIR/IIR + A7 WAV + A8 correlation/coherence/cepstrum, mirror-first.
+
+**The mirror (mirror_r193.py, 14/14 after three debug rounds):** the contract lessons all came from honesty, not bugs — (1) the spectral-inversion HP's DC is NUMERICALLY zero (−309 dB from the normalization's rounding dust), never the exact −inf my first pin demanded; its Nyquist sits −0.004 dB from full gain (the windowing residue); (2) float32 round-trips are bit-exact only for DYADIC values — 0.123456789 becomes its float32 neighbour, so the pin's values are dyadic; (3) the LINEAR correlation zero-pads outside the overlap, so an equal-length delayed copy peaks at 0.9927 (the cut tail) — the exact unit peak needs LEADING SILENCE (b = 0×17 + a), the honest scope scenario; (4) the RBJ biquad is a TRANSFER function, not a polynomial — the FIR magnitude evaluator on it returns garbage (−0.16 dB at fc instead of −3.01); BiquadDesign.MagnitudeDb evaluates num/den. One more: the mirror's window twin adopted the HOUSE convention (x = 2πm/taps, the FlatTop's negative 5th term) — my first draft used the textbook 2πm/(taps−1) and a positive 5th term.
+
+**The anchors (independent, not self-computed):** the windowed-sinc LP reads exactly −6.0206 dB at its cutoff (the half-gain definition) and exactly 0 dB at DC (sum-normalized); the RBJ Butterworth (q = 1/√2) reads −3.0103 dB at fc; a signal's coherence with ITSELF is exactly 1 at every bin; a delta's cepstrum is exactly zero and an echo's peaks at its quefrency.
+
+**The wiring:** MathEngine grew fir/firhp/bq so a designed filter applies AS A MATH FUNCTION — the in-round catch: the channel rides OUTSIDE args (lp's arity-2 convention), so the window index is args[2] not args[3]; and the F6 biquad pin rides the formula's own q (0.7071, never the neighbouring 1/√2 constant — the arithmetic path must be the same). The formula-wiring pin: `fir(CH1, 6000, 101, 2)` on a delta returns the designed taps EXACTLY (the impulse response IS the filter).
+
+**The UI:** the Filter Designer window (the FRA template — 4 designs, the |H| chart, the anchors line, the formula line for the MATH box), the Correlation · Coherence window (4 demo pairs × 3 views, the test twins' LCG), the Oscilloscope Export gains three WAV depths (normalized to the largest |V| — STATED, never invented), and the catalogue 23 → 25 (the pin grepped; guard #56 verified it).
+
+**The census lesson:** the regex census script undercounted by 8 — apostrophes in the new comments paired across lines and swallowed Check calls; the RAW git-diff count (old vs new file, plain string count) reads exactly +15. The raw count is the census tool now.
+
+**Battery:** mirror_r193 **14/14** · static_checks **58/58** · raw delta **+15** → expected **2243/0**. Not yet on ENF's machine (no sandbox compiler).
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2243/0**") → the R193 card (steps 2-11). Then batch 4: A9 IP3/SNR presets + A10 the mask library. The R191 card (2-12) stays open.
+
+---
+
 ## Session 3.293 — 2026-09-26 — "R192b: the crash hid the real bug — the mirror found it"
 
 **ENF's machine:** 2221/1 — the one failure an UNCAUGHT ArgumentOutOfRangeException: List.set_Item at SelfTestCases.cs:23500, FdWireBits, called from F2's golden build. The count math told the story first: 2221+1 = 2222 counted, 2228 expected → the FD case died at its FIRST FdWireBits call; only F1 (the anchor) ran, the other 7 checks collapsed into the failed case.

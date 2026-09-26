@@ -1,0 +1,193 @@
+﻿// R193 (A6): the Filter Designer window — the UI face of Core's
+// FilterDesign engine (mirror-verified). The design and the response
+// are the EXACT twins of FilterDesignTests: FirDesign's windowed-sinc
+// (sum-normalized, the HP by spectral inversion) and BiquadDesign's
+// RBJ biquads, evaluated with the polynomial / transfer-function
+// magnitude. The formula line carries the design into the scope's MATH
+// box — fir/firhp/bq apply AS MATH FUNCTIONS (MathEngine, R193).
+
+using System;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class FilterDesignerWindow : Window
+    {
+        private const int SweepPoints = 257;   // DC .. Nyquist inclusive
+
+        private double[] _freqs;
+        private double[] _magDb;
+
+        public FilterDesignerWindow()
+        {
+            InitializeComponent();
+            HintText.Text = "build " + BuildInfo.Tag
+                + " — pick a design and press Compute response. The FIR is "
+                + "the sum-normalized windowed sinc (the HP by spectral "
+                + "inversion); the biquads are the RBJ cookbook (Q 0.7071 = "
+                + "the Butterworth corner, −3.01 dB at fc).";
+        }
+
+        private void OnCompute(object sender, RoutedEventArgs e)
+        {
+            double fs;
+            int taps;
+            double cutoff;
+            double q;
+            if (!double.TryParse(FsBox.Text.Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out fs)
+                || !int.TryParse(TapsBox.Text.Trim(), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out taps)
+                || !double.TryParse(CutoffBox.Text.Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out cutoff)
+                || !double.TryParse(QBox.Text.Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out q))
+            {
+                HintText.Text = "Design failed: fs, cutoff, taps and Q must "
+                    + "be numbers.";
+                return;
+            }
+            int mode = Math.Max(0, ModeCombo.SelectedIndex);
+            int window = Math.Max(0, WindowCombo.SelectedIndex);
+            double[] firTaps = null;
+            double[] biquad = null;
+            try
+            {
+                var kind = (WindowKind)window;
+                if (mode == 0) firTaps = FirDesign.LowPass(taps, cutoff, fs, kind);
+                else if (mode == 1) firTaps = FirDesign.HighPass(taps, cutoff, fs, kind);
+                else if (mode == 2) biquad = BiquadDesign.LowPass(cutoff, fs, q);
+                else biquad = BiquadDesign.HighPass(cutoff, fs, q);
+            }
+            catch (ArgumentException ex)
+            {
+                HintText.Text = "Design failed: " + ex.Message;
+                return;
+            }
+            _freqs = new double[SweepPoints];
+            _magDb = new double[SweepPoints];
+            for (int i = 0; i < SweepPoints; i++)
+            {
+                double f = fs / 2.0 * i / (SweepPoints - 1);
+                _freqs[i] = f;
+                _magDb[i] = firTaps != null
+                    ? FirDesign.MagnitudeDb(firTaps, fs, f)
+                    : BiquadDesign.MagnitudeDb(biquad, fs, f);
+            }
+            ResponseChart.SetParametricData(0, _freqs, _magDb);
+            double dc = firTaps != null
+                ? FirDesign.MagnitudeDb(firTaps, fs, 0.0)
+                : BiquadDesign.MagnitudeDb(biquad, fs, 0.0);
+            double atCut = firTaps != null
+                ? FirDesign.MagnitudeDb(firTaps, fs, cutoff)
+                : BiquadDesign.MagnitudeDb(biquad, fs, cutoff);
+            double nyq = firTaps != null
+                ? FirDesign.MagnitudeDb(firTaps, fs, fs / 2.0)
+                : BiquadDesign.MagnitudeDb(biquad, fs, fs / 2.0);
+            AnchorText.Text = "DC " + DbText(dc)
+                + " · fc " + DbText(atCut)
+                + " · Nyquist " + DbText(nyq);
+            if (mode <= 1)
+            {
+                double sum = 0;
+                for (int i = 0; i < firTaps.Length; i++) sum += firTaps[i];
+                AnchorText.Text = "taps " + firTaps.Length.ToString(
+                    CultureInfo.InvariantCulture)
+                    + " (sum " + sum.ToString("0.######",
+                        CultureInfo.InvariantCulture) + ") · " + AnchorText.Text;
+                FormulaText.Text = "MATH box: " + (mode == 0 ? "fir" : "firhp")
+                    + "(CH1, " + cutoff.ToString("0.###",
+                        CultureInfo.InvariantCulture) + ", "
+                    + firTaps.Length.ToString(CultureInfo.InvariantCulture)
+                    + ", " + window.ToString(CultureInfo.InvariantCulture) + ")";
+                HintText.Text = "FIR designed — the cutoff is the −6.0206 dB "
+                    + "half-gain point by construction; the DC gain is "
+                    + "exactly 1 (sum-normalized).";
+            }
+            else
+            {
+                AnchorText.Text = "b0..a2 " + biquad[0].ToString("0.######",
+                    CultureInfo.InvariantCulture) + " / "
+                    + biquad[1].ToString("0.######", CultureInfo.InvariantCulture)
+                    + " / " + biquad[2].ToString("0.######",
+                        CultureInfo.InvariantCulture) + " / "
+                    + biquad[3].ToString("0.######", CultureInfo.InvariantCulture)
+                    + " / " + biquad[4].ToString("0.######",
+                        CultureInfo.InvariantCulture) + " · " + AnchorText.Text;
+                FormulaText.Text = "MATH box: bq(CH1, "
+                    + (mode == 2 ? 0 : 1) + ", "
+                    + cutoff.ToString("0.###", CultureInfo.InvariantCulture)
+                    + ", " + q.ToString("0.####", CultureInfo.InvariantCulture)
+                    + ")";
+                HintText.Text = "Biquad designed — the coefficients are "
+                    + "a0-normalized; type the formula into the scope's "
+                    + "MATH box to apply the filter to a channel.";
+            }
+            SummaryText.Text = ModeName(mode) + " · fs "
+                + fs.ToString("0.###", CultureInfo.InvariantCulture) + " Hz";
+        }
+
+        private static string DbText(double db)
+        {
+            if (double.IsNegativeInfinity(db))
+            {
+                return "-inf dB";
+            }
+            return db.ToString("0.###", CultureInfo.InvariantCulture) + " dB";
+        }
+
+        private static string ModeName(int mode)
+        {
+            if (mode == 1) return "FIR high-pass";
+            if (mode == 2) return "IIR biquad low-pass";
+            if (mode == 3) return "IIR biquad high-pass";
+            return "FIR low-pass";
+        }
+
+        private void OnSaveCsv(object sender, RoutedEventArgs e)
+        {
+            if (_freqs == null || _freqs.Length == 0)
+            {
+                HintText.Text = "Compute a response first — there is no "
+                    + "sweep to save yet.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save the filter response",
+                Filter = "CSV response (*.csv)|*.csv|All files|*.*",
+                FileName = "filter-response-"
+                    + DateTime.Now.ToString("yyyyMMdd-HHmmss",
+                        CultureInfo.InvariantCulture) + ".csv"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                var builder = new System.Text.StringBuilder();
+                builder.Append("freq_hz,mag_db\n");
+                for (int i = 0; i < _freqs.Length; i++)
+                {
+                    builder.Append(_freqs[i].ToString("R",
+                        CultureInfo.InvariantCulture));
+                    builder.Append(',');
+                    builder.Append(_magDb[i].ToString("R",
+                        CultureInfo.InvariantCulture));
+                    builder.Append('\n');
+                }
+                File.WriteAllText(dialog.FileName, builder.ToString(),
+                    new System.Text.UTF8Encoding(true));   // BOM
+                HintText.Text = "Response saved: " + dialog.FileName;
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Response save failed: " + ex.Message;
+            }
+        }
+    }
+}

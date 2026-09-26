@@ -3096,7 +3096,7 @@ namespace Enf.OcsFFT.Core
             // which fired on R183's catalogue addition, and again on R191's:
             // the grower forgot the grep and the machine caught it; static
             // check #56 now syncs the pin to Workbench.cs automatically).
-            SelfTest.CheckEqual(23, WorkbenchInstruments.All.Length, "instrument catalogue has 23 entries");
+            SelfTest.CheckEqual(25, WorkbenchInstruments.All.Length, "instrument catalogue has 25 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -23854,6 +23854,536 @@ steps:
             try
             {
                 action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R193 (batch 3, gap A6): THE FILTER DESIGNER — windowed-sinc FIR,
+    /// RBJ biquads, the general b/a apply. The goldens are
+    /// mirror_r193.py's F pins (14/14 before any C#), anchored to the
+    /// -6.0206 dB half-gain point, the spectral-inversion algebra and
+    /// the Butterworth corner.
+    /// </summary>
+    internal static class FilterDesignTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Filter design (R193)");
+
+            const double fs = 48000.0;
+
+            // ---- F1: the windowed-sinc LP anchors --------------------
+            double[] h = FirDesign.LowPass(101, 6000.0, fs,
+                WindowKind.Hamming);
+            double sum = 0;
+            for (int m = 0; m < h.Length; m++) sum += h[m];
+            double atCut = FirDesign.MagnitudeDb(h, fs, 6000.0);
+            SelfTest.Check(Math.Abs(sum - 1.0) < 1e-12
+                && Math.Abs(FirDesign.MagnitudeDb(h, fs, 0.0)) < 1e-9
+                && Math.Abs(atCut - (-6.0206)) < 0.02
+                && FirDesign.MagnitudeDb(h, fs, fs / 2.0) < -40.0,
+                "fir the windowed-sinc LP: sum-normalized (DC exactly "
+                + "0 dB), the cutoff exactly the -6.0206 dB half-gain "
+                + "point, the Nyquist deep in the stopband",
+                "sum=" + sum.ToString("F15", CultureInfo.InvariantCulture)
+                + " cut=" + atCut.ToString("F4", CultureInfo.InvariantCulture));
+
+            // ---- F2: the spectral-inversion HP ------------------------
+            double[] hp = FirDesign.HighPass(101, 6000.0, fs,
+                WindowKind.Hamming);
+            bool algebra = true;
+            for (int m = 0; m < 101; m++)
+            {
+                double want = m == 50 ? 1.0 - h[m] : -h[m];
+                if (Math.Abs(hp[m] - want) > 1e-15)
+                {
+                    algebra = false;
+                }
+            }
+            SelfTest.Check(algebra
+                && FirDesign.MagnitudeDb(hp, fs, 0.0) < -200.0
+                && Math.Abs(FirDesign.MagnitudeDb(hp, fs, fs / 2.0)) < 0.01,
+                "fir the spectral-inversion HP: impulse minus LP (exact "
+                + "algebra), DC numerically zero, the Nyquist within the "
+                + "windowing residue of full gain");
+
+            // ---- F3: the RBJ biquads -----------------------------------
+            double[] bqLp = BiquadDesign.LowPass(1000.0, fs,
+                1.0 / Math.Sqrt(2.0));
+            double[] bqHp = BiquadDesign.HighPass(1000.0, fs,
+                1.0 / Math.Sqrt(2.0));
+            SelfTest.Check(
+                Math.Abs(BiquadDesign.MagnitudeDb(bqLp, fs, 1000.0)
+                    - (-3.0103)) < 0.01
+                && Math.Abs(BiquadDesign.MagnitudeDb(bqLp, fs, 0.0)) < 1e-9
+                && BiquadDesign.MagnitudeDb(bqHp, fs, 0.0) < -200.0
+                && BiquadDesign.MagnitudeDb(bqHp, fs, 10.0) < -60.0,
+                "fir the RBJ biquads: the Butterworth LP reads -3.0103 dB "
+                + "at fc (the analog corner within the pre-warp), LP DC = "
+                + "0 dB, HP DC numerically zero and 10 Hz deep in the "
+                + "stopband");
+
+            // ---- F4: the rational apply ---------------------------------
+            var delta = new double[301];
+            delta[0] = 1.0;
+            double[] firOut = RationalFilter.Apply(delta, h,
+                new[] { 1.0 });
+            bool tapsExact = true;
+            for (int m = 0; m < h.Length; m++)
+            {
+                if (firOut[m] != h[m])
+                {
+                    tapsExact = false;
+                }
+            }
+            double[] dcConv = RationalFilter.Apply(RepeatD(1.0, 60),
+                new[] { 1.0 }, new[] { 1.0, -0.5 });
+            double[] iir = RationalFilter.Apply(delta,
+                new[] { 0.3, 0.7, 0.9 }, new[] { 1.0, 0.25, -0.125 });
+            SelfTest.Check(tapsExact
+                && iir[0] == 0.3
+                && Math.Abs(dcConv[59] - 2.0) < 1e-12,
+                "fir the rational apply: a delta returns the FIR taps "
+                + "exactly, an IIR's first tap is b0 exactly, DC "
+                + "converges to 1/(1-a1) = 2");
+
+            // ---- F5: the refusals -----------------------------------------
+            SelfTest.Check(
+                Refuses(delegate { FirDesign.LowPass(100, 6000.0, fs,
+                    WindowKind.Hamming); },
+                    "The FIR tap count must be an odd number of at least "
+                    + "3, got 100.")
+                && Refuses(delegate { FirDesign.LowPass(101, 24000.0, fs,
+                    WindowKind.Hamming); },
+                    "The cutoff must sit strictly between 0 and the "
+                    + "Nyquist rate (half the sample rate).")
+                && Refuses(delegate { FirDesign.LowPass(101, 6000.0, 0.0,
+                    WindowKind.Hamming); },
+                    "The sample rate must be positive.")
+                && Refuses(delegate { BiquadDesign.LowPass(1000.0, fs, 0.0); },
+                    "The Q must be positive.")
+                && Refuses(delegate { RationalFilter.Apply(delta,
+                    new[] { 1.0 }, new[] { 0.0, 1.0 }); },
+                    "The denominator's first coefficient must not be "
+                    + "zero.")
+                && Refuses(delegate { RationalFilter.Apply(delta, null,
+                    new[] { 1.0 }); },
+                    "The numerator coefficients must not be null or "
+                    + "empty."),
+                "fir the refusals: even taps, cutoff at/outside Nyquist, "
+                + "bad rate, bad Q, zero a0, null/empty");
+
+            // ---- F6: the formula wiring ------------------------------------
+            var channels = new Dictionary<string, double[]>();
+            channels["CH1"] = delta;
+            double[] wired = MathEngine.Evaluate("fir(CH1, 6000, 101, 2)",
+                channels, fs);
+            double[] wiredBq = MathEngine.Evaluate("bq(CH1, 0, 1000, 0.7071)",
+                channels, fs);
+            double expectedB0 = BiquadDesign.LowPass(1000.0, fs, 0.7071)[0];
+            bool wiringExact = wired.Length == 301;
+            for (int m = 0; m < h.Length && wiringExact; m++)
+            {
+                if (wired[m] != h[m])
+                {
+                    wiringExact = false;
+                }
+            }
+            SelfTest.Check(wiringExact && wiredBq[0] == expectedB0,
+                "fir the formula wiring: fir(CH1, 6000, 101, 2) on a delta "
+                + "returns the designed taps exactly (the impulse "
+                + "response IS the filter), bq's first sample is b0");
+        }
+
+        private static double[] RepeatD(double value, int count)
+        {
+            var data = new double[count];
+            for (int i = 0; i < count; i++) data[i] = value;
+            return data;
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R193 (batch 3, gap A8): CORRELATION AS A VIEW + COHERENCE +
+    /// CEPSTRUM. The goldens are mirror_r193.py's C pins.
+    /// </summary>
+    internal static class CorrelationMathTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Correlation, coherence, cepstrum (R193)");
+
+            // ---- C1: the delayed copy ---------------------------------
+            double[] x = Lcg(20260926, 2048);
+            int d = 17;
+            var y = new double[x.Length + d];
+            for (int k = 0; k < x.Length; k++) y[k + d] = x[k];
+            CorrelationResult r = CorrelationMath.CrossCorrelation(x, y, 64);
+            int peak = 0;
+            for (int k = 1; k < r.Values.Length; k++)
+            {
+                if (r.Values[k] > r.Values[peak]) peak = k;
+            }
+            SelfTest.Check(r.Lags[peak] == 17
+                && Math.Abs(r.Values[peak] - 1.0) < 1e-12,
+                "corr the delayed copy (leading silence): the "
+                + "cross-correlation peaks at lag +17 (POSITIVE = b lags "
+                + "a, the MeasurementMath convention) with the unit peak "
+                + "exactly",
+                "lag=" + r.Lags[peak] + " value="
+                + r.Values[peak].ToString("F15",
+                    CultureInfo.InvariantCulture));
+
+            // ---- C2: the autocorrelation -------------------------------
+            int n = 4096;
+            var tone = new double[n];
+            for (int k = 0; k < n; k++)
+            {
+                tone[k] = Math.Cos(2.0 * Math.PI * 32 * k / n);
+            }
+            CorrelationResult ac = CorrelationMath.CrossCorrelation(
+                tone, tone, 8);
+            bool symmetric = true;
+            for (int l = 1; l <= 8; l++)
+            {
+                if (Math.Abs(ac.Values[8 + l] - ac.Values[8 - l]) > 1e-12)
+                {
+                    symmetric = false;
+                }
+            }
+            SelfTest.Check(Math.Abs(ac.Values[8] - 1.0) < 1e-12
+                && symmetric && ac.Values[8] == MaxOf(ac.Values),
+                "corr the autocorrelation (coeff convention): r[0] = 1.0 "
+                + "exactly, the peak at lag 0, even symmetry");
+
+            // ---- C3: coherence -------------------------------------------
+            CoherenceResult self = CorrelationMath.Coherence(x, x,
+                48000.0, 256, WindowKind.Hann);
+            bool ident = true;
+            for (int k = 0; k < self.Values.Length; k++)
+            {
+                if (Math.Abs(self.Values[k] - 1.0) > 1e-12)
+                {
+                    ident = false;
+                }
+            }
+            double[] noise = Lcg(777, 2048);
+            CoherenceResult indep = CorrelationMath.Coherence(x, noise,
+                48000.0, 256, WindowKind.Hann);
+            double meanIndep = 0;
+            for (int k = 0; k < indep.Values.Length; k++)
+            {
+                meanIndep += indep.Values[k];
+            }
+            meanIndep /= indep.Values.Length;
+            var tone2 = new double[4096];
+            for (int k = 0; k < 4096; k++)
+            {
+                tone2[k] = Math.Cos(2.0 * Math.PI * 1875.0 * k / 48000.0);
+            }
+            var noisy = new double[4096];
+            for (int k = 0; k < 4096; k++)
+            {
+                noisy[k] = tone2[k] + 0.01 * noise[k % 2048];
+            }
+            CoherenceResult withNoise = CorrelationMath.Coherence(tone2,
+                noisy, 48000.0, 512, WindowKind.Hann);
+            SelfTest.Check(ident && meanIndep < 0.5
+                && withNoise.Values[20] > 0.99,
+                "corr coherence: a signal with itself = 1.0 at EVERY bin "
+                + "exactly, independent noises average low, a tone with "
+                + "1% noise stays above 0.99 at its bin",
+                "noiseMean=" + meanIndep.ToString("F4",
+                    CultureInfo.InvariantCulture) + " tone="
+                + withNoise.Values[20].ToString("F6",
+                    CultureInfo.InvariantCulture));
+
+            // ---- C4: the cepstrum ------------------------------------------
+            var impulse = new double[256];
+            impulse[0] = 1.0;
+            double[] cimp = CorrelationMath.Cepstrum(impulse);
+            bool impZero = true;
+            for (int k = 0; k < cimp.Length; k++)
+            {
+                if (Math.Abs(cimp[k]) > 1e-9)
+                {
+                    impZero = false;
+                }
+            }
+            double[] s = Lcg(4242, 1024);
+            var echoed = new double[1024];
+            for (int k = 0; k < 1024; k++)
+            {
+                echoed[k] = k >= 40 ? s[k] + 0.5 * s[k - 40] : s[k];
+            }
+            double[] cech = CorrelationMath.Cepstrum(echoed);
+            int peakQ = 8;
+            for (int q = 9; q < 200; q++)
+            {
+                if (cech[q] > cech[peakQ]) peakQ = q;
+            }
+            SelfTest.Check(impZero && peakQ == 40,
+                "corr the cepstrum: a delta's cepstrum is exactly zero, "
+                + "an echo's cepstrum peaks at the echo quefrency (40)",
+                "peak q=" + peakQ);
+
+            // ---- C5: the refusals --------------------------------------------
+            SelfTest.Check(
+                Refuses(delegate { CorrelationMath.CrossCorrelation(null,
+                    x, 8); },
+                    "The signal must not be null or empty.")
+                && Refuses(delegate { CorrelationMath.CrossCorrelation(x, x,
+                    2048); },
+                    "The lag bound must be between 0 and the shorter "
+                    + "signal's length minus one.")
+                && Refuses(delegate { CorrelationMath.CrossCorrelation(
+                    new double[10], new double[10], 4); },
+                    "The signals must not be all-zero.")
+                && Refuses(delegate { CorrelationMath.Coherence(x,
+                    new double[100], 48000.0, 64, WindowKind.Hann); },
+                    "The two signals must be the same length for "
+                    + "coherence.")
+                && Refuses(delegate { CorrelationMath.Coherence(x, x,
+                    48000.0, 100, WindowKind.Hann); },
+                    "The frame length must be a power of two of at least "
+                    + "16 that fits the signals.")
+                && Refuses(delegate { CorrelationMath.Cepstrum(
+                    new double[0]); },
+                    "The signal must not be null or empty."),
+                "corr the refusals: null/empty, the lag bound, all-zero, "
+                + "the coherence length mismatch + frame rule");
+        }
+
+        /// <summary>The mirror's 64-bit LCG twin (deterministic noise —
+        /// never Random()).</summary>
+        private static double[] Lcg(long seed, int count)
+        {
+            ulong state = (ulong)seed;
+            var data = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                state = unchecked(state * 6364136223846793005UL
+                    + 1442695040888963407UL);
+                data[i] = (state / (double)ulong.MaxValue) * 2.0 - 1.0;
+            }
+            return data;
+        }
+
+        private static double MaxOf(double[] values)
+        {
+            double best = values[0];
+            for (int i = 1; i < values.Length; i++)
+            {
+                if (values[i] > best) best = values[i];
+            }
+            return best;
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R193 (batch 3, gap A7): THE WAV CONTAINER — write + read, the
+    /// canonical header, honest clipping, bit-exact float. The goldens
+    /// are mirror_r193.py's W pins.
+    /// </summary>
+    internal static class WavFileTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The WAV container (R193)");
+
+            string path = Path.Combine(Path.GetTempPath(),
+                "enf-r193-" + Guid.NewGuid().ToString("N") + ".wav");
+
+            // ---- W1: the canonical 44-byte header ---------------------
+            var mono = new double[1000];
+            for (int k = 0; k < 1000; k++) mono[k] = 0.5;
+            WavFile.Write(path, new[] { mono }, 48000.0, WavDepth.Pcm16);
+            byte[] blob = File.ReadAllBytes(path);
+            var want = new System.Collections.Generic.List<byte>();
+            want.AddRange(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+            want.AddRange(System.BitConverter.GetBytes(36 + 2000));
+            want.AddRange(System.Text.Encoding.ASCII.GetBytes("WAVE"));
+            want.AddRange(System.Text.Encoding.ASCII.GetBytes("fmt "));
+            want.AddRange(System.BitConverter.GetBytes(16));
+            want.AddRange(System.BitConverter.GetBytes((short)1));
+            want.AddRange(System.BitConverter.GetBytes((short)1));
+            want.AddRange(System.BitConverter.GetBytes(48000));
+            want.AddRange(System.BitConverter.GetBytes(96000));
+            want.AddRange(System.BitConverter.GetBytes((short)2));
+            want.AddRange(System.BitConverter.GetBytes((short)16));
+            want.AddRange(System.Text.Encoding.ASCII.GetBytes("data"));
+            want.AddRange(System.BitConverter.GetBytes(2000));
+            bool headerOk = blob.Length == 2044;
+            for (int k = 0; k < 44 && headerOk; k++)
+            {
+                if (blob[k] != want[k])
+                {
+                    headerOk = false;
+                }
+            }
+            SelfTest.Check(headerOk,
+                "wav the canonical 44-byte PCM16 mono header "
+                + "(RIFF/WAVE/fmt/data with the exact sizes and rates)");
+
+            // ---- W2: the 16-bit round-trip ------------------------------
+            double[] values = { 0.5, -1.0, 0.123456, 1.5, -1.5, 0.0 };
+            WavFile.Write(path, new[] { values }, 48000.0, WavDepth.Pcm16);
+            WavData back = WavFile.Read(path);
+            double[] wantValues = { 16384 / 32768.0, -32768 / 32768.0,
+                4045 / 32768.0, 32767 / 32768.0, -32768 / 32768.0, 0.0 };
+            bool roundOk = back.SampleRateHz == 48000.0
+                && back.FormatCode == 1 && back.BitsPerSample == 16
+                && back.ChannelCount == 1 && back.SampleCount == 6;
+            for (int k = 0; k < 6 && roundOk; k++)
+            {
+                if (Math.Abs(back.Channels[0][k] - wantValues[k]) > 1e-15)
+                {
+                    roundOk = false;
+                }
+            }
+            SelfTest.Check(roundOk,
+                "wav the 16-bit round-trip: 0.5 exact, -1.0 exact, "
+                + "quantized values exact, over-range values clipped "
+                + "honestly (never wrapped)");
+
+            // ---- W3: float stereo + 24-bit ---------------------------------
+            double[] dyadic = { 0.5, -0.75, 0.125, 0.0 };
+            double[] flip = { -0.5, 0.75, -0.125, 0.0 };
+            WavFile.Write(path, new[] { dyadic, flip }, 44100.0,
+                WavDepth.Float32);
+            WavData stereo = WavFile.Read(path);
+            bool floatOk = stereo.FormatCode == 3
+                && stereo.BitsPerSample == 32 && stereo.ChannelCount == 2;
+            for (int k = 0; k < 4 && floatOk; k++)
+            {
+                if (stereo.Channels[0][k] != dyadic[k]
+                    || stereo.Channels[1][k] != flip[k])
+                {
+                    floatOk = false;
+                }
+            }
+            WavFile.Write(path,
+                new[] { new[] { 0.5, -0.5, 0.999999, -1.0 } }, 48000.0,
+                WavDepth.Pcm24);
+            WavData w24 = WavFile.Read(path);
+            SelfTest.Check(floatOk && w24.BitsPerSample == 24
+                && Math.Abs(w24.Channels[0][0] - 0.5) < 1e-15
+                && Math.Abs(w24.Channels[0][1] + 0.5) < 1e-15
+                && Math.Abs(w24.Channels[0][3] + 1.0) < 1e-15,
+                "wav float32 bit-exact for dyadic values (stereo "
+                + "interleave round-trips exactly), 24-bit: 0.5 exact and "
+                + "full-scale negative exact");
+
+            // ---- W4: the refusals ---------------------------------------------
+            bool notRiff = Refuses(delegate { WavFile.Read(path); },
+                "Not a RIFF file - the first four bytes are not 'RIFF'.",
+                delegate { File.WriteAllBytes(path,
+                    System.Text.Encoding.ASCII.GetBytes("NOTAWIFF")); });
+            bool notWave = Refuses(delegate { WavFile.Read(path); },
+                "Not a WAVE file - the RIFF type is not 'WAVE'.",
+                delegate
+                {
+                    var b = new System.Collections.Generic.List<byte>();
+                    b.AddRange(System.Text.Encoding.ASCII.GetBytes(
+                        "RIFF\x24\x00\x00\x00RIFE"));
+                    b.AddRange(new byte[32]);
+                    File.WriteAllBytes(path, b.ToArray());
+                });
+            bool noFmt = Refuses(delegate { WavFile.Read(path); },
+                "The 'fmt ' chunk is missing.",
+                delegate
+                {
+                    var b = new System.Collections.Generic.List<byte>();
+                    b.AddRange(System.Text.Encoding.ASCII.GetBytes(
+                        "RIFF\x24\x00\x00\x00WAVEjunk\x04\x00\x00\x00"));
+                    b.AddRange(new byte[4]);
+                    File.WriteAllBytes(path, b.ToArray());
+                });
+            bool noData = Refuses(delegate { WavFile.Read(path); },
+                "The 'data' chunk is missing.",
+                delegate
+                {
+                    var b = new System.Collections.Generic.List<byte>();
+                    b.AddRange(System.Text.Encoding.ASCII.GetBytes(
+                        "RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00"));
+                    b.AddRange(System.BitConverter.GetBytes((short)1));
+                    b.AddRange(System.BitConverter.GetBytes((short)1));
+                    b.AddRange(System.BitConverter.GetBytes(48000));
+                    b.AddRange(System.BitConverter.GetBytes(96000));
+                    b.AddRange(System.BitConverter.GetBytes((short)2));
+                    b.AddRange(System.BitConverter.GetBytes((short)16));
+                    File.WriteAllBytes(path, b.ToArray());
+                });
+            bool badDepth = Refuses(delegate { WavFile.Read(path); },
+                "The wave's bit depth 8 is not one of the supported "
+                + "16/24/32-float depths.",
+                delegate
+                {
+                    var b = new System.Collections.Generic.List<byte>();
+                    b.AddRange(System.Text.Encoding.ASCII.GetBytes(
+                        "RIFF\x30\x00\x00\x00WAVEfmt \x10\x00\x00\x00"));
+                    b.AddRange(System.BitConverter.GetBytes((short)1));
+                    b.AddRange(System.BitConverter.GetBytes((short)1));
+                    b.AddRange(System.BitConverter.GetBytes(48000));
+                    b.AddRange(System.BitConverter.GetBytes(48000));
+                    b.AddRange(System.BitConverter.GetBytes((short)1));
+                    b.AddRange(System.BitConverter.GetBytes((short)8));
+                    b.AddRange(System.Text.Encoding.ASCII.GetBytes(
+                        "data\x02\x00\x00\x00\x00\x00"));
+                    File.WriteAllBytes(path, b.ToArray());
+                });
+            SelfTest.Check(notRiff && notWave && noFmt && noData && badDepth,
+                "wav the refusals: not RIFF, not WAVE, no fmt, no data, "
+                + "unsupported depth");
+            try
+            {
+                File.Delete(path);
+            }
+            catch (IOException)
+            {
+                // temp cleanup is best-effort; the assertions are done
+            }
+        }
+
+        private static bool Refuses(Action read, string message,
+            Action craft)
+        {
+            craft();
+            try
+            {
+                read();
                 return false;
             }
             catch (ArgumentException ex)

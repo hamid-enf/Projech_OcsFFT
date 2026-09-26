@@ -1,0 +1,313 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / FilterDesign.cs
+// ---------------------------------------------------------------------
+// R193 (batch 3 of the scan harvest, gap A6): USER-DEFINED FILTER
+// DESIGN. The scan's finding: Tek sells a User-Defined Filter creation
+// tool (5-UDFLT), MATLAB ships the Filter Designer app, R&S and VIRTINS
+// list user-defined filtering — we had the preset composer (R185's
+// lp/hp/movavg/bandpass) but NO place to design a windowed FIR or enter
+// b/a coefficients. This engine is that place's Core half (the UI is
+// the Filter Designer window; MathEngine exposes fir/firhp/bq so a
+// designed filter applies AS A MATH FUNCTION).
+//
+// THE CONTRACT (the twin of mirror_r193.py's F pins):
+//   * FIR: the windowed-sinc low-pass, SUM-NORMALIZED (DC gain exactly
+//     1); the high-pass is the SPECTRAL INVERSION (impulse minus LP);
+//     the window is the house WindowFunctions (Rect/Hann/Hamming/
+//     BlackmanHarris/FlatTop — one window vocabulary everywhere);
+//   * IIR: the RBJ audio-EQ-cookbook biquads (LP/HP), a0-normalized to
+//     {b0,b1,b2,a1,a2}; the Butterworth q = 1/sqrt(2) reads -3.0103 dB
+//     at fc (the analog corner within the bilinear pre-warp);
+//   * RationalFilter.Apply: the general b/a difference equation —
+//     "enter b/a coefficients" from the scan's own words.
+//
+// Refusals (ArgumentException, the messages exact — mirror_r193 F5):
+//   "The FIR tap count must be an odd number of at least 3, got N."
+//   "The sample rate must be positive."
+//   "The cutoff must sit strictly between 0 and the Nyquist rate "
+//   "(half the sample rate)."
+//   "The filter coefficients must not be null or empty."
+//   "The frequency must sit between 0 and the Nyquist rate (half the "
+//   "sample rate)."
+//   "The Q must be positive."
+//   "The signal must not be null or empty."
+//   "The numerator coefficients must not be null or empty."
+//   "The denominator coefficients must not be null or empty."
+//   "The denominator's first coefficient must not be zero."
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Enf.OcsFFT.Core.Fft;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>The windowed-sinc FIR designer + the polynomial
+    /// magnitude evaluator.</summary>
+    public static class FirDesign
+    {
+        /// <summary>The windowed-sinc low-pass: h[m] = sinc-normalized
+        /// kernel times the house window, sum-normalized so the DC gain
+        /// is exactly 1.</summary>
+        public static double[] LowPass(int taps, double cutoffHz,
+            double sampleRateHz, WindowKind window)
+        {
+            if (taps < 3 || taps % 2 == 0)
+            {
+                throw new ArgumentException("The FIR tap count must be an "
+                    + "odd number of at least 3, got "
+                    + taps.ToString(CultureInfo.InvariantCulture) + ".");
+            }
+            if (!(sampleRateHz > 0))
+            {
+                throw new ArgumentException(
+                    "The sample rate must be positive.");
+            }
+            if (!(cutoffHz > 0) || !(cutoffHz < sampleRateHz / 2.0))
+            {
+                throw new ArgumentException("The cutoff must sit strictly "
+                    + "between 0 and the Nyquist rate (half the sample "
+                    + "rate).");
+            }
+            int center = (taps - 1) / 2;
+            var h = new double[taps];
+            double sum = 0;
+            for (int k = 0; k < taps; k++)
+            {
+                int p = k - center;
+                double v;
+                if (p == 0)
+                {
+                    v = 2.0 * cutoffHz / sampleRateHz;
+                }
+                else
+                {
+                    v = Math.Sin(2.0 * Math.PI * cutoffHz * p
+                        / sampleRateHz) / (Math.PI * p);
+                }
+                v *= WindowFunctions.Value(window, k, taps);
+                h[k] = v;
+                sum += v;
+            }
+            for (int k = 0; k < taps; k++)
+            {
+                h[k] /= sum;
+            }
+            return h;
+        }
+
+        /// <summary>The high-pass by SPECTRAL INVERSION: the impulse
+        /// minus the low-pass (valid for odd taps). DC gain exactly 0,
+        /// Nyquist gain the LP's residue away from full.</summary>
+        public static double[] HighPass(int taps, double cutoffHz,
+            double sampleRateHz, WindowKind window)
+        {
+            double[] lp = LowPass(taps, cutoffHz, sampleRateHz, window);
+            int center = (taps - 1) / 2;
+            for (int k = 0; k < taps; k++)
+            {
+                lp[k] = -lp[k];
+            }
+            lp[center] += 1.0;
+            return lp;
+        }
+
+        /// <summary>|H(e^jw)| in dB of FIR taps at f — the polynomial
+        /// evaluation (a biquad is NOT a polynomial; use
+        /// BiquadDesign.MagnitudeDb for that).</summary>
+        public static double MagnitudeDb(IList<double> taps,
+            double sampleRateHz, double frequencyHz)
+        {
+            if (taps == null || taps.Count == 0)
+            {
+                throw new ArgumentException("The filter coefficients must "
+                    + "not be null or empty.");
+            }
+            if (!(sampleRateHz > 0))
+            {
+                throw new ArgumentException(
+                    "The sample rate must be positive.");
+            }
+            if (!(frequencyHz >= 0)
+                || !(frequencyHz <= sampleRateHz / 2.0))
+            {
+                throw new ArgumentException("The frequency must sit "
+                    + "between 0 and the Nyquist rate (half the sample "
+                    + "rate).");
+            }
+            double w = 2.0 * Math.PI * frequencyHz / sampleRateHz;
+            // Horner in e^-jw: acc = acc*z + h[m], walked from the last
+            // tap down (no complex type needed on this old C#).
+            double accRe = 0, accIm = 0;
+            double zRe = Math.Cos(-w), zIm = Math.Sin(-w);
+            for (int m = taps.Count - 1; m >= 0; m--)
+            {
+                double nr = accRe * zRe - accIm * zIm + taps[m];
+                accIm = accRe * zIm + accIm * zRe;
+                accRe = nr;
+            }
+            double mag = Math.Sqrt(accRe * accRe + accIm * accIm);
+            if (mag == 0)
+            {
+                return double.NegativeInfinity;
+            }
+            return 20.0 * Math.Log10(mag);
+        }
+    }
+
+    /// <summary>The RBJ biquad designer + the transfer-function
+    /// magnitude evaluator.</summary>
+    public static class BiquadDesign
+    {
+        /// <summary>The RBJ low-pass biquad, a0-normalized:
+        /// {b0, b1, b2, a1, a2}.</summary>
+        public static double[] LowPass(double cutoffHz,
+            double sampleRateHz, double q)
+        {
+            Validate(cutoffHz, sampleRateHz, q);
+            double w0 = 2.0 * Math.PI * cutoffHz / sampleRateHz;
+            double c = Math.Cos(w0);
+            double alpha = Math.Sin(w0) / (2.0 * q);
+            double a0 = 1.0 + alpha;
+            return new[]
+            {
+                (1.0 - c) / 2.0 / a0, (1.0 - c) / a0, (1.0 - c) / 2.0 / a0,
+                -2.0 * c / a0, (1.0 - alpha) / a0
+            };
+        }
+
+        /// <summary>The RBJ high-pass biquad, a0-normalized.</summary>
+        public static double[] HighPass(double cutoffHz,
+            double sampleRateHz, double q)
+        {
+            Validate(cutoffHz, sampleRateHz, q);
+            double w0 = 2.0 * Math.PI * cutoffHz / sampleRateHz;
+            double c = Math.Cos(w0);
+            double alpha = Math.Sin(w0) / (2.0 * q);
+            double a0 = 1.0 + alpha;
+            return new[]
+            {
+                (1.0 + c) / 2.0 / a0, -(1.0 + c) / a0, (1.0 + c) / 2.0 / a0,
+                -2.0 * c / a0, (1.0 - alpha) / a0
+            };
+        }
+
+        /// <summary>Validate the shared design parameters (rate, cutoff
+        /// in (0, fs/2), q positive) — the designers' front
+        /// door.</summary>
+        public static void Validate(double cutoffHz, double sampleRateHz,
+            double q)
+        {
+            if (!(sampleRateHz > 0))
+            {
+                throw new ArgumentException(
+                    "The sample rate must be positive.");
+            }
+            if (!(cutoffHz > 0) || !(cutoffHz < sampleRateHz / 2.0))
+            {
+                throw new ArgumentException("The cutoff must sit strictly "
+                    + "between 0 and the Nyquist rate (half the sample "
+                    + "rate).");
+            }
+            if (!(q > 0))
+            {
+                throw new ArgumentException("The Q must be positive.");
+            }
+        }
+
+        /// <summary>|H(e^jw)| in dB of a {b0,b1,b2,a1,a2} biquad at f —
+        /// the TRANSFER FUNCTION (numerator over denominator), never the
+        /// FIR polynomial sum (the mirror's F3 lesson).</summary>
+        public static double MagnitudeDb(double[] biquad,
+            double sampleRateHz, double frequencyHz)
+        {
+            if (biquad == null || biquad.Length != 5)
+            {
+                throw new ArgumentException("The biquad must carry "
+                    + "b0,b1,b2,a1,a2.");
+            }
+            if (!(sampleRateHz > 0))
+            {
+                throw new ArgumentException(
+                    "The sample rate must be positive.");
+            }
+            if (!(frequencyHz >= 0)
+                || !(frequencyHz <= sampleRateHz / 2.0))
+            {
+                throw new ArgumentException("The frequency must sit "
+                    + "between 0 and the Nyquist rate (half the sample "
+                    + "rate).");
+            }
+            double w = 2.0 * Math.PI * frequencyHz / sampleRateHz;
+            double cRe = Math.Cos(-w), cIm = Math.Sin(-w);
+            // z = e^-jw; num = b0 + b1 z + b2 z^2; den = 1 + a1 z + a2 z^2
+            double z2Re = cRe * cRe - cIm * cIm;
+            double z2Im = 2.0 * cRe * cIm;
+            double numRe = biquad[0] + biquad[1] * cRe + biquad[2] * z2Re;
+            double numIm = biquad[1] * cIm + biquad[2] * z2Im;
+            double denRe = 1.0 + biquad[3] * cRe + biquad[4] * z2Re;
+            double denIm = biquad[3] * cIm + biquad[4] * z2Im;
+            double num = Math.Sqrt(numRe * numRe + numIm * numIm);
+            double den = Math.Sqrt(denRe * denRe + denIm * denIm);
+            if (num == 0)
+            {
+                return double.NegativeInfinity;
+            }
+            return 20.0 * Math.Log10(num / den);
+        }
+    }
+
+    /// <summary>The general b/a difference equation — "enter b/a
+    /// coefficients" applied to a signal (the FIR convolution and the
+    /// biquad recursion are both this).</summary>
+    public static class RationalFilter
+    {
+        /// <summary>y[n] = (sum b[k] x[n-k] - sum a[k] y[n-k]) / a[0],
+        /// causal, zero history.</summary>
+        public static double[] Apply(double[] samples, double[] b, double[] a)
+        {
+            if (samples == null || samples.Length == 0)
+            {
+                throw new ArgumentException(
+                    "The signal must not be null or empty.");
+            }
+            if (b == null || b.Length == 0)
+            {
+                throw new ArgumentException("The numerator coefficients "
+                    + "must not be null or empty.");
+            }
+            if (a == null || a.Length == 0)
+            {
+                throw new ArgumentException("The denominator coefficients "
+                    + "must not be null or empty.");
+            }
+            if (a[0] == 0)
+            {
+                throw new ArgumentException("The denominator's first "
+                    + "coefficient must not be zero.");
+            }
+            var y = new double[samples.Length];
+            for (int n = 0; n < samples.Length; n++)
+            {
+                double acc = 0;
+                for (int k = 0; k < b.Length; k++)
+                {
+                    if (n - k >= 0)
+                    {
+                        acc += b[k] * samples[n - k];
+                    }
+                }
+                for (int k = 1; k < a.Length; k++)
+                {
+                    if (n - k >= 0)
+                    {
+                        acc -= a[k] * y[n - k];
+                    }
+                }
+                y[n] = acc / a[0];
+            }
+            return y;
+        }
+    }
+}

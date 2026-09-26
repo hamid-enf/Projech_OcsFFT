@@ -267,14 +267,23 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         // ------------------------------------------------------------------
-        // R185: the in-formula filter expansion (mirror_r185.py's twin)
+        // R185: the in-formula filter expansion (mirror_r185.py's twin).
+        // R193 (A6): the DESIGNED filters join the language - fir/firhp
+        // (windowed-sinc, channel + cutoff + taps + window index) and bq
+        // (the RBJ biquad, channel + kind 0=lp 1=hp + fc + q), so a
+        // filter designed in the Filter Designer window applies AS A
+        // MATH FUNCTION (the scan's A6 words).
         // ------------------------------------------------------------------
         private static readonly string[] FilterCallNames =
-            { "lp", "hp", "movavg", "bandpass", "envmax", "envmin" };
+            { "lp", "hp", "movavg", "bandpass", "envmax", "envmin",
+              "fir", "firhp", "bq" };
 
         private static int FilterCallArity(string name)
         {
-            return name == "bandpass" ? 3 : 2;
+            if (name == "bandpass") return 3;
+            if (name == "fir" || name == "firhp") return 4;
+            if (name == "bq") return 4;
+            return 2;
         }
 
         private static double[] ApplyFilterCall(string name, double[] samples,
@@ -287,7 +296,46 @@ namespace Enf.OcsFFT.Core.Signals
                 case "movavg": return MovingAverage(samples, (int)args[0]);
                 case "bandpass": return BandPass(samples, args[0], args[1], sampleRateHz);
                 case "envmax": return EnvelopeMax(samples, (int)args[0]);
-                default: return EnvelopeMin(samples, (int)args[0]);
+                case "envmin": return EnvelopeMin(samples, (int)args[0]);
+                case "fir":
+                case "firhp":
+                {
+                    // fir(CH1, cutoff, taps, window): the args ride AFTER
+                    // the channel (the lp convention), so the window is
+                    // args[2]. The window index walks the house
+                    // WindowKind (0 rect .. 4 flattop).
+                    int window = (int)args[2];
+                    if (window < 0 || window > 4)
+                    {
+                        throw new ArgumentException("The FIR window must "
+                            + "be a WindowKind index 0..4 (rect, hann, "
+                            + "hamming, blackmanharris, flattop).");
+                    }
+                    var kind = (Fft.WindowKind)window;
+                    double[] taps = name == "fir"
+                        ? FilterDesign.LowPass((int)args[1], args[0],
+                            sampleRateHz, kind)
+                        : FilterDesign.HighPass((int)args[1], args[0],
+                            sampleRateHz, kind);
+                    return RationalFilter.Apply(samples, taps,
+                        new[] { 1.0 });
+                }
+                default:
+                {
+                    // bq(CH1, kind, fc, q): 0 = low-pass, 1 = high-pass
+                    int kindIndex = (int)args[0];
+                    if (kindIndex != 0 && kindIndex != 1)
+                    {
+                        throw new ArgumentException("The biquad kind must "
+                            + "be 0 (low-pass) or 1 (high-pass).");
+                    }
+                    double[] bq = kindIndex == 0
+                        ? BiquadDesign.LowPass(args[1], sampleRateHz, args[2])
+                        : BiquadDesign.HighPass(args[1], sampleRateHz, args[2]);
+                    return RationalFilter.Apply(samples,
+                        new[] { bq[0], bq[1], bq[2] },
+                        new[] { 1.0, bq[3], bq[4] });
+                }
             }
         }
 

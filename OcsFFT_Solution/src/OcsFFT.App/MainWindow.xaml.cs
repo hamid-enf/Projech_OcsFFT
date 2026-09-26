@@ -982,6 +982,10 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.EyeJitterWindow();
                 case WorkbenchInstruments.FraBode:
                     return new Enf.OcsFFT.App.Views.FraAnalyzerWindow();
+                case WorkbenchInstruments.FilterDesigner:
+                    return new Enf.OcsFFT.App.Views.FilterDesignerWindow();
+                case WorkbenchInstruments.Correlation:
+                    return new Enf.OcsFFT.App.Views.CorrelationWindow();
                 case WorkbenchInstruments.LogicAnalyzer:
                     return new Enf.OcsFFT.App.Views.LogicAnalyzerWindow(profile);
                 case WorkbenchInstruments.TestSequences:
@@ -1211,6 +1215,21 @@ namespace Enf.OcsFFT.App
             // R191 (batch 1 of the R190b scan harvest, gap A1): the
             // frequency response analyzer — gain/phase vs frequency.
             ShowInstrument(WorkbenchInstruments.FraBode);
+        }
+
+        private void OnFilterDesigner(object sender, RoutedEventArgs e)
+        {
+            // R193 (batch 3 of the scan harvest, gap A6): the user FIR/IIR
+            // filter designer — windowed sinc + RBJ biquads, the response,
+            // and the math-formula wiring.
+            ShowInstrument(WorkbenchInstruments.FilterDesigner);
+        }
+
+        private void OnCorrelation(object sender, RoutedEventArgs e)
+        {
+            // R193 (batch 3 of the scan harvest, gap A8): the correlation
+            // view — cross-correlation, coherence, cepstrum.
+            ShowInstrument(WorkbenchInstruments.Correlation);
         }
 
         private void OnSpectrogram(object sender, RoutedEventArgs e)

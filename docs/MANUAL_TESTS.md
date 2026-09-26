@@ -13,7 +13,25 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R192 (batch 2 of the scan harvest — CAN FD + the DMM face + the disk logger)
+## Current card — R193 (batch 3 of the scan harvest — filter design + WAV + correlation)
+
+Prereq: none — everything is demo-driven. Batch 3 of ENF's directive: A6 user FIR/IIR filter design + A7 the WAV container + A8 correlation/coherence/cepstrum. 15 new engine checks (6 filter + 5 correlation + 4 WAV); mirror_r193.py ran 14/14 before any C# existed.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2243/0**" (15 new checks) |
+| 2 | **View** menu → **Filter Designer — windowed FIR · RBJ biquads…** → **Compute response** | The window opens with FIR low-pass · fs 48000 · cutoff 6000 · 101 taps · hamming preset; the |H| chart draws a low-pass shelf; the anchors line reads `taps 101 (sum 1)` · `DC 0 dB` · `fc -6.021 dB` · `Nyquist < -40 dB`; the formula line reads `MATH box: fir(CH1, 6000, 101, 2)` |
+| 3 | **design:** = **IIR biquad low-pass** → cutoff `1000` → Q `0.7071` → **Compute response** | The biquad shelf: the anchors read the b0..a2 coefficients and `fc -3.010 dB` (the Butterworth corner); the formula line reads `MATH box: bq(CH1, 0, 1000, 0.7071)` |
+| 4 | **design:** = **FIR high-pass** → **Compute response** | `DC -inf dB` · the Nyquist at full gain (the spectral inversion); the formula reads `firhp(CH1, ...)` |
+| 5 | **cutoff:** = `30000` (≥ fs/2) → **Compute response** | `Design failed: The cutoff must sit strictly between 0 and the Nyquist rate (half the sample rate).` — nothing crashes |
+| 6 | **Oscilloscope** → run a demo → **Export…** → file type **WAV float32, normalized** → save | The status line reads `Exported N channel(s) → ....wav (WAV, normalized to the largest |V|)`; the file opens in any audio player (48 kHz, N channels, full scale = the capture's largest |V|) |
+| 7 | **View** menu → **Correlation — cross-corr · coherence · cepstrum…** → **Compute** | The echo pair's cross-correlation; the stats line reads `peak quefrency`-era text per the view — for cross-correlation on the DEFAULT echo pair a broad peak around lag 0 |
+| 8 | **source pair:** = **Delayed copy — lag 17** → **Compute** | The correlation function peaks at `lag 17` with `value 1` (POSITIVE = b lags a — the MeasurementMath convention) |
+| 9 | **view:** = **Cepstrum** → **source pair:** back to **Echo pair** → **Compute** | `peak quefrency 40` — the echo's quefrency, the cepstrum's classic use |
+| 10 | **view:** = **Coherence** → **source pair:** = **Tone 1875 Hz + 1% noise** → **Compute** | Coherence ≈ 1 at 1875 Hz, low elsewhere; the stats line names the mean over 257 bins |
+| 11 | **Save CSV…** (either window) | The CSV carries the computed curve (the response sweep or the correlation/coherence/cepstrum table) and opens clean in a spreadsheet (UTF-8 BOM) |
+
+## Previous card — R192 (batch 2 of the scan harvest — CAN FD + the DMM face + the disk logger)
 
 Prereq: none — everything is demo-driven. Batch 2 of ENF's directive: A3 CAN FD from lanes + A4 the always-on DMM + A5 the CSV logger. 17 new engine checks (8 CAN FD + 5 DMM + 4 logger); mirror_r192.py ran 17/17 before any C# existed, and the CRC-17 arithmetic carries the CANalyzer-verified anchor (ID 0x5AA, 8×0xFF, BRS on → CRC17 0x6BD over 98 stuffed bits + the count field).
 

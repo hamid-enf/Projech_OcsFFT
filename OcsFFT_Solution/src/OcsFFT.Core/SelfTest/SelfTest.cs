@@ -218,6 +218,9 @@ namespace Enf.OcsFFT.Core
             RunCase("CAN FD from lanes - the two-rate wire decoder (R192)", CanFdWireDecoderTests.Run);
             RunCase("The DMM face - the always-on meter (R192)", DmmAnalysisTests.Run);
             RunCase("The disk logger - long-duration CSV with rotation (R192)", DiskLoggerTests.Run);
+            RunCase("Filter design - windowed FIR, RBJ biquads, b/a (R193)", FilterDesignTests.Run);
+            RunCase("Correlation, coherence and cepstrum (R193)", CorrelationMathTests.Run);
+            RunCase("The WAV container - write + read (R193)", WavFileTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 
