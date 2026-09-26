@@ -26212,4 +26212,188 @@ steps:
             }
         }
     }
+
+    // R204 (the B6 tail's last piece): the Rub & Buzz fault detector.
+    // The pins are mirror_r204.py's verbatim (20/20 green before this
+    // class existed, tools/mirrors/) - the sin^7 closed form (the buzz
+    // carries exactly H1/H3/H5/H7), the clean driver's honest zero,
+    // the gated rub (deterministic LCG noise at high excursion), the
+    // Nyquist honest absence, and the six refusals.
+    internal static class RubAndBuzzTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The Rub & Buzz detector (R204)");
+
+            const double fs = 48000.0;
+            const int n = 48000;
+            const int kMax = 24;
+
+            // The buzz DUT: y = x + a7*x^7 - sin^7 carries exactly
+            // H1/H3/H5/H7 with u = a7*A^7/64: H1 = A + 35u, H3 = 21u,
+            // H5 = 7u, H7 = u - the closed-form anchor.
+            const double A = 0.8;
+            const double a7 = 10.0;
+            double u = a7 * Math.Pow(A, 7.0) / 64.0;
+            double h1c = A + 35.0 * u;
+            double h3c = 21.0 * u;
+            double h5c = 7.0 * u;
+            double h7c = u;
+            double[] buzz = RubAndBuzz.ApplyBuzzNonlinearity(
+                RubAndBuzz.SynthSine(n, fs, 200.0, A), a7);
+            RubBuzzPoint r = RubAndBuzz.MeasureAt(buzz, fs, 200.0, kMax);
+            SelfTest.Check(
+                Math.Abs(r.H[1] - h1c) < 1e-9 * h1c
+                && Math.Abs(r.H[3] - h3c) < 1e-9
+                && Math.Abs(r.H[5] - h5c) < 1e-9
+                && Math.Abs(r.H[7] - h7c) < 1e-9,
+                "the buzz harmonics: H1/H3/H5/H7 = the sin^7 closed form");
+            double even = Math.Max(r.H[2], Math.Max(r.H[4], r.H[6]));
+            double above = 0.0;
+            for (int k = 8; k <= r.HarmonicsMeasured; k++)
+            {
+                above = Math.Max(above, r.H[k]);
+            }
+            SelfTest.Check(
+                even < 1e-12 && above < 1e-12,
+                "the buzz floor: even harmonics and everything above H7 = 0");
+            SelfTest.Check(
+                Math.Abs(r.HighRatio - h7c / h1c) < 1e-12
+                && r.HarmonicsMeasured == 24,
+                "the high ratio = H7/H1 (the only order-7+ component) exactly");
+            SelfTest.Check(
+                Math.Abs(r.HighDb - 20.0 * Math.Log10(h7c / h1c)) < 1e-9,
+                "the high dB = 20log10(high)");
+            SelfTest.Check(
+                Math.Abs(r.ThdPercent
+                    - 100.0 * Math.Sqrt(h3c * h3c + h5c * h5c + h7c * h7c)
+                        / h1c) < 1e-9,
+                "the buzz THD = sqrt(H3^2+H5^2+H7^2)/H1 (the context readout)");
+
+            // The clean DUT (the R201 cubic): an honest zero.
+            const double a3 = 0.02;
+            double[] clean = RubAndBuzz.ApplyCleanNonlinearity(
+                RubAndBuzz.SynthSine(n, fs, 200.0, 0.9), a3);
+            RubBuzzPoint rc = RubAndBuzz.MeasureAt(clean, fs, 200.0, kMax);
+            SelfTest.Check(
+                rc.HighRatio < 1e-12 && rc.HighDb < -240.0,
+                "the clean driver: no high harmonics (the honest zero floor)");
+            SelfTest.Check(
+                Math.Abs(rc.H[3] - 0.25 * a3 * Math.Pow(0.9, 3.0)) < 1e-9,
+                "the clean H3 = a3*A^3/4 (the R201 cubic)");
+
+            // The rub DUT: the gate stays shut below the threshold.
+            double[] shut = RubAndBuzz.ApplyRubNonlinearity(
+                RubAndBuzz.SynthSine(n, fs, 200.0, 0.3), 0.5, 0.2, 7);
+            bool shutOk = true;
+            double[] pure = RubAndBuzz.SynthSine(n, fs, 200.0, 0.3);
+            for (int i = 0; i < n; i++)
+            {
+                if (shut[i] != pure[i])
+                {
+                    shutOk = false;
+                    break;
+                }
+            }
+            SelfTest.Check(shutOk,
+                "the rub gate stays shut below the threshold (y == x exactly)");
+            double[] open = RubAndBuzz.ApplyRubNonlinearity(
+                RubAndBuzz.SynthSine(n, fs, 200.0, 0.9), 0.5, 0.2, 7);
+            RubBuzzPoint rr = RubAndBuzz.MeasureAt(open, fs, 200.0, kMax);
+            SelfTest.Check(
+                rr.HighRatio > 0.001 && rr.HighDb > -60.0,
+                "the rub fires above the threshold (broadband high harmonics)");
+            double[] again = RubAndBuzz.ApplyRubNonlinearity(
+                RubAndBuzz.SynthSine(n, fs, 200.0, 0.9), 0.5, 0.2, 7);
+            double[] other = RubAndBuzz.ApplyRubNonlinearity(
+                RubAndBuzz.SynthSine(n, fs, 200.0, 0.9), 0.5, 0.2, 8);
+            bool det = open.SequenceEqual(again) && !open.SequenceEqual(other);
+            SelfTest.Check(det,
+                "the rub is deterministic per seed (same seed twice identical)");
+
+            // The honest absence: 7*f0 above Nyquist -> NaN.
+            RubBuzzPoint ra = RubAndBuzz.MeasureAt(
+                RubAndBuzz.ApplyBuzzNonlinearity(
+                    RubAndBuzz.SynthSine(n, fs, 4000.0, A), a7),
+                fs, 4000.0, kMax);
+            RubBuzzPoint rb = RubAndBuzz.MeasureAt(
+                RubAndBuzz.ApplyBuzzNonlinearity(
+                    RubAndBuzz.SynthSine(n, fs, 3000.0, A), a7),
+                fs, 3000.0, kMax);
+            SelfTest.Check(
+                double.IsNaN(ra.HighRatio) && ra.HarmonicsMeasured == 5,
+                "the honest absence: 7*f0 above Nyquist -> NaN (never a number)");
+            SelfTest.Check(
+                rb.HarmonicsMeasured == 7 && !double.IsNaN(rb.HighRatio),
+                "the boundary: 7*f0 just in band -> the high band is exactly {H7}");
+
+            // The campaign: 21 ascending integer-Hz steps, 100..5000.
+            RubBuzzPoint[] pts = RubAndBuzz.SweepFrequency(1, fs, A,
+                100.0, 5000.0, 21, kMax, a3, a7, 0.5, 0.2, 7, n, 2400);
+            bool shape = pts.Length == 21 && pts[0].FreqHz == 100.0
+                && pts[20].FreqHz == 5000.0;
+            for (int i = 0; i < 20 && shape; i++)
+            {
+                if (!(pts[i].FreqHz < pts[i + 1].FreqHz))
+                {
+                    shape = false;
+                }
+            }
+            SelfTest.Check(shape,
+                "the campaign: 21 ascending integer-Hz steps, 100 .. 5000");
+            bool tail = true;
+            foreach (RubBuzzPoint p in pts)
+            {
+                bool finite = !double.IsNaN(p.HighRatio);
+                if (finite && p.FreqHz > 3400.0)
+                {
+                    tail = false;
+                }
+                if (!finite && p.FreqHz < 3429.0)
+                {
+                    tail = false;
+                }
+            }
+            SelfTest.Check(tail,
+                "the honest-absence tail: every step past 7*f0 > Nyquist is NaN");
+
+            bool q1 = Refuses(delegate { RubAndBuzz.MeasureAt(
+                new double[1] { 1.0 }, 0.0, 100.0, kMax); },
+                "The sample rate must be positive.")
+                && Refuses(delegate { RubAndBuzz.MeasureAt(
+                new double[0], fs, 100.0, kMax); },
+                "The stream is empty.")
+                && Refuses(delegate { RubAndBuzz.MeasureAt(
+                new double[100], fs, 100.0, kMax); },
+                "The measurement needs an integer number of periods "
+                + "- coherent sampling.")
+                && Refuses(delegate { RubAndBuzz.MeasureAt(
+                new double[100], fs, 100.0, 1); },
+                "The maximum harmonic order must sit between 2 and 64.")
+                && Refuses(delegate { RubAndBuzz.MeasureAt(
+                new double[100], fs, 100.0, 65); },
+                "The maximum harmonic order must sit between 2 and 64.");
+            bool q2 = Refuses(delegate { RubAndBuzz.ApplyRubNonlinearity(
+                new double[1] { 1.0 }, 0.0, 0.2, 7); },
+                "The rub threshold must be positive.")
+                && Refuses(delegate { RubAndBuzz.ApplyRubNonlinearity(
+                new double[1] { 1.0 }, 0.5, 0.0, 7); },
+                "The rub noise amplitude must be positive.");
+            SelfTest.Check(q1 && q2,
+                "the six refusals, message-exact");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
 }

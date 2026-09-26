@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R203 (the B6 tail, part 2 — Thiele/Small + the honest-calibration convention) — the OVERALL-TEST style
+## Current card — R204 (the B6 tail's last piece — Rub & Buzz, the fault detector) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. R204 closes the B6 electroacoustics tail with the production-line FAULT DETECTOR (`Core/Audio/RubAndBuzz`, mirror **20/20** in `tools/mirrors/` before any C#): the stepped sine (the R201 coherent lock-in, extended to the 24th harmonic), the metric = the HIGH-ORDER harmonic distortion — sqrt(Σ Hk², k ≥ 7)/H1 in dB. The demo DUTs: the BUZZ = a loose part (y = x + 10x⁷ — sin⁷ carries exactly H1/H3/H5/H7, the closed-form anchor), the CLEAN = the R201 healthy cubic (an honest zero), the RUB = deterministic LCG noise gated above 0.5 V (the coil scrape at high excursion). The steps whose 7th harmonic sits above the 24 kHz Nyquist read — (an honest absence). +15 checks.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → **Run self-test…** | `Failed: 0` → "green **2346/0**" (15 new R&B checks) |
+| 2 | **View** → **Audio Analyzer…** → scroll the tool stack to **RUB & BUZZ (R204)** → DUT = **Buzz — loose part** → **Run R&B** | the high-harmonic curve ≈ **−35.5 dB flat** to 3.4 kHz then stops · status `worst −35.5 dB re H1 @ 100 Hz · 19/21 drawn · the steps past 3.4 kHz read — (7·f above the 24 kHz Nyquist — an honest absence)` |
+| 3 | DUT = **Clean woofer** → Run R&B | the honest zero: the curve at the lock-in floor (≈ −290 dB, below any real reading) · `worst … dB` far below −200 |
+| 4 | DUT = **Rub — coil scrape** → Run R&B | a broadband high-harmonic floor ≈ **−48 dB** (the gated noise) — visibly different shape from the buzz's flat H7 line |
+
+## Previous card — R203 (the B6 tail, part 2 — Thiele/Small + the honest-calibration convention) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. R203 closes B6's tail with the free-air THIELE/SMALL identification (`Core/Signals/ThieleSmallMath`, mirror_r203 **20/20** before any C#): fs = argmax |Z|, Rmax, the sqrt(Re·Rmax) crossings f1/f2 (log-f interpolated), Qms = sqrt(r0)·fs/(f2−f1), Qes = Qms/(r0−1), Qts = Qms·Qes/(Qms+Qes). THE ROUND'S OWN CATCH: the resonance is written so the k=0 grid sample IS exact — at nu = 1 the x term IS the D denominator term, so |Z(fs)| = Re + Re·Qms/Qes BIT-FOR-BIT (the first mirror draft's hand-estimate of the low-frequency limit was also off by 10× — the pin moved only after the two independent float paths agreed). HONEST SCOPE: Re is a measurement input (a DC reading); Le = 0 (the classical method's domain); Vas needs a SECOND measurement (added mass / test box) — a stated later epoch, never a faked constant; the demo drivers are computed models per the R196 convention. +13 checks.
 

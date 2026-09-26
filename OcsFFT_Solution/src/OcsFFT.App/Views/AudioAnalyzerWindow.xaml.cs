@@ -694,6 +694,59 @@ namespace Enf.OcsFFT.App.Views
             return "excellent";
         }
 
+        // R204 (the B6 tail's last piece): the Rub & Buzz fault scan —
+        // the stepped sine, the harmonics at and above the 7th
+        // referenced to H1. The steps whose 7th harmonic sits above
+        // the Nyquist rate are drawn not (an honest absence).
+        private void OnRunRubBuzz(object sender, RoutedEventArgs e)
+        {
+            const double fs = 48000.0;
+            const int n = 48000;
+            const int settle = 2400;
+            const int kMax = 24;
+            const double amp = 0.8;
+            int dut = RbDutCombo != null
+                ? Math.Max(0, RbDutCombo.SelectedIndex) : 0;
+            RubBuzzPoint[] pts = RubAndBuzz.SweepFrequency(dut, fs, amp,
+                100.0, 5000.0, 21, kMax, 0.02, 10.0, 0.5, 0.2, 7,
+                n, settle);
+            var xs = new List<double>();
+            var ys = new List<double>();
+            double peak = double.NegativeInfinity;
+            double peakF = 0.0;
+            int drawn = 0;
+            for (int i = 0; i < pts.Length; i++)
+            {
+                if (double.IsNaN(pts[i].HighDb))
+                {
+                    continue;
+                }
+                xs.Add(Math.Log10(pts[i].FreqHz));
+                ys.Add(pts[i].HighDb);
+                drawn++;
+                if (pts[i].HighDb > peak)
+                {
+                    peak = pts[i].HighDb;
+                    peakF = pts[i].FreqHz;
+                }
+            }
+            RbChart.SetAxisStyle("Frequency (Hz)", "High harmonics (dB re H1)",
+                AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            RbChart.SetParametricData(0, xs.ToArray(), ys.ToArray());
+            RbChart.ZoomExtents();
+            string name = dut == 2 ? "rub — the coil scrape"
+                : dut == 1 ? "clean — the healthy cubic (the honest zero)"
+                : "buzz — the loose part";
+            RbStatusText.Text = "21 log steps · 100 Hz .. 5 kHz @ 0.8 V — "
+                + name
+                + " · worst " + peak.ToString("F1", CultureInfo.InvariantCulture)
+                + " dB re H1 @ " + peakF.ToString("F0", CultureInfo.InvariantCulture)
+                + " Hz · " + drawn + "/21 drawn · the steps past 3.4 kHz read — "
+                + "(7·f above the 24 kHz Nyquist — an honest absence)"
+                + " · demo DUTs are computed models (a real line needs a real"
+                + " microphone and a limit file).";
+        }
+
         private void OnComputeSti(object sender, RoutedEventArgs e)
         {
             int demo = StiDemoCombo != null

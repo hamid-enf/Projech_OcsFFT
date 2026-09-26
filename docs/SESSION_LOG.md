@@ -3734,6 +3734,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.320 — 2026-09-26 — "B6 closed — and the mirrors move into the vault"
+
+**R203 confirmed green on the machine (2331/0)** → the B6 tail's last piece: the Rub & Buzz fault detector. The engine reuses the R201 lock-in machinery (extended to a kMax parameter — every parameter moves the output) and adds the high-order metric; the pins ride the sin⁷ closed form (the buzz carries exactly H1/H3/H5/H7 — the expansion is the anchor), the clean driver's honest zero, the gated deterministic rub, and the Nyquist honest absence (measured == 5 at 4 kHz, the high band exactly {H7} at 3 kHz). **Operational:** the THIRD sandbox reset of the session wiped the outside-repo mirrors (mirror_r200..r203.py) — the recovery was one fetch+reset (the remote branch survived again), and the mirrors now live INSIDE the repo at `tools/mirrors/` (committed beside static_checks.py — reset-proof from now on). One mirror test bug caught in-round: the determinism pin first compared below-threshold signals (the gate never opens — every seed gives y == x); the pin moved to an above-threshold signal, the engine untouched.
+
+**Battery:** mirror_r204 **20/20** · static_checks **62/62** · census **+15** exactly → expected **2346/0**.
+
+**Next session should**
+1. ENF: rebuild → "green **2346/0**" → the R204 overall card (steps 2-4).
+2. Then B9's continuation (PSK/APSK) or the automation epochs — ENF's call. The B6 electroacoustics domain is COMPLETE.
+
+---
+
 ## Session 3.319 — 2026-09-26 — "the pin moves only after the two paths agree"
 
 **R202b confirmed green on the machine (2318/0)** → the B6 tail, part 2: the free-air Thiele/Small identification. The method is the classical one (fs = argmax |Z|; the sqrt(Re·Rmax) crossings; Qms/Qes/Qts), and the engine is small — the round's craft was in the EXACTNESS CONTRACT: the model formula is written so at ν = 1 the x term IS the D denominator term, making |Z(fs)| = Re + Re·Qms/Qes bit-for-bit, and the demo grid (12001 log steps, a decade each side) puts a sample exactly ON fs, so the identification's fs and Rmax come back exact while f1/f2 carry only the measured log-linear interpolation floor (1.4e-6 Hz). **The round's honesty catch:** the mirror's first low-frequency pin FAILed — the hand estimate was off by 10× (zi = 0.0119 Ω, not 1.19e-5; a dropped exponent in mental arithmetic). The discipline held: the pin did NOT move to fit the engine — the twin formula and the direct complex division were cross-checked (agreement to the last bits), the true value understood, and only then the pin reset with a 6× margin. Also caught in-round: edit_file strips the BOM just like write_file — the pre-commit sweep now covers BOTH tools.

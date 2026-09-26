@@ -136,6 +136,47 @@
             </StackPanel>
         </GroupBox>
 
+        <!-- R204 (the B6 tail's last piece): THE RUB & BUZZ FAULT
+             DETECTOR — the production-line face (SoundCheck/Klippel):
+             the stepped sine, the harmonics at and above the 7th
+             referenced to H1. The clean driver shows an honest zero;
+             the buzz (a loose part) is the x^7 term; the rub (a coil
+             scrape) is deterministic noise gated at high excursion.
+             The steps whose 7th harmonic sits above the Nyquist rate
+             read — (an honest absence, never a faked number). HONEST
+             SCOPE: the demo DUTs are computed models; a real line
+             needs a real microphone and a limit file. -->
+        <GroupBox Margin="0,8,0,0"
+                  Header="RUB &amp; BUZZ (R204) — high-order harmonics (≥ 7th) vs frequency · the fault detector">
+            <StackPanel Margin="4">
+                <WrapPanel>
+                    <TextBlock Text="DUT:" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="RbDutCombo" MinWidth="330" Margin="8,0,0,0"
+                              VerticalAlignment="Center" SelectedIndex="0"
+                              ToolTip="The demo DUTs (computed models): the buzz = a loose part (y = x + 10·x⁷ — exactly H1/H3/H5/H7), the clean = the R201 healthy cubic (no high harmonics: an honest zero), the rub = deterministic noise gated above 0.5 V (the coil scrape at high excursion).">
+                        <ComboBoxItem Content="Buzz — loose part (y = x + 10·x⁷)" />
+                        <ComboBoxItem Content="Clean woofer — the R201 cubic (honest zero)" />
+                        <ComboBoxItem Content="Rub — coil scrape (noise gated above 0.5 V)" />
+                    </ComboBox>
+                    <Button x:Name="RbRunButton" Content="Run R&amp;B" MinWidth="100"
+                            Margin="12,0,0,0" VerticalAlignment="Center"
+                            Click="OnRunRubBuzz"
+                            ToolTip="21 log steps 100 Hz .. 5 kHz @ 0.8 V, harmonics to the 24th (Nyquist-bounded): high ratio = sqrt(Σ Hk², k ≥ 7)/H1." />
+                </WrapPanel>
+                <Grid Margin="0,6,0,0">
+                    <charting:SimpleLineChart x:Name="RbChart" Height="180" />
+                    <charting:ZoomToolbar x:Name="RbZoomBar"
+                                          HorizontalAlignment="Right" VerticalAlignment="Top"
+                                          Margin="0,8,8,0" />
+                </Grid>
+                <TextBlock x:Name="RbStatusText" FontFamily="Consolas" FontSize="10.5"
+                           TextWrapping="Wrap" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="no fault scan yet — pick a DUT and Run R&amp;B." />
+            </StackPanel>
+        </GroupBox>
+
         <!-- R202 (the B6 tail): THE SPEECH TRANSMISSION INDEX — the
              classical IEC 60268-16 modulation method over the MTF
              (7 octave bands x 14 modulation frequencies). HONEST
