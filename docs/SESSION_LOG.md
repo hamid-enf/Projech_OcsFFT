@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.332 — 2026-09-26 — "the constitution — the section-by-section era opens"
+
+**ENF's roadmap reset (a long directive):** (1) every capability lives ONLY on incoming-analog / incoming-digital / self-generated data — nothing else; tests likewise on audited simulated data (a NEW test roadmap: all tests redone from scratch under this audit — simulated Ethernet-class inputs included, same analysis, simulated data); (2) ALL charts need standard units + manual unit choice + auto unit-switch on zoom, X/Y zoom control (the scope's V/div & t/div pattern), collapsible option panels so charts keep their space, multi-row panel layouts (the scope's single-row TRIGGER section named as the offender), semi-hideable overlays, and MASK/MARKER LABEL COLLISION fixed (FFT Analyzer texts unreadable); (3) the app must never freeze/crash — infinite-loop avoidance, error sensitivity, no RAM/CPU limits (free processing/storage; must run well on a decent target); (4) spacing review for crowded texts/buttons; (5) the OUTPUT architecture: 2 independent DAC channels + 16 digital lines (PWM or latch each); (6) **the roadmap is now SECTION-BY-SECTION, starting with SIGNAL LAB to full completion** — research first, then implement item by item, with creativity; speaker playback (checkbox) and an XY view of the generated pair are explicitly wanted; the next section is ENF's call.
+
+**Delivered (planning, docs only):** `docs/research/SIGNAL_LAB_SCAN_R211.md` — §1 the ten standing LAWS (D/T/C1-C9) now part of every round's definition-of-done (UiFreezeWatchdog + PerformanceProfile verified as the existing homes for C8/C9); §2 the 2×DAC + 16×PWM/latch architecture (the PatternOut-vs-ChannelCatalog 16-vs-10 mismatch noted for SL-1); §3 the Signal Lab market canon (Keysight 33600A/Siglent SDG7000A/Rigol DG4000 datasheets) with code-verified have/lack — confirmed absent: step/amplitude sweep, sequence advance modes + per-step markers, harmonic editor, DSB-SC/OSK/multi-FSK/QPSK, impedance selection, IQ generation, state store/recall, speaker playback (no audio path anywhere in App — verified), XY preview; §4 the SL-1..SL-14 queue with the section's definition-of-finished; §5 the test epoch T plan (provenance census → rebuild → determinism, interleaved per section); §6 the method (section-by-section; the R210 master list stays reserved for its turn).
+
+**Battery:** docs-only; suite stands **2376/0**; the R208 machine card still owed.
+
+**Next session should**
+1. **SL-1 — the output architecture round**: ChannelCatalog 2×DAC + 16×PWM/latch, PatternOut harmonization, the two independent channel panels in Signal Lab — mirror-first, goldens before code, the §1 laws in the round's definition-of-done.
+
+---
+
 ## Session 3.331 — 2026-09-26 — "the option axis — the find no capability-scan could make"
 
 **ENF's two directives:** (1) restructure the list BY DISCIPLINE, with telecom/RF as its own GENERAL group («RF و فرکانس‌یابی کلی، نه تخصصی»)؛ (2) a fundamental method change — audit whether each capability's OPTIONS are complete and standard («آیا آپشن‌های من در توی اسیلسکوپ تکمیل و کامل و استاندارد هست؟ مخصوصاً مارکرها، کپچرها…»).
