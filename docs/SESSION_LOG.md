@@ -3734,6 +3734,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.306 — 2026-09-26 — "the grep that matched a prefix: AxisTitle, not Title"
+
+**The machine's first R198 build failed at exactly one root** (the MC3074 storm over every charting tag was the R196a cascade — the Charting project failed, so the assembly and its whole namespace vanished from the App XAMLs): `NumericAxis` has no `Title`. The R198 "API verification" had grepped `AxisBase.Title` in the shipped v8 XML docs and found two hits — both were the PREFIXES of `TitleFontSize`/`TitleFontWeight`. The real member is **`AxisCore.AxisTitle`** (the string, the SciChart WPF convention since v4). The fix is one line per axis in `SetAxisStyle`; the lesson is a verification rule: AN API NAME IS VERIFIED ONLY BY AN EXACT-WORD MATCH against the shipped docs, never by substring grep. (edit_file ate the BOM again during the fix — restored; the BOM guard caught nothing because the sweep ran before the edit.)
+
+**Battery:** static_checks **61/61** · census unchanged (**2290** expected) · no new checks (a property rename, no arithmetic).
+
+**Next session should**
+1. ENF: rebuild → "green **2290/0**" → the R198 card (steps 2-6).
+
+---
+
 ## Session 3.305 — 2026-09-26 — "the workspace died and the axes learned to speak"
 
 **First, the operational incident:** between sessions the sandbox was re-provisioned from scratch (the working tree came back as the four archives) AND the remote `arena/…` branch was gone from GitHub — no PR, main untouched. Recovery: the pushed commits still lived as DANGLING objects server-side; the REST commit endpoint accepts an ABBREVIATED SHA, so `a7560ee` resolved to its full SHA, `git fetch origin <full-sha>` pulled the entire history back, and the branch push re-secured it. LESSONS: (1) push every round — an unpushed session would have died with the sandbox; (2) the abbreviated-SHA commit endpoint is the recovery door when a branch vanishes; (3) the user's own clone carries the branch too (they had just built 2282/0 from it).

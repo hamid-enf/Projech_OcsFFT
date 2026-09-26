@@ -465,8 +465,11 @@ namespace Enf.OcsFFT.Charting.Views
         {
             var xa = (NumericAxis)Chart.XAxis;
             var ya = (NumericAxis)Chart.YAxis;
-            if (xTitle != null) xa.Title = xTitle;
-            if (yTitle != null) ya.Title = yTitle;
+            // AxisCore.AxisTitle (the string) - NOT "Title": the shipped v8
+            // XML docs carry TitleFontSize/TitleFontWeight but no plain
+            // Title; an exact-word doc check, not a grep prefix (R198a)
+            if (xTitle != null) xa.AxisTitle = xTitle;
+            if (yTitle != null) ya.AxisTitle = yTitle;
             xa.LabelProvider = new EngineeringLabelProvider(xTicks);
             ya.LabelProvider = new EngineeringLabelProvider(yTicks);
         }
