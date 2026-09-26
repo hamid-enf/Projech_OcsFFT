@@ -3734,6 +3734,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.318 — 2026-09-26 — "R202 green on the machine + the crushed workbench"
+
+**R202 CONFIRMED on the machine: green 2318/0** — the B6 tail part 1 delivered. The follow-up was a LAYOUT bug, reported by ENF: the Audio Analyzer had grown five Top-docked tool panels (sound channel · analysis · room acoustics · distortion sweep · STI) whose natural stack is ~550 px on a 660 px window — the tail panels fell off-screen and the results area (READOUT/BANDS + the octave canvas) was crushed to nothing. **The fix (R202b):** the four measurement panels now scroll AS ONE STACK inside a `ScrollViewer MaxHeight=300 + StackPanel` (the house pattern from SignalLab/FftAnalyzer) — every panel keeps its natural height (nothing shrinks), the stack scrolls, and the results area keeps the remaining space (≈213 px at the default size); the sound-channel loader stays pinned above. No code-behind change (no named elements touched).
+
+**Battery:** static_checks **62/62** (XAML well-formed, BOM intact; the four remaining Top docks are status + loader + the scroller itself + the READOUT inside results — exactly right).
+
+**Next session should**
+1. ENF: pull → Rebuild → the Audio Analyzer — confirm every panel reachable by the scroll, panels never shrunk, the octave chart keeps its area; then the next move (B6 part 2 Thiele-Small, or B9's PSK/APSK) — ENF's call.
+
+---
+
 ## Session 3.317 — 2026-09-26 — "the second sandbox reset + the orphaned inner loop"
 
 **Operational first:** the workspace reset itself AGAIN between rounds (the tree came back as the four archives) — the second time this week. This time the REMOTE branch survived, so the recovery was one `git fetch origin <branch>` + `git reset --hard FETCH_HEAD`. The standing safety is unchanged: every round ends with a push.

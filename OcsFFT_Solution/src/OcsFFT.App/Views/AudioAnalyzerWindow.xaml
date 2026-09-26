@@ -30,7 +30,15 @@
             </StackPanel>
         </GroupBox>
 
-        <GroupBox DockPanel.Dock="Top" Margin="0,8,0,0"
+        <!-- The layout fix (R202b): with five Top-docked tool panels the
+             stack ate ~550 px of a 660 px window — the tail panels fell
+             off-screen and the results area was crushed. The tool panels
+             now scroll AS ONE STACK: every panel keeps its natural
+             height (nothing shrinks), and the results area keeps the
+             rest. The sound-channel loader stays pinned above it. -->
+        <ScrollViewer DockPanel.Dock="Top" MaxHeight="300" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+        <GroupBox Margin="0,8,0,0"
                   Header="ANALYSIS — IEC 61260 base-10 fractional octaves (CPB) · weighting IEC 61672-1">
             <StackPanel Orientation="Horizontal" Margin="4">
                 <TextBlock Text="bands:" VerticalAlignment="Center" FontSize="11"
@@ -67,7 +75,7 @@
              ABSENCE (—, never a clamped reading); zero late energy
              reads an honest infinity. The demos are the self-test
              constructions verbatim. -->
-        <GroupBox DockPanel.Dock="Top" Margin="0,8,0,0"
+        <GroupBox Margin="0,8,0,0"
                   Header="ROOM ACOUSTICS (R197) — Schroeder · RT60/EDT · C50/C80">
             <StackPanel Margin="4">
                 <StackPanel Orientation="Horizontal">
@@ -96,7 +104,7 @@
              lowpass; the measurement is the coherent lock-in (exact
              Fourier sums, no window). A step whose harmonics all sit
              above the Nyquist rate reads THD = — (an honest absence). -->
-        <GroupBox DockPanel.Dock="Top" Margin="0,8,0,0"
+        <GroupBox Margin="0,8,0,0"
                   Header="DISTORTION SWEEP (R201) — stepped-sine THD vs frequency · level">
             <StackPanel Margin="4">
                 <WrapPanel>
@@ -134,7 +142,7 @@
              SCOPE: the classical unweighted form; STIPA, the sex
              weightings and the auditory-masking model are later
              epochs. The demos are exact constructions. -->
-        <GroupBox DockPanel.Dock="Top" Margin="0,8,0,0"
+        <GroupBox Margin="0,8,0,0"
                   Header="SPEECH INTELLIGIBILITY (R202) — STI · the classical modulation method">
             <StackPanel Margin="4">
                 <WrapPanel>
@@ -159,6 +167,8 @@
                            Text="no STI yet — pick a channel and Compute STI." />
             </StackPanel>
         </GroupBox>
+            </StackPanel>
+        </ScrollViewer>
 
         <Grid Margin="0,8,0,0">
             <Grid.ColumnDefinitions>
