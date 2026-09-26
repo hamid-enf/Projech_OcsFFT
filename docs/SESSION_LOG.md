@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.330 — 2026-09-26 — "the one list — the scan epoch closes"
+
+**ENF's final request:** «نتیجهٔ جستجوی کل این چند راند را در یک لیست تمیز و خوانا بده.» Before merging, the last four untouched ecosystems were scanned (4 searches): Vector CANalyzer/CANoe (BLF/ASC logging formats → an import-library row; ODX/CDD diagnostic descriptions; CAN XL; restbus = Tier C), FLIR (ROI time-temperature plots — a data-file row), Klippel LSI (the nonlinear identification family: Bl(x)/Kms(x)/Le(x) + displacement limits X_Bl/X_C/X_L/X_D — a real audio row we lacked), Origin (Peak Analyzer: ALS/anchor baselines, multi-peak fit + deconvolution, FWHM/areas, batch themes — enriching the fitting row).
+
+**The deliverable: `docs/research/FINAL_GAP_LIST_R209.md`** — Part 1 the verified HAVE inventory (one compact block per domain), Part 2 THE LIST: **54 numbered items** in 7 groups (0 wiring fixes · 1 power electronics · 2 machines/PdM · 3 CAN layers · 4 domain-depth rows · 5 general tools · 6 small faces), each with a size estimate (S/M/L), plus the Tier-B appetite menu and the Tier-C hardware boundary, and a dependency-ordered queue. **The direct answer to «اگر پیاده کنم دیگه تمومه؟»: after the 54 + menus, no KNOWN software-side gap remains — closed until the market invents a new category.** Method total across the epoch: 36 web searches over 24 product categories, ~120 engine files read, one full UI-exposure audit, every claim tree-verified; the four-row R209 correction and the two wiring finds stand as the epoch's catches.
+
+**Battery:** docs-only; suite untouched, **2376/0** stands (R208 machine card still owed). Commit: R209 FINAL.
+
+**Next session should**
+1. ENF picks from THE LIST: recommended = group 0 warm-up half-round (ListSweep + DecodeTrigger UI), then R210 = the power pack (items 3-8). Licensing/transports remain the other epoch doors.
+
+---
+
 ## Session 3.329 — 2026-09-26 — "the exposure audit — engines without windows"
 
 **ENF repeated the challenge verbatim** («فقط همین‌هاست؟… عمیق و عمیق؟»). The honest gap in R209b: it audited engines but never asked whether they are REACHABLE FROM THE UI — an engine living in Core + self-test only is not a user feature.
