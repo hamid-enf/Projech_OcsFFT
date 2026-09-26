@@ -15,6 +15,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -26,6 +27,14 @@ namespace Enf.OcsFFT.App.Views
         public DashboardWindow()
         {
             InitializeComponent();
+
+            // R199 (wave 2): the dashboard channels are index-spaced (rate
+            // 1.0) - the axis says so honestly now
+            Chart.SetAxisStyle("Sample", "Level",
+                AxisTickStyle.Plain, AxisTickStyle.Plain);
+            Chart.AutoStickyZoom = true;
+            ChartZoomBar.Target = Chart;
+
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
             _timer.Tick += OnRefreshTick;
             _timer.Start();

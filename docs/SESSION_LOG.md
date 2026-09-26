@@ -3734,6 +3734,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.307 — 2026-09-26 — "wave 2: the epoch reaches every chart"
+
+The machine confirmed **2290/0** (wave 1 green) and said «رو بهبود، ادامه» — wave 2 delivered in one pass: every remaining chart wired to the epoch standard. The interesting per-window judgments: the FFT Analyzer's SPECTRUM keeps its own range management (the window pins X to 0..fs/2 and Y with margin per analysis — only titles + SI ticks added; sticky zoom would fight its contract), while its WAVEFORM lived on AutoRange="Always" (the spring-back disease) and got the full treatment; the DASHBOARD's channels are INDEX-spaced (SetLineData rate 1.0) so its honest axes are "Sample"/"Level", not invented seconds; the MEASUREMENT SUITE's trend Y axis now FOLLOWS THE METRIC (Period (s)/Frequency (Hz) in SI, Duty plain); the heatmap facade (Scalogram/Eye/Spectrogram/the scope's own spectrogram panel) was already title-carrying and range-pinned — it only lacked the SI ticks, so it gained `SetAxisTicks` alone. Pure wiring: census +0 (suite stays 2290), static 61/61.
+
+**Battery:** static_checks **61/61** · census **+0** · suite expectation unchanged **2290/0**.
+
+**Next session should**
+1. ENF: rebuild → "green **2290/0**" → the R199 card (steps 2-5, one pass through every view).
+2. Then: the joint round's open cards (R191-R196) and Tier B's remainder (B9 or the epochs).
+
+---
+
 ## Session 3.306 — 2026-09-26 — "the grep that matched a prefix: AxisTitle, not Title"
 
 **The machine's first R198 build failed at exactly one root** (the MC3074 storm over every charting tag was the R196a cascade — the Charting project failed, so the assembly and its whole namespace vanished from the App XAMLs): `NumericAxis` has no `Title`. The R198 "API verification" had grepped `AxisBase.Title` in the shipped v8 XML docs and found two hits — both were the PREFIXES of `TitleFontSize`/`TitleFontWeight`. The real member is **`AxisCore.AxisTitle`** (the string, the SciChart WPF convention since v4). The fix is one line per axis in `SetAxisStyle`; the lesson is a verification rule: AN API NAME IS VERIFIED ONLY BY AN EXACT-WORD MATCH against the shipped docs, never by substring grep. (edit_file ate the BOM again during the fix — restored; the BOM guard caught nothing because the sweep ran before the edit.)

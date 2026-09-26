@@ -34,6 +34,13 @@ namespace Enf.OcsFFT.App.Views
         public PowerProfilerWindow()
         {
             InitializeComponent();
+
+            // R199 (wave 2): titled axes + SI ticks + the scope's toolbar
+            TraceChart.SetAxisStyle("Time (s)", "Current (A)",
+                AxisTickStyle.Si, AxisTickStyle.Si);
+            TraceChart.AutoStickyZoom = true;
+            TraceZoomBar.Target = TraceChart;
+
         }
 
         // ---- toolbar -----------------------------------------------------

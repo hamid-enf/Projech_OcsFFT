@@ -13,6 +13,7 @@ using System;
 using System.Globalization;
 using System.Windows;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -27,6 +28,13 @@ namespace Enf.OcsFFT.App.Views
         public MixedSignalWindow()
         {
             InitializeComponent();
+
+            // R199 (wave 2): titled axes + SI ticks + the scope's toolbar
+            AnalogChart.SetAxisStyle("Time (s)", "Voltage (V)",
+                AxisTickStyle.Si, AxisTickStyle.Si);
+            AnalogChart.AutoStickyZoom = true;
+            AnalogZoomBar.Target = AnalogChart;
+
         }
 
         private void OnCapture(object sender, RoutedEventArgs e)

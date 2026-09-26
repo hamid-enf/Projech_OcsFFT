@@ -20,6 +20,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -42,6 +43,17 @@ namespace Enf.OcsFFT.App.Views
         public MeasurementSuiteWindow()
         {
             InitializeComponent();
+
+            // R199 (wave 2): titled axes + SI ticks + the scope's toolbar
+            WaveChart.SetAxisStyle("Time (s)", "Voltage (V)",
+                AxisTickStyle.Si, AxisTickStyle.Si);
+            WaveChart.AutoStickyZoom = true;
+            WaveZoomBar.Target = WaveChart;
+            TrendChart.SetAxisStyle("Cycle", "Value",
+                AxisTickStyle.Plain, AxisTickStyle.Plain);
+            TrendChart.AutoStickyZoom = true;
+            TrendZoomBar.Target = TrendChart;
+
         }
 
         // ------------------------------------------------------------------
@@ -272,6 +284,22 @@ namespace Enf.OcsFFT.App.Views
                 xs[i] = _trend.CycleIndices[i];
             }
             TrendChart.SetParametricData(0, xs, _trend.Values);
+            // R199: the trend's Y axis follows the metric's unit
+            if (metric.IndexOf("period", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                TrendChart.SetAxisStyle("Cycle", "Period (s)",
+                    AxisTickStyle.Plain, AxisTickStyle.Si);
+            }
+            else if (metric.IndexOf("frequency", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                TrendChart.SetAxisStyle("Cycle", "Frequency (Hz)",
+                    AxisTickStyle.Plain, AxisTickStyle.Si);
+            }
+            else if (metric.IndexOf("duty", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                TrendChart.SetAxisStyle("Cycle", "Duty (fraction)",
+                    AxisTickStyle.Plain, AxisTickStyle.Plain);
+            }
             TrendStatsText.Text = metric + " · " + count.ToString(CultureInfo.InvariantCulture)
                 + " cycles" + (_trend.SkippedCount > 0
                     ? " · " + _trend.SkippedCount.ToString(CultureInfo.InvariantCulture)

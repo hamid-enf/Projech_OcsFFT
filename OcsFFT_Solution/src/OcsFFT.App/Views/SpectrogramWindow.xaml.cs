@@ -22,6 +22,7 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -100,6 +101,10 @@ namespace Enf.OcsFFT.App.Views
         public SpectrogramWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+
+            // R199 (wave 2): SI ticks on both axes
+            SpectrogramChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
+
             // The profile parameter keeps the window-factory signature uniform
             // across instrument views (the heatmap needs no point budget —
             // the data series is one cell per frame×bin).

@@ -318,6 +318,8 @@ namespace Enf.OcsFFT.App.Views
             _quickChipText = new TextBlock[] { QuickCh1Text, QuickCh2Text, QuickCh3Text, QuickCh4Text };
             PreviewKeyDown += OnWindowPreviewKeyDown;
             ScopeZoomBar.Target = ScopeChart;
+            // R199 (wave 2): the scope's spectrogram panel gets SI ticks too
+            ScopeHeatmap.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
 
             // R67: turning the timebase while Triggered-runs re-arms once the
             // drag settles (400 ms) instead of stopping and waiting for Run.

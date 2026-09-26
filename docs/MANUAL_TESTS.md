@@ -13,7 +13,19 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R198 (the chart epoch, wave 1 — units on every axis + zoom that sticks)
+## Current card — R199 (the chart epoch, wave 2 — every remaining chart)
+
+Prereq: the R198 card green. Wave 2 finishes the epoch: EVERY remaining chart in the app gets titled axes + the mirror-pinned SI ticks, and every line chart that lived on `AutoRange="Always"` gets zoom-that-sticks + the scope's ZoomToolbar. Wired: the FFT Analyzer's spectrum (Hz/dB — its range management stays the window's own) and waveform (sticky) · the Measurement Suite's wave + trend (the trend's Y axis follows the metric: Period (s) / Frequency (Hz) / Duty) · Dashboard (honest "Sample/Level" — its channels are index-spaced) · PowerProfiler (s/A) · MixedSignal (s/V) · ArbWaveEditor + SignalLab previews (s/amplitude) · the heatmap facade gained `SetAxisTicks` (Scalogram, Eye/Jitter, Spectrogram, and the scope's own spectrogram panel). Pure wiring — no new engine checks (suite stays 2290).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → **Run self-test…** | `Failed: 0` → "green **2290/0**" (unchanged — wiring only) |
+| 2 | **FFT Analyzer** → **Demo signal** → **Analyze** | The SPECTRUM chart: X titled "Frequency (Hz)" with SI ticks (`5 k`, `10 k`, `15 k`, `20 k`), Y "Level (dB)"; the WAVEFORM chart below: X "Time (s)" (`1 m`, `2 m`…), Y "Amplitude"; wheel-zoom on the WAVEFORM now sticks (double-click fits) |
+| 3 | **Measurement Suite** → **Capture (demo)** | Wave chart: "Time (s)"/"Voltage (V)" SI ticks + the toolbar top-right; **Metric:** = `period` → the trend's Y axis retitles to "Period (s)" with SI ticks (`1 m`, `1.333 m`); `frequency` → "Frequency (Hz)"; `duty` → "Duty (fraction)"; both charts carry the toolbar and sticky zoom |
+| 4 | **Dashboard** / **Power Profiler** / **Mixed Signal** | Dashboard: "Sample"/"Level" (the honest index axes); PowerProfiler: "Time (s)"/"Current (A)"; MixedSignal: "Time (s)"/"Voltage (V)" — all SI-ticked, toolbar top-right, zoom sticks |
+| 5 | **Scalogram** → **Demo chirp** → **Analyze** · **Eye & Jitter** → **Build** · **Spectrogram** | The heatmaps' ticks read in SI now (time `5 m` s, frequency `5 k` Hz; the Scalogram's Y stays plain — it is scale ROWS); titles unchanged (they were already honest) |
+
+## Previous card — R198 (the chart epoch, wave 1 — units on every axis + zoom that sticks)
 
 Prereq: none. ENF's joint-round verdict on the scan-harvest windows: the charts were barely controllable, the axes carried NO units, near-zero values printed a bare "0", and the FRA/impedance X axes showed the raw log10 decades ("2..4"). Wave 1 fixes the four line-chart analysis windows at the root: `Core/Units/EngineeringFormat` (mirror_r198.py 34/34 before any C# — SI prefixes p..T, honest exponent fallback beyond, trimmed decimals), the Charting `EngineeringLabelProvider` (Si / Plain / **LogDecade** — the tick raises 10^log10(f) then formats in SI, so the Bode X axis reads **100 Hz .. 10 kHz** with zero data change), titled axes, `AutoStickyZoom` (the XAML default `AutoRange="Always"` fought every wheel zoom — the zoom sprang back; now the first user input owns the view, double-click fits again), and the scope's ZoomToolbar overlaid on every chart. Wave 2 (Scalogram heatmap, Eye/Jitter, the trend, Dashboard, remaining windows) follows.
 

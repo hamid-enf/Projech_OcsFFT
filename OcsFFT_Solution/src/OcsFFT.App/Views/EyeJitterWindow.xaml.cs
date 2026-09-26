@@ -12,6 +12,7 @@ using System.Windows.Controls;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -23,6 +24,10 @@ namespace Enf.OcsFFT.App.Views
         public EyeJitterWindow()
         {
             InitializeComponent();
+
+            // R199 (wave 2): SI ticks on both axes
+            EyeChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
+
             HintText.Text = "build " + BuildInfo.Tag
                 + " — the demo PRBS (jitter + slew) is ready: press Build, or open a captured "
                 + "waveform and set its bit rate. The eye shows one unit interval; TIE is measured "

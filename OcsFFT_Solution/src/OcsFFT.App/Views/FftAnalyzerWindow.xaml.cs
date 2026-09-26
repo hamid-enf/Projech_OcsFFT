@@ -123,6 +123,17 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
 
+            // R199 (chart epoch wave 2): titled axes + SI ticks. The spectrum
+            // keeps its own range management (the window pins X/Y per
+            // analysis); the waveform gets sticky zoom (auto-range until the
+            // first user input, then the view is the user's).
+            SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB)",
+                AxisTickStyle.Si, AxisTickStyle.Plain);
+            WaveformChart.SetAxisStyle("Time (s)", "Amplitude",
+                AxisTickStyle.Si, AxisTickStyle.Plain);
+            WaveformChart.AutoStickyZoom = true;
+
+
             // Stage 7.0: zoom toolbar over the spectrum chart (the split
             // view keeps the waveform auto-ranged for now — 7.3 owns FFT).
             SpectrumZoomBar.Target = SpectrumChart;

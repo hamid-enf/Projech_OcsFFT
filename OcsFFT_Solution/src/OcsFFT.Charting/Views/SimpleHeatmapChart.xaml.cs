@@ -101,6 +101,17 @@ namespace Enf.OcsFFT.Charting.Views
         /// legend gradient move together, the dB range is preserved. Stops
         /// run offset 0..1, low (minimum dB) to high.
         /// </summary>
+        /// <summary>R198 (wave 2): route both axes' ticks through the
+        /// mirror-pinned EngineeringFormat (Si = "1 k", "100 µ"; Plain =
+        /// rows/indices). The titles stay with SetAxisTitles.</summary>
+        public void SetAxisTicks(AxisTickStyle xTicks, AxisTickStyle yTicks)
+        {
+            ((NumericAxis)Chart.XAxis).LabelProvider =
+                new EngineeringLabelProvider(xTicks);
+            ((NumericAxis)Chart.YAxis).LabelProvider =
+                new EngineeringLabelProvider(yTicks);
+        }
+
         public void SetColormap(System.Windows.Media.GradientStop[] stops)
         {
             if (stops == null || stops.Length < 2) throw new ArgumentNullException("stops");

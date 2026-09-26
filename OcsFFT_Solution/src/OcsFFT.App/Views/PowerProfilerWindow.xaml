@@ -109,7 +109,11 @@
                 </Grid.RowDefinitions>
 
                 <GroupBox Grid.Row="0" Header="Current capture — state segments">
+                    <Grid>
                     <charting:SimpleLineChart x:Name="TraceChart" Margin="2" />
+                    <charting:ZoomToolbar x:Name="TraceZoomBar"
+                                          HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0" />
+                </Grid>
                 </GroupBox>
 
                 <GridSplitter Grid.Row="1" Height="6" Margin="0,2,0,2" HorizontalAlignment="Stretch"

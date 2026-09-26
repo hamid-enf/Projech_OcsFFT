@@ -16,6 +16,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -28,6 +29,13 @@ namespace Enf.OcsFFT.App.Views
         public ArbWaveEditorWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+
+            // R199 (wave 2): titled axes + SI ticks; the arb is normalized
+            PreviewChart.SetAxisStyle("Time (s)", "Amplitude",
+                AxisTickStyle.Si, AxisTickStyle.Plain);
+            PreviewChart.AutoStickyZoom = true;
+            PreviewZoomBar.Target = PreviewChart;
+
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
             // R76: the stage-7.0 zoom + fit toolbar on the preview chart.
             PreviewZoomBar.Target = PreviewChart;

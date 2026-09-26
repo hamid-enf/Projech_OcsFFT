@@ -25,6 +25,7 @@ using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -80,6 +81,13 @@ namespace Enf.OcsFFT.App.Views
         public SignalLabWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+
+            // R199 (wave 2): titled axes + SI ticks
+            PreviewChart.SetAxisStyle("Time (s)", "Amplitude",
+                AxisTickStyle.Si, AxisTickStyle.Plain);
+            PreviewChart.AutoStickyZoom = true;
+            PreviewZoomBar.Target = PreviewChart;
+
 
             // R71: the editor column docks LEFT by default (the scope/FFT panel
             // pattern); the preview chart owns the window centre.
