@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.329 — 2026-09-26 — "the exposure audit — engines without windows"
+
+**ENF repeated the challenge verbatim** («فقط همین‌هاست؟… عمیق و عمیق؟»). The honest gap in R209b: it audited engines but never asked whether they are REACHABLE FROM THE UI — an engine living in Core + self-test only is not a user feature.
+
+**The method:** every public engine class greped against the App project; every zero-hit re-verified by its REAL class name — necessary, because the first sweep produced four false alarms (SpectrumCisprDetector behind `SpectrumCisprDetector` vs my `\bCisprDetector\b`, SerialTapHub behind SerialTap, OrderAnalysis behind MotorAnalysis, and the recipe kinds behind the SignalLab switch). **Two genuine finds survived:** **ListSweep (R157/G4)** — the phase-continuous list-sweep engine + self-tests exist with ZERO App references (no Signal-Lab kind case) — and **DecodeTrigger (R117)** — the LA window wires ProtocolMatcher's pattern SEARCH (line 1088) but not the decode TRIGGER. Two small wiring rounds, now on the B-list.
+
+**The fine-grain inventory:** the remaining ~45 engine headers read — the audit now covers the whole Core. Notables: PRBS = Galois LFSR over the standard BERT tap table PN3-32 (26/27 refused); Sum/Modulation accept ANY sub-recipe as the voice/modulator; WaveformLibrary = editable expressions (unbounded); DeepRecorder = streaming .enfcap with a reserved header slot for the trailing checksum; LaneMeasurements rides the SAME edge layer as the width trigger (cross-engine pinned); StaticIoBoard = 16 virtual pins; Xmodem = per-protocol CRC (never shared settings).
+
+**Three final market categories:** sensor-math (rosette reduction, bridge corrections, thermocouple linearization — we have nothing), materials/UTM (stress-strain: modulus, Rp0.2, UTS, toughness = our Area integral — nothing packaged), control-loop (gain/phase margin + Nyquist confirmed absent from FraAnalyzer; settling time absent from MeasurementSuite). **The closed enumeration (DEPTH_AUDIT §6.4): 3 clusters + ~46 depth rows + tail + Tier-B menu.** Suite untouched; **2376/0** stands; commit `c1a4b81`→`R209c`.
+
+**Next session should**
+1. ENF's call fed by the closed enumeration: R210 = power-device pack (cluster A) — or the two quick wiring fixes (ListSweep UI + DecodeTrigger UI) as a warm-up half-round; plus the owed R208 card.
+
+---
+
 ## Session 3.328 — 2026-09-26 — "grep is not depth — the four-row correction"
 
 **ENF challenged the scan:** «فقط همین هاست؟ اگر پیاده کنم دیگه تمومه؟ کامل بررسی کردی؟ عمیق؟» — for both axes: the options we LACK (practical, complete) and the options we HAVE (the fine details). The honest admission: R209 verified EXISTENCE by grep; it did not read depth — and the challenge was warranted.
