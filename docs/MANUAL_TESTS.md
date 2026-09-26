@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R201 (the B5 completion — the stepped-distortion campaign) — the OVERALL-TEST style
+## Current card — R202 (the B6 electroacoustics tail — STI + the honest-scope cut) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. R202 opens B6's tail with the SPEECH TRANSMISSION INDEX — the classical IEC 60268-16 modulation method (`Core/Audio/SpeechIntelligibility`, mirror_r202 **13/13** before any C#): the MTF (7 octave bands × 14 modulation frequencies) in, snr_eff = 10·log10(m/(1−m)) per (band, mod), ti = (snr+15)/30 clipped to [0,1], the band index = the mean of 14, STI = the mean of 7. THE ROUND'S OWN HONESTY CATCH: the first draft carried band-level and masking-floor parameters that were validated-but-UNUSED (a no-op parameter is a lie) — cut from BOTH twins before any C# shipped; the masking model is a stated later epoch. +8 checks.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → **Run self-test…** | `Failed: 0` → "green **2318/0**" (8 new STI checks) |
+| 2 | **View** → **Audio Analyzer…** → the **SPEECH INTELLIGIBILITY (R202)** panel → channel = **Perfect channel** → **Compute STI** | `STI 1.000 — excellent   band indices (125 .. 8 kHz):   1 1 1 1 1 1 1   (perfect channel (m = 0.99) @ 7 bands × 14 mod freqs — …)` |
+| 3 | channel = **Uniform SNR +6 dB** → Compute · then **0 dB** · then **−9 dB** | `STI 0.700 — good` (m = 0.7993; ti = (6+15)/30) · `STI 0.500 — fair` · `STI 0.200 — bad` — the ±15 dB dynamic range visible live |
+| 4 | channel = **Dead channel** · then **One broken band (4 kHz dead)** | `STI 0.000 — bad` (clipped, never negative) · `STI 0.857 — excellent   band indices … 1 1 1 1 1 0.000 1` (the 4 kHz band dead, six of seven carry the speech) |
+
+## Previous card — R201 (the B5 completion — the stepped-distortion campaign) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. R201 closes B5's missing half — the STEPPED-SINE CAMPAIGN (THD vs frequency and vs level, the REW/ARTA suite): `Core/Audio/SteppedDistortion` (mirror_r201 **12/12** before any C# — the coherent LOCK-IN measurement, exact Fourier sums, no window, no FFT drift), the demo DUT (a memoryless cubic + a one-pole lowpass — both closed-form anchored), and the **DISTORTION SWEEP (R201)** panel in the Audio Analyzer with the campaign chart. +10 checks.
 

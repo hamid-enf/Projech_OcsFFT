@@ -3734,6 +3734,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.316 — 2026-09-26 — "the no-op parameter is a lie"
+
+**R201 closed green on the machine (2310/0)** → B6's tail, part 1: the classical STI (IEC 60268-16's modulation method). The engine is small and closed-form anchored (perfect m=0.99 → STI 1; dead → 0 clipped; constant m → (10log10(m/(1−m))+15)/30 exactly; one broken band → 6/7; the SNR round trip). **The round's real catch was a DESIGN lie, caught mid-round:** the first mirror draft carried band-level and auditory-masking-floor parameters — validated, refusal-pinned, and COMPLETELY UNUSED in the arithmetic (one pin even celebrated that the floor "validates and passes through"). The honesty discipline turned on it: a no-op parameter is a lie dressed as an API. Both twins were rewritten to the MTF-only contract before any C# shipped (13/13), the masking model recorded as a stated later epoch, and the lesson pinned: EVERY PARAMETER MUST MOVE THE OUTPUT OR LEAVE THE SIGNATURE.
+
+**Battery:** mirror_r202 **13/13** · static_checks **62/62** · census **+8** exactly → expected **2318/0**.
+
+**Next session should**
+1. ENF: rebuild → "green **2318/0**" → the R202 overall card (steps 2-4).
+2. Then B6 part 2 (Thiele-Small) or B9's continuation — ENF's call.
+
+---
+
 ## Session 3.315 — 2026-09-26 — "members are not types: the append-target rule"
 
 **The machine's second R201 build catch (CS1519/CS1513 in AudioAnalyzerWindow):** the R201 handler append used the "insert before the second-to-last closing brace" trick — which is only valid when appending a NEW TYPE (it lands between the class close and the namespace close, where SelfTestCases.cs has always happily accepted a new test class). This time the payload was METHODS, and they landed OUTSIDE the window class. THE RULE (now standing): the last-`}`-pair heuristic is a TYPE-append target; MEMBERS append INSIDE the class — before the class's own closing brace (the last indented `}`), and a brace-balance count plus an "inside the class" position check runs before commit. static_checks' brace-balance guard covers the file level; the member/type distinction is the author's.

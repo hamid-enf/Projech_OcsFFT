@@ -25927,6 +25927,125 @@ steps:
             }
         }
     }
+    // R202 (the B6 tail, part 1): the classical STI. The pins are
+    // mirror_r202.py's 13 verbatim (13/13 green before this class
+    // existed) - the perfect/dead channels, the constant-m closed form,
+    // the broken band, the SNR round trip, the tables, and the
+    // refusals. HONEST SCOPE: the engine takes the MTF alone (the
+    // masking model is a stated later epoch - the first draft's
+    // band-level/floor parameters were validated-but-UNUSED and were
+    // cut from both twins before any C# shipped).
+    internal static class SpeechIntelligibilityTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The speech transmission index (R202)");
+
+            double[][] perfect = new double[7][];
+            double[][] dead = new double[7][];
+            double[][] half = new double[7][];
+            for (int b = 0; b < 7; b++)
+            {
+                perfect[b] = new double[14];
+                dead[b] = new double[14];
+                half[b] = new double[14];
+                for (int k = 0; k < 14; k++)
+                {
+                    perfect[b][k] = 0.99;
+                    dead[b][k] = 0.0001;
+                    half[b][k] = 0.5;
+                }
+            }
+            SelfTest.Check(
+                Math.Abs(SpeechIntelligibility.Analyze(perfect).Sti - 1.0) < 1e-12,
+                "the perfect channel (m = 0.99 everywhere): STI = 1.0");
+            SelfTest.Check(
+                SpeechIntelligibility.Analyze(dead).Sti == 0.0,
+                "the dead channel (m = 0.0001): STI = 0.0 - clipped, never negative");
+            SelfTest.Check(
+                Math.Abs(SpeechIntelligibility.Analyze(half).Sti - 0.5) < 1e-12,
+                "the constant-m closed form: m = 0.5 -> (0 dB + 15)/30 = 0.5 exactly");
+
+            double[][] broken = new double[7][];
+            for (int b = 0; b < 7; b++) broken[b] = perfect[b];
+            double[] brokenBand = new double[14];
+            for (int k = 0; k < 14; k++) brokenBand[k] = 0.0001;
+            broken[3] = brokenBand;
+            SelfTest.Check(
+                Math.Abs(SpeechIntelligibility.Analyze(broken).Sti - 6.0 / 7.0) < 1e-12,
+                "one broken band (band 4 dead): STI = 6/7");
+
+            double m15 = SpeechIntelligibility.MFromSnr(15.0);
+            double mm15 = SpeechIntelligibility.MFromSnr(-15.0);
+            double m0 = SpeechIntelligibility.MFromSnr(0.0);
+            double[][] c15 = new double[7][];
+            double[][] cm15 = new double[7][];
+            double[][] c0 = new double[7][];
+            for (int b = 0; b < 7; b++)
+            {
+                c15[b] = new double[14]; cm15[b] = new double[14]; c0[b] = new double[14];
+                for (int k = 0; k < 14; k++)
+                {
+                    c15[b][k] = m15; cm15[b][k] = mm15; c0[b][k] = m0;
+                }
+            }
+            SelfTest.Check(
+                Math.Abs(SpeechIntelligibility.Analyze(c15).Sti - 1.0) < 1e-9
+                && SpeechIntelligibility.Analyze(cm15).Sti == 0.0
+                && Math.Abs(SpeechIntelligibility.Analyze(c0).Sti - 0.5) < 1e-9,
+                "the SNR round trip: +15 dB -> 1.0, 0 dB -> 0.5, -15 dB -> 0.0");
+
+            SelfTest.Check(
+                SpeechIntelligibility.MFromSnr(60.0) == 0.99,
+                "MFromSnr clamps at 0.99 - an untouched modulation is a measurement claim");
+
+            SelfTest.Check(
+                SpeechIntelligibility.BandHz.Length == 7
+                && SpeechIntelligibility.BandHz[0] == 125.0
+                && SpeechIntelligibility.BandHz[6] == 8000.0
+                && SpeechIntelligibility.ModHz.Length == 14
+                && SpeechIntelligibility.ModHz[0] == 0.63
+                && SpeechIntelligibility.ModHz[13] == 12.5,
+                "the tables: 7 octave bands (125..8000 Hz), 14 mod freqs (0.63..12.5 Hz)");
+
+            double[][] shortM = new double[7][];
+            for (int b = 0; b < 7; b++) shortM[b] = perfect[b];
+            shortM[2] = new double[7];
+            for (int k = 0; k < 7; k++) shortM[2][k] = 0.99;
+            bool r1 = Refuses(delegate { SpeechIntelligibility.Analyze(null); },
+                "The MTF matrix must not be null.");
+            bool r2 = Refuses(delegate { SpeechIntelligibility.Analyze(
+                new double[3][]); },
+                "The MTF matrix needs 7 bands.");
+            bool r3 = Refuses(delegate { SpeechIntelligibility.Analyze(shortM); },
+                "The MTF band 3 needs 14 modulation frequencies.");
+            bool r4 = Refuses(delegate
+            {
+                double[][] over = new double[7][];
+                for (int b = 0; b < 7; b++) over[b] = perfect[b];
+                over[0] = new double[14];
+                for (int k = 0; k < 14; k++) over[0][k] = 1.0;
+                SpeechIntelligibility.Analyze(over);
+            },
+                "The MTF values must sit between 0 and 0.99.");
+            SelfTest.Check(r1 && r2 && r3 && r4,
+                "the four refusals, message-exact");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
 
 
 

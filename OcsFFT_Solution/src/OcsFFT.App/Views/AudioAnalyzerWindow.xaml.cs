@@ -676,5 +676,91 @@ namespace Enf.OcsFFT.App.Views
             SweepStatusText.Text = "Saved " + _sweepPoints.Length.ToString(
                 CultureInfo.InvariantCulture) + " rows → " + dialog.FileName;
         }
+
+        // ==================================================================
+        // R202 (the B6 tail): THE SPEECH TRANSMISSION INDEX — the
+        // classical IEC 60268-16 modulation method over the MTF (the
+        // engine: Core/Audio/SpeechIntelligibility, mirror_r202.py
+        // 13/13). Honest scope: the classical unweighted form; STIPA,
+        // the sex weightings and the auditory-masking model are later
+        // epochs. The demos are exact constructions.
+        // ==================================================================
+        private static string StiRating(double sti)
+        {
+            if (sti < 0.30) return "bad";
+            if (sti < 0.45) return "poor";
+            if (sti < 0.60) return "fair";
+            if (sti < 0.75) return "good";
+            return "excellent";
+        }
+
+        private void OnComputeSti(object sender, RoutedEventArgs e)
+        {
+            int demo = StiDemoCombo != null
+                ? Math.Max(0, StiDemoCombo.SelectedIndex) : 0;
+            var mtf = new double[7][];
+            for (int b = 0; b < 7; b++)
+            {
+                mtf[b] = new double[14];
+            }
+            string name;
+            if (demo == 1 || demo == 2 || demo == 3)
+            {
+                double snr = demo == 1 ? 6.0 : (demo == 2 ? 0.0 : -9.0);
+                double m = SpeechIntelligibility.MFromSnr(snr);
+                for (int b = 0; b < 7; b++)
+                {
+                    for (int k = 0; k < 14; k++) mtf[b][k] = m;
+                }
+                name = "uniform SNR "
+                    + (snr >= 0 ? "+" : "")
+                    + snr.ToString("0", CultureInfo.InvariantCulture)
+                    + " dB (m = "
+                    + m.ToString("0.####", CultureInfo.InvariantCulture) + ")";
+            }
+            else if (demo == 4)
+            {
+                for (int b = 0; b < 7; b++)
+                {
+                    for (int k = 0; k < 14; k++) mtf[b][k] = 0.0001;
+                }
+                name = "dead channel (m → 0)";
+            }
+            else if (demo == 5)
+            {
+                for (int b = 0; b < 7; b++)
+                {
+                    for (int k = 0; k < 14; k++)
+                    {
+                        mtf[b][k] = b == 5 ? 0.0001 : 0.99;
+                    }
+                }
+                name = "one broken band (4 kHz dead)";
+            }
+            else
+            {
+                for (int b = 0; b < 7; b++)
+                {
+                    for (int k = 0; k < 14; k++) mtf[b][k] = 0.99;
+                }
+                name = "perfect channel (m = 0.99)";
+            }
+            StiResult r = SpeechIntelligibility.Analyze(mtf);
+            var bands = new System.Text.StringBuilder();
+            for (int b = 0; b < 7; b++)
+            {
+                if (b > 0) bands.Append(' ');
+                bands.Append(r.BandIndices[b].ToString("0.###",
+                    CultureInfo.InvariantCulture));
+            }
+            StiText.Text = "STI "
+                + r.Sti.ToString("0.000", CultureInfo.InvariantCulture)
+                + " — " + StiRating(r.Sti)
+                + "   band indices (125 .. 8 kHz):   " + bands
+                + "   (" + name + " @ 7 bands × 14 mod freqs — the classical "
+                + "IEC 60268-16 modulation method; snr_eff = 10·log10(m/(1−m)), "
+                + "ti = (snr+15)/30 clipped, the band = the mean of 14, STI = "
+                + "the mean of 7)";
+        }
     }
 }

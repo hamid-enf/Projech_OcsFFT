@@ -128,6 +128,38 @@
             </StackPanel>
         </GroupBox>
 
+        <!-- R202 (the B6 tail): THE SPEECH TRANSMISSION INDEX — the
+             classical IEC 60268-16 modulation method over the MTF
+             (7 octave bands x 14 modulation frequencies). HONEST
+             SCOPE: the classical unweighted form; STIPA, the sex
+             weightings and the auditory-masking model are later
+             epochs. The demos are exact constructions. -->
+        <GroupBox DockPanel.Dock="Top" Margin="0,8,0,0"
+                  Header="SPEECH INTELLIGIBILITY (R202) — STI · the classical modulation method">
+            <StackPanel Margin="4">
+                <WrapPanel>
+                    <TextBlock Text="channel:" VerticalAlignment="Center" FontSize="11" />
+                    <ComboBox x:Name="StiDemoCombo" MinWidth="240" Margin="8,0,0,0"
+                              VerticalAlignment="Center" SelectedIndex="0"
+                              ToolTip="The demo modulation transfer functions (exact constructions — a measured MTF needs the modulation transfer measurement, a later epoch).">
+                        <ComboBoxItem Content="Perfect channel — m = 0.99" />
+                        <ComboBoxItem Content="Uniform SNR +6 dB" />
+                        <ComboBoxItem Content="Uniform SNR 0 dB" />
+                        <ComboBoxItem Content="Uniform SNR −9 dB" />
+                        <ComboBoxItem Content="Dead channel — m → 0" />
+                        <ComboBoxItem Content="One broken band (4 kHz dead)" />
+                    </ComboBox>
+                    <Button x:Name="StiComputeButton" Content="Compute STI" MinWidth="100"
+                            Margin="12,0,0,0" VerticalAlignment="Center"
+                            Click="OnComputeSti"
+                            ToolTip="snr_eff = 10·log10(m/(1−m)); ti = (snr_eff+15)/30 clipped to [0,1]; the band index = the mean of 14 tis; STI = the mean of 7 bands." />
+                </WrapPanel>
+                <TextBlock x:Name="StiText" FontFamily="Consolas" FontSize="11"
+                           TextWrapping="Wrap" Margin="0,6,0,0"
+                           Text="no STI yet — pick a channel and Compute STI." />
+            </StackPanel>
+        </GroupBox>
+
         <Grid Margin="0,8,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="352" MinWidth="300" />
