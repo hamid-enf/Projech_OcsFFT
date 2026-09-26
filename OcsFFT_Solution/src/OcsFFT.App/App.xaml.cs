@@ -78,11 +78,13 @@ namespace Enf.OcsFFT.App
             // R113 (E2.2): the Licensing policy suite joins the core
             // self-test (the App composes; Core never references Licensing).
             Enf.OcsFFT.Core.SelfTest.RegisterExternal(
-                "Licensing/acquisition policy (E2.2)", LicensingSelfTest.Run);
+                "Licensing/acquisition policy (E2.2)", "Platform & system",
+                LicensingSelfTest.Run);
             // R114 (E2.3): the wire stack suite (same composition rule —
             // Core never references Transport).
             Enf.OcsFFT.Core.SelfTest.RegisterExternal(
-                "Transport/wire device (E2.3)", Enf.OcsFFT.Transport.WireSelfTest.Run);
+                "Transport/wire device (E2.3)", "Platform & system",
+                Enf.OcsFFT.Transport.WireSelfTest.Run);
             Log.Info("OcsFFT starting. " + LicenseManager.Describe());
 
             // SciChart runtime licence (Phase 2+): must be applied before the

@@ -15,17 +15,19 @@ and what appeared instead.
 
 ## Current card — SL-1 / R212 (the Signal Lab epoch opens — the output architecture) — the OVERALL-TEST style
 
-Per the standing directive: the master self-test + one overall pass. R212 delivers the epoch's foundation — ENF's output architecture: **2 independent analog DAC channels (AO1/AO2, now named in the ChannelCatalog)** + **the 16-line digital output rack** (`Core/Signals/OutputRack.cs` — every line independently LATCH (a held 0/1) or PWM (frequency + duty), packed one uint word per sample, bit k = line k, the same words the LA side reads). Mirror-first: `tools/mirrors/mirror_r212.py` **16/16 BEFORE the C# existed**. The Signal Lab gains the DIGITAL OUTPUTS panel: a collapsed Expander (LAW-C3), 16 line-cards in a 2-column scrollable grid (LAW-C4), each card = mode combo + latch toggle or freq/duty boxes + a live LED. During Play the rack streams beside the analog channels and the LEDs follow the generated words — the DIGITAL SIMULATION of the output latch (LAW-T provenance, declared). +17 checks (census-verified 17); expected **2393/0**.
+Per the standing directive: the master self-test + one overall pass. R212 delivers the epoch's foundation — ENF's output architecture: **2 independent analog DAC channels (AO1/AO2, now named in the ChannelCatalog)** + **the 16-line digital output rack** (`Core/Signals/OutputRack.cs` — every line independently LATCH (a held 0/1) or PWM (frequency + duty), packed one uint word per sample, bit k = line k, the same words the LA side reads). Mirror-first: `tools/mirrors/mirror_r212.py` **16/16 BEFORE the C# existed**. The Signal Lab gains the DIGITAL OUTPUTS panel: a collapsed Expander (LAW-C3), 16 line-cards in a 2-column scrollable grid (LAW-C4), each card = mode combo + latch toggle or freq/duty boxes + a live LED. During Play the rack streams beside the analog channels and the LEDs follow the generated words — the DIGITAL SIMULATION of the output latch (LAW-T provenance, declared). +17 checks (census-verified 17). R213 (the targeted run) adds the test-section meta case (+2 checks) and preselects the section you work in: expected **2395/0**.
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… | `Failed: 0` → reply "green 2393/0" |
+| 1 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… | `Failed: 0` → reply "green 2395/0"; the log ends with a `Slowest cases:` line (top-5 with ms timings) |
 | 2 | Workbench → Signal Lab | the window opens; DIGITAL OUTPUTS sits collapsed under the signal definition |
 | 3 | Expand DIGITAL OUTPUTS | 16 line-cards (D0..D15, two columns, the panel scrolls); every card starts Latch, LEDs gray |
 | 4 | Set D0 = PWM (250 Hz, 25%), D1 = Latch + High, D5 = PWM (1000 Hz, 50%) | the mode switch swaps the controls (latch toggle <-> freq/duty boxes) |
 | 5 | Build any signal (e.g. the 1 kHz preset) → **Play** | RackStatus: "16-line rack streaming @ … Hz"; D1's LED stays green; the PWM lines' LEDs toggle/flicker; the analog preview streams as before |
 | 6 | **Stop** | "rack stopped - the LEDs hold the last word."; the LEDs freeze |
 | 7 | Narrow the window with the panel open | the rack panel scrolls (MaxHeight 230) — the chart keeps its space, nothing is pushed away |
+| 8 | Run self-test with **Signal Lab** selected in the Section combo (R213; it is preselected while the Signal Lab window is the only tool open) | only the Signal Lab cases execute; the summary reads "✓ … checks passed (section 'Signal Lab' · N cases skipped)"; the run finishes in a fraction of the master time |
+| 9 | Same dialog → Section = **All sections (master)** → Run | the full 2395-check suite runs (the acceptance gate stays the master run) |
 
 If every row matches, reply "card SL-1 OK"; otherwise the row number + what you saw.
 

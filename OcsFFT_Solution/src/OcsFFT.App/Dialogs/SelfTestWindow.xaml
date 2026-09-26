@@ -9,12 +9,16 @@
     <DockPanel Margin="10">
 
         <GroupBox DockPanel.Dock="Top" Header="SELF-TEST">
-            <StackPanel Orientation="Horizontal">
-                <Button x:Name="RunButton" Content="Run tests" MinWidth="104" Click="OnRun" />
-                <TextBlock x:Name="SummaryText" VerticalAlignment="Center" Margin="14,0,0,0"
-                           FontWeight="SemiBold" />
-                <TextBlock Text="(the same suite the console test runner executes — every check must pass)"
-                           VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="RunButton" Content="Run tests" MinWidth="104" Click="OnRun" />
+                    <TextBlock Text="Section:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                    <ComboBox x:Name="SectionCombo" MinWidth="200" VerticalAlignment="Center" />
+                    <TextBlock x:Name="SummaryText" VerticalAlignment="Center" Margin="14,0,0,0"
+                               FontWeight="SemiBold" />
+                </StackPanel>
+                <TextBlock Text="The targeted run (R213): only the picked section's cases execute — the section you are working in is preselected; 'All sections (master)' is the full suite the acceptance cards pin."
+                           Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
         </GroupBox>

@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.334 — 2026-09-27 — "the targeted run — tests that know where you work"
+
+**ENF: «هر بار کل suite زمان‌گیر است؛ فقط تست‌های بخشِ فعال اجرا شود» → R213, the targeted self-test run.** A second directive arrived with it: the Performance prompt is **review-only** until ENF approves any change (report delivered in chat — the R213 timing line is its evidence base).
+
+**The round (one surgery + one dialog):** every one of the **150 core cases** extracted and mapped onto the canonical 12-section menu (`SelfTest.Sections`: Signal Lab 15 · Oscilloscope 27 · FFT & spectrum 13 · LA & decoders 16 · CAN bus 4 · Power & machines 9 · Audio & acoustics 7 · RF/FRA 7 · Automation 10 · Console & serial 11 · Capture & session 11 · Platform & system 20). `RunAll(log, sectionFilter = null)`: null = the MASTER run (the acceptance gate — unchanged); a section name = only that section's cases execute, the rest counted skipped. Externals declare their section (`RegisterExternal(name, section, run)`; E2.2/E2.3 = "Platform & system"). The **meta case `TestSectionMapTests`** pins the map itself (+2 checks: master = seen-sequence equals the canonical array + every section non-empty; targeted = exactly the active section + ≥1 case). A sectionless case or an unknown filter FAILS LOUDLY (never a silent zero-check "pass"). **Per-case Stopwatch + the `Slowest cases:` top-5 line** — measured data for any performance claim. The dialog: Section combo (preselected via the window→section map of all 20 workbench windows; "All sections (master)" first), batched output (one TextBox append per 120 ms flush — the old per-line dispatcher marshal was O(n²) growth), UI-thread-only timer.
+
+**Desk-check catches (before any run):** the dialog computed the filter but never PASSED it to RunAll; the meta case failed on a filtered "Platform & system" run (it asserted the full sequence) — now mode-aware; skip accounting split core/external; a detached summary-comment landed on the wrong member; 6 real window names were missing from the map (DigitalScope/MeasurementSuite/PatternOut/FilterDesigner/KeyboardMap/LicenseDiagnostics). All fixed same-round.
+
+**Battery:** static_checks **62/62** · struct_scan 259 balanced · wrap_audit 0 rows · BOM restored on SelfTestWindow.xaml.cs (the agent tools eat them — the standing rule). Expected master **2395/0** (2393 + 2 meta); a Signal Lab targeted run = 15 cases. Card SL-1 updated (rows 8–9: the targeted run + the master gate).
+
+**Next session should**
+1. ENF: rebuild → "green **2395/0**" → the SL-1 card (rows 8–9 exercise the targeted run).
+2. SL-2 — speaker playback (the per-channel checkbox, in-box audio, no NuGet) per the SL queue.
+3. The Performance review report is delivered; any change waits for ENF's explicit approval.
+
+---
+
 ## Session 3.333 — 2026-09-27 — "the epoch's first stone — and the BOM direction"
 
 **ENF: «اکی با تمرکز بر سیگنال لب شروع کن» → SL-1 (R212), the output architecture round.** The TWELFTH sandbox reset struck before the first command (the tree was back at `adbfd`); the proven fetch+reset recipe restored `f60a820` in one step — zero loss, everything was pushed.
