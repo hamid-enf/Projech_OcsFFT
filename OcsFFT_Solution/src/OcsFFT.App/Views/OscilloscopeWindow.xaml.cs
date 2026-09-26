@@ -4449,8 +4449,14 @@ namespace Enf.OcsFFT.App.Views
             catch (System.IO.IOException ex)
             {
                 DmmLogStatusText.Text = "log stop failed: " + ex.Message;
-                return;
+                return;   // the logger may still be started - keep "Stop"
             }
+            // the toggle's other half: a stopped logger must LOOK stopped,
+            // or the next click on the still-"Stop" button RESTARTS it
+            // (and truncates the log) - the joint round's first catch
+            DmmLogButton.Content = "Start";
+            DmmLogPathBox.IsEnabled = true;
+            DmmLogCapBox.IsEnabled = true;
             DmmLogStatusText.Text = "stopped — " + _dmmLogger.RowsWritten.ToString(
                 "N0", CultureInfo.InvariantCulture) + " rows in "
                 + _dmmLogger.FilesWritten.ToString(CultureInfo.InvariantCulture)

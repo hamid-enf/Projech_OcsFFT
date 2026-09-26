@@ -3734,6 +3734,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.304 — 2026-09-26 — "the joint round opens: the Stop that never flipped back"
+
+**The joint manual round is open:** R191 card green (2-12, all goldens verbatim) → R192 in progress — and it caught its first real bug, exactly what the round exists for: **the DMM logger's Stop.** `OnDmmLogToggle`'s start branch set the button to "Stop" and disabled the path/cap boxes, but `StopDmmLogger` never restored them. The logger WAS stopped (timer halted, file closed, the status line honest) yet the button still said "Stop" — and the next click on it took the START branch (`IsStarted` now false): the logger silently RESTARTED and truncated the CSV. To the operator: "stop doesn't stop it." Every other Start/Stop toggle in the app carries its reset (DigitalScope/PatternOut → "Run", SignalLab → "Play") — the logger was the odd one out; the fix is the three missing lines in `StopDmmLogger` (restore "Start", re-enable the boxes). Pure UI wiring — the engine (`DiskLogger`) and its mirror-pinned messages untouched; mirror_r192 unaffected; +0 checks.
+
+**One honest scope note:** a restart recreates the file (the engine's `FileMode.Create` — the mirror-pinned semantics; rotation, not append). An append-on-restart mode is a future ENGINE decision with its own mirror, not a UI fix.
+
+**Battery:** static_checks **61/61** (fresh, post-fix) · census unchanged (**2282**).
+
+**Next session should**
+1. ENF: rebuild → re-run card R192 steps 9-11 (Start → Stop now flips back to "Start" and re-enables the boxes; a restart is a deliberate click).
+2. Continue the joint round: R192 (finish) → R193 → R194 → R195 → R196.
+
+---
+
 ## Session 3.303 — 2026-09-26 — "R197: batch 7 — the last-sample cliff and the honest absences"
 
 **ENF's machine:** green **2275/0** — batch 6 fully closed (R196/R196a/R196b). «ادامه» → batch 7: B3 the spectrum mask + B6 the room-acoustics metrics (Tier B's remaining well-scoped pair; B9 the modulation suite is the last big domain, saved for a full round).
