@@ -3290,6 +3290,76 @@ def check_catalogue_pin_sync():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 57. A void-returning call is never indexed (R192a CS0021). The FD
+#     decoder's Take() appends bits to a list and returns VOID; five call
+#     sites wrote Take(...)[0] - invisible without a compiler (the sandbox
+#     has none), CS0021 x5 on ENF's first machine build of R192. The
+#     value-returning twin (TakeInt) exists for exactly those reads. This
+#     check flags ANY name declared void in the file whose CALL is followed
+#     by an indexing bracket - the paren scan is balanced, so multi-line
+#     calls are covered. Names that also carry a non-void declaration in
+#     the file (an overload pair) are skipped - the #15 disambiguation
+#     policy.
+# ---------------------------------------------------------------------------
+def check_void_call_indexed():
+    # the return type may be generic (List<DecodedFrame>) or an array
+    # (byte[]) - a missed non-void overload means a false flag (the
+    # SelfTestCases Push lesson: one file, two Pushes, one void)
+    decl = re.compile(
+        r"\b(?:private|internal|public|protected)(?:\s+static)?"
+        r"(?:\s+readonly)?\s+"
+        r"([A-Za-z_][\w.]*(?:<(?:[^<>]|<[^<>]*>)*>)?(?:\[\d*\])*)"
+        r"\s+(\w+)\s*(?:<[^>]*>)?\s*\(")
+    problems = []
+    for path in iter_files(SOLUTION, (".cs",)):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = _strip_keep_positions(code)
+        returns = {}
+        for m in decl.finditer(stripped):
+            returns.setdefault(m.group(2), set()).add(m.group(1))
+        # only names whose EVERY declaration in the file returns void
+        names = set(n for n, rs in returns.items() if rs == {"void"})
+        if not names:
+            continue
+        for name in names:
+            for m in re.finditer(
+                    r"\b" + re.escape(name) + r"\s*(?:<[^>]*>)?\s*\(",
+                    stripped):
+                # receiver-qualified calls (x.Push(..), new X().Push(..))
+                # depend on ANOTHER type's contract - often another file.
+                # The guard is for BARE calls, whose declaration is in
+                # this file (the #15/#54 scoping policy).
+                back = m.start() - 1
+                while back >= 0 and stripped[back] in " \t\r\n":
+                    back -= 1
+                if back >= 0 and stripped[back] == ".":
+                    continue
+                i = m.end() - 1        # the opening paren
+                depth = 0
+                j = i
+                while j < len(stripped):
+                    if stripped[j] == "(":
+                        depth += 1
+                    elif stripped[j] == ")":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j += 1
+                if depth != 0:
+                    continue            # unbalanced - not our call
+                k = j + 1
+                while k < len(stripped) and stripped[k] in " \t\r\n":
+                    k += 1
+                if k < len(stripped) and stripped[k] == "[":
+                    problems.append(
+                        "%s:%d: %s() returns void - it cannot be indexed "
+                        "(CS0021); use the value-returning twin: %r"
+                        % (os.path.relpath(path, SOLUTION),
+                           code.count("\n", 0, m.start()) + 1,
+                           name, code[m.start():m.start() + 30].split("\n")[0]))
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -3346,7 +3416,9 @@ CHECKS = [
     ("the debt ledger wiring: filter channel + mask panel ride the session (R190)", check_debt_ledger_wiring),
     ("a single instance never lands in an array-typed parameter (R191a CS1503)", check_helper_array_params),
     ("a bare row builder never rides as the rows collection (R191b)", check_bare_row_as_rows),
+
     ("the instrument catalogue pin matches the shipped catalogue (R191b)", check_catalogue_pin_sync),
+    ("a void-returning call is never indexed (R192a CS0021)", check_void_call_indexed),
 ]
 
 

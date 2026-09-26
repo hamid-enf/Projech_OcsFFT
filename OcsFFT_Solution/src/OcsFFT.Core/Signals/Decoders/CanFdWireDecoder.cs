@@ -243,14 +243,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
         private sealed class FormException : Exception
         {
-            public readonly string Message;
-            public FormException(string message) { Message = message; }
+            public FormException(string message) : base(message) { }
         }
 
         private sealed class RefusedFrameException : Exception
         {
-            public readonly string Message;
-            public RefusedFrameException(string message) { Message = message; }
+            public RefusedFrameException(string message) : base(message) { }
         }
 
         private sealed class ParseOutcome
@@ -412,8 +410,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     ref run, ref last, 11, "arbitration");
                 Take(feed, stuffed, ref stuffCount, ref run, ref last, 1,
                     "arbitration");                              // RRS
-                int ideBit = Take(feed, stuffed, ref stuffCount, ref run,
-                    ref last, 1, "arbitration")[0];
+                int ideBit = TakeInt(feed, stuffed, ref stuffCount, ref run,
+                    ref last, 1, "arbitration");
                 bool isExt = ideBit == 1;
                 if (isExt)
                 {
@@ -425,28 +423,28 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     Take(feed, stuffed, ref stuffCount, ref run, ref last, 1,
                         "arbitration");                          // r1
                 }
-                int fdf = Take(feed, stuffed, ref stuffCount, ref run,
-                    ref last, 1, "control")[0];
+                int fdf = TakeInt(feed, stuffed, ref stuffCount, ref run,
+                    ref last, 1, "control");
                 if (fdf == 0)
                 {
                     throw new RefusedFrameException(
                         "CAN FD decoder: the FDF bit is dominant - a classic "
                         + "CAN frame, decode it with the CAN decoder");
                 }
-                if (Take(feed, stuffed, ref stuffCount, ref run, ref last, 1,
-                    "control")[0] != 0)
+                if (TakeInt(feed, stuffed, ref stuffCount, ref run, ref last, 1,
+                    "control") != 0)
                 {
                     throw new FormException(
                         "CAN FD form error - the res bit must be dominant");
                 }
-                int brs = Take(feed, stuffed, ref stuffCount, ref run,
-                    ref last, 1, "control")[0];
+                int brs = TakeInt(feed, stuffed, ref stuffCount, ref run,
+                    ref last, 1, "control");
                 if (brs == 1)
                 {
                     feed.Spb = feed.SpbData;    // the sample-point switch
                 }
-                int esi = Take(feed, stuffed, ref stuffCount, ref run,
-                    ref last, 1, "control")[0];
+                int esi = TakeInt(feed, stuffed, ref stuffCount, ref run,
+                    ref last, 1, "control");
                 int dlc = TakeInt(feed, stuffed, ref stuffCount, ref run,
                     ref last, 4, "control");
                 int length = CanFdWire.DataLengthOf(dlc);

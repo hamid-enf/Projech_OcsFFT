@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.292 — 2026-09-26 — "R192a: five voids indexed — TakeInt was there all along"
+
+**ENF's machine:** the R192 build died in Core — **CS0021 ×5** at CanFdWireDecoder.cs:415/428/436/442/448 (`Cannot apply indexing with [] to an expression of type 'void'`), plus the familiar cascade (CS0006 ×5, MC3074 ×14 — Core dead → Charting unsatisfied → every charting: tag unresolvable) and CS0108 warnings ×2. One root, twenty-one symptoms.
+
+**The root:** `Take(...)[0]`. `Take` is the destuffer — it appends bits to the stuffed list and returns VOID. The five single-bit reads (IDE, FDF, res, BRS, ESI) indexed its result. The value-returning twin `TakeInt` existed from the first line (it calls Take, then reads the bits back out of the list) — five sites used the wrong twin. Fix: all five call `TakeInt`. Behavior identical (width-1 TakeInt consumes and returns the same bit) — the mirror re-ran **17/17 untouched**, which is the point: the bug was C# plumbing, not protocol logic.
+
+**The CS0108 pair:** FormException/RefusedFrameException redeclared `Message` as a readonly field (hiding Exception.Message). Now `: base(message)` — every catch reads the base property, same text.
+
+**Guard #57** ("a void-returning call is never indexed"): a per-file map of method names whose EVERY declaration returns void; any BARE call of theirs followed by an indexing bracket is flagged (balanced paren scan, multi-line safe). Two calibration lessons built in: (1) the return-type regex must parse generics/arrays — the first cut missed `List<DecodedFrame> Push(` and false-flagged FrameDecoder's list-returning Push (a different type in the same test file); (2) receiver-qualified calls (`new FrameDecoder().Push(..)[0]`) are SKIPPED — they depend on another type's contract, often another file (the #15/#54 scoping policy). Calibrated both ways live: pre-fix **exactly the five shipped lines** — one-to-one with ENF's error list — post-fix zero.
+
+**Battery:** mirror_r192 **17/17** (post-fix re-run, no mirror change) · static_checks **57/57** (#57 new) · **2228/0 stands** (no self-test change — the count math is untouched).
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2228/0**") → the R192 card (steps 2-11). Then batch 3: A6 FIR/IIR + A7 WAV + A8 correlation/coherence. The R191 card (2-12) stays open.
+
+---
+
 ## Session 3.291 — 2026-09-26 — "R192: batch 2 lands — the two-rate feeder and five battery catches"
 
 **The batch:** A3 CAN FD + A4 DMM + A5 logger, mirror-first per the standing rule. mirror_r192.py ran **16/16** before any C# existed (after four debug rounds — the phase-flag rule, the per-bit feeder, the honest tolerances, the square-census fix), then **17/17** with the no-ACK honesty pin the round itself added.
