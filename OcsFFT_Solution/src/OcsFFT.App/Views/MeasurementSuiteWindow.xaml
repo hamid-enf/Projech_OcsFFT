@@ -30,7 +30,10 @@
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="150" />
+            <!-- R199a: the waveform row was a FIXED 150 px - cramped. It now
+                 takes 2 shares of the leftover height (the histograms keep
+                 1), with a generous floor. -->
+            <RowDefinition Height="2*" MinHeight="200" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -54,7 +57,7 @@
         </Grid>
 
         <!-- the waveform under measurement -->
-        <charting:SimpleLineChart x:Name="WaveChart" Grid.Row="1" MinHeight="120" />
+        <charting:SimpleLineChart x:Name="WaveChart" Grid.Row="1" MinHeight="200" />
                 <charting:ZoomToolbar x:Name="WaveZoomBar" Grid.Row="1"
                                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
 
@@ -205,7 +208,7 @@
                             Click="OnSaveTrendCsv"
                             ToolTip="Export the trend (cycle index, value) as CSV." />
                 </Grid>
-                <charting:SimpleLineChart x:Name="TrendChart" Grid.Row="1" Margin="0,6,0,0" MinHeight="110" />
+                <charting:SimpleLineChart x:Name="TrendChart" Grid.Row="1" Margin="0,6,0,0" MinHeight="170" />
                 <charting:ZoomToolbar x:Name="TrendZoomBar" Grid.Row="1"
                                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
                 <TextBlock x:Name="TrendStatsText" Grid.Row="2" Margin="0,6,0,0"

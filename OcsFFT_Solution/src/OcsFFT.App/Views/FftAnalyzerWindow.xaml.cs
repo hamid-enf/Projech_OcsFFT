@@ -125,13 +125,11 @@ namespace Enf.OcsFFT.App.Views
 
             // R199 (chart epoch wave 2): titled axes + SI ticks. The spectrum
             // keeps its own range management (the window pins X/Y per
-            // analysis); the waveform gets sticky zoom (auto-range until the
-            // first user input, then the view is the user's).
+            // analysis). The WAVEFORM's wiring sits after its creation below
+            // (R79: the chart is a ctor-made field, not a XAML one - the
+            // namescope law; styling it here was the R199a null-reference).
             SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB)",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
-            WaveformChart.SetAxisStyle("Time (s)", "Amplitude",
-                AxisTickStyle.Si, AxisTickStyle.Plain);
-            WaveformChart.AutoStickyZoom = true;
 
 
             // Stage 7.0: zoom toolbar over the spectrum chart (the split
@@ -150,6 +148,12 @@ namespace Enf.OcsFFT.App.Views
             // build lesson). The host takes the instance as its content.
             WaveformChart = new SimpleLineChart();
             WaveformHost.HostContent = WaveformChart;
+            // R199a: the waveform's chart-epoch wiring - AFTER the creation
+            // (titled axes + SI ticks; auto-range until the first user input,
+            // then the view is the user's)
+            WaveformChart.SetAxisStyle("Time (s)", "Amplitude",
+                AxisTickStyle.Si, AxisTickStyle.Plain);
+            WaveformChart.AutoStickyZoom = true;
 
             // R70: the option decks dock RIGHT by default (the scope's panel
             // pattern); the charts own the window centre.

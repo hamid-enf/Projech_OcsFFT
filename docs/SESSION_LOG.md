@@ -3734,6 +3734,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.308 — 2026-09-26 — "the ctor-made chart and the fixed 150 px"
+
+The machine's R199 pass: everything green EXCEPT two items. (1) **The FFT Analyzer threw NullReferenceException at open** — the R199 wiring styled `WaveformChart` right after `InitializeComponent`, but the FFT window's waveform chart is a CTOR-MADE FIELD, not a XAML one (the R79 namescope law: a named chart inside the DetachableHost cannot compile, so `WaveformChart = new SimpleLineChart()` runs LATER in the ctor). The fix moves the waveform's wiring after the creation line; the lesson is in the field's own comment — CHECK WHETHER A CHART IS XAML-NAMED OR CTOR-MADE before wiring it in the header. (2) **The Measurement Suite charts felt vertically cramped** — the wave row was a FIXED 150 px. It now takes 2 shares of the leftover height (histograms keep 1) with a 200 px floor; the trend 170 px. PowerProfiler/MixedSignal/Scalogram/Eye/Spectrogram confirmed green as shipped.
+
+**Battery:** static_checks **61/61** · census +0 (suite stays **2290**).
+
+**Next session should**
+1. ENF: rebuild → "green **2290/0**" → the R199 card re-run (steps 2-5).
+
+---
+
 ## Session 3.307 — 2026-09-26 — "wave 2: the epoch reaches every chart"
 
 The machine confirmed **2290/0** (wave 1 green) and said «رو بهبود، ادامه» — wave 2 delivered in one pass: every remaining chart wired to the epoch standard. The interesting per-window judgments: the FFT Analyzer's SPECTRUM keeps its own range management (the window pins X to 0..fs/2 and Y with margin per analysis — only titles + SI ticks added; sticky zoom would fight its contract), while its WAVEFORM lived on AutoRange="Always" (the spring-back disease) and got the full treatment; the DASHBOARD's channels are INDEX-spaced (SetLineData rate 1.0) so its honest axes are "Sample"/"Level", not invented seconds; the MEASUREMENT SUITE's trend Y axis now FOLLOWS THE METRIC (Period (s)/Frequency (Hz) in SI, Duty plain); the heatmap facade (Scalogram/Eye/Spectrogram/the scope's own spectrogram panel) was already title-carrying and range-pinned — it only lacked the SI ticks, so it gained `SetAxisTicks` alone. Pure wiring: census +0 (suite stays 2290), static 61/61.
