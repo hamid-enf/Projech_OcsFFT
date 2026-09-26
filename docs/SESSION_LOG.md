@@ -3734,6 +3734,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.314 — 2026-09-26 — "the cleanup that removed the declaration but kept the assignment"
+
+**The machine's first R201 build failed at one root** (the usual CS0006/MC3074 cascade followed): CS0103 ×4 — the name `resp` does not exist. The R201a cleanup of the step-response test removed the dead first declaration (the `OnePoleLowpass(new double[2000])` call on zeros) but the LIVE assignment below it (`resp = OnePoleLowpass(ones, …)`) was left without a declaration. THE LESSON: a cleanup edit that deletes a declaration must re-check every use of the name in the hunk — and this class of error (an undeclared name) is COMPILE-LEVEL: the C# compiler itself is the only guard; static_checks cannot do symbol resolution. The practical rule added to the discipline: after any cleanup hunk, grep the edited block for every identifier the removed line declared.
+
+**Battery:** static_checks **62/62** · census unchanged (+10 → suite **2310** expected).
+
+**Next session should**
+1. ENF: rebuild → "green **2310/0**" → the R201 overall card (steps 2-4).
+
+---
+
 ## Session 3.313 — 2026-09-26 — "the lock-in: exact by construction, honest by refusal"
 
 **R200 closed green on the machine (2300/0)** → the next feature batch per the directive: B5's missing half, the stepped-distortion campaign. **The design decision that shaped everything: the measurement is the COHERENT LOCK-IN, not an FFT.** Since the campaign synthesizes each stimulus step itself, every step can carry an integer number of periods — and then the Fourier coefficients are EXACT finite sums, bit-identical between the twins with no window, no leakage, and no FFT replication. A non-coherent frequency is refused outright ("The measurement needs an integer number of periods - coherent sampling.").

@@ -25838,7 +25838,7 @@ steps:
             // a constant-1 input: y[i] = 1 - (1-k)^(i+1)
             double[] ones = new double[2000];
             for (int i = 0; i < ones.Length; i++) ones[i] = 1.0;
-            resp = SteppedDistortion.OnePoleLowpass(ones, fs, fc);
+            double[] resp = SteppedDistortion.OnePoleLowpass(ones, fs, fc);
             SelfTest.Check(
                 Math.Abs(resp[0] - k) < 1e-12
                 && Math.Abs(resp[999] - (1.0 - Math.Pow(1.0 - k, 1000))) < 1e-12
