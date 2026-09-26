@@ -3734,6 +3734,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.311 — 2026-09-26 — "Color, not Brush — the SciChart slot types"
+
+**The machine's second R200 build catch (again one root, the same MC3074/CS0006 cascade around it): five CS0029s in SetScatterMode.** SciChart's `FastLineRenderableSeries.Stroke` and `BasePointMarker.Fill/Stroke` are **`System.Windows.Media.Color`** (a STRUCT), not Brush — the XAML "#FF…" literals convert through the type converter, which is why every existing Stroke assignment lived in markup and code never touched one. The fix: the cache is `Color[]` + a separate `bool[]` saved-flag (a struct has no null — the `== null` check was dead too), `Colors.Transparent` for the hidden polyline. LESSON: the SciChart slot TYPES follow the markup-first convention — a code-first assignment must check the property's type, not assume WPF's Brush.
+
+**Battery:** static_checks **62/62** · census unchanged (+10 → suite **2300** expected).
+
+**Next session should**
+1. ENF: rebuild → "green **2300/0**" → the R200 overall card (steps 2-4).
+
+---
+
 ## Session 3.310 — 2026-09-26 — "the overload set changed under its callers"
 
 **The machine's first R200 build failed at exactly one root** (the familiar cascade: Core failed → the CS0006 metadata storm → Charting missing → the MC3074 namespace storm in every App XAML): CS1501 ×3 — `IdealPoints` takes 3 arguments. The R200 engine cleanup had rewritten the private overload set (3/4-arg → 4/5-arg with the ptsQ output) and left the three public accessors (IdealI/IdealQ/IdealLabels) calling the OLD arity — with a `null` sitting in what used to be an out slot. THE LESSON (a new standing rule): WHEN YOU CHANGE AN OVERLOAD SET, GREP EVERY CALLER BEFORE COMMITTING. The static battery cannot do overload resolution, but a narrow guard now catches the smell: **guard #62 — a null literal is never an out argument** (`out <ident>, null)` — calibrated zero-FP on the whole tree). The fix itself is the three accessors rewritten against the 5-arg overload.

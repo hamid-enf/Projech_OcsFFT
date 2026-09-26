@@ -476,8 +476,12 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         // R200: the scatter mode's original strokes (per line, cached
-        // on the first switch so SetScatterMode(false) restores them)
-        private readonly Brush[] _scatterOriginalStrokes = new Brush[LineCount];
+        // on the first switch so SetScatterMode(false) restores them).
+        // SciChart's Stroke/Fill are COLOR (a struct - the R200a machine
+        // catch: five CS0029s from handing Brushes to Color slots), so
+        // the "unset" state rides a separate bool, never a null.
+        private readonly Color[] _scatterOriginalStrokes = new Color[LineCount];
+        private readonly bool[] _scatterStrokeSaved = new bool[LineCount];
 
         /// <summary>R200 (the modulation epoch): switch one line to
         /// SCATTER mode — the connecting polyline hides and every point
@@ -494,11 +498,12 @@ namespace Enf.OcsFFT.Charting.Views
             var series = _lines[line];
             if (on)
             {
-                if (_scatterOriginalStrokes[line] == null)
+                if (!_scatterStrokeSaved[line])
                 {
                     _scatterOriginalStrokes[line] = series.Stroke;
+                    _scatterStrokeSaved[line] = true;
                 }
-                Brush colour = _scatterOriginalStrokes[line];
+                Color colour = _scatterOriginalStrokes[line];
                 series.PointMarker = new EllipsePointMarker
                 {
                     Width = 5,
@@ -507,12 +512,12 @@ namespace Enf.OcsFFT.Charting.Views
                     Stroke = colour,
                     StrokeThickness = 1
                 };
-                series.Stroke = Brushes.Transparent;
+                series.Stroke = Colors.Transparent;
             }
             else
             {
                 series.PointMarker = null;
-                if (_scatterOriginalStrokes[line] != null)
+                if (_scatterStrokeSaved[line])
                 {
                     series.Stroke = _scatterOriginalStrokes[line];
                 }
