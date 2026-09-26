@@ -548,7 +548,6 @@ namespace Enf.OcsFFT.App.Views
             public string Rms { get; set; }
             public string Weighted { get; set; }
         }
-    }
         // ==================================================================
         // R201 (the B5 completion): THE STEPPED-DISTORTION CAMPAIGN —
         // THD vs frequency and vs level over the demo DUT (a memoryless
@@ -677,5 +676,5 @@ namespace Enf.OcsFFT.App.Views
             SweepStatusText.Text = "Saved " + _sweepPoints.Length.ToString(
                 CultureInfo.InvariantCulture) + " rows → " + dialog.FileName;
         }
-
+    }
 }

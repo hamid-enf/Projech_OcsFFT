@@ -3734,6 +3734,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.315 — 2026-09-26 — "members are not types: the append-target rule"
+
+**The machine's second R201 build catch (CS1519/CS1513 in AudioAnalyzerWindow):** the R201 handler append used the "insert before the second-to-last closing brace" trick — which is only valid when appending a NEW TYPE (it lands between the class close and the namespace close, where SelfTestCases.cs has always happily accepted a new test class). This time the payload was METHODS, and they landed OUTSIDE the window class. THE RULE (now standing): the last-`}`-pair heuristic is a TYPE-append target; MEMBERS append INSIDE the class — before the class's own closing brace (the last indented `}`), and a brace-balance count plus an "inside the class" position check runs before commit. static_checks' brace-balance guard covers the file level; the member/type distinction is the author's.
+
+**Battery:** static_checks **62/62** · census unchanged (+10 → suite **2310** expected).
+
+**Next session should**
+1. ENF: rebuild → "green **2310/0**" → the R201 overall card (steps 2-4).
+
+---
+
 ## Session 3.314 — 2026-09-26 — "the cleanup that removed the declaration but kept the assignment"
 
 **The machine's first R201 build failed at one root** (the usual CS0006/MC3074 cascade followed): CS0103 ×4 — the name `resp` does not exist. The R201a cleanup of the step-response test removed the dead first declaration (the `OnePoleLowpass(new double[2000])` call on zeros) but the LIVE assignment below it (`resp = OnePoleLowpass(ones, …)`) was left without a declaration. THE LESSON: a cleanup edit that deletes a declaration must re-check every use of the name in the hunk — and this class of error (an undeclared name) is COMPILE-LEVEL: the C# compiler itself is the only guard; static_checks cannot do symbol resolution. The practical rule added to the discipline: after any cleanup hunk, grep the edited block for every identifier the removed line declared.
