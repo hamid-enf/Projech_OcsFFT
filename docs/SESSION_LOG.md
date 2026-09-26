@@ -3734,6 +3734,16 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.324 — 2026-09-26 — "the 3.314 rule, relearned the hard way"
+
+**The machine's R207 build catch (CS0103 'n'):** the demo-source extraction moved `int n = SelectedBlock()` into GenerateDemoSource but left OnDemo's hint line reading `n` — the EXACT 3.314 pattern (a deleting hunk takes the declaration, a later line keeps the use), the second time this session the rule was written down and not applied. Fix: GenerateDemoSource RETURNS the sample count (`int n = GenerateDemoSource(seed)`); the campaign caller ignores the return. The post-fix sweep now masks string literals before grepping (the first sweep false-positived on the hint's own "fs = 48 kS/s" text). The count is unchanged (no test sites touched); the suite expectation stays **2376/0**.
+
+**Next session should**
+1. ENF: rebuild → "green **2376/0**" → the R207 overall card (steps 2-4).
+2. Then R208 = DMX512 (the exotic decoder tail: DMX512 → NEC-IR → PS/2 → JTAG, then the small-window polish half-round) — the last software-side queue.
+
+---
+
 ## Session 3.323 — 2026-09-26 — "the campaign samples fresh units"
 
 **R206 confirmed green on the machine (2368/0)** → the automation epoch's continuation: the mask run-until campaign. The engine is a DELIBRATION, not a copy — MaskRunCampaign wraps the R206 policy (the delegation itself is a mirror pin) and adds only what a production engineer actually wants beside a stop rule: WHERE it breaks first, again and again (the recurring first-fail frequency, ties to the lowest) and the WORST RUN (most failing bins, earliest on a tie). The UI question of the round: what does "run it again" MEAN on a demo source? The honest answer: a production line samples FRESH UNITS — so each campaign run re-generates the demo with a NEW noise seed (the single-shot Analyze keeps the fixed ENF seed, deterministic as ever), and a loaded file is static with its verdicts repeat, STATED in the campaign line. The operator guard rails: the button doubles as STOP between runs (an acquisition is never aborted mid-flight), and a MASK EDIT stops the campaign (the R197 restart rule — an edit changes the verdict's meaning). mirror_r207 13/13 on the FIRST RUN — the first first-run-green mirror of the session.

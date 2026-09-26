@@ -192,7 +192,7 @@ namespace Enf.OcsFFT.App.Views
             _loadedCapture = null;
             _loadedFileName = null;
 
-            GenerateDemoSource(0x454E46);   // "ENF" - every single-shot demo is identical
+            int n = GenerateDemoSource(0x454E46);   // "ENF" - every single-shot demo is identical
 
             HintText.Text = "Demo source (declared): 1 kHz A=1.0 + 2 kHz A=0.02 + 3 kHz A=0.05 + noise RMS 0.001, fs = 48 kS/s, N = "
                 + n.ToString("N0", CultureInfo.InvariantCulture) + ".";
@@ -203,7 +203,7 @@ namespace Enf.OcsFFT.App.Views
         // the fixed ENF seed (deterministic); the CAMPAIGN draws a fresh
         // seed per run - a production line samples fresh units, and the
         // run-until verdicts must be able to differ.
-        private void GenerateDemoSource(int seed)
+        private int GenerateDemoSource(int seed)
         {
             int n = SelectedBlock();
             double fs = 48000;
@@ -220,6 +220,7 @@ namespace Enf.OcsFFT.App.Views
                 seed: seed);
             _demoSamples = generator.Generate(n);
             _demoRate = fs;
+            return n;
         }
 
         private void OnOpenCapture(object sender, RoutedEventArgs e)
