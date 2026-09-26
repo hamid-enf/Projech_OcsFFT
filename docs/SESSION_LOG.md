@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.299 — 2026-09-26 — "R195a: the wrong decimal in the pin's prose — the engine was right all along"
+
+**ENF's machine:** **2260/1** — the distortion case's D2 check FAILed (a plain check failure, no crash): the engine's THD+N dB read −39.0309 where the test's literal demanded −39.0103. The count self-explains: 2251 + 9 passed + 1 failed = 2261 — the other three distortion checks and all six jitter/rainflow checks were green.
+
+**The root (a test literal, not an engine):** the D2 construction (H2 −40 dB + H3 −46.021 dB → power ratio 1.25e-4) gives THD+N = 1.118034 % and −39.0309 dB — and 10·log10 of the power ratio and 20·log10 of the amplitude ratio are the SAME number, both −39.0308998699194. The mirror's D2 pin pinned the PERCENT to a literal but the dB only against the construction FORMULA — so a wrong decimal in the pin's own prose (−39.0103, a slip) survived the sandbox; the C# test then transcribed the prose number as its literal. The machine caught it in one run.
+
+**The lesson (the layered battery working as designed):** a formula pin verifies the engine computes the right FUNCTION of the construction; a literal pin verifies the decimal itself. The C# literal pin — transcribed from prose — caught what the mirror's formula pin let slip. Both twins now pin the dB literals explicitly (−39.0308998699194 / +39.0308998699194), and the mirror's prose carries the correction with the story.
+
+**Nothing else moved:** the engine, the UI and the card are untouched (the card's demo goldens − 5.6403 % / −25.0 dB / +25.0 dB — came from the simulation, which always computed the dB correctly). No check count change.
+
+**Battery:** mirror_r195 **12/12** (the D2 pin strengthened) · static_checks **59/59** · census **+10 unchanged** · expected **2261/0**.
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2261/0**") → the R195 card (steps 2-9). The R191 (2-12) · R192 (2-11) · R193 (2-11) · R194 (2-11) cards stay open for the joint round.
+
+---
+
 ## Session 3.298 — 2026-09-26 — "R195: batch 5 opens Tier B — the mirror caught its own rainflow bug"
 
 **ENF's machine:** green **2251/0** — batch 4 fully closed (R194/R194a). «ادامه» → the Tier-A harvest is complete (all ten items across R191-R194), so batch 5 opens Tier B: B5 the distortion suite + B1 the jitter decomposition + B8 the rainflow count.

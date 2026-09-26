@@ -24723,8 +24723,11 @@ steps:
                 re, im, fs);
             SelfTest.Check(
                 Math.Abs(clean.ThdPlusNPercent - 1.118033988749895) < 1e-9
-                && Math.Abs(clean.ThdPlusNDb - (-39.0102999566398)) < 1e-9
-                && Math.Abs(clean.SinadDb - 39.0102999566398) < 1e-9
+                // R195a: the true literals - 10*log10(1.25e-4); the first
+                // draft carried -39.0103 (a prose slip the mirror's
+                // formula-only dB pin never caught; the machine did)
+                && Math.Abs(clean.ThdPlusNDb - (-39.0308998699194)) < 1e-9
+                && Math.Abs(clean.SinadDb - 39.0308998699194) < 1e-9
                 && Math.Abs(clean.FundamentalHz - 100 * binw) < 1e-9
                 && Math.Abs(flat.ThdPlusNPercent
                     - 100.0 * Math.Sqrt(2043e-6)) < 1e-9
