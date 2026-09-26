@@ -24670,4 +24670,297 @@ steps:
             }
         }
     }
+
+    /// <summary>
+    /// R195 (batch 5, gap B5): THE DISTORTION SUITE - THD+N/SINAD,
+    /// SFDR and twin-tone IMD. The goldens are mirror_r195.py's D pins
+    /// (12/12 before any C#), all on CONSTRUCTED bin-centered spectra:
+    /// exact by construction, never a tolerance game.
+    /// </summary>
+    internal static class DistortionMetricsTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The distortion suite - THD+N, SINAD, SFDR, IMD (R195)");
+
+            const double fs = 48000.0;
+            const int n = 4096;
+            const int bins = n / 2 + 1;
+            double binw = fs / n;
+
+            // ---- D1: SFDR on constructed spectra --------------------
+            var re = new double[bins];
+            var im = new double[bins];
+            re[100] = 1.0;
+            re[250] = 0.01;      // exactly 40 dB down
+            SfdrResult r40 = DistortionMetrics.SfdrAnalyze(re, im, fs);
+            re[250] = 0.001;     // exactly 60 dB down
+            SfdrResult r60 = DistortionMetrics.SfdrAnalyze(re, im, fs);
+            SelfTest.Check(
+                Math.Abs(r40.SfdrDb - 40.0) < 1e-9
+                && Math.Abs(r40.SpurHz - 250 * binw) < 1e-9
+                && Math.Abs(r40.CarrierHz - 100 * binw) < 1e-9
+                && Math.Abs(r60.SfdrDb - 60.0) < 1e-9,
+                "sfdr the constructed spur reads exactly 40 dB (and 60 dB) "
+                + "below the carrier, at the right frequency");
+
+            // ---- D2 + D2b: THD+N / SINAD -----------------------------
+            re = new double[bins];
+            im = new double[bins];
+            re[100] = 1.0;
+            re[200] = 0.01;      // H2: -40 dB
+            re[300] = 0.005;     // H3: -46.021 dB
+            ThdPlusNResult clean = DistortionMetrics.ThdPlusNAnalyze(
+                re, im, fs);
+            re = new double[bins];
+            im = new double[bins];
+            re[100] = 1.0;
+            for (int k = 1; k < bins; k++)
+            {
+                if (Math.Abs(k - 100) > 2) re[k] = 0.001;   // a flat floor
+            }
+            ThdPlusNResult flat = DistortionMetrics.ThdPlusNAnalyze(
+                re, im, fs);
+            SelfTest.Check(
+                Math.Abs(clean.ThdPlusNPercent - 1.118033988749895) < 1e-9
+                && Math.Abs(clean.ThdPlusNDb - (-39.0102999566398)) < 1e-9
+                && Math.Abs(clean.SinadDb - 39.0102999566398) < 1e-9
+                && Math.Abs(clean.FundamentalHz - 100 * binw) < 1e-9
+                && Math.Abs(flat.ThdPlusNPercent
+                    - 100.0 * Math.Sqrt(2043e-6)) < 1e-9
+                && Math.Abs(flat.SinadDb - 26.8973) < 1e-3,
+                "thd+n the noise-free power sums are exact (H2 -40 dB + "
+                + "H3 -46.021 dB -> 1.118034 % / -39.0103 dB, SINAD "
+                + "+39.0103 dB); the flat floor carries every non-signal "
+                + "bin (2043 bins at -60 dB)");
+
+            // ---- D3: IMD on the two-tone construction -----------------
+            re = new double[bins];
+            im = new double[bins];
+            re[100] = 1.0;
+            re[120] = 1.0;
+            re[80] = 0.01;       // 2f1-f2
+            re[140] = 0.01;      // 2f2-f1
+            re[20] = 0.02;       // f2-f1  (2nd order)
+            re[220] = 0.02;      // f1+f2  (2nd order)
+            ImdResult imd = DistortionMetrics.ImdAnalyze(re, im, fs);
+            SelfTest.Check(
+                Math.Abs(imd.ImdPercent - 2.23606797749979) < 1e-9
+                && Math.Abs(imd.ImdDb - (-33.0102999566398)) < 1e-9
+                && imd.ProductCount == 4
+                && Math.Abs(imd.F1Hz - 100 * binw) < 1e-9
+                && Math.Abs(imd.F2Hz - 120 * binw) < 1e-9,
+                "imd the four in-band products (two 2nd-order at -33.98 "
+                + "dB, two 3rd-order at -40 dB) against the two tones -> "
+                + "IMD 2.236068 % / -33.0103 dB");
+
+            // ---- D4: the refusals --------------------------------------
+            re = new double[bins];
+            im = new double[bins];
+            re[100] = 1.0;
+            SelfTest.Check(
+                Refuses(delegate { DistortionMetrics.ThdPlusNAnalyze(
+                    new double[bins], new double[bins], fs); },
+                    "THD+N needs a signal.")
+                && Refuses(delegate { DistortionMetrics.SfdrAnalyze(
+                    re, im, fs); },
+                    "SFDR needs a spur distinct from the signal.")
+                && Refuses(delegate { DistortionMetrics.ImdAnalyze(
+                    re, im, fs); },
+                    "IMD needs two distinct tones - the second peak is "
+                    + "not clearly above the noise floor."),
+                "distortion the refusals: an empty spectrum has no "
+                + "signal, a lone tone has no spur, a lone tone has no "
+                + "twin");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R195 (batch 5, gap B1): THE JITTER DECOMPOSITION - the spectral
+    /// RJ/PJ split. The goldens are mirror_r195.py's J pins: a pure
+    /// bin-centered tone reads its exact rms on the exact bin and
+    /// leaves a numerically zero residual; the mixed case rides the
+    /// house 64-bit LCG (the same series in both twins).
+    /// </summary>
+    internal static class JitterDecompositionTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The jitter decomposition - RJ/PJ split (R195)");
+
+            // ---- J1: the pure PJ tone --------------------------------
+            var tie = new double[512];
+            for (int k = 0; k < 512; k++)
+            {
+                tie[k] = 0.01 * Math.Sin(2.0 * Math.PI * 13 * k / 512.0);
+            }
+            JitterSplit pure = JitterDecomposition.Analyze(tie, 2e6);
+            SelfTest.Check(
+                pure.SpurBin == 13
+                && Math.Abs(pure.PjFrequencyHz - 50781.25) < 1e-6
+                && Math.Abs(pure.PjRmsSeconds - 0.01 / Math.Sqrt(2.0)) < 1e-12
+                && pure.RjSeconds < 1e-14
+                && Math.Abs(pure.TjRmsSeconds - 0.01 / Math.Sqrt(2.0)) < 1e-12,
+                "jitter a PURE tone: PJ lands on the exact bin (13 -> "
+                + "50781.25 Hz at the 2 MHz edge rate), the rms amplitude "
+                + "is exactly A/sqrt(2), and the residual RJ is "
+                + "numerically zero - the tone is fully explained");
+
+            // ---- J1b: the mixed case (PJ tone + RJ noise) --------------
+            ulong state = 20260926;
+            var gauss = new double[512];
+            for (int k = 0; k < 512; k++)
+            {
+                double u1 = 0.5 * (Next(ref state) + 1.0);
+                double u2 = 0.5 * (Next(ref state) + 1.0);
+                if (u1 <= 0) u1 = 1e-16;
+                gauss[k] = Math.Sqrt(-2.0 * Math.Log(u1))
+                    * Math.Cos(2.0 * Math.PI * u2);
+            }
+            for (int k = 0; k < 512; k++)
+            {
+                tie[k] = 0.01 * Math.Sin(2.0 * Math.PI * 13 * k / 512.0)
+                    + 0.001 * gauss[k];
+            }
+            JitterSplit mixed = JitterDecomposition.Analyze(tie, 2e6);
+            SelfTest.Check(
+                mixed.SpurBin == 13
+                && Math.Abs(mixed.PjRmsSeconds - 0.01 / Math.Sqrt(2.0))
+                    < 0.03 * 0.01 / Math.Sqrt(2.0)
+                && Math.Abs(mixed.RjSeconds - 0.001) < 0.05 * 0.001
+                && Math.Abs(mixed.TjRmsSeconds
+                    - Math.Sqrt(mixed.PjRmsSeconds * mixed.PjRmsSeconds
+                        + mixed.RjSeconds * mixed.RjSeconds)) < 1e-12
+                && Math.Abs(mixed.TjRmsSeconds
+                    - Math.Sqrt(0.01 / Math.Sqrt(2.0) * (0.01 / Math.Sqrt(2.0))
+                        + 0.001 * 0.001)) < 0.02 * 0.0071,
+                "jitter the mixed split: the tone lands on bin 13 within "
+                + "3%, the residual RJ recovers the sigma within 5%, and "
+                + "the CONSISTENCY holds - TJ = sqrt(PJ^2 + RJ^2) to "
+                + "1e-12 (the split explains the total)");
+
+            // ---- J2: the refusals ---------------------------------------
+            SelfTest.Check(
+                Refuses(delegate { JitterDecomposition.Analyze(
+                    new double[8], 2e6); },
+                    "The decomposition needs at least 16 edges.")
+                && Refuses(delegate { JitterDecomposition.Analyze(
+                    new double[32], 0.0); },
+                    "The edge rate must be positive.")
+                && Refuses(delegate
+                {
+                    var bad = new double[16];
+                    bad[15] = double.NaN;
+                    JitterDecomposition.Analyze(bad, 2e6);
+                },
+                    "The TIE values must be finite."),
+                "jitter the refusals: a short series, a zero edge rate, "
+                + "a non-finite value");
+        }
+
+        private static double Next(ref ulong state)
+        {
+            state = unchecked(state * 6364136223846793005UL
+                + 1442695040888963407UL);
+            return state / (double)ulong.MaxValue * 2.0 - 1.0;
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R195 (batch 5, gap B8): THE RAINFLOW FATIGUE COUNT - the
+    /// four-point extraction. The goldens are mirror_r195.py's R pins,
+    /// hand-traced: the alternating block, the ASTM E1049 illustration
+    /// sequence, and the plateau-collapsing train.
+    /// </summary>
+    internal static class RainflowTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The rainflow cycle count (R195)");
+
+            // ---- R1: the hand-traced block -----------------------------
+            RainflowReport block = RainflowAnalysis.Analyze(
+                new double[] { 0, 10, -10, 10, -10, 0 });
+            SelfTest.Check(
+                block.FullCycles == 1 && block.HalfCycles == 3
+                && Math.Abs(block.EquivalentCycles - 2.5) < 1e-12
+                && Math.Abs(block.MaxRange - 20.0) < 1e-12
+                && block.ReversalCount == 6
+                && Math.Abs(block.Cycles[0].Range - 20.0) < 1e-12
+                && Math.Abs(block.Cycles[0].Mean - 0.0) < 1e-12
+                && block.Cycles[0].Count == 1.0,
+                "rainflow the block [0,10,-10,10,-10,0] hand-traced: ONE "
+                + "full cycle (range 20, mean 0) + THREE residue halves "
+                + "(ranges 10, 20, 10) = 2.5 equivalent cycles");
+
+            // ---- R2 + R2b: the ASTM sequence + the plateau train --------
+            RainflowReport astm = RainflowAnalysis.Analyze(
+                new double[] { -2, 1, -3, 5, -1, 3, -4, 4, -2 });
+            RainflowReport train = RainflowAnalysis.Analyze(
+                new double[] { 0, 1, 1, -1, -1, 1, -1, 1, -1, 1, -1, 0 });
+            SelfTest.Check(
+                astm.FullCycles == 1 && astm.HalfCycles == 6
+                && Math.Abs(astm.EquivalentCycles - 4.0) < 1e-12
+                && Math.Abs(astm.MaxRange - 9.0) < 1e-12
+                && Math.Abs(astm.Cycles[0].Range - 4.0) < 1e-12
+                && Math.Abs(astm.Cycles[0].Mean - 1.0) < 1e-12
+                && train.FullCycles == 3 && train.HalfCycles == 3
+                && Math.Abs(train.EquivalentCycles - 4.5) < 1e-12
+                && Math.Abs(train.MaxRange - 2.0) < 1e-12,
+                "rainflow the ASTM E1049 illustration sequence hand-traced "
+                + "through the four-point rule: ONE full (range 4, mean 1) "
+                + "+ SIX halves (ranges 3,4,8,9,8,6), max range 9; the "
+                + "plateau train collapses to the same reversals as the "
+                + "clean train (3 full + 3 halves)");
+
+            // ---- R3: the refusals ----------------------------------------
+            SelfTest.Check(
+                Refuses(delegate { RainflowAnalysis.Analyze(
+                    new double[] { 1, 2 }); },
+                    "Rainflow needs at least 3 points.")
+                && Refuses(delegate { RainflowAnalysis.Analyze(
+                    new double[] { 1, double.NaN, 3 }); },
+                    "The series values must be finite."),
+                "rainflow the refusals: too short, non-finite");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
 }

@@ -13,7 +13,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R194 (batch 4 of the scan harvest — the spectrum presets + the mask library)
+## Current card — R195 (batch 5 — the Tier-B depth trio: distortion suite + jitter split + rainflow)
+
+Prereq: none — everything is demo-driven. Batch 5 opens the scan's Tier B: B5 the audio distortion suite (THD+N/SINAD, SFDR, twin-tone IMD — riding the R194 preset row), B1 the spectral jitter decomposition (RJ/PJ — riding the Eye & Jitter TIE), B8 the rainflow fatigue count (the four-point extraction, ASTM E1049 family). 10 new engine checks (4 distortion + 3 jitter + 3 rainflow); mirror_r195.py ran 12/12 before any C# existed — and caught a real algorithm bug in its own rainflow twin (the middle-pair deletion) before any C# was written.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2261/0**" (10 new checks — 4 distortion + 3 jitter + 3 rainflow) |
+| 2 | **View** menu → **FFT Analyzer — spectrum…** → **Demo signal** → **Analyze** → **Preset:** = **"THD+N / SINAD"** → **Run** | `THD+N   5.6403 % · -25.0 dB · SINAD +25.0 dB · f0 1.0k (every non-fundamental bin above DC is the noise+distortion)` — the demo's raw FFT bins (N=65,536, Hann; ±0.1 dB if the native engine is ticked) |
+| 3 | **Preset:** = **"SFDR — spur-free range"** → **Run** | `SFDR   25.4 dB · carrier 1.0k · spur 3.0k` — the largest non-fundamental bin is the demo's own 3 kHz tone |
+| 4 | **Preset:** = **"IMD — twin-tone"** → **Run** | `IMD   f1 1.0k · f2 3.0k · 3 in-band products · IMD 1.9962 % · -34.0 dB` — HONEST NOTE: the demo is not an IMD stimulus; its 2 kHz tone sits exactly at f2−f1, so the reading demonstrates the arithmetic (drive a real two-tone capture for a meaningful IMD) |
+| 5 | **Preset:** = **"SNR — signal vs floor"** → **Run** | The R194 line still reads `SNR   signal +83.7 dB · floor -17.7 dB · SNR +101.4 dB` — the three new presets changed nothing beneath (the same re/im, the same row) |
+| 6 | **View** menu → **Eye & Jitter — NRZ eye · TIE…** → **Build** | The stats block gains a FOURTH line: `jitter split   RJ x ns      PJ y ns @ z kHz      TJ rms w ns  (the spectral split; DDJ rides unseparated - needs pattern context)` — RJ/PJ/TJ in ns, the PJ spur's frequency named; a lone-tone TIE would read RJ ≈ 0 |
+| 7 | In **jitter %**, type `0` → **Build** | The split line's RJ drops toward 0 (the demo's jitter IS the random part) and TJ ≈ PJ-dominated… or stays honest — whatever the PRBS's actual split is, the line always satisfies TJ = √(RJ²+PJ²) |
+| 8 | **View** menu → **Measurement Suite — histograms · thresholds · logging…** → **Capture (demo)** | The new **Rainflow (R195)** panel (bottom) reads: `cycles   19 full + 2 half = 20 equivalent · max range 1 · 41 reversals` then `top ranges   1 @ mean 0.5 (×1) · …` (the five largest — all the trapezoid's full-height cycles) then the scope note `the count only — no S-N curve, no damage integral (bring your own Basquin/Miner math).` |
+| 9 | In **Samples**, type `1184` → **Capture (demo)** | 1184 = 21 exact periods → `cycles   21 full + 1 half = 21.5 equivalent · 44 reversals` — ONE half fewer than step 8: the capture ends in phase with its start, so the residue loses a half (the count follows the capture, cycle for cycle) |
+
+## Previous card — R194 (batch 4 of the scan harvest — the spectrum presets + the mask library)
 
 Prereq: none — everything is demo-driven. Batch 4 of ENF's directive: A9 the one-keystroke spectral presets (IP3 / SNR / the −3 dB width) + A10 the parametric mask library with the sigma-quality run statistics. 8 new engine checks (4 presets + 4 mask); mirror_r194.py ran 9/9 before any C# existed, and the mask tests ride the REAL R119 WaveformMask engine.
 

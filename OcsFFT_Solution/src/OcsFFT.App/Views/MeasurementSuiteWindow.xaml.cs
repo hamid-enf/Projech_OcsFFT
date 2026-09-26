@@ -76,6 +76,56 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ------------------------------------------------------------------
+        // R195 (the scan's B8): the rainflow count rides the captured
+        // trace - the four-point extraction, the count only.
+        // ------------------------------------------------------------------
+        private void UpdateRainflow()
+        {
+            if (RainflowText == null) return;   // during InitializeComponent
+            if (_samples == null || _samples.Length == 0)
+            {
+                RainflowText.Text = "no capture yet";
+                return;
+            }
+            try
+            {
+                RainflowReport report = RainflowAnalysis.Analyze(_samples);
+                var sb = new System.Text.StringBuilder();
+                sb.Append("cycles   ").Append(report.FullCycles.ToString(CultureInfo.InvariantCulture))
+                    .Append(" full + ").Append(report.HalfCycles.ToString(CultureInfo.InvariantCulture))
+                    .Append(" half = ").Append(report.EquivalentCycles.ToString("0.##", CultureInfo.InvariantCulture))
+                    .Append(" equivalent · max range ").Append(report.MaxRange.ToString("0.###", CultureInfo.InvariantCulture))
+                    .Append(" · ").Append(report.ReversalCount.ToString(CultureInfo.InvariantCulture))
+                    .Append(" reversals");
+                // the five largest-range cycles, biggest first
+                var top = new List<RainflowCycle>(report.Cycles);
+                top.Sort(delegate(RainflowCycle a, RainflowCycle b)
+                {
+                    return b.Range.CompareTo(a.Range);
+                });
+                int shown = Math.Min(5, top.Count);
+                if (shown > 0)
+                {
+                    sb.Append("\r\ntop ranges   ");
+                    for (int i = 0; i < shown; i++)
+                    {
+                        if (i > 0) sb.Append(" · ");
+                        sb.Append(top[i].Range.ToString("0.###", CultureInfo.InvariantCulture))
+                            .Append(" @ mean ").Append(top[i].Mean.ToString("0.###", CultureInfo.InvariantCulture))
+                            .Append(" (×").Append(top[i].Count.ToString("0.#", CultureInfo.InvariantCulture))
+                            .Append(")");
+                    }
+                }
+                sb.Append("\r\nthe count only — no S-N curve, no damage integral (bring your own Basquin/Miner math).");
+                RainflowText.Text = sb.ToString();
+            }
+            catch (ArgumentException ex)
+            {
+                RainflowText.Text = "Refused — " + ex.Message;
+            }
+        }
+
+        // ------------------------------------------------------------------
         // thresholds — the S4 engine
         // ------------------------------------------------------------------
         private void OnApplyThresholds(object sender, RoutedEventArgs e)
@@ -121,6 +171,7 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         private void Render()
         {
+            UpdateRainflow();   // R195: the rainflow count rides the capture
             if (_samples == null) return;
             int last = _samples.Length - 1;
 

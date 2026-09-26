@@ -348,6 +348,9 @@
                             <ComboBoxItem Content="IP3 — two-tone" />
                             <ComboBoxItem Content="SNR — signal vs floor" />
                             <ComboBoxItem Content="−3 dB width — occupied band" />
+                            <ComboBoxItem Content="THD+N / SINAD" />
+                            <ComboBoxItem Content="SFDR — spur-free range" />
+                            <ComboBoxItem Content="IMD — twin-tone" />
                         </ComboBox>
                         <Button x:Name="PresetRunButton" Content="Run" MinHeight="24" Padding="10,1"
                                 Margin="8,0,0,0" Click="OnPresetRun"

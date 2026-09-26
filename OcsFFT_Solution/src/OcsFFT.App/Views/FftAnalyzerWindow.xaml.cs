@@ -651,11 +651,40 @@ namespace Enf.OcsFFT.App.Views
                         + " dB · floor " + FormatDb(r.NoiseFloorDb)
                         + " dB · SNR " + FormatDb(r.SnrDb) + " dB";
                 }
-                else
+                else if (sel == 2)
                 {
                     Width3DbResult r = SpectrumPresets.Width3DbAnalyze(re, im, _analysisFs);
                     PresetText.Text = "-3 dB   width " + FormatFreqHz(r.WidthHz)
                         + " · center " + FormatFreqHz(r.CenterHz);
+                }
+                else if (sel == 3)
+                {
+                    // R195 (the scan's B5): the distortion suite rides the
+                    // same preset row - every non-fundamental bin above DC
+                    // is the noise+distortion (the spectrum-analyzer form,
+                    // stated - never a silent notch substitution).
+                    ThdPlusNResult r = DistortionMetrics.ThdPlusNAnalyze(re, im, _analysisFs);
+                    PresetText.Text = "THD+N   " + r.ThdPlusNPercent.ToString("F4", CultureInfo.InvariantCulture)
+                        + " % · " + FormatDb(r.ThdPlusNDb)
+                        + " dB · SINAD " + FormatDb(r.SinadDb)
+                        + " dB · f0 " + FormatFreqHz(r.FundamentalHz)
+                        + " (every non-fundamental bin above DC is the noise+distortion)";
+                }
+                else if (sel == 4)
+                {
+                    SfdrResult r = DistortionMetrics.SfdrAnalyze(re, im, _analysisFs);
+                    PresetText.Text = "SFDR   " + FormatDb(r.SfdrDb)
+                        + " dB · carrier " + FormatFreqHz(r.CarrierHz)
+                        + " · spur " + FormatFreqHz(r.SpurHz);
+                }
+                else
+                {
+                    ImdResult r = DistortionMetrics.ImdAnalyze(re, im, _analysisFs);
+                    PresetText.Text = "IMD   f1 " + FormatFreqHz(r.F1Hz)
+                        + " · f2 " + FormatFreqHz(r.F2Hz)
+                        + " · " + r.ProductCount.ToString(CultureInfo.InvariantCulture)
+                        + " in-band products · IMD " + r.ImdPercent.ToString("F4", CultureInfo.InvariantCulture)
+                        + " % · " + FormatDb(r.ImdDb) + " dB";
                 }
             }
             catch (ArgumentException ex)

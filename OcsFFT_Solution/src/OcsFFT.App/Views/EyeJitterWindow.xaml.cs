@@ -172,6 +172,30 @@ namespace Enf.OcsFFT.App.Views
                     + "      p-p  " + (tie.PeakToPeakSeconds * 1e9).ToString("0.0", CultureInfo.InvariantCulture) + " ns"
                     + "\r\nplaced " + eye.Placed.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples (" + source + "), dropped " + eye.Dropped.ToString("N0", CultureInfo.InvariantCulture);
+                // R195 (the scan's B1): the spectral RJ/PJ split rides the
+                // TIE the window already computed. DDJ (the data-dependent
+                // part) needs pattern context - it rides unseparated inside
+                // both numbers, stated here, never invented away.
+                if (tie.TieSeconds != null && tie.TieSeconds.Length >= 16)
+                {
+                    try
+                    {
+                        double edgeRate = tie.EdgeCount
+                            / (_samples.Length / (double)_fs);
+                        JitterSplit split = JitterDecomposition.Analyze(
+                            tie.TieSeconds, edgeRate);
+                        StatsText.Text +=
+                            "\r\njitter split   RJ " + (split.RjSeconds * 1e9).ToString("0.000", CultureInfo.InvariantCulture) + " ns"
+                            + "      PJ " + (split.PjRmsSeconds * 1e9).ToString("0.000", CultureInfo.InvariantCulture) + " ns @ "
+                            + FormatHz(split.PjFrequencyHz)
+                            + "      TJ rms " + (split.TjRmsSeconds * 1e9).ToString("0.000", CultureInfo.InvariantCulture) + " ns"
+                            + "  (the spectral split; DDJ rides unseparated - needs pattern context)";
+                    }
+                    catch (ArgumentException)
+                    {
+                        // the honest absence - the stats above still stand
+                    }
+                }
                 HintText.Text = "Eye built — " + (eye.EyeWidthSeconds / ui).ToString("0.0", CultureInfo.InvariantCulture)
                     + "% UI open. TIE is measured against the nominal bit rate (the clock fit absorbs any constant offset).";
             }
@@ -179,6 +203,19 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = ex.Message;
             }
+        }
+
+        private static string FormatHz(double hz)
+        {
+            if (hz >= 1e6)
+            {
+                return (hz / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MHz";
+            }
+            if (hz >= 1e3)
+            {
+                return (hz / 1e3).ToString("0.##", CultureInfo.InvariantCulture) + " kHz";
+            }
+            return hz.ToString("0.##", CultureInfo.InvariantCulture) + " Hz";
         }
 
         private static double Parse(string text, double fallback, ref string error, string field)

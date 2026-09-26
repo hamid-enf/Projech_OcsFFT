@@ -250,7 +250,7 @@ namespace Enf.OcsFFT.Core.Fft
 
         /// <summary>Accept full N (power of two) or the one-sided
         /// N/2+1 prefix — the MeasureFromSpectrum convention.</summary>
-        private static void ResolveBins(double[] re, double[] im,
+        public static void ResolveBins(double[] re, double[] im,
             out int n, out int bins)
         {
             if (re == null) throw new ArgumentNullException("re");
@@ -281,7 +281,7 @@ namespace Enf.OcsFFT.Core.Fft
             }
         }
 
-        private static double PowerDb(double[] re, double[] im, int k)
+        public static double PowerDb(double[] re, double[] im, int k)
         {
             double mag = Math.Sqrt(re[k] * re[k] + im[k] * im[k]);
             if (mag == 0)
@@ -320,7 +320,7 @@ namespace Enf.OcsFFT.Core.Fft
             return list.ToArray();
         }
 
-        private static double Median(double[] values)
+        public static double Median(double[] values)
         {
             var ordered = (double[])values.Clone();
             Array.Sort(ordered);

@@ -3734,6 +3734,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.298 — 2026-09-26 — "R195: batch 5 opens Tier B — the mirror caught its own rainflow bug"
+
+**ENF's machine:** green **2251/0** — batch 4 fully closed (R194/R194a). «ادامه» → the Tier-A harvest is complete (all ten items across R191-R194), so batch 5 opens Tier B: B5 the distortion suite + B1 the jitter decomposition + B8 the rainflow count.
+
+**The mirror's own catch (the round's prize, before ANY C# existed):** the four-point rainflow's middle-pair deletion was drafted `del stack[-3]` twice — which removes p2 and the point BEFORE p1, corrupting the residue. The symmetric alternating block [0,10,-10,10,-10,0] passed BY COINCIDENCE (p1 == p3 there, the values coincide); the ASTM E1049 illustration sequence (-2,1,-3,5,-1,3,-4,4,-2) exposed it — 12/12 only after the fix (`stack[-2]` twice; the C# carries `RemoveAt(count - 2)` twice with the story in the header). Two more pin lessons: the flat-floor THD+N bin count is 2043 (2048 minus the peak's group of five — not 2044), and a 512-sample noise realization carries its own few-percent spread (the pure-tone pin is exact to 1e-12; the mixed pin is statistical: PJ ±3%, RJ ±5%, plus the CONSISTENCY clause TJ = sqrt(PJ²+RJ²) to 1e-12 — the split must explain the total).
+
+**The desk-check catch:** `FftEngine.Forward` is IN-PLACE — the decomposition's residual loop first read `re[i]` AFTER the FFT had overwritten it with the spectrum; the time series survives in a separate copy. Caught reading my own code before any build.
+
+**The wiring:** the distortion trio rides the R194 Preset row (3 → 6 entries — the same re/im, the same live spectrum, refusals verbatim); `SpectrumPresets.ResolveBins/PowerDb/Median` went public as the shared conventions (no duplication). The jitter split rides the Eye & Jitter window's existing TIE (edge rate = edges over the capture duration; the fourth stats line with the DDJ honesty note). The rainflow panel rides the Measurement Suite's Render (the summary + the five largest ranges + the no-S-N note).
+
+**The card's goldens are COMPUTED:** the R194 FFT demo replica extended — THD+N 5.6403 % / −25.0 dB / SINAD +25.0 dB, SFDR 25.4 dB (the 3 kHz tone is the spur), IMD 1.9962 % / −34.0 dB with the HONEST note that the demo is not an IMD stimulus (its 2 kHz tone sits exactly at f2−f1). The MeasurementDemo trapezoid replica: 19 full + 2 half = 20 equivalent · 41 reversals at depth 1120 (cross-checked: the R191 trend card's "19 complete cycles"), and 21 full + ONE half = 21.5 at 1184 — the in-phase ending loses a residue half, the first card golden my hand extrapolation got wrong (the sim corrected it).
+
+**Battery:** mirror_r195 **12/12** · static_checks **59/59** · census = raw git-diff **+10 exactly** (4 distortion + 3 jitter + 3 rainflow; the jitter mixed case rides the house 64-bit LCG — the SAME series in both twins) · expected **2261/0**.
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2261/0**") → the R195 card (steps 2-9). The R191 (2-12) · R192 (2-11) · R193 (2-11) · R194 (2-11) cards stay open for the joint round.
+
+---
+
 ## Session 3.297 — 2026-09-26 — "R194a: the 1-ulp boundary — 8 of 48 sine slices overlapped their neighbours"
 
 **ENF's machine:** **2247/1** — `Mask segments must not overlap: segment 10 starts before segment 9 ends (touching is allowed)` at the WaveformMask constructor, from the R194 mask case's FIRST construction. The count explains itself exactly: the case collapsed before any of its 4 checks ran (2243 + 4 presets + 0 mask = 2247) — one root, the 4 mask checks were hostages, nothing else touched.

@@ -223,6 +223,9 @@ namespace Enf.OcsFFT.Core
             RunCase("The WAV container - write + read (R193)", WavFileTests.Run);
             RunCase("The spectrum presets - IP3, SNR, -3 dB width (R194)", SpectrumPresetsTests.Run);
             RunCase("The mask library + run statistics (R194)", MaskLibraryTests.Run);
+            RunCase("The distortion suite - THD+N, SINAD, SFDR, IMD (R195)", DistortionMetricsTests.Run);
+            RunCase("The jitter decomposition - RJ/PJ split (R195)", JitterDecompositionTests.Run);
+            RunCase("The rainflow cycle count (R195)", RainflowTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 
