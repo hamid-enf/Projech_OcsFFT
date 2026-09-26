@@ -3445,6 +3445,74 @@ def check_cross_list_index_writes():
     return problems
 
 
+
+# ---------------------------------------------------------------------------
+# 59. A static receiver must RESOLVE (R193a CS0103). MathEngine's wiring
+#     called FilterDesign.LowPass/HighPass - the class is FirDesign (the
+#     FILE is FilterDesign.cs); the typo'd receiver compiled to CS0103 x2
+#     and the familiar Core-dead cascade followed. Rule: an uppercase
+#     identifier used as a static receiver (X.Member(...)) must be a
+#     solution type, a BCL table type, or declared somewhere in the same
+#     file (a local/param/field - over-approximated file-wide, the
+#     narrow-guard policy). #18 checks known types' usings; this checks
+#     the UNKNOWN receiver - a name declared NOWHERE.
+def check_static_receivers_resolve():
+    """R193a (CS0103): the file-stem shadow. MathEngine's wiring called
+    FilterDesign.LowPass - the FILE is FilterDesign.cs but the class is
+    FirDesign; the stem-mismatch made the typo'd receiver feel right.
+    Rule: a static receiver that matches a solution source file's STEM,
+    yet names no type anywhere in the solution (and no BCL table entry,
+    and nothing declared in the using file), is a typo'd name. The
+    PascalCase receiver surface in general is NOT checkable (properties,
+    locals, enums, BCL beyond the table) - the FILE-STEM shadow is: a
+    stem that names no type is a name nobody can legally write."""
+    type_names = set()
+    for path in list(iter_files(SOLUTION, (".cs",))):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = "".join(c for _kind, c in scan_csharp(code))
+        for d in re.finditer(
+                r"\b(?:class|struct|interface|enum)\s+(\w+)", stripped):
+            type_names.add(d.group(1))
+    stems = set()
+    for path in list(iter_files(SOLUTION, (".cs",))):
+        stem = os.path.splitext(os.path.basename(path))[0]
+        if stem not in type_names and stem not in BCL_TYPE_NAMESPACES:
+            stems.add(stem)
+    problems = []
+    for path in list(iter_files(SOLUTION, (".cs",))):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = "".join(c for _kind, c in scan_csharp(code))
+        # anything the file itself declares or names (locals, params,
+        # fields - over-approximated file-wide, the narrow-guard policy)
+        named = set(re.findall(r"\b(?:var|const)\s+(\w+)\b", stripped))
+        named |= set(re.findall(
+            r"\b[A-Za-z_][\w.<>\[\]]*\s+(\w+)\s*(?:=|;|,|\)|\bin\b)",
+            stripped))
+        # a code-behind's x:Name fields live in the GENERATED partial -
+        # real fields, invisible in this file (the History lesson)
+        if path.endswith(".xaml.cs"):
+            xaml = path[:-3]
+            if os.path.exists(xaml):
+                named |= set(re.findall(r'x:Name="(\w+)"',
+                                        read_text(xaml).decode("utf-8-sig",
+                                                               "replace")))
+        for stem in sorted(stems):
+            if stem in named:
+                continue
+            for m in re.finditer(
+                    r"(?<![\w.])" + re.escape(stem)
+                    + r"\s*\.\s*[A-Za-z_]", stripped):
+                problems.append(
+                    "%s:%d: '%s.' is used as a static receiver, but %s "
+                    "names no type anywhere in the solution - it is only "
+                    "a source FILE stem (the file-stem shadow; the class "
+                    "in that file has another name). A typo'd receiver? "
+                    "(R193a CS0103)"
+                    % (os.path.relpath(path, SOLUTION),
+                       code.count("\n", 0, m.start()) + 1, stem, stem))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -3505,6 +3573,7 @@ CHECKS = [
     ("the instrument catalogue pin matches the shipped catalogue (R191b)", check_catalogue_pin_sync),
     ("a void-returning call is never indexed (R192a CS0021)", check_void_call_indexed),
     ("a cross-list index write carries its size assumption (R192b)", check_cross_list_index_writes),
+    ("a static receiver resolves to a real type (R193a CS0103)", check_static_receivers_resolve),
 ]
 
 

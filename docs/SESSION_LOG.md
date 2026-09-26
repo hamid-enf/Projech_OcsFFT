@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.295 — 2026-09-26 — "R193a: the file-stem shadow — FilterDesign.cs vs the class FirDesign"
+
+**ENF's machine:** the R193 build died in Core — **CS0103 ×2** (`The name 'FilterDesign' does not exist`) at MathEngine.cs:316/318, then the familiar cascade (CS0006 ×5, MC3074 ×16 — the two new windows among the tag errors, but the tags are innocent: Core dead → Charting unsatisfied). One root, twenty-three symptoms.
+
+**The root:** the fir/firhp wiring called `FilterDesign.LowPass/HighPass`. The FILE is FilterDesign.cs; the CLASSES are FirDesign + BiquadDesign + RationalFilter. The stem-mismatch is the trap: writing `FilterDesign.` felt right because the tab in the editor says FilterDesign.cs. Fix: the two calls read `FirDesign.` — one keystroke, zero semantics (the mirror re-ran 14/14 untouched; the machine never got far enough to run anything).
+
+**Guard #59** ("a static receiver resolves — the file-stem shadow"): the honest engineering lesson of the round is what is NOT checkable — the general PascalCase static-receiver rule drowned in 4064 flags (namespace segments, WPF x:Name generated fields, PascalCase properties like Points.Add, the BCL beyond the 30-name table; 253 distinct receivers in Core alone). The guard shrank to the trap's exact shape: a receiver matching a solution source file's STEM that names NO type anywhere in the solution (and no BCL entry, nothing declared in the using file) — a stem naming no type is a name nobody can legally write. Three calibration rounds: 4064 → 5 (the stem-shadow cut) → the x:Name exemption (ScpiConsole's TextBox `History` — a generated partial field — colliding with Core/History.cs's stem) → **exactly the two shipped lines, zero post-fix**.
+
+**Battery:** mirror_r193 **14/14** (untouched by the fix) · static_checks **59/59** (#59 new) · **2243/0 stands** (no check count change).
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2243/0**") → the R193 card (steps 2-11). Then batch 4: A9 IP3/SNR presets + A10 the mask library. The R191/R192 cards stay open.
+
+---
+
 ## Session 3.294 — 2026-09-26 — "R193: batch 3 — the house window convention and the leading-silence peak"
 
 **ENF's machine:** green **2228/0** — batch 2 fully closed (R192/R192a/R192b). «ادامه» → batch 3: A6 FIR/IIR + A7 WAV + A8 correlation/coherence/cepstrum, mirror-first.

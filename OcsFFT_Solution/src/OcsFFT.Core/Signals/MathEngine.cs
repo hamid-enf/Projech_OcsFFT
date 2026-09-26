@@ -313,9 +313,9 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     var kind = (Fft.WindowKind)window;
                     double[] taps = name == "fir"
-                        ? FilterDesign.LowPass((int)args[1], args[0],
+                        ? FirDesign.LowPass((int)args[1], args[0],
                             sampleRateHz, kind)
-                        : FilterDesign.HighPass((int)args[1], args[0],
+                        : FirDesign.HighPass((int)args[1], args[0],
                             sampleRateHz, kind);
                     return RationalFilter.Apply(samples, taps,
                         new[] { 1.0 });
