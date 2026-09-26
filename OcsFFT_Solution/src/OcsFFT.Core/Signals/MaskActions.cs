@@ -84,6 +84,7 @@ namespace Enf.OcsFFT.Core.Signals
         private bool? _lastVerdictPassed;   // null = no verdict yet
         private int _failEpisodes;
         private int _failVerdicts;
+        private int _totalVerdicts;        // R194: the run-statistics denominator
 
         /// <summary>Fail EPISODES so far (transitions into FAIL).</summary>
         public int FailEpisodes
@@ -98,10 +99,18 @@ namespace Enf.OcsFFT.Core.Signals
             get { return _failVerdicts; }
         }
 
+        /// <summary>Total window verdicts so far, PASS and FAIL both
+        /// (R194: the denominator of the run statistics).</summary>
+        public int TotalVerdicts
+        {
+            get { return _totalVerdicts; }
+        }
+
         /// <summary>Feed one window verdict; returns the actions the
         /// settings ask for when this verdict ENTERS a fail episode.</summary>
         public MaskActionKind Feed(bool windowPassed, MaskActionSettings settings)
         {
+            _totalVerdicts++;
             if (!windowPassed)
             {
                 _failVerdicts++;
@@ -130,6 +139,7 @@ namespace Enf.OcsFFT.Core.Signals
             _lastVerdictPassed = null;
             _failEpisodes = 0;
             _failVerdicts = 0;
+            _totalVerdicts = 0;
         }
     }
 

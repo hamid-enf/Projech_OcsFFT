@@ -336,6 +336,24 @@
                 <StackPanel>
                     <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
                     <TextBlock x:Name="DiffText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <!-- R194 (the scan's A9): the one-keystroke spectral
+                         presets — IP3 / SNR / the -3 dB width — over the
+                         CURRENT spectrum (the edited one after bin edits).
+                         The measurements are Core's SpectrumPresets; this
+                         row only picks and formats. -->
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <TextBlock Text="Preset:" VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="PresetCombo" MinWidth="170" SelectedIndex="0" Margin="6,0,0,0">
+                            <ComboBoxItem Content="IP3 — two-tone" />
+                            <ComboBoxItem Content="SNR — signal vs floor" />
+                            <ComboBoxItem Content="−3 dB width — occupied band" />
+                        </ComboBox>
+                        <Button x:Name="PresetRunButton" Content="Run" MinHeight="24" Padding="10,1"
+                                Margin="8,0,0,0" Click="OnPresetRun"
+                                ToolTip="The one-keystroke spectral presets: IP3/SNR/the -3 dB width over the current spectrum (bin edits included). Honest refusals — no inventing tones." />
+                    </StackPanel>
+                    <TextBlock x:Name="PresetText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0" />
                     <TextBlock Text="Honest metrology: frequencies are quantized to fs/N; the fundamental is the largest bin (no sub-bin interpolation yet); THD covers harmonics 2..8 below Nyquist; the noise floor is the median of the dB spectrum; DC/RMS are measured on the raw samples (on the edited IFFT frame after an edit). The cyan waveform is the analyzed signal; the orange trace is the edited IFFT frame, window-compensated for display (exact division where the window >= 0.25, 0 outside) — diff metrics use the un-compensated frames. Masks and bin edits follow FFTA semantics. Nothing is smoothed or invented."
                                TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
                                Foreground="{DynamicResource Brush.TextDim}" />

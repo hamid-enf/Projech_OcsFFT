@@ -3734,6 +3734,28 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.296 — 2026-09-26 — "R194: batch 4 — the −inf floor, the trigger-phase square and the rule of three"
+
+**ENF's machine:** green **2243/0** — batch 3 fully closed (R193/R193a). «ادامه» → batch 4: A9 the spectrum presets + A10 the mask library, mirror-first.
+
+**The mirror (mirror_r194.py, 9/9 after two debug rounds):** both rounds were pin arithmetic, not engine bugs — (1) the OIP3 REPORT is the mean of the two per-side intercepts (P1+Δ/2, P2+Δ/2); asymmetric tones (P1 0 dB / P2 −6.0206 dB, both Δ 40 dB) read intercepts 20/13.9794 and the mean 16.9897 — a single early-averaged formula broke the first pin; (2) the sine peak slice's lower bound is the analytic endpoint A·cos(π/8)−tol (the TRUE extrema over the slice, never a sampled bin).
+
+**The desk-check catches (both before any machine run):**
+1. **The −inf floor.** The first C# draft of Ip3Analyze demanded a FINITE floor median for the two-tone test — which refuses a legitimate two-tone constructed spectrum (mostly-zero bins → median −inf). The mirror's contract: the floor runs over ALL bins with NO exclusions, and the 10 dB tone test is SKIPPED when the floor is −inf (the second tone's own finiteness is the gate). The C# had also wrongly excluded peak±2 from IP3's floor (that exclusion belongs to SNR only). Fixed to the mirror verbatim.
+2. **The trigger-phase square.** The library's square was LOW-first; the scope's triggered windows start at the RISING edge (t=0 is the rising transition — the sine's rising zero crossing and the triangle's rising corner already assume it), so the square demo would have failed its own reference. The mirror, the C# library and the C# test all flipped to HIGH-first together; the mirror re-ran 9/9.
+3. A live-count bug in the policy pin (Feed(k%3==0) gives 4 PASSES not 4 fails) and a message-eating hole in WholeField — both fixed in-round.
+
+**The goldens are COMPUTED (the card's numbers):** the FFT demo was replicated in Python — the .NET Framework Random (the Knuth-subtractive reference source), the polar Box-Muller pair, the house Hann (x=2πm/N), a radix-2 FFT at N=65,536 — cross-checked against the RECORDED raw-block RMS 0.7081 (S3.20's machine-verified number; matches to 5 digits, so the generator replica is exact). The predictions: the demo's IP3 refuses honestly (1 kHz + 3 kHz are too far apart for 2f1−f2), SNR reads signal +83.7 dB · floor −17.7 dB · SNR +101.4 dB, the −3 dB width 1.5 Hz (2 bins of the Hann main lobe) centered 1.000 kHz. One sandbox lesson on the way: an in-place iterative FFT without the bit-reversal permutation silently scrambles bins — the recursive twin (verified against a naive DFT) is the tool.
+
+**The wiring:** the presets read the editor's LIVE re/im (bin edits included — the same living data the charts show); the library's Build fills the segment editor with plain auditable text (round-trip-exact suffix formatting: R-format scaled into n/u/m), so the R119 engine and the R186 actions stay untouched beneath; `MaskActionPolicy.TotalVerdicts` is the run-stats denominator (reset with the run, counted in Feed); the stats line rides `UpdateMaskActionFeed` (every verdict) and both run-restart sites.
+
+**Battery:** mirror_r194 **9/9** · static_checks **59/59** (the battery caught two in-round: MaskLibrary.cs written BOM-less, and the scope's new StringBuilder without `using System.Text`) · census = raw git-diff **+8 exactly** (4 preset + 4 mask; the M1-M3 pins ride the REAL WaveformMask engine — the integration, not a twin) · expected **2251/0**.
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2251/0**") → the R194 card (steps 2-11). The R191 (2-12) · R192 (2-11) · R193 (2-11) cards stay open for the joint round.
+
+---
+
 ## Session 3.295 — 2026-09-26 — "R193a: the file-stem shadow — FilterDesign.cs vs the class FirDesign"
 
 **ENF's machine:** the R193 build died in Core — **CS0103 ×2** (`The name 'FilterDesign' does not exist`) at MathEngine.cs:316/318, then the familiar cascade (CS0006 ×5, MC3074 ×16 — the two new windows among the tag errors, but the tags are innocent: Core dead → Charting unsatisfied). One root, twenty-three symptoms.

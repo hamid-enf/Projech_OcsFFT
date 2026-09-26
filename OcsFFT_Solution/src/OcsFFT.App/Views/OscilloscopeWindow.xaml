@@ -767,12 +767,58 @@
                         <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,6,0,0"
                                    Foreground="{DynamicResource Brush.TextDim}"
                                    Text="A segment is an allowed pocket: between start and end (seconds from the TRIGGER point, t=0) the signal must stay within min..max. Samples outside every segment are not judged. One segment per line: start, end, min, max (n/u/m/k suffixes; # comments). Example: 0, 100u, -0.1, 0.1 — for the first 100 µs after the trigger the signal must stay within ±0.1." />
+                        <!-- R194 (the scan's A10): the PARAMETRIC MASK LIBRARY —
+                             automatic mask creation from a reference shape:
+                             sine / triangle / square (the square's edges are
+                             GAPS — counted, never judged), a tolerance
+                             fraction of the amplitude, segments per period.
+                             Build fills the segment editor below with plain
+                             auditable text — the engine and actions are the
+                             existing R119/R186 ones, unchanged. -->
+                        <WrapPanel Margin="0,4,0,0">
+                            <TextBlock Text="Library:" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="MaskLibCombo" MinWidth="80" SelectedIndex="0" Margin="6,0,0,0">
+                                <ComboBoxItem Content="sine" />
+                                <ComboBoxItem Content="triangle" />
+                                <ComboBoxItem Content="square" />
+                            </ComboBox>
+                            <TextBlock Text="freq Hz:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="MaskLibFreqBox" Width="58" Text="1000" />
+                            <TextBlock Text="cycles:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="MaskLibCyclesBox" Width="34" Text="3" />
+                            <TextBlock Text="amp:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="MaskLibAmpBox" Width="44" Text="0.8" />
+                            <TextBlock Text="tol %:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="MaskLibTolBox" Width="40" Text="5" />
+                            <TextBlock Text="segments:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="MaskLibSegBox" Width="36" Text="16" />
+                            <TextBlock Text="edge %:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       ToolTip="Square only: the fraction of the period at each transition that becomes a GAP — counted, never judged." />
+                            <TextBox x:Name="MaskLibEdgeBox" Width="36" Text="10" />
+                            <Button x:Name="MaskLibButton" Content="Build" MinHeight="24" Padding="8,1"
+                                    Margin="8,0,0,0" Click="OnMaskLibBuild"
+                                    ToolTip="Generate the mask segments from the reference shape and fill the editor below — plain text you can still hand-tune." />
+                        </WrapPanel>
                         <TextBox x:Name="MaskSegmentsBox" Margin="0,4,0,0" Height="64" FontFamily="Consolas"
                                  FontSize="11.5" AcceptsReturn="True" Text="-200u, 800u, -4.0, 4.0"
                                  TextChanged="OnMaskSegmentsChanged"
                                  VerticalScrollBarVisibility="Auto" />
                         <TextBlock x:Name="MaskStatusText" Text="mask off" FontFamily="Consolas" FontSize="10.5"
                                    TextWrapping="Wrap" Margin="0,6,0,0" />
+                        <!-- R194 (the scan's A10): the RUN STATISTICS — the
+                             sigma-style quality over the run's verdicts.
+                             Zero fails reads the RULE OF THREE (3/N), never
+                             a lying 0. -->
+                        <TextBlock x:Name="MaskRunStatsText" Text="no verdicts yet" FontFamily="Consolas"
+                                   FontSize="10.5" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
                         <!-- R186 (the scan's Tier-1 item 2): the on-fail ACTIONS — the
                              verdict engine is R119/R123's; this row is the RESPONSE.
                              Each action is opt-in and read LIVE at every verdict. -->

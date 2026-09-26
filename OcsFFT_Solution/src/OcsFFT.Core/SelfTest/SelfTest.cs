@@ -221,6 +221,8 @@ namespace Enf.OcsFFT.Core
             RunCase("Filter design - windowed FIR, RBJ biquads, b/a (R193)", FilterDesignTests.Run);
             RunCase("Correlation, coherence and cepstrum (R193)", CorrelationMathTests.Run);
             RunCase("The WAV container - write + read (R193)", WavFileTests.Run);
+            RunCase("The spectrum presets - IP3, SNR, -3 dB width (R194)", SpectrumPresetsTests.Run);
+            RunCase("The mask library + run statistics (R194)", MaskLibraryTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

@@ -30,6 +30,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -934,6 +935,7 @@ namespace Enf.OcsFFT.App.Views
 
             _fps.Reset();
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
+            UpdateMaskRunStats();  // R194: the run statistics start over with the run
             _running = true;
             _cursorOffsetsValid = false;   // R47: re-adopt cursor offsets for the new run
             RunButton.Content = "Stop";
@@ -1156,6 +1158,7 @@ namespace Enf.OcsFFT.App.Views
             _lastTriggerStatus = "armed";
             _streamTimer.Stop();
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
+            UpdateMaskRunStats();  // R194: the run statistics start over with the run
 
             _running = true;
             RunButton.Content = "Stop";
@@ -4611,6 +4614,170 @@ namespace Enf.OcsFFT.App.Views
                 && _deepWindow[ch] != null && _deepWindow[ch].Length > 0;
         }
 
+        // ==================================================================
+        // R194 (the scan's A10): THE PARAMETRIC MASK LIBRARY — automatic
+        // mask creation from a reference SHAPE: sine / triangle / square
+        // (the square's edges become GAPS — counted, never judged), a
+        // tolerance fraction of the amplitude, segments per period.
+        // Build fills the segment editor with plain auditable text; the
+        // R119 engine and the R186 actions stay exactly as they were.
+        // ==================================================================
+        private void OnMaskLibBuild(object sender, RoutedEventArgs e)
+        {
+            if (MaskSegmentsBox == null || MaskStatusText == null) return;
+            double freq, amp, tolPct, edgePct;
+            if (!MaskLibField(MaskLibFreqBox, "freq", out freq)
+                || !MaskLibField(MaskLibAmpBox, "amp", out amp)
+                || !MaskLibField(MaskLibTolBox, "tol", out tolPct))
+            {
+                return;
+            }
+            edgePct = 10.0;
+            int shape = MaskLibCombo != null ? MaskLibCombo.SelectedIndex : 0;
+            int cycles = WholeField(MaskLibCyclesBox, "cycles");
+            if (cycles <= 0) return;
+            int segments = 16;
+            if (shape == 2)
+            {
+                if (!MaskLibField(MaskLibEdgeBox, "edge", out edgePct))
+                {
+                    return;
+                }
+            }
+            else
+            {
+                segments = WholeField(MaskLibSegBox, "segments");
+                if (segments <= 0) return;
+            }
+            double tol = tolPct / 100.0;
+            double edge = edgePct / 100.0;
+            List<MaskSegment> segs;
+            try
+            {
+                if (shape == 2)
+                {
+                    segs = MaskLibrary.SquareMask(_activeSampleRate, freq,
+                        cycles, amp, 0.0, tol, edge);
+                }
+                else if (shape == 1)
+                {
+                    segs = MaskLibrary.TriangleMask(_activeSampleRate, freq,
+                        cycles, amp, 0.0, tol, segments);
+                }
+                else
+                {
+                    segs = MaskLibrary.SineMask(_activeSampleRate, freq,
+                        cycles, amp, 0.0, tol, segments);
+                }
+            }
+            catch (ArgumentException ex)
+            {
+                MaskStatusText.Text = "INVALID — " + ex.Message;
+                MaskStatusText.Foreground = Brushes.IndianRed;
+                return;
+            }
+            var sb = new StringBuilder();
+            for (int i = 0; i < segs.Count; i++)
+            {
+                if (i > 0) sb.Append('\n');
+                sb.Append(FormatMaskTime(segs[i].StartSeconds)).Append(", ")
+                    .Append(FormatMaskTime(segs[i].EndSeconds)).Append(", ")
+                    .Append(segs[i].MinValue.ToString("R", CultureInfo.InvariantCulture)).Append(", ")
+                    .Append(segs[i].MaxValue.ToString("R", CultureInfo.InvariantCulture));
+            }
+            // The TextChanged path re-parses, re-validates and redraws —
+            // the library rides the audited editor, never a second path.
+            MaskSegmentsBox.Text = sb.ToString();
+            if (MaskCheck != null && MaskCheck.IsChecked != true)
+            {
+                MaskCheck.IsChecked = true;   // fires OnMaskChanged: parse + draw
+            }
+            if (shape == 2)
+            {
+                // after OnMaskChanged's own status write — the note rides it
+                MaskStatusText.Text += " · the edge gaps are never judged (samples there are counted, not failed).";
+            }
+        }
+
+        private bool MaskLibField(TextBox box, string name, out double value)
+        {
+            value = 0;
+            string s = box != null && box.Text != null ? box.Text.Trim() : "";
+            if (!double.TryParse(s, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value))
+            {
+                MaskStatusText.Text = "INVALID — " + name + " must be a number, got '" + s + "'.";
+                MaskStatusText.Foreground = Brushes.IndianRed;
+                return false;
+            }
+            return true;
+        }
+
+        private int WholeField(TextBox box, string name)
+        {
+            double value;
+            if (!MaskLibField(box, name, out value))
+            {
+                return -1;   // the parse message is already on the status line
+            }
+            if (value != Math.Floor(value) || value <= 0)
+            {
+                MaskStatusText.Text = "INVALID — " + name + " must be a positive whole number, got '"
+                    + (box != null && box.Text != null ? box.Text.Trim() : "") + "'.";
+                MaskStatusText.Foreground = Brushes.IndianRed;
+                return -1;
+            }
+            return (int)value;
+        }
+
+        /// <summary>Format a segment time in the editor's own suffix
+        /// units (n/u/m), round-trip exact — the audited text re-parses
+        /// to the very segment that was built.</summary>
+        private static string FormatMaskTime(double seconds)
+        {
+            if (seconds == 0)
+            {
+                return "0";
+            }
+            double a = Math.Abs(seconds);
+            if (a >= 1.0)
+            {
+                return seconds.ToString("R", CultureInfo.InvariantCulture);
+            }
+            if (a >= 1e-3)
+            {
+                return (seconds * 1e3).ToString("R", CultureInfo.InvariantCulture) + "m";
+            }
+            if (a >= 1e-6)
+            {
+                return (seconds * 1e6).ToString("R", CultureInfo.InvariantCulture) + "u";
+            }
+            return (seconds * 1e9).ToString("R", CultureInfo.InvariantCulture) + "n";
+        }
+
+        // R194 (the scan's A10): the RUN STATISTICS line — the binomial
+        // sigma quality over the run's verdicts. Zero fails reads the
+        // RULE OF THREE (3/N), never a lying 0.
+        private void UpdateMaskRunStats()
+        {
+            if (MaskRunStatsText == null) return;   // during InitializeComponent
+            if (_maskPolicy.TotalVerdicts == 0)
+            {
+                MaskRunStatsText.Text = "no verdicts yet";
+                return;
+            }
+            MaskRunStats stats = MaskRunStats.FromVerdicts(
+                _maskPolicy.TotalVerdicts, _maskPolicy.FailVerdicts);
+            MaskRunStatsText.Text = "run: " + stats.TotalWindows.ToString(CultureInfo.InvariantCulture)
+                + " windows · " + stats.FailWindows.ToString(CultureInfo.InvariantCulture)
+                + " fail · rate " + stats.FailRate.ToString("P3", CultureInfo.InvariantCulture)
+                + " · sigma " + stats.BinomialSigma.ToString("P3", CultureInfo.InvariantCulture)
+                + " · 3-sigma upper " + stats.Upper3Sigma.ToString("P3", CultureInfo.InvariantCulture)
+                + (stats.FailWindows == 0
+                    ? " (the rule of three — zero seen, no more than this)"
+                    : "");
+        }
+
         /// <summary>Parse the segment editor (plain-language refusals).</summary>
         private void ParseMaskSegments()
         {
@@ -4873,6 +5040,7 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateMaskActionFeed()
         {
             if (MaskActionLogText == null) return;   // during InitializeComponent
+            UpdateMaskRunStats();   // R194: the sigma-quality line rides every verdict
             List<string> lines = _maskEvents.RecentLines(6);
             MaskActionLogText.Text = lines.Count == 0
                 ? "no mask events yet"

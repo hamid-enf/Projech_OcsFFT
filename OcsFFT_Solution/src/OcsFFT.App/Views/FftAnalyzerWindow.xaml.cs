@@ -615,6 +615,61 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
+        // R194 (the scan's A9): THE SPECTRUM PRESETS — the one-keystroke
+        // IP3 / SNR / -3 dB width over the CURRENT spectrum (the edited
+        // one after bin edits — the same living data the charts show).
+        // Core's SpectrumPresets does the measuring and refuses honestly;
+        // this handler only picks, formats and surfaces the refusal.
+        // ==================================================================
+        private void OnPresetRun(object sender, RoutedEventArgs e)
+        {
+            if (PresetText == null) return;   // during InitializeComponent
+            if (_editor == null)
+            {
+                PresetText.Text = "No analysis yet — run Analyze first.";
+                return;
+            }
+            double[] re = _editor.CopySpectrumRe();
+            double[] im = _editor.CopySpectrumIm();
+            try
+            {
+                int sel = PresetCombo.SelectedIndex;
+                if (sel == 0)
+                {
+                    Ip3Result r = SpectrumPresets.Ip3Analyze(re, im, _analysisFs);
+                    PresetText.Text = "IP3   f1 " + FormatFreqHz(r.Fundamental1Hz)
+                        + " · f2 " + FormatFreqHz(r.Fundamental2Hz)
+                        + " · IM3 " + FormatFreqHz(r.Im3LowHz) + " / " + FormatFreqHz(r.Im3HighHz)
+                        + " · Δ " + FormatDb(r.Imd3LowDb) + " / " + FormatDb(r.Imd3HighDb)
+                        + " dB · OIP3 " + FormatDb(r.Oip3Db) + " dB (low " + FormatDb(r.Oip3LowDb)
+                        + " / high " + FormatDb(r.Oip3HighDb) + " — the mean; asymmetric tones read asymmetric intercepts)";
+                }
+                else if (sel == 1)
+                {
+                    SnrResult r = SpectrumPresets.SnrAnalyze(re, im, _analysisFs);
+                    PresetText.Text = "SNR   signal " + FormatDb(r.SignalDb)
+                        + " dB · floor " + FormatDb(r.NoiseFloorDb)
+                        + " dB · SNR " + FormatDb(r.SnrDb) + " dB";
+                }
+                else
+                {
+                    Width3DbResult r = SpectrumPresets.Width3DbAnalyze(re, im, _analysisFs);
+                    PresetText.Text = "-3 dB   width " + FormatFreqHz(r.WidthHz)
+                        + " · center " + FormatFreqHz(r.CenterHz);
+                }
+            }
+            catch (ArgumentException ex)
+            {
+                PresetText.Text = "Refused — " + ex.Message;
+            }
+        }
+
+        private static string FormatDb(double db)
+        {
+            return db.ToString("F1", CultureInfo.InvariantCulture);
+        }
+
+        // ==================================================================
         // R123 (E3.1 UI): HARMONIC LIMITS — the R119 gate (Core/Fft/
         // HarmonicLimits) on the analyzer. One bar per order rides line 2
         // (in dB — the same 20·log10 axis as the spectrum); the verdict

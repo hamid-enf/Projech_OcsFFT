@@ -24392,4 +24392,282 @@ steps:
             }
         }
     }
+
+    /// <summary>
+    /// R194 (batch 4, gap A9): THE SPECTRUM PRESETS — one-keystroke
+    /// IP3, SNR and the -3 dB width. The goldens are mirror_r194.py's
+    /// P pins (9/9 before any C#), all on CONSTRUCTED bin-centered
+    /// spectra: exact by construction, never a tolerance game.
+    /// </summary>
+    internal static class SpectrumPresetsTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The spectrum presets - IP3, SNR, -3 dB (R194)");
+
+            const double fs = 48000.0;
+            const int n = 4096;
+            double binw = fs / n;
+
+            // ---- P1 + P1b: IP3 on constructed spectra --------------
+            var re = new double[n / 2 + 1];
+            var im = new double[n / 2 + 1];
+            re[100] = 1.0;
+            re[120] = 1.0;
+            re[80] = 0.01;
+            re[140] = 0.01;
+            Ip3Result ip3 = SpectrumPresets.Ip3Analyze(re, im, fs);
+            re[120] = 0.5;
+            re[140] = 0.005;
+            Ip3Result asym = SpectrumPresets.Ip3Analyze(re, im, fs);
+            SelfTest.Check(
+                Math.Abs(ip3.Fundamental1Hz - 100 * binw) < 1e-9
+                && Math.Abs(ip3.Fundamental2Hz - 120 * binw) < 1e-9
+                && Math.Abs(ip3.Im3LowHz - 80 * binw) < 1e-9
+                && Math.Abs(ip3.Im3HighHz - 140 * binw) < 1e-9
+                && Math.Abs(ip3.Imd3LowDb - 40.0) < 1e-9
+                && Math.Abs(ip3.Imd3HighDb - 40.0) < 1e-9
+                && Math.Abs(ip3.Oip3Db - 20.0) < 1e-9
+                // asymmetric: EACH side's intercept = its tone + 20 dB
+                && Math.Abs(asym.Power1Db) < 1e-9
+                && Math.Abs(asym.Power2Db - (-6.0206)) < 1e-3
+                && Math.Abs(asym.Imd3LowDb - 40.0) < 1e-9
+                && Math.Abs(asym.Imd3HighDb - 40.0) < 1e-9
+                && Math.Abs(asym.Oip3LowDb - 20.0) < 1e-9
+                && Math.Abs(asym.Oip3HighDb - 13.9794) < 1e-3
+                && Math.Abs(asym.Oip3Db - 16.9897) < 1e-3,
+                "ip3 the constructed spectra: tones at bins 100/120 with "
+                + "products at 80/140, delta exactly 40 dB, OIP3 exactly "
+                + "20 dB; asymmetric tones read each side's intercept = "
+                + "tone + 20 dB, the mean between them",
+                "oip3=" + ip3.Oip3Db.ToString("F6",
+                    CultureInfo.InvariantCulture));
+
+            // ---- P2: SNR on the deterministic flat floor ------------
+            re = new double[n / 2 + 1];
+            im = new double[n / 2 + 1];
+            re[200] = 1.0;
+            for (int k = 1; k <= n / 2; k++)
+            {
+                if (Math.Abs(k - 200) > 2)
+                {
+                    re[k] = 0.001;
+                }
+            }
+            SnrResult snr = SpectrumPresets.SnrAnalyze(re, im, fs);
+            SelfTest.Check(
+                Math.Abs(snr.SignalDb) < 1e-9
+                && Math.Abs(snr.NoiseFloorDb - (-60.0)) < 1e-9
+                && Math.Abs(snr.SnrDb - 60.0) < 1e-9,
+                "snr on the deterministic floor: signal exactly 0 dB, the "
+                + "median floor exactly -60 dB (the median of equal "
+                + "values), SNR exactly 60 dB");
+
+            // ---- P3: the -3 dB width of a flat band ------------------
+            re = new double[n / 2 + 1];
+            im = new double[n / 2 + 1];
+            for (int k = 300; k < 320; k++)
+            {
+                re[k] = 1.0;
+            }
+            Width3DbResult width = SpectrumPresets.Width3DbAnalyze(
+                re, im, fs);
+            SelfTest.Check(
+                Math.Abs(width.WidthHz - 20 * binw) < 1e-9
+                && Math.Abs(width.CenterHz - 309.5 * binw) < 1e-9,
+                "width the -3 dB width: a flat 20-bin band reads exactly "
+                + "20 bin widths (the occupied-bandwidth convention), the "
+                + "center at bin 309.5");
+
+            // ---- P4: the refusals --------------------------------------
+            re = new double[n / 2 + 1];
+            im = new double[n / 2 + 1];
+            re[100] = 1.0;
+            re[10] = 1.0;     // the IM3 product lands below bin 0
+            SelfTest.Check(
+                Refuses(delegate { SpectrumPresets.Ip3Analyze(
+                    re, im, fs); },
+                    "IP3 needs the IM3 products inside the measurement "
+                    + "band (2f1-f2 or 2f2-f1 lands outside).")
+                && Refuses(delegate { SpectrumPresets.Ip3Analyze(
+                    new double[n / 2 + 2], new double[n / 2 + 1], fs); },
+                    "re/im must have equal length.")
+                && Refuses(delegate { SpectrumPresets.Ip3Analyze(
+                    new double[n / 2 + 1], new double[n / 2 + 1], fs); },
+                    "IP3 needs two distinct tones - the second peak is "
+                    + "not clearly above the noise floor.")
+                && Refuses(delegate { SpectrumPresets.SnrAnalyze(
+                    Filled(0.001, n / 2 + 1), new double[n / 2 + 1], fs); },
+                    "SNR needs a signal clearly above the noise floor."),
+                "the refusals: one tone, the IM3 product outside the "
+                + "band, SNR without a signal, the length rule");
+        }
+
+        private static double[] Filled(double value, int count)
+        {
+            var data = new double[count];
+            for (int i = 0; i < count; i++) data[i] = value;
+            return data;
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R194 (batch 4, gap A10): THE MASK LIBRARY + THE RUN STATISTICS.
+    /// The goldens are mirror_r194.py's M pins — and the evaluation
+    /// rides the REAL R119 WaveformMask engine (the integration, not a
+    /// twin).
+    /// </summary>
+    internal static class MaskLibraryTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The mask library + run statistics (R194)");
+
+            // ---- M1: the sine envelope --------------------------------
+            System.Collections.Generic.List<MaskSegment> segs =
+                MaskLibrary.SineMask(48000.0, 1000.0, 3, 0.8, 0.0, 0.05, 16);
+            var sineMask = new WaveformMask(segs);
+            var good = new double[144];
+            var hot = new double[144];
+            for (int k = 0; k < 144; k++)
+            {
+                good[k] = 0.8 * Math.Sin(2.0 * Math.PI * 1000.0 * k / 48000.0);
+                hot[k] = 0.9 * Math.Sin(2.0 * Math.PI * 1000.0 * k / 48000.0);
+            }
+            WaveformMaskResult goodResult = sineMask.Evaluate(good,
+                48000.0, 0.0);
+            WaveformMaskResult hotResult = sineMask.Evaluate(hot,
+                48000.0, 0.0);
+            MaskSegment peakSlice = segs[4];
+            SelfTest.Check(
+                goodResult.FailCount == 0 && goodResult.OutsideCount == 0
+                && goodResult.PassCount == 144
+                && hotResult.FailCount > 0
+                && Math.Abs(peakSlice.MaxValue - 0.84) < 1e-12
+                && Math.Abs(peakSlice.MinValue
+                    - (0.8 * Math.Cos(Math.PI / 8.0) - 0.04)) < 1e-9,
+                "mask the sine envelope: the reference sine passes "
+                + "everywhere, an over-amplitude sine fails, the peak "
+                + "slice's bounds are the TRUE analytic extrema + "
+                + "tolerance (never a sampled miss)",
+                "goodFail=" + goodResult.FailCount + " hotFail="
+                + hotResult.FailCount);
+
+            // ---- M2: the square with edge gaps -------------------------
+            segs = MaskLibrary.SquareMask(48000.0, 1000.0, 2, 0.8, 0.0,
+                0.10, 0.1);
+            var squareMask = new WaveformMask(segs);
+            var square = new double[96];
+            var over = new double[96];
+            for (int k = 0; k < 96; k++)
+            {
+                bool highPhase = (k / 48000.0 * 1000.0) % 1.0 < 0.5;
+                square[k] = highPhase ? 0.8 : -0.8;
+                over[k] = highPhase ? 0.95 : -0.95;
+            }
+            WaveformMaskResult clean = squareMask.Evaluate(square,
+                48000.0, 0.0);
+            WaveformMaskResult loud = squareMask.Evaluate(over,
+                48000.0, 0.0);
+            var slow = (double[])square.Clone();
+            slow[24] = 0.0;     // t = 0.5 ms: exactly the transition
+            WaveformMaskResult gapped = squareMask.Evaluate(slow,
+                48000.0, 0.0);
+            SelfTest.Check(
+                clean.FailCount == 0 && clean.OutsideCount > 0
+                && loud.FailCount > 0
+                && gapped.FailCount == 0 && gapped.OutsideCount > 0,
+                "mask the square with edge gaps: the clean square passes, "
+                + "the over-amplitude square fails, a mid-transition "
+                + "sample lands in the GAP (counted, never judged - the "
+                + "industry's edge exclusion)");
+
+            // ---- M3: the triangle + the run statistics ------------------
+            segs = MaskLibrary.TriangleMask(48000.0, 1000.0, 2, 0.8, 0.0,
+                0.05, 16);
+            var triangleMask = new WaveformMask(segs);
+            var tri = new double[96];
+            for (int k = 0; k < 96; k++)
+            {
+                double phase = (k / 48000.0 * 1000.0) % 1.0;
+                if (phase <= 0.25) tri[k] = 0.8 * phase / 0.25;
+                else if (phase <= 0.75)
+                    tri[k] = 0.8 * (1.0 - 2.0 * (phase - 0.25) / 0.5);
+                else tri[k] = 0.8 * (phase - 1.0) / 0.25;
+            }
+            WaveformMaskResult triResult = triangleMask.Evaluate(tri,
+                48000.0, 0.0);
+            MaskRunStats s10 = MaskRunStats.FromVerdicts(10, 3);
+            MaskRunStats s100 = MaskRunStats.FromVerdicts(100, 0);
+            var policy = new MaskActionPolicy();
+            for (int k = 0; k < 10; k++)
+            {
+                policy.Feed(k != 1 && k != 4 && k != 7, null);   // 3 fails
+            }
+            SelfTest.Check(
+                triResult.FailCount == 0 && triResult.OutsideCount == 0
+                && Math.Abs(s10.FailRate - 0.3) < 1e-12
+                && Math.Abs(s10.BinomialSigma - 0.14491376746189437) < 1e-12
+                && Math.Abs(s10.Upper3Sigma - 0.7347413023856831) < 1e-12
+                && s100.Upper3Sigma == 0.03
+                && policy.TotalVerdicts == 10 && policy.FailVerdicts == 3,
+                "mask the triangle passes its own envelope; the run "
+                + "statistics: 3/10 fails -> p 0.3, sigma 0.144914, the "
+                + "3-sigma upper 0.734741; 0/100 fails -> the RULE OF "
+                + "THREE upper 0.03 (never a lying 0); the policy counts "
+                + "every verdict (10 total, 3 fails)");
+
+            // ---- M4: the library refusals --------------------------------
+            SelfTest.Check(
+                Refuses(delegate { MaskLibrary.SineMask(48000.0, 24000.0,
+                    3, 0.8, 0.0, 0.05, 16); },
+                    "The mask frequency must sit below the Nyquist rate.")
+                && Refuses(delegate { MaskLibrary.SineMask(48000.0, 1000.0,
+                    0, 0.8, 0.0, 0.05, 16); },
+                    "The mask needs at least one cycle.")
+                && Refuses(delegate { MaskLibrary.SineMask(48000.0, 1000.0,
+                    3, 0.0, 0.0, 0.05, 16); },
+                    "The mask amplitude must be positive.")
+                && Refuses(delegate { MaskLibrary.SineMask(48000.0, 1000.0,
+                    3, 0.8, 0.0, -0.01, 16); },
+                    "The mask tolerance must not be negative.")
+                && Refuses(delegate { MaskLibrary.SineMask(48000.0, 1000.0,
+                    3, 0.8, 0.0, 0.05, 2); },
+                    "The mask needs at least 4 segments per period.")
+                && Refuses(delegate { MaskRunStats.FromVerdicts(0, 0); },
+                    "The run needs at least one window.")
+                && Refuses(delegate { MaskRunStats.FromVerdicts(10, 11); },
+                    "The fail count must sit between 0 and the window "
+                    + "count."),
+                "mask the refusals: at Nyquist, no cycles, bad amplitude, "
+                + "negative tolerance, thin segmentation, the stats "
+                + "bounds");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
 }

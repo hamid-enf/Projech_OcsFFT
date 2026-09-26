@@ -13,7 +13,25 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R193 (batch 3 of the scan harvest — filter design + WAV + correlation)
+## Current card — R194 (batch 4 of the scan harvest — the spectrum presets + the mask library)
+
+Prereq: none — everything is demo-driven. Batch 4 of ENF's directive: A9 the one-keystroke spectral presets (IP3 / SNR / the −3 dB width) + A10 the parametric mask library with the sigma-quality run statistics. 8 new engine checks (4 presets + 4 mask); mirror_r194.py ran 9/9 before any C# existed, and the mask tests ride the REAL R119 WaveformMask engine.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2251/0**" (8 new checks — 4 spectrum presets + 4 mask library) |
+| 2 | **View** menu → **FFT Analyzer — spectrum…** → **Demo signal** → **Analyze** → in MEASUREMENTS, **Preset:** = **"IP3 — two-tone"** → **Run** | `Refused — IP3 needs the IM3 products inside the measurement band (2f1-f2 or 2f2-f1 lands outside).` — the demo's two strongest tones (1 kHz + 3 kHz) sit too far apart for a 2f1−f2 product; the refusal is the honest answer, nothing crashes |
+| 3 | **Preset:** = **"SNR — signal vs floor"** → **Run** | `SNR   signal +83.7 dB · floor -17.7 dB · SNR +101.4 dB` — the demo's raw FFT bins (N=65,536, Hann; ±0.1 dB if the native engine is ticked) |
+| 4 | **Preset:** = **"−3 dB width — occupied band"** → **Run** | `-3 dB   width 1.5 Hz · center 1.0k` — the Hann main lobe around the 1 kHz tone: 2 bins × 0.732 Hz, center 1.000 kHz |
+| 5 | **View** menu → **Oscilloscope — analog CH1..CH4…** → CH1: Shape **Sine**, Frequency `1000`, Amplitude `0.8` → mode **Triggered** → s/div slider → `1 ms/div` → **Run** | The live triggered sine (windows start at the rising zero crossing — the phase the library's references assume) |
+| 6 | **WAVEFORM MASK** panel → **Library:** = **sine** (freq `1000` · cycles `3` · amp `0.8` · tol `5` · segments `16` — the defaults) → **Build** | The segments box fills with 48 rows `start, end, min, max` — row 1 `0, 62.5u, -0.04, 0.346…`, row 5 `250u, 312.5u, 0.699…, 0.84` (the TRUE analytic peak + the 5% tolerance, never a sampled miss); the status line reads `48 segment(s) … waiting for the next triggered window`; **enable** ticks itself and the envelope overlay draws on the chart |
+| 7 | Watch a few triggered windows | The status flips green `PASS — N in-mask samples` (the demo IS the reference sine); the run-stats line below it reads `run: N windows · 0 fail · rate 0.000 % · sigma 0.000 % · 3-sigma upper … % (the rule of three — zero seen, no more than this)` |
+| 8 | CH1 Amplitude → `0.9` → watch a few windows | The status flips red `FAIL — … of … samples out of mask`; the run-stats line now counts them: `run: N windows · M fail · rate … % · sigma … % · 3-sigma upper … %` (the binomial sigma quality — the Keysight-style metric, growing honest with N) |
+| 9 | Amplitude back to `0.8` → **Library:** = **square** → **Build** → CH1 Shape **Square** | The segments box now holds only the LEVEL zones (`100u, 400u, 0.72, 0.88`-style rows — the ±10% pockets, 6 rows for 3 cycles) and the status appends `· the edge gaps are never judged (samples there are counted, not failed).`; the square demo PASSES — its edges live in the gaps, exactly the industry's edge exclusion |
+| 10 | **Library:** = **sine** → **cycles:** = `0` → **Build** | `INVALID — The mask needs at least one cycle.` — nothing crashes, the previous segments stay |
+| 11 | **tol:** = `-1` → **Build** | `INVALID — The mask tolerance must not be negative.` |
+
+## Previous card — R193 (batch 3 of the scan harvest — filter design + WAV + correlation)
 
 Prereq: none — everything is demo-driven. Batch 3 of ENF's directive: A6 user FIR/IIR filter design + A7 the WAV container + A8 correlation/coherence/cepstrum. 15 new engine checks (6 filter + 5 correlation + 4 WAV); mirror_r193.py ran 14/14 before any C# existed.
 
