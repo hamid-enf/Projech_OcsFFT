@@ -59,6 +59,36 @@
             </StackPanel>
         </GroupBox>
 
+        <!-- R197 (the scan's B6): THE ROOM-ACOUSTICS METRICS — the
+             Schroeder family off an impulse response (REW/ARTA's
+             classic set): the backward energy integral, EDT, T30,
+             D/C50 and D/C80. An unreached fitting range is an HONEST
+             ABSENCE (—, never a clamped reading); zero late energy
+             reads an honest infinity. The demos are the self-test
+             constructions verbatim. -->
+        <GroupBox DockPanel.Dock="Top" Margin="0,8,0,0"
+                  Header="ROOM ACOUSTICS (R197) — Schroeder · RT60/EDT · C50/C80">
+            <StackPanel Margin="4">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="impulse response:" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="AcousticsDemoCombo" MinWidth="230" Margin="8,0,0,0" VerticalAlignment="Center"
+                              SelectedIndex="0"
+                              ToolTip="The demo impulse responses (the self-test constructions verbatim): the noise-free exponential (the closed-form anchor), the delta, the flat box.">
+                        <ComboBoxItem Content="Exponential decay τ = 50 ms" />
+                        <ComboBoxItem Content="Delta at 2.1 ms (direct only)" />
+                        <ComboBoxItem Content="Flat box — 100 samples" />
+                    </ComboBox>
+                    <Button Content="Compute acoustics" MinWidth="120" MinHeight="26" Margin="12,0,0,0"
+                            VerticalAlignment="Center" Click="OnComputeAcoustics"
+                            ToolTip="The Schroeder backward energy integral; EDT (6× the first -10 dB), T30 (2× the -5..-35 dB span), D/C50 and D/C80." />
+                </StackPanel>
+                <TextBlock x:Name="AcousticsText" FontFamily="Consolas" FontSize="11"
+                           TextWrapping="Wrap" Margin="0,6,0,0"
+                           Text="no acoustics yet — pick an impulse response and Compute." />
+            </StackPanel>
+        </GroupBox>
+
         <Grid Margin="0,8,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="352" MinWidth="300" />

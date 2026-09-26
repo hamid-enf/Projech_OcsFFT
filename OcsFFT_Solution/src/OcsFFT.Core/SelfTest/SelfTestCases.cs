@@ -25378,4 +25378,218 @@ steps:
             }
         }
     }
+
+    /// <summary>
+    /// R197 (batch 7, gap B3): THE SPECTRUM MASK - the R119 semantics
+    /// one domain over (frequency segments, dB bounds, NaN unbounded,
+    /// outside counted never judged). The goldens are mirror_r197.py's
+    /// S pins (7/7 before any C#).
+    /// </summary>
+    internal static class SpectrumMaskTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The spectrum mask (R197)");
+
+            // ---- S1: the judged region ------------------------------
+            var freqs = new double[100];
+            var db = new double[100];
+            for (int k = 0; k < 100; k++)
+            {
+                freqs[k] = k * 10.0;
+                db[k] = -60.0;
+            }
+            for (int k = 56; k < 60; k++) db[k] = -40.0;   // the hot 4
+            var mask = new SpectrumZoneMask(new[]
+            {
+                Seg(100.0, 600.0, double.NaN, -50.0)
+            });
+            SpectrumZoneMaskResult r = mask.Evaluate(freqs, db);
+            SelfTest.Check(
+                r.FailCount == 4 && r.PassCount == 46
+                && r.OutsideCount == 50 && !r.Passed
+                && Math.Abs(r.FirstFailHz - 560.0) < 1e-12,
+                "mask the judged region: [100, 600) Hz with a -50 dB "
+                + "ceiling - exactly 50 bins judged, the 4 hot bins "
+                + "(560..590) FAIL, the 46 cool bins PASS, the 50 "
+                + "outside are counted, never judged");
+
+            // ---- S2: the bounds + the sorted ctor ---------------------
+            var db2 = new double[100];
+            for (int k = 0; k < 100; k++) db2[k] = -60.0;
+            for (int k = 10; k < 14; k++) db2[k] = -95.0;
+            SpectrumZoneMaskResult floor = new SpectrumZoneMask(new[]
+            {
+                Seg(100.0, 200.0, -80.0, double.NaN)
+            }).Evaluate(freqs, db2);
+            SpectrumZoneMaskResult open = new SpectrumZoneMask(new[]
+            {
+                Seg(100.0, 200.0, double.NaN, double.NaN)
+            }).Evaluate(freqs, db2);
+            SpectrumZoneMask sorted = new SpectrumZoneMask(new[]
+            {
+                Seg(200.0, 300.0, double.NaN, -50.0),
+                Seg(100.0, 150.0, double.NaN, -50.0)
+            });
+            SelfTest.Check(
+                floor.FailCount == 4 && floor.PassCount == 6
+                && floor.OutsideCount == 90
+                && open.FailCount == 0 && open.PassCount == 10
+                && Math.Abs(sorted.Segments[0].StartHz - 100.0) < 1e-12,
+                "mask the bounds: a -80 dB FLOOR fails the 4 too-quiet "
+                + "bins; both bounds NaN = a region that never fails; "
+                + "the ctor SORTS (out-of-order input is legal)");
+
+            // ---- S3: the refusals --------------------------------------
+            SelfTest.Check(
+                Refuses(delegate { new SpectrumZoneMask(new[]
+                {
+                    Seg(0.0, 1000.0, double.NaN, -20.0),
+                    Seg(900.0, 2000.0, double.NaN, -20.0)
+                }); },
+                    "Mask segments must not overlap: segment 1 starts "
+                    + "before segment 0 ends (touching is allowed).")
+                && Refuses(delegate { new SpectrumZoneMask(new[]
+                {
+                    Seg(500.0, 500.0, double.NaN, -20.0)
+                }); },
+                    "Mask segment 0 must have start < end.")
+                && Refuses(delegate { new SpectrumZoneMask(
+                    new SpectrumZoneMaskSegment[0]); },
+                    "The mask needs at least one segment.")
+                && Refuses(delegate { mask.Evaluate(freqs,
+                    new double[99]); },
+                    "The spectrum and levels must have equal length."),
+                "mask the refusals: overlap after the sort, start >= "
+                + "end, an empty mask, a length mismatch");
+        }
+
+        private static SpectrumZoneMaskSegment Seg(double start, double end,
+            double min, double max)
+        {
+            var seg = new SpectrumZoneMaskSegment();
+            seg.StartHz = start;
+            seg.EndHz = end;
+            seg.MinDb = min;
+            seg.MaxDb = max;
+            return seg;
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R197 (batch 7, gap B6): THE ROOM-ACOUSTICS METRICS - the
+    /// Schroeder family. The goldens are mirror_r197.py's A pins: the
+    /// closed-form exponential anchors (RT60 = 3*ln(10)*tau exactly)
+    /// and the flat-IR absence.
+    /// </summary>
+    internal static class RoomAcousticsTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The room-acoustics metrics - Schroeder (R197)");
+
+            const double fs = 48000.0;
+            const double tau = 0.05;
+
+            // ---- A1: the noise-free exponential ---------------------
+            var h = new double[48000];
+            for (int i = 0; i < h.Length; i++)
+            {
+                h[i] = Math.Exp(-i / (fs * tau));
+            }
+            RoomAcousticsResult r = RoomAcoustics.Analyze(h, fs);
+            double rt60Exact = 3.0 * Math.Log(10.0) * tau;
+            SelfTest.Check(
+                Math.Abs(r.Rt60Seconds - rt60Exact) < 1e-9
+                && Math.Abs(r.EdtSeconds - rt60Exact) < 1e-9
+                && Math.Abs(r.D50 - (1.0 - Math.Exp(-2.0))) < 1e-12
+                && Math.Abs(r.D50 - 0.8646647167633873) < 1e-9
+                && Math.Abs(r.C50Db
+                    - 10.0 * Math.Log10(Math.Exp(2.0) - 1.0)) < 1e-9
+                && Math.Abs(r.D80 - (1.0 - Math.Exp(-3.2))) < 1e-12
+                && Math.Abs(r.C80Db
+                    - 10.0 * Math.Log10(Math.Exp(3.2) - 1.0)) < 1e-9
+                && Math.Abs(r.Rt60Seconds - 0.3453877639491068) < 1e-9,
+                "acoustics the noise-free exponential (tau = 50 ms): the "
+                + "geometric tail gives an EXACT linear Schroeder curve "
+                + "- RT60 = 3*ln(10)*tau = 0.3453878 s, EDT the same, "
+                + "D50 = 1-e^-2 = 0.8646647, C50 = 10*log10(e^2-1), D80 "
+                + "= 1-e^-3.2, C80 = 10*log10(e^3.2-1)");
+
+            // ---- A2: the delta IR --------------------------------------
+            var delta = new double[1000];
+            delta[100] = 1.0;
+            r = RoomAcoustics.Analyze(delta, fs);
+            SelfTest.Check(
+                r.D50 == 1.0 && r.D80 == 1.0
+                && double.IsPositiveInfinity(r.C50Db)
+                && double.IsPositiveInfinity(r.C80Db),
+                "acoustics the delta IR: D50 = D80 = 1.0 EXACTLY (all "
+                + "energy is the direct sound), C50 = C80 = +infinity "
+                + "(zero late energy - an honest infinity, never a "
+                + "clamped lie)");
+
+            // ---- A3: the flat IR - the honest T30 absence ----------------
+            var flat = new double[100];
+            for (int i = 0; i < flat.Length; i++) flat[i] = 1.0;
+            r = RoomAcoustics.Analyze(flat, fs);
+            SelfTest.Check(
+                double.IsNaN(r.Rt60Seconds)
+                && Math.Abs(r.EdtSeconds - 6.0 * 90.0 / fs) < 1e-12
+                && Math.Abs(r.EdtSeconds - 0.01125) < 1e-12,
+                "acoustics the flat IR (a box of 100 ones): the curve is "
+                + "the closed-form 10*log10((n-i)/n) - exactly -10 dB at "
+                + "i = 90, so EDT = 6*90/fs = 0.01125 s EXACTLY; the "
+                + "curve bottoms at -20 dB, so T30 is an HONEST ABSENCE "
+                + "(NaN - it never reaches -35 dB)");
+
+            // ---- A4: the refusals -----------------------------------------
+            SelfTest.Check(
+                Refuses(delegate { RoomAcoustics.Analyze(
+                    new double[8], fs); },
+                    "The impulse response needs at least 16 samples.")
+                && Refuses(delegate { RoomAcoustics.Analyze(
+                    new double[32], 0.0); },
+                    "The sample rate must be positive.")
+                && Refuses(delegate
+                {
+                    var bad = new double[16];
+                    bad[15] = double.NaN;
+                    RoomAcoustics.Analyze(bad, fs);
+                },
+                    "The impulse response values must be finite.")
+                && Refuses(delegate { RoomAcoustics.Analyze(
+                    new double[32], fs); },
+                    "The impulse response is all zero - there is no "
+                    + "energy to integrate."),
+                "acoustics the refusals: too short, a bad rate, "
+                + "non-finite, all zero");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
 }

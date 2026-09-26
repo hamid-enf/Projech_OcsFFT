@@ -84,6 +84,82 @@ namespace Enf.OcsFFT.App.Views
             RunAnalysis();
         }
 
+        // ------------------------------------------------------------------
+        // R197 (the scan's B6): the room-acoustics metrics — the Schroeder
+        // family. The demos are the SELF-TEST constructions verbatim (the
+        // closed-form anchors: the exponential's RT60 = 3*ln(10)*tau, the
+        // delta's D50 = 1 and C50 = +inf, the flat box's honest T30
+        // absence).
+        // ------------------------------------------------------------------
+        private void OnComputeAcoustics(object sender, RoutedEventArgs e)
+        {
+            const double fs = 48000.0;
+            const double tau = 0.05;
+            double[] ir;
+            string name;
+            int demo = AcousticsDemoCombo != null
+                ? AcousticsDemoCombo.SelectedIndex : 0;
+            if (demo == 1)
+            {
+                ir = new double[1000];
+                ir[100] = 1.0;                       // the delta at 2.083 ms
+                name = "delta at 2.1 ms";
+            }
+            else if (demo == 2)
+            {
+                ir = new double[100];                // the flat box
+                for (int i = 0; i < ir.Length; i++) ir[i] = 1.0;
+                name = "flat box, 100 samples";
+            }
+            else
+            {
+                ir = new double[48000];              // 1 s of decay
+                for (int i = 0; i < ir.Length; i++)
+                {
+                    ir[i] = Math.Exp(-i / (fs * tau));
+                }
+                name = "exponential τ = 50 ms";
+            }
+            try
+            {
+                RoomAcousticsResult r = RoomAcoustics.Analyze(ir, fs);
+                AcousticsText.Text = "RT60 (T30) " + FormatSeconds(r.Rt60Seconds)
+                    + " · EDT " + FormatSeconds(r.EdtSeconds)
+                    + " · D50 " + FormatPercent(r.D50)
+                    + " · C50 " + FormatDbInf(r.C50Db)
+                    + " · D80 " + FormatPercent(r.D80)
+                    + " · C80 " + FormatDbInf(r.C80Db)
+                    + "   (" + name + " @ 48 kS/s — an unreached fitting range reads —, an honest absence)";
+            }
+            catch (Exception ex)
+            {
+                AcousticsText.Text = "Refused — " + ex.Message;
+            }
+        }
+
+        private static string FormatSeconds(double s)
+        {
+            if (double.IsNaN(s)) return "—";
+            if (s < 0.001)
+            {
+                // a delta's single-sample cliff reads in microseconds -
+                // never a "0 s" that hides a real (tiny) number
+                return (s * 1e6).ToString("0.##", CultureInfo.InvariantCulture) + " µs";
+            }
+            return s.ToString("0.####", CultureInfo.InvariantCulture) + " s";
+        }
+
+        private static string FormatPercent(double fraction)
+        {
+            return (100.0 * fraction).ToString("0.##", CultureInfo.InvariantCulture) + " %";
+        }
+
+        private static string FormatDbInf(double db)
+        {
+            if (double.IsPositiveInfinity(db)) return "∞ dB";
+            return db.ToString("0.##", CultureInfo.InvariantCulture) + " dB";
+        }
+
         // NOTE: these also fire once during InitializeComponent (the XAML
         // SelectedIndex="0") — the _samples guard keeps them harmless.
         private void OnFractionChanged(object sender, SelectionChangedEventArgs e)

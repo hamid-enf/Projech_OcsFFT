@@ -63,6 +63,10 @@ namespace Enf.OcsFFT.App.Views
         private WindowKind _analysisWindow;
         private double[] _rawBlock;
         private SpectrumResult _lastMeasure;
+        // R197 (the scan's B3): the spectrum-mask verdict counters (one
+        // Analyze = one verdict; a changed mask restarts the campaign)
+        private int _maskSpectraTotal;
+        private int _maskSpectraFail;
 
         // R158 (E4.7): the marker table + the holds.
         private readonly SpectrumMarkerSet _markers = new SpectrumMarkerSet();
@@ -611,6 +615,12 @@ namespace Enf.OcsFFT.App.Views
 
             _lastMeasure = m;
             UpdateEmcVerdict();
+            if (SpectrumMaskCheck != null
+                && SpectrumMaskCheck.IsChecked == true)
+            {
+                SpectrumZoneMask mask = ParseSpectrumZoneMask();
+                if (mask != null) ApplySpectrumZoneMask(mask, m, true);
+            }
             ExportButton.IsEnabled = true;
         }
 
@@ -696,6 +706,145 @@ namespace Enf.OcsFFT.App.Views
         private static string FormatDb(double db)
         {
             return db.ToString("F1", CultureInfo.InvariantCulture);
+        }
+
+        // ==================================================================
+        // R197 (the scan's B3): THE SPECTRUM MASK — the R119 semantics
+        // one domain over. Each Analyze is one verdict; the run
+        // statistics ride the R194 MaskRunStats (the sigma quality, the
+        // rule of three). A changed mask restarts the campaign, and the
+        // edit-time re-judgement is a PREVIEW that never counts — the
+        // campaign counts acquisitions, not UI interactions.
+        // ==================================================================
+        private void OnSpectrumMaskChanged(object sender, RoutedEventArgs e)
+        {
+            if (SpectrumMaskText == null) return;   // during InitializeComponent
+            // a mask edit or an enable toggle RESTARTS the campaign; the
+            // immediate re-judgement of the last spectrum is a PREVIEW —
+            // it never counts (the statistics ride acquisitions, not UI
+            // interactions: one verdict per Analyze)
+            _maskSpectraTotal = 0;
+            _maskSpectraFail = 0;
+            UpdateSpectrumMaskStats();
+            if (SpectrumMaskCheck == null || SpectrumMaskCheck.IsChecked != true)
+            {
+                SpectrumMaskText.Text = "mask off";
+                return;
+            }
+            SpectrumZoneMask mask = ParseSpectrumZoneMask();
+            if (mask == null) return;   // the status line already says why
+            if (_lastMeasure != null)
+            {
+                ApplySpectrumZoneMask(mask, _lastMeasure, false);
+                return;
+            }
+            SpectrumMaskText.Text = mask.Segments.Count.ToString(
+                CultureInfo.InvariantCulture)
+                + " segment(s) valid — waiting for the next Analyze.";
+        }
+
+        private SpectrumZoneMask ParseSpectrumZoneMask()
+        {
+            string text = SpectrumMaskBox != null
+                ? (SpectrumMaskBox.Text ?? "") : "";
+            var segments = new List<SpectrumZoneMaskSegment>();
+            string[] lines = text.Split(new[] { '\n', '\r' },
+                StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                string[] parts = line.Split(',');
+                if (parts.Length != 4)
+                {
+                    SpectrumMaskText.Text = "INVALID — a segment needs "
+                        + "startHz, endHz, minDb, maxDb (nan = no bound).";
+                    return null;
+                }
+                var seg = new SpectrumZoneMaskSegment();
+                if (!TryParseMaskValue(parts[0], out seg.StartHz)
+                    || !TryParseMaskValue(parts[1], out seg.EndHz)
+                    || !TryParseMaskValue(parts[2], out seg.MinDb)
+                    || !TryParseMaskValue(parts[3], out seg.MaxDb))
+                {
+                    SpectrumMaskText.Text = "INVALID — '" + line.Trim()
+                        + "' is not four numbers (nan allowed).";
+                    return null;
+                }
+                segments.Add(seg);
+            }
+            try
+            {
+                return new SpectrumZoneMask(segments);
+            }
+            catch (ArgumentException ex)
+            {
+                SpectrumMaskText.Text = "INVALID — " + ex.Message;
+                return null;
+            }
+        }
+
+        private static bool TryParseMaskValue(string text,
+            out double value)
+        {
+            string s = (text ?? "").Trim();
+            if (s.Equals("nan", StringComparison.OrdinalIgnoreCase))
+            {
+                value = double.NaN;
+                return true;
+            }
+            return double.TryParse(s, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value);
+        }
+
+        private void ApplySpectrumZoneMask(SpectrumZoneMask mask,
+            SpectrumResult m, bool countInCampaign)
+        {
+            SpectrumZoneMaskResult r;
+            try
+            {
+                r = mask.Evaluate(m.Frequencies, m.Db);
+            }
+            catch (ArgumentException ex)
+            {
+                SpectrumMaskText.Text = "INVALID — " + ex.Message;
+                return;
+            }
+            if (countInCampaign)
+            {
+                _maskSpectraTotal++;
+                if (!r.Passed) _maskSpectraFail++;
+            }
+            SpectrumMaskText.Text = (r.Passed ? "PASS — " : "FAIL — ")
+                + r.PassCount.ToString("N0", CultureInfo.InvariantCulture)
+                + " in-mask bins · " + r.FailCount.ToString("N0", CultureInfo.InvariantCulture)
+                + " fail" + (r.FailCount > 0
+                    ? " · first @ " + FormatFreqHz(r.FirstFailHz)
+                    : "")
+                + " · " + r.OutsideCount.ToString("N0", CultureInfo.InvariantCulture)
+                + " outside (not judged)";
+            UpdateSpectrumMaskStats();
+        }
+
+        private void UpdateSpectrumMaskStats()
+        {
+            if (SpectrumMaskStatsText == null) return;
+            if (_maskSpectraTotal == 0)
+            {
+                SpectrumMaskStatsText.Text = "no spectra judged yet";
+                return;
+            }
+            MaskRunStats stats = MaskRunStats.FromVerdicts(
+                _maskSpectraTotal, _maskSpectraFail);
+            SpectrumMaskStatsText.Text = "spectra: "
+                + stats.TotalWindows.ToString(CultureInfo.InvariantCulture)
+                + " judged · " + stats.FailWindows.ToString(CultureInfo.InvariantCulture)
+                + " fail · rate " + stats.FailRate.ToString("P1", CultureInfo.InvariantCulture)
+                + " · sigma " + stats.BinomialSigma.ToString("P1", CultureInfo.InvariantCulture)
+                + " · 3-sigma upper " + stats.Upper3Sigma.ToString("P1", CultureInfo.InvariantCulture)
+                + (stats.FailWindows == 0
+                    ? " (the rule of three — zero seen, no more than this)"
+                    : "");
         }
 
         // ==================================================================

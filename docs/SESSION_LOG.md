@@ -3734,6 +3734,27 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.303 — 2026-09-26 — "R197: batch 7 — the last-sample cliff and the honest absences"
+
+**ENF's machine:** green **2275/0** — batch 6 fully closed (R196/R196a/R196b). «ادامه» → batch 7: B3 the spectrum mask + B6 the room-acoustics metrics (Tier B's remaining well-scoped pair; B9 the modulation suite is the last big domain, saved for a full round).
+
+**The mirror's two in-round lessons (both construction, before any C#):** (1) the judged-count arithmetic — [100, 600) Hz at 10 Hz/bin is EXACTLY 50 bins (k = 10..59) and the hot run is 4 bins; the first prose said 5 fails / 45 passes / 44 outside — all three wrong, the construction's own numbers corrected them. (2) THE LAST-SAMPLE CLIFF: a truncated exponential IR always ends at 10·log10(h²[n−1]/E₀) ≈ the smooth drop MINUS 10·log10(fs·τ/2) — for τ = 50 ms that is ~30 dB below the smooth curve, so the Schroeder curve ALWAYS fakes a −35 dB crossing and T30 reads garbage (0.26 s off a 0.17 s capture). The clean honest-absence construction is the FLAT IR — a box of n ones has the closed-form curve 10·log10((n−i)/n): exactly −10 dB at i = 0.9n (EDT = 6·0.9n/fs EXACT) and a bottom of −10·log10(n), so T30 is NaN for real. The truncated exponential stays in A1 — at 1 s the cliff sits at −96 dB, invisible to the −35 dB fit, and the curve is exact to 1e-16 (the geometric tail).
+
+**The honesty inventory of the round:** NaN = an unreached fitting range (T30 of the flat box, shown as —); +∞ = zero late energy (the delta's C50/C80, shown as ∞); the −240 dB house clamp = exactly-zero tail energy (a domain error in the naive log); µs formatting under a millisecond (the delta's cliff-interpolated T30 = 5.21 µs — never a hidden "0 s").
+
+**The wiring:** the mask panel rides the analyzer's measure commit (each Analyze = one verdict; the campaign line rides the R194 MaskRunStats — the rule of three included; a mask edit or toggle restarts the campaign, and the edit-time re-judgement of the last spectrum is a PREVIEW that never counts — the statistics ride acquisitions, not UI interactions); the acoustics panel rides the Audio Analyzer with the three demo IRs built as the SELF-TEST constructions verbatim (the closed-form anchors are the card's goldens: RT60 0.3454 s, D50 86.47 %, C50 8.05 dB).
+
+**The pre-commit audit caught a NAME COLLISION:** `SpectrumMask` has been the Phase 5.2 spectrum EDITOR's static class (the multiplier arrays: Unity/LowPass/Notch/DeleteBins…) since stage 5.2 — the new engine had silently overwritten it, which would have broken ~27 live references (the editor UI + the stage-5.2 tests). Fixed by renaming the R197 engine to `SpectrumZoneMask` (`SpectrumZoneMaskSegment`/`SpectrumZoneMaskResult`) in its own file and restoring the Phase 5.2 `SpectrumMask.cs` byte-for-byte — the lesson: CHECK THE NAME AGAINST THE TREE BEFORE WRITING THE ENGINE, not after.
+
+**The card's mask goldens are COMPUTED** (the demo replica, the displayed CG-compensated dB): `900, 1100, nan, -20` → 270 in-mask · 3 fail · first @ 999.0 · 32,496 outside; `0, 500, nan, -20` → 683 · 0 fail · 32,086 outside (the tone outside the segment — counted, never judged).
+
+**Battery:** mirror_r197 **7/7** · static_checks **61/61** · census = raw git-diff **+7 exactly** (3 mask + 4 acoustics) · expected **2282/0**.
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2282/0**") → the R197 card (steps 2-7). The R191 (2-12) · R192 (2-11) · R193 (2-11) · R194 (2-11) · R195 (2-9) · R196 (2-10) cards stay open for the joint round.
+
+---
+
 ## Session 3.302 — 2026-09-26 — "R196b: the sum masquerading as a mean — the test lied, not the engine"
 
 **ENF's machine:** **2274/1** — the CWT case's ridge check FAILed (a plain check failure, no crash). The count self-explains: 2261 + 13 of the 14 new R196 checks green + the ridge check failed = 2274/1.

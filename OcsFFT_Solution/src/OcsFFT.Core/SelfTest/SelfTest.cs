@@ -229,6 +229,8 @@ namespace Enf.OcsFFT.Core
             RunCase("The impedance math - RLC, V/I, the model readout (R196)", ImpedanceTests.Run);
             RunCase("The Morlet scalogram (R196)", CwtTests.Run);
             RunCase("The I2C/SPI packet builders - the round trips (R196)", PacketPatternTests.Run);
+            RunCase("The spectrum mask (R197)", SpectrumMaskTests.Run);
+            RunCase("The room-acoustics metrics - Schroeder (R197)", RoomAcousticsTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

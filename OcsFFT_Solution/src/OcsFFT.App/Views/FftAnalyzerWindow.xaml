@@ -164,6 +164,32 @@
             </StackPanel>
         </GroupBox>
 
+        <!-- R197 (the scan's B3): THE SPECTRUM MASK — the R119
+             semantics one domain over (the R&S zone-trigger /
+             frequency-mask family). Each Analyze is one verdict; the
+             run statistics ride the R194 sigma-quality metric. -->
+        <GroupBox Header="SPECTRUM MASK — pass/fail (R197)" Margin="0,10,0,0">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <CheckBox x:Name="SpectrumMaskCheck" Content="enable" VerticalAlignment="Center"
+                              Checked="OnSpectrumMaskChanged" Unchecked="OnSpectrumMaskChanged"
+                              ToolTip="Judge the displayed dB spectrum against the mask segments after every Analyze. A run-until needs the automation epoch's continuous acquisition — this is the one-shot verdict plus the statistics." />
+                </StackPanel>
+                <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="One segment per line: startHz, endHz, minDb, maxDb (nan = no bound on that side). A bin inside [start, end) is judged; bins outside every segment are counted, never judged. Example: 900, 1100, nan, -20 — the 1 kHz pocket must stay below -20 dB." />
+                <TextBox x:Name="SpectrumMaskBox" Margin="0,4,0,0" Height="52" FontFamily="Consolas"
+                         FontSize="11.5" AcceptsReturn="True" Text="900, 1100, nan, -20"
+                         TextChanged="OnSpectrumMaskChanged"
+                         VerticalScrollBarVisibility="Auto" />
+                <TextBlock x:Name="SpectrumMaskText" FontFamily="Consolas" FontSize="10.5"
+                           TextWrapping="Wrap" Margin="0,6,0,0" Text="mask off" />
+                <TextBlock x:Name="SpectrumMaskStatsText" FontFamily="Consolas" FontSize="10.5"
+                           TextWrapping="Wrap" Margin="0,4,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}" Text="no spectra judged yet" />
+            </StackPanel>
+        </GroupBox>
+
         <GroupBox Header="EMC PRE-COMPLIANCE - CISPR 32 limits · detectors · channel power (R162)" Margin="0,10,0,0">
             <StackPanel>
                 <StackPanel Orientation="Horizontal">

@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R196 (batch 6 — Tier B: impedance/LCR + the Morlet scalogram + the I²C/SPI builders)
+## Current card — R197 (batch 7 — Tier B: the spectrum mask + the room-acoustics metrics)
+
+Prereq: none — everything is demo-driven. Batch 7: B3 the spectrum mask on the analyzer (the R119 semantics one domain over — frequency segments, dB bounds, the R194 sigma-quality run stats) + B6 the Schroeder room-acoustics metrics (RT60/EDT/D/C50/D/C80 off impulse responses). 7 new engine checks; mirror_r197.py ran 7/7 before any C# existed (two in-round lessons: the judged-count arithmetic and the truncated-exponential last-sample cliff that fakes a −35 dB crossing).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2282/0**" (7 new checks — 3 mask + 4 acoustics) |
+| 2 | **View** menu → **FFT Analyzer — spectrum…** → **Demo signal** → **Analyze** → the **SPECTRUM MASK** panel (default segments `900, 1100, nan, -20`) → tick **enable** | the verdict previews IMMEDIATELY off the last spectrum (no re-acquisition): `FAIL — 270 in-mask bins · 3 fail · first @ 999 · 32,496 outside (not judged)` — the 1 kHz tone's peak group pierces the −20 dB ceiling; the stats line stays `no spectra judged yet` (a preview NEVER counts) → press **Analyze** again → the stats read `spectra: 1 judged · 1 fail · rate 100.0 % · sigma 0.0 % · 3-sigma upper 100.0 %` — the campaign counts acquisitions, not UI interactions |
+| 3 | Segments → `0, 500, nan, -20` | the preview flips instantly to `PASS — 683 in-mask bins · 0 fail · 32,086 outside (not judged)` — the tone now sits OUTSIDE the segment (counted, never judged) — and the stats restart: `no spectra judged yet` → **Analyze** → `spectra: 1 judged · 0 fail · rate 0.0 % · sigma 0.0 % · 3-sigma upper 100.0 % (the rule of three — zero seen, no more than this)` |
+| 4 | Segments → `0, 1000, nan, -20`, then a second line `900, 2000, nan, -20` | the finished two-line mask reads `INVALID — Mask segments must not overlap: segment 1 starts before segment 0 ends (touching is allowed).` (the intermediate keystrokes flash their own parse refusals) — nothing crashes, and **Analyze** is a no-op for the mask (the invalid mask is skipped, the analysis itself still runs) |
+| 5 | **View** menu → **Audio Analyzer — octave bands · A/C/Z…** → the **ROOM ACOUSTICS (R197)** panel → **impulse response:** = **Exponential decay τ = 50 ms** → **Compute acoustics** | `RT60 (T30) 0.3454 s · EDT 0.3454 s · D50 86.47 % · C50 8.05 dB · D80 95.92 % · C80 13.72 dB   (exponential τ = 50 ms @ 48 kS/s — an unreached fitting range reads —, an honest absence)` — the closed-form anchors: RT60 = 3·ln(10)·τ, D50 = 1−e⁻² |
+| 6 | **impulse response:** = **Delta at 2.1 ms (direct only)** → **Compute acoustics** | `RT60 (T30) 5.21 µs · EDT 0.0125 s · D50 100 % · C50 ∞ dB · D80 100 % · C80 ∞ dB   (delta at 2.1 ms @ 48 kS/s — an unreached fitting range reads —, an honest absence)` — all energy is the direct sound: D = 100 %, C = ∞ (zero late energy, an honest infinity); the T30/EDT ride the single-sample cliff (µs-scale, never a hidden "0 s") |
+| 7 | **impulse response:** = **Flat box — 100 samples** → **Compute acoustics** | `RT60 (T30) — · EDT 0.0113 s · D50 100 % · C50 ∞ dB · D80 100 % · C80 ∞ dB   (flat box, 100 samples @ 48 kS/s — an unreached fitting range reads —, an honest absence)` — the curve bottoms at −20 dB, so T30 is the HONEST ABSENCE (—, it never reaches −35 dB); EDT = 6·90/fs = 11.25 ms exactly |
+
+## Previous card — R196 (batch 6 — Tier B: impedance/LCR + the Morlet scalogram + the I²C/SPI builders)
 
 Prereq: none — everything is demo-driven. Batch 6: B2 the impedance/LCR view (computed R/L/C models — a real measurement needs a real reference resistor, stated), B4 the Morlet scalogram (the CWT view beside the STFT), B7 the I²C/SPI packet builders (the PatternOut loop the scan asked for; the round trips are pinned in the self-tests). 14 new engine checks; mirror_r196.py ran 16/16 before any C# existed.
 
