@@ -3089,12 +3089,14 @@ namespace Enf.OcsFFT.Core
             // -> 14 (CAN Analyzer) -> 15 (Lab Player) -> 16 (Audio Analyzer)
             // -> 17 (Static I/O) -> 18 (Serial Dashboard, C2) -> 19 (Mixed
             // Signal MSO, L6) -> 20 (Measurement Suite, S4+S5+S6) -> 21
-            // (Pattern Out 16-lane, G12) -> 22 (Eye & Jitter, S8/R183) —
-            // the rail, the menu and the soak tests all iterate dynamically;
-            // this count is the only pinned expectation (grep it whenever a
-            // registry grows — catch #25, which fired on R183's catalogue
-            // addition: the pin works only if the grower greps it).
-            SelfTest.CheckEqual(22, WorkbenchInstruments.All.Length, "instrument catalogue has 22 entries");
+            // (Pattern Out 16-lane, G12) -> 22 (Eye & Jitter, S8/R183)
+            // -> 23 (FRA / Bode, A1/R191) — the rail, the menu and the soak
+            // tests all iterate dynamically; this count is the only pinned
+            // expectation (grep it whenever a registry grows — catch #25,
+            // which fired on R183's catalogue addition, and again on R191's:
+            // the grower forgot the grep and the machine caught it; static
+            // check #56 now syncs the pin to Workbench.cs automatically).
+            SelfTest.CheckEqual(23, WorkbenchInstruments.All.Length, "instrument catalogue has 23 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -22633,13 +22635,13 @@ steps:
             // ---- the refusals, shape level ---------------------------------
             SelfTest.Check(Refuses("not a list", "The config rows must be a list.")
                 && Refuses(42, "The config rows must be a list.")
-                && Refuses(Row6(), "A mask event row must be a list of 7 values.")
-                && Refuses(Row8(), "A mask event row must be a list of 7 values.")
-                && Refuses(BadRow(123, 1.0, 1.0, 0.0, 0.0, "none", null),
+                && RefusesRow(Row6(), "A mask event row must be a list of 7 values.")
+                && RefusesRow(Row8(), "A mask event row must be a list of 7 values.")
+                && RefusesRow(BadRow(123, 1.0, 1.0, 0.0, 0.0, "none", null),
                     "The mask event timestamp must be an ISO-8601 string.")
-                && Refuses(BadRow("not a date", 1.0, 1.0, 0.0, 0.0, "none", null),
+                && RefusesRow(BadRow("not a date", 1.0, 1.0, 0.0, 0.0, "none", null),
                     "The mask event timestamp must be an ISO-8601 string.")
-                && Refuses(BadRow("2026-09-25T14:30:05", 1.0, 1.0, 0.0, 0.0, "none", null),
+                && RefusesRow(BadRow("2026-09-25T14:30:05", 1.0, 1.0, 0.0, 0.0, "none", null),
                     "The mask event timestamp must be an ISO-8601 string."),
                 "the shape refusals: not-a-list, wrong arity (6 and 8), a "
                 + "non-string/garbage/zone-less timestamp");
@@ -22648,26 +22650,26 @@ steps:
             string tokenError = "The actions must be 'none' or "
                 + "'+'-joined stop/save/log tokens.";
             SelfTest.Check(
-                Refuses(BadRow("2026-09-25T14:30:05Z", 1.5, 1.0, 0.0, 0.0, "none", null),
+                RefusesRow(BadRow("2026-09-25T14:30:05Z", 1.5, 1.0, 0.0, 0.0, "none", null),
                     "The mask event counts must be integers.")
-                && Refuses(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, "x", 0.0, "none", null),
+                && RefusesRow(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, "x", 0.0, "none", null),
                     "The mask event numbers must be numbers.")
-                && Refuses(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "stop+delete", null),
+                && RefusesRow(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "stop+delete", null),
                     tokenError)
-                && Refuses(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "stop+stop", null),
+                && RefusesRow(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "stop+stop", null),
                     tokenError)
-                && Refuses(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "", null),
+                && RefusesRow(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "", null),
                     tokenError)
-                && Refuses(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "none", "   "),
+                && RefusesRow(BadRow("2026-09-25T14:30:05Z", 1.0, 1.0, 0.0, 0.0, "none", "   "),
                     "The saved file name must not be blank."),
                 "the value refusals: fractional counts, non-numbers, "
                 + "unknown/duplicate/empty tokens, a blank saved name");
 
             // ---- Add's own rules still apply THROUGH the parse -------------
             SelfTest.Check(
-                Refuses(BadRow("2026-09-25T14:30:05Z", 0.0, 1.0, 0.0, 0.0, "none", null),
+                RefusesRow(BadRow("2026-09-25T14:30:05Z", 0.0, 1.0, 0.0, 0.0, "none", null),
                     "The fail count must be >= 1.")
-                && Refuses(BadRow("2026-09-25T14:30:05Z", 5.0, 2.0, 0.0, 0.0, "none", null),
+                && RefusesRow(BadRow("2026-09-25T14:30:05Z", 5.0, 2.0, 0.0, 0.0, "none", null),
                     "The judged count must cover the fail count."),
                 "Add's R186 rules are enforced through the parse (fail >= 1, "
                 + "judged covers fail)");
@@ -22751,6 +22753,18 @@ steps:
             {
                 return ex.Message == message;
             }
+        }
+
+        // R191b: a ROW rides the rows collection only WRAPPED. The bare
+        // BadRow/Row6/Row8 lists fed Refuses directly, FromConfigRows
+        // iterated the row's ELEMENTS as rows and refused at the first
+        // one (the timestamp string) with the row-shape message — every
+        // field-specific pin mis-compared. Invisible without a compiler:
+        // the R190 build never ran on the machine until R191a (static
+        // check #55 now guards the shape).
+        private static bool RefusesRow(object row, string message)
+        {
+            return Refuses(new List<object> { row }, message);
         }
     }
 
@@ -23066,13 +23080,19 @@ steps:
                 "the refusals: empty list, unknown metric, all-null duty");
 
             // ---- T6: the real chain end to end ----------------------------
+            // The census is DEEPMEASURE'S, not the generator's: a cycle is
+            // the span between consecutive RISING mid-crossings, so depth
+            // 1120 (20 generator cycles) yields 20 crossings = 19 periods
+            // — 10x48 + 9x64 samples, mean 1056/19 = 55.5789 samples, not
+            // the generator-side 56 (the R158a lesson, again: model the
+            // CHECK'S data source, not the fixture's intent).
             double[] demo = MeasurementDemo.Generate(48000.0, 1120);
             DeepMeasureResult deep = DeepMeasure.Analyze(demo, 48000.0);
             TrendSeries live = TrendSeries.Build(deep.Cycles, "period");
-            SelfTest.Check(live.Count >= 2
+            SelfTest.Check(live.Count == 19
                 && Math.Abs(live.Min - 48.0 / 48000.0) < 1e-12
                 && Math.Abs(live.Max - 64.0 / 48000.0) < 1e-12
-                && Math.Abs(live.Mean - 56.0 / 48000.0) < 1e-12,
+                && Math.Abs(live.Mean - 1056.0 / 19.0 / 48000.0) < 1e-12,
                 "the real chain end to end: MeasurementDemo -> DeepMeasure "
                 + "-> TrendSeries trends the 48/64-sample alternation");
         }

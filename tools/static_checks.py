@@ -3142,6 +3142,154 @@ def check_helper_array_params():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# 55. a bare row builder never rides as the rows collection (R191b)
+# ---------------------------------------------------------------------------
+# R191b run catch: DebtLedgerTests' refusal battery called
+# Refuses(BadRow(...), msg) with the ROW as the rows OBJECT — FromConfigRows
+# iterated the row's ELEMENTS as rows, refused at the first element (the
+# timestamp string) with "A mask event row must be a list of 7 values.",
+# and every field-specific message pin mis-compared. The bug was invisible
+# in the sandbox (no compiler) and survived to the machine because the R190
+# build never ran there. The class: a helper that forwards its parameter
+# RAW into a collection-typed engine API, fed a single ELEMENT builder.
+# Detection: in the test classes, a method whose body passes one of its own
+# parameters STRAIGHT into FromConfigRows(P) is a raw rows-helper; a call
+# site of it whose rows argument is a DIRECT invocation of a same-class
+# helper named Row*/BadRow* returning List<object> (a single-row builder)
+# is flagged. Wrapped forwarders (FromConfigRows(new List<object> { p }))
+# are exempt by construction — the fixed shape.
+def check_bare_row_as_rows():
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                        "SelfTestCases.cs")
+    code = read_text(path).decode("utf-8-sig")
+    stripped = _strip_keep_positions(code)
+    problems = []
+    for m in re.finditer(r"\binternal\s+static\s+class\s+(\w+)", stripped):
+        open_brace = stripped.find("{", m.end())
+        if open_brace < 0:
+            continue
+        depth, i = 0, open_brace
+        while i < len(stripped):
+            if stripped[i] == "{":
+                depth += 1
+            elif stripped[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        body = stripped[open_brace:i + 1]
+        body_start = open_brace
+
+        # methods: name -> (param names, body span, return type)
+        methods = {}
+        for d in re.finditer(
+                r"\b(?:private|internal|public|protected)\s+static\s+"
+                r"([\w<>\[\],\.\?\s]+?)\s*(\w+)\s*\(([^)]*)\)\s*\{", body):
+            ret = d.group(1).strip()
+            name = d.group(2)
+            params = [re.sub(r"\s*\b\w+$", "", q.strip()).strip()
+                      for q in d.group(3).split(",") if q.strip()]
+            pnames = []
+            for q in d.group(3).split(","):
+                q = re.sub(r"^(?:ref|out|params|this)\s+", "", q.strip())
+                q = re.sub(r"\s*=.*$", "", q)
+                mm = re.search(r"(\w+)$", q)
+                if mm:
+                    pnames.append(mm.group(1))
+            bopen = body.find("{", d.end() - 1)
+            bdepth, bi = 0, bopen
+            while bi < len(body):
+                if body[bi] == "{":
+                    bdepth += 1
+                elif body[bi] == "}":
+                    bdepth -= 1
+                    if bdepth == 0:
+                        break
+                bi += 1
+            methods[name] = (pnames, bopen, bi, ret, params)
+
+        # raw rows-forwarders: body passes a own parameter straight in
+        raw_forwarders = {}
+        for name, (pnames, bopen, bclose, ret, params) in methods.items():
+            mbody = body[bopen:bclose + 1]
+            for fm in re.finditer(r"FromConfigRows\(\s*(\w+)\s*\)", mbody):
+                if fm.group(1) in pnames:
+                    raw_forwarders[name] = fm.group(1)
+                    break
+
+        # row builders: name matches Row*/BadRow*, returns List<object>
+        row_builders = set(
+            n for n, (_, _, _, ret, _) in methods.items()
+            if re.match(r"^(?:Bad)?Row\w*$", n) and ret == "List<object>")
+
+        # call sites of raw forwarders with a direct row-builder argument
+        for fname, rows_param in raw_forwarders.items():
+            for call in re.finditer(r"(?<![\w.])" + re.escape(fname)
+                                    + r"\s*\(", body):
+                cs = call.start()
+                # skip the declaration itself
+                if fname in methods and methods[fname][1] - 1 <= cs <= methods[fname][2]:
+                    continue
+                p2 = body.find("(", cs)
+                d2, q2 = 0, p2
+                while q2 < len(body):
+                    if body[q2] == "(":
+                        d2 += 1
+                    elif body[q2] == ")":
+                        d2 -= 1
+                        if d2 == 0:
+                            break
+                    q2 += 1
+                inner = body[p2 + 1:q2]
+                args = _split_top_level(inner, ",")
+                if not args:
+                    continue
+                first = args[0].strip()
+                cm = re.match(r"^(\w+)\s*\(", first)
+                if cm and cm.group(1) in row_builders:
+                    line = stripped.count("\n", 0, body_start + cs) + 1
+                    problems.append(
+                        "SelfTestCases.cs:%d: '%s' (whose '%s' rides "
+                        "STRAIGHT into FromConfigRows) is fed the BARE row "
+                        "builder '%s' — wrap it in a rows collection "
+                        "(new List<object> { ... })? (R191b)"
+                        % (line, fname, rows_param, cm.group(1)))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 56. the instrument catalogue pin matches the shipped catalogue (R191b)
+# ---------------------------------------------------------------------------
+# R191b run catch: R191 grew the workbench catalogue to 23 (FRA / Bode) and
+# did not grep the ONE pinned count — "instrument catalogue has 22 entries"
+# failed on the machine (catch #25's own comment says 'grep it whenever a
+# registry grows'; the grower forgot). The guard closes the loop: the pin
+# must EXIST and EQUAL the number of 'new Instrument(' entries Workbench.cs
+# actually ships — the grower can no longer forget the grep.
+def check_catalogue_pin_sync():
+    problems = []
+    wb_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Workbench.cs")
+    wb = read_text(wb_path).decode("utf-8-sig")
+    shipped = len(re.findall(r"\bnew\s+Instrument\s*\(", wb))
+    cases_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                              "SelfTestCases.cs")
+    code = read_text(cases_path).decode("utf-8-sig")
+    pins = re.findall(
+        r"CheckEqual\(\s*(\d+)\s*,\s*WorkbenchInstruments\.All\.Length", code)
+    if not pins:
+        problems.append("SelfTestCases.cs: no CheckEqual pin on "
+                        "WorkbenchInstruments.All.Length — the catalogue "
+                        "count pin was removed (it must exist and match)")
+    for n in pins:
+        if int(n) != shipped:
+            problems.append(
+                "SelfTestCases.cs: the catalogue pin says %s but Workbench.cs "
+                "ships %d 'new Instrument(' entries — update the pin when the "
+                "registry grows (catch #25 / R191b)" % (n, shipped))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -3197,6 +3345,8 @@ CHECKS = [
     ("no hollow source files (R189a: the zero-byte engine shells)", check_no_hollow_sources),
     ("the debt ledger wiring: filter channel + mask panel ride the session (R190)", check_debt_ledger_wiring),
     ("a single instance never lands in an array-typed parameter (R191a CS1503)", check_helper_array_params),
+    ("a bare row builder never rides as the rows collection (R191b)", check_bare_row_as_rows),
+    ("the instrument catalogue pin matches the shipped catalogue (R191b)", check_catalogue_pin_sync),
 ]
 
 

@@ -3734,6 +3734,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.290 — 2026-09-26 — "R191b: 2206/5 — three roots, five symptoms, all test-side"
+
+**ENF's machine:** the R191a build ran — **2206/5**. The count math held (2206+5 = 2211), so every check executed; five failures, three roots, and every one of them was a TEST bug — the FRA engine, TrendSeries, MaskActions and the workbench wiring all stood.
+
+**Root 1 — the catalogue pin (catch #25, again):** R191 grew WorkbenchInstruments to 23 (FRA / Bode) and did not grep the one pinned count. Fix: 22 → 23. **Guard #56** now syncs the pin to Workbench.cs's actual 'new Instrument(' count — the grower can no longer forget the grep the comment begs for.
+
+**Root 2 — the R190 refusal battery fed ROWS as ROWS-OBJECTS:** `Refuses(BadRow(…), msg)` passed the single row where FromConfigRows wants the rows COLLECTION — the engine iterated the row's elements, refused at the first one (the timestamp string) with "A mask event row must be a list of 7 values.", and every field-specific pin mis-compared. Row6/Row8 passed COINCIDENTALLY (their expected message happened to be the row-shape one). Two rounds invisible: no sandbox compiler, and the R190 build never ran on a machine until R191a. Fix: `RefusesRow(row, msg)` wraps — `Refuses(new List<object> { row }, msg)`. **Guard #55**: a helper that forwards a parameter RAW into FromConfigRows, called with a DIRECT Row*/BadRow* builder invocation, is flagged (calibrated both ways: 13 flags pre-fix — the exact thirteen bad call sites — 0 post-fix).
+
+**Root 3 — T6's census was the generator's, not the extractor's:** the golden said mean 56/48000 (20 generator cycles, 10×48 + 10×64) but DeepMeasure counts cycles CROSSING-TO-CROSSING: depth 1120 gives 20 rising mid-crossings → 19 periods (10×48 + 9×64), mean 1056/19 = 55.5789 samples. The R158a lesson, third instance: model the CHECK'S data source. Fix: count == 19 + mean 1056/19/48000, with the census derivation in the comment.
+
+**The 15th sandbox reset** struck at round start; the fetch+checkout recipe restored 38520ab in one step, and mirror_r191.py was recreated with the T6 pin corrected to the extractor's census.
+
+**Battery:** mirror_r191 12/12 · static_checks **56/56** (#55 + #56 new, both calibrated on the live bugs) · struct_scan 227 · verify71 green (tag R191) · count 2211 unchanged — expected **2211/0**.
+
+**Next session should**
+1. ENF: pull → clean bin/obj → Rebuild → self-test ("green 2211/0") → the R191 card steps 2-12 (the joint manual test). Then batch 2: A3 CAN FD + A4 DMM view + A5 disk logger — mirror-first, batch-wise.
+
+---
+
 ## Session 3.289 — 2026-09-25 — "R191a: catch #34 — eight bare steps into an array parameter"
 
 **ENF's machine:** the R191 build died — CS1503 ×8 at SelfTestCases.cs:22861-22876 (all in FraAnalyzerTests' F6), then the familiar cascade (CS0006 ×5, MC3074 ×15). One real bug, twenty-eight symptoms — BUILD.md's "fix the FIRST error only" rule, again.
