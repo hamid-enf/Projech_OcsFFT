@@ -68,7 +68,12 @@ namespace Enf.OcsFFT.Core.Signals
             for (int s = 0; s < total; s++)
             {
                 double t0 = s * step;
-                double t1 = t0 + step;
+                // R194a (the machine catch): the shared boundary is the
+                // SAME expression on both sides - (s+1)*step, never the
+                // accumulation t0+step. On 8 of 48 boundaries the
+                // accumulated end overlaps the next slice's start by
+                // 1 ulp and the engine's constructor refuses the mask.
+                double t1 = (s + 1) * step;
                 double lo, hi;
                 SineExtrema(frequencyHz, amplitude, offset, t0, t1,
                     out lo, out hi);
@@ -93,7 +98,9 @@ namespace Enf.OcsFFT.Core.Signals
             for (int s = 0; s < total; s++)
             {
                 double t0 = s * step;
-                double t1 = t0 + step;
+                // R194a: the same bit-exact shared boundary as SineMask
+                // (the engine's no-overlap contract, touching allowed).
+                double t1 = (s + 1) * step;
                 double a = TriangleRef(frequencyHz, amplitude, offset, t0);
                 double b = TriangleRef(frequencyHz, amplitude, offset, t1);
                 double lo = Math.Min(a, b);

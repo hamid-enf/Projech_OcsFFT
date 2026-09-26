@@ -3734,6 +3734,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.297 — 2026-09-26 — "R194a: the 1-ulp boundary — 8 of 48 sine slices overlapped their neighbours"
+
+**ENF's machine:** **2247/1** — `Mask segments must not overlap: segment 10 starts before segment 9 ends (touching is allowed)` at the WaveformMask constructor, from the R194 mask case's FIRST construction. The count explains itself exactly: the case collapsed before any of its 4 checks ran (2243 + 4 presets + 0 mask = 2247) — one root, the 4 mask checks were hostages, nothing else touched.
+
+**The root:** the sine/triangle slices ended at the ACCUMULATED `t1 = t0 + step` while the next slice started at `(s+1) * step` — two expressions for one boundary, and on 8 of the 48 sine boundaries (s = 9, 13, 18, 21, 26, 29, 36, 43) the accumulated end lands 1 ulp ABOVE the next start. The engine's constructor refuses overlap (touching allowed) — the R119 engine was RIGHT, the library was wrong. The error's own "segment 10 / segment 9" is s = 9, 0-based.
+
+**The fix:** the shared boundary is the SAME expression on both sides — `t1 = (s + 1) * step` (a single multiplication from the integer, never an accumulation). Sine + triangle; the square is safe by construction (level zones never share boundaries — the edge gaps sit between every pair).
+
+**The mirror lesson (why the sandbox never saw it):** the mirror's M1-M3 pins evaluate with the mirror's own twin — which has no constructor, so no overlap check. The mirror cannot run the C# engine, but it CAN twin the engine's CONTRACT: M1 now carries `every shared boundary touches BIT-EXACTLY` as a pin condition over its own segments (with the accumulated form the pin fails — verified). The next 1-ulp boundary bug dies in the sandbox, not on ENF's machine.
+
+**The card's goldens stand:** the segment times display through `s·step×1e6` (or ×1e3/1e-3) — the worst case (s = 48 → 3000) sits 0.137 ulp from the exact decimal, so every scaled value rounds clean ("62.5u", "250u", "312.5u", "3000" — unchanged). No expectation in the R194 card moves.
+
+**Battery:** mirror_r194 **9/9** (M1 strengthened, the twins on the same bit-exact boundary) · static_checks **59/59** · census **+8 unchanged** · expected **2251/0** (the 4 mask checks now actually run).
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2251/0**") → the R194 card (steps 2-11). The R191 (2-12) · R192 (2-11) · R193 (2-11) cards stay open for the joint round.
+
+---
+
 ## Session 3.296 — 2026-09-26 — "R194: batch 4 — the −inf floor, the trigger-phase square and the rule of three"
 
 **ENF's machine:** green **2243/0** — batch 3 fully closed (R193/R193a). «ادامه» → batch 4: A9 the spectrum presets + A10 the mask library, mirror-first.
