@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.301 — 2026-09-26 — "R196a: the const through the instance — 7 keystrokes, the familiar cascade"
+
+**ENF's machine:** the R196 build died in Core — **CS0176 ×7** (`Member 'SpiDecoder.SclkPin' cannot be accessed with an instance reference; qualify it with a type name instead`) at SelfTestCases.cs:25270/25271/25309-25312/25314, then the FAMILIAR cascade (CS0006 ×5 — Core dead → Charting/Licensing/Transport/Tests metadata missing — and MC3074 ×18, every charting tag in every window unresolvable, the two NEW windows among them but eighteen innocent windows too). One root, thirty symptoms.
+
+**The root:** the packet tests read the decoder pin constants through the local instances — `decodeI2c.SclPin`, `decodeSpi.CpolOption` — but a `const` is STATIC: the compiler wants the TYPE name. The instances were created for `.Decode(...)` (an instance method, correct); the pin constants beside them felt like they belonged to the object. Seven keystrokes of fix: `I2cDecoder.SclPin` etc. — zero semantics touched (the mirror re-ran 16/16 untouched; Python has no such distinction).
+
+**Guard #60** ("a const member is never read through an instance", CS0176): for every local `x = new T(...)`, an `x.member` read where T declares `member` as const is ALWAYS CS0176 — within one C# type a name is either const or instance, never both, so the guard cannot false-positive on a correct read (the soundness argument is airtight; the only heuristic is the position-based const→class attribution). Two calibration rounds: v1 matched simple ctor names only and missed the fully-qualified `new Enf.OcsFFT.Core.Signals.Decoders.I2cDecoder(` — 0 flags on a broken tree, the regex now takes the last segment of qualified names; v2 flagged **EXACTLY the seven shipped CS0176 lines, one-to-one with ENF's error list**, post-fix zero. The line numbers ride a same-length comment/string mask (the shared scan_csharp skips block-comment newlines, shifting offsets).
+
+**Nothing else moved:** the engine, the UI and the R196 card are untouched; no check count change; **2275/0 expected** (the build now reaches the suite).
+
+**Battery:** mirror_r196 **16/16** (untouched) · static_checks **60/60** (#60 new) · census **+0 this round** (the +14 was R196's, already committed).
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2275/0**") → the R196 card (steps 2-10). The R191 (2-12) · R192 (2-11) · R193 (2-11) · R194 (2-11) · R195 (2-9) cards stay open for the joint round.
+
+---
+
 ## Session 3.300 — 2026-09-26 — "R196: batch 6 — five pin lessons and the honest y axis"
 
 **ENF's machine:** green **2261/0** — batch 5 fully closed (R195/R195a). «ادامه» → batch 6: B2 impedance/LCR + B4 the Morlet scalogram + B7 the I²C/SPI packet builders.

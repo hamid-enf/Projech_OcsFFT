@@ -25267,8 +25267,8 @@ steps:
                 new byte[] { 0x12, 0x34 }, 4);
             var capture = new LogicCapture(words, 1e6, 2);
             var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
-            config.MapPin(decodeI2c.SclPin, 0);
-            config.MapPin(decodeI2c.SdaPin, 1);
+            config.MapPin(I2cDecoder.SclPin, 0);
+            config.MapPin(I2cDecoder.SdaPin, 1);
             var rows = decodeI2c.Decode(capture, config).Rows;
             SelfTest.Check(
                 rows.Count == 3
@@ -25306,12 +25306,12 @@ steps:
                         new byte[] { 0x5A, 0xC3 }, 4, cpol, cpha);
                     var cap = new LogicCapture(w, 1e6, 3);
                     var cfg = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
-                    cfg.MapPin(decodeSpi.SclkPin, 0);
-                    cfg.MapPin(decodeSpi.MosiPin, 1);
-                    cfg.MapPin(decodeSpi.CsPin, 2);
-                    cfg.SetOption(decodeSpi.CpolOption,
+                    cfg.MapPin(SpiDecoder.SclkPin, 0);
+                    cfg.MapPin(SpiDecoder.MosiPin, 1);
+                    cfg.MapPin(SpiDecoder.CsPin, 2);
+                    cfg.SetOption(SpiDecoder.CpolOption,
                         cpol.ToString());
-                    cfg.SetOption(decodeSpi.CphaOption,
+                    cfg.SetOption(SpiDecoder.CphaOption,
                         cpha.ToString());
                     var r = decodeSpi.Decode(cap, cfg).Rows;
                     all4 = all4 && r.Count == 2

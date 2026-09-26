@@ -3513,6 +3513,150 @@ def check_static_receivers_resolve():
     return problems
 
 
+
+def _mask_csharp(text):
+    """Same-length mask: comments and string literals become spaces
+    (newlines kept), so regex matches carry EXACT original line
+    numbers."""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if c == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+        elif c == "/" and nxt == "*":
+            out[i] = out[i + 1] = " "
+            i += 2
+            while i < n:
+                if text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                    break
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+        elif c == "@" and nxt == '"':
+            out[i] = " "
+            i += 1
+            while i < n:
+                if text[i] == '"' and i + 1 < n and text[i + 1] == '"':
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    out[i] = " "
+                    i += 1
+                    break
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+        elif c == '"':
+            out[i] = " "
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    out[i] = out[i + 1] if i + 1 < n else " "
+                    if i + 1 < n:
+                        out[i + 1] = " "
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    out[i] = " "
+                    i += 1
+                    break
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+        elif c == "'":
+            out[i] = " "
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    if i + 1 < n:
+                        out[i + 1] = " "
+                    i += 2
+                    continue
+                if text[i] == "'":
+                    out[i] = " "
+                    i += 1
+                    break
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+        else:
+            i += 1
+    return "".join(out)
+
+
+def check_const_via_instance():
+    """R196a (CS0176): a CONST member is never read through a local
+    instance. The round's build catch: the decoder tests read
+    I2cDecoder.SclPin etc. through the local `decodeI2c` - a const is
+    STATIC, so the compiler wants the TYPE name. Rule: for every local
+    `x = new T(...)`, an `x.member` read where T declares `member` as
+    const is always CS0176 (within one C# type a name is either const
+    or instance - never both, so the guard cannot false-positive on a
+    correct read). Consts are attributed to their nearest preceding
+    class header, position-based."""
+    # pass 1: type -> const names, over the whole solution
+    type_consts = {}
+    for path in list(iter_files(SOLUTION, (".cs",))):
+        masked = _mask_csharp(read_text(path).decode("utf-8-sig",
+                                                     "replace"))
+        current = None
+        for m in re.finditer(
+                r"\bclass\s+(\w+)|\bconst\s+[\w.<>\[\]]+\s+(\w+)"
+                r"\s*=", masked):
+            if m.group(1):
+                current = m.group(1)
+            elif current is not None:
+                type_consts.setdefault(current, set()).add(m.group(2))
+    if not type_consts:
+        return []
+    problems = []
+    for path in list(iter_files(SOLUTION, (".cs",))):
+        code = read_text(path).decode("utf-8-sig", "replace")
+        masked = _mask_csharp(code)
+        # locals: var x = new T(  /  T x = new T(
+        locals_of = {}
+        for m in re.finditer(
+                r"\b(?:var|([\w.]+))\s+(\w+)\s*=\s*new\s+([\w.]+)"
+                r"\s*\(", masked):
+            # the ctor may be fully qualified (new Enf...Type()) - the
+            # const map keys are simple names, so take the last segment
+            ctor_simple = m.group(3).split(".")[-1]
+            var_type = (m.group(1) if m.group(1) else ctor_simple)
+            var_simple = var_type.split(".")[-1]
+            # when the declaration type and the ctor type differ the
+            # instance is still the ctor's product (the common case:
+            # interface-typed locals never declare consts themselves)
+            for candidate in set([var_simple, ctor_simple]):
+                if candidate in type_consts:
+                    locals_of.setdefault(m.group(2), set()).add(candidate)
+        if not locals_of:
+            continue
+        for m in re.finditer(r"\b(\w+)\s*\.\s*(\w+)", masked):
+            name = m.group(1)
+            member = m.group(2)
+            if name not in locals_of:
+                continue
+            for owner in locals_of[name]:
+                if member in type_consts.get(owner, ()):
+                    problems.append(
+                        "%s:%d: '%s.%s' reads the const member '%s' "
+                        "through an instance - a const is STATIC, "
+                        "qualify it with the type name: %s.%s (R196a "
+                        "CS0176)"
+                        % (os.path.relpath(path, SOLUTION),
+                           code.count("\n", 0, m.start()) + 1,
+                           name, member, member, owner, member))
+                    break
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -3574,6 +3718,7 @@ CHECKS = [
     ("a void-returning call is never indexed (R192a CS0021)", check_void_call_indexed),
     ("a cross-list index write carries its size assumption (R192b)", check_cross_list_index_writes),
     ("a static receiver resolves to a real type (R193a CS0103)", check_static_receivers_resolve),
+    ("a const member is never read through an instance (R196a CS0176)", check_const_via_instance),
 ]
 
 
