@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.317 — 2026-09-26 — "the second sandbox reset + the orphaned inner loop"
+
+**Operational first:** the workspace reset itself AGAIN between rounds (the tree came back as the four archives) — the second time this week. This time the REMOTE branch survived, so the recovery was one `git fetch origin <branch>` + `git reset --hard FETCH_HEAD`. The standing safety is unchanged: every round ends with a push.
+
+**The machine's R202 build catch (CS0103 ×2):** the alignment refactor that cut the no-op parameters from SpeechIntelligibility lost the OUTER BAND LOOP of the compute section — the `for (int b…)` header, the `tiSum` declaration and the `BandIndices` assignment all vanished, leaving an orphaned inner k-loop whose braces still balanced (which is exactly why static_checks' brace guard passed). Reconstructed. **A guard was calibrated and REJECTED:** "an accumulator that is read but never assigned" flagged 13 false positives on the healthy tree (event subscriptions, Interlocked counters, cross-method fields) — symbol scoping is beyond a regex battery, and a noisy guard is theater. The honest position stays the one from 3.314: CS0103-class structure errors are compile-level; the machine's build is the guard. The pre-commit routine gains only what is sound: a file-level accumulator-initialization sanity (every `X +=` has some `X =` in the file) — it caught nothing here because the file DID initialize nothing (the whole loop was gone), which is precisely the compile's job.
+
+**Battery:** mirror_r202 **13/13** (the algorithm was never wrong — only the loop structure) · static_checks **62/62** · census unchanged (+8 → suite **2318** expected).
+
+**Next session should**
+1. ENF: rebuild → "green **2318/0**" → the R202 overall card (steps 2-4).
+
+---
+
 ## Session 3.316 — 2026-09-26 — "the no-op parameter is a lie"
 
 **R201 closed green on the machine (2310/0)** → B6's tail, part 1: the classical STI (IEC 60268-16's modulation method). The engine is small and closed-form anchored (perfect m=0.99 → STI 1; dead → 0 clipped; constant m → (10log10(m/(1−m))+15)/30 exactly; one broken band → 6/7; the SNR round trip). **The round's real catch was a DESIGN lie, caught mid-round:** the first mirror draft carried band-level and auditory-masking-floor parameters — validated, refusal-pinned, and COMPLETELY UNUSED in the arithmetic (one pin even celebrated that the floor "validates and passes through"). The honesty discipline turned on it: a no-op parameter is a lie dressed as an API. Both twins were rewritten to the MTF-only contract before any C# shipped (13/13), the masking model recorded as a stated later epoch, and the lesson pinned: EVERY PARAMETER MUST MOVE THE OUTPUT OR LEAVE THE SIGNATURE.

@@ -114,7 +114,9 @@ namespace Enf.OcsFFT.Core.Audio
             }
             var result = new StiResult { BandIndices = new double[7] };
             double sti = 0.0;
-
+            for (int b = 0; b < 7; b++)
+            {
+                double tiSum = 0.0;
                 for (int k = 0; k < 14; k++)
                 {
                     double m = mtf[b][k];
@@ -124,7 +126,9 @@ namespace Enf.OcsFFT.Core.Audio
                     if (ti > 1.0) ti = 1.0;
                     tiSum += ti;
                 }
-
+                result.BandIndices[b] = tiSum / 14.0;
+                sti += result.BandIndices[b];
+            }
             result.Sti = sti / 7.0;
             return result;
         }
