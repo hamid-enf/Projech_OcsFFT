@@ -70,7 +70,7 @@
                     </StackPanel>
                 </Border>
                 <StackPanel>
-                <StackPanel Orientation="Horizontal">
+                <WrapPanel>
                     <TextBlock Text="Mode:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="ModeCombo" MinWidth="150" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="Rolling (free run)" />
@@ -126,7 +126,7 @@
                         <ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
                     </ComboBox>
                     <Button x:Name="RecordButton" Content="Record…" MinWidth="84" Margin="6,0,0,0" Click="OnRecordDisk" />
-                </StackPanel>
+                </WrapPanel>
 
                     <!-- R67: file actions (moved out of the trigger row) -->
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
@@ -152,10 +152,11 @@
                     <Button x:Name="GoSampleButton" Content="Go" MinWidth="48" Margin="6,0,0,0"
                             Visibility="Collapsed" Click="OnGoSample" />
 
-                    <TextBlock Text="Window = 10 × timebase; grid = 8 × 10 divisions; trigger centred."
-                               VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
+                    <!-- R208 (the small-window polish): the hint moved OUT of the row - a long text inside a horizontal stack never wraps. -->
+                    <TextBlock Text="Window = 10 × timebase; grid = 8 × 10 divisions; trigger centred."
+                       TextWrapping="Wrap" Margin="0,4,0,0" FontSize="11"
+                       Foreground="{DynamicResource Brush.TextDim}" />
                 <!-- Stage 4.4: cursors (A/B time · C/D voltage) -->
                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                     <CheckBox x:Name="CursorsVerticalCheck" Content="Cursors A/B (time)"
@@ -187,10 +188,11 @@
                         <ComboBoxItem Content="Decay: long" />
                         <ComboBoxItem Content="Infinite" />
                     </ComboBox>
-                    <TextBlock x:Name="DisplayHint" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
-                               Text="X-Y plots the Y channel against the X channel (Lissajous). Persistence paints hit counts, phosphor-style."
-                               TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
+                <!-- R208: pulled out of the row (the same wrap trap). -->
+                <TextBlock x:Name="DisplayHint" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="11"
+                   Text="X-Y plots the Y channel against the X channel (Lissajous). Persistence paints hit counts, phosphor-style."
+                   Foreground="{DynamicResource Brush.TextDim}" />
                 <TextBlock x:Name="ConfigHint" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
@@ -853,7 +855,7 @@
                         <ScrollViewer x:Name="TriggerTab" VerticalScrollBarVisibility="Auto"
                                       Margin="6,0,6,6" Visibility="Collapsed">
                             <StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <WrapPanel Margin="0,6,0,0">
                     <TextBlock Text="Trigger:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
                     <ComboBox x:Name="TrigTypeCombo" MinWidth="110" SelectedIndex="0" SelectionChanged="OnTrigTypeChanged"
                               ToolTip="The trigger family. Edge and Window keep their classic engines; every other family rides the unified waveform-rule engine (R152–R170): pulse width, runt, glitch, timeout, nth-edge, rise/fall time and the A-then-B combinations. Settings apply on Run / Single.">
@@ -895,7 +897,7 @@
                     <TextBox x:Name="TrigRejectBox" Width="56" Margin="6,0,0,0" Text="0.05" TextChanged="OnAcquisitionConfigChanged"
                              ToolTip="The coupling reject knob: the hysteresis band in V (Noise reject) or the sustained width in samples (HF reject). Ignored by DC and AC." />
                     <TextBlock x:Name="TrigRejectUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
-                </StackPanel>
+                </WrapPanel>
                 <!-- Stage 4.3: per-type trigger controls (visibility set in code) -->
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                     <StackPanel x:Name="PulseTrigPanel" Orientation="Horizontal" Visibility="Collapsed">

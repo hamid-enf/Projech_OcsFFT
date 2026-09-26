@@ -13,7 +13,7 @@
          The engines are Core (JitterAnalysis.cs), mirror-verified. -->
     <DockPanel>
         <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
-            <StackPanel Orientation="Horizontal">
+            <WrapPanel>
                 <TextBlock Text="Source:" VerticalAlignment="Center" />
                 <ComboBox x:Name="SourceCombo" MinWidth="150" Margin="6,0,0,0" SelectedIndex="0">
                     <ComboBoxItem Content="Demo PRBS (jitter + slew)" />
@@ -40,7 +40,7 @@
                 <Button x:Name="BuildButton" Content="Build" MinWidth="88" Margin="16,0,0,0"
                         Click="OnBuild" IsDefault="True"
                         ToolTip="Slice the waveform into unit intervals and build the eye + the TIE report." />
-            </StackPanel>
+            </WrapPanel>
         </Grid>
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">

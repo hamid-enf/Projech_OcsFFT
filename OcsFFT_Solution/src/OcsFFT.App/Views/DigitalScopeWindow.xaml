@@ -20,7 +20,7 @@
           <!-- GroupBox is a ContentControl: exactly ONE child -> a vertical
                panel that stacks the source row and the trigger row. -->
           <StackPanel>
-            <StackPanel Orientation="Horizontal">
+            <WrapPanel>
                 <TextBlock Text="Pattern:" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <ComboBox x:Name="PatternCombo" MinWidth="190" SelectedIndex="0" SelectionChanged="OnSourceSelectionChanged">
                     <ComboBoxItem Content="Per-line PWM (each line its own f/duty)" />
@@ -54,11 +54,11 @@
                 <TextBlock x:Name="HintText" VerticalAlignment="Center" Margin="16,0,0,0"
                            FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
-            </StackPanel>
+            </WrapPanel>
 
             <!-- Stage 4.3b: digital trigger (None = rolling, Lane edge / Bus
                  pattern = triggered window around the fire) -->
-            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+            <WrapPanel Margin="0,6,0,0">
                 <TextBlock Text="Trigger:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
                 <ComboBox x:Name="TrigModeCombo" MinWidth="104" SelectedIndex="0" SelectionChanged="OnTriggerConfigChanged">
                     <ComboBoxItem Content="None (rolling)" />
@@ -87,7 +87,7 @@
                 <TextBlock Text="hex (16-bit bus); triggered mode shows the window around the fire"
                            VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" />
-            </StackPanel>
+            </WrapPanel>
           </StackPanel>
         </GroupBox>
 

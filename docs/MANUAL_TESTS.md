@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R207 (the automation epoch continues — the mask run-until campaign) — the OVERALL-TEST style
+## Current card — R208 (the small-window polish — the LAST software-side item) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. R208 closes the R184 scan's last open row: the responsive small-window polish. The new informational audit `tools/wrap_audit.py` (NOT a static gate — width estimates are heuristics) found 14 estimated overflow rows; after excluding the 4 host-sized UserControls the real offenders were five windows. Two fix classes: (1) nine dense option rows → **WrapPanel** (the house pattern — the row flows horizontally when wide, wraps when narrow; nothing shrinks); (2) THREE long hint texts TRAPPED inside horizontal rows (the wrap trap: a TextBlock in a horizontal stack gets infinite width and never wraps — one pushed its row ~2100 px) pulled OUT to their own full-width wrapping lines. Final audit: **0 overflowing rows in 29 windows**. No code-behind change, no check change (suite stays 2376).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → **Run self-test…** | `Failed: 0` → "green **2376/0**" (unchanged — a cosmetic round) |
+| 2 | **Logic Analyzer** → drag the window to its MinWidth (960) | the source row (capture options) wraps to two lines instead of clipping; the lane-map hint sits on its OWN line and wraps |
+| 3 | **Oscilloscope** → narrow to MinWidth (1024) → open the Capture options deck | the Mode row and the Trigger row wrap cleanly; the "Window = 10 × timebase…" hint and the Display hint wrap on their own lines |
+| 4 | **Eye/Jitter** (the worst ratio: ~1014 px on a 720 px window) · **Digital Scope** · **Arb Wave Editor** → narrow each | every options row wraps; no control disappears off the right edge |
+
+## Previous card — R207 (the automation epoch continues — the mask run-until campaign) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. R207 couples the R197 one-shot spectrum-mask verdict to the R206 run-until policy (`Core/Automation/MaskRunCampaign`, mirror **13/13** in `tools/mirrors/`, first run): the policy DELEGATES to the R206 engine (never copied), and the campaign adds the production diagnostic — the RECURRING FIRST-FAIL FREQUENCY (ties resolve to the lowest) and the WORST RUN (the most failing bins, the earliest on a tie). Input consistency is refused loudly (a passing run carrying a first-fail, a failing run without one, a zero/negative fail count). UI: the mask panel's **Run until** row — each campaign run is one FRESH acquisition (the demo source draws a new noise seed per run — a production line samples fresh units; a loaded file is static and its verdicts repeat, stated); a mask edit stops the campaign. +8 checks.
 

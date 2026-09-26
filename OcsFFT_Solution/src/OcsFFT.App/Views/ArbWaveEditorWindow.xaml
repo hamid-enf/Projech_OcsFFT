@@ -40,7 +40,7 @@
                     <Button x:Name="SendButton" Content="Send to Signal Lab…" MinWidth="128"
                             Margin="8,0,0,0" IsEnabled="False" Click="OnSendToSignalLab" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <WrapPanel Margin="0,8,0,0">
                     <TextBlock Text="f(t) =" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBox x:Name="ExpressionBox" MinWidth="440">sin(2*pi*1000*t) * exp(-3*t)</TextBox>
                     <Button x:Name="GenerateButton" Content="Generate from expression" MinWidth="150"
@@ -49,7 +49,7 @@
                     <Button Content="Import CSV…" MinWidth="96" Margin="8,0,0,0" Click="OnImportCsv" />
                     <Button x:Name="ExportButton" Content="Export CSV…" MinWidth="96" Margin="8,0,0,0"
                             IsEnabled="False" Click="OnExportCsv" />
-                </StackPanel>
+                </WrapPanel>
                 <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>

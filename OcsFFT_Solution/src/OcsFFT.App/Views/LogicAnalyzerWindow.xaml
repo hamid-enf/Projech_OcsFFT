@@ -18,14 +18,14 @@
         <!-- ======================= Capture ======================= -->
         <!-- R69: collapse the capture options (proportionate: this view's
              options are one deck; the lanes chart owns the window). -->
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="0,0,0,8">
             <Button x:Name="CapturePanelToggle" MinWidth="118" MinHeight="34" Click="OnToggleCapturePanel"
                     Content="&#9881; Capture &#9662;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
                     ToolTip="Show / hide the capture options deck." />
         </StackPanel>
         <GroupBox x:Name="CapturePanel" DockPanel.Dock="Top" Header="{DynamicResource Str.Capture}">
             <StackPanel>
-                <StackPanel Orientation="Horizontal">
+                <WrapPanel>
                     <TextBlock Text="{DynamicResource Str.Source}" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="SourceCombo" MinWidth="120" SelectedIndex="1">
                         <ComboBoxItem Content="Counter 0..1023" />
@@ -70,7 +70,7 @@
                             ToolTip="R180 (L9): save the capture + the decoder setup as one .enfla file — load it back and everything is restored (the .enfsession house style, digital edition)." />
                     <Button x:Name="OpenSessionButton" Content="Open session…" MinWidth="100" Margin="8,0,0,0" Click="OnOpenLaSession"
                             ToolTip="Load a .enfla session — the capture, the lanes, the sample rate and the decoder setup come back (checksum-verified, strict)." />
-                </StackPanel>
+                </WrapPanel>
                 <!-- Pattern trigger (stage 6.5): ten per-lane qualifier combos
                      (X/0/1/↑/↓) are generated in the constructor. The checkbox
                      carries NO handler — it is only read at Capture time. -->
@@ -106,15 +106,16 @@
                     <ComboBox x:Name="DecoderCombo" MinWidth="110" SelectionChanged="OnDecoderChanged" />
                     <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="80" Margin="8,0,0,0" Click="OnDecode"
                             IsEnabled="False" ToolTip="Decode — shortcut: D" />
-                    <TextBlock x:Name="DecodeHint" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}"
-                               Text="Activity = per-lane stats · UART = async serial · I²C/SMBus = SCL lane + SDA +1 · SPI = SCLK + MOSI/MISO/CS +1..3 · I²S = SCK + WS/SD +1/+2 · Manchester = data lane · PS/2 = CLK + DAT +1 · NEC-IR = IR lane · DMX512 = data lane · JTAG = TCK + TMS/TDI/TDO +1..3" />
                 </StackPanel>
+                <!-- R208 (the small-window polish): the lane-map hint moved OUT of the decoder row - a long text inside a horizontal stack never wraps, it pushed the row ~2100 px wide. -->
+                <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11"
+                   Foreground="{DynamicResource Brush.TextDim}"
+                   Text="Activity = per-lane stats · UART = async serial · I²C/SMBus = SCL lane + SDA +1 · SPI = SCLK + MOSI/MISO/CS +1..3 · I²S = SCK + WS/SD +1/+2 · Manchester = data lane · PS/2 = CLK + DAT +1 · NEC-IR = IR lane · DMX512 = data lane · JTAG = TCK + TMS/TDI/TDO +1..3" />
                 <!-- UART options (stage 6.2) — visible only when UART is selected.
                      SelectedIndex is set here for the option combos only: they
                      carry NO handlers, so nothing fires during InitializeComponent
                      (the R59b rule). DecoderCombo's index is set in the ctor. -->
-                <StackPanel x:Name="UartOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                <WrapPanel x:Name="UartOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <TextBlock Text="baud:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBox x:Name="BaudBox" MinWidth="72" Text="9600" VerticalAlignment="Center" />
                     <TextBlock Text="data bits:" VerticalAlignment="Center" Margin="14,0,6,0" />
@@ -137,11 +138,11 @@
                     </ComboBox>
                     <CheckBox x:Name="TxCheck" Content="tx = lane + 1" VerticalAlignment="Center" Margin="14,0,0,0"
                               ToolTip="Also decode the next lane as tx (rx stays the selected lane)." />
-                </StackPanel>
+                </WrapPanel>
                 <!-- SPI options (stage 6.4) — visible only when SPI is selected.
                      No handlers on these combos: nothing fires during
                      InitializeComponent (the R59b rule). -->
-                <StackPanel x:Name="SpiOptionsPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                <WrapPanel x:Name="SpiOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <TextBlock Text="CPOL:" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="CpolCombo" MinWidth="48" SelectedIndex="0">
                         <ComboBoxItem Content="0" />
@@ -159,7 +160,7 @@
                     </ComboBox>
                     <TextBlock Text="SCLK = lane · MOSI = +1 · MISO = +2 · CS = +3" VerticalAlignment="Center"
                                Margin="14,0,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
+                </WrapPanel>
                 <!-- I2S options (R177, decoder wave 2) — visible only when
                      I2S is selected. No handlers on these combos: nothing
                      fires during InitializeComponent (the R59b rule). -->

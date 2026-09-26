@@ -3734,6 +3734,16 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.326 — 2026-09-26 — "the wrap trap — and the software page closes"
+
+**ENF picked the polish round** (the last software item). The audit-first approach: `tools/wrap_audit.py` — an INFORMATIONAL estimator (deliberately not a static gate; width heuristics would make a noisy guard, the 3.317 position) — flagged 14 rows; the 4 UserControls are host-sized (excluded with cause), leaving five windows. Two fix classes: nine dense rows → WrapPanel (the house pattern), and **the round's find — the WRAP TRAP**: a long hint TextBlock inside a horizontal StackPanel gets infinite width and NEVER wraps; the LA's lane-map hint pushed its row ~2100 px. Three trapped hints pulled out to their own wrapping lines. Final audit: 0 overflowing rows in 29 windows. In-round catches: one marker-guess conversion hit the WRONG row (the LA capture-toggle row — reverted, the true Source row converted); the hint-mover double-injected TextWrapping on a block that already had it (XAML duplicate-attribute, caught by the well-formedness parse); one hint missed the injection because its Margin sat on the second line. **Operational: the FOURTH sandbox reset hit mid-round** — the recovery was one fetch+reset, and the uncommitted wrap_audit.py survived as untracked (reset --hard does not touch untracked files — noted for the next time). The suite is untouched: **2376/0 expected**. **With R208 the software side is CLOSED against every scan we have ever run.**
+
+**Next session should**
+1. ENF: rebuild → "green **2376/0**" → the R208 overall card (steps 2-4: narrow the five windows, watch the rows wrap).
+2. Then the map is a CHOICE, not a queue: the decision epoch (licensing/release), the hardware epoch (transports 2.6), or ENF's own deep-debug round.
+
+---
+
 ## Session 3.325 — 2026-09-26 — "the tables-rot class, caught in my own answer"
 
 **R207a confirmed on the machine.** Then ENF approved the "exotic decoders" plan — and the FIRST step of the plan (reading the decoder tree before writing anything) caught the plan itself as STALE: DmxDecoder, JtagDecoder, NecIrDecoder and Ps2Decoder all exist, delivered in R188/R189 on 2026-09-25 with LA demo combos, option boxes and ~91 test references. My "what exactly remains" answer had ridden the R184 scan's open-remainder table (written BEFORE those rounds) instead of the tree — and I had even held the grep evidence in my hands (74 file hits) and dismissed it as noise. The tables-rot class (R184's own name for it, three prior occurrences in the project's docs) bit the assistant this time. Corrected same-round in ROADMAP (the R207 NEXT line had propagated the claim). **The honest software-side remainder is ONE cosmetic item: the responsive small-window polish.** Everything else is the decision epoch (licensing), the hardware epoch (transports 2.6), or ENF's own deferred debug round.
