@@ -3734,6 +3734,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.310 — 2026-09-26 — "the overload set changed under its callers"
+
+**The machine's first R200 build failed at exactly one root** (the familiar cascade: Core failed → the CS0006 metadata storm → Charting missing → the MC3074 namespace storm in every App XAML): CS1501 ×3 — `IdealPoints` takes 3 arguments. The R200 engine cleanup had rewritten the private overload set (3/4-arg → 4/5-arg with the ptsQ output) and left the three public accessors (IdealI/IdealQ/IdealLabels) calling the OLD arity — with a `null` sitting in what used to be an out slot. THE LESSON (a new standing rule): WHEN YOU CHANGE AN OVERLOAD SET, GREP EVERY CALLER BEFORE COMMITTING. The static battery cannot do overload resolution, but a narrow guard now catches the smell: **guard #62 — a null literal is never an out argument** (`out <ident>, null)` — calibrated zero-FP on the whole tree). The fix itself is the three accessors rewritten against the 5-arg overload.
+
+**Battery:** static_checks **62/62** (the new guard included) · census unchanged (+10 → suite **2300** expected).
+
+**Next session should**
+1. ENF: rebuild → "green **2300/0**" → the R200 overall card (steps 2-4).
+
+---
+
 ## Session 3.309 — 2026-09-26 — "the strategy turn: complete the features, trust the master test"
 
 **ENF'S DIRECTIVE (standing, this round forward):** focus on COMPLETING the options and fixing the deficiencies; the deep per-section debugging happens LATER, separately; verification rides the MASTER SELF-TEST plus ONE overall pass — not the granular step-by-step cards. The R194-R196 joint-round cards stay on file for that later round.

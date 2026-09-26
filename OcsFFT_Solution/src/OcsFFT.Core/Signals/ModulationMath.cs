@@ -88,25 +88,34 @@ namespace Enf.OcsFFT.Core.Signals
         /// order: gx*L + gy), unit average power.</summary>
         public static double[] IdealI(int order)
         {
-            double[] ignored;
-            return IdealPoints(order, out ignored, null);
+            double[] ptsI;
+            double[] ptsQ;
+            int[] labels;
+            double[] levels;
+            IdealPoints(order, out ptsI, out ptsQ, out labels, out levels);
+            return ptsI;
         }
 
         /// <summary>The Q coordinates, aligned with IdealI.</summary>
         public static double[] IdealQ(int order)
         {
-            double[] ignored;
-            IdealPoints(order, out ignored, null);
-            return ignored;
+            double[] ptsI;
+            double[] ptsQ;
+            int[] labels;
+            double[] levels;
+            IdealPoints(order, out ptsI, out ptsQ, out labels, out levels);
+            return ptsQ;
         }
 
         /// <summary>The Gray label per grid index (label = gray(gx)*L +
         /// gray(gy)).</summary>
         public static int[] IdealLabels(int order)
         {
+            double[] ptsI;
+            double[] ptsQ;
             int[] labels;
-            double[] ignored;
-            IdealPoints(order, out ignored, out labels);
+            double[] levels;
+            IdealPoints(order, out ptsI, out ptsQ, out labels, out levels);
             return labels;
         }
 

@@ -3658,6 +3658,30 @@ def check_const_via_instance():
 
 
 
+def check_out_argument_never_null():
+    """R200a (the machine catch, CS1501): a null literal is never a
+    valid OUT argument. The ModulationMath cleanup rewrote the
+    IdealPoints overload set and left the accessors calling the old
+    arity - IdealPoints(order, out ignored, null) - where the null sat
+    in an out slot of the old signature. The compiler storm (CS1501
+    roots + the CS0006/MC3074 cascade) traced to three lines. Rule:
+    an argument list containing 'out <ident>' immediately followed by
+    ', null)' is always wrong (a null literal cannot be an out arg -
+    and it usually means the overload set changed under the caller)."""
+    problems = []
+    pattern = re.compile(r"out\s+[A-Za-z_][A-Za-z0-9_]*\s*,\s*null\s*\)")
+    for path in list(iter_files(SOLUTION, (".cs",))):
+        code = read_text(path).decode("utf-8-sig", "replace")
+        masked = _mask_csharp(code)
+        for m in pattern.finditer(masked):
+            line = masked.count("\n", 0, m.start()) + 1
+            problems.append(
+                "%s:%d: a null literal sits right after an out argument - "
+                "a null can never BE an out argument (did an overload set "
+                "change under this caller?)" % (path, line))
+    return problems
+
+
 def check_mean_locals_divided():
     """R196b (the machine catch 2274/1): a local NAMED 'mean' must be
     divided before it is compared. The C# ridge pin compared bestMean
@@ -3759,6 +3783,7 @@ CHECKS = [
     ("a static receiver resolves to a real type (R193a CS0103)", check_static_receivers_resolve),
     ("a const member is never read through an instance (R196a CS0176)", check_const_via_instance),
     ("a mean-named local is divided before it is compared (R196b)", check_mean_locals_divided),
+    ("a null literal is never an out argument (R200a)", check_out_argument_never_null),
 ]
 
 
