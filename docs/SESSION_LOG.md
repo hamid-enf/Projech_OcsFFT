@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.293 — 2026-09-26 — "R192b: the crash hid the real bug — the mirror found it"
+
+**ENF's machine:** 2221/1 — the one failure an UNCAUGHT ArgumentOutOfRangeException: List.set_Item at SelfTestCases.cs:23500, FdWireBits, called from F2's golden build. The count math told the story first: 2221+1 = 2222 counted, 2228 expected → the FD case died at its FIRST FdWireBits call; only F1 (the anchor) ran, the other 7 checks collapsed into the failed case.
+
+**Root 1 (the crash):** FdWireBits's "prepend" — insert tailBits zeros at position 0, then `wire.Bits[k] = stuffed[k]` for k < stuffed.Count. The list had 2×body.Count slots (52), the loop wrote 130. Fix: the FORWARD build (stuffed with phase tags → body with FSBs → tail), Add-only. **Guard #58** ("a cross-list index write carries its size assumption"): a Count-bounded loop that index-writes a different collection, where the target is a BARE-GROWN new List() — its count is invisible at the write site; arrays and capacity-sized lists carry theirs in the declaration; a name ever sized in the file is exempt. Three live calibration rounds: 33 → 7 → **exactly the two crash lines** → 0 post-fix. The v1 false positives were a catalogue of legit idioms (same-bound arrays, Clone-fed fields, same-expression sizing) — worth the two extra rounds.
+
+**Root 2 (the desk catch):** `head = ext ? 34 : 16` — 34 is the FDF index in an extended frame (SOF+ID11+SRR+IDE+ID18+RRS+r1 = 34 bits); **BRS is at 36**. F5 would have garbled the phase split on the next machine run.
+
+**Root 3 (the mirror's catch — the real prize):** the 16th sandbox reset wiped /home/user INCLUDING mirror_r192.py (the repo itself restored from origin in two steps: the specific-branch fetch — the bare `git fetch origin` did not bring the branch this time — then checkout -B FETCH_HEAD). The rebuild ported the twins from the shipped C# and re-anchored to the independent goldens: **the CANalyzer 0x6BD anchor reproduced on the first run**, the census 27×8+141×2 and stuff 14 with it. Two rebuild debug rounds (the feeder compared the run's START instead of its LENGTH; then 13/17) — and the 13/17 failure was a REAL ENGINE BUG the crash had hidden: **TakeInt read its field value from the "last N bits" of the stuffed list — a stuff bit inside the take (the 00 00 00 00 payload, the extended ID) shifted the window: 00 00 decoded as 08 82, 0x1ABCDE as 0x021ABCDE — with the CRC still OK, because the CRC input was right.** R156's classic Destuffer returns the DATA bits separately for exactly this reason; the FD port conflated the CRC-input list with the field-value source. Fixed in both twins (Take returns the data bits; TakeInt accumulates them). Mirror-first, working as designed: the second machine run would have failed F2/F3/F5 on the engine, a round later and one mistrust deeper.
+
+**Battery:** mirror_r192 **17/17** (rebuilt) · static_checks **58/58** (#57 + #58 new) · **2228/0 stands** (no check added or removed — the engine fix makes the existing goldens pass, it does not change them). The BOM lesson again: edit_file dropped CanFdWireDecoder.cs's BOM — swept after every edit-tool write now.
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2228/0**") → the R192 card (steps 2-11). Then batch 3: A6 FIR/IIR + A7 WAV + A8 correlation/coherence. The R191 card (2-12) stays open.
+
+---
+
 ## Session 3.292 — 2026-09-26 — "R192a: five voids indexed — TakeInt was there all along"
 
 **ENF's machine:** the R192 build died in Core — **CS0021 ×5** at CanFdWireDecoder.cs:415/428/436/442/448 (`Cannot apply indexing with [] to an expression of type 'void'`), plus the familiar cascade (CS0006 ×5, MC3074 ×14 — Core dead → Charting unsatisfied → every charting: tag unresolvable) and CS0108 warnings ×2. One root, twenty-one symptoms.

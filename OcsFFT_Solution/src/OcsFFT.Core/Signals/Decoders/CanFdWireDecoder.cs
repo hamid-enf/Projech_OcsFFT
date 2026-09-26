@@ -620,10 +620,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
         }
 
-        private static void Take(Feed feed, List<int> stuffed,
+        /// <summary>Classic destuffing: on a run of 5 identical bits the
+        /// next bit must be their complement (a stuff bit — it joins the
+        /// CRC input but is never part of a field value). Returns the
+        /// DATA bits only: reading the "last N" back out of the stuffed
+        /// list drops the first data bit whenever a stuff bit lands
+        /// inside the take (the R156 Destuffer lesson, re-learned by the
+        /// mirror in R192b).</summary>
+        private static int[] Take(Feed feed, List<int> stuffed,
             ref int stuffCount, ref int run, ref int last, int count,
             string field)
         {
+            var dataBits = new int[count];
             for (int n = 0; n < count; n++)
             {
                 if (run == 5)
@@ -639,6 +647,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 int bit = feed.Pull(field);
                 stuffed.Add(bit);
+                dataBits[n] = bit;
                 if (bit == last)
                 {
                     run++;
@@ -649,17 +658,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     last = bit;
                 }
             }
+            return dataBits;
         }
 
         private static int TakeInt(Feed feed, List<int> stuffed,
             ref int stuffCount, ref int run, ref int last, int count,
             string field)
         {
-            Take(feed, stuffed, ref stuffCount, ref run, ref last, count, field);
+            int[] bits = Take(feed, stuffed, ref stuffCount, ref run,
+                ref last, count, field);
             int value = 0;
-            for (int n = stuffed.Count - count; n < stuffed.Count; n++)
+            for (int n = 0; n < bits.Length; n++)
             {
-                value = (value << 1) | stuffed[n];
+                value = (value << 1) | bits[n];
             }
             return value;
         }

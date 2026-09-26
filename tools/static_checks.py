@@ -3360,6 +3360,91 @@ def check_void_call_indexed():
                            name, code[m.start():m.start() + 30].split("\n")[0]))
     return problems
 
+
+# ---------------------------------------------------------------------------
+# 58. A cross-list index write needs its size EXPRESSED (R192b, the
+#     runtime sibling of #57's CS0021). FdWireBits prepended tailBits
+#     zeros into a list then wrote stuffed.Count entries by index -
+#     List.set_Item threw ArgumentOutOfRangeException on ENF's machine
+#     (no sandbox compiler, and a RANGE bug is invisible to every
+#     syntax check). Rule: a for-loop bounded by X.Count/X.Length that
+#     index-WRITES a different collection Y[var] = ... is fine ONLY
+#     when Y is sized from the same bound in the file (new T[X.Count]
+#     / new List<T>(X.Count)) - the assumption must be written down.
+#     Same-collection writes (Y == X) and bounds with arithmetic in
+#     them are out of scope (narrow, calibrated).
+def check_cross_list_index_writes():
+    """R192b (the runtime sibling of #57's CS0021): a BARE-GROWN list
+    (new List<T>() with no capacity) that is index-WRITTEN by a loop
+    bounded by a DIFFERENT collection's Count crashed on ENF's machine
+    (ArgumentOutOfRangeException at List.set_Item) - FdWireBits grew
+    wire.Bits by Insert(0, ...) tailBits times, then wrote
+    stuffed.Count entries into it. A bare list's count is invisible at
+    the write site, so the index is unproven; arrays (new T[expr]) and
+    capacity-sized lists carry their size in the declaration and are
+    out of scope. Writes bounded by the target's OWN Count are fine."""
+    bare = re.compile(
+        r"([A-Za-z_]\w*)\s*=\s*new\s+List\s*<[^>()+]*>\s*\(\s*\)")
+    loop = re.compile(
+        r"for\s*\(\s*(?:int\s+)?(\w+)\s*=\s*0\s*;\s*\1\s*<\s*"
+        r"([A-Za-z_]\w*(?:\.\w+)*)\.(?:Count|Length)\s*;")
+    write = re.compile(
+        r"([A-Za-z_]\w*(?:\.\w+)*)\s*\[\s*(\w+)\s*\]\s*=(?!=)")
+    problems = []
+    for path in iter_files(SOLUTION, (".cs",)):
+        code = read_text(path).decode("utf-8-sig")
+        stripped = _strip_keep_positions(code)
+        baregrown = set(bare.findall(stripped))
+        if not baregrown:
+            continue
+        # a name that is EVER sized (new T[...] / new List<T>(cap)) in
+        # this file is not exclusively bare-grown - its index-writes are
+        # usually the sized declarations (the 'words' lesson: one file,
+        # many words, most of them arrays)
+        sized_array = re.compile(
+            r"([A-Za-z_]\w*)\s*=\s*new\s+[\w.\[\]<>, ]+?\[[^\]]+\]")
+        sized_list = re.compile(
+            r"([A-Za-z_]\w*)\s*=\s*new\s+List\s*<[^>()+]*>\s*\([^()]+\)")
+        baregrown -= set(sized_array.findall(stripped))
+        baregrown -= set(sized_list.findall(stripped))
+        if not baregrown:
+            continue
+        for m in loop.finditer(stripped):
+            var, coll = m.group(1), m.group(2)
+            brace = stripped.find("{", m.end() - 1)
+            if brace < 0:
+                continue
+            depth = 0
+            j = brace
+            while j < len(stripped):
+                if stripped[j] == "{":
+                    depth += 1
+                elif stripped[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            body = stripped[brace:j + 1]
+            for w in write.finditer(body):
+                target, wvar = w.group(1), w.group(2)
+                if wvar != var:
+                    continue
+                if target.split(".")[-1] not in baregrown:
+                    continue          # sized or array: out of scope
+                if target == coll or target.split(".")[-1] == coll.split(".")[-1]:
+                    continue          # bounded by the target's own count
+                problems.append(
+                    "%s:%d: %s[%s] is index-written inside a loop bounded "
+                    "by %s.Count - but %s is a bare-grown new List() whose "
+                    "count is invisible here; size it from the bound or "
+                    "build it forward (R192b ArgumentOutOfRangeException)"
+                    % (os.path.relpath(path, SOLUTION),
+                       code.count("\n", 0, brace + w.start()) + 1,
+                       target, var, coll,
+                       target.split(".")[-1]))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -3419,6 +3504,7 @@ CHECKS = [
 
     ("the instrument catalogue pin matches the shipped catalogue (R191b)", check_catalogue_pin_sync),
     ("a void-returning call is never indexed (R192a CS0021)", check_void_call_indexed),
+    ("a cross-list index write carries its size assumption (R192b)", check_cross_list_index_writes),
 ]
 
 

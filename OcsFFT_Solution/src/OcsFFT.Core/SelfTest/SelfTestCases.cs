@@ -23450,7 +23450,9 @@ steps:
             var positions = new List<int>();
             var fieldAt = new List<int>();
             List<int> stuffed = FdStuff(fields, positions, fieldAt);
-            int head = ext ? 34 : 16;
+            // the BRS field index: std = 16 (SOF+ID11+RRS+IDE+FDF+res),
+            // ext = 36 (34 header bits, then FDF+res)
+            int head = ext ? 36 : 16;
             int idxBrs = fieldAt[head];
             var wire = new FdWire();
             wire.StuffCount = positions.Count;
@@ -23478,6 +23480,15 @@ steps:
             var body = new List<int>();
             body.AddRange(countBits);
             body.AddRange(crcBits);
+            // the wire, built FORWARD (the R192b lesson: a bare-grown
+            // list is never index-written): the stuffed SOF..data with
+            // the phase switch after BRS, then the count+CRC body with
+            // its fixed stuff bits, then the fixed tail.
+            for (int k = 0; k < stuffed.Count; k++)
+            {
+                wire.Bits.Add(stuffed[k]);
+                wire.DataPhase.Add(brs && k > idxBrs);
+            }
             for (int i = 0; i < body.Count; i++)
             {
                 wire.Bits.Add(body[i]);
@@ -23487,18 +23498,6 @@ steps:
                     wire.Bits.Add(1 - body[i]);       // the fixed stuff bit
                     wire.DataPhase.Add(brs);
                 }
-            }
-            // prepend the stuffed SOF..data with the phase tags
-            int tailBits = wire.Bits.Count;
-            for (int i = 0; i < tailBits; i++)
-            {
-                wire.Bits.Insert(0, 0);
-                wire.DataPhase.Insert(0, false);
-            }
-            for (int k = 0; k < stuffed.Count; k++)
-            {
-                wire.Bits[k] = stuffed[k];
-                wire.DataPhase[k] = brs && k > idxBrs;
             }
             wire.DataBits = stuffed.Count;
             // the fixed tail: delimiter, ACK, delimiter, EOF
