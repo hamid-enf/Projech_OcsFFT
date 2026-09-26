@@ -26761,4 +26761,188 @@ steps:
             }
         }
     }
+
+    // R206 (the automation epoch's first piece): the run-until
+    // campaign engine. The pins are mirror_r206.py's verbatim (16/16
+    // green before this class existed, tools/mirrors/) - the four
+    // stop policies (every parameter meaningful everywhere), the
+    // streak reset, the goal-beats-budget order, the mode-specific
+    // budget tails, the status line, and the finished guard (a late
+    // verdict would corrupt a finished campaign's stats).
+    internal static class RunUntilTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The run-until campaign engine (R206)");
+
+            // PassCount: T T F T -> stops on run 4
+            var c1 = new RunUntilCampaign(
+                new RunUntilConfig(RunUntilMode.PassCount, 3, 10));
+            bool s1 = false;
+            foreach (bool v in new bool[4] { true, true, false, true })
+            {
+                s1 = c1.Record(v);
+            }
+            SelfTest.Check(
+                s1 && c1.RunsTotal == 4 && c1.Passes == 3 && c1.Fails == 1
+                && c1.Reason == "goal met: 3 passing runs.",
+                "PassCount: stops when the run TOTAL passes reach N "
+                + "(T T F T -> run 4)");
+
+            // FailCount N=1: the first failing run
+            var c2 = new RunUntilCampaign(
+                new RunUntilConfig(RunUntilMode.FailCount, 1, 10));
+            bool s2 = false;
+            foreach (bool v in new bool[3] { true, true, false })
+            {
+                s2 = c2.Record(v);
+            }
+            SelfTest.Check(
+                s2 && c2.RunsTotal == 3 && c2.Reason
+                == "goal met: 1 failing run.",
+                "FailCount N=1: the first failing run stops the campaign");
+
+            // ConsecutivePass with a reset: T T F T T T -> runs 4-6
+            var c3 = new RunUntilCampaign(
+                new RunUntilConfig(RunUntilMode.ConsecutivePass, 3, 10));
+            bool s3 = false;
+            foreach (bool v in new bool[6] { true, true, false, true,
+                true, true })
+            {
+                s3 = c3.Record(v);
+            }
+            SelfTest.Check(
+                s3 && c3.RunsTotal == 6 && c3.Reason
+                == "goal met: 3 consecutive passes (runs 4-6).",
+                "ConsecutivePass: the opposite verdict RESETS the streak "
+                + "(T T F T T T -> runs 4-6)");
+
+            // the goal beats the budget
+            var c4 = new RunUntilCampaign(
+                new RunUntilConfig(RunUntilMode.ConsecutivePass, 3, 3));
+            bool s4 = false;
+            foreach (bool v in new bool[3] { true, true, true })
+            {
+                s4 = c4.Record(v);
+            }
+            SelfTest.Check(
+                s4 && c4.Reason.StartsWith("goal met:",
+                    StringComparison.Ordinal),
+                "the GOAL beats the BUDGET when both complete on the "
+                + "same run");
+
+            // the budget tails, in each mode's own units
+            var c5 = new RunUntilCampaign(
+                new RunUntilConfig(RunUntilMode.ConsecutiveFail, 3, 5));
+            foreach (bool v in new bool[5] { true, false, true, false,
+                true })
+            {
+                c5.Record(v);
+            }
+            var c6 = new RunUntilCampaign(
+                new RunUntilConfig(RunUntilMode.PassCount, 5, 5));
+            foreach (bool v in new bool[5] { true, true, false, true,
+                false })
+            {
+                c6.Record(v);
+            }
+            var c7 = new RunUntilCampaign(
+                new RunUntilConfig(RunUntilMode.FailCount, 3, 4));
+            foreach (bool v in new bool[4] { true, false, true, true })
+            {
+                c7.Record(v);
+            }
+            var c8 = new RunUntilCampaign(
+                new RunUntilConfig(RunUntilMode.ConsecutivePass, 4, 6));
+            foreach (bool v in new bool[6] { true, true, true, false,
+                true, true })
+            {
+                c8.Record(v);
+            }
+            SelfTest.Check(
+                c5.Reason == "budget reached: 5 runs - the goal unmet "
+                + "(best fail streak 1 of 3)."
+                && c6.Reason == "budget reached: 5 runs - the goal unmet "
+                + "(3 of 5 passes)."
+                && c7.Reason == "budget reached: 4 runs - the goal unmet "
+                + "(1 of 3 fails)."
+                && c8.Reason == "budget reached: 6 runs - the goal unmet "
+                + "(best streak 3 of 4).",
+                "the budget tails name the miss in each mode's own units");
+
+            // the status line, mid-campaign and stopped
+            var c9 = new RunUntilCampaign(
+                new RunUntilConfig(RunUntilMode.ConsecutivePass, 4, 10));
+            foreach (bool v in new bool[4] { true, true, false, true })
+            {
+                c9.Record(v);
+            }
+            SelfTest.Check(
+                c9.StatusLine()
+                == "run 4 \u00b7 3 pass \u00b7 1 fail \u00b7 streak 1 "
+                + "pass \u00b7 running",
+                "the status line mid-campaign (T T F T - the F broke the "
+                + "streak, the current streak is the last run alone)");
+            var c10 = new RunUntilCampaign(
+                new RunUntilConfig(RunUntilMode.ConsecutivePass, 3, 10));
+            foreach (bool v in new bool[3] { true, true, true })
+            {
+                c10.Record(v);
+            }
+            SelfTest.Check(
+                c10.StatusLine()
+                == "run 3 \u00b7 3 pass \u00b7 0 fail \u00b7 streak 3 "
+                + "pass \u00b7 stopped",
+                "the status line stopped");
+
+            // the finished guard
+            bool guard = Refuses(delegate { c10.Record(true); },
+                "The campaign is finished - no more verdicts.");
+
+            // the config refusals
+            bool r1 = Refuses(delegate { new RunUntilCampaign(null); },
+                "The campaign configuration must not be null.");
+            bool r2 = Refuses(delegate
+            {
+                new RunUntilConfig((RunUntilMode)4, 1, 1);
+            },
+                "The run-until mode is not one of the four.")
+                && Refuses(delegate
+            {
+                new RunUntilConfig((RunUntilMode)(-1), 1, 1);
+            },
+                "The run-until mode is not one of the four.");
+            bool r3 = Refuses(delegate
+            {
+                new RunUntilConfig(RunUntilMode.PassCount, 0, 5);
+            },
+                "The target must be at least one run.");
+            bool r4 = Refuses(delegate
+            {
+                new RunUntilConfig(RunUntilMode.PassCount, 3, 0);
+            },
+                "The run budget must be at least one run.");
+            bool r5 = Refuses(delegate
+            {
+                new RunUntilConfig(RunUntilMode.PassCount, 5, 3);
+            },
+                "The run budget must be at least the target.");
+            SelfTest.Check(guard && r1 && r2 && r3 && r4 && r5,
+                "the finished guard and the five config refusals, "
+                + "message-exact");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
 }

@@ -30,6 +30,35 @@
                     ToolTip="Write the self-contained HTML report of the last run (opens offline in any browser)." />
         </StackPanel>
 
+        <!-- R206 (the automation epoch's first piece): the RUN-UNTIL
+             campaign — the production-line loop over sequence verdicts
+             (the SoundCheck "run until pass" face). The engine is pure
+             policy (Core/Automation/RunUntil): it judges verdicts, it
+             never owns an acquisition. The GOAL beats the BUDGET; a
+             verdict after the stop is refused. -->
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <TextBlock Text="Run until:" VerticalAlignment="Center" />
+            <ComboBox x:Name="RunUntilCombo" MinWidth="240" Margin="6,0,0,0" SelectedIndex="0" VerticalAlignment="Center"
+                      ToolTip="The stop policy over the sequence verdicts. Single run = the classic one-shot; every other entry loops the sequence until the goal or the budget.">
+                <ComboBoxItem Content="Single run (no campaign)" />
+                <ComboBoxItem Content="Stop on the first FAIL" />
+                <ComboBoxItem Content="Stop on the first PASS" />
+                <ComboBoxItem Content="Until N consecutive passes" />
+                <ComboBoxItem Content="Until N consecutive fails" />
+                <ComboBoxItem Content="Until N total passes" />
+                <ComboBoxItem Content="Until N total fails" />
+            </ComboBox>
+            <TextBlock Text="N:" Margin="12,0,6,0" VerticalAlignment="Center"
+                       ToolTip="The goal target (the streak/count modes)." />
+            <TextBox x:Name="RunUntilNBox" MinWidth="44" Text="3" VerticalAlignment="Center" />
+            <TextBlock Text="max runs:" Margin="12,0,6,0" VerticalAlignment="Center"
+                       ToolTip="The hard budget of every mode — a streak hunt cannot run forever (must sit at or above N)." />
+            <TextBox x:Name="RunUntilBudgetBox" MinWidth="52" Text="10" VerticalAlignment="Center" />
+            <TextBlock x:Name="CampaignText" Margin="12,0,0,0" VerticalAlignment="Center"
+                       FontFamily="Consolas" FontSize="11"
+                       Foreground="{DynamicResource Brush.TextDim}" Text="" />
+        </WrapPanel>
+
         <!-- ======================= Status line ======================= -->
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
                    Text="The editor is preloaded with the sine-check example — press Run ▶ (or Ctrl+Enter)." />

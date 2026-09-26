@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R205 (the B9 continuation — the PSK/APSK families) — the OVERALL-TEST style
+## Current card — R206 (the automation epoch opens — the run-until campaign) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. R206 opens the automation epoch with the production-line RUN-UNTIL policy (`Core/Automation/RunUntil`, mirror **16/16** in `tools/mirrors/` before any C#): the SoundCheck "run until pass" face. The engine is PURE POLICY — it judges verdicts, it never owns an acquisition (the R197 honesty rule answered). Four modes, every parameter meaningful everywhere: PassCount / FailCount (total N) and ConsecutivePass / ConsecutiveFail (N in a row, reset by the opposite verdict), with the hard budget MaxRuns in every mode — the GOAL beats the BUDGET when both complete on the same run, and a verdict after the stop is refused (a late verdict would corrupt a finished campaign's stats). +8 checks.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → **Run self-test…** | `Failed: 0` → "green **2368/0**" (8 new run-until checks) |
+| 2 | **View** → **Test Sequences…** → the preloaded sine-check example → **Run until = Single run** → **Run ▶** | the classic one-shot path unchanged — one run, PASS |
+| 3 | **Run until = Stop on the first FAIL** · max runs 10 → **Run ▶** | the button turns **Stop ■** · the campaign loops (the example passes every time — stop it with **Stop ■** after 2-3 runs) · status `run N · N pass · 0 fail · streak N pass · running — stopped by the operator.` |
+| 4 | Edit the example's assert to fail (`limit: 1.0`) → **Run until = Until 2 consecutive passes** · N 2 · max runs 10 → Run | stops at once: `run 1 · 0 pass · 1 fail · streak 1 fail · stopped — goal met: 2 consecutive…`? no — the FAIL breaks the pass streak → the campaign runs to the budget: `budget reached: 10 runs — the goal unmet (best streak 0 of 2).` · restore the example after |
+
+## Previous card — R205 (the B9 continuation — the PSK/APSK families) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. R205 extends the modulation analyzer with the PSK and APSK families beside the R200 square-QAM engine (`Core/Signals/PskApskMath`, mirror **19/19** in `tools/mirrors/` before any C#): the same quality contract — unit average power, EVM rms referenced to 1.0, MER against the received power, Gray-label reference-aided BER, nearest-point decisions. M-PSK (2..32): the unit circle with a FULL cyclic Gray. APSK (16 = 4+12, 32 = 4+12+16): the DVB-S2-style rings, the ratio γ exact under the unit-power scaling, per-ring Gray labels with ONE seam on the 12-rings (stated — a 12-cycle is impossible in the 4-bit hypercube; the DVB bit table is a later epoch). THE ROUND'S OWN CATCH: five PIN bugs were caught by the mirror before any C# existed (float equality, a float-fragile tie construction — the ideal points carry 1-ulp trig residues —, a diagonal-not-adjacent flip, a wrong MER algebra, a hand-XOR slip); the engine never changed once. +14 checks.
 

@@ -3734,6 +3734,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.322 — 2026-09-26 — "the engine is pure policy — it judges verdicts"
+
+**R205 confirmed green on the machine (2360/0)** → the automation epoch opens: the run-until campaign engine. The design cut: FOUR modes only (pass/fail × total/consecutive), because a fifth "fixed budget" mode would leave N meaningless (the R202 no-op lesson held) — the budget is MaxRuns, a field of EVERY mode. The goal beats the budget when both complete on the same run; the budget tail names the miss in the mode's own units; a verdict after the stop is refused. **The mirror caught three TEST-author bugs again** (a scenario the engine's own validation forbids — budget 4 < target 5; a hand-miscounted current streak — in T T F T the F breaks the T T, so the CURRENT streak is 1; an unfinished guard scenario left mid-thought) — the engine never changed once. The UI integration lesson: the Run button doubles as the STOP request between runs, and a running sequence is never aborted mid-flight — the verdict of a half-run is no verdict. Also in-round: the first big-block python patch of the day missed its anchor (the file was left untouched — atomic per-step writes saved us); the edit went through edit_file's fuzzy match instead, and the BOM sweep caught the strip.
+
+**Battery:** mirror_r206 **16/16** · static_checks **62/62** · census **+8** exactly → expected **2368/0**.
+
+**Next session should**
+1. ENF: rebuild → "green **2368/0**" → the R206 overall card (steps 2-4).
+2. Then the automation epoch's continuations (the mask run-until coupling) or the transports epoch — ENF's call.
+
+---
+
 ## Session 3.321 — 2026-09-26 — "five pin bugs, zero engine bugs"
 
 **R204 confirmed green on the machine (2346/0)** → the B9 continuation: the PSK/APSK families. The engine is the R200 contract carried to the ring constellations (unit average power, EVM/MER, Gray reference-aided BER), and the design's find is the LABELING: the 4- and 16-point rings carry a full cyclic Gray (gray(2^k−1) = 2^(k−1) — adjacent AND wraparound differ one bit), the 12-point rings carry the twelve remaining 4-bit values in Gray-run order with EXACTLY ONE seam — a 12-cycle is impossible in the 4-bit hypercube, and the seam is STATED, not hidden. **The round's honesty lesson: the mirror caught FIVE pin bugs before any C# existed** — float equality on trig coordinates, a float-fragile tie construction (the ideal points carry 1-ulp trig residues — cos(π/2) = 6.1e-17 — so an exact float tie on the decision boundary is NOT constructible, and pinning the residue's sign would be platform-fragile; the tie-to-lowest rule stays stated in the contract, pinned where coordinates are exact, in the QAM mirror), a diagonal-not-adjacent flip (m3→m1 is TWO bits), a wrong MER algebra (MER rides the RECEIVED power: MER + EVMdB = 20log10(1+δ), not 20log10(1+δ)), and a hand-XOR slip (3^1 = 2 is ONE bit — the one-position rotation costs exactly 1 bit per symbol, the cyclic Gray property live). The engine never changed once — that is what the mirror is FOR.

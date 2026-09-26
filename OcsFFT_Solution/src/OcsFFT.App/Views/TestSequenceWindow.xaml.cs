@@ -27,6 +27,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class TestSequenceWindow : Window
     {
         private SequenceReport _lastReport;
+        private bool _campaignStopRequested;
 
         // the preloaded example — the mirrored R120 golden: vpp = 6.6 exact
         // on the coherent 1 kHz tone @ 100 kHz, 101 in-mask samples, plus
@@ -127,6 +128,51 @@ steps:
 
         private async void OnRun(object sender, RoutedEventArgs e)
         {
+            // R206: the run-until campaign — Single run keeps the classic
+            // one-shot path; every other combo entry loops the sequence
+            // until the goal or the budget. The button doubles as the
+            // STOP request between runs (a running sequence is never
+            // aborted mid-flight — the verdict of a half-run is no
+            // verdict).
+            int policy = RunUntilCombo != null
+                ? Math.Max(0, RunUntilCombo.SelectedIndex) : 0;
+            RunUntilConfig config = null;
+            if (policy > 0)
+            {
+                int n;
+                int budget;
+                if (!int.TryParse(RunUntilNBox != null
+                        ? RunUntilNBox.Text.Trim() : "",
+                        NumberStyles.Integer, CultureInfo.InvariantCulture,
+                        out n)
+                    || !int.TryParse(RunUntilBudgetBox != null
+                        ? RunUntilBudgetBox.Text.Trim() : "",
+                        NumberStyles.Integer, CultureInfo.InvariantCulture,
+                        out budget))
+                {
+                    SetStatus("INVALID — the campaign target and budget "
+                        + "must be integers.", FailBrush);
+                    return;
+                }
+                try
+                {
+                    RunUntilMode mode = policy == 1
+                        ? RunUntilMode.FailCount
+                        : policy == 2 ? RunUntilMode.PassCount
+                        : policy == 3 ? RunUntilMode.ConsecutivePass
+                        : policy == 4 ? RunUntilMode.ConsecutiveFail
+                        : policy == 5 ? RunUntilMode.PassCount
+                        : RunUntilMode.FailCount;
+                    config = new RunUntilConfig(mode,
+                        policy <= 2 ? 1 : n, budget);
+                }
+                catch (ArgumentException ex)
+                {
+                    SetStatus("INVALID — " + ex.Message, FailBrush);
+                    return;
+                }
+            }
+
             TestSequence sequence;
             try
             {
@@ -142,28 +188,80 @@ steps:
             // honestly. The run is off the UI thread — an expect WAITS
             // (up to its timeout) and must never freeze the app.
             ISequenceWire wire = SequenceWireHost.TryCreate();
-            RunButton.IsEnabled = false;
+            var campaign = config != null
+                ? new RunUntilCampaign(config) : null;
+            _campaignStopRequested = false;
+            RunButton.Content = config != null ? "Stop ■" : "Run ▶";
+            if (campaign != null)
+            {
+                RunButton.Click -= OnRun;
+                RunButton.Click += OnCampaignStopRequest;
+            }
             try
             {
-                _lastReport = await Task.Run(delegate { return sequence.Run(wire); });
+                if (campaign == null)
+                {
+                    RunButton.IsEnabled = false;
+                    _lastReport = await Task.Run(delegate
+                        { return sequence.Run(wire); });
+                }
+                else
+                {
+                    while (true)
+                    {
+                        SequenceReport one = await Task.Run(delegate
+                            { return sequence.Run(wire); });
+                        _lastReport = one;
+                        RenderResults(one);
+                        bool stopped = campaign.Record(one.Passed);
+                        CampaignText.Text = campaign.StatusLine();
+                        if (stopped || _campaignStopRequested)
+                        {
+                            break;
+                        }
+                    }
+                }
             }
             finally
             {
+                RunButton.Content = "Run ▶";
                 RunButton.IsEnabled = true;
+                if (campaign != null)
+                {
+                    RunButton.Click -= OnCampaignStopRequest;
+                    RunButton.Click += OnRun;
+                }
             }
             RenderResults(_lastReport);
             SaveReportButton.IsEnabled = true;
-            if (_lastReport.GeneratedReports.Count > 0)
+            string tail;
+            if (campaign != null)
             {
-                SetStatus("Run complete — the report step also captured "
+                tail = campaign.StatusLine() + " — "
+                    + (campaign.Reason.Length > 0 ? campaign.Reason
+                        : "stopped by the operator.");
+                CampaignText.Text = campaign.StatusLine();
+            }
+            else if (_lastReport.GeneratedReports.Count > 0)
+            {
+                tail = "Run complete — the report step also captured "
                     + _lastReport.GeneratedReports.Count + " in-memory snapshot(s); "
-                    + "Save HTML report… writes the FULL run.", VerdictBrush(_lastReport));
+                    + "Save HTML report… writes the FULL run.";
             }
             else
             {
-                SetStatus("Run complete — " + _lastReport.Steps.Count + " step(s).",
-                    VerdictBrush(_lastReport));
+                tail = "Run complete — " + _lastReport.Steps.Count + " step(s).";
             }
+            SetStatus(tail, VerdictBrush(_lastReport));
+        }
+
+        // The STOP request between campaign runs (the button keeps its
+        // click while a campaign loops; a running sequence is never
+        // aborted mid-flight — the verdict of a half-run is no verdict).
+        private void OnCampaignStopRequest(object sender,
+            RoutedEventArgs e)
+        {
+            _campaignStopRequested = true;
         }
 
         private void OnSaveReport(object sender, RoutedEventArgs e)
