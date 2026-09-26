@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.328 — 2026-09-26 — "grep is not depth — the four-row correction"
+
+**ENF challenged the scan:** «فقط همین هاست؟ اگر پیاده کنم دیگه تمومه؟ کامل بررسی کردی؟ عمیق؟» — for both axes: the options we LACK (practical, complete) and the options we HAVE (the fine details). The honest admission: R209 verified EXISTENCE by grep; it did not read depth — and the challenge was warranted.
+
+**The depth pass (code-read):** every major "have" engine's header + contract + public API read — MathEngine/ExpressionEvaluator (a DEEP equation editor: 22 functions, channels, in-formula filters + envelopes), MeasurementSuite (threshold-parameterized), DeepMeasure (per-cycle), JitterDecomposition (spectral half only, DDJ honestly unseparated), SpectrumMarkers (delta/table/prominence), EmcAnalysis (CISPR QP + channel power/OBW/ACPR), DistortionMetrics (THD+N/SINAD/SFDR/IMD), CanDatabase/Decoder, Motor/OrderWaterfall, Audio×5 (D50/C50/C80, full IEC STI, coherent lock-in stepped THD, A/C/Z weighting, T/S free-air), FRA/Impedance, ModulationMath/PskApsk (QAM-Gray any order, EVM/MER/BER, CCDF), TriggerCombo/Advanced (7 trigger families as stateful streams), MaskLibrary (parametric generation + run stats), HistoryStore, exports (VCD IEEE-1364, MAT-L5 scipy-twin), SCPI, DMM.
+
+**THE FIND — four R209 rows were wrong, BOTH directions (grep matched refusal messages and missed whole files):** (1) DBC multiplexing is REFUSED ("multiplexed signals are not supported", CanDatabase.cs:175) — a real gap, now on the list; (2) LIN/Modbus/Manchester/1-Wire/I²S/SMBus decoders EXIST — 16 families, not 15 with those as gaps; (3) SINAD/SFDR/IMD shipped in R195; (4) channel power/OBW/ACPR shipped in R162. R209 corrected in place with an addendum note; the class lesson: **grep proves a word exists, not a behavior — read the engine or say unverified.**
+
+**The breadth pass 2 (12 new sources, 6 categories R209 never opened):** NI/DIAdem (curve fitting, import DataPlugins, batch — we lack all three), Dewesoft X (rotor balancing, combustion P-V, sound power/intensity, psophometer, SENT), battery/solar (dQ/dV, capacity fade, DCIR, coulombic efficiency, EIS, PV I-V fill-factor — a whole coherent domain), VNA software (Smith chart, group delay, Touchstone I/O, time-domain gating/de-embedding, TDR — a "VNA-data face" on our FRA stack), power quality EN 50160 (sag/swell/interruption/transient events, flicker Pst/Plt, TDD/K-factor — rides EventDatabase), REW as the audio benchmark (ESS, Leq, min-phase/excess, T/S added-mass — the exact depth rows).
+
+**Deliverable:** `docs/research/DEPTH_AUDIT_R209.md` — corrections table + 14 per-domain depth tables + 6 new categories + §5 "what done means": the three clusters (A) + ~40 enumerable depth rows (B) + the tail (C) + the grown Tier B menu (D). **The answer to "تمومه؟": NO — but the remainder is now completely enumerated; nothing suggests a fifth hidden cluster.** ROADMAP R209 entry amended with R209b; suite untouched, **2376/0** stands.
+
+**Next session should**
+1. ENF's call, now fed by both documents: the R209/R209b queue (R210 = power-device pack first), licensing, or transports 2.6 — plus the owed R208 card on the machine.
+
+---
+
 ## Session 3.327 — 2026-09-26 — "the scan that trusted the tree — and the three clusters"
 
 **ENF's new order:** a precise, fundamental market scan of top products in the engineering sciences — every capability workable from analog+digital DATA — extract features, list have/lack, "so we see what we don't have." The deliverable is the new map's foundation.

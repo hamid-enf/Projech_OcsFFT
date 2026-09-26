@@ -1,6 +1,8 @@
 # COMPETITOR_SCAN_R209 — the fresh market scan (the new map's foundation)
 
 > **خلاصه (فارسی):** اسکن تازهٔ بازار پس از بسته‌شدن صفحهٔ نرم‌افزاری (R208، درخت `666634f`، سوئیت ۲۳۷۶). ۱۱ دستهٔ محصول برتر بررسی شد؛ فیچرها استخراج و با درخت ریپو (نه حافظه) تطبیق داده شد. **نتیجهٔ اصلی:** دامنه‌های اسکوپ/FFT/LA/صوت/توان‌آنالوگ/اتوماسیون ما در تراز یا جلوتر از میانگین بازارند؛ گپ‌های واقعیِ نرم‌افزاری در سه خوشه متمرکزند: **(۱) الکترونیک قدرت** (تلفات کلیدزنی · SOA · دابل‌پالس · منحنی B-H)، **(۲) ماشین‌های الکتریکی و نگهداشت پیش‌بینانه** (MCSA با فرکانس‌های خطا · پاکت Hilbert)، **(۳) لایه‌های بالاتر CAN** (ISO-TP · UDS · J1939 · OBD-II) — به‌علاوهٔ متد Farina در صوت و ابزارهای ریز (curve tracer · lock-in · فاز-نویز · bathtub). صف پیشنهادی R209+ در §5.
+>
+> **اصلاحیهٔ عمق (همان روز، پس از چالش ENF):** چهار ردیف این سند در هر دو جهت غلط بود و اصلاح شد (DBC multiplexing در واقع **رد می‌شود**؛ دکدرهای LIN/Modbus/Manchester/1-Wire/I²S/SMBus **موجودند**؛ SINAD/IMD/SFDR و channel-power/OBW/ACPR **داریم**). ممیزی عمیقِ موتورها (خواندن کد، نه نام) + شش دستهٔ بازار جدید (NI/DIAdem · Dewesoft · باتری/خورشیدی · VNA · کیفیت توان · REW) در **`DEPTH_AUDIT_R209.md`** — پاسخ کامل به «دیگه تمومه؟» آنجاست (§5).
 
 ## 1. Scope & method
 
@@ -10,7 +12,7 @@
 
 ## 2. Where we stand (the "have" inventory, verified)
 
-~150 Core engine files, 31 instrument windows, 2376 self-test checks, 62 static guards. Domains shipped: scope (full trigger zoo incl. zone/window/runt/pulse/glitch/serial-decode triggers, segmented, history, persistence, math channels + reference traces, DeepMeasure, cursors math) · FFT (masks + zone verdicts + campaign, EMC/CISPR pre-compliance, presets IP3/SNR/−3dB, spectrum EDITOR, markers, STFT spectrogram + Morlet CWT scalogram) · LA (15 protocol decoders incl. CAN FD, DBC with **multiplexed signals**, JTAG/PS2/NEC/DMX, pattern triggers, decode-trigger, protocol search, sessions) · audio (octave/RTA, room acoustics Schroeder, stepped distortion, **STI**, **Thiele-Small**, **Rub&Buzz**, WAV) · RF/baseband (QAM/PSK/APSK EVM/MER/BER/CCDF, eye + **jitter decomposition**) · power (1φ/3φ, Clarke/**Park DQ0 + phasor** ✓ verified, compliance IEC 61000, efficiency, IoT profiler, rainflow) · motor (order waterfall **with tacho** ✓, PWM analysis) · FRA/Bode · impedance/LCR · correlation/**coherence**/cepstrum · filters FIR/IIR designer + envelope presets · automation (YAML ATE + HTML reports, SCPI engine, Python/C# scripting, **run-until campaigns**) · measurement suite (histograms/trends/logging) · session/export containers (.enfsession/.enfcap/VCD/MAT/CSV/HTML).
+~150 Core engine files, 31 instrument windows, 2376 self-test checks, 62 static guards. *(Corrected by the depth pass — see `DEPTH_AUDIT_R209.md` §2; four rows below were wrong in both directions.)* Domains shipped: scope (full trigger zoo incl. zone/window/runt/pulse/glitch/serial-decode triggers, segmented, history, persistence, math channels + reference traces, DeepMeasure, cursors math) · FFT (masks + zone verdicts + campaign, EMC/CISPR pre-compliance **with QP/average detectors, channel power, OBW, ACPR**, presets IP3/SNR/−3dB, spectrum EDITOR, markers **delta/table/prominence**, STFT spectrogram + Morlet CWT scalogram, **THD+N/SINAD/SFDR/IMD**) · LA (**16 decoder families** incl. CAN FD, **LIN, Modbus, Manchester, 1-Wire, I²S, SMBus**, JTAG/PS2/NEC/DMX; DBC import — **multiplexing refused today**; pattern triggers, decode-trigger, protocol search, sessions) · audio (octave/RTA + **A/C/Z weighting**, room acoustics Schroeder **EDT/T30/C50/C80/D50**, stepped distortion, **STI (full IEC 60268-16)**, **Thiele-Small**, **Rub&Buzz**, WAV) · RF/baseband (QAM/PSK/APSK **EVM/MER/BER**/CCDF, eye + **jitter decomposition**) · power (1φ/3φ, Clarke/**Park DQ0 + phasor** ✓ verified, compliance IEC 61000, efficiency, IoT profiler, rainflow) · motor (order waterfall **with tacho** ✓, PWM analysis) · FRA/Bode · impedance/LCR · correlation/**coherence**/cepstrum · filters FIR/IIR designer + envelope presets · automation (YAML ATE + HTML reports, SCPI engine, Python/C# scripting, **run-until campaigns**) · measurement suite (histograms/trends/logging, **threshold-parameterized**, overshoot/preshoot/delay/phase) · session/export containers (.enfsession/.enfcap/VCD/MAT/CSV/HTML).
 
 ## 3. Category scans
 
@@ -37,9 +39,9 @@ Sources: picotech.com datasheets (3405A/3000E/5000-series), gsasindia.com, digil
 |---|---|
 | 40+ free decoders incl. **FlexRay** | 🟡 15 decoders; FlexRay + SWD + USB-PD + MIDI + HDMI-CEC + HD44780 = the long tail (Tier B) |
 | DeepMeasure on every cycle | ✅ have |
-| Mask auto-generation from a known-good capture (tolerance) | 🟡 have masks + libraries; **mask-from-waveform auto-generation = small gap** (nice fit for our campaign work) |
-| Math channels incl. **derivative/integral/freq/min/max/average** | 🟡 pointwise math + filter presets have; **derivative/integral as math channels = small gap** |
-| Spectrum auto-measurements **THD+N, SINAD, IMD, SNR** | 🟡 have THD/SNR/DistortionMetrics; **SINAD + IMD (two-tone) = gap** |
+| Mask auto-generation from a known-good capture (tolerance) | 🟡 parametric from-shape generation + run statistics shipped (MaskLibrary, R194); **generation from a captured golden unit = small gap** |
+| Math channels incl. **derivative/integral/freq/min/max/average** | ✅ equation editor is deep (channels, filters, envelopes in-formula — MathEngine/ExpressionEvaluator); **only derivative/integral/frequency built-ins = gap** |
+| Spectrum auto-measurements **THD+N, SINAD, IMD, SNR** | ✅ **have** (DistortionMetrics, R195: THD+N/SINAD/SFDR/CCIF two-tone IMD) — corrected by the depth pass |
 | Waveform buffer playback/overlay | ✅ have (History) |
 | **Curve tracer** (WaveForms) | ❌ **lack** — V-I curves from 2 channels, natural for us |
 | **Lock-in amplifier** view (WaveForms) | ❌ **lack** — coherent demodulation; our lock-in math in R201/R204 is 90% of it |
@@ -91,7 +93,7 @@ Sources: savvycan.com, csselectronics.com, kvaser.com, github.com/isecwire/canbu
 
 | Their feature | Ours |
 |---|---|
-| CAN FD decode, DBC signal decode (incl. multiplexing ✓, Intel/Motorola) | ✅ have (verified) |
+| CAN FD decode, DBC signal decode (incl. multiplexing ✓, Intel/Motorola) | ✅ decode itself verified — **but multiplexing (M/m) is REFUSED today** (CanDatabase honest refusal; corrected by the depth pass — a real gap) |
 | DBC signal graphing over time + annotated value tables | 🟡 have CAN window + DBC; **signal-vs-time plotting = small gap** |
 | **ISO-TP reassembly (multi-frame)** | ❌ **lack** |
 | **UDS service/DID/NRC decode** | ❌ **lack** |
@@ -107,7 +109,7 @@ Sources: Farina AES 108 (2000) via researchgate; umu.diva-portal.se thesis; ioa.
 |---|---|
 | Stepped-sine THD vs f/level, STI, T/S, Rub&Buzz, RT60, octave | ✅ have (R201-R204) |
 | **Exponential sine sweep (ESS) + inverse-filter deconvolution: linear IR separated from per-order harmonic-distortion IRs** | ❌ **lack — the modern audio lab's core method** (our FFT engine is the whole ingredient list) |
-| IMD / two-tone, SINAD | ❌ lack (same as §3.2) |
+| IMD / two-tone, SINAD | ✅ have (DistortionMetrics R195 — SINAD/SFDR/CCIF IMD; corrected by the depth pass) |
 | Polar/directivity plots (Klippel) | Tier B (needs a turntable or many captures; plot-side doable) |
 
 ### 3.8 Vibration / NVH — Dewesoft, Vibration Research ObserVIEW
@@ -154,16 +156,16 @@ Sources: segger.com, analog.com, mathworks.com/nav.
 2. **Double-pulse test (WBG-DPT) analysis** — Eon/Eoff extraction, reverse-recovery trr/Qrr, Qg. The WBG-era workflow; Tek sells it as its own option.
 3. **MCSA diagnostics** — fault-frequency library (broken-rotor-bar f₁±2sf₁, eccentricity, stator negative-sequence) + sideband markers + severity bands over a captured motor current; rides our FFT + slip + Park.
 4. **Hilbert envelope + envelope spectrum** — one engine serving bearing diagnostics (BPFO/BPFI/BSF/FTF), AM demod, and MATLAB-parity `envelope()`. Verified absent; unlocks §3.5/§3.8/§3.9 at once.
-5. **CAN higher layers** — ISO-TP reassembly → UDS decode → J1939 PGN/SPN → OBD-II PIDs, stacked on the existing CAN FD wire decoder (the Saleae/SavvyCAN parity wave).
+5. **CAN higher layers** — **DBC multiplexing (M/m) — today refused** → ISO-TP reassembly → UDS decode → J1939 PGN/SPN → OBD-II PIDs, stacked on the existing CAN FD wire decoder (the Saleae/SavvyCAN parity wave).
 6. **Farina ESS measurement** — exponential sweep synthesis + inverse filter + deconvolution, linear IR + per-order distortion IRs; the modern audio/acoustics lab method (and it upgrades our room-acoustics acquisition story).
 7. **B-H curve / core analysis** — V and ∫I → hysteresis loop, saturation, core loss estimate (LeCroy PAS parity).
 8. **Jitter completion** — BER bathtub + phase-noise dBc/Hz view + DDJ-vs-bit (we already have the decomposition; these are the EZJIT-Complete views).
 9. **Orbit plot + run-up Bode/Nyquist** — 2-channel orbit; order-phase Bode + Nichols/Nyquist views from both run-up and FRA data (three products want the same plot).
 10. **Robotics/IMU face** — Allan variance, roll/pitch integration + drift, heading preview, quadrature-encoder decode (A/B/Z → angle/speed).
-11. **Small-but-real lab items** — curve tracer view · lock-in amplifier view · SINAD + two-tone IMD · Welch PSD spectrum mode · derivative/integral math channels · mask auto-generation from a known-good capture · findpeaks-with-prominence.
+11. **Small-but-real lab items** — curve tracer view · lock-in amplifier view · Welch PSD spectrum mode · derivative/integral/frequency math built-ins · mask generation from a captured golden unit · findpeaks-with-prominence · **curve fitting (poly/LS — no engine today)** · **import format library (MAT-read, PCAP, TDMS, HDF5, Touchstone)**. *(SINAD/IMD removed from this row by the depth pass — we ship it.)*
 
 ### Tier B — appetite / niche (real math, ranked by user value)
-SRS shock spectrum · FDS (Basquin/Miner on our rainflow) · modal hammer FRF packaging · torsional vibration · ISO 2631 weighting · tacho-less order extraction · DBC signal graphing + CAN bus-load/ErrorFrame view · decoder long tail (SWD, FlexRay, USB-PD, MIDI, HDMI-CEC, HD44780, BI-C) · HLA-style user-Python decoder extension framework · EMD/VMD/HHT, synchrosqueezing, Wigner-Ville, multitaper, Lomb-Scargle · SG/detrend filters · trace-file (SystemView-style) timeline viewer · ROS bag import · polar directivity plot · PAM3 · IEEE-519 limit table · polygon/multi-zone boolean trigger.
+SRS shock spectrum · FDS (Basquin/Miner on our rainflow) · modal hammer FRF packaging · torsional vibration · ISO 2631 weighting · tacho-less order extraction · DBC signal graphing + CAN bus-load/ErrorFrame view · decoder long tail (**SWD, USB, Ethernet, I3C, SD/MMC, MIDI, HDMI-CEC, HD44780, FlexRay, SENT** — LIN/Modbus/Manchester/1-Wire/I²S/SMBus already shipped, corrected by the depth pass) · HLA-style user-Python decoder extension framework · EMD/VMD/HHT, synchrosqueezing, Wigner-Ville, multitaper, Lomb-Scargle · SG/detrend filters · trace-file (SystemView-style) timeline viewer · ROS bag import · polar directivity plot · PAM3 · IEEE-519 limit table · polygon/multi-zone boolean trigger. **Added by the depth pass:** battery cycling analytics (capacity fade, DCIR, dQ/dV, coulombic efficiency) · PV I-V curves · VNA-data face (Smith chart, group delay, Touchstone I/O, gating, TDR) · PQ events + flicker Pst/Plt · rotor balancing · combustion P-V · sound power/intensity · psophometer · curve fitting · batch-over-files · buffer overlay view · Bessel/Chebyshev filters · report template designer.
 
 ### Tier C — hardware/transport-bound (the map must name them, the scan does not chase them)
 Real instrument links (transports 2.6 — THE boundary; Serial+Loopback today) · real-time/gap-free rates · RF/SA hardware features · automotive Ethernet PHY · USB/PCIe compliance fixtures · video/GPS sync · multilingual UI · plugin marketplace · cloud/remote.
