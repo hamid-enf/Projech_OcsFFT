@@ -3734,6 +3734,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.305 — 2026-09-26 — "the workspace died and the axes learned to speak"
+
+**First, the operational incident:** between sessions the sandbox was re-provisioned from scratch (the working tree came back as the four archives) AND the remote `arena/…` branch was gone from GitHub — no PR, main untouched. Recovery: the pushed commits still lived as DANGLING objects server-side; the REST commit endpoint accepts an ABBREVIATED SHA, so `a7560ee` resolved to its full SHA, `git fetch origin <full-sha>` pulled the entire history back, and the branch push re-secured it. LESSONS: (1) push every round — an unpushed session would have died with the sandbox; (2) the abbreviated-SHA commit endpoint is the recovery door when a branch vanishes; (3) the user's own clone carries the branch too (they had just built 2282/0 from it).
+
+**Then the real work — ENF's joint-round verdict, verbatim in spirit:** the Filter Designer and Correlation charts are barely controllable; EVERY chart must be X/Y-controllable like the oscilloscope; the axes carry no units; near-zero values print a bare "0"; the standard prefixes (m µ n k M G) must ride everything; the FRA/impedance X axes show raw log10 decades; control rows cram into one line. The diagnosis found THREE roots: (1) no formatter — axes used SciChart's default label text; (2) the XAML default `AutoRange="Always"` fought every wheel zoom — THE ZOOM SPRANG BACK, which is exactly "controlling it is very hard"; (3) the analysis windows never got the ZoomToolbar the scope windows have.
+
+**The fix (wave 1, the four line-chart analysis windows):** `Core/Units/EngineeringFormat` (mirror_r198 34/34 — the mirror caught two of its author's own inconsistencies before any C#: the tick-prefix spacing and a unit lost in the exponent fallback) · the Charting `EngineeringLabelProvider` (Plain / Si / **LogDecade** — 10^log10(f) then SI, so the Bode X reads HERTZ with zero data change) · `SimpleLineChart.SetAxisStyle` (titled axes) + `AutoStickyZoom` (first input owns the view, double-click fits, opt-in so the scope is untouched) · the ZoomToolbar overlaid on all four windows · WrapPanel headers. +8 checks; expected **2290/0**.
+
+**Wave 2 queued:** Scalogram (heatmap), Eye/Jitter, the Measurement Suite trend, Dashboard/PowerProfiler/MixedSignal, and a full audit of every remaining axis.
+
+**Battery:** mirror_r198 **34/34** · static_checks **61/61** · census **+8** exactly.
+
+**Next session should**
+1. ENF: rebuild → "green **2290/0**" → the R198 card (steps 2-6).
+2. Then wave 2 of the chart epoch + the joint round's open cards (R191-R196).
+
+---
+
 ## Session 3.304 — 2026-09-26 — "the joint round opens: the Stop that never flipped back"
 
 **The joint manual round is open:** R191 card green (2-12, all goldens verbatim) → R192 in progress — and it caught its first real bug, exactly what the round exists for: **the DMM logger's Stop.** `OnDmmLogToggle`'s start branch set the button to "Stop" and disabled the path/cap boxes, but `StopDmmLogger` never restored them. The logger WAS stopped (timer halted, file closed, the status line honest) yet the button still said "Stop" — and the next click on it took the START branch (`IsStarted` now false): the logger silently RESTARTED and truncated the CSV. To the operator: "stop doesn't stop it." Every other Start/Stop toggle in the app carries its reset (DigitalScope/PatternOut → "Run", SignalLab → "Play") — the logger was the odd one out; the fix is the three missing lines in `StopDmmLogger` (restore "Start", re-enable the boxes). Pure UI wiring — the engine (`DiskLogger`) and its mirror-pinned messages untouched; mirror_r192 unaffected; +0 checks.

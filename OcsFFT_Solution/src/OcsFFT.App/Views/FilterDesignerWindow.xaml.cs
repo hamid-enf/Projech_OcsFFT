@@ -14,6 +14,7 @@ using System.Windows.Controls;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -32,6 +33,12 @@ namespace Enf.OcsFFT.App.Views
                 + "the sum-normalized windowed sinc (the HP by spectral "
                 + "inversion); the biquads are the RBJ cookbook (Q 0.7071 = "
                 + "the Butterworth corner, −3.01 dB at fc).";
+            // R198: titled axes + SI ticks, zoom that sticks, the scope's
+            // navigation toolbar — the chart-epoch wiring
+            ResponseChart.SetAxisStyle("Frequency (Hz)", "Magnitude (dB)",
+                AxisTickStyle.Si, AxisTickStyle.Plain);
+            ResponseChart.AutoStickyZoom = true;
+            ResponseZoomBar.Target = ResponseChart;
         }
 
         private void OnCompute(object sender, RoutedEventArgs e)
@@ -81,6 +88,7 @@ namespace Enf.OcsFFT.App.Views
                     : BiquadDesign.MagnitudeDb(biquad, fs, f);
             }
             ResponseChart.SetParametricData(0, _freqs, _magDb);
+            ResponseChart.ZoomExtents();   // R198: every design refits both axes
             double dc = firTaps != null
                 ? FirDesign.MagnitudeDb(firTaps, fs, 0.0)
                 : BiquadDesign.MagnitudeDb(biquad, fs, 0.0);

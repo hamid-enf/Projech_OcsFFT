@@ -22,6 +22,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core.Ui;
 using SciChart.Charting;
+using SciChart.Charting.ChartModifiers;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
@@ -58,6 +59,9 @@ namespace Enf.OcsFFT.Charting.Views
             // R66: navigation wiring (axis echo detection + overview input)
             // and the 4 Hz overview refresh (region/envelope/minimap).
             WireNavigation();
+            // R198: the sticky-zoom input taps (opt-in, see AutoStickyZoom)
+            Chart.PreviewMouseWheel += OnStickyWheel;
+            Chart.PreviewMouseLeftButtonDown += OnStickyLeftDown;
             // R84 (stage 7.6): touch PINCH — two fingers drive the time axis.
             Chart.IsManipulationEnabled = true;
             Chart.ManipulationDelta += OnChartPinch;
@@ -430,6 +434,75 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (max <= min) throw new ArgumentOutOfRangeException("max");
             ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
+        }
+
+        // ------------------------------------------------------------------
+        // R198 (the chart epoch, wave 1): TITLED AXES + SI TICKS + ZOOM
+        // THAT STICKS. The analysis windows' complaint, three roots:
+        //   * the axes carried no units and no prefixes (near-zero
+        //     values printed a bare "0") — SetAxisStyle titles the
+        //     axes and routes the ticks through the mirror-pinned
+        //     EngineeringFormat (Si/Plain/LogDecade styles);
+        //   * the XAML default AutoRange="Always" fought every wheel
+        //     zoom (the zoom sprang back — "controlling it is very
+        //     hard") — AutoStickyZoom turns auto-range OFF the moment
+        //     the user takes the view (wheel or rubber band), and adds
+        //     double-click-to-fit (ZoomExtentsModifier);
+        //   * the scope windows had the ZoomToolbar, the analysis
+        //     windows did not — the windows now overlay it.
+        // Opt-in on purpose: the scope's live windowing and the FFT
+        // analyzer keep today's behavior untouched.
+        // ------------------------------------------------------------------
+        private bool _autoStickyZoom;
+        private bool _zoomExtentsWired;
+
+        /// <summary>Title the axes and pick each axis's tick style
+        /// (Plain = dB/deg/samples, Si = decade prefixes, LogDecade =
+        /// the axis data is log10(x) and the tick shows 10^x in SI).
+        /// Pass null to leave a title untouched.</summary>
+        public void SetAxisStyle(string xTitle, string yTitle,
+            AxisTickStyle xTicks, AxisTickStyle yTicks)
+        {
+            var xa = (NumericAxis)Chart.XAxis;
+            var ya = (NumericAxis)Chart.YAxis;
+            if (xTitle != null) xa.Title = xTitle;
+            if (yTitle != null) ya.Title = yTitle;
+            xa.LabelProvider = new EngineeringLabelProvider(xTicks);
+            ya.LabelProvider = new EngineeringLabelProvider(yTicks);
+        }
+
+        /// <summary>When true, the first user zoom input (wheel,
+        /// rubber band) switches both axes off AutoRange so the view
+        /// STICKS, and double-click fits all data again. Default
+        /// false — the live scope behavior is unchanged.</summary>
+        public bool AutoStickyZoom
+        {
+            get { return _autoStickyZoom; }
+            set
+            {
+                _autoStickyZoom = value;
+                if (value && !_zoomExtentsWired)
+                {
+                    _zoomExtentsWired = true;
+                    var group = Chart.ChartModifier as ModifierGroup;
+                    if (group != null)
+                    {
+                        // double-click = fit (the scope's other affordance)
+                        group.ChildModifiers.Add(new ZoomExtentsModifier());
+                    }
+                }
+            }
+        }
+
+        private void OnStickyWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (_autoStickyZoom) SetAxisAutoRange(false, false);
+        }
+
+        private void OnStickyLeftDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            // the rubber band starts with a press: the view is the user's now
+            if (_autoStickyZoom) SetAxisAutoRange(false, false);
         }
 
         // ------------------------------------------------------------------

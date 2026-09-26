@@ -13,7 +13,20 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R197 (batch 7 — Tier B: the spectrum mask + the room-acoustics metrics)
+## Current card — R198 (the chart epoch, wave 1 — units on every axis + zoom that sticks)
+
+Prereq: none. ENF's joint-round verdict on the scan-harvest windows: the charts were barely controllable, the axes carried NO units, near-zero values printed a bare "0", and the FRA/impedance X axes showed the raw log10 decades ("2..4"). Wave 1 fixes the four line-chart analysis windows at the root: `Core/Units/EngineeringFormat` (mirror_r198.py 34/34 before any C# — SI prefixes p..T, honest exponent fallback beyond, trimmed decimals), the Charting `EngineeringLabelProvider` (Si / Plain / **LogDecade** — the tick raises 10^log10(f) then formats in SI, so the Bode X axis reads **100 Hz .. 10 kHz** with zero data change), titled axes, `AutoStickyZoom` (the XAML default `AutoRange="Always"` fought every wheel zoom — the zoom sprang back; now the first user input owns the view, double-click fits again), and the scope's ZoomToolbar overlaid on every chart. Wave 2 (Scalogram heatmap, Eye/Jitter, the trend, Dashboard, remaining windows) follows.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2290/0**" (8 new checks — the engineering formatter) |
+| 2 | **View** → **Filter Designer — windowed FIR · RBJ biquads…** → **Compute response** | The X axis is TITLED "Frequency (Hz)" with SI ticks (`0`, `5 k`, `10 k`, `15 k`, `20 k`); the Y axis "Magnitude (dB)" plain ticks; **mouse-wheel zoom now STICKS** (zoom into the cutoff — it stays), **double-click = fit again**; the scope's navigation toolbar sits top-right (pan ◀ ▶, zoom − ＋, **fit**); narrow the window — the design row WRAPS to a second line instead of clipping |
+| 3 | Zoom deep into the −6 dB corner (wheel) → drag with the left button (rubber band) → press **fit** | The rubber band zooms a box; fit restores the full sweep; nothing springs back mid-gesture |
+| 4 | **View** → **Correlation — cross-corr · coherence · cepstrum…** → **Compute** (all three views) | Cross-correlation: X "Lag (samples)" plain, Y "Correlation (normalized)"; Coherence: X "Frequency (Hz)" SI ticks (`5 k`, `10 k`…), Y "Coherence"; Cepstrum: X "Quefrency (samples)". The toolbar rides the chart; wheel zoom sticks; every Compute refits |
+| 5 | **View** → **FRA / Bode — gain · phase…** → **Run sweep** | BOTH X axes now read in HERTZ — `100`, `1 k`, `10 k` under the title "Frequency (Hz)" (the LogDecade relabel) — NOT the old bare `2..4` decades (supersedes the R191 card's step-3 wording); Y "Gain (dB)" / "Phase (deg)"; zoom sticks; toolbars on both charts |
+| 6 | **View** → **Impedance — \|Z\| · phase · LCR…** → **Run sweep** | Same: X reads `100`, `1 k`, `10 k` Hz; Y "\|Z\| (dBΩ)" / "Phase (deg)"; the resonance dip stays findable under zoom (supersedes the R196 card's log10 wording) |
+
+## Previous card — R197 (batch 7 — Tier B: the spectrum mask + the room-acoustics metrics)
 
 Prereq: none — everything is demo-driven. Batch 7: B3 the spectrum mask on the analyzer (the R119 semantics one domain over — frequency segments, dB bounds, the R194 sigma-quality run stats) + B6 the Schroeder room-acoustics metrics (RT60/EDT/D/C50/D/C80 off impulse responses). 7 new engine checks; mirror_r197.py ran 7/7 before any C# existed (two in-round lessons: the judged-count arithmetic and the truncated-exponential last-sample cliff that fakes a −35 dB crossing).
 

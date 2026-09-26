@@ -13,7 +13,9 @@
          MATH FUNCTIONS. -->
     <DockPanel>
         <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
-            <StackPanel Orientation="Horizontal">
+            <!-- R198: WrapPanel — the six design controls no longer force a
+                 window-wide single row; they flow when the window narrows -->
+            <WrapPanel>
                 <TextBlock Text="design:" VerticalAlignment="Center" />
                 <ComboBox x:Name="ModeCombo" MinWidth="150" Margin="6,0,0,0" SelectedIndex="0"
                           ToolTip="The design: a windowed-sinc FIR (sum-normalized, the HP by spectral inversion) or an RBJ biquad (a0-normalized).">
@@ -43,10 +45,10 @@
                 <TextBlock Text="Q:" Margin="8,0,6,0" VerticalAlignment="Center" />
                 <TextBox x:Name="QBox" MinWidth="48" Text="0.7071" VerticalAlignment="Center"
                          ToolTip="The biquad Q (the IIR designs only; 0.7071 is the Butterworth corner)." />
-            </StackPanel>
+            </WrapPanel>
         </Grid>
         <Grid DockPanel.Dock="Top" Margin="10,4,10,4">
-            <StackPanel Orientation="Horizontal">
+            <WrapPanel>
                 <Button x:Name="ComputeButton" Content="Compute response" MinWidth="120"
                         Click="OnCompute" IsDefault="True"
                         ToolTip="Design the filter and evaluate |H| at 257 points from DC to the Nyquist rate." />
@@ -56,7 +58,7 @@
                 <TextBlock x:Name="SummaryText" Margin="14,0,0,0" VerticalAlignment="Center"
                            FontFamily="Consolas" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" Text="no design yet" />
-            </StackPanel>
+            </WrapPanel>
         </Grid>
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">
@@ -76,6 +78,10 @@
                 <TextBlock Text="|H| (dB) vs f (Hz)" Margin="0,0,0,4"
                            Foreground="{DynamicResource Brush.TextDim}" />
                 <charting:SimpleLineChart x:Name="ResponseChart" Grid.Row="1" MinHeight="160" />
+                <!-- R198: the scope's navigation toolbar — pan, zoom, fit -->
+                <charting:ZoomToolbar x:Name="ResponseZoomBar" Grid.Row="1"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top"
+                                      Margin="0,8,8,0" />
             </Grid>
             <GroupBox Grid.Row="1" Margin="0,8,0,0"
                       Header="The design — response anchors + the math formula">

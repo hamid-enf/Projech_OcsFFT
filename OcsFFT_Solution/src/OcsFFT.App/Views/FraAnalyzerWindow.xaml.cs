@@ -14,6 +14,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -39,6 +40,17 @@ namespace Enf.OcsFFT.App.Views
                 + "The gain and phase are fitted per step (a 3-parameter sine "
                 + "fit on both sides); the RC corner at fc = 1 kHz reads about "
                 + "−3.01 dB / −45°.";
+            // R198: the log-frequency axes read in HERTZ now (the tick
+            // raises 10^log10(f) then formats in SI) — not the bare
+            // 2..4 decades; zoom sticks; the scope's toolbar rides both
+            GainChart.SetAxisStyle("Frequency (Hz)", "Gain (dB)",
+                AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            PhaseChart.SetAxisStyle("Frequency (Hz)", "Phase (deg)",
+                AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            GainChart.AutoStickyZoom = true;
+            PhaseChart.AutoStickyZoom = true;
+            GainZoomBar.Target = GainChart;
+            PhaseZoomBar.Target = PhaseChart;
         }
 
         private void OnRunSweep(object sender, RoutedEventArgs e)
@@ -80,6 +92,8 @@ namespace Enf.OcsFFT.App.Views
             }
             GainChart.SetParametricData(0, xs, gain);
             PhaseChart.SetParametricData(0, xs, phase);
+            GainChart.ZoomExtents();    // R198: every sweep refits
+            PhaseChart.ZoomExtents();
             SweepText.Text = count.ToString(CultureInfo.InvariantCulture)
                 + " steps · fs 200 kHz · 6 cycles per step · " + DutName(dut);
             HintText.Text = "Sweep done — " + count.ToString(CultureInfo.InvariantCulture)

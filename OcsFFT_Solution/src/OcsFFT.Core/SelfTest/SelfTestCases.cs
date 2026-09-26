@@ -19,6 +19,7 @@ using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Audio;
+using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Core.StaticIo;
 using Enf.OcsFFT.Core.Can;
 using Enf.OcsFFT.Core.Education;
@@ -25592,4 +25593,68 @@ steps:
             }
         }
     }
+    // R198 (the chart epoch, wave 1): the engineering-unit formatter.
+    // The pins are mirror_r198.py's 34 verbatim (34/34 green before
+    // this class existed) - the SI walk, the honest specials, the
+    // beyond-table exponent fallback, and the plain dB/deg/sample
+    // ticks the log-axis windows need.
+    internal static class EngineeringFormatTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The engineering unit formatter (R198)");
+
+            SelfTest.Check(
+                EngineeringFormat.Format(1234.0, "Hz") == "1.234 kHz"
+                && EngineeringFormat.Format(2.4e6, "Hz") == "2.4 MHz"
+                && EngineeringFormat.Format(5.0e9, "Hz") == "5 GHz"
+                && EngineeringFormat.Format(7.0e-12, "F") == "7 pF"
+                && EngineeringFormat.Format(12340.0, "Hz") == "12.34 kHz",
+                "the SI walk up: every prefix above unity");
+            SelfTest.Check(
+                EngineeringFormat.Format(0.5, "V") == "500 mV"
+                && EngineeringFormat.Format(1.5e-7, "s") == "150 ns"
+                && EngineeringFormat.Format(-0.0025, "V") == "-2.5 mV"
+                && EngineeringFormat.Format(999.9, "Hz") == "999.9 Hz",
+                "the SI walk down (and the stay below the seam)");
+            SelfTest.Check(
+                EngineeringFormat.Format(0.0, "V") == "0 V"
+                && EngineeringFormat.Format(86.5, "%") == "86.5 %",
+                "zero carries the unit; percent stays in its own decade");
+            SelfTest.Check(
+                EngineeringFormat.Format(double.NaN, "s") == "NaN",
+                "the specials print bare (NaN) - a label never throws");
+            SelfTest.Check(
+                EngineeringFormat.Format(double.PositiveInfinity, "s") == "\u221E"
+                && EngineeringFormat.Format(double.NegativeInfinity, "s") == "-\u221E",
+                "the infinities print the honest glyph");
+            SelfTest.Check(
+                EngineeringFormat.Format(1e-13, "F") == "1e-13 F"
+                && EngineeringFormat.Format(3e15, "Hz") == "3e15 Hz",
+                "beyond the pinned table the exponent form - no invented prefix");
+            SelfTest.Check(
+                EngineeringFormat.Tick(0.0, true) == "0"
+                && EngineeringFormat.Tick(1000.0, true) == "1 k"
+                && EngineeringFormat.Tick(1234.0, true) == "1.234 k"
+                && EngineeringFormat.Tick(999.9, true) == "999.9"
+                && EngineeringFormat.Tick(0.0001, true) == "100 \u00B5"
+                && EngineeringFormat.Tick(24000000.0, true) == "24 M"
+                && EngineeringFormat.Tick(-0.0025, true) == "-2.5 m"
+                && EngineeringFormat.Tick(0.1, true) == "100 m"
+                && EngineeringFormat.Tick(2.0, true) == "2"
+                && EngineeringFormat.Tick(1e16, true) == "1e16"
+                && EngineeringFormat.Tick(2.5e-13, true) == "2.5e-13",
+                "the SI ticks: scaled number + prefix, no unit (the title carries it)");
+            SelfTest.Check(
+                EngineeringFormat.Tick(0.0, false) == "0"
+                && EngineeringFormat.Tick(-6.021, false) == "-6.021"
+                && EngineeringFormat.Tick(44.104, false) == "44.104"
+                && EngineeringFormat.Tick(3.0, false) == "3"
+                && EngineeringFormat.Tick(-0.043, false) == "-0.043"
+                && EngineeringFormat.Tick(2.0, false) == "2"
+                && EngineeringFormat.Tick(-512.0, false) == "-512",
+                "the plain ticks: dB, degrees, samples - trimmed, never a bare 0 for a small value");
+        }
+    }
+
 }

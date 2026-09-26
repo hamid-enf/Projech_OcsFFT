@@ -15,6 +15,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -36,6 +37,16 @@ namespace Enf.OcsFFT.App.Views
                 + "pick; a real measurement needs a real reference resistor — the "
                 + "engine's FromVI half carries the per-bin V/I division a "
                 + "two-channel capture feeds.";
+            // R198: the log-frequency axes read in HERTZ (LogDecade ticks),
+            // zoom sticks, the scope's toolbar rides both charts
+            MagnitudeChart.SetAxisStyle("Frequency (Hz)", "|Z| (dBΩ)",
+                AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            PhaseChart.SetAxisStyle("Frequency (Hz)", "Phase (deg)",
+                AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            MagnitudeChart.AutoStickyZoom = true;
+            PhaseChart.AutoStickyZoom = true;
+            MagnitudeZoomBar.Target = MagnitudeChart;
+            PhaseZoomBar.Target = PhaseChart;
         }
 
         private void OnRunSweep(object sender, RoutedEventArgs e)
@@ -77,6 +88,8 @@ namespace Enf.OcsFFT.App.Views
             }
             MagnitudeChart.SetParametricData(0, xs, mag);
             PhaseChart.SetParametricData(0, xs, phase);
+            MagnitudeChart.ZoomExtents();   // R198: every sweep refits
+            PhaseChart.ZoomExtents();
             string note = Steps.ToString(CultureInfo.InvariantCulture)
                 + " log steps · 100 Hz .. 20 kHz · " + DutName(dut);
             if (dut == 3)

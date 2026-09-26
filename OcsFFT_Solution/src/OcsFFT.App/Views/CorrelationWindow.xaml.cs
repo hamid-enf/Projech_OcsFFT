@@ -16,6 +16,7 @@ using System.Windows.Controls;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -35,6 +36,10 @@ namespace Enf.OcsFFT.App.Views
                 + "copy peaks at lag +17 with the value exactly 1; the "
                 + "echo pair's cepstrum peaks at quefrency 40; a signal "
                 + "with itself reads coherence exactly 1 at every bin.";
+            // R198: zoom that sticks + the scope's navigation toolbar (the
+            // axis style rides every Compute — it follows the view)
+            CorrChart.AutoStickyZoom = true;
+            CorrZoomBar.Target = CorrChart;
         }
 
         private void OnCompute(object sender, RoutedEventArgs e)
@@ -57,6 +62,9 @@ namespace Enf.OcsFFT.App.Views
                     }
                     _ys = r.Values;
                     ChartTitle.Text = "Cross-correlation (normalized) vs lag";
+                    CorrChart.SetAxisStyle("Lag (samples)",
+                        "Correlation (normalized)",
+                        AxisTickStyle.Plain, AxisTickStyle.Plain);
                     _xCsvHeader = "lag,value";
                     int peak = 0;
                     for (int i = 1; i < r.Values.Length; i++)
@@ -76,6 +84,8 @@ namespace Enf.OcsFFT.App.Views
                     _xs = c.FrequenciesHz;
                     _ys = c.Values;
                     ChartTitle.Text = "Coherence (0..1) vs f (Hz)";
+                    CorrChart.SetAxisStyle("Frequency (Hz)", "Coherence",
+                        AxisTickStyle.Si, AxisTickStyle.Plain);
                     _xCsvHeader = "freq_hz,coherence";
                     double mean = 0;
                     for (int i = 0; i < c.Values.Length; i++)
@@ -102,6 +112,9 @@ namespace Enf.OcsFFT.App.Views
                         _ys[i] = c[i];
                     }
                     ChartTitle.Text = "Real cepstrum vs quefrency (samples)";
+                    CorrChart.SetAxisStyle("Quefrency (samples)",
+                        "Cepstrum magnitude",
+                        AxisTickStyle.Plain, AxisTickStyle.Plain);
                     _xCsvHeader = "quefrency,value";
                     int peak = 8;
                     for (int q = 9; q < shown; q++)
@@ -119,6 +132,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             CorrChart.SetParametricData(0, _xs, _ys);
+            CorrChart.ZoomExtents();   // R198: every curve refits both axes
             HintText.Text = SourceName(source) + " — "
                 + (view == 0 ? "the correlation function, coeff-normalized"
                     : view == 1 ? "the Welch coherence, 512-sample frames, "

@@ -13,7 +13,8 @@
          (the test twins), three views, honest values. -->
     <DockPanel>
         <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
-            <StackPanel Orientation="Horizontal">
+            <!-- R198: WrapPanel — the pair/view/buttons flow when narrow -->
+            <WrapPanel>
                 <TextBlock Text="source pair:" VerticalAlignment="Center" />
                 <ComboBox x:Name="SourceCombo" MinWidth="240" Margin="6,0,0,0" SelectedIndex="0"
                           ToolTip="The demo pair (the CorrelationMathTests twins): an echoed noise, a delayed copy, two independent noises, a tone beside 1% noise.">
@@ -35,7 +36,7 @@
                 <Button Content="Save CSV…" MinWidth="100" Margin="8,0,0,0"
                         Click="OnSaveCsv"
                         ToolTip="Export the computed curve as CSV with a BOM." />
-            </StackPanel>
+            </WrapPanel>
         </Grid>
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">
@@ -55,6 +56,10 @@
                 <TextBlock x:Name="ChartTitle" Text="Cross-correlation (normalized) vs lag"
                            Margin="0,0,0,4" Foreground="{DynamicResource Brush.TextDim}" />
                 <charting:SimpleLineChart x:Name="CorrChart" Grid.Row="1" MinHeight="180" />
+                <!-- R198: the scope's navigation toolbar -->
+                <charting:ZoomToolbar x:Name="CorrZoomBar" Grid.Row="1"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top"
+                                      Margin="0,8,8,0" />
             </Grid>
             <TextBlock x:Name="StatsText" Grid.Row="1" Margin="0,8,0,0"
                        FontFamily="Consolas" FontSize="11"
