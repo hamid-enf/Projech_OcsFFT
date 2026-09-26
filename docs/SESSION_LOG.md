@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.331 — 2026-09-26 — "the option axis — the find no capability-scan could make"
+
+**ENF's two directives:** (1) restructure the list BY DISCIPLINE, with telecom/RF as its own GENERAL group («RF و فرکانس‌یابی کلی، نه تخصصی»)؛ (2) a fundamental method change — audit whether each capability's OPTIONS are complete and standard («آیا آپشن‌های من در توی اسیلسکوپ تکمیل و کامل و استاندارد هست؟ مخصوصاً مارکرها، کپچرها…»).
+
+**The option audit (code-verified):** the finds that four capability-scans never saw — **acquisition modes MISSING ENTIRELY** (Sample only; PeakDetect/HighRes/Envelope/Average-N and Roll absent — every bench scope ships all five), while **trigger coupling is COMPLETE** (DC/AC/HF-reject/Noise-reject + band + stableSamples — a genuine strength), spectrum is **unitless (V only)**, the **SA marker canon** is missing (multi/fixed/delta-ref markers, noise dB/Hz, band-power, frequency-count, peak-search threshold/spacing/sort — we have delta/table/next-peak/prominence only), **trace modes/math** absent (only max/min-hold), **5 windows** (Kaiser/Gaussian/Tukey out), **LA lacks per-lane invert + display formats** (while per-decoder options baud/parity/cpol/cpha exist), XY mode and UART options confirmed present. 16 new items joined.
+
+**The deliverable: `docs/research/MASTER_GAP_LIST_R210.md`** — §0 the method change as a **standing rule** (no capability "complete" until its option checklist passes — added beside the chart/layout rules), §1 the verified option tables, §2 the RF discipline (general, software-side; demodulation views the main new engine), §3 THE MASTER LIST: **70 items in 11 disciplines** with prefixes (WR/RF/PW/MC/CAN/GEN/AU/ROB/EN/MAT/CTRL/TH), old-number mapping, sizes, and the re-based queue (WR → GEN-1 acquisition modes → PW → MC → CAN → RF → …). Supersedes FINAL_GAP_LIST_R209.md. Docs-only; suite stands **2376/0**.
+
+**Next session should**
+1. ENF's entry-point pick from the master list (recommended: WR warm-up, then GEN-1 acquisition modes). The R208 machine card is still owed.
+
+---
+
 ## Session 3.330 — 2026-09-26 — "the one list — the scan epoch closes"
 
 **ENF's final request:** «نتیجهٔ جستجوی کل این چند راند را در یک لیست تمیز و خوانا بده.» Before merging, the last four untouched ecosystems were scanned (4 searches): Vector CANalyzer/CANoe (BLF/ASC logging formats → an import-library row; ODX/CDD diagnostic descriptions; CAN XL; restbus = Tier C), FLIR (ROI time-temperature plots — a data-file row), Klippel LSI (the nonlinear identification family: Bl(x)/Kms(x)/Le(x) + displacement limits X_Bl/X_C/X_L/X_D — a real audio row we lacked), Origin (Peak Analyzer: ALS/anchor baselines, multi-peak fit + deconvolution, FWHM/areas, batch themes — enriching the fitting row).
