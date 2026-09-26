@@ -3734,6 +3734,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.312 — 2026-09-26 — "one ULP: the C#-only pin was where the catch landed"
+
+**The machine's R200 run: 2299/1 — one check, the EVM infinities.** The diagnosis was exact within minutes because the clause structure isolated it: the PERFECT-stream sub-test handed a HAND-TYPED constant (r5 = sqrt(0.5)) to the engine, but the engine's ideal point is 1/sqrt(2) — ONE ULP apart (1.1e-16). The "perfect" stream carried that ulp as a real error vector: sumE2 = 2.5e-32, EVM = −316 dB, never the honest −inf. THE RULE VIOLATED: the infinities pin existed ONLY in C# — the standing mirror-first law says every C# pin lives in the mirror first, and the mirror would have caught it twice over: (a) constructing the perfect stream from ideal_points() output makes the ulp impossible, and (b) the mirror's own MER had NO zero-division guard — the new pin CRASHED it (Python raises where C# returns inf), so the guard went in with the pin. The fix: the C# perfect stream is now the ENGINE'S OWN IdealI/IdealQ point; the mirror carries pin 18 (18/18) with the MER guard. LESSON (two clauses): every C# pin lives in the mirror first; a "perfect/exact" test construction is built FROM THE ENGINE'S OUTPUT, never from a hand-typed constant — one ULP is a real error vector to an rms metric.
+
+**Battery:** mirror_r200 **18/18** · static_checks **62/62** · census unchanged (+10 → suite **2300** expected, one check's content corrected).
+
+**Next session should**
+1. ENF: rebuild → "green **2300/0**" → the R200 overall card (steps 2-4).
+
+---
+
 ## Session 3.311 — 2026-09-26 — "Color, not Brush — the SciChart slot types"
 
 **The machine's second R200 build catch (again one root, the same MC3074/CS0006 cascade around it): five CS0029s in SetScatterMode.** SciChart's `FastLineRenderableSeries.Stroke` and `BasePointMarker.Fill/Stroke` are **`System.Windows.Media.Color`** (a STRUCT), not Brush — the XAML "#FF…" literals convert through the type converter, which is why every existing Stroke assignment lived in markup and code never touched one. The fix: the cache is `Color[]` + a separate `bool[]` saved-flag (a struct has no null — the `== null` check was dead too), `Colors.Transparent` for the hidden polyline. LESSON: the SciChart slot TYPES follow the markup-first convention — a code-first assignment must check the property's type, not assume WPF's Brush.

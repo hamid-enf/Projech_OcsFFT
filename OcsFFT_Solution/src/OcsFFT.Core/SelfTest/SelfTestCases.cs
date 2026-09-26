@@ -25712,11 +25712,20 @@ steps:
             ModulationResult evm = ModulationMath.Analyze(
                 new[] { r5 + 0.01 }, new[] { r5 + 0.01 }, 4, null);
             double wantEvm = Math.Sqrt(2e-4);
+            // the PERFECT stream is the ENGINE'S OWN ideal point - a hand-
+            // typed constant sits one ULP away (sqrt(0.5) vs 1/sqrt(2),
+            // 1.1e-16) and the error never reaches exactly zero (R200c:
+            // the machine catch 2299/1 - the infinities pin was C#-only,
+            // absent from the mirror, and the mirror would have caught it)
+            double[] perfI = ModulationMath.IdealI(4);
+            double[] perfQ = ModulationMath.IdealQ(4);
+            ModulationResult perfect = ModulationMath.Analyze(
+                new[] { perfI[3] }, new[] { perfQ[3] }, 4, null);
             SelfTest.Check(
                 Math.Abs(evm.EvmPercent - 100.0 * wantEvm) < 1e-12
                 && Math.Abs(evm.EvmDb - 20 * Math.Log10(wantEvm)) < 1e-12
-                && ModulationMath.Analyze(new[] { r5 }, new[] { r5 }, 4, null).EvmDb == double.NegativeInfinity
-                && ModulationMath.Analyze(new[] { r5 }, new[] { r5 }, 4, null).MerDb == double.PositiveInfinity,
+                && perfect.EvmDb == double.NegativeInfinity
+                && perfect.MerDb == double.PositiveInfinity,
                 "EVM rides the unit-power reference (100·sqrt(2)·0.01 = 1.41421…%); a zero error reads the honest infinities");
 
             double pr = (r5 + 0.01) * (r5 + 0.01) * 2;
