@@ -3734,6 +3734,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.323 — 2026-09-26 — "the campaign samples fresh units"
+
+**R206 confirmed green on the machine (2368/0)** → the automation epoch's continuation: the mask run-until campaign. The engine is a DELIBRATION, not a copy — MaskRunCampaign wraps the R206 policy (the delegation itself is a mirror pin) and adds only what a production engineer actually wants beside a stop rule: WHERE it breaks first, again and again (the recurring first-fail frequency, ties to the lowest) and the WORST RUN (most failing bins, earliest on a tie). The UI question of the round: what does "run it again" MEAN on a demo source? The honest answer: a production line samples FRESH UNITS — so each campaign run re-generates the demo with a NEW noise seed (the single-shot Analyze keeps the fixed ENF seed, deterministic as ever), and a loaded file is static with its verdicts repeat, STATED in the campaign line. The operator guard rails: the button doubles as STOP between runs (an acquisition is never aborted mid-flight), and a MASK EDIT stops the campaign (the R197 restart rule — an edit changes the verdict's meaning). mirror_r207 13/13 on the FIRST RUN — the first first-run-green mirror of the session.
+
+**Battery:** mirror_r207 **13/13** · static_checks **62/62** · census **+8** exactly → expected **2376/0**.
+
+**Next session should**
+1. ENF: rebuild → "green **2376/0**" → the R207 overall card (steps 2-4).
+2. Then the short software tail (the exotic decoders, the UX polish) — or the epochs — or the user's own deep-debug round. ENF's call.
+
+---
+
 ## Session 3.322 — 2026-09-26 — "the engine is pure policy — it judges verdicts"
 
 **R205 confirmed green on the machine (2360/0)** → the automation epoch opens: the run-until campaign engine. The design cut: FOUR modes only (pass/fail × total/consecutive), because a fifth "fixed budget" mode would leave N meaningless (the R202 no-op lesson held) — the budget is MaxRuns, a field of EVERY mode. The goal beats the budget when both complete on the same run; the budget tail names the miss in the mode's own units; a verdict after the stop is refused. **The mirror caught three TEST-author bugs again** (a scenario the engine's own validation forbids — budget 4 < target 5; a hand-miscounted current streak — in T T F T the F breaks the T T, so the CURRENT streak is 1; an unfinished guard scenario left mid-thought) — the engine never changed once. The UI integration lesson: the Run button doubles as the STOP request between runs, and a running sequence is never aborted mid-flight — the verdict of a half-run is no verdict. Also in-round: the first big-block python patch of the day missed its anchor (the file was left untouched — atomic per-step writes saved us); the edit went through edit_file's fuzzy match instead, and the BOM sweep caught the strip.

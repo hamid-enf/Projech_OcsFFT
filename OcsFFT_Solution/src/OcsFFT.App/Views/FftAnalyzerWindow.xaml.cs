@@ -16,12 +16,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Automation;
 using Enf.OcsFFT.Core.Capture;
 using System.IO;
 using Enf.OcsFFT.Core.Fft;
@@ -43,6 +45,9 @@ namespace Enf.OcsFFT.App.Views
         private string _loadedFileName;
         private double[] _demoSamples;
         private double _demoRate;
+        private SpectrumZoneMaskResult _lastMaskResult;      // R207: the campaign's verdict feed
+        private bool _maskCampaignLooping;                   // R207
+        private bool _maskCampaignStopRequested;             // R207
 
         // Editor state (stage 5.2).
         private SpectrumEditor _editor;
@@ -187,6 +192,19 @@ namespace Enf.OcsFFT.App.Views
             _loadedCapture = null;
             _loadedFileName = null;
 
+            GenerateDemoSource(0x454E46);   // "ENF" - every single-shot demo is identical
+
+            HintText.Text = "Demo source (declared): 1 kHz A=1.0 + 2 kHz A=0.02 + 3 kHz A=0.05 + noise RMS 0.001, fs = 48 kS/s, N = "
+                + n.ToString("N0", CultureInfo.InvariantCulture) + ".";
+            AnalyzeButton.IsEnabled = true;
+        }
+
+        // R207: the demo source builder. The single-shot Analyze keeps
+        // the fixed ENF seed (deterministic); the CAMPAIGN draws a fresh
+        // seed per run - a production line samples fresh units, and the
+        // run-until verdicts must be able to differ.
+        private void GenerateDemoSource(int seed)
+        {
             int n = SelectedBlock();
             double fs = 48000;
             var generator = new SignalGenerator(
@@ -199,13 +217,9 @@ namespace Enf.OcsFFT.App.Views
                 },
                 noiseRms: 0.001,
                 dcOffset: 0,
-                seed: 0x454E46); // "ENF"
+                seed: seed);
             _demoSamples = generator.Generate(n);
             _demoRate = fs;
-
-            HintText.Text = "Demo source (declared): 1 kHz A=1.0 + 2 kHz A=0.02 + 3 kHz A=0.05 + noise RMS 0.001, fs = 48 kS/s, N = "
-                + n.ToString("N0", CultureInfo.InvariantCulture) + ".";
-            AnalyzeButton.IsEnabled = true;
         }
 
         private void OnOpenCapture(object sender, RoutedEventArgs e)
@@ -734,6 +748,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnSpectrumMaskChanged(object sender, RoutedEventArgs e)
         {
             if (SpectrumMaskText == null) return;   // during InitializeComponent
+            if (_maskCampaignLooping) _maskCampaignStopRequested = true;
             // a mask edit or an enable toggle RESTARTS the campaign; the
             // immediate re-judgement of the last spectrum is a PREVIEW —
             // it never counts (the statistics ride acquisitions, not UI
@@ -829,6 +844,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _maskSpectraTotal++;
                 if (!r.Passed) _maskSpectraFail++;
+                _lastMaskResult = r;   // R207: the campaign's verdict feed
             }
             SpectrumMaskText.Text = (r.Passed ? "PASS — " : "FAIL — ")
                 + r.PassCount.ToString("N0", CultureInfo.InvariantCulture)
@@ -860,6 +876,126 @@ namespace Enf.OcsFFT.App.Views
                 + (stats.FailWindows == 0
                     ? " (the rule of three — zero seen, no more than this)"
                     : "");
+        }
+
+        // R207 (the automation epoch's continuation): THE MASK RUN-UNTIL
+        // CAMPAIGN — the R197 one-shot verdict becomes a campaign. Each
+        // run is one fresh acquisition: the demo source draws a NEW noise
+        // seed per run (a production line samples fresh units); a loaded
+        // file is static and its verdicts repeat (stated in the line).
+        // The policy is the R206 engine; the diagnostics (the recurring
+        // first-fail, the worst run) ride Core's MaskRunCampaign.
+        private async void OnMaskCampaign(object sender, RoutedEventArgs e)
+        {
+            if (_maskCampaignLooping)
+            {
+                _maskCampaignStopRequested = true;   // the button doubles as STOP
+                return;
+            }
+            int policy = MaskRunUntilCombo != null
+                ? Math.Max(0, MaskRunUntilCombo.SelectedIndex) : 0;
+            if (policy == 0)
+            {
+                RunAnalysis();   // the single verdict keeps the classic path
+                return;
+            }
+            int n;
+            int budget;
+            if (!int.TryParse(MaskRunUntilNBox != null
+                    ? MaskRunUntilNBox.Text.Trim() : "",
+                    NumberStyles.Integer, CultureInfo.InvariantCulture,
+                    out n)
+                || !int.TryParse(MaskRunUntilBudgetBox != null
+                    ? MaskRunUntilBudgetBox.Text.Trim() : "",
+                    NumberStyles.Integer, CultureInfo.InvariantCulture,
+                    out budget))
+            {
+                SpectrumMaskText.Text = "INVALID — the campaign target "
+                    + "and budget must be integers.";
+                return;
+            }
+            RunUntilConfig config;
+            try
+            {
+                RunUntilMode mode = policy == 1
+                    ? RunUntilMode.FailCount
+                    : policy == 2 ? RunUntilMode.PassCount
+                    : policy == 3 ? RunUntilMode.ConsecutivePass
+                    : policy == 4 ? RunUntilMode.ConsecutiveFail
+                    : policy == 5 ? RunUntilMode.PassCount
+                    : RunUntilMode.FailCount;
+                config = new RunUntilConfig(mode,
+                    policy <= 2 ? 1 : n, budget);
+            }
+            catch (ArgumentException ex)
+            {
+                SpectrumMaskText.Text = "INVALID — " + ex.Message;
+                return;
+            }
+            if (SpectrumMaskCheck == null
+                || SpectrumMaskCheck.IsChecked != true)
+            {
+                SpectrumMaskText.Text = "INVALID — enable the mask "
+                    + "first.";
+                return;
+            }
+            bool haveSource = (_loadedCapture != null
+                && _loadedCapture.Samples != null
+                && _loadedCapture.Samples.Length > 0)
+                || (_demoSamples != null && _demoSamples.Length > 0);
+            if (!haveSource)
+            {
+                HintText.Text = "Pick a source first: Demo signal or "
+                    + "Open .enfcap…";
+                return;
+            }
+            bool staticSource = _loadedCapture != null;
+            var campaign = new MaskRunCampaign(config);
+            _maskCampaignLooping = true;
+            _maskCampaignStopRequested = false;
+            MaskCampaignButton.Content = "Stop ■";
+            try
+            {
+                int runIndex = 0;
+                while (true)
+                {
+                    if (_maskCampaignStopRequested) break;
+                    if (!staticSource)
+                    {
+                        GenerateDemoSource(unchecked(0x454E46 + runIndex));
+                    }
+                    runIndex++;
+                    _lastMaskResult = null;
+                    RunAnalysis();   // one acquisition + verdict + stats
+                    if (_lastMaskResult == null)
+                    {
+                        break;   // the mask went off/invalid mid-campaign
+                    }
+                    bool stopped = campaign.Record(_lastMaskResult.Passed,
+                        _lastMaskResult.FirstFailHz,
+                        _lastMaskResult.FailCount);
+                    MaskCampaignText.Text = campaign.StatusLine()
+                        + (staticSource
+                            ? " · static source — the verdict repeats"
+                            : "");
+                    if (stopped) break;
+                    await Task.Delay(150);   // the production cadence
+                }
+            }
+            finally
+            {
+                _maskCampaignLooping = false;
+                MaskCampaignButton.Content = "Campaign ▶";
+                string reason = campaign.Policy.Reason;
+                if (reason.Length == 0)
+                {
+                    reason = _lastMaskResult == null
+                        ? "the mask verdict went missing — campaign stopped."
+                        : "stopped by the operator.";
+                }
+                MaskCampaignText.Text = campaign.StatusLine()
+                    + " — " + reason;
+            }
         }
 
         // ==================================================================

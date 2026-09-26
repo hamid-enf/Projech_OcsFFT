@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R206 (the automation epoch opens — the run-until campaign) — the OVERALL-TEST style
+## Current card — R207 (the automation epoch continues — the mask run-until campaign) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. R207 couples the R197 one-shot spectrum-mask verdict to the R206 run-until policy (`Core/Automation/MaskRunCampaign`, mirror **13/13** in `tools/mirrors/`, first run): the policy DELEGATES to the R206 engine (never copied), and the campaign adds the production diagnostic — the RECURRING FIRST-FAIL FREQUENCY (ties resolve to the lowest) and the WORST RUN (the most failing bins, the earliest on a tie). Input consistency is refused loudly (a passing run carrying a first-fail, a failing run without one, a zero/negative fail count). UI: the mask panel's **Run until** row — each campaign run is one FRESH acquisition (the demo source draws a new noise seed per run — a production line samples fresh units; a loaded file is static and its verdicts repeat, stated); a mask edit stops the campaign. +8 checks.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → **Run self-test…** | `Failed: 0` → "green **2376/0**" (8 new mask-campaign checks) |
+| 2 | **FFT Analyzer** → **Demo signal** → mask `enable`, keep `900, 1100, nan, -20` (the 1 kHz pocket FAILS on the demo tone) → **Run until = Until N total fails** · N 3 · max 10 → **Campaign ▶** | the campaign loops ~3 fresh acquisitions (each with a slightly different noise floor) and stops: `run 3 · 0 pass · 3 fail · … · worst run … · first-fail recurs @ ~1 kHz (3 of 3 fails) — goal met: 3 failing runs.` |
+| 3 | Edit the mask to a passing one (`0, 500, nan, -20` — below the demo band) → **Run until = Until 3 consecutive passes** → Campaign ▶ | stops at run 3 with the pass streak; the diagnostics stay silent (no fails) |
+| 4 | While a longer campaign loops (max runs 20) → click **Stop ■** (or edit the mask text) | the loop stops between runs: `… — stopped by the operator.` (or the edit-stop); the R197 per-spectra stats line kept counting every acquisition |
+
+## Previous card — R206 (the automation epoch opens — the run-until campaign) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. R206 opens the automation epoch with the production-line RUN-UNTIL policy (`Core/Automation/RunUntil`, mirror **16/16** in `tools/mirrors/` before any C#): the SoundCheck "run until pass" face. The engine is PURE POLICY — it judges verdicts, it never owns an acquisition (the R197 honesty rule answered). Four modes, every parameter meaningful everywhere: PassCount / FailCount (total N) and ConsecutivePass / ConsecutiveFail (N in a row, reset by the opposite verdict), with the hard budget MaxRuns in every mode — the GOAL beats the BUDGET when both complete on the same run, and a verdict after the stop is refused (a late verdict would corrupt a finished campaign's stats). +8 checks.
 

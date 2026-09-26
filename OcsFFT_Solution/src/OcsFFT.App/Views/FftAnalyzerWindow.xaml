@@ -187,6 +187,36 @@
                 <TextBlock x:Name="SpectrumMaskStatsText" FontFamily="Consolas" FontSize="10.5"
                            TextWrapping="Wrap" Margin="0,4,0,0"
                            Foreground="{DynamicResource Brush.TextDim}" Text="no spectra judged yet" />
+                <!-- R207 (the automation epoch's continuation): the mask
+                     verdict becomes a CAMPAIGN — the run-until policy over
+                     acquisitions, with the production diagnostic (the
+                     recurring first-fail frequency, the worst run). Each
+                     campaign run re-generates the demo source with a FRESH
+                     noise seed (a production line samples fresh units); a
+                     loaded file is static — its verdicts repeat, stated. -->
+                <WrapPanel Margin="0,6,0,0">
+                    <TextBlock Text="Run until:" VerticalAlignment="Center" FontSize="10.5" />
+                    <ComboBox x:Name="MaskRunUntilCombo" MinWidth="220" Margin="6,0,0,0" SelectedIndex="0" VerticalAlignment="Center"
+                              ToolTip="The stop policy over the mask verdicts (the R206 engine). Each campaign run is one fresh acquisition; the demo source draws a new noise realization per run.">
+                        <ComboBoxItem Content="Single verdict (no campaign)" />
+                        <ComboBoxItem Content="Stop on the first FAIL" />
+                        <ComboBoxItem Content="Stop on the first PASS" />
+                        <ComboBoxItem Content="Until N consecutive passes" />
+                        <ComboBoxItem Content="Until N consecutive fails" />
+                        <ComboBoxItem Content="Until N total passes" />
+                        <ComboBoxItem Content="Until N total fails" />
+                    </ComboBox>
+                    <TextBlock Text="N:" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="10.5" />
+                    <TextBox x:Name="MaskRunUntilNBox" MinWidth="40" Text="3" VerticalAlignment="Center" />
+                    <TextBlock Text="max runs:" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="10.5" />
+                    <TextBox x:Name="MaskRunUntilBudgetBox" MinWidth="48" Text="10" VerticalAlignment="Center" />
+                    <Button x:Name="MaskCampaignButton" Content="Campaign ▶" MinWidth="96" Margin="10,0,0,0"
+                            Click="OnMaskCampaign"
+                            ToolTip="Loop fresh acquisitions until the goal or the budget; the button doubles as the STOP request between runs (a running acquisition is never aborted mid-flight). A mask edit stops the campaign." />
+                </WrapPanel>
+                <TextBlock x:Name="MaskCampaignText" FontFamily="Consolas" FontSize="10.5"
+                           TextWrapping="Wrap" Margin="0,4,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}" Text="" />
             </StackPanel>
         </GroupBox>
 

@@ -26945,4 +26945,161 @@ steps:
             }
         }
     }
+
+    // R207 (the automation epoch's continuation): the mask run-until
+    // campaign - the R197 one-shot verdict becomes a campaign. The
+    // pins are mirror_r207.py's verbatim (13/13 green before this
+    // class existed, tools/mirrors/): the policy DELEGATES to the
+    // R206 engine (never copied), the streak reset rides the mask
+    // verdicts, the recurring first-fail frequency (ties -> the
+    // lowest), the worst run (the earliest on a tie), the status
+    // line, and the consistency refusals.
+    internal static class MaskRunCampaignTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The mask run-until campaign (R207)");
+
+            // the policy delegation: stop on the first FAIL (run 3)
+            var c1 = new MaskRunCampaign(
+                new RunUntilConfig(RunUntilMode.FailCount, 1, 10));
+            bool s1 = false;
+            s1 = c1.Record(true, double.NaN, 0);
+            s1 = c1.Record(true, double.NaN, 0);
+            s1 = c1.Record(false, 1000.0, 3);
+            SelfTest.Check(
+                s1 && c1.Policy.RunsTotal == 3 && c1.Policy.Reason
+                == "goal met: 1 failing run.",
+                "the policy delegates to the R206 engine verbatim "
+                + "(stop on the first FAIL -> run 3)");
+
+            // the streak reset over mask verdicts (P P F P P P)
+            var c2 = new MaskRunCampaign(
+                new RunUntilConfig(RunUntilMode.ConsecutivePass, 3, 10));
+            bool s2 = false;
+            foreach (bool p in new bool[6] { true, true, false,
+                true, true, true })
+            {
+                s2 = p
+                    ? c2.Record(true, double.NaN, 0)
+                    : c2.Record(false, 2000.0, 1);
+            }
+            SelfTest.Check(
+                s2 && c2.Policy.RunsTotal == 6 && c2.Policy.Reason
+                == "goal met: 3 consecutive passes (runs 4-6).",
+                "the streak reset rides the mask verdicts (P P F P P P)");
+
+            // the recurring first-fail frequency
+            var c3 = new MaskRunCampaign(
+                new RunUntilConfig(RunUntilMode.FailCount, 3, 10));
+            c3.Record(false, 1000.0, 2);
+            c3.Record(false, 1000.0, 1);
+            c3.Record(false, 2000.0, 5);
+            SelfTest.Check(
+                c3.RecurringFailHz == 1000.0 && c3.RecurringFailCount == 2
+                && c3.TotalFails == 3,
+                "the recurring first-fail: 1000 Hz (2 of 3 fails)");
+
+            // the recurring tie -> the LOWEST frequency
+            var c4 = new MaskRunCampaign(
+                new RunUntilConfig(RunUntilMode.FailCount, 4, 10));
+            c4.Record(false, 2000.0, 1);
+            c4.Record(false, 1000.0, 1);
+            c4.Record(false, 2000.0, 1);
+            c4.Record(false, 1000.0, 1);
+            SelfTest.Check(c4.RecurringFailHz == 1000.0,
+                "the recurring tie resolves to the LOWEST frequency");
+
+            // the worst run (the earliest on a tie)
+            var c5 = new MaskRunCampaign(
+                new RunUntilConfig(RunUntilMode.FailCount, 4, 10));
+            c5.Record(false, 1000.0, 5);
+            c5.Record(false, 1000.0, 9);
+            c5.Record(false, 3000.0, 2);
+            c5.Record(false, 1000.0, 9);
+            SelfTest.Check(
+                c5.WorstRunFails == 9 && c5.WorstRunIndex == 2,
+                "the worst run: the most failing bins (9 @ run 2), the "
+                + "EARLIEST run on a tie");
+
+            // the status line, one composite pin
+            var c6 = new MaskRunCampaign(
+                new RunUntilConfig(RunUntilMode.FailCount, 3, 10));
+            c6.Record(true, double.NaN, 0);
+            c6.Record(false, 1000.0, 2);
+            c6.Record(false, 1000.0, 4);
+            SelfTest.Check(
+                c6.StatusLine() == "run 3 \u00b7 1 pass \u00b7 2 fail "
+                + "\u00b7 streak 2 fail \u00b7 running \u00b7 worst run "
+                + "3 (4 bins) \u00b7 first-fail recurs @ 1000 Hz (2 of 2 "
+                + "fails)",
+                "the status line: the policy line + the worst run + the "
+                + "recurring first-fail");
+
+            // a pass-only campaign carries no diagnostics
+            var c7 = new MaskRunCampaign(
+                new RunUntilConfig(RunUntilMode.ConsecutivePass, 2, 10));
+            c7.Record(true, double.NaN, 0);
+            c7.Record(true, double.NaN, 0);
+            SelfTest.Check(
+                c7.StatusLine()
+                == "run 2 \u00b7 2 pass \u00b7 0 fail \u00b7 streak 2 "
+                + "pass \u00b7 stopped",
+                "a pass-only campaign: the diagnostics stay silent");
+
+            // the consistency refusals
+            var c8 = new MaskRunCampaign(
+                new RunUntilConfig(RunUntilMode.FailCount, 5, 10));
+            bool q1 = Refuses(delegate { c8.Record(true, 1000.0, 0); },
+                "A passing run carries no first-fail frequency.")
+                && Refuses(delegate { c8.Record(false, double.NaN, 3); },
+                "A failing run needs its first-fail frequency.")
+                && Refuses(delegate { c8.Record(false, -1000.0, -1); },
+                "The fail-bin count must not be negative.")
+                && Refuses(delegate { c8.Record(false, 1000.0, 0); },
+                "A failing run needs at least one failing bin.");
+
+            // the after-stop guard (the R206 message) + the null config
+            var c9 = new MaskRunCampaign(
+                new RunUntilConfig(RunUntilMode.FailCount, 1, 5));
+            c9.Record(false, 1000.0, 1);
+            bool q2 = Refuses(delegate { c9.Record(true, double.NaN, 0); },
+                "The campaign is finished - no more verdicts.")
+                && Refuses(delegate { new MaskRunCampaign(null); },
+                "The campaign configuration must not be null.");
+
+            // the config refusals are inherited
+            bool q3 = Refuses(delegate
+            {
+                new RunUntilConfig(RunUntilMode.PassCount, 0, 5);
+            },
+                "The target must be at least one run.")
+                && Refuses(delegate
+            {
+                new RunUntilConfig(RunUntilMode.PassCount, 3, 0);
+            },
+                "The run budget must be at least one run.")
+                && Refuses(delegate
+            {
+                new RunUntilConfig(RunUntilMode.PassCount, 5, 3);
+            },
+                "The run budget must be at least the target.");
+            SelfTest.Check(q1 && q2 && q3,
+                "the consistency, after-stop, null and config refusals, "
+                + "message-exact");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
 }
