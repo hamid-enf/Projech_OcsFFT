@@ -12,6 +12,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Threading;
@@ -134,6 +135,116 @@ namespace Enf.OcsFFT.App.Views
                 MessageBox.Show(this, ex.Message, "Serial framing refused",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
+        }
+
+        // ------------------------------------------------------------------
+        // R196 (B7): the I2C/SPI packet builders — the bytes turn into the
+        // bus wire (the lane map in the tooltips; the ACK slot driven low
+        // — an acknowledging slave). The same decoders the Logic Analyzer
+        // runs decode the words back (pinned in the self-tests).
+        // ------------------------------------------------------------------
+        private void OnFrameAsI2c(object sender, RoutedEventArgs e)
+        {
+            int spb;
+            if (!int.TryParse((SpbBox.Text ?? "").Trim(), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out spb))
+            {
+                MessageBox.Show(this, "Samples/bit must be a whole number (>= 2).", "I2C framing",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            byte[] bytes;
+            string error;
+            if (!TryParseHexBytes(I2cBytesBox.Text, out bytes, out error))
+            {
+                MessageBox.Show(this, error, "I2C framing",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (bytes.Length < 1)
+            {
+                MessageBox.Show(this, "The I2C framing needs the address byte first (hex, e.g. 'A0 12 34').", "I2C framing",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                byte address = bytes[0];
+                var data = new byte[bytes.Length - 1];
+                Array.Copy(bytes, 1, data, 0, data.Length);
+                uint[] words = I2cPattern.ToWords(address, data, spb);
+                LoadTable(words, "the I2C framing of '"
+                    + (I2cBytesBox.Text ?? "").Trim()
+                    + "' (" + words.Length.ToString(CultureInfo.InvariantCulture)
+                    + " words, SCL = D0 · SDA = D1, ACK slots driven low — decode it back with the Logic Analyzer)");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "I2C framing refused",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OnFrameAsSpi(object sender, RoutedEventArgs e)
+        {
+            int spb;
+            if (!int.TryParse((SpbBox.Text ?? "").Trim(), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out spb))
+            {
+                MessageBox.Show(this, "Samples/bit must be a whole number (>= 2).", "SPI framing",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            byte[] bytes;
+            string error;
+            if (!TryParseHexBytes(SpiBytesBox.Text, out bytes, out error))
+            {
+                MessageBox.Show(this, error, "SPI framing",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                uint[] words = SpiPattern.ToWords(bytes, spb, 0, 0);
+                LoadTable(words, "the SPI framing of '"
+                    + (SpiBytesBox.Text ?? "").Trim()
+                    + "' (" + words.Length.ToString(CultureInfo.InvariantCulture)
+                    + " words, SCLK = D0 · MOSI = D1 · CS = D2, mode 0 — decode it back with the Logic Analyzer)");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "SPI framing refused",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private static bool TryParseHexBytes(string text, out byte[] bytes,
+            out string error)
+        {
+            bytes = new byte[0];
+            error = null;
+            var tokens = (text ?? "").Trim().Split(new[] { ' ', ',', ';' },
+                StringSplitOptions.RemoveEmptyEntries);
+            var list = new List<byte>();
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                string token = tokens[i];
+                if (token.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                {
+                    token = token.Substring(2);
+                }
+                int value;
+                if (token.Length == 0 || token.Length > 2
+                    || !int.TryParse(token, NumberStyles.HexNumber,
+                        CultureInfo.InvariantCulture, out value))
+                {
+                    error = "'" + tokens[i] + "' is not a hex byte (00..FF).";
+                    return false;
+                }
+                list.Add((byte)value);
+            }
+            bytes = list.ToArray();
+            return true;
         }
 
         private void LoadTable(uint[] words, string description)

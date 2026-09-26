@@ -57,6 +57,8 @@
                 <MenuItem Header="FRA / _Bode — gain · phase…" Click="OnFraBode" />
                 <MenuItem Header="_Filter Designer — windowed FIR · RBJ biquads…" Click="OnFilterDesigner" />
                 <MenuItem Header="_Correlation — cross-corr · coherence · cepstrum…" Click="OnCorrelation" />
+                <MenuItem Header="_Impedance — |Z| · phase · LCR…" Click="OnImpedance" />
+                <MenuItem Header="_Scalogram — Morlet CWT…" Click="OnScalogram" />
                 <Separator />
                 <MenuItem Header="_Signal Lab — create · record · replay…" Click="OnSignalLab" />
                 <MenuItem Header="Arbitrary _waveform editor — points · expression · import…" Click="OnArbWaveEditor" />

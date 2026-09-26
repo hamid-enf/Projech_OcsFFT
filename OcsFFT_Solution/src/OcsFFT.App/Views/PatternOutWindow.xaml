@@ -25,6 +25,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -64,8 +65,37 @@
             <Button x:Name="FrameButton" Grid.Column="4" Content="Frame as UART" MinWidth="116" Margin="12,0,0,0" Click="OnFrameAsUart" />
         </Grid>
 
-        <!-- the play row -->
+        <!-- R196 (B7): the protocol packet row — the I2C/SPI builders.
+             The bytes are hex ("A0 12 34"); the I2C first byte is the
+             ADDRESS byte (7-bit address << 1 | R/W). The builders emit
+             lane words the SAME decoders the Logic Analyzer runs decode
+             back — the round trips are pinned in the self-tests. -->
         <Grid Grid.Row="2" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="I2C bytes:" VerticalAlignment="Center"
+                       ToolTip="Hex, the FIRST byte is the address byte (7-bit address &lt;&lt; 1 | R/W), e.g. A0 = 0x50 write. Built on SCL = D0, SDA = D1; the ACK slot is driven low (an acknowledging slave)." />
+            <TextBox x:Name="I2cBytesBox" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Text="A0 12 34"
+                     FontFamily="Consolas"
+                     ToolTip="Hex, the FIRST byte is the address byte (7-bit address &lt;&lt; 1 | R/W), e.g. A0 = 0x50 write. Built on SCL = D0, SDA = D1; the ACK slot is driven low (an acknowledging slave)." />
+            <Button Grid.Column="2" Content="Frame as I2C" MinWidth="104" Margin="12,0,0,0" Click="OnFrameAsI2c" />
+            <TextBlock Grid.Column="3" Text="SPI bytes:" VerticalAlignment="Center" Margin="16,0,0,0"
+                       ToolTip="Hex data bytes, MSB first, mode 0 (CPOL 0, CPHA 0). Built on SCLK = D0, MOSI = D1, CS = D2 (active low)." />
+            <TextBox x:Name="SpiBytesBox" Grid.Column="4" Margin="10,0,0,0" VerticalAlignment="Center" Text="DE AD" Width="90"
+                     FontFamily="Consolas"
+                     ToolTip="Hex data bytes, MSB first, mode 0 (CPOL 0, CPHA 0). Built on SCLK = D0, MOSI = D1, CS = D2 (active low)." />
+            <Button Grid.Column="5" Content="Frame as SPI" MinWidth="104" Margin="12,0,0,0" Click="OnFrameAsSpi" />
+        </Grid>
+
+        <!-- the play row -->
+        <Grid Grid.Row="3" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -84,10 +114,10 @@
         </Grid>
 
         <!-- the lanes -->
-        <charting:DigitalLaneChart x:Name="LaneChart" Grid.Row="3" MinHeight="220" />
+        <charting:DigitalLaneChart x:Name="LaneChart" Grid.Row="4" MinHeight="220" />
 
         <!-- the status -->
-        <TextBlock x:Name="StatusText" Grid.Row="4" Margin="0,10,0,0"
+        <TextBlock x:Name="StatusText" Grid.Row="5" Margin="0,10,0,0"
                    Foreground="{DynamicResource Brush.TextDim}"
                    Text="no table loaded — set a hex table, quick-fill one, or frame serial text as UART" />
     </Grid>

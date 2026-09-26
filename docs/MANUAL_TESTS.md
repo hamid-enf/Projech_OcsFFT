@@ -13,7 +13,24 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R195 (batch 5 — the Tier-B depth trio: distortion suite + jitter split + rainflow)
+## Current card — R196 (batch 6 — Tier B: impedance/LCR + the Morlet scalogram + the I²C/SPI builders)
+
+Prereq: none — everything is demo-driven. Batch 6: B2 the impedance/LCR view (computed R/L/C models — a real measurement needs a real reference resistor, stated), B4 the Morlet scalogram (the CWT view beside the STFT), B7 the I²C/SPI packet builders (the PatternOut loop the scan asked for; the round trips are pinned in the self-tests). 14 new engine checks; mirror_r196.py ran 16/16 before any C# existed.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → menu **Tools** → **Run self-test…** | `Failed: 0` → reply "green **2275/0**" (14 new checks — 4 impedance + 5 CWT + 5 packets) |
+| 2 | **View** menu → **Impedance — \|Z\| · phase · LCR…** → **Run sweep** (DUT = Series RLC) | 41 rows, 100 Hz .. 20 kHz log; the status line reads `41 log steps · 100 Hz .. 20 kHz · the series RLC (10 Ω · 1 mH · 1 µF) — resonance f0 = 1/(2π√(LC)) = 5032.921 Hz, \|Z\|min = exactly R = 10 Ω`; row 0 reads `100 · 1590.9525 · -89.6400 · 10 · -1590.9211 · 1.0006 µF`; row 30 (the dip, f = 5318.296) reads `\|Z\| 10.5915 · 19.2385°`; the \|Z\| chart dips to a minimum then rises, the phase chart swings −90° → +90° |
+| 3 | **DUT:** = **Resistor 100 Ω** → **Run sweep** | Every row `\|Z\| 100 · 0.0000° · R 100 · X 0 · —`; both charts flat lines (a resistor has no frequency) |
+| 4 | **DUT:** = **Inductor 1 mH**, then **Capacitor 1 µF** | The L: phase exactly `+90.0000°` at EVERY row, \|Z\| rising 20 dB/decade; the C: phase exactly `−90.0000°`, \|Z\| falling — the pure reactances |
+| 5 | **Save CSV…** | 41 rows + the header `freq_hz,z_mag_ohm,phase_deg,r_ohm,x_ohm,ls_h,cs_f` (UTF-8 BOM, spreadsheet-clean) |
+| 6 | **View** menu → **Scalogram — Morlet CWT…** → **Demo chirp** → **Analyze** | The measure line reads `scales 24 = 6 octaves · a = 4·2^(m/voices)  \|  map 212.9 Hz (row 0, coarsest a=215.27) .. 11459.2 Hz (row 23, finest a=4)  \|  duration 0.341 s …`; the heatmap's bright ridge sweeps UP the rows (≈row 5 at the start = 500 Hz → ≈row 21 at the end = 8 kHz) — the chirp's time-frequency law |
+| 7 | **octaves:** = `9` → **Analyze** | `Analysis failed: The octaves must sit between 1 and 8.` — nothing crashes; restore `6` |
+| 8 | **View** menu → **Pattern Out — 16-lane digital output…** → the I²C row (default `A0 12 34`) → **Frame as I²C** | The status reads `loaded the I2C framing of 'A0 12 34' (590 words, SCL = D0 · SDA = D1, ACK slots driven low — decode it back with the Logic Analyzer)`; the lane preview shows D0/D1 (SCL square waves, SDA the data) |
+| 9 | **Frame as SPI** (default `DE AD`) | `loaded the SPI framing of 'DE AD' (360 words, SCLK = D0 · MOSI = D1 · CS = D2, mode 0 — decode it back with the Logic Analyzer)` — D2 drops low for the frame, exactly CS |
+| 10 | I²C box = `A0 ZZ` → **Frame as I²C** | `'ZZ' is not a hex byte (00..FF).` — nothing crashes |
+
+## Previous card — R195 (batch 5 — the Tier-B depth trio: distortion suite + jitter split + rainflow)
 
 Prereq: none — everything is demo-driven. Batch 5 opens the scan's Tier B: B5 the audio distortion suite (THD+N/SINAD, SFDR, twin-tone IMD — riding the R194 preset row), B1 the spectral jitter decomposition (RJ/PJ — riding the Eye & Jitter TIE), B8 the rainflow fatigue count (the four-point extraction, ASTM E1049 family). 10 new engine checks (4 distortion + 3 jitter + 3 rainflow); mirror_r195.py ran 12/12 before any C# existed — and caught a real algorithm bug in its own rainflow twin (the middle-pair deletion) before any C# was written.
 

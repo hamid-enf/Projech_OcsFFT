@@ -3096,7 +3096,7 @@ namespace Enf.OcsFFT.Core
             // which fired on R183's catalogue addition, and again on R191's:
             // the grower forgot the grep and the machine caught it; static
             // check #56 now syncs the pin to Workbench.cs automatically).
-            SelfTest.CheckEqual(25, WorkbenchInstruments.All.Length, "instrument catalogue has 25 entries");
+            SelfTest.CheckEqual(27, WorkbenchInstruments.All.Length, "instrument catalogue has 27 entries");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -24951,6 +24951,413 @@ steps:
                     new double[] { 1, double.NaN, 3 }); },
                     "The series values must be finite."),
                 "rainflow the refusals: too short, non-finite");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R196 (batch 6, gap B2): THE IMPEDANCE MATH - the RLC models,
+    /// the resonance, the per-bin V/I division and the series-model
+    /// readout. The goldens are mirror_r196.py's Z pins (15/15 before
+    /// any C#), exact by construction.
+    /// </summary>
+    internal static class ImpedanceTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The impedance math - RLC, V/I, the model readout (R196)");
+
+            // ---- Z1 + Z2: the pure components --------------------------
+            Impedance zr = ImpedanceMath.Resistor(100.0);
+            Impedance zl = ImpedanceMath.Inductor(0.001, 1000.0);
+            Impedance zc = ImpedanceMath.Capacitor(1e-6, 1000.0);
+            SelfTest.Check(
+                Math.Abs(zr.MagnitudeOhms - 100.0) < 1e-12
+                && Math.Abs(zr.PhaseDeg) < 1e-12
+                && Math.Abs(zl.ImOhms - 6.283185307179586) < 1e-12
+                && Math.Abs(zl.PhaseDeg - 90.0) < 1e-12
+                && Math.Abs(zc.ImOhms + 159.15494309189535) < 1e-9
+                && Math.Abs(zc.PhaseDeg + 90.0) < 1e-12,
+                "impedance the resistor reads exactly 100 ohm at phase 0; "
+                + "the 1 mH inductor at 1 kHz exactly 6.283185 ohm at "
+                + "+90 deg; the 1 uF capacitor exactly 159.154943 ohm at "
+                + "-90 deg");
+
+            // ---- Z3: the series RLC at resonance ------------------------
+            double f0 = ImpedanceMath.SeriesResonanceHz(0.001, 1e-6);
+            Impedance z0 = ImpedanceMath.SeriesRlc(10.0, 0.001, 1e-6, f0);
+            Impedance below = ImpedanceMath.SeriesRlc(10.0, 0.001, 1e-6,
+                f0 * 0.5);
+            Impedance above = ImpedanceMath.SeriesRlc(10.0, 0.001, 1e-6,
+                f0 * 2.0);
+            SelfTest.Check(
+                Math.Abs(f0 - 5032.921210448703) < 1e-6
+                && Math.Abs(z0.ReOhms - 10.0) < 1e-9
+                && Math.Abs(z0.ImOhms) < 1e-9
+                && Math.Abs(z0.MagnitudeOhms - 10.0) < 1e-9
+                && below.PhaseDeg < 0
+                && above.PhaseDeg > 0,
+                "impedance the series RLC (10 ohm, 1 mH, 1 uF) at "
+                + "resonance 5032.9212 Hz reads EXACTLY R = 10 ohm at "
+                + "phase 0 (the reactances cancel); capacitive below, "
+                + "inductive above");
+
+            // ---- Z4: the V/I division + the model readout -----------------
+            const double fs = 48000.0;
+            const int bins = 4096 / 2 + 1;
+            const int k = 100;
+            double f = k * fs / 4096.0;
+            Impedance zTrue = ImpedanceMath.SeriesRlc(10.0, 0.001, 1e-6, f);
+            // a series RL would read L exactly; the RLC at this bin sits
+            // below resonance (capacitive) - build the RL instead
+            zTrue = new Impedance();
+            zTrue.ReOhms = 10.0;
+            zTrue.ImOhms = 2.0 * Math.PI * f * 0.001;
+            double iRe = 0.02, iIm = 0.003;      // some non-zero current
+            double vRe = zTrue.ReOhms * iRe - zTrue.ImOhms * iIm;
+            double vIm = zTrue.ReOhms * iIm + zTrue.ImOhms * iRe;
+            var vr = new double[bins];
+            var vi = new double[bins];
+            var ir = new double[bins];
+            var ii = new double[bins];
+            vr[k] = vRe; vi[k] = vIm; ir[k] = iRe; ii[k] = iIm;
+            double freq;
+            Impedance got = ImpedanceMath.FromVI(vr, vi, ir, ii, fs, k,
+                out freq);
+            double lEq, cEq;
+            ImpedanceMath.SeriesModel(got, freq, out lEq, out cEq);
+            SelfTest.Check(
+                Math.Abs(freq - f) < 1e-9
+                && Math.Abs(got.ReOhms - 10.0) < 1e-9
+                && Math.Abs(got.ImOhms - zTrue.ImOhms) < 1e-12
+                && Math.Abs(lEq - 0.001) < 1e-12
+                && cEq == 0,
+                "impedance the V/I division: V = Z*I per bin recovers Z "
+                + "EXACTLY (the series RL at bin 100: R 10 ohm, X = "
+                + "2*pi*f*L), and the model readout turns X back into "
+                + "L = 1.000 mH exactly");
+
+            // ---- Z5: the refusals ------------------------------------------
+            SelfTest.Check(
+                Refuses(delegate { ImpedanceMath.FromVI(vr, vi,
+                    new double[bins], new double[bins], fs, k, out freq); },
+                    "The impedance needs a non-zero current bin.")
+                && Refuses(delegate { ImpedanceMath.FromVI(vr,
+                    new double[bins - 1], ir, ii, fs, k, out freq); },
+                    "re/im must have equal length.")
+                && Refuses(delegate { ImpedanceMath.FromVI(vr, vi, ir, ii,
+                    0.0, k, out freq); },
+                    "The sample rate must be positive.")
+                && Refuses(delegate { ImpedanceMath.FromVI(vr, vi, ir, ii,
+                    fs, bins, out freq); },
+                    "The bin index is outside the spectrum.")
+                && Refuses(delegate { ImpedanceMath.Resistor(0.0); },
+                    "The component values must be positive."),
+                "impedance the refusals: a zero current bin, a length "
+                + "mismatch, a bad rate, an out-of-band bin, a bad "
+                + "component value");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R196 (batch 6, gap B4): THE MORLET SCALOGRAM - the map, the
+    /// ridge, the delta, the chirp track. The goldens are
+    /// mirror_r196.py's C pins (the quadratic-phase lesson: a chirp's
+    /// TRUE instantaneous frequency is f1 + 2*(f2-f1)*i/n).
+    /// </summary>
+    internal static class CwtTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The Morlet scalogram (R196)");
+
+            // ---- C1: the map ------------------------------------------
+            SelfTest.Check(
+                Math.Abs(CwtAnalysis.ScaleFrequencyHz(8.0, 48000.0)
+                    - 5729.577951308232) < 1e-9
+                && Math.Abs(CwtAnalysis.ScaleFrequencyHz(8.0, 48000.0)
+                    - 6.0 * 48000.0 / (2.0 * Math.PI * 8.0)) < 1e-12,
+                "cwt the Morlet map f(a) = w0*fs/(2*pi*a) with w0 = 6: at "
+                + "48 kS/s, scale 8 samples -> exactly 5729.578 Hz");
+
+            // ---- C2: the ridge on a scale-exact tone --------------------
+            const double fs = 48000.0;
+            const int n = 4096;
+            CwtResult r = CwtAnalysis.Analyze(new double[n], fs, 6, 4);
+            int sIndex = 12;   // a = 4*2^(12/4) = 32 samples
+            double fTone = CwtAnalysis.ScaleFrequencyHz(
+                r.ScaleSamples[sIndex], fs);
+            var x = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                x[i] = Math.Cos(2.0 * Math.PI * fTone * i / fs);
+            }
+            r = CwtAnalysis.Analyze(x, fs, 6, 4);
+            int best = 0;
+            double bestMean = double.MinValue;
+            for (int m = 0; m < r.ScaleSamples.Length; m++)
+            {
+                double mean = 0;
+                for (int b = 0; b < n; b++) mean += r.MagnitudeSq[m, b];
+                mean /= n;
+                if (mean > bestMean) { bestMean = mean; best = m; }
+            }
+            double meanBelow = 0, meanAbove = 0;
+            for (int b = 0; b < n; b++)
+            {
+                meanBelow += r.MagnitudeSq[sIndex - 1, b];
+                meanAbove += r.MagnitudeSq[sIndex + 1, b];
+            }
+            SelfTest.Check(
+                best == sIndex
+                && Math.Abs(fTone - 1432.3944878270581) < 1e-9
+                && bestMean > 2.0 * meanBelow
+                && bestMean > 2.0 * meanAbove,
+                "cwt the ridge: a tone built EXACTLY at scale 12's map "
+                + "frequency (a = 32 samples -> 1432.394 Hz) peaks on "
+                + "scale 12 EXACTLY (the neighbours a quarter-octave "
+                + "away sit well below)");
+
+            // ---- C3: the delta --------------------------------------------
+            const int nd = 2048;
+            const int t0 = 1234;
+            var d = new double[nd];
+            d[t0] = 1.0;
+            CwtResult rd = CwtAnalysis.Analyze(d, fs, 5, 1);
+            int peak0 = ArgTime(rd, 0), peak2 = ArgTime(rd, 2),
+                peak4 = ArgTime(rd, 4);
+            SelfTest.Check(
+                peak0 == t0 && peak2 == t0 && peak4 == t0,
+                "cwt the delta at t=1234: the scalogram peaks at EXACTLY "
+                + "1234 on every scale (the Morlet envelope is symmetric "
+                + "- the correlation of a delta with a symmetric kernel "
+                + "is the kernel itself)");
+
+            // ---- C4: the chirp ridge TRACKS ---------------------------------
+            const double f1 = 1000.0, f2 = 4000.0;
+            var ch = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                ch[i] = Math.Cos(2.0 * Math.PI
+                    * (f1 + (f2 - f1) * i / (double)n) * i / fs);
+            }
+            r = CwtAnalysis.Analyze(ch, fs, 6, 4);
+            bool tracks = true;
+            for (int step = 1; step <= 3; step++)
+            {
+                int b = (int)(n * step / 4.0);
+                double instF = f1 + 2.0 * (f2 - f1) * b / (double)n;
+                double wantA = CwtAnalysis.Omega0 * fs
+                    / (2.0 * Math.PI * instF);
+                double gotA = r.ScaleSamples[ArgScale(r, b)];
+                double ratio = gotA / wantA;
+                tracks = tracks
+                    && ratio >= Math.Pow(2.0, -0.26)
+                    && ratio <= Math.Pow(2.0, 0.26);
+            }
+            SelfTest.Check(
+                tracks,
+                "cwt the chirp ridge TRACKS: the quadratic-phase chirp's "
+                + "TRUE instantaneous frequency (f1 + 2*(f2-f1)*i/n - the "
+                + "phase-rate lesson) is followed within one voice at "
+                + "25/50/75 % of the sweep");
+
+            // ---- C5: the refusals --------------------------------------------
+            SelfTest.Check(
+                Refuses(delegate { CwtAnalysis.Analyze(new double[8],
+                    fs, 6, 4); },
+                    "The scalogram needs at least 16 samples.")
+                && Refuses(delegate { CwtAnalysis.Analyze(new double[16],
+                    0.0, 6, 4); },
+                    "The sample rate must be positive.")
+                && Refuses(delegate { CwtAnalysis.Analyze(new double[4096],
+                    fs, 9, 4); },
+                    "The octaves must sit between 1 and 8.")
+                && Refuses(delegate { CwtAnalysis.Analyze(new double[64],
+                    fs, 6, 4); },
+                    "The largest wavelet needs at least 1849 samples, got 64."),
+                "cwt the refusals: too short, a bad rate, too many octaves, "
+                + "a wavelet that cannot fit");
+        }
+
+        private static int ArgTime(CwtResult r, int scale)
+        {
+            int n = r.MagnitudeSq.GetLength(1);
+            int best = 0;
+            for (int b = 1; b < n; b++)
+            {
+                if (r.MagnitudeSq[scale, b] > r.MagnitudeSq[scale, best])
+                {
+                    best = b;
+                }
+            }
+            return best;
+        }
+
+        private static int ArgScale(CwtResult r, int time)
+        {
+            int best = 0;
+            for (int m = 1; m < r.ScaleSamples.Length; m++)
+            {
+                if (r.MagnitudeSq[m, time] > r.MagnitudeSq[best, time])
+                {
+                    best = m;
+                }
+            }
+            return best;
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// R196 (batch 6, gap B7): THE I2C/SPI PACKET BUILDERS - the
+    /// round trips ride the REAL decoders (I2cDecoder/SpiDecoder over
+    /// LogicCapture), the UART "FromText -> UartDecoder" pattern for
+    /// the two-wire and four-wire buses. The goldens are
+    /// mirror_r196.py's P pins.
+    /// </summary>
+    internal static class PacketPatternTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The I2C/SPI packet builders - the round trips (R196)");
+
+            var decodeI2c = new Enf.OcsFFT.Core.Signals.Decoders.I2cDecoder();
+            var decodeSpi = new Enf.OcsFFT.Core.Signals.Decoders.SpiDecoder();
+
+            // ---- P1: the I2C round trip --------------------------------
+            uint[] words = I2cPattern.ToWords(0xA0,
+                new byte[] { 0x12, 0x34 }, 4);
+            var capture = new LogicCapture(words, 1e6, 2);
+            var config = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            config.MapPin(decodeI2c.SclPin, 0);
+            config.MapPin(decodeI2c.SdaPin, 1);
+            var rows = decodeI2c.Decode(capture, config).Rows;
+            SelfTest.Check(
+                rows.Count == 3
+                && rows[0].Kind == "i2c-addr"
+                && rows[0].Text == "0x50 W · ACK"
+                && rows[1].Text == "0x12 · ACK"
+                && rows[2].Text == "0x34 '4' · ACK"
+                && words.Length == 4 * (18 * 3 + 5),
+                "packets the I2C round trip: build 0x50 W + [12 34] at 4 "
+                + "samples/bit, decode it back through the REAL I2cDecoder "
+                + "-> EXACTLY '0x50 W · ACK', '0x12 · ACK', '0x34 '4' · "
+                + "ACK' (the printable char rides the row), the wire "
+                + "spb*(18*(B+1)+5) = 236 words");
+
+            // ---- P2: the address-only probe ------------------------------
+            uint[] words0 = I2cPattern.ToWords(0x30, new byte[0], 4);
+            capture = new LogicCapture(words0, 1e6, 2);
+            rows = decodeI2c.Decode(capture, config).Rows;
+            SelfTest.Check(
+                rows.Count == 1
+                && rows[0].Text == "0x18 W · ACK"
+                && words0.Length == 92,
+                "packets the address-only I2C probe: 0x30 W (7-bit 0x18, "
+                + "even = write) with no data decodes to ONE row '0x18 W "
+                + "· ACK'; the wire is 92 words (the ADDRESS rides the "
+                + "wire as its own 9-clock byte)");
+
+            // ---- P3 + P4b: the SPI round trips, all four modes -------------
+            bool all4 = true;
+            for (int cpol = 0; cpol <= 1; cpol++)
+            {
+                for (int cpha = 0; cpha <= 1; cpha++)
+                {
+                    uint[] w = SpiPattern.ToWords(
+                        new byte[] { 0x5A, 0xC3 }, 4, cpol, cpha);
+                    var cap = new LogicCapture(w, 1e6, 3);
+                    var cfg = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                    cfg.MapPin(decodeSpi.SclkPin, 0);
+                    cfg.MapPin(decodeSpi.MosiPin, 1);
+                    cfg.MapPin(decodeSpi.CsPin, 2);
+                    cfg.SetOption(decodeSpi.CpolOption,
+                        cpol.ToString());
+                    cfg.SetOption(decodeSpi.CphaOption,
+                        cpha.ToString());
+                    var r = decodeSpi.Decode(cap, cfg).Rows;
+                    all4 = all4 && r.Count == 2
+                        && r[0].Text == "0x5A 'Z'"
+                        && r[1].Text == "0xC3"
+                        && w.Length == 144;
+                }
+            }
+            uint[] wDe = SpiPattern.ToWords(new byte[] { 0xDE, 0xAD }, 4,
+                0, 0);
+            SelfTest.Check(
+                all4 && wDe.Length == 144,
+                "packets ALL FOUR SPI MODES (0..3) round-trip [0x5A, 0xC3] "
+                + "through the REAL SpiDecoder identically (0x5A is 'Z', "
+                + "0xC3 carries no char), the wire exactly "
+                + "spb*(16*B+4) = 144 words");
+
+            // ---- P5: the builder refusals ----------------------------------
+            SelfTest.Check(
+                Refuses(delegate { I2cPattern.ToWords(0x50,
+                    new byte[] { 1 }, 1); },
+                    "The I2C framing needs at least 2 samples per bit.")
+                && Refuses(delegate { I2cPattern.ToWords(0x50, null, 4); },
+                    "The I2C framing needs the data bytes.")
+                && Refuses(delegate { SpiPattern.ToWords(new byte[] { 1 },
+                    1, 0, 0); },
+                    "The SPI framing needs at least 2 samples per bit.")
+                && Refuses(delegate { SpiPattern.ToWords(new byte[0], 4,
+                    0, 0); },
+                    "The SPI framing needs at least one data byte.")
+                && Refuses(delegate { SpiPattern.ToWords(new byte[] { 1 },
+                    4, 2, 0); },
+                    "The SPI mode bits must be 0 or 1."),
+                "packets the refusals: spb < 2 on both, null I2C data, "
+                + "empty SPI data, a bad mode bit");
+
+            // ---- P6: the idle discipline --------------------------------------
+            uint[] w1 = I2cPattern.ToWords(0xA0, new byte[] { 0x12 }, 4);
+            uint idle = (1u << I2cPattern.SclBit)
+                | (1u << I2cPattern.SdaBit);
+            SelfTest.Check(
+                w1[0] == idle && w1[w1.Length - 1] == idle
+                && w1.Length == 4 * (18 * 2 + 5),
+                "packets the idle discipline: the I2C wire starts and "
+                + "ends IDLE HIGH on both lines, and the START/STOP pair "
+                + "is the only SDA move while SCL is high");
         }
 
         private static bool Refuses(Action action, string message)

@@ -1,0 +1,91 @@
+﻿<Window x:Class="Enf.OcsFFT.App.Views.ImpedanceAnalyzerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="ENF OcsFFT — Impedance / LCR Analyzer"
+        Width="1000" Height="720" MinWidth="720" MinHeight="520"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <!-- R196 (B2): the impedance / LCR analyzer — the UI face of Core's
+         ImpedanceMath (mirror-verified). HONEST SCOPE: the demo DUTs
+         are COMPUTED from the R/L/C you pick (the model side); a real
+         measurement needs a real reference resistor — the engine's
+         FromVI half carries the per-bin V/I division a two-channel
+         capture feeds. The sweep runs 41 log steps 100 Hz .. 20 kHz;
+         the series-model readout (R + X -> an equivalent L or C) rides
+         every row — the LCR face. -->
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="DUT:" VerticalAlignment="Center" />
+                <ComboBox x:Name="DutCombo" MinWidth="210" Margin="6,0,0,0" SelectedIndex="3"
+                          ToolTip="The device under test (computed models): a resistor, a pure L, a pure C, or the series RLC — the resonance demo.">
+                    <ComboBoxItem Content="Resistor 100 Ω" />
+                    <ComboBoxItem Content="Inductor 1 mH" />
+                    <ComboBoxItem Content="Capacitor 1 µF" />
+                    <ComboBoxItem Content="Series RLC (10 Ω · 1 mH · 1 µF)" />
+                </ComboBox>
+                <Button x:Name="RunButton" Content="Run sweep" MinWidth="100" Margin="14,0,0,0"
+                        Click="OnRunSweep" IsDefault="True"
+                        ToolTip="Sweep 100 Hz .. 20 kHz (41 log steps) — |Z| and phase at every step, the series-model readout alongside." />
+                <Button Content="Save CSV…" MinWidth="100" Margin="8,0,0,0"
+                        Click="OnSaveCsv"
+                        ToolTip="Export the impedance table (freq Hz, |Z| ohm, phase deg, R, X, Ls/Cs) as CSV with a BOM." />
+            </StackPanel>
+        </Grid>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">
+            <TextBlock x:Name="HintText" TextWrapping="Wrap" FontSize="11.5"
+                       Foreground="{DynamicResource Brush.Text}" />
+        </Border>
+        <Grid Margin="10,4,10,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="|Z| (dBΩ) vs log10(f)" Margin="0,0,0,4"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <charting:SimpleLineChart x:Name="MagnitudeChart" Grid.Row="1" MinHeight="110" />
+            </Grid>
+            <Grid Grid.Row="1" Margin="0,8,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="Phase (deg) vs log10(f)" Margin="0,0,0,4"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <charting:SimpleLineChart x:Name="PhaseChart" Grid.Row="1" MinHeight="110" />
+            </Grid>
+            <GroupBox Grid.Row="2" Margin="0,8,0,0"
+                      Header="Impedance table — |Z|, phase and the series-model readout at every step">
+                <Grid Margin="4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="SweepText" Margin="0,0,0,4"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="no sweep yet" />
+                    <ListView x:Name="ZList" Grid.Row="1" Height="150" Margin="2"
+                              FontFamily="Consolas">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="freq" Width="90" DisplayMemberBinding="{Binding Freq}" />
+                                <GridViewColumn Header="|Z| (Ω)" Width="100" DisplayMemberBinding="{Binding Magnitude}" />
+                                <GridViewColumn Header="phase (deg)" Width="100" DisplayMemberBinding="{Binding Phase}" />
+                                <GridViewColumn Header="R (Ω)" Width="90" DisplayMemberBinding="{Binding SeriesR}" />
+                                <GridViewColumn Header="X (Ω)" Width="90" DisplayMemberBinding="{Binding SeriesX}" />
+                                <GridViewColumn Header="Ls / Cs" Width="130" DisplayMemberBinding="{Binding Equivalent}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </Grid>
+            </GroupBox>
+        </Grid>
+    </DockPanel>
+</Window>

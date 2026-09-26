@@ -3734,6 +3734,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.300 — 2026-09-26 — "R196: batch 6 — five pin lessons and the honest y axis"
+
+**ENF's machine:** green **2261/0** — batch 5 fully closed (R195/R195a). «ادامه» → batch 6: B2 impedance/LCR + B4 the Morlet scalogram + B7 the I²C/SPI packet builders.
+
+**The mirror (mirror_r196.py, 16/16 after five pin rounds — every one a lesson):** (1) the hand-REMEMBERED resonance literal was wrong at the 7th digit (5032.921104… vs the computed 5032.921210448703) — literals are computed, never remembered; (2) the RLC at bin 100 sits BELOW resonance — its net reactance is capacitive and the model readout gives an equivalent C, not the L the pin assumed — the pin moved to a pure series RL (the readout is exact for a PURE component, stated); (3) the chirp's TRUE instantaneous frequency of the quadratic phase is f1 + 2(f2−f1)·i/n — the classic phase-rate trap, the ridge was RIGHT and the pin's helper was wrong; (4) the I²C wire is spb·(18(B+1)+5) — the ADDRESS rides the wire as its own 9-clock byte (the first prose formula forgot it), and 0x31 is odd = READ; (5) the CWT kernel-fit refusal literal was first written in C# with NO mirror pin at all — the R195a lesson caught in-round: the pin now exists on both sides (1849, computed).
+
+**The architecture call (B4):** the scalogram is its OWN WINDOW, not a mode bolted into the 784-line STFT window — the marker/slice/live-stream machinery all assumes StftResult, and threading a second transform through it would risk the readouts. The REW pattern: wavelet spectrograms as their own view. The y axis is HONEST: the log-spaced scale rows shown as row index with the map frequencies in the measure line — never a faked linear frequency axis.
+
+**The B7 prize:** the round trips ride the REAL decoders (I2cDecoder/SpiDecoder over LogicCapture) — 0x50 W + [12 34] builds, decodes back byte-for-byte with the printable char riding the row (`0x34 '4'`), and all four SPI modes round-trip identically. The builder's ACK slot is driven LOW — the builder models an acknowledging slave (a builder that NACKs its own transfer would be a lie).
+
+**The in-round UI catch:** the new PatternOut protocol row was first written as a second Grid.Row="1" — overlapping the serial row; the outer grid grew to 6 rows with the renumbering.
+
+**Battery:** mirror_r196 **16/16** · static_checks **59/59** · census = raw git-diff **+14 exactly** (4 impedance + 5 CWT + 5 packets) · catalogue 25 → **27** (the pin grepped + bumped, guard #56) · expected **2275/0**.
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2275/0**") → the R196 card (steps 2-10). The R191 (2-12) · R192 (2-11) · R193 (2-11) · R194 (2-11) · R195 (2-9) cards stay open for the joint round.
+
+---
+
 ## Session 3.299 — 2026-09-26 — "R195a: the wrong decimal in the pin's prose — the engine was right all along"
 
 **ENF's machine:** **2260/1** — the distortion case's D2 check FAILed (a plain check failure, no crash): the engine's THD+N dB read −39.0309 where the test's literal demanded −39.0103. The count self-explains: 2251 + 9 passed + 1 failed = 2261 — the other three distortion checks and all six jitter/rainflow checks were green.

@@ -986,6 +986,10 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.FilterDesignerWindow();
                 case WorkbenchInstruments.Correlation:
                     return new Enf.OcsFFT.App.Views.CorrelationWindow();
+                case WorkbenchInstruments.Impedance:
+                    return new Enf.OcsFFT.App.Views.ImpedanceAnalyzerWindow();
+                case WorkbenchInstruments.Scalogram:
+                    return new Enf.OcsFFT.App.Views.ScalogramWindow();
                 case WorkbenchInstruments.LogicAnalyzer:
                     return new Enf.OcsFFT.App.Views.LogicAnalyzerWindow(profile);
                 case WorkbenchInstruments.TestSequences:
@@ -1230,6 +1234,22 @@ namespace Enf.OcsFFT.App
             // R193 (batch 3 of the scan harvest, gap A8): the correlation
             // view — cross-correlation, coherence, cepstrum.
             ShowInstrument(WorkbenchInstruments.Correlation);
+        }
+
+        private void OnImpedance(object sender, RoutedEventArgs e)
+        {
+            // R196 (batch 6 of the scan harvest, gap B2): the impedance /
+            // LCR view — |Z| and phase over the computed R/L/C models,
+            // the series-model readout, the resonance demo.
+            ShowInstrument(WorkbenchInstruments.Impedance);
+        }
+
+        private void OnScalogram(object sender, RoutedEventArgs e)
+        {
+            // R196 (batch 6 of the scan harvest, gap B4): the Morlet
+            // scalogram — the continuous wavelet transform view beside
+            // the STFT spectrogram.
+            ShowInstrument(WorkbenchInstruments.Scalogram);
         }
 
         private void OnSpectrogram(object sender, RoutedEventArgs e)
