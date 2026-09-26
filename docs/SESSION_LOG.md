@@ -3734,6 +3734,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.313 — 2026-09-26 — "the lock-in: exact by construction, honest by refusal"
+
+**R200 closed green on the machine (2300/0)** → the next feature batch per the directive: B5's missing half, the stepped-distortion campaign. **The design decision that shaped everything: the measurement is the COHERENT LOCK-IN, not an FFT.** Since the campaign synthesizes each stimulus step itself, every step can carry an integer number of periods — and then the Fourier coefficients are EXACT finite sums, bit-identical between the twins with no window, no leakage, and no FFT replication. A non-coherent frequency is refused outright ("The measurement needs an integer number of periods - coherent sampling.").
+
+**The mirror caught its author four times before any C#:** (1) the level-law ratios — H2 grows as A² (ratio 4) and H3 as A³ (ratio 8), first written 2 and 4; (2) the one-pole magnitude — I pinned the CONTINUOUS 1/sqrt(1+(f/fc)²) form and the measurement disagreed by 1e-6: the digital recursion's true gain is k/sqrt(1−2(1−k)cos w+(1−k)²); (3) a "10 kHz point" pinned on a 41-step log grid where no such point exists; (4) the level-sweep endpoints — (aMax−aMin)·i/(steps−1) accumulates one ulp (0.9999999999999999), fixed by building t-first. Plus one honesty catch after the first green run: at 20 kHz every harmonic sits above Nyquist and THD read a FAKE PERFECT 0 — now NaN (an honest absence), with the harmonics-above-Nyquist set never measured, never aliased.
+
+**Battery:** mirror_r201 **12/12** · static_checks **62/62** · census **+10** exactly → expected **2310/0**.
+
+**Next session should**
+1. ENF: rebuild → "green **2310/0**" → the R201 overall card (steps 2-4).
+2. Then the next feature batch: B6's electroacoustics tail (STI/RASTI, Thiele-Small) or B9's continuation — ENF's call.
+
+---
+
 ## Session 3.312 — 2026-09-26 — "one ULP: the C#-only pin was where the catch landed"
 
 **The machine's R200 run: 2299/1 — one check, the EVM infinities.** The diagnosis was exact within minutes because the clause structure isolated it: the PERFECT-stream sub-test handed a HAND-TYPED constant (r5 = sqrt(0.5)) to the engine, but the engine's ideal point is 1/sqrt(2) — ONE ULP apart (1.1e-16). The "perfect" stream carried that ulp as a real error vector: sumE2 = 2.5e-32, EVM = −316 dB, never the honest −inf. THE RULE VIOLATED: the infinities pin existed ONLY in C# — the standing mirror-first law says every C# pin lives in the mirror first, and the mirror would have caught it twice over: (a) constructing the perfect stream from ideal_points() output makes the ulp impossible, and (b) the mirror's own MER had NO zero-division guard — the new pin CRASHED it (Python raises where C# returns inf), so the guard went in with the pin. The fix: the C# perfect stream is now the ENGINE'S OWN IdealI/IdealQ point; the mirror carries pin 18 (18/18) with the MER guard. LESSON (two clauses): every C# pin lives in the mirror first; a "perfect/exact" test construction is built FROM THE ENGINE'S OUTPUT, never from a hand-typed constant — one ULP is a real error vector to an rms metric.

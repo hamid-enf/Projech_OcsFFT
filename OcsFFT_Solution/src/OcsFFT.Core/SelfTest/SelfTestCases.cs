@@ -25788,6 +25788,146 @@ steps:
             }
         }
     }
+    // R201 (the B5 completion): the stepped-distortion campaign. The
+    // pins are mirror_r201.py's 12 verbatim (12/12 green before this
+    // class existed) - the coherent lock-in, the memoryless-cubic
+    // closed forms, the digital one-pole magnitude, the level laws,
+    // the Nyquist honesty (NaN, never a fake 0), and the refusals.
+    internal static class SteppedDistortionTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The stepped-distortion campaign (R201)");
+            const double fs = 48000.0;
+            const int n = 48000;
+            const int settle = 4800;
+            const double a2 = 0.005, a3 = 0.02, fc = 5000.0;
+
+            SteppedPoint pure = SteppedDistortion.MeasureAt(
+                SteppedDistortion.SynthSine(n, fs, 1000.0, 0.8), fs, 1000.0);
+            SelfTest.Check(
+                Math.Abs(pure.H[1] - 0.8) < 1e-12
+                && Math.Abs(pure.ThdPercent) < 1e-12,
+                "the pure sine: the lock-in reads H1 exactly, THD zero");
+
+            SteppedPoint atOne = SteppedDistortion.Step(fs, n, settle,
+                1000.0, 1.0, a2, a3, 0.0);
+            SelfTest.Check(
+                Math.Abs(atOne.H[1] - (1 + 3 * a3 / 4)) < 1e-9
+                && Math.Abs(atOne.H[2] - a2 / 2) < 1e-9
+                && Math.Abs(atOne.H[3] - a3 / 4) < 1e-9
+                && Math.Abs(atOne.Dc - a2 / 2) < 1e-9,
+                "the memoryless closed forms @A=1: H1 = 1+3a3/4, H2 = a2/2, H3 = a3/4, DC = a2/2");
+
+            double wantThd = 100.0 * Math.Sqrt((a2 / 2) * (a2 / 2)
+                + (a3 / 4) * (a3 / 4)) / (1 + 3 * a3 / 4);
+            SelfTest.Check(
+                Math.Abs(atOne.ThdPercent - wantThd) < 1e-9,
+                "the THD formula @A=1 (no filter): "
+                + wantThd.ToString("0.######",
+                    System.Globalization.CultureInfo.InvariantCulture) + "%");
+
+            SteppedPoint atHalf = SteppedDistortion.Step(fs, n, settle,
+                1000.0, 0.5, a2, a3, 0.0);
+            SelfTest.Check(
+                Math.Abs(atOne.H[2] / atHalf.H[2] - 4.0) < 1e-9
+                && Math.Abs(atOne.H[3] / atHalf.H[3] - 8.0) < 1e-9,
+                "the level laws: H2 grows as A^2 (ratio 4), H3 as A^3 (ratio 8)");
+
+            double k = 1.0 - Math.Exp(-2.0 * Math.PI * fc / fs);
+            // a constant-1 input: y[i] = 1 - (1-k)^(i+1)
+            double[] ones = new double[2000];
+            for (int i = 0; i < ones.Length; i++) ones[i] = 1.0;
+            resp = SteppedDistortion.OnePoleLowpass(ones, fs, fc);
+            SelfTest.Check(
+                Math.Abs(resp[0] - k) < 1e-12
+                && Math.Abs(resp[999] - (1.0 - Math.Pow(1.0 - k, 1000))) < 1e-12
+                && Math.Abs(resp[1999] - (1.0 - Math.Pow(1.0 - k, 2000))) < 1e-12,
+                "the one-pole step response is exact: 1 - (1-k)^(i+1)");
+
+            // the DIGITAL one-pole magnitude (the mirror caught the
+            // continuous approximation - a 1e-6 lie)
+            Func<double, double> rho = delegate(double f)
+            {
+                double w = 2.0 * Math.PI * f / fs;
+                return k / Math.Sqrt(1.0 - 2.0 * (1.0 - k) * Math.Cos(w)
+                    + (1.0 - k) * (1.0 - k));
+            };
+            SteppedPoint atF = SteppedDistortion.Step(fs, n, settle,
+                1000.0, 1.0, a2, a3, fc);
+            double wantF = 100.0 * Math.Sqrt(
+                (a2 / 2 * rho(2000.0)) * (a2 / 2 * rho(2000.0))
+                + (a3 / 4 * rho(3000.0)) * (a3 / 4 * rho(3000.0)))
+                / ((1 + 3 * a3 / 4) * rho(1000.0));
+            SelfTest.Check(
+                Math.Abs(atF.ThdPercent - wantF) < 1e-9,
+                "the frequency law @1kHz with the DIGITAL one-pole magnitude");
+
+            SteppedPoint[] freq = SteppedDistortion.SweepFrequency(fs, 1.0,
+                100.0, 20000.0, 41, a2, a3, fc, n, settle);
+            bool gridOk = freq.Length == 41 && freq[0].FreqHz == 100.0
+                && freq[40].FreqHz == 20000.0;
+            for (int i = 0; gridOk && i < freq.Length; i++)
+            {
+                if (freq[i].FreqHz != Math.Floor(freq[i].FreqHz)) gridOk = false;
+            }
+            SelfTest.Check(gridOk,
+                "the frequency sweep: 41 log points, 100 Hz .. 20 kHz, integer Hz");
+
+            SteppedPoint firstH2Only = null;
+            for (int i = 0; i < freq.Length; i++)
+            {
+                if (freq[i].FreqHz >= 8000.0) { firstH2Only = freq[i]; break; }
+            }
+            SelfTest.Check(
+                freq[0].HarmonicsMeasured == 5
+                && firstH2Only != null && firstH2Only.HarmonicsMeasured == 2
+                && freq[40].HarmonicsMeasured == 1
+                && double.IsNaN(freq[40].ThdPercent),
+                "the Nyquist honesty: 100 Hz measures H1..H5, the first f>=8kHz only H2, "
+                + "20 kHz nothing - and THD is NaN there (never a fake perfect 0)");
+
+            SteppedPoint[] level = SteppedDistortion.SweepLevel(fs, 1000.0,
+                0.1, 1.0, 10, a2, a3, fc, n, settle);
+            bool monotone = level.Length == 10 && level[0].Level == 0.1
+                && level[9].Level == 1.0;
+            for (int i = 0; monotone && i + 1 < level.Length; i++)
+            {
+                if (!(level[i + 1].ThdPercent > level[i].ThdPercent))
+                {
+                    monotone = false;
+                }
+            }
+            SelfTest.Check(monotone,
+                "the level sweep: 10 points 0.1..1.0 V (t-first endpoints), THD monotone up");
+
+            bool r1 = Refuses(delegate { SteppedDistortion.MeasureAt(
+                new[] { 0.0 }, 0.0, 1.0); },
+                "The sample rate must be positive.");
+            bool r2 = Refuses(delegate { SteppedDistortion.MeasureAt(
+                new double[100], fs, 1000.3); },
+                "The measurement needs an integer number of periods - coherent sampling.");
+            bool r3 = Refuses(delegate { SteppedDistortion.MeasureAt(
+                new double[0], fs, 100.0); },
+                "The stream is empty.");
+            SelfTest.Check(r1 && r2 && r3,
+                "the three refusals, message-exact");
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
+
 
 
 }

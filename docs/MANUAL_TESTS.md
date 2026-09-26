@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R200 (the scan's B9 — the modulation analyzer) — the OVERALL-TEST style
+## Current card — R201 (the B5 completion — the stepped-distortion campaign) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. R201 closes B5's missing half — the STEPPED-SINE CAMPAIGN (THD vs frequency and vs level, the REW/ARTA suite): `Core/Audio/SteppedDistortion` (mirror_r201 **12/12** before any C# — the coherent LOCK-IN measurement, exact Fourier sums, no window, no FFT drift), the demo DUT (a memoryless cubic + a one-pole lowpass — both closed-form anchored), and the **DISTORTION SWEEP (R201)** panel in the Audio Analyzer with the campaign chart. +10 checks.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → **Run self-test…** | `Failed: 0` → "green **2310/0**" (10 new campaign checks) |
+| 2 | **View** → **Audio Analyzer — octave bands · A/C/Z…** → the **DISTORTION SWEEP (R201)** panel → campaign = **THD vs frequency** → **Run sweep** | The status reads `41 log steps · 100 Hz .. 20 kHz @ 1.0 V — 100 Hz → 0.5500 % · 1414 Hz → 0.4538 % · 5318 Hz → 0.3011 % · 20 kHz → — (no harmonic in band — every harmonic sits above the Nyquist rate, an honest absence)`; the chart's X axis reads in HERTZ (100, 1 k, 10 k — the LogDecade relabel) with Y "THD (%)"; the curve FALLS with frequency (the one-pole eats the harmonics) and the 20 kHz point is honestly ABSENT from the curve; wheel-zoom sticks, double-click fits |
+| 3 | campaign = **THD vs level** → **Run sweep** | `10 steps @ 1 kHz · 0.1 V → 0.0241 % · 0.5 V → 0.1611 % · 1.0 V → 0.4922 %   (H2 ∝ A², H3 ∝ A³ — the memoryless laws; the demo DUT: y = x + 0.005x² + 0.02x³ through a one-pole 5 kHz)` — the curve rises superlinearly (the cubic wins); X "Level (V)" plain |
+| 4 | **Save CSV…** | `Saved 41 rows → <path>` (or 10 in level mode) — the header `freq_hz,level_v,dc_v,h1_v,h2_v,h3_v,harmonics_measured,thd_percent`, the 20 kHz row reads `nan` in thd_percent, BOM, spreadsheet-clean |
+
+## Previous card — R200 (the scan's B9 — the modulation analyzer) — the OVERALL-TEST style
 
 Per ENF's directive (this round forward): the master self-test + ONE overall pass carry the verification; the deep per-section debugging comes later, separately. R200 delivers the scan's last big Tier-B domain — DIGITAL MODULATION ANALYSIS: `Core/Signals/ModulationMath` (mirror_r200 **17/17** before any C#, and the mirror caught three of its author's own pin errors first), the constellation scatter mode on the chart facade (the verified-API set: BasePointMarker.Fill/Stroke/StrokeThickness, IPointMarker.Width/Height — exact-word matches), and the new **Modulation** instrument (catalog 28): EVM/MER/BER (reference-aided, never blind — NaN without the known pattern), the CCDF power tail, the I/Q constellation, and the per-symbol error magnitude. +10 checks.
 

@@ -21,12 +21,16 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Charting.Views;
+using System.IO;
+using System.Text;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -41,6 +45,11 @@ namespace Enf.OcsFFT.App.Views
         public AudioAnalyzerWindow()
         {
             InitializeComponent();
+            // R201: the distortion-sweep panel's chart rides the epoch
+            // standard (sticky zoom + the scope's toolbar; the axis
+            // style follows the campaign on every Run)
+            SweepChart.AutoStickyZoom = true;
+            SweepZoomBar.Target = SweepChart;
         }
 
         // ---- loading ------------------------------------------------------
@@ -540,4 +549,133 @@ namespace Enf.OcsFFT.App.Views
             public string Weighted { get; set; }
         }
     }
+        // ==================================================================
+        // R201 (the B5 completion): THE STEPPED-DISTORTION CAMPAIGN —
+        // THD vs frequency and vs level over the demo DUT (a memoryless
+        // cubic + a one-pole lowpass). The engine is Core/Audio/
+        // SteppedDistortion (mirror_r201.py 12/12); the measurement is
+        // the coherent lock-in. A step with no in-band harmonic reads
+        // THD = — (an honest absence, never a fake perfect 0).
+        // ==================================================================
+        private SteppedPoint[] _sweepPoints;
+
+        private static string FormatThd(double thd)
+        {
+            return double.IsNaN(thd)
+                ? "—"
+                : thd.ToString("0.0000", CultureInfo.InvariantCulture) + " %";
+        }
+
+        private void OnRunDistortionSweep(object sender, RoutedEventArgs e)
+        {
+            const double fs = 48000.0;
+            const int n = 48000;
+            const int settle = 4800;
+            const double a2 = 0.005, a3 = 0.02, fc = 5000.0;
+            int mode = SweepModeCombo != null
+                ? Math.Max(0, SweepModeCombo.SelectedIndex) : 0;
+            if (mode == 1)
+            {
+                _sweepPoints = SteppedDistortion.SweepLevel(fs, 1000.0,
+                    0.1, 1.0, 10, a2, a3, fc, n, settle);
+                var xs = new List<double>();
+                var ys = new List<double>();
+                for (int i = 0; i < _sweepPoints.Length; i++)
+                {
+                    if (double.IsNaN(_sweepPoints[i].ThdPercent)) continue;
+                    xs.Add(_sweepPoints[i].Level);
+                    ys.Add(_sweepPoints[i].ThdPercent);
+                }
+                SweepChart.SetAxisStyle("Level (V)", "THD (%)",
+                    AxisTickStyle.Plain, AxisTickStyle.Plain);
+                SweepChart.SetParametricData(0, xs.ToArray(), ys.ToArray());
+                SweepChart.ZoomExtents();
+                SweepStatusText.Text = "10 steps @ 1 kHz · 0.1 V → "
+                    + FormatThd(_sweepPoints[0].ThdPercent)
+                    + " · 0.5 V → " + FormatThd(_sweepPoints[4].ThdPercent)
+                    + " · 1.0 V → " + FormatThd(_sweepPoints[9].ThdPercent)
+                    + "   (H2 ∝ A², H3 ∝ A³ — the memoryless laws; the demo "
+                    + "DUT: y = x + 0.005x² + 0.02x³ through a one-pole 5 kHz)";
+            }
+            else
+            {
+                _sweepPoints = SteppedDistortion.SweepFrequency(fs, 1.0,
+                    100.0, 20000.0, 41, a2, a3, fc, n, settle);
+                var xs = new List<double>();
+                var ys = new List<double>();
+                for (int i = 0; i < _sweepPoints.Length; i++)
+                {
+                    if (double.IsNaN(_sweepPoints[i].ThdPercent)) continue;
+                    xs.Add(Math.Log10(_sweepPoints[i].FreqHz));
+                    ys.Add(_sweepPoints[i].ThdPercent);
+                }
+                SweepChart.SetAxisStyle("Frequency (Hz)", "THD (%)",
+                    AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+                SweepChart.SetParametricData(0, xs.ToArray(), ys.ToArray());
+                SweepChart.ZoomExtents();
+                SweepStatusText.Text = "41 log steps · 100 Hz .. 20 kHz @ 1.0 V — "
+                    + "100 Hz → " + FormatThd(_sweepPoints[0].ThdPercent)
+                    + " · 1414 Hz → " + FormatThd(_sweepPoints[20].ThdPercent)
+                    + " · 5318 Hz → " + FormatThd(_sweepPoints[30].ThdPercent)
+                    + " · 20 kHz → " + FormatThd(_sweepPoints[40].ThdPercent)
+                    + " (no harmonic in band — every harmonic sits above the "
+                    + "Nyquist rate, an honest absence)";
+            }
+        }
+
+        private void OnSaveDistortionCsv(object sender, RoutedEventArgs e)
+        {
+            if (_sweepPoints == null || _sweepPoints.Length == 0)
+            {
+                SweepStatusText.Text = "Nothing to save yet — Run sweep first.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "The distortion sweep",
+                Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
+                AddExtension = true,
+                DefaultExt = ".csv"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            var builder = new StringBuilder();
+            builder.Append("freq_hz,level_v,dc_v,h1_v,h2_v,h3_v,harmonics_measured,thd_percent\n");
+            for (int i = 0; i < _sweepPoints.Length; i++)
+            {
+                SteppedPoint p = _sweepPoints[i];
+                builder.Append(p.FreqHz.ToString("R", CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(p.Level.ToString("R", CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(p.Dc.ToString("R", CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(p.H[1].ToString("R", CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(p.H[2].ToString("R", CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(p.H[3].ToString("R", CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(p.HarmonicsMeasured.ToString(
+                        CultureInfo.InvariantCulture))
+                    .Append(',')
+                    .Append(double.IsNaN(p.ThdPercent)
+                        ? "nan"
+                        : p.ThdPercent.ToString("R",
+                            CultureInfo.InvariantCulture))
+                    .Append('\n');
+            }
+            try
+            {
+                File.WriteAllText(dialog.FileName,
+                    builder.ToString(), new UTF8Encoding(true));
+            }
+            catch (Exception ex)
+            {
+                SweepStatusText.Text = "Save failed: " + ex.Message;
+                return;
+            }
+            SweepStatusText.Text = "Saved " + _sweepPoints.Length.ToString(
+                CultureInfo.InvariantCulture) + " rows → " + dialog.FileName;
+        }
+
 }

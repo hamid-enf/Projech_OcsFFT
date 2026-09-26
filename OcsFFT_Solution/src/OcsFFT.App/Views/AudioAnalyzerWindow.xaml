@@ -1,6 +1,7 @@
 ﻿<Window x:Class="Enf.OcsFFT.App.Views.AudioAnalyzerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
         Title="Audio Analyzer — octave bands · A/C/Z weighting"
         Width="1040" Height="660" MinWidth="900" MinHeight="560"
         WindowStartupLocation="CenterOwner"
@@ -86,6 +87,44 @@
                 <TextBlock x:Name="AcousticsText" FontFamily="Consolas" FontSize="11"
                            TextWrapping="Wrap" Margin="0,6,0,0"
                            Text="no acoustics yet — pick an impulse response and Compute." />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- R201 (the B5 completion): THE STEPPED-DISTORTION CAMPAIGN —
+             THD vs frequency and vs level (the REW/ARTA stepped-sine
+             suite). The demo DUT is a memoryless cubic + a one-pole
+             lowpass; the measurement is the coherent lock-in (exact
+             Fourier sums, no window). A step whose harmonics all sit
+             above the Nyquist rate reads THD = — (an honest absence). -->
+        <GroupBox DockPanel.Dock="Top" Margin="0,8,0,0"
+                  Header="DISTORTION SWEEP (R201) — stepped-sine THD vs frequency · level">
+            <StackPanel Margin="4">
+                <WrapPanel>
+                    <TextBlock Text="campaign:" VerticalAlignment="Center" FontSize="11" />
+                    <ComboBox x:Name="SweepModeCombo" MinWidth="330" Margin="8,0,0,0"
+                              VerticalAlignment="Center" SelectedIndex="0"
+                              ToolTip="The stepped-sine campaign over the demo DUT (a memoryless cubic a2=0.005 · a3=0.02 through a one-pole 5 kHz lowpass).">
+                        <ComboBoxItem Content="THD vs frequency — 41 log steps, 100 Hz .. 20 kHz @ 1.0 V" />
+                        <ComboBoxItem Content="THD vs level — 10 steps, 0.1 .. 1.0 V @ 1 kHz" />
+                    </ComboBox>
+                    <Button x:Name="RunSweepButton" Content="Run sweep" MinWidth="100"
+                            Margin="12,0,0,0" VerticalAlignment="Center"
+                            Click="OnRunDistortionSweep"
+                            ToolTip="Synthesize each step, pass the demo DUT, and measure the coherent lock-in THD (the settle prefix is sliced away)." />
+                    <Button Content="Save CSV…" MinWidth="100" Margin="8,0,0,0"
+                            VerticalAlignment="Center" Click="OnSaveDistortionCsv"
+                            ToolTip="Export every step (freq, level, DC, H1..H3, harmonics measured, THD %) as CSV with a BOM." />
+                </WrapPanel>
+                <Grid Margin="0,6,0,0">
+                    <charting:SimpleLineChart x:Name="SweepChart" Height="200" />
+                    <charting:ZoomToolbar x:Name="SweepZoomBar"
+                                          HorizontalAlignment="Right" VerticalAlignment="Top"
+                                          Margin="0,8,8,0" />
+                </Grid>
+                <TextBlock x:Name="SweepStatusText" FontFamily="Consolas" FontSize="10.5"
+                           TextWrapping="Wrap" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="no sweep yet — pick a campaign and Run sweep." />
             </StackPanel>
         </GroupBox>
 
