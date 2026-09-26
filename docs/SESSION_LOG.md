@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.302 — 2026-09-26 — "R196b: the sum masquerading as a mean — the test lied, not the engine"
+
+**ENF's machine:** **2274/1** — the CWT case's ridge check FAILed (a plain check failure, no crash). The count self-explains: 2261 + 13 of the 14 new R196 checks green + the ridge check failed = 2274/1.
+
+**The root (a TEST bug, not an engine):** the C# ridge pin compared `bestMean` (a true mean — divided by n) against `meanBelow`/`meanAbove` that were loop-accumulated **SUMS never divided** — the names promised means, the code delivered sums. The margin `bestMean > 2.0 * meanBelow` compares a mean against ~2n×itself — **mathematically impossible for positive values**; the check could never pass, whatever the engine did. The mirror's twin computed proper means (`sum(row)/len(row)`) — the C# transcription dropped the division. The engine was right all along: with proper means the ridge sits EXACTLY on scale 12 with ratios 3.49× / 2.54× over the quarter-octave neighbours (verified in the twin before the fix).
+
+**Guard #61** ("a mean-named local is divided before it is compared", the NAMING CONTRACT): an identifier containing 'mean' that is accumulated (+=) and appears beside a comparison operator, yet never receives a division (`/=` or an assignment carrying '/'), is a sum masquerading as a mean. Calibrated on the broken tree: **exactly the two shipped names, zero false positives across the whole solution** (every other mean-named accumulator in the codebase divides — the contract was already kept everywhere else); post-fix zero. The naming-contract shape follows guard #59's file-stem precedent: a name that promises something the code does not deliver is a bug the checker can own.
+
+**Nothing else moved:** the engine, the UI and the R196 card are untouched; no check count change; **2275/0 expected** (the fixed check now measures what the mirror measured). One tooling note: edit_file ate the test file's BOM again (the standing lesson — BOM re-checked after every edit, restored).
+
+**Battery:** mirror_r196 **16/16** (untouched) · static_checks **61/61** (#61 new) · census **+0 this round**.
+
+**Next session should**
+1. ENF: pull → clean bin/obj → **Rebuild** → self-test ("green **2275/0**") → the R196 card (steps 2-10). The R191 (2-12) · R192 (2-11) · R193 (2-11) · R194 (2-11) · R195 (2-9) cards stay open for the joint round.
+
+---
+
 ## Session 3.301 — 2026-09-26 — "R196a: the const through the instance — 7 keystrokes, the familiar cascade"
 
 **ENF's machine:** the R196 build died in Core — **CS0176 ×7** (`Member 'SpiDecoder.SclkPin' cannot be accessed with an instance reference; qualify it with a type name instead`) at SelfTestCases.cs:25270/25271/25309-25312/25314, then the FAMILIAR cascade (CS0006 ×5 — Core dead → Charting/Licensing/Transport/Tests metadata missing — and MC3074 ×18, every charting tag in every window unresolvable, the two NEW windows among them but eighteen innocent windows too). One root, thirty symptoms.

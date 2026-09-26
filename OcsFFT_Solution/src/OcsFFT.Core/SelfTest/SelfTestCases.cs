@@ -25133,6 +25133,11 @@ steps:
                 meanBelow += r.MagnitudeSq[sIndex - 1, b];
                 meanAbove += r.MagnitudeSq[sIndex + 1, b];
             }
+            // R196b (the machine catch): the names promise MEANS - the
+            // first draft compared bestMean (a true mean) against these
+            // undivided SUMS, a margin that can never hold
+            meanBelow /= n;
+            meanAbove /= n;
             SelfTest.Check(
                 best == sIndex
                 && Math.Abs(fTone - 1432.3944878270581) < 1e-9

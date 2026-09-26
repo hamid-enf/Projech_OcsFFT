@@ -3657,6 +3657,45 @@ def check_const_via_instance():
     return problems
 
 
+
+def check_mean_locals_divided():
+    """R196b (the machine catch 2274/1): a local NAMED 'mean' must be
+    divided before it is compared. The C# ridge pin compared bestMean
+    (a true mean, divided by n) against meanBelow/meanAbove that were
+    loop-accumulated SUMS never divided - the names promised means, the
+    code delivered sums, and the margin test could never pass (a mean
+    against 2n times itself is always false). Rule: an identifier
+    containing 'mean' that is accumulated (+=) and appears beside a
+    comparison operator, yet never receives a division (/= or an
+    assignment whose right side carries '/'), is a sum masquerading as
+    a mean - the naming contract, enforced."""
+    problems = []
+    for path in list(iter_files(SOLUTION, (".cs",))):
+        code = read_text(path).decode("utf-8-sig", "replace")
+        masked = _mask_csharp(code)
+        candidates = set()
+        for m in re.finditer(r"\b(\w*[Mm]ean\w*)\s*\+=", masked):
+            candidates.add(m.group(1))
+        for name in sorted(candidates):
+            if re.search(r"\b" + re.escape(name) + r"\s*/=", masked):
+                continue
+            if re.search(r"\b" + re.escape(name) + r"\s*=[^;=]+/", masked):
+                continue   # assigned a divided value somewhere
+            for c in re.finditer(
+                    r"(?:\b" + re.escape(name)
+                    + r"\s*(?:>=|<=|>|<))|(?:(?:>=|<=|>|<)\s*[^;\n]*?\b"
+                    + re.escape(name) + r"\b)", masked):
+                problems.append(
+                    "%s:%d: '%s' is accumulated (+=) and compared, but "
+                    "never divided - the name promises a MEAN, the code "
+                    "delivers a SUM (divide by the count before the "
+                    "comparison; R196b)"
+                    % (os.path.relpath(path, SOLUTION),
+                       code.count("\n", 0, c.start()) + 1, name))
+                break
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -3719,6 +3758,7 @@ CHECKS = [
     ("a cross-list index write carries its size assumption (R192b)", check_cross_list_index_writes),
     ("a static receiver resolves to a real type (R193a CS0103)", check_static_receivers_resolve),
     ("a const member is never read through an instance (R196a CS0176)", check_const_via_instance),
+    ("a mean-named local is divided before it is compared (R196b)", check_mean_locals_divided),
 ]
 
 
