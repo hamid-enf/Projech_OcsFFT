@@ -237,6 +237,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The speech transmission index (R202)", SpeechIntelligibilityTests.Run);
             RunCase("The Thiele-Small identification (R203)", ThieleSmallTests.Run);
             RunCase("The Rub & Buzz detector (R204)", RubAndBuzzTests.Run);
+            RunCase("The PSK/APSK modulation families (R205)", PskApskTests.Run);
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
 

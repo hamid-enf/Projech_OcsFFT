@@ -3734,6 +3734,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.321 — 2026-09-26 — "five pin bugs, zero engine bugs"
+
+**R204 confirmed green on the machine (2346/0)** → the B9 continuation: the PSK/APSK families. The engine is the R200 contract carried to the ring constellations (unit average power, EVM/MER, Gray reference-aided BER), and the design's find is the LABELING: the 4- and 16-point rings carry a full cyclic Gray (gray(2^k−1) = 2^(k−1) — adjacent AND wraparound differ one bit), the 12-point rings carry the twelve remaining 4-bit values in Gray-run order with EXACTLY ONE seam — a 12-cycle is impossible in the 4-bit hypercube, and the seam is STATED, not hidden. **The round's honesty lesson: the mirror caught FIVE pin bugs before any C# existed** — float equality on trig coordinates, a float-fragile tie construction (the ideal points carry 1-ulp trig residues — cos(π/2) = 6.1e-17 — so an exact float tie on the decision boundary is NOT constructible, and pinning the residue's sign would be platform-fragile; the tie-to-lowest rule stays stated in the contract, pinned where coordinates are exact, in the QAM mirror), a diagonal-not-adjacent flip (m3→m1 is TWO bits), a wrong MER algebra (MER rides the RECEIVED power: MER + EVMdB = 20log10(1+δ), not 20log10(1+δ)), and a hand-XOR slip (3^1 = 2 is ONE bit — the one-position rotation costs exactly 1 bit per symbol, the cyclic Gray property live). The engine never changed once — that is what the mirror is FOR.
+
+**Battery:** mirror_r205 **19/19** · static_checks **62/62** · census **+14** exactly → expected **2360/0**.
+
+**Next session should**
+1. ENF: rebuild → "green **2360/0**" → the R205 overall card (steps 2-4).
+2. Then the automation/run-until epochs or the transports 2.6 epoch — ENF's call.
+
+---
+
 ## Session 3.320 — 2026-09-26 — "B6 closed — and the mirrors move into the vault"
 
 **R203 confirmed green on the machine (2331/0)** → the B6 tail's last piece: the Rub & Buzz fault detector. The engine reuses the R201 lock-in machinery (extended to a kMax parameter — every parameter moves the output) and adds the high-order metric; the pins ride the sin⁷ closed form (the buzz carries exactly H1/H3/H5/H7 — the expansion is the anchor), the clean driver's honest zero, the gated deterministic rub, and the Nyquist honest absence (measured == 5 at 4 kHz, the high band exactly {H7} at 3 kHz). **Operational:** the THIRD sandbox reset of the session wiped the outside-repo mirrors (mirror_r200..r203.py) — the recovery was one fetch+reset (the remote branch survived again), and the mirrors now live INSIDE the repo at `tools/mirrors/` (committed beside static_checks.py — reset-proof from now on). One mirror test bug caught in-round: the determinism pin first compared below-threshold signals (the gate never opens — every seed gives y == x); the pin moved to an above-threshold signal, the engine untouched.

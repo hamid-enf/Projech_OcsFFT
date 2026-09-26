@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R204 (the B6 tail's last piece — Rub & Buzz, the fault detector) — the OVERALL-TEST style
+## Current card — R205 (the B9 continuation — the PSK/APSK families) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. R205 extends the modulation analyzer with the PSK and APSK families beside the R200 square-QAM engine (`Core/Signals/PskApskMath`, mirror **19/19** in `tools/mirrors/` before any C#): the same quality contract — unit average power, EVM rms referenced to 1.0, MER against the received power, Gray-label reference-aided BER, nearest-point decisions. M-PSK (2..32): the unit circle with a FULL cyclic Gray. APSK (16 = 4+12, 32 = 4+12+16): the DVB-S2-style rings, the ratio γ exact under the unit-power scaling, per-ring Gray labels with ONE seam on the 12-rings (stated — a 12-cycle is impossible in the 4-bit hypercube; the DVB bit table is a later epoch). THE ROUND'S OWN CATCH: five PIN bugs were caught by the mirror before any C# existed (float equality, a float-fragile tie construction — the ideal points carry 1-ulp trig residues —, a diagonal-not-adjacent flip, a wrong MER algebra, a hand-XOR slip); the engine never changed once. +14 checks.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | Close the exe → clean bin/obj → **Rebuild** → **Run self-test…** | `Failed: 0` → "green **2360/0**" (14 new PSK/APSK checks) |
+| 2 | **View** → **Modulation Analyzer…** → the **PSK / APSK (R205)** row → scheme = **QPSK (4)** · SNR 20 → **Compute PSK/APSK** | the four-point constellation with Gaussian clouds · `QPSK — EVM ≈ 9-10 % (≈ −20.3 dB) · MER ≈ 20 dB · BER 0 / 4000 bits` |
+| 3 | scheme = **32-PSK** → Compute · then **16-APSK** (γ1 3.0) · then **32-APSK** (γ1 2.4 · γ2 3.2) | 32-PSK: the dense circle, EVM ≈ 10 %, BER > 0 at 20 dB (the 32-point circle is fragile) · 16-APSK: two rings (4 + 12) · 32-APSK: three rings (4 + 12 + 16) |
+| 4 | After a PSK/APSK compute → **Save CSV…** | the CSV's `decided_label` column carries the PSK/APSK labels (the `_labels` fix — the QAM-label fallback no longer lies) |
+
+## Previous card — R204 (the B6 tail's last piece — Rub & Buzz, the fault detector) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. R204 closes the B6 electroacoustics tail with the production-line FAULT DETECTOR (`Core/Audio/RubAndBuzz`, mirror **20/20** in `tools/mirrors/` before any C#): the stepped sine (the R201 coherent lock-in, extended to the 24th harmonic), the metric = the HIGH-ORDER harmonic distortion — sqrt(Σ Hk², k ≥ 7)/H1 in dB. The demo DUTs: the BUZZ = a loose part (y = x + 10x⁷ — sin⁷ carries exactly H1/H3/H5/H7, the closed-form anchor), the CLEAN = the R201 healthy cubic (an honest zero), the RUB = deterministic LCG noise gated above 0.5 V (the coil scrape at high excursion). The steps whose 7th harmonic sits above the 24 kHz Nyquist read — (an honest absence). +15 checks.
 

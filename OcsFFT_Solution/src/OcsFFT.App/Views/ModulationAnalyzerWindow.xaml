@@ -39,6 +39,42 @@
                         ToolTip="Export the stream (symbol_index, i, q, reference_label, decided_label) as CSV with a BOM." />
             </WrapPanel>
         </Grid>
+        <!-- R205 (the B9 continuation): the PSK/APSK families beside the
+             square-QAM engine — the same quality contract (unit average
+             power, EVM/MER, Gray-label reference-aided BER). The APSK
+             rings follow the DVB-S2-style geometry with per-ring Gray
+             labels (one seam on the 12-rings, stated); the DVB bit
+             table is a later epoch. HONEST SCOPE: baseband I/Q per
+             symbol — no equalizer, no carrier/clock recovery, no
+             coding. -->
+        <Grid DockPanel.Dock="Top" Margin="10,4,10,4">
+            <WrapPanel>
+                <TextBlock Text="PSK / APSK (R205):" VerticalAlignment="Center" />
+                <ComboBox x:Name="PskSchemeCombo" MinWidth="120" Margin="6,0,0,0" SelectedIndex="0"
+                          ToolTip="The PSK circles (a full cyclic Gray) or the APSK rings (4+12, 4+12+16) — unit average power.">
+                    <ComboBoxItem Content="QPSK (4)" />
+                    <ComboBoxItem Content="8-PSK" />
+                    <ComboBoxItem Content="16-PSK" />
+                    <ComboBoxItem Content="32-PSK" />
+                    <ComboBoxItem Content="16-APSK" />
+                    <ComboBoxItem Content="32-APSK" />
+                </ComboBox>
+                <TextBlock Text="γ1:" Margin="12,0,6,0" VerticalAlignment="Center"
+                           ToolTip="The outer/inner ring radius ratio (APSK only; must be &gt; 1)." />
+                <TextBox x:Name="ApskGamma1Box" MinWidth="44" Text="3.0" VerticalAlignment="Center" />
+                <TextBlock Text="γ2:" Margin="8,0,6,0" VerticalAlignment="Center"
+                           ToolTip="The third-ring ratio (32-APSK only)." />
+                <TextBox x:Name="ApskGamma2Box" MinWidth="44" Text="3.2" VerticalAlignment="Center" />
+                <TextBlock Text="symbols:" Margin="12,0,6,0" VerticalAlignment="Center" />
+                <TextBox x:Name="PskSymbolsBox" MinWidth="64" Text="2000" VerticalAlignment="Center" />
+                <TextBlock Text="SNR dB:" Margin="12,0,6,0" VerticalAlignment="Center" />
+                <TextBox x:Name="PskSnrBox" MinWidth="56" Text="20" VerticalAlignment="Center" />
+                <Button Content="Compute PSK/APSK" MinWidth="130" Margin="14,0,0,0"
+                        Click="OnComputePskApsk"
+                        ToolTip="Generate the known-pattern demo stream at the SNR (the same Gaussian channel as the QAM row), decide, and read the quality." />
+            </WrapPanel>
+        </Grid>
+
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">
             <TextBlock x:Name="HintText" TextWrapping="Wrap" FontSize="11.5"

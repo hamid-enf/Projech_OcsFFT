@@ -26396,4 +26396,369 @@ steps:
             }
         }
     }
+
+    // R205 (the B9 continuation): the PSK/APSK families. The pins are
+    // mirror_r205.py's verbatim (19/19 green before this class existed,
+    // tools/mirrors/) - the unit-power circles with a FULL cyclic Gray,
+    // the rotation law EVM = 2sin(eps/2), the one-position rotation
+    // (1 bit per symbol, the cyclic Gray property live), the APSK
+    // ring geometry (ratio = gamma exactly under the unit-power
+    // scaling, one seam on the 12-rings - stated), the scale law, and
+    // the refusals. The round's lesson: three pin bugs were caught by
+    // the mirror before any C# (float equality, a float-fragile tie
+    // construction, a diagonal-not-adjacent flip, a wrong MER
+    // algebra, a hand-XOR slip) - the engine never changed once.
+    internal static class PskApskTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The PSK/APSK modulation families (R205)");
+
+            // the PSK circles: unit power + a full cyclic Gray, orders 2..32
+            int[] orders = new int[5] { 2, 4, 8, 16, 32 };
+            bool circles = true;
+            foreach (int order in orders)
+            {
+                double[] pi;
+                double[] pq;
+                int[] pl;
+                PskApskMath.IdealPsk(order, out pi, out pq, out pl);
+                for (int m = 0; m < order; m++)
+                {
+                    if (Math.Abs(pi[m] * pi[m] + pq[m] * pq[m] - 1.0)
+                        >= 1e-15)
+                    {
+                        circles = false;
+                    }
+                    if (PopCount(pl[m] ^ pl[(m + 1) % order]) != 1)
+                    {
+                        circles = false;
+                    }
+                }
+            }
+            SelfTest.Check(circles,
+                "the PSK circles: unit power and a FULL cyclic Gray "
+                + "(adjacent + wraparound = 1 bit), orders 2..32");
+
+            double[] pi4;
+            double[] pq4;
+            int[] pl4;
+            PskApskMath.IdealPsk(4, out pi4, out pq4, out pl4);
+            double[] wantI = new double[4] { 1.0, 0.0, -1.0, 0.0 };
+            double[] wantQ = new double[4] { 0.0, 1.0, 0.0, -1.0 };
+            bool table = pl4[0] == 0 && pl4[1] == 1 && pl4[2] == 3
+                && pl4[3] == 2;
+            for (int m = 0; m < 4; m++)
+            {
+                if (Math.Abs(pi4[m] - wantI[m]) >= 1e-15
+                    || Math.Abs(pq4[m] - wantQ[m]) >= 1e-15)
+                {
+                    table = false;
+                }
+            }
+            SelfTest.Check(table,
+                "the QPSK table: (1,0) (0,1) (-1,0) (0,-1), labels 0 1 3 2");
+
+            // the closed-form pins over a 40-symbol pattern
+            const int n = 40;
+            var baseI = new double[n];
+            var baseQ = new double[n];
+            var baseRef = new int[n];
+            for (int s = 0; s < n; s++)
+            {
+                baseI[s] = pi4[s % 4];
+                baseQ[s] = pq4[s % 4];
+                baseRef[s] = pl4[s % 4];
+            }
+            ModulationResult rc = PskApskMath.AnalyzePsk(
+                baseI, baseQ, 4, baseRef);
+            SelfTest.Check(
+                rc.EvmRms == 0.0 && double.IsNegativeInfinity(rc.EvmDb)
+                && double.IsPositiveInfinity(rc.MerDb) && rc.Ber == 0.0,
+                "the clean QPSK stream: EVM 0, MER +inf, BER 0");
+
+            bool rotLaw = true;
+            foreach (int order in new int[3] { 4, 8, 32 })
+            {
+                double eps = order == 32 ? 0.04 : 0.05;
+                double[] pio;
+                double[] pqo;
+                int[] plo;
+                PskApskMath.IdealPsk(order, out pio, out pqo, out plo);
+                var ri = new double[n];
+                var rq = new double[n];
+                var rf = new int[n];
+                for (int s = 0; s < n; s++)
+                {
+                    ri[s] = Math.Cos(eps) * pio[s % order]
+                        - Math.Sin(eps) * pqo[s % order];
+                    rq[s] = Math.Sin(eps) * pio[s % order]
+                        + Math.Cos(eps) * pqo[s % order];
+                    rf[s] = plo[s % order];
+                }
+                ModulationResult rr = PskApskMath.AnalyzePsk(
+                    ri, rq, order, rf);
+                if (Math.Abs(rr.EvmRms - 2.0 * Math.Sin(eps / 2.0))
+                        >= 1e-15 || rr.Ber != 0.0
+                    || Math.Abs(rr.MerDb + rr.EvmDb) >= 1e-12)
+                {
+                    rotLaw = false;
+                }
+            }
+            SelfTest.Check(rotLaw,
+                "the rotation law: EVM = 2sin(eps/2) exactly, BER 0, "
+                + "MER = -EVM dB (power preserved) - QPSK/8PSK/32PSK");
+
+            // the one-position rotation: 1 bit per symbol, deterministic
+            var rotI = new double[4];
+            var rotQ = new double[4];
+            for (int s = 0; s < 4; s++)
+            {
+                rotI[s] = pi4[(s + 1) % 4];
+                rotQ[s] = pq4[(s + 1) % 4];
+            }
+            ModulationResult rt = PskApskMath.AnalyzePsk(
+                rotI, rotQ, 4, pl4);
+            SelfTest.Check(
+                rt.DecidedIndices[0] == 1 && rt.DecidedIndices[1] == 2
+                && rt.DecidedIndices[2] == 3 && rt.DecidedIndices[3] == 0
+                && rt.BitErrors == 4 && rt.Ber == 0.5,
+                "the one-position rotation: decided m+1 everywhere and the "
+                + "cyclic Gray costs exactly 1 bit per symbol (4/8, BER 0.5)");
+
+            var mi = (double[])baseI.Clone();
+            var mq = (double[])baseQ.Clone();
+            mi[7] = pi4[0];      // symbol 7 rides m3; m0 is its ADJACENT
+            mq[7] = pq4[0];      // (m1 would be the diagonal - two bits)
+            ModulationResult rm = PskApskMath.AnalyzePsk(
+                mi, mq, 4, baseRef);
+            SelfTest.Check(rm.BitErrors == 1 && rm.Ber == 1.0 / 80.0,
+                "one symbol moved to its neighbor: exactly 1 bit (Gray), "
+                + "BER = 1/(N*k)");
+
+            // ---- the APSK families ----
+            const double g = 3.0;
+            double[] ai;
+            double[] aq;
+            int[] al;
+            PskApskMath.IdealApsk(16, new double[1] { g },
+                out ai, out aq, out al);
+            double avg = 0.0;
+            for (int m = 0; m < 16; m++)
+            {
+                avg += ai[m] * ai[m] + aq[m] * aq[m];
+            }
+            avg /= 16.0;
+            double r1 = Math.Sqrt(ai[0] * ai[0] + aq[0] * aq[0]);
+            double r2 = Math.Sqrt(ai[4] * ai[4] + aq[4] * aq[4]);
+            var seen = new bool[16];
+            foreach (int lab in al)
+            {
+                seen[lab] = true;
+            }
+            bool partition = true;
+            foreach (bool v in seen)
+            {
+                partition = partition && v;
+            }
+            SelfTest.Check(
+                Math.Abs(avg - 1.0) < 1e-15
+                && Math.Abs(r2 / r1 - g) < 1e-15 && partition,
+                "the 16-APSK geometry: unit average power, ring ratio = "
+                + "gamma exactly, labels partition 0..15");
+            int seams = 0;
+            for (int p = 0; p < 12; p++)
+            {
+                if (PopCount(al[4 + p] ^ al[4 + (p + 1) % 12]) != 1)
+                {
+                    seams++;
+                }
+            }
+            int seams4 = 0;
+            for (int p = 0; p < 4; p++)
+            {
+                if (PopCount(al[p] ^ al[(p + 1) % 4]) != 1)
+                {
+                    seams4++;
+                }
+            }
+            SelfTest.Check(seams4 == 0 && seams == 1,
+                "the 16-APSK labels: the 4-ring is cyclic Gray (0 seams), "
+                + "the 12-ring carries exactly ONE seam (stated)");
+
+            ModulationResult ac = PskApskMath.AnalyzeApsk(
+                ai, aq, 16, new double[1] { g }, al);
+            SelfTest.Check(ac.EvmRms == 0.0 && ac.Ber == 0.0,
+                "the clean 16-APSK stream: EVM 0, BER 0");
+
+            const double delta = 0.03;
+            var sci = new double[16];
+            var scq = new double[16];
+            for (int m = 0; m < 16; m++)
+            {
+                sci[m] = ai[m] * (1.0 + delta);
+                scq[m] = aq[m] * (1.0 + delta);
+            }
+            ModulationResult sc = PskApskMath.AnalyzeApsk(
+                sci, scq, 16, new double[1] { g }, al);
+            SelfTest.Check(
+                Math.Abs(sc.EvmRms - delta) < 1e-15 && sc.Ber == 0.0
+                && Math.Abs(sc.MerDb + sc.EvmDb
+                    - 20.0 * Math.Log10(1.0 + delta)) < 1e-12,
+                "the scale law: a uniform (1+delta) gives EVM = delta "
+                + "exactly, MER + EVM dB = 20log10(1+delta)");
+
+            const double epsA = 0.05;
+            var rotAi = new double[16];
+            var rotAq = new double[16];
+            for (int m = 0; m < 16; m++)
+            {
+                rotAi[m] = Math.Cos(epsA) * ai[m]
+                    - Math.Sin(epsA) * aq[m];
+                rotAq[m] = Math.Sin(epsA) * ai[m]
+                    + Math.Cos(epsA) * aq[m];
+            }
+            ModulationResult rotA = PskApskMath.AnalyzeApsk(
+                rotAi, rotAq, 16, new double[1] { g }, al);
+            SelfTest.Check(
+                Math.Abs(rotA.EvmRms - 2.0 * Math.Sin(epsA / 2.0)) < 1e-15,
+                "the 16-APSK rotation law: EVM = 2sin(eps/2) (rms|p| = 1)");
+
+            const double g1 = 2.4;
+            const double g2 = 3.2;
+            double[] a3i;
+            double[] a3q;
+            int[] a3l;
+            PskApskMath.IdealApsk(32, new double[2] { g1, g2 },
+                out a3i, out a3q, out a3l);
+            double avg3 = 0.0;
+            for (int m = 0; m < 32; m++)
+            {
+                avg3 += a3i[m] * a3i[m] + a3q[m] * a3q[m];
+            }
+            avg3 /= 32.0;
+            double rr1 = Math.Sqrt(a3i[0] * a3i[0] + a3q[0] * a3q[0]);
+            double rr3 = Math.Sqrt(a3i[16] * a3i[16] + a3q[16] * a3q[16]);
+            var seen3 = new bool[32];
+            foreach (int lab in a3l)
+            {
+                seen3[lab] = true;
+            }
+            bool partition3 = true;
+            foreach (bool v in seen3)
+            {
+                partition3 = partition3 && v;
+            }
+            int seams16 = 0;
+            for (int p = 0; p < 16; p++)
+            {
+                if (PopCount(a3l[16 + p] ^ a3l[16 + (p + 1) % 16]) != 1)
+                {
+                    seams16++;
+                }
+            }
+            SelfTest.Check(
+                Math.Abs(avg3 - 1.0) < 1e-15
+                && Math.Abs(rr3 / rr1 - g2) < 1e-15 && partition3
+                && seams16 == 0,
+                "the 32-APSK geometry: 4+12+16, unit power, ratio gamma2 "
+                + "exact, labels partition 0..31, the 16-ring is cyclic "
+                + "Gray");
+
+            ModulationResult a3c = PskApskMath.AnalyzeApsk(
+                a3i, a3q, 32, new double[2] { g1, g2 }, a3l);
+            var fi = (double[])a3i.Clone();
+            var fq = (double[])a3q.Clone();
+            fi[5] = a3i[6];
+            fq[5] = a3q[6];
+            ModulationResult a3f = PskApskMath.AnalyzeApsk(
+                fi, fq, 32, new double[2] { g1, g2 }, a3l);
+            SelfTest.Check(
+                a3c.EvmRms == 0.0 && a3f.BitErrors == 1
+                && a3f.Ber == 1.0 / 160.0,
+                "the 32-APSK stream: clean EVM 0; one neighbor flip = "
+                + "1 bit, BER = 1/(32*5)");
+
+            bool q1 = Refuses(delegate { PskApskMath.AnalyzePsk(
+                new double[1] { 0.0 }, new double[1] { 0.0 }, 64, null); },
+                "The PSK order must be a power of two between 2 and 32.")
+                && Refuses(delegate { PskApskMath.AnalyzePsk(
+                new double[1] { 0.0 }, new double[1] { 0.0 }, 3, null); },
+                "The PSK order must be a power of two between 2 and 32.")
+                && Refuses(delegate { PskApskMath.AnalyzePsk(
+                new double[1] { 0.0 }, new double[1] { 0.0 }, 1, null); },
+                "The PSK order must be a power of two between 2 and 32.")
+                && Refuses(delegate { PskApskMath.AnalyzeApsk(
+                new double[1] { 0.0 }, new double[1] { 0.0 }, 8,
+                new double[1] { 2.0 }, null); },
+                "The APSK order must be 16 or 32.")
+                && Refuses(delegate { PskApskMath.AnalyzeApsk(
+                new double[1] { 0.0 }, new double[1] { 0.0 }, 64,
+                new double[2] { 2.0, 3.0 }, null); },
+                "The APSK order must be 16 or 32.");
+            bool q2 = Refuses(delegate { PskApskMath.AnalyzeApsk(
+                new double[1] { 0.0 }, new double[1] { 0.0 }, 16,
+                new double[2] { 3.0, 4.0 }, null); },
+                "The 16-APSK needs one ring ratio; the 32-APSK needs two.")
+                && Refuses(delegate { PskApskMath.AnalyzeApsk(
+                new double[1] { 0.0 }, new double[1] { 0.0 }, 32,
+                new double[1] { 3.0 }, null); },
+                "The 16-APSK needs one ring ratio; the 32-APSK needs two.")
+                && Refuses(delegate { PskApskMath.AnalyzeApsk(
+                new double[1] { 0.0 }, new double[1] { 0.0 }, 16,
+                new double[1] { 1.0 }, null); },
+                "The APSK ring radii ratios must be greater than 1.")
+                && Refuses(delegate { PskApskMath.AnalyzeApsk(
+                new double[1] { 0.0 }, new double[1] { 0.0 }, 16,
+                new double[1] { 0.5 }, null); },
+                "The APSK ring radii ratios must be greater than 1.");
+            bool q3 = Refuses(delegate { PskApskMath.AnalyzePsk(
+                new double[2] { 0.0, 1.0 }, new double[1] { 0.0 },
+                4, null); },
+                "The I and Q arrays must have equal length.")
+                && Refuses(delegate { PskApskMath.AnalyzePsk(
+                new double[0], new double[0], 4, null); },
+                "The symbol stream is empty.")
+                && Refuses(delegate { PskApskMath.AnalyzePsk(
+                new double[1] { double.NaN }, new double[1] { 0.0 },
+                4, null); },
+                "The symbol values must be finite.")
+                && Refuses(delegate { PskApskMath.AnalyzePsk(
+                new double[2] { 0.0, 1.0 }, new double[2] { 0.0, 1.0 },
+                4, new int[3] { 0, 0, 0 }); },
+                "The reference labels must have the same length as the "
+                + "symbol stream.")
+                && Refuses(delegate { PskApskMath.AnalyzePsk(
+                new double[1] { 0.0 }, new double[1] { 0.0 }, 4,
+                new int[1] { 5 }); },
+                "The reference label 5 is out of range for the order 4.");
+            SelfTest.Check(q1 && q2 && q3,
+                "the refusals, message-exact (orders, ring ratios, "
+                + "stream/reference contracts)");
+        }
+
+        private static int PopCount(int v)
+        {
+            int c = 0;
+            while (v != 0)
+            {
+                v &= v - 1;
+                c++;
+            }
+            return c;
+        }
+
+        private static bool Refuses(Action action, string message)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message == message;
+            }
+        }
+    }
 }

@@ -25,6 +25,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _rxI;
         private double[] _rxQ;
         private int[] _refLabels;
+        private int[] _labels;              // the labels of the LAST compute
         private ModulationResult _result;
         private int _order = 4;
         private double _snrDb = 20.0;
@@ -135,6 +136,7 @@ namespace Enf.OcsFFT.App.Views
                 _rxQ[s] = ptsQ[grid] + sigma * NextGauss();
             }
 
+            _labels = labels;
             _result = ModulationMath.Analyze(_rxI, _rxQ, order, _refLabels);
 
             string evmDb = double.IsNegativeInfinity(_result.EvmDb)
@@ -204,6 +206,147 @@ namespace Enf.OcsFFT.App.Views
                 + "Gaussian cloud (double-click fits again).";
         }
 
+        // R205 (the B9 continuation): the PSK/APSK families — the same
+        // known-pattern demo channel as the QAM row (the same LCG and
+        // the same Gaussian sigma = 10^(-SNR/20)), the same charts.
+        private void OnComputePskApsk(object sender, RoutedEventArgs e)
+        {
+            int scheme = PskSchemeCombo != null
+                ? Math.Max(0, PskSchemeCombo.SelectedIndex) : 0;
+            int order = scheme == 0 ? 4 : scheme == 1 ? 8
+                : scheme == 2 ? 16 : scheme == 3 ? 32
+                : scheme == 4 ? 16 : 32;
+            bool isApsk = scheme >= 4;
+            int n;
+            if (!int.TryParse(PskSymbolsBox != null
+                    ? PskSymbolsBox.Text.Trim() : "",
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out n)
+                || n < 16 || n > 200000)
+            {
+                ReadoutText.Text = "INVALID — the symbol count must sit "
+                    + "between 16 and 200000.";
+                return;
+            }
+            double snr;
+            if (!double.TryParse(PskSnrBox != null
+                    ? PskSnrBox.Text.Trim() : "",
+                NumberStyles.Float, CultureInfo.InvariantCulture, out snr)
+                || double.IsNaN(snr) || double.IsInfinity(snr))
+            {
+                ReadoutText.Text = "INVALID — the SNR must be a number "
+                    + "(dB).";
+                return;
+            }
+            double g1 = 3.0;
+            double g2 = 3.2;
+            if (isApsk)
+            {
+                if (!double.TryParse(ApskGamma1Box != null
+                        ? ApskGamma1Box.Text.Trim() : "",
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out g1)
+                    || !double.TryParse(ApskGamma2Box != null
+                        ? ApskGamma2Box.Text.Trim() : "",
+                    NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out g2))
+                {
+                    ReadoutText.Text = "INVALID — the ring ratios must be "
+                        + "numbers.";
+                    return;
+                }
+            }
+            _order = order;
+
+            double[] ptsI;
+            double[] ptsQ;
+            int[] labels;
+            if (isApsk)
+            {
+                double[] gammas = order == 16
+                    ? new double[1] { g1 } : new double[2] { g1, g2 };
+                PskApskMath.IdealApsk(order, gammas,
+                    out ptsI, out ptsQ, out labels);
+                _rxI = new double[n];
+                _rxQ = new double[n];
+                _refLabels = new int[n];
+                _randomState = 0x454E46;      // every Compute is identical
+                _gaussCache = double.NaN;
+                double sigma = Math.Pow(10.0, -snr / 20.0);
+                for (int s = 0; s < n; s++)
+                {
+                    int grid = (int)(NextUniform() * order);
+                    if (grid >= order) grid = order - 1;
+                    _refLabels[s] = labels[grid];
+                    _rxI[s] = ptsI[grid] + sigma * NextGauss();
+                    _rxQ[s] = ptsQ[grid] + sigma * NextGauss();
+                }
+                _labels = labels;
+                _result = PskApskMath.AnalyzeApsk(_rxI, _rxQ, order,
+                    gammas, _refLabels);
+            }
+            else
+            {
+                PskApskMath.IdealPsk(order, out ptsI, out ptsQ, out labels);
+                _rxI = new double[n];
+                _rxQ = new double[n];
+                _refLabels = new int[n];
+                _randomState = 0x454E46;      // every Compute is identical
+                _gaussCache = double.NaN;
+                double sigma = Math.Pow(10.0, -snr / 20.0);
+                for (int s = 0; s < n; s++)
+                {
+                    int grid = (int)(NextUniform() * order);
+                    if (grid >= order) grid = order - 1;
+                    _refLabels[s] = labels[grid];
+                    _rxI[s] = ptsI[grid] + sigma * NextGauss();
+                    _rxQ[s] = ptsQ[grid] + sigma * NextGauss();
+                }
+                _labels = labels;
+                _result = PskApskMath.AnalyzePsk(_rxI, _rxQ, order,
+                    _refLabels);
+            }
+
+            string evmDb = double.IsNegativeInfinity(_result.EvmDb)
+                ? "-inf dB"
+                : _result.EvmDb.ToString("0.##", CultureInfo.InvariantCulture) + " dB";
+            string merDb = double.IsPositiveInfinity(_result.MerDb)
+                ? "+inf dB"
+                : _result.MerDb.ToString("0.##", CultureInfo.InvariantCulture) + " dB";
+            string berText = _result.BitErrors == 0
+                ? _result.BitErrors.ToString(CultureInfo.InvariantCulture)
+                    + " / " + _result.BitsTotal.ToString(
+                        CultureInfo.InvariantCulture) + " bits"
+                : _result.BitErrors.ToString(CultureInfo.InvariantCulture)
+                    + " / " + _result.BitsTotal.ToString(
+                        CultureInfo.InvariantCulture) + " bits = "
+                    + _result.Ber.ToString("0.0e0", CultureInfo.InvariantCulture);
+            string schemeName = scheme == 0 ? "QPSK" : scheme == 1 ? "8-PSK"
+                : scheme == 2 ? "16-PSK" : scheme == 3 ? "32-PSK"
+                : scheme == 4 ? "16-APSK γ=" + g1.ToString("0.##",
+                    CultureInfo.InvariantCulture)
+                : "32-APSK γ=" + g1.ToString("0.##",
+                    CultureInfo.InvariantCulture) + "/" + g2.ToString(
+                    "0.##", CultureInfo.InvariantCulture);
+            ReadoutText.Text = schemeName + " — EVM "
+                + _result.EvmPercent.ToString("0.###", CultureInfo.InvariantCulture)
+                + " % (" + evmDb + ")   MER " + merDb
+                + "   BER " + berText
+                + "   ·   " + n.ToString(CultureInfo.InvariantCulture)
+                + " symbols @ SNR "
+                + snr.ToString("0.##", CultureInfo.InvariantCulture) + " dB";
+
+            ConstellationChart.SetParametricData(0, _rxI, _rxQ);
+            ConstellationChart.SetParametricData(1, ptsI, ptsQ);
+            ConstellationChart.ZoomExtents();
+
+            HintText.Text = "The PSK/APSK decisions are nearest-ideal on "
+                + "the ring constellation (unit average power); the 12-ring "
+                + "labels carry one Gray seam (stated - the DVB bit table "
+                + "is a later epoch). BER compares the decided labels with "
+                + "the KNOWN pattern — reference-aided, never blind. "
+                + "Save CSV exports this stream with THESE labels.";
+        }
+
         private void OnSaveCsv(object sender, RoutedEventArgs e)
         {
             if (_rxI == null || _result == null)
@@ -221,7 +364,7 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             var builder = new StringBuilder();
             builder.Append("symbol_index,i,q,reference_label,decided_label\n");
-            int[] labels = ModulationMath.IdealLabels(_order);
+            int[] labels = _labels ?? ModulationMath.IdealLabels(_order);
             for (int s = 0; s < _rxI.Length; s++)
             {
                 builder.Append(s.ToString(CultureInfo.InvariantCulture))
