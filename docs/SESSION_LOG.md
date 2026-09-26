@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Session Log (continuity file)
+# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3731,6 +3731,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Next session should**
 1. R166 — capture-to-AWG one-click (G11), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
+---
+
+## Session 3.327 — 2026-09-26 — "the scan that trusted the tree — and the three clusters"
+
+**ENF's new order:** a precise, fundamental market scan of top products in the engineering sciences — every capability workable from analog+digital DATA — extract features, list have/lack, "so we see what we don't have." The deliverable is the new map's foundation.
+
+**Method (the 3.325 lesson made law):** 11 categories from 2026 sources — 17 web searches total, zero single-page fetches needed — and **every have/lack claim grep-verified against the tree before writing it down**. That discipline paid immediately: the scan's own early gap-list was WRONG twice — DQ0/Clarke-Park, the phasor, the tacho order tracking, and DBC multiplexing all EXIST (PolyPhaseAnalysis, MotorAnalysis, CanDatabase); conversely switching loss, SOA, double-pulse, B-H, BER bathtub, phase noise, Hilbert, and Allan variance are genuinely ABSENT (the "SOA"/"B-H" greps were false friends — other words, not features). Inventory-first too: 31 windows + ~150 Core engines enumerated from the tree, not the R190 remainder tables (the tables-rot class bit R207; it does not bite here).
+
+**The verdict — `docs/research/COMPETITOR_SCAN_R209.md`:** our scope/FFT/LA/audio/power-AC/automation domains are at parity or ahead; the real software-side gaps concentrate in **three clusters + a tail**: **power electronics** (switching/conduction loss, SOA mask, double-pulse trr/Qrr, B-H — Keysight/Tek/LeCroy all ship it, we have zero), **machines & PdM** (MCSA fault frequencies + bearing envelope — one missing Hilbert engine serves three product categories: bearings, rotor bars, MATLAB-parity envelope), **CAN higher layers** (ISO-TP → UDS → J1939 → OBD-II on our existing wire decoder), and the tail (Farina ESS, curve tracer, lock-in, SINAD/IMD, Welch, orbit, Nyquist, bathtub/phase-noise, IMU/Allan, quadrature). Tier B appetite menu and Tier C hardware boundary documented; a dependency-ordered R210+ candidate queue sits in §5.
+
+**Battery:** docs-only round — no code, no checks touched; suite stands **2376/0** (R208 machine confirmation still owed). static_checks not re-run (no source change) — census-clean by construction.
+
+**Next session should**
+1. ENF's call, fed by the scan: the R209 queue (R210 = power-device pack, the #1 gap), the decision epoch (licensing), or transports 2.6 — plus the owed R208 card on the machine.
 
 ---
 
