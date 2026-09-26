@@ -3734,6 +3734,15 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.325 — 2026-09-26 — "the tables-rot class, caught in my own answer"
+
+**R207a confirmed on the machine.** Then ENF approved the "exotic decoders" plan — and the FIRST step of the plan (reading the decoder tree before writing anything) caught the plan itself as STALE: DmxDecoder, JtagDecoder, NecIrDecoder and Ps2Decoder all exist, delivered in R188/R189 on 2026-09-25 with LA demo combos, option boxes and ~91 test references. My "what exactly remains" answer had ridden the R184 scan's open-remainder table (written BEFORE those rounds) instead of the tree — and I had even held the grep evidence in my hands (74 file hits) and dismissed it as noise. The tables-rot class (R184's own name for it, three prior occurrences in the project's docs) bit the assistant this time. Corrected same-round in ROADMAP (the R207 NEXT line had propagated the claim). **The honest software-side remainder is ONE cosmetic item: the responsive small-window polish.** Everything else is the decision epoch (licensing), the hardware epoch (transports 2.6), or ENF's own deferred debug round.
+
+**Next session should**
+1. ENF's call: the small-window polish half-round (the last software item) — or straight to the decision/hardware conversations.
+
+---
+
 ## Session 3.324 — 2026-09-26 — "the 3.314 rule, relearned the hard way"
 
 **The machine's R207 build catch (CS0103 'n'):** the demo-source extraction moved `int n = SelectedBlock()` into GenerateDemoSource but left OnDemo's hint line reading `n` — the EXACT 3.314 pattern (a deleting hunk takes the declaration, a later line keeps the use), the second time this session the rule was written down and not applied. Fix: GenerateDemoSource RETURNS the sample count (`int n = GenerateDemoSource(seed)`); the campaign caller ignores the return. The post-fix sweep now masks string literals before grepping (the first sweep false-positived on the hint's own "fs = 48 kS/s" text). The count is unchanged (no test sites touched); the suite expectation stays **2376/0**.
