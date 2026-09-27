@@ -1028,9 +1028,22 @@ namespace Enf.OcsFFT.App.Views
             if (s2 > n - 1) s2 = n - 1;
             int span = Math.Abs(s2 - s1);
             double dt = span / ch.Fs;
-            string f = span > 0
-                ? (ch.Fs / span).ToString("0.########", CultureInfo.InvariantCulture) + " Hz"
-                : "—";
+            // R227: the measured fs/Δsmp is the PIN frequency only on the
+            // loop grid (the span divides the table); otherwise the looping
+            // pin plays the nearest grid point — the readout says so. Real
+            // metrology, not a display number.
+            string f = "—";
+            if (span > 0)
+            {
+                int gridK;
+                bool onGrid;
+                double gridHz = LoopSeam.LoopFrequency(ch.Fs / span, ch.Fs, n, out gridK, out onGrid);
+                f = onGrid
+                    ? (ch.Fs / span).ToString("0.########", CultureInfo.InvariantCulture) + " Hz ✓grid"
+                    : (ch.Fs / span).ToString("0.########", CultureInfo.InvariantCulture)
+                        + " → pin " + gridHz.ToString("0.########", CultureInfo.InvariantCulture)
+                        + " Hz (K=" + gridK + ")";
+            }
             return label + ": Δt " + EngineeringFormat.Format(dt, "s")
                 + " (" + s1.ToString(CultureInfo.InvariantCulture)
                 + "→" + s2.ToString(CultureInfo.InvariantCulture) + " smp)"
@@ -1248,7 +1261,8 @@ namespace Enf.OcsFFT.App.Views
             double peak = Math.Max(Math.Abs(min), Math.Abs(max));
             readout.Text = label + ": " + effective.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " smp @ " + EngineeringFormat.Format(ch.Fs, "Hz")
-                + " · " + EngineeringFormat.Format(effective.Length / ch.Fs, "s")
+                + " · loop " + EngineeringFormat.Format(effective.Length / ch.Fs, "s")
+                + " (f " + EngineeringFormat.Format(ch.Fs / effective.Length, "Hz") + ")"
                 + " · " + EngineeringFormat.Format(max - min, "Vpp")
                 + " · peak " + EngineeringFormat.Format(peak, "V")
                 + " · RMS " + EngineeringFormat.Format(rms, "V")

@@ -102,7 +102,7 @@
         <!-- ======================= Editor column + views ======================= -->
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="268" />
+                <ColumnDefinition Width="296" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
@@ -122,7 +122,7 @@
 
                     <GroupBox Grid.Row="0" Header="POINTS — index, value per line (the edited channel)">
                         <TextBox x:Name="PointsBox" AcceptsReturn="True" TextWrapping="NoWrap"
-                                 Height="170"
+                                 Height="320"
                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                  FontFamily="Consolas" FontSize="11.5"
                                  Text="0, 0&#10;256, 1&#10;512, 0&#10;768, -1&#10;1023, 0" />

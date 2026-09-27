@@ -4979,8 +4979,8 @@ def check_r226_markers_and_pinned_snap():
     # (1) the layout law: the left column scrolls — no panel clipped off-screen
     if '<ScrollViewer Grid.Column="0"' not in xaml or 'VerticalScrollBarVisibility="Auto"' not in xaml:
         problems.append("the editor's left column must SCROLL (four panels outgrew the window and clipped)")
-    if 'x:Name="PointsBox"' not in xaml or 'Height="170"' not in xaml:
-        problems.append("the POINTS box needs a fixed height inside the scrolling column")
+    if 'x:Name="PointsBox"' not in xaml or 'Height="320"' not in xaml:
+        problems.append("the POINTS box needs a fixed height inside the scrolling column (320, the R227 space law)")
 
     # (2) the view-bar toggles + the readout below the bar
     for token in ('x:Name="SeamGuidesToggle"', 'Checked="OnSeamGuidesToggle"',
@@ -5038,6 +5038,92 @@ def check_r226_markers_and_pinned_snap():
                       "from mirror_r225 import"):
             if token not in mirror:
                 problems.append("mirror_r226 must twin '" + token + "'")
+    return problems
+
+
+
+def check_r227_reality_and_labels():
+    """R227 — THE TIME/FREQUENCY REALITY AUDIT (ENF: «محاسبات رو از بعد
+    زمانی و فرکانسی، چه علمی و چه روی نمودار، کاملاً ارزیابی کنی.
+    همه‌چیز واقعی باشه، نه فیک یا صرفاً نمایشی») + the space and label
+    clarity reports. Pins: (1) THE SCIENTIFIC CORE — LoopSeam.LoopFrequency:
+    an N-point table looping on the DAC is periodic, its spectrum lives on
+    the k·fs/N grid; a cursor-measured fs/Δsmp is the PIN frequency only
+    on the grid, else the pin plays the nearest grid point (the fold) —
+    the readout must say so; (2) the editor wiring — the channel readout
+    carries the loop rate fs/N, the cursor readout carries the
+    grid-corrected pin frequency; (3) the label clarity — every
+    annotation label carries a solid chip (Background) so it reads over
+    the trace, the seam guides sit in DISTINCT horizontal slots (labels
+    can never fully overlap whatever the values do), and the point-marker
+    labels get their own bands; (4) the space — the POINTS box at 320 and
+    the left column at 296 (the four panels get real room, the scroll
+    handles the overflow); (5) the display honesty — the min/max envelope
+    decimation (R71) is the pinned display path; (6) the goldens; (7) the
+    Python twin mirror_r227.py (reusing the R225 grid law by import)."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    core = read_text(os.path.join(sig, "LoopSeam.cs")).decode("utf-8-sig")
+    chart_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                      "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "ArbWaveEditorWindow.xaml")).decode("utf-8-sig")
+    arb_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+
+    # (1) the scientific core
+    if "public static double LoopFrequency" not in core:
+        problems.append("LoopSeam must expose LoopFrequency (the measured-vs-grid law)")
+    if "cycles = CycleCount(measuredHz, sampleRateHz, tableLength);" not in core \
+            or "grid = FoldFrequency(measuredHz, sampleRateHz, tableLength);" not in core:
+        problems.append("LoopFrequency must REUSE CycleCount/FoldFrequency (one law, one implementation)")
+
+    # (2) the editor wiring
+    if "LoopSeam.LoopFrequency(ch.Fs / span, ch.Fs, n" not in arb_cs:
+        problems.append("the cursor readout must carry the grid-corrected pin frequency")
+    if "→ pin " not in arb_cs or "✓grid" not in arb_cs:
+        problems.append("the cursor readout must name the fold (measured -> pin) and the on-grid verdict")
+    if "ch.Fs / effective.Length" not in arb_cs:
+        problems.append("the channel readout must carry the loop rate fs/N")
+
+    # (3) the label clarity
+    if "LabelChipBackground" not in chart_cs or "CreateFrozen(0xE6, 0x1E, 0x1E, 0x24)" not in chart_cs:
+        problems.append("the annotation labels need the solid chip background")
+    if chart_cs.count("Background = LabelChipBackground") < 7:
+        problems.append("every label family (markers, regions, guides, cursors A-D) must carry the chip")
+    if "double slot = 0.005 + 0.24 * (i < 4 ? i : 3);" not in chart_cs:
+        problems.append("the seam guide labels need DISTINCT horizontal slots (the overlap killer)")
+    if "Y1 = 0.02 + i * 0.035" not in chart_cs:
+        problems.append("the point-marker labels need their own bands")
+
+    # (4) the space
+    if 'Height="320"' not in xaml or 'Width="296"' not in xaml:
+        problems.append("the four panels need the real room (POINTS 320, column 296)")
+
+    # (5) the display honesty (the R71 envelope stays THE display path)
+    if "MIN/MAX ENVELOPE" not in chart_cs:
+        problems.append("the min/max envelope decimation must stay the display path (nothing hides)")
+
+    # (6) the goldens
+    for token in ("loop grid: 1000 Hz measured @1024/48k",
+                  "loop grid: the post-snap integer-sample measurement",
+                  "loop grid: a span that divides the table IS a loop component",
+                  "loop grid: the full-span measurement is the loop fundamental",
+                  "loop grid: the fold goes both ways"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+
+    # (7) the Python twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r227.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r227.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def loop_frequency", "def envelope", "from mirror_r225 import"):
+            if token not in mirror:
+                problems.append("mirror_r227 must twin '" + token + "'")
     return problems
 
 
@@ -5115,6 +5201,7 @@ CHECKS = [
     ("no control elements on the charts — the transport bar + the collapsible zoom toolbar (R221)", check_no_controls_on_charts),
     ("R225 loop seam (the rho law)", check_r225_loop_seam),
     ("R226 measurement markers + the pinned snap", check_r226_markers_and_pinned_snap),
+    ("R227 time/frequency reality + label clarity", check_r227_reality_and_labels),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

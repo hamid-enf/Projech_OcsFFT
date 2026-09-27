@@ -3748,6 +3748,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.352 — 2026-09-27 — "everything real — the loop grid law"
+
+**ENF:** the markers are largely good now — but the four panels' space shrank (give it room + scroll), the marker labels are unclear and fall on each other, and the big order: «محاسبات رو از بعد زمانی و فرکانسی، چه علمی و چه روی نمودار، کاملاً ارزیابی کنی. همه‌چیز واقعی باشه، نه فیک یا صرفاً نمایشی».
+
+**The audit (the answer to "everything real"), item by item:** the TRACE — the R71 min/max envelope decimation (two points per bucket; a mid-bucket spike SURVIVES — re-pinned in mirror_r227; naive stride sampling can lose it, ours never does); the TIME AXIS — x = i/fs from the table's own sample grid; the READOUTS — Vpp/peak/RMS/dBm computed on the FULL effective table (never the decimated view — verified in RenderChannel); the PEAKS/ρ/cursor defaults — full table; the CURSORS — sample-exact integer spans. **The one real trap:** a cursor measurement of the UNWRAPPED pattern says "1000 Hz" (span 48 samples), but the table LOOPS — an N-point loop is a periodic signal whose spectrum lives on the **k·fs/N grid**, so the pin actually plays the nearest grid point: **984.375 Hz (K=21)**. That is the difference between a display number and a real measurement — fixed by `LoopSeam.LoopFrequency` (reusing CycleCount/FoldFrequency — one law): the cursor readout now says "f 1000 Hz → pin 984.375 Hz (K=21)", or "✓grid" when the measured span divides the table (a real loop component); the channel readout names the loop rate (fs/N = 46.875 Hz @1024/48k). Even the post-snap integer-sample measurement (span 49 → 979.592 Hz) corrects to the true 984.375 — the grid correction is honest metrology, not decoration.
+
+**The space:** POINTS 170→320, the column 268→296 — the four panels fill a normal window; the R226 scroll catches the small-window case. **The labels:** every annotation label carries a solid dark chip (the theme's DefaultTextAnnotationBackground proves the property — the verified-API law again); the seam-guide labels sit in distinct horizontal slots (left/quarter/half — a pile-up is structurally impossible even when mid/start/end coincide, and each label stays glued to its line's data-Y through every zoom); the peak labels stack in their own bands; the cursor letters are chipped.
+
+**The discipline caught two of mine (both in the checks themselves):** #76 still pinned the old Height=170, and #77's chip threshold counted 8 where the code has exactly 7 label families — both fixed before the battery. The probe: LoopFrequency sabotaged into a display-only function (return the measured value, ignore the grid — exactly the fake ENF warned about) → #77 FAIL; restored → 77/77.
+
+**Battery:** mirror_r227 **7/7** (imports the R225 grid law — one law, one implementation) · r225 15/15 · r226 12/12 · static **77/77** · struct 269 · +5 checks → expected master **2509/0** (2504 + 5). Manual card rows 86-91.
+
+**Next session should**
+1. ENF's machine: the R224 run (2477/0) + R225 (2493/0) + R226 (2504/0) + R227 (2509/0) + the card rows 48-91 — the full review pack, four rounds.
+
+---
+
 ## Session 3.351 — 2026-09-27 — "make the seam visible, pin the length"
 
 **ENF:** the left panels hid after R225 (only a title visible — the fourth GroupBox pushed the bottom off-window); the seam work is genuinely useful but INVISIBLE — he wants markers: a dashed midline, the start/end markers that land on each other with their distance shown (so the resample/snap result is EXACTLY visible), plus two more markers for precision + TIMING he can type into the Signal Generator; and the interpolation/resampling may NEVER produce more points than the designated length (1024/4096/…).

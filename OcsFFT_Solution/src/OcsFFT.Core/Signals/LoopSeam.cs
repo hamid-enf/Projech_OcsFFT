@@ -345,6 +345,37 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         // ------------------------------------------------------------------
+        // THE MEASURED FREQUENCY vs THE LOOP GRID (R227: the reality audit —
+        // an N-point table looping on the DAC is a PERIODIC signal; its
+        // whole spectrum lives on the k·fs/N grid)
+        // ------------------------------------------------------------------
+        /// <summary>The nearest loop-grid frequency to a measurement, and
+        /// whether the measurement IS a grid point. A cursor-measured
+        /// fs/Δsmp is the PIN frequency only when the measured span divides
+        /// the table (onGrid = true); otherwise the looping pin plays the
+        /// nearest grid point (the fold) — e.g. a 1 kHz pattern measured in
+        /// a 1024-sample @48 k table loops at K=21 → 984.375 Hz, and the
+        /// readout must say so (a real measurement, not a display
+        /// number).</summary>
+        public static double LoopFrequency(double measuredHz, double sampleRateHz,
+            int tableLength, out int cycles, out bool onGrid)
+        {
+            if (measuredHz < 0) throw new ArgumentOutOfRangeException("measuredHz");
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (tableLength < 1) throw new ArgumentOutOfRangeException("tableLength");
+            if (measuredHz == 0)
+            {
+                cycles = 0;
+                onGrid = true;
+                return 0;
+            }
+            cycles = CycleCount(measuredHz, sampleRateHz, tableLength);
+            double grid = FoldFrequency(measuredHz, sampleRateHz, tableLength);
+            onGrid = Math.Abs(grid - measuredHz) <= 1e-9 * Math.Max(1.0, Math.Abs(measuredHz));
+            return grid;
+        }
+
+        // ------------------------------------------------------------------
         // THE PINNED SNAP (R226: the designated length is the law — the
         // interpolation never produces more points than the table's set
         // length, 1024/4096/whatever the ladder says)

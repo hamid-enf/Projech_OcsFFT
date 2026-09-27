@@ -317,12 +317,24 @@ namespace Enf.OcsFFT.Charting.Views
         // fraction (labels pinned near the top regardless of Y range).
         // ------------------------------------------------------------------
         private static readonly SolidColorBrush MarkerLineBrush = CreateFrozen(0xD8, 0xD8, 0xDC);
+        // R227: every annotation label carries a solid dark chip (the theme's
+        // DefaultTextAnnotationBackground proves the property) — a label must
+        // stay readable ON the trace, and labels must never stack into an
+        // unreadable smudge.
+        private static readonly Brush LabelChipBackground = CreateFrozen(0xE6, 0x1E, 0x1E, 0x24);
         private static readonly SolidColorBrush MarkerRegionBrush = CreateFrozen(0xFF, 0x7A, 0x00);
         private static readonly SolidColorBrush MarkerTextBrush = CreateFrozen(0xE8, 0xE8, 0xEC);
 
         private static SolidColorBrush CreateFrozen(byte r, byte g, byte b)
         {
             var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        private static SolidColorBrush CreateFrozen(byte a, byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
             brush.Freeze();
             return brush;
         }
@@ -348,13 +360,18 @@ namespace Enf.OcsFFT.Charting.Views
                     StrokeThickness = 1,
                     StrokeDashArray = new DoubleCollection { 4, 3 }
                 });
+                // R227: stacked labels at the same height fell on each other —
+                // each marker gets its OWN band (0.02, 0.055, 0.09, ...) plus
+                // a solid chip so the text reads over the trace.
                 Chart.Annotations.Add(new TextAnnotation
                 {
                     CoordinateMode = AnnotationCoordinateMode.RelativeY,
                     X1 = times[i],
-                    Y1 = 0.02,
+                    Y1 = 0.02 + i * 0.035,
                     Text = labels[i] ?? "",
                     Foreground = MarkerTextBrush,
+                    Background = LabelChipBackground,
+                    FontSize = 11,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
                     VerticalAnchorPoint = VerticalAnchorPoint.Top
                 });
@@ -392,9 +409,11 @@ namespace Enf.OcsFFT.Charting.Views
                 {
                     CoordinateMode = AnnotationCoordinateMode.RelativeY,
                     X1 = 0.5 * (starts[i] + ends[i]),
-                    Y1 = 0.02,
+                    Y1 = 0.02 + i * 0.035,
                     Text = labels[i] ?? "",
                     Foreground = MarkerRegionBrush,
+                    Background = LabelChipBackground,
+                    FontSize = 11,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
                     VerticalAnchorPoint = VerticalAnchorPoint.Top
                 });
@@ -446,13 +465,22 @@ namespace Enf.OcsFFT.Charting.Views
                     StrokeThickness = 1,
                     StrokeDashArray = new DoubleCollection { 6, 3 }
                 });
+                // R227: the three labels used to pile up at the SAME left
+                // edge (mid/start/end sit at nearly the same value on a
+                // sine) — each guide gets its OWN horizontal slot (left,
+                // quarter, half, ...) so two labels can never fully overlap,
+                // whatever the values do. The label stays GLUED to its
+                // line's value (data Y), so it tracks every zoom.
+                double slot = 0.005 + 0.24 * (i < 4 ? i : 3);
                 Chart.Annotations.Add(new TextAnnotation
                 {
                     CoordinateMode = AnnotationCoordinateMode.RelativeX,
-                    X1 = 0.005,
+                    X1 = slot,
                     Y1 = ys[i],
                     Text = labels[i] ?? "",
                     Foreground = brush,
+                    Background = LabelChipBackground,
+                    FontSize = 11,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Left,
                     VerticalAnchorPoint = labelAbove[i] ? VerticalAnchorPoint.Bottom : VerticalAnchorPoint.Top
                 });
@@ -684,6 +712,8 @@ namespace Enf.OcsFFT.Charting.Views
                     Y1 = 0.02,
                     Text = "A",
                     Foreground = CursorTimeBrush,
+                    Background = LabelChipBackground,
+                    FontSize = 11,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
                     VerticalAnchorPoint = VerticalAnchorPoint.Top
                 };
@@ -707,6 +737,8 @@ namespace Enf.OcsFFT.Charting.Views
                     Y1 = 0.06,
                     Text = "B",
                     Foreground = CursorTimeBrush,
+                    Background = LabelChipBackground,
+                    FontSize = 11,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
                     VerticalAnchorPoint = VerticalAnchorPoint.Top
                 };
@@ -732,6 +764,8 @@ namespace Enf.OcsFFT.Charting.Views
                     Y1 = voltageC,
                     Text = "C",
                     Foreground = CursorVoltBrush,
+                    Background = LabelChipBackground,
+                    FontSize = 11,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Left,
                     VerticalAnchorPoint = VerticalAnchorPoint.Center
                 };
@@ -755,6 +789,8 @@ namespace Enf.OcsFFT.Charting.Views
                     Y1 = voltageD,
                     Text = "D",
                     Foreground = CursorVoltBrush,
+                    Background = LabelChipBackground,
+                    FontSize = 11,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Left,
                     VerticalAnchorPoint = VerticalAnchorPoint.Center
                 };

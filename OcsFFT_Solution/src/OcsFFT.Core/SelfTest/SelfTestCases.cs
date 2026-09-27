@@ -1111,6 +1111,29 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(teFound && Math.Abs(48000.0 / (tc2 - tc1) - 1000.0) < 1e-9,
                 "time cursors: the 21-cycle table measures a WHOLE period (f = fs/dsmp = 1000.000000 - the number you type into the Signal Generator)");
 
+            // --- R227: THE TIME/FREQUENCY REALITY AUDIT (ENF: «همه‌چیز واقعی
+            //     باشه، نه فیک یا صرفاً نمایشی») — an N-point table looping on
+            //     the DAC is a PERIODIC signal; its spectrum lives on the
+            //     k·fs/N grid, so a measured fs/Δsmp is the PIN frequency only
+            //     on the grid. Every golden simulated first (mirror_r227.py).
+            int gridK;
+            bool gridOn;
+            double gridHz = LoopSeam.LoopFrequency(1000.0, 48000, 1024, out gridK, out gridOn);
+            SelfTest.Check(gridK == 21 && Math.Abs(gridHz - 984.375) < 1e-9 && !gridOn,
+                "loop grid: 1000 Hz measured @1024/48k -> K=21, the pin plays 984.375 (the unwrapped pattern lies; the loop grid tells the truth)");
+            gridHz = LoopSeam.LoopFrequency(48000.0 / 49, 48000, 1024, out gridK, out gridOn);
+            SelfTest.Check(gridK == 21 && Math.Abs(gridHz - 984.375) < 1e-9 && !gridOn,
+                "loop grid: the post-snap integer-sample measurement (span 49) corrects to the true 984.375");
+            gridHz = LoopSeam.LoopFrequency(48000.0 / 512, 48000, 1024, out gridK, out gridOn);
+            SelfTest.Check(gridK == 2 && Math.Abs(gridHz - 93.75) < 1e-9 && gridOn,
+                "loop grid: a span that divides the table IS a loop component (512 -> 93.75 Hz on-grid)");
+            gridHz = LoopSeam.LoopFrequency(48000.0 / 1024, 48000, 1024, out gridK, out gridOn);
+            SelfTest.Check(gridK == 1 && Math.Abs(gridHz - 46.875) < 1e-9 && gridOn,
+                "loop grid: the full-span measurement is the loop fundamental (fs/N = 46.875 Hz)");
+            gridHz = LoopSeam.LoopFrequency(2000.0, 48000, 1024, out gridK, out gridOn);
+            SelfTest.Check(gridK == 43 && Math.Abs(gridHz - 2015.625) < 1e-9 && !gridOn,
+                "loop grid: the fold goes both ways (2000 -> K=43 -> 2015.625)");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);
