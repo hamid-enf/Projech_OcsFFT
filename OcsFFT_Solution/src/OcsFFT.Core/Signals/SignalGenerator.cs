@@ -100,6 +100,16 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Sample rate in Hz. All frequencies are relative to it.</summary>
         public double SampleRateHz { get; private set; }
 
+        /// <summary>R222 (SL-13): the LIVE tone table — a direct handle on
+        /// the engine's tones. Mutating FrequencyHz/Amplitude/PhaseDeg
+        /// between ticks changes the NEXT samples (the lab's live knobs).
+        /// The play timer and the knobs both run on the UI thread, so the
+        /// mutation is single-threaded by construction — no locks needed.</summary>
+        public Tone[] LiveTones
+        {
+            get { return _tones; }
+        }
+
         /// <summary>Total samples emitted by this generator instance so far.</summary>
         public long SamplesEmitted { get; private set; }
 

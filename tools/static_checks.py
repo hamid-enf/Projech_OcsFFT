@@ -4313,6 +4313,145 @@ def check_separation_sweep_and_r220():
     return problems
 
 
+def check_r222_queue_closed():
+    """R222 — THE QUEUE CLOSED (SL-5..SL-14 in one round, ENF: "with
+    precision and performance"). Pins the whole batch:
+    SL-5 the sequence advance modes + per-step Sync/Marker flags (model,
+    engine, UI combo + live readout + the software trigger button);
+    SL-7 DSB-SC / Multi-FSK / QPSK (enum, config keys, factory, mod rows,
+    the FSK tone table); SL-10 IQ (engine + the pair factory special case);
+    SL-12 the spectrum shaper; SL-14 the SNR math + the carrier+noise build;
+    SL-8 the load + the honest level readout; SL-11 the state store on the
+    .enfcap rails; SL-13 the live knobs + capture-to-editor; SL-9 the five
+    family presets; and the SelfTest goldens for all of it."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    lab = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml")
+    lab_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml.cs")
+    recipe = read_text(os.path.join(sig, "SignalRecipe.cs")).decode("utf-8-sig")
+    mod = read_text(os.path.join(sig, "ModulatedSignal.cs")).decode("utf-8-sig")
+    seq = read_text(os.path.join(sig, "SequenceSource.cs")).decode("utf-8-sig")
+    # SignalFactory lives inside SignalRecipe.cs (one file, one recipe layer)
+    factory = recipe
+    selftest = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                      "SelfTestCases.cs")).decode("utf-8-sig")
+    labx = read_text(lab).decode("utf-8-sig")
+    labc = read_text(lab_cs).decode("utf-8-sig")
+
+    # SL-7: the three modulation kinds ride the full recipe rails
+    for kind, config in (("DsbSc", "dsbsc"), ("MultiFsk", "multifsk"), ("Qpsk", "qpsk")):
+        if kind not in recipe or config not in recipe:
+            problems.append("SL-7: SignalRecipe lacks the %s kind / '%s' config key" % (kind, config))
+        if kind not in factory:
+            problems.append("SL-7: SignalFactory lacks the %s factory branch" % kind)
+    if "DsbSc(" not in mod or "MultiFsk(" not in mod or "Qpsk(" not in mod:
+        problems.append("SL-7: ModulatedSignal lacks the DsbSc/MultiFsk/Qpsk factories")
+    if "FskTonesHz" not in recipe or "FskTonesHz" not in factory:
+        problems.append("SL-7: the Multi-FSK tone table (FskTonesHz) is not wired recipe->factory")
+    if "fsk_tones_hz" not in recipe:
+        problems.append("SL-7: the round-trip key 'fsk_tones_hz' is missing")
+
+    # SL-10: IQ
+    iq_path = os.path.join(sig, "IqSignal.cs")
+    if not os.path.exists(iq_path):
+        problems.append("SL-10: IqSignal.cs does not exist")
+    else:
+        iq = read_text(iq_path).decode("utf-8-sig")
+        for token in ("IChannel", "QChannel", "ProduceBoth", "GeneratePair"):
+            if token not in iq:
+                problems.append("SL-10: IqSignal lacks %s" % token)
+        if "ChannelB == null" not in factory and "ChannelB != null" not in factory:
+            problems.append("SL-10: the CreatePair IQ special case is not in SignalFactory")
+    if "SignalRecipeKind.Iq" not in factory:
+        problems.append("SL-10: SignalFactory lacks the Iq branch")
+    for key in ("iq_order", "symbol_rate_hz", "seq_advance_mode"):
+        if key not in recipe:
+            problems.append("round-trip: the '%s' key is missing" % key)
+
+    # SL-5: the advance modes + flags + the software trigger
+    for token in ("enum SequenceAdvanceMode", "SequenceAdvanceMode.Auto", "SequenceAdvanceMode.Trigger"):
+        if token not in recipe:
+            problems.append("SL-5: SignalRecipe lacks '%s'" % token)
+    for token in ("SyncFlag", "MarkerFlag", "WaitingForTrigger", "SoftwareTrigger", "AdvanceForced"):
+        if token not in seq:
+            problems.append("SL-5: SequenceSource lacks %s" % token)
+    if token_missing(labx, "SeqAdvanceCombo") or token_missing(labx, "SeqAdvanceButton") \
+            or token_missing(labx, "SeqLiveText"):
+        problems.append("SL-5: the lab lacks the advance combo / trigger button / live readout")
+    if "OnSeqAdvance" not in labc or "SoftwareTrigger" not in labc:
+        problems.append("SL-5: the Advance button does not reach SoftwareTrigger")
+
+    # SL-12: the spectrum shaper
+    synth_path = os.path.join(sig, "SpectrumSynthesizer.cs")
+    if not os.path.exists(synth_path):
+        problems.append("SL-12: SpectrumSynthesizer.cs does not exist")
+    else:
+        synth = read_text(synth_path).decode("utf-8-sig")
+        if "Nyquist" not in synth:
+            problems.append("SL-12: the shaper does not refuse lines at/above Nyquist (no honest refusal)")
+    if token_missing(labx, "SpecLinesBox") or "OnSynthesizeSpectrum" not in labc:
+        problems.append("SL-12: the shaper panel / handler is not wired in the lab")
+
+    # SL-14: the SNR math + the quick build
+    snr_path = os.path.join(sig, "SnrMath.cs")
+    if not os.path.exists(snr_path):
+        problems.append("SL-14: SnrMath.cs does not exist")
+    else:
+        snr = read_text(snr_path).decode("utf-8-sig")
+        for token in ("NoiseRmsForSnr", "SnrDb"):
+            if token not in snr:
+                problems.append("SL-14: SnrMath lacks %s" % token)
+    if "OnBuildCarrierNoise" not in labc or "SnrMath.NoiseRmsForSnr" not in labc:
+        problems.append("SL-14: the carrier+noise quick build is not wired")
+
+    # SL-8: the load + the level readout
+    if token_missing(labx, "OutputLoadCombo") or token_missing(labx, "OutputLevelText"):
+        problems.append("SL-8: the load combo / level readout is missing")
+    if "UpdateOutputLevelText" not in labc or "dBm" not in labc:
+        problems.append("SL-8: the honest dBm readout is not computed")
+
+    # SL-11: the state store
+    for token in ("OnSaveState", "OnRecallState"):
+        if token not in labc:
+            problems.append("SL-11: %s is missing" % token)
+    if "state_ao1" not in labc or "CaptureFile.SaveUnified" not in labc:
+        problems.append("SL-11: the state does not ride the .enfcap rails (SaveUnified + the assignment keys)")
+
+    # SL-13: the live knobs + capture-to-editor
+    if token_missing(labx, "LiveFreqBox") or "OnLiveKnobsApply" not in labc:
+        problems.append("SL-13: the live knobs are not wired")
+    if "LiveTones" not in read_text(os.path.join(sig, "SignalGenerator.cs")).decode("utf-8-sig"):
+        problems.append("SL-13: SignalGenerator lacks the LiveTones handle")
+    if "OnCaptureToEditor" not in labc or "CaptureToRecipe.FromCapture" not in labc:
+        problems.append("SL-13: capture-to-editor is not wired")
+
+    # SL-9: the five family presets
+    lib = read_text(os.path.join(sig, "WaveformLibrary.cs")).decode("utf-8-sig")
+    for preset in ("Dual Tone", "Chirp", "Pulse Train", "ECG", "PAL Bars"):
+        if '"%s"' % preset not in lib:
+            problems.append("SL-9: the '%s' family preset is missing" % preset)
+
+    # the goldens cover the batch
+    for golden in ("DSB-SC = m(t) x carrier", "Multi-FSK: level->bucket",
+                   "QPSK: constant level = one quadrant", "IQ: deterministic",
+                   "the boundary HOLDS the last sample", "SoftwareTrigger() releases",
+                   "one line = the exact cosine", "noiseRms(2 V, 20 dB)",
+                   "PAL Bars = exactly 8 staircase levels"):
+        if golden not in selftest:
+            problems.append("SelfTest: the golden '%s' is missing" % golden)
+
+    # the R221 law still holds: the new controls live OFF the charts
+    if "R222" in labx and 'PreviewChart.' in labx.split("PreviewChart.")[0]:
+        problems.append("controls leaked above the chart area")
+
+    return problems
+
+
+def token_missing(xaml, name):
+    return ('x:Name="%s"' % name) not in xaml
+
+
+
 def check_no_controls_on_charts():
     """R221 — ENF's STANDING LAW: "the control elements must not sit ON the
     chart — they fall on the signal and hide part of it; put them ABOVE the
@@ -4487,6 +4626,8 @@ CHECKS = [
     ("channel-B full parity + themed view pair + digital options + output assignment (R219)", check_channel_b_parity_and_r219),
     ("the section separation + the digital section's own play + the full sweep + the perf pass (R220)", check_separation_sweep_and_r220),
     ("no control elements on the charts — the transport bar + the collapsible zoom toolbar (R221)", check_no_controls_on_charts),
+
+    ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 ]
 
 

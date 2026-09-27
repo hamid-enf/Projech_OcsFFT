@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -812,6 +812,172 @@ namespace Enf.OcsFFT.Core
             badAmp.SweepAmplitudeEnd = 12;    // over the ±10 V arch
             SelfTest.Check(badAmp.Validate() != null, "amplitude sweep refuses > 10 V");
 
+            // --- R222 (SL-7): DSB-SC — the modulator MULTIPLIES; exact
+            //     double-entry twin (the modulator samples + the carried
+            //     carrier phase, recomputed independently in this test).
+            var dsbMod1 = new SignalGenerator(10000, new[] { new Tone(30, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);
+            var dsb = ModulatedSignal.DsbSc(10000, 200, 1, dsbMod1);
+            double[] dsbOut = dsb.Generate(500);
+            var dsbMod2 = new SignalGenerator(10000, new[] { new Tone(30, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);
+            double[] dsbM = dsbMod2.Generate(500);
+            double dsbPhase = 0; bool dsbOk = true;
+            for (int i = 0; i < 500; i++)
+            {
+                dsbPhase += 2.0 * Math.PI * 200 / 10000;
+                if (Math.Abs(dsbOut[i] - dsbM[i] * Math.Sin(dsbPhase)) > 1e-9) { dsbOk = false; break; }
+            }
+            SelfTest.Check(dsbOk, "DSB-SC = m(t) x carrier, exactly (suppressed carrier)");
+
+            // --- R222 (SL-7): Multi-FSK — 3 tones, square-keyed; the bucket
+            //     quantization + continuous phase, double-entry twin.
+            var mfMod1 = new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1);
+            var mf = ModulatedSignal.MultiFsk(10000, new double[] { 500, 1000, 2000 }, 1, mfMod1);
+            double[] mfOut = mf.Generate(1000);
+            var mfMod2 = new SignalGenerator(10000, new[] { new Tone(10, 1, 0, WaveShape.Square, 0.5) }, 0, 0, 1);
+            double[] mfM = mfMod2.Generate(1000);
+            double mfPhase = 0; bool mfOk = true; int mfBucket2k = 0;
+            for (int i = 0; i < 1000; i++)
+            {
+                double u = (mfM[i] + 1.0) * 0.5 * 3;
+                int bucket = (int)Math.Floor(u);
+                if (bucket < 0) bucket = 0;
+                if (bucket > 2) bucket = 2;
+                if (bucket == 2) mfBucket2k++;
+                mfPhase += 2.0 * Math.PI * (bucket == 0 ? 500 : bucket == 1 ? 1000 : 2000) / 10000;
+                if (Math.Abs(mfOut[i] - Math.Sin(mfPhase)) > 1e-9) { mfOk = false; break; }
+            }
+            SelfTest.Check(mfOk, "Multi-FSK: level->bucket quantization, continuous phase (exact)");
+            SelfTest.Check(mfBucket2k >= 400, "Multi-FSK: the square's high half selects tone 3 (2 kHz): "
+                + mfBucket2k + " of 1000");
+
+            // --- R222 (SL-7): QPSK — a constant modulator level parks the
+            //     carrier in ONE quadrant (45 + k x 90 degrees), exactly.
+            // (fs, tones, noiseRms, dcOffset, seed): a clean CONSTANT +0.5 V
+            var qpMod1 = new SignalGenerator(10000, new Tone[0], 0, 0.5, 1);
+            var qp = ModulatedSignal.Qpsk(10000, 100, 1, qpMod1);
+            double[] qpOut = qp.Generate(200);
+            double qpPhase = 0; bool qpOk = true;
+            for (int i = 0; i < 200; i++)
+            {
+                qpPhase += 2.0 * Math.PI * 100 / 10000;
+                // m = 0.5 -> quad 3 -> offset 45 + 270 = 315 degrees
+                if (Math.Abs(qpOut[i] - Math.Sin(qpPhase + Math.PI / 4 + 3 * Math.PI / 2)) > 1e-9)
+                { qpOk = false; break; }
+            }
+            SelfTest.Check(qpOk, "QPSK: constant level = one quadrant (315 degrees), exactly");
+
+            // --- R222 (SL-10): IQ — the constellation grid, determinism, the
+            //     pair coherence (I then Q share ONE symbol advance).
+            var iq1 = new IqSignal(10000, 4, 100, 7, 1.0);
+            var iq2 = new IqSignal(10000, 4, 100, 7, 1.0);
+            double[] iA = iq1.IChannel.Generate(2000);
+            double[] iB = iq2.IChannel.Generate(2000);
+            bool iqDet = true;
+            for (int i = 0; i < 2000; i++) { if (iA[i] != iB[i]) { iqDet = false; break; } }
+            SelfTest.Check(iqDet, "IQ: deterministic for a fixed seed");
+            double[] qA = iq1.QChannel.Generate(2000);   // the twin half of the LAST tick? no — a fresh produce
+            double maxI = 0; bool iqRange = true;
+            var corners = new System.Collections.Generic.HashSet<string>();
+            for (int i = 0; i < 2000; i++)
+            {
+                if (Math.Abs(iA[i]) > maxI) maxI = Math.Abs(iA[i]);
+                if (Math.Abs(iA[i]) > 1 + 1e-9 || Math.Abs(qA[i]) > 1 + 1e-9) { iqRange = false; break; }
+                corners.Add(Math.Round(iA[i], 6) + "," + Math.Round(qA[i], 6));
+            }
+            SelfTest.Check(iqRange && maxI > 0.999 && maxI < 1.001,
+                "IQ order 4: per-axis peak = the requested amplitude (grid scaled): max|I| = " +
+                maxI.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            SelfTest.Check(corners.Count >= 2 && corners.Count <= 4,
+                "IQ order 4: the symbols sit on the 4 grid corners: " + corners.Count + " distinct");
+            // pair coherence: I then Q with the same n advance the symbols ONCE
+            var iq3 = new IqSignal(10000, 4, 100, 7, 1.0);
+            double[] pI = iq3.IChannel.Generate(500);
+            double[] pQ = iq3.QChannel.Generate(500);
+            bool pairOk = pI.Length == pQ.Length;
+            double[] pI2 = iq3.IChannel.Generate(500);
+            double[] pQ2 = iq3.QChannel.Generate(500);
+            for (int i = 0; pairOk && i < 500; i++)
+            {
+                if (pI[i] == pI2[i] && pQ[i] == pQ2[i]) { pairOk = false; }   // symbols must ADVANCE
+            }
+            SelfTest.Check(pairOk, "IQ pair coherence: I+Q tick advances the symbol stream once");
+
+            // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
+            //     Sync/Marker flags (the live state).
+            var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);
+            var seqB = new SignalGenerator(10000, new[] { new Tone(200, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);
+            var stepA = SequenceStep.Waveform(seqA, 500, 1);
+            stepA.SyncFlag = true;
+            var stepB = SequenceStep.Waveform(seqB, 500, 1);
+            stepB.MarkerFlag = true;
+            var trig = new SequenceSource(10000,
+                new List<SequenceStep> { stepA, stepB }, SequenceAdvanceMode.Trigger);
+            double[] trig1 = trig.Generate(500);         // step A plays in full
+            SelfTest.Check(trig.CurrentSync && !trig.CurrentMarker && !trig.WaitingForTrigger,
+                "sequence flags: step A reports Sync while playing");
+            double[] trig2 = trig.Generate(100);         // the boundary: HOLD
+            bool holdOk = trig.WaitingForTrigger;
+            for (int i = 0; i < 100; i++) { if (trig2[i] != trig1[499]) { holdOk = false; break; } }
+            SelfTest.Check(holdOk, "trigger advance: the boundary HOLDS the last sample until the trigger");
+            trig.SoftwareTrigger();
+            double[] trig3 = trig.Generate(100);         // step B plays
+            bool bOk = !trig.WaitingForTrigger && trig.CurrentMarker && !trig.CurrentSync;
+            for (int i = 0; i < 100; i++) { if (trig3[i] == trig1[499]) { bOk = false; break; } }
+            SelfTest.Check(bOk, "trigger advance: SoftwareTrigger() releases step B (flags swap)");
+
+            // --- R222 (SL-12): the spectrum shaper — exact lines.
+            double[] syn = SpectrumSynthesizer.Synthesize(10000, 100,
+                new List<double> { 100 }, new List<double> { 0.7 }, new List<double> { 30 });
+            SelfTest.Check(Math.Abs(syn[0] - 0.7 * Math.Cos(Math.PI / 6)) < 1e-12
+                && Math.Abs(syn[1] - 0.7 * Math.Cos(2 * Math.PI * 100 / 10000 + Math.PI / 6)) < 1e-12,
+                "spectrum shaper: one line = the exact cosine (no bin quantization)");
+            double[] beat = SpectrumSynthesizer.Synthesize(10000, 10000,
+                new List<double> { 100, 103 }, new List<double> { 1, 0.5 }, new List<double> { 0, 0 });
+            double beatMax = 0;
+            for (int i = 0; i < beat.Length; i++) { double m2 = Math.Abs(beat[i]); if (m2 > beatMax) beatMax = m2; }
+            SelfTest.Check(beatMax > 1.49 && beatMax < 1.51,
+                "spectrum shaper: two lines 100+103 Hz beat to |1.5| peak: " +
+                beatMax.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            bool synRefused = false;
+            try
+            {
+                SpectrumSynthesizer.Synthesize(10000, 10, new List<double> { 6000 },
+                    new List<double> { 1 }, new List<double> { 0 });
+            }
+            catch (ArgumentOutOfRangeException) { synRefused = true; }
+            SelfTest.Check(synRefused, "spectrum shaper refuses lines at/above Nyquist");
+
+            // --- R222 (SL-14): the SNR math.
+            SelfTest.Check(Math.Abs(SnrMath.NoiseRmsForSnr(2.0, 20.0) - 0.14142135623730953) < 1e-9,
+                "SNR math: noiseRms(2 V, 20 dB) = 0.141421 V");
+            SelfTest.Check(Math.Abs(SnrMath.SnrDb(2.0 / Math.Sqrt(2), 0.14142135623730953) - 20.0) < 1e-9,
+                "SNR math: the round trip returns 20 dB");
+            bool snrRefused = false;
+            try { SnrMath.NoiseRmsForSnr(0, 20); }
+            catch (ArgumentOutOfRangeException) { snrRefused = true; }
+            SelfTest.Check(snrRefused, "SNR math refuses a non-positive carrier");
+
+            // --- R222 (SL-9): the family presets (simulated numbers, verified).
+            double[] famDual = WaveformLibrary.Build("Dual Tone", 1000);
+            double[] famChirp = WaveformLibrary.Build("Chirp", 1000);
+            double[] famPulse = WaveformLibrary.Build("Pulse Train", 1000);
+            double[] famEcg = WaveformLibrary.Build("ECG", 1000);
+            double[] famBars = WaveformLibrary.Build("PAL Bars", 1000);
+            double dMax = MaxAbs(famDual), cMax = MaxAbs(famChirp), pMax = MaxAbs(famPulse);
+            int pulseZeros = CountExactZeros(famPulse);
+            var barLevels = new System.Collections.Generic.HashSet<double>();
+            for (int i = 0; i < famBars.Length; i++) barLevels.Add(Math.Round(famBars[i], 9));
+            SelfTest.Check(dMax > 0.99 && dMax < 1.01 && cMax <= 1.0001,
+                "families: Dual Tone peaks |1|, Chirp stays bounded");
+            SelfTest.Check(pulseZeros > 500 && pMax > 0.99,
+                "families: Pulse Train gates off (exact zeros: " + pulseZeros + ") yet bursts at full scale");
+            double eMax = MaxAbs(famEcg);
+            double eMin = Min(famEcg);
+            SelfTest.Check(eMax > 0.9 && eMax < 1.05 && eMin < -0.2 && eMin > -0.35,
+                "families: ECG carries the R spike (~+0.97) and the Q dip (~-0.23)");
+            SelfTest.Check(barLevels.Count == 8,
+                "families: PAL Bars = exactly 8 staircase levels: " + barLevels.Count);
+
             // --- Arbitrary: looping table playback.
             var arb = new ArbitrarySignal(new double[] { 0, 1, 2, 3 }, 100, true);
             double[] looped = arb.Generate(10);
@@ -888,6 +1054,27 @@ namespace Enf.OcsFFT.Core
                 if (x[i - 1] < 0 && x[i] >= 0) count++;
             }
             return count;
+        }
+
+        private static double MaxAbs(double[] x)
+        {
+            double m = 0;
+            for (int i = 0; i < x.Length; i++) { double a = Math.Abs(x[i]); if (a > m) m = a; }
+            return m;
+        }
+
+        private static double Min(double[] x)
+        {
+            double m = double.PositiveInfinity;
+            for (int i = 0; i < x.Length; i++) { if (x[i] < m) m = x[i]; }
+            return m;
+        }
+
+        private static int CountExactZeros(double[] x)
+        {
+            int c = 0;
+            for (int i = 0; i < x.Length; i++) { if (Math.Abs(x[i]) < 1e-12) c++; }
+            return c;
         }
 
         /// <summary>R220: a count-bounded slice of a chunk (the step-sweep

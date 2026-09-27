@@ -39,6 +39,15 @@ namespace Enf.OcsFFT.Core.Signals
         Ask,
         /// <summary>A sine carrier plus a weighted sub-recipe (R157).</summary>
         Sum,
+        /// <summary>R222 (SL-7): double-sideband suppressed carrier.</summary>
+        DsbSc,
+        /// <summary>R222 (SL-7): N-frequency FSK (3FSK/4FSK…).</summary>
+        MultiFsk,
+        /// <summary>R222 (SL-7): QPSK (4-quadrant phase keying).</summary>
+        Qpsk,
+        /// <summary>R222 (SL-10): IQ generation — I on DAC-A, Q on DAC-B
+        /// (the constellation from ModulationMath; PRBS symbols).</summary>
+        Iq,
         /// <summary>The segment playlist: sub-recipe steps, looping (R159).</summary>
         Sequence,
         /// <summary>The N-cycle gated output (R159; SequenceSource.Burst).</summary>
@@ -75,6 +84,10 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Bpsk: return "bpsk";
                 case SignalRecipeKind.Ask: return "ask";
                 case SignalRecipeKind.Sum: return "sum";
+                case SignalRecipeKind.DsbSc: return "dsbsc";
+                case SignalRecipeKind.MultiFsk: return "multifsk";
+                case SignalRecipeKind.Qpsk: return "qpsk";
+                case SignalRecipeKind.Iq: return "iq";
                 case SignalRecipeKind.Sequence: return "sequence";
                 case SignalRecipeKind.Burst: return "burst";
                 case SignalRecipeKind.Pulse: return "pulse";
@@ -100,6 +113,10 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Bpsk: return "BPSK";
                 case SignalRecipeKind.Ask: return "ASK";
                 case SignalRecipeKind.Sum: return "Sum";
+                case SignalRecipeKind.DsbSc: return "DSB-SC";
+                case SignalRecipeKind.MultiFsk: return "Multi-FSK";
+                case SignalRecipeKind.Qpsk: return "QPSK";
+                case SignalRecipeKind.Iq: return "IQ";
                 case SignalRecipeKind.Sequence: return "Sequence";
                 case SignalRecipeKind.Burst: return "Burst";
                 case SignalRecipeKind.Pulse: return "Pulse";
@@ -165,6 +182,33 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         public static SweepMode Coerce(object raw, SweepMode fallback)
+        {
+            return EnumCoercion.Coerce(raw, fallback, ConfigValue, Label);
+        }
+    }
+
+    /// <summary>R222 (SL-5, the Keysight canon): how a sequence ADVANCES —
+    /// Auto (free-run loop, the classic) or Trigger (each step boundary
+    /// waits for the software trigger).</summary>
+    public enum SequenceAdvanceMode
+    {
+        Auto,
+        Trigger
+    }
+
+    public static class SequenceAdvanceModeExtensions
+    {
+        public static string ConfigValue(this SequenceAdvanceMode value)
+        {
+            return value == SequenceAdvanceMode.Trigger ? "trigger" : "auto";
+        }
+
+        public static string Label(this SequenceAdvanceMode value)
+        {
+            return value == SequenceAdvanceMode.Trigger ? "Trigger" : "Auto";
+        }
+
+        public static SequenceAdvanceMode Coerce(object raw, SequenceAdvanceMode fallback)
         {
             return EnumCoercion.Coerce(raw, fallback, ConfigValue, Label);
         }
@@ -243,13 +287,21 @@ namespace Enf.OcsFFT.Core.Signals
         public SignalRecipe Recipe;
         public double DurationSec;
         public int Repeats = 1;
+        // R222 (SL-5, the Keysight Sync/Marker canon): per-step output flags.
+        // They ride the recipe + the live step readout; routing them onto the
+        // 16 output lines lands with the transport epoch (Phase 7) — honestly
+        // documented, never silently faked.
+        public bool SyncFlag;
+        public bool MarkerFlag;
 
         public Dictionary<string, object> ToDict()
         {
             var dict = new Dictionary<string, object>
             {
                 { "duration_sec", DurationSec },
-                { "repeats", Repeats }
+                { "repeats", Repeats },
+                { "sync", SyncFlag },
+                { "marker", MarkerFlag }
             };
             if (Recipe != null) dict["recipe"] = Recipe.ToDict();
             return dict;
@@ -262,6 +314,8 @@ namespace Enf.OcsFFT.Core.Signals
             var step = new SequenceStepRecipe();
             step.DurationSec = Dicts.AsDouble(dict, "duration_sec", 0);
             step.Repeats = Dicts.AsInt(dict, "repeats", 1);
+            step.SyncFlag = Dicts.AsBool(dict, "sync", false);
+            step.MarkerFlag = Dicts.AsBool(dict, "marker", false);
             object recipe = Dicts.Get(dict, "recipe");
             if (recipe is IDictionary<string, object>)
             {
@@ -314,6 +368,18 @@ namespace Enf.OcsFFT.Core.Signals
         public double SweepAmplitudeStart;
         public double SweepAmplitudeEnd;
         public int SweepStepCount;
+
+        // R222 (SL-7): the Multi-FSK tone table (3FSK/4FSK…).
+        public double[] FskTonesHz;
+        // R222 (SL-10): the IQ constellation order (4 = QPSK grid, 16/64 =
+        // square QAM — ModulationMath's unit-power grids) and the symbol
+        // rate. The symbols come from a seeded PRBS (deterministic).
+        public int IqOrder;
+        public double SymbolRateHz;
+        // R222 (SL-5): the sequence's advance law — Auto (free-run loop, the
+        // classic) or Trigger (each step boundary WAITS for the software
+        // trigger; the lab gets an Advance button).
+        public SequenceAdvanceMode SeqAdvanceMode;
 
         // PWM
         public double PwmFrequencyHz;
@@ -384,6 +450,10 @@ namespace Enf.OcsFFT.Core.Signals
             SweepAmplitudeStart = 1.0;
             SweepAmplitudeEnd = 1.0;
             SweepStepCount = 10;
+            FskTonesHz = new double[0];
+            IqOrder = 16;
+            SymbolRateHz = 1000;
+            SeqAdvanceMode = SequenceAdvanceMode.Auto;
             SumWeight = 0.5;
             Steps = new List<SequenceStepRecipe>();
             BurstCount = 1;
@@ -424,6 +494,10 @@ namespace Enf.OcsFFT.Core.Signals
                 { "sweep_ampl_start", SweepAmplitudeStart },
                 { "sweep_ampl_end", SweepAmplitudeEnd },
                 { "sweep_step_count", SweepStepCount },
+                { "fsk_tones_hz", new List<object>(FskTonesHz) },
+                { "iq_order", IqOrder },
+                { "symbol_rate_hz", SymbolRateHz },
+                { "seq_advance_mode", SeqAdvanceMode.ConfigValue() },
                 { "table", table },
                 { "carrier_hz", CarrierHz },
                 { "carrier_amplitude", CarrierAmplitude },
@@ -549,6 +623,17 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.SweepAmplitudeStart = Dicts.AsDouble(dict, "sweep_ampl_start", 1.0);
             recipe.SweepAmplitudeEnd = Dicts.AsDouble(dict, "sweep_ampl_end", 1.0);
             recipe.SweepStepCount = Dicts.AsInt(dict, "sweep_step_count", 10);
+            var fskTones = Dicts.Get(dict, "fsk_tones_hz") as System.Collections.IList;
+            if (fskTones != null)
+            {
+                var tones = new List<double>();
+                foreach (object v in fskTones) tones.Add(Dicts.AsDouble(v));
+                recipe.FskTonesHz = tones.ToArray();
+            }
+            recipe.IqOrder = Dicts.AsInt(dict, "iq_order", 16);
+            recipe.SymbolRateHz = Dicts.AsDouble(dict, "symbol_rate_hz", 1000);
+            recipe.SeqAdvanceMode = SequenceAdvanceModeExtensions.Coerce(
+                Dicts.Get(dict, "seq_advance_mode"), SequenceAdvanceMode.Auto);
             recipe.CarrierHz = Dicts.AsDouble(dict, "carrier_hz", 0);
             recipe.CarrierAmplitude = Dicts.AsDouble(dict, "carrier_amplitude", 0);
             recipe.Depth = Dicts.AsDouble(dict, "depth", 0);
@@ -698,8 +783,21 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Sum:
                     return "Sum " + CarrierHz.ToString("0.###") + " Hz carrier + " +
                            SumWeight.ToString("0.##") + "x signal @ " + SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.DsbSc:
+                    return "DSB-SC " + CarrierHz.ToString("0.###") + " Hz carrier, suppressed @ " +
+                           SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.MultiFsk:
+                    return "Multi-FSK " + (FskTonesHz == null ? 0 : FskTonesHz.Length) + " tones @ " +
+                           SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Qpsk:
+                    return "QPSK " + CarrierHz.ToString("0.###") + " Hz carrier @ " +
+                           SampleRateHz.ToString("0.##") + " Hz";
+                case SignalRecipeKind.Iq:
+                    return "IQ order " + IqOrder + ", " + SymbolRateHz.ToString("0.###") +
+                           " sym/s (I on AO1, Q on AO2) @ " + SampleRateHz.ToString("0.##") + " Hz";
                 case SignalRecipeKind.Sequence:
-                    return "Sequence " + (Steps == null ? 0 : Steps.Count) + " steps @ " +
+                    return "Sequence " + (Steps == null ? 0 : Steps.Count) + " steps, " +
+                           SeqAdvanceMode.Label() + " advance @ " +
                            SampleRateHz.ToString("0.##") + " Hz";
                 case SignalRecipeKind.Burst:
                     return "Burst " + BurstDurationSec.ToString("0.###") + " s / " +
@@ -831,9 +929,28 @@ namespace Enf.OcsFFT.Core.Signals
                         return "ASK depth must be between 0 and 1.";
                     if (Kind == SignalRecipeKind.Sum && SumWeight < 0)
                         return "Sum weight cannot be negative.";
+                    if (Kind == SignalRecipeKind.MultiFsk)
+                    {
+                        if (FskTonesHz == null || FskTonesHz.Length < 2)
+                            return "Multi-FSK needs at least 2 tones (use FSK for 2).";
+                        foreach (double f in FskTonesHz)
+                        {
+                            if (f <= 0 || f >= nyquist)
+                                return "Multi-FSK tone must be > 0 and below Nyquist (" +
+                                       nyquist.ToString("0.##") + " Hz).";
+                        }
+                    }
                     if (Modulator == null) return "The modulation needs a modulator signal.";
                     if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
                     return Modulator.Validate();
+
+                case SignalRecipeKind.Iq:
+                    if (IqOrder != 4 && IqOrder != 16 && IqOrder != 64)
+                        return "IQ constellation order must be 4, 16 or 64.";
+                    if (SymbolRateHz <= 0 || SymbolRateHz > SampleRateHz / 2)
+                        return "Symbol rate must be > 0 and at most half the sample rate.";
+                    if (CarrierAmplitude <= 0) return "Carrier amplitude must be positive.";
+                    return null;
 
                 case SignalRecipeKind.Sequence:
                     if (Steps == null || Steps.Count == 0)
@@ -954,6 +1071,18 @@ namespace Enf.OcsFFT.Core.Signals
         public static DualChannelSource CreatePair(SignalRecipe recipe)
         {
             if (recipe == null) throw new ArgumentNullException("recipe");
+            // R222 (SL-10): IQ is INHERENTLY dual — I rides DAC-A, Q rides
+            // DAC-B straight from the shared constellation engine (no mutual
+            // AM: the pair must stay orthonormal). The XY view shows the
+            // constellation for free.
+            if (recipe.Kind == SignalRecipeKind.Iq)
+            {
+                string iqError = recipe.Validate();
+                if (iqError != null) throw new InvalidOperationException("Invalid signal recipe: " + iqError);
+                var iq = new IqSignal(recipe.SampleRateHz, recipe.IqOrder, recipe.SymbolRateHz,
+                                      recipe.Seed, recipe.CarrierAmplitude);
+                return new DualChannelSource(iq.IChannel, iq.QChannel, 0);
+            }
             // R165b: the PAIR factory needs channel B - a null-B recipe is a
             // valid SINGLE-channel recipe, so the honest message says so
             // instead of an ArgumentNullException from deep inside.
@@ -1060,15 +1189,37 @@ namespace Enf.OcsFFT.Core.Signals
                     return new SumSignal(recipe.SampleRateHz, recipe.CarrierHz, recipe.CarrierAmplitude,
                                          Create(recipe.Modulator), recipe.SumWeight);
 
+                case SignalRecipeKind.DsbSc:
+                    return ModulatedSignal.DsbSc(recipe.SampleRateHz, recipe.CarrierHz,
+                                                 recipe.CarrierAmplitude, Create(recipe.Modulator));
+
+                case SignalRecipeKind.MultiFsk:
+                    return ModulatedSignal.MultiFsk(recipe.SampleRateHz, recipe.FskTonesHz,
+                                                    recipe.CarrierAmplitude, Create(recipe.Modulator));
+
+                case SignalRecipeKind.Qpsk:
+                    return ModulatedSignal.Qpsk(recipe.SampleRateHz, recipe.CarrierHz,
+                                                recipe.CarrierAmplitude, Create(recipe.Modulator));
+
+                case SignalRecipeKind.Iq:
+                    return new IqSignal(recipe.SampleRateHz, recipe.IqOrder, recipe.SymbolRateHz,
+                                        recipe.Seed, recipe.CarrierAmplitude).IChannel;
+
                 case SignalRecipeKind.Sequence:
                 {
                     var steps = new List<SequenceStep>();
                     foreach (SequenceStepRecipe step in recipe.Steps)
                     {
-                        steps.Add(SequenceStep.Waveform(Create(step.Recipe),
-                            (long)(step.DurationSec * recipe.SampleRateHz), step.Repeats));
+                        // R222 (SL-5): the per-step Sync/Marker flags ride the
+                        // engine steps (the live readout; routing to the 16
+                        // output lines is the transport epoch's job).
+                        var engineStep = SequenceStep.Waveform(Create(step.Recipe),
+                            (long)(step.DurationSec * recipe.SampleRateHz), step.Repeats);
+                        engineStep.SyncFlag = step.SyncFlag;
+                        engineStep.MarkerFlag = step.MarkerFlag;
+                        steps.Add(engineStep);
                     }
-                    return new SequenceSource(recipe.SampleRateHz, steps);
+                    return new SequenceSource(recipe.SampleRateHz, steps, recipe.SeqAdvanceMode);
                 }
 
                 case SignalRecipeKind.Burst:

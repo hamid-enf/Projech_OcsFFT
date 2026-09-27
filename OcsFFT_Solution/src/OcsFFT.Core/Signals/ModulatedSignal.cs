@@ -43,7 +43,16 @@ namespace Enf.OcsFFT.Core.Signals
         Phase,
         Fsk,
         Bpsk,
-        Ask
+        Ask,
+        /// <summary>R222 (SL-7): double-sideband suppressed carrier — the
+        /// modulator MULTIPLIES the carrier (no carrier term survives).</summary>
+        DsbSc,
+        /// <summary>R222 (SL-7): N-frequency FSK — the modulator level picks
+        /// one of N tones (3FSK/4FSK…), continuous phase.</summary>
+        MultiFsk,
+        /// <summary>R222 (SL-7): QPSK — the modulator level picks one of 4
+        /// quadrants (45°/135°/225°/315°).</summary>
+        Qpsk
     }
 
     public sealed class ModulatedSignal : ISampleSource
@@ -53,6 +62,7 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly ISampleSource _modulator;
         private readonly double _depthOrDeviation;
         private readonly double _markHz;           // FSK only
+        private readonly double[] _fskTones;       // R222: MultiFsk only (N tones)
         private readonly ModulationMode _mode;
         private double _phase;
 
@@ -62,6 +72,14 @@ namespace Enf.OcsFFT.Core.Signals
         private ModulatedSignal(double sampleRateHz, double carrierHz, double amplitude,
                                 ISampleSource modulator, double depthOrDeviation,
                                 ModulationMode mode, double markHz)
+            : this(sampleRateHz, carrierHz, amplitude, modulator, depthOrDeviation,
+                   mode, markHz, null)
+        {
+        }
+
+        private ModulatedSignal(double sampleRateHz, double carrierHz, double amplitude,
+                                ISampleSource modulator, double depthOrDeviation,
+                                ModulationMode mode, double markHz, double[] fskTones)
         {
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             if (carrierHz <= 0 || carrierHz >= sampleRateHz / 2)
@@ -77,6 +95,23 @@ namespace Enf.OcsFFT.Core.Signals
             _depthOrDeviation = depthOrDeviation;
             _mode = mode;
             _markHz = markHz;
+            _fskTones = fskTones == null ? null : (double[])fskTones.Clone();
+            if (mode == ModulationMode.MultiFsk)
+            {
+                if (_fskTones == null || _fskTones.Length < 2)
+                {
+                    throw new ArgumentOutOfRangeException("fskTones",
+                        "Multi-FSK needs at least 2 tones (use FSK for 2).");
+                }
+                for (int i = 0; i < _fskTones.Length; i++)
+                {
+                    if (_fskTones[i] <= 0 || _fskTones[i] >= sampleRateHz / 2)
+                    {
+                        throw new ArgumentOutOfRangeException("fskTones",
+                            "Multi-FSK tone " + i + " must be > 0 and < SampleRate/2.");
+                    }
+                }
+            }
             if (mode == ModulationMode.Fsk && (markHz <= 0 || markHz >= sampleRateHz / 2))
             {
                 throw new ArgumentOutOfRangeException("markHz",
@@ -136,6 +171,34 @@ namespace Enf.OcsFFT.Core.Signals
             return new ModulatedSignal(sampleRateHz, carrierHz, amplitude, modulator, depth, ModulationMode.Ask, 0);
         }
 
+        /// <summary>R222 (SL-7, the Siglent canon): double-sideband suppressed
+        /// carrier — out = A·m(t)·sin(ωt). The modulator must be bipolar (a
+        /// tone, not a square); the carrier term is fully suppressed.</summary>
+        public static ModulatedSignal DsbSc(double sampleRateHz, double carrierHz, double amplitude,
+                                            ISampleSource modulator)
+        {
+            return new ModulatedSignal(sampleRateHz, carrierHz, amplitude, modulator, 0, ModulationMode.DsbSc, 0);
+        }
+
+        /// <summary>R222 (SL-7): N-frequency FSK (3FSK/4FSK…). The modulator
+        /// level m∈[−1,1] is quantized into N buckets; bucket k carries
+        /// tones[k]. The phase never jumps.</summary>
+        public static ModulatedSignal MultiFsk(double sampleRateHz, double[] tonesHz,
+                                               double amplitude, ISampleSource modulator)
+        {
+            if (tonesHz == null) throw new ArgumentNullException("tonesHz");
+            return new ModulatedSignal(sampleRateHz, tonesHz[0], amplitude, modulator, 0,
+                                       ModulationMode.MultiFsk, tonesHz[0], tonesHz);
+        }
+
+        /// <summary>R222 (SL-7): QPSK — the modulator level m∈[−1,1] picks one
+        /// of 4 quadrants (45°+k·90°); the carrier phase never jumps.</summary>
+        public static ModulatedSignal Qpsk(double sampleRateHz, double carrierHz, double amplitude,
+                                           ISampleSource modulator)
+        {
+            return new ModulatedSignal(sampleRateHz, carrierHz, amplitude, modulator, 0, ModulationMode.Qpsk, 0);
+        }
+
         public void Reset()
         {
             _phase = 0;
@@ -164,6 +227,15 @@ namespace Enf.OcsFFT.Core.Signals
                     double selected = m[i] >= 0 ? _markHz : _carrierHz;
                     _phase += twoPi * selected / SampleRateHz;
                 }
+                else if (_mode == ModulationMode.MultiFsk)
+                {
+                    // R222: quantize the modulator level into N buckets
+                    double u = (m[i] + 1.0) * 0.5 * _fskTones.Length;
+                    int bucket = (int)Math.Floor(u);
+                    if (bucket < 0) bucket = 0;
+                    if (bucket >= _fskTones.Length) bucket = _fskTones.Length - 1;
+                    _phase += twoPi * _fskTones[bucket] / SampleRateHz;
+                }
                 else
                 {
                     _phase += twoPi * _carrierHz / SampleRateHz;
@@ -188,6 +260,20 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     double level = m[i] >= 0 ? 1.0 : 1.0 - _depthOrDeviation;
                     value = _amplitude * level * Math.Sin(_phase);
+                }
+                else if (_mode == ModulationMode.DsbSc)
+                {
+                    // R222: the modulator MULTIPLIES — no carrier survives
+                    value = _amplitude * m[i] * Math.Sin(_phase);
+                }
+                else if (_mode == ModulationMode.Qpsk)
+                {
+                    // R222: 4 quadrants, 45° + k·90°
+                    double u = (m[i] + 1.0) * 0.5 * 4.0;
+                    int quad = (int)Math.Floor(u);
+                    if (quad < 0) quad = 0;
+                    if (quad > 3) quad = 3;
+                    value = _amplitude * Math.Sin(_phase + Math.PI / 4.0 + quad * Math.PI / 2.0);
                 }
                 else
                 {

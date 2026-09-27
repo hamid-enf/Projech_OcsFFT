@@ -63,6 +63,11 @@ namespace Enf.OcsFFT.Core.Signals
         public double IdleLevel;
         /// <summary>Jump: the target step index.</summary>
         public int TargetIndex = -1;
+        /// <summary>R222 (SL-5, the Keysight canon): the per-step output
+        /// flags — exposed live while the step plays (routing them onto the
+        /// 16 output lines is the transport epoch's job).</summary>
+        public bool SyncFlag;
+        public bool MarkerFlag;
         /// <summary>Jump: how many times this jump fires before it
         /// falls through (>= 1).</summary>
         public int JumpTimes = 1;
@@ -103,12 +108,57 @@ namespace Enf.OcsFFT.Core.Signals
         private long _sampleInRepeat;
         private int _repeatIndex;
         private bool _passEmitted = true;
+        // R222 (SL-5): the trigger-advance machinery + the live step state.
+        private SequenceAdvanceMode _advanceMode;
+        private bool _holding;
+        private bool _advanceArmed;
+        private double _holdLevel;
+
+        /// <summary>R222 (SL-5): the software trigger — in Trigger advance
+        /// mode, each call releases ONE step boundary.</summary>
+        public void SoftwareTrigger()
+        {
+            _advanceArmed = true;
+        }
+
+        /// <summary>R222 (SL-5): true while the sequence is parked at a step
+        /// boundary, holding the last sample, waiting for the trigger.</summary>
+        public bool WaitingForTrigger
+        {
+            get { return _holding; }
+        }
+
+        /// <summary>R222 (SL-5): the live step state (the lab's readout).</summary>
+        public int CurrentStepIndex
+        {
+            get { return _index; }
+        }
+
+        public bool CurrentSync
+        {
+            get { return _steps[_index].SyncFlag; }
+        }
+
+        public bool CurrentMarker
+        {
+            get { return _steps[_index].MarkerFlag; }
+        }
 
         public double SampleRateHz { get; private set; }
         public long SamplesEmitted { get; private set; }
 
         public SequenceSource(double sampleRateHz, IList<SequenceStep> steps)
+            : this(sampleRateHz, steps, SequenceAdvanceMode.Auto)
         {
+        }
+
+        /// <summary>R222 (SL-5): the advance law — Auto (free-run loop, the
+        /// classic) or Trigger (each step boundary WAITS for the software
+        /// trigger; while waiting the output HOLDS the last sample).</summary>
+        public SequenceSource(double sampleRateHz, IList<SequenceStep> steps,
+                              SequenceAdvanceMode advanceMode)
+        {
+            _advanceMode = advanceMode;
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             if (steps == null) throw new ArgumentNullException("steps");
             if (steps.Count == 0)
@@ -203,6 +253,20 @@ namespace Enf.OcsFFT.Core.Signals
             int filled = 0;
             while (filled < count)
             {
+                // R222 (SL-5): parked at a boundary — hold the last sample
+                // until the software trigger releases the sequence.
+                if (_holding)
+                {
+                    if (_advanceArmed)
+                    {
+                        _advanceArmed = false;
+                        _holding = false;
+                        AdvanceForced();
+                        continue;
+                    }
+                    for (int i = filled; i < count; i++) chunk[i] = _holdLevel;
+                    return chunk;
+                }
                 SequenceStep step = _steps[_index];
                 if (step.Kind == SequenceStep.StepKind.Jump)
                 {
@@ -243,6 +307,7 @@ namespace Enf.OcsFFT.Core.Signals
                     for (int i = 0; i < sub.Length; i++) chunk[filled + i] = sub[i];
                     got = sub.Length;
                 }
+                if (got > 0) _holdLevel = chunk[filled + got - 1];   // R222: the hold level
                 _passEmitted = true;
                 _sampleInRepeat += got;
                 filled += got;
@@ -272,6 +337,7 @@ namespace Enf.OcsFFT.Core.Signals
         {
             _sampleInRepeat = 0;
             _repeatIndex = 0;
+            _holding = false;   // R222: a new step always plays
             if (_steps[index].Kind == SequenceStep.StepKind.Waveform
                 && _steps[index].Source != null)
             {
@@ -280,6 +346,22 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         private void Advance()
+        {
+            // R222 (SL-5): the Keysight "advance on trigger" law — at a step
+            // boundary in Trigger mode the output HOLDS the last emitted
+            // sample until SoftwareTrigger() fires. The first boundary after
+            // construction also waits (the AFG "wait for trigger" start).
+            if (_advanceMode == SequenceAdvanceMode.Trigger && _passEmitted)
+            {
+                _holding = true;
+                _advanceArmed = false;
+                return;
+            }
+            AdvanceForced();
+        }
+
+        /// <summary>The ungated advance (the trigger release path).</summary>
+        private void AdvanceForced()
         {
             _index++;
             if (_index >= _steps.Length)

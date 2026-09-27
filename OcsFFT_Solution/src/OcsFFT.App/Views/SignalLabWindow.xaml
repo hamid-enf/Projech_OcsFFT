@@ -115,6 +115,10 @@
                                 <ComboBoxItem Content="PRBS (PN3..PN32)" />
                                 <ComboBoxItem Content="Noise (bandwidth)" />
                                 <ComboBoxItem Content="Harmonic editor" />
+                                <ComboBoxItem Content="DSB-SC (suppressed carrier)" />
+                                <ComboBoxItem Content="Multi-FSK (3/4/N tones)" />
+                                <ComboBoxItem Content="QPSK (4-quadrant)" />
+                                <ComboBoxItem Content="IQ (I on AO1, Q on AO2)" />
                             </ComboBox>
                         </Grid>
 
@@ -365,6 +369,17 @@
                                 <Label Content="Deviation (FM Hz)" />
                                 <TextBox Grid.Column="1" x:Name="DeviationBox" Text="100" TextChanged="OnParameterTextChanged" />
                             </Grid>
+                            <!-- R222 (SL-7): the Multi-FSK tone table (3FSK/4FSK...). -->
+                            <Grid x:Name="FskTonesRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="FSK tones (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="FskTonesBox" Text="500, 1000, 2000"
+                                         TextChanged="OnParameterTextChanged"
+                                         ToolTip="The tone table, comma or space separated (level 0 = lowest tone, level 1 = highest). At least 2; use FSK for 2." />
+                            </Grid>
                             <Grid x:Name="MarkRow" Visibility="Collapsed" Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />
@@ -438,6 +453,23 @@
                                      Height="110" VerticalScrollBarVisibility="Auto"
                                      FontFamily="Consolas" FontSize="11"
                                      Text="0.05, 1, 1000&#xA;0.05, 1, 2000" TextChanged="OnParameterTextChanged" />
+                            <!-- R222 (SL-5, the Keysight canon): the advance law + the
+                                 per-step flags (duration_s, repeats, tone_hz, sync, marker
+                                 — sync/marker are S or - / M or -). -->
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Advance" />
+                                <ComboBox Grid.Column="1" x:Name="SeqAdvanceCombo" SelectionChanged="OnParameterSelectionChanged"
+                                          ToolTip="Auto: the sequence loops free-running (the classic). Trigger: each step boundary WAITS — the output holds the last sample until you press the Advance button (the software trigger).">
+                                    <ComboBoxItem Content="Auto (free-run loop)" IsSelected="True" />
+                                    <ComboBoxItem Content="Trigger (advance on button)" />
+                                </ComboBox>
+                            </Grid>
+                            <TextBlock x:Name="SeqLiveText" FontSize="11" Margin="0,6,0,0" FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.TextDim}" Text="step -" />
                         </StackPanel>
 
                         <!-- =========== Burst panel (R159) =========== -->
@@ -664,6 +696,95 @@
                                      Text="1, 0&#xA;0.5, 90" TextChanged="OnParameterTextChanged" />
                         </StackPanel>
 
+                        <!-- =========== IQ panel (R222, SL-10) =========== -->
+                        <StackPanel x:Name="IqPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Constellation" />
+                                <ComboBox Grid.Column="1" x:Name="IqOrderCombo" SelectionChanged="OnParameterSelectionChanged"
+                                          ToolTip="The ideal grid (unit average power): order 4 = the QPSK grid, 16 / 64 = square QAM. I rides AO1, Q rides AO2 — enable Channel B is NOT needed; the pair is inherent. The XY view shows the constellation.">
+                                    <ComboBoxItem Content="Order 4 (QPSK grid)" />
+                                    <ComboBoxItem Content="Order 16 (16-QAM)" IsSelected="True" />
+                                    <ComboBoxItem Content="Order 64 (64-QAM)" />
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Peak per axis (V)" />
+                                <TextBox Grid.Column="1" x:Name="IqAmpBox" Text="1" TextChanged="OnParameterTextChanged"
+                                         ToolTip="The constellation is scaled so the largest |I| or |Q| equals this (the per-axis peak, ≤ 10 V per the ±10 V arch)." />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Symbol rate (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="IqSymbolRateBox" Text="1000" TextChanged="OnParameterTextChanged"
+                                         ToolTip="Symbols per second (at most half the sample rate). The symbols come from a seeded PRBS — deterministic." />
+                            </Grid>
+                            <TextBlock FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="IQ: I on AO1, Q on AO2 (a coherent pair by construction). Watch the XY view — it draws the constellation." />
+                        </StackPanel>
+
+                        <!-- =========== Spectrum shaper (R222, SL-12) =========== -->
+                        <GroupBox Header="SPECTRUM SHAPER (draw a target spectrum)" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"
+                                           Foreground="{DynamicResource Brush.TextDim}"
+                                           Text="Spectral lines — one per line: freq_hz, amplitude, phase_deg. Synthesize builds the EXACT waveform (every frequency lands where you asked — no bin grid) and loads it into the Arbitrary editor (editable, live preview)." />
+                                <TextBox x:Name="SpecLinesBox" TextWrapping="Wrap" AcceptsReturn="True"
+                                         Height="72" VerticalScrollBarVisibility="Auto"
+                                         FontFamily="Consolas" FontSize="11"
+                                         Text="1000, 1, 0&#xA;2000, 0.5, 90" />
+                                <WrapPanel Margin="0,6,0,0">
+                                    <TextBlock Text="Length:" VerticalAlignment="Center" Margin="0,0,5,0"
+                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                    <TextBox x:Name="SpecLengthBox" Width="70" Text="4096" />
+                                    <Button Content="Synthesize → arb" MinWidth="112" Margin="10,0,0,0" Click="OnSynthesizeSpectrum"
+                                            ToolTip="Build the waveform from the lines above and load it as the Arbitrary table (the preview shows it at once)." />
+                                </WrapPanel>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <!-- =========== Quick builds (R222, SL-14) =========== -->
+                        <GroupBox Header="QUICK BUILDS" Margin="0,12,0,0">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <TextBlock Text="Carrier (Hz):" VerticalAlignment="Center" Margin="0,0,5,0"
+                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                    <TextBox x:Name="CnCarrierBox" Width="70" Text="1000" />
+                                    <TextBlock Text="SNR (dB):" VerticalAlignment="Center" Margin="10,0,5,0"
+                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                    <TextBox x:Name="CnSnrBox" Width="54" Text="20" />
+                                    <Button Content="Carrier + noise" MinWidth="108" Margin="10,0,0,0" Click="OnBuildCarrierNoise"
+                                            ToolTip="One click: a sine carrier plus band noise weighted to hit the entered carrier-to-noise ratio exactly (the honest SNR math — 20log10 of RMS ratios)." />
+                                </WrapPanel>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <!-- =========== State store (R222, SL-11) =========== -->
+                        <GroupBox Header="STATE STORE (save / recall the whole lab)" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"
+                                           Foreground="{DynamicResource Brush.TextDim}"
+                                           Text="A state = the whole definition (the A/B pair recipe) + the output assignment + the load. Saved as a .enfcap (the proven rails — the recipe rides the header parametrically), recalled in one click." />
+                                <WrapPanel>
+                                    <Button Content="Save state…" MinWidth="92" Click="OnSaveState"
+                                            ToolTip="Save the current recipe + assignment + load to a .enfcap state file." />
+                                    <Button Content="Recall state…" MinWidth="100" Margin="8,0,0,0" Click="OnRecallState"
+                                            ToolTip="Load a state file: the recipe lands in the editor, the assignment and the load come back." />
+                                </WrapPanel>
+                            </StackPanel>
+                        </GroupBox>
+
                         <!-- =========== Channel B · dual output (R165, G9) =========== -->
                         <StackPanel x:Name="ChannelBPanel" Margin="0,14,0,0">
                             <Grid>
@@ -780,6 +901,24 @@
                         <TextBlock x:Name="OutputAssignmentText" FontSize="11" Margin="0,6,0,0"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
                                    Text="AO1 ← Channel A · AO2 ← Channel B — the transport epoch (Phase 7) will carry exactly this assignment. Today the lab saves (.enfcap / recipe) and simulates (chart, speaker, digital lanes); nothing pretends to send." />
+                        <!-- R222 (SL-8): the LOAD + the honest amplitude readout —
+                             what the assignment actually delivers into the load. -->
+                        <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Text="Load:" VerticalAlignment="Center" Margin="0,0,5,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="OutputLoadCombo" MinWidth="100" SelectionChanged="OnOutputLoadChanged"
+                                      ToolTip="The load the transport will drive. Hi-Z = the open-circuit voltage; 50 Ω / custom = the delivered level and power change with the source impedance model (the readout below is honest about it).">
+                                <ComboBoxItem Content="Hi-Z (open)" IsSelected="True" />
+                                <ComboBoxItem Content="50 Ω" />
+                                <ComboBoxItem Content="Custom Ω" />
+                            </ComboBox>
+                            <TextBox x:Name="OutputLoadOhmsBox" Width="60" Margin="6,0,0,0" Text="50"
+                                     Visibility="Collapsed" TextChanged="OnParameterTextChanged"
+                                     ToolTip="The custom load impedance in ohms (positive)." />
+                        </WrapPanel>
+                        <TextBlock x:Name="OutputLevelText" FontSize="11" Margin="0,6,0,0"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="Level: build a recipe to see what it delivers (Vpp SI + dBm into the load)." />
 
                         <!-- SL-2 (R216, ENF's explicit want): SPEAKER PLAYBACK —
                              the audition. Per-channel routing (AO1 -> left,
@@ -817,6 +956,9 @@
                             <Button Content="Open .enfcap…" MinWidth="110" Click="OnOpenCapture" />
                             <Button x:Name="LoadPreviewButton" Content="Show in preview" MinWidth="110"
                                     Margin="8,0,0,0" IsEnabled="False" Click="OnShowLoaded" />
+                            <Button x:Name="LoadToEditorButton" Content="To editor" MinWidth="82"
+                                    Click="OnCaptureToEditor" IsEnabled="False"
+                                    ToolTip="Load the capture INTO THE EDITOR: a recipe capture restores its recipe (parametric, editable); a plain capture becomes the Arbitrary table (one click — the drag-from-scope rail)." />
                             <Button x:Name="LoadPlayButton" Content="Play as AWG" MinWidth="100"
                                     Margin="8,0,0,0" IsEnabled="False" Click="OnPlayLoadedCapture"
                                     ToolTip="One-click replay (G11): a recipe capture restores THE recipe (exact, parametric); anything else plays its samples as the AWG table (up to 1,000,000 - refused above, never silently decimated)." />
@@ -911,6 +1053,23 @@
                         Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
                         BorderBrush="{DynamicResource Brush.Border}"
                         ToolTip="The Lissajous view: AO1 on X, AO2 on Y, volts on both axes (needs Channel B)." />
+                <!-- R222 (SL-13): the LIVE KNOBS — nudge the playing tone
+                     without stopping (frequency x, amplitude x, phase + deg;
+                     applies to the FIRST tone of a playing Tones recipe). -->
+                <TextBlock Text="Live:" VerticalAlignment="Center" Margin="14,0,4,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <TextBox x:Name="LiveFreqBox" Width="46" Text="1"
+                         ToolTip="Frequency multiplier — 1.05 = +5% up, 0.95 = -5% down (applies live, while a Tones recipe plays)." />
+                <TextBox x:Name="LiveAmpBox" Width="46" Text="1" Margin="3,0,0,0"
+                         ToolTip="Amplitude multiplier (applies live)." />
+                <TextBox x:Name="LivePhaseBox" Width="46" Text="0" Margin="3,0,0,0"
+                         ToolTip="Phase ADDED in degrees (applies live)." />
+                <Button Content="Apply" MinWidth="56" Margin="4,0,0,0" Click="OnLiveKnobsApply"
+                        ToolTip="Apply the live knobs to the playing tone (Tones recipes only — the honest status says otherwise)." />
+                <!-- R222 (SL-5): the software trigger for Trigger-advance sequences. -->
+                <Button x:Name="SeqAdvanceButton" Content="Advance ▶|" MinWidth="88" Margin="14,0,0,0"
+                        Click="OnSeqAdvance" IsEnabled="False"
+                        ToolTip="The software trigger: releases ONE step boundary of a Trigger-advance sequence (Auto sequences never need it)." />
                 <!-- R215 (ENF: "a V/div selector — shrink/grow the amplitude
                      scale"): the scope-style vertical sensitivity, in the BAR
                      now (R221) — never on the chart. 'auto' fits the data; a

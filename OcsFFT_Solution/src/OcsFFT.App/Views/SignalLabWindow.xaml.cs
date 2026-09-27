@@ -423,7 +423,20 @@ namespace Enf.OcsFFT.App.Views
                 case SignalRecipeKind.Bpsk:
                 case SignalRecipeKind.Ask:
                 case SignalRecipeKind.Sum:
+                case SignalRecipeKind.DsbSc:
+                case SignalRecipeKind.MultiFsk:
+                case SignalRecipeKind.Qpsk:
                     CarrierBox.Text = Num(recipe.CarrierHz);
+                    if (recipe.Kind == SignalRecipeKind.MultiFsk)
+                    {
+                        FskTonesBox.Text = FormatTable(recipe.FskTonesHz);
+                    }
+                    if (recipe.Kind == SignalRecipeKind.Iq)
+                    {
+                        IqOrderCombo.SelectedIndex = recipe.IqOrder == 4 ? 0 : recipe.IqOrder == 64 ? 2 : 1;
+                        IqSymbolRateBox.Text = Num(recipe.SymbolRateHz);
+                        IqAmpBox.Text = Num(recipe.CarrierAmplitude);
+                    }
                     CarrierAmpBox.Text = Num(recipe.CarrierAmplitude);
                     DepthBox.Text = Num(recipe.Depth);
                     DeviationBox.Text = Num(recipe.DeviationHz);
@@ -446,8 +459,11 @@ namespace Enf.OcsFFT.App.Views
                         if (step.Recipe != null && step.Recipe.Kind == SignalRecipeKind.Tones
                             && step.Recipe.Tones.Count == 1)
                         {
+                            // R222 (SL-5): the flags ride the line when set
                             sb.Append(Num(step.DurationSec)).Append(", ").Append(step.Repeats)
                               .Append(", ").Append(Num(step.Recipe.Tones[0].FrequencyHz))
+                              .Append(", ").Append(step.SyncFlag ? "S" : "-")
+                              .Append(", ").Append(step.MarkerFlag ? "M" : "-")
                               .Append("\r\n");
                         }
                         else
@@ -459,6 +475,7 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
                     SeqStepsBox.Text = sb.ToString();
+                    SeqAdvanceCombo.SelectedIndex = recipe.SeqAdvanceMode == SequenceAdvanceMode.Trigger ? 1 : 0;
                     if (dropped > 0)
                     {
                         // R159a: HintText belongs to the FFT ANALYZER window -
@@ -580,6 +597,10 @@ namespace Enf.OcsFFT.App.Views
                 case SignalRecipeKind.Prbs: return 15;
                 case SignalRecipeKind.NoiseBand: return 16;
                 case SignalRecipeKind.Harmonic: return 17;
+                case SignalRecipeKind.DsbSc: return 18;
+                case SignalRecipeKind.MultiFsk: return 19;
+                case SignalRecipeKind.Qpsk: return 20;
+                case SignalRecipeKind.Iq: return 21;
                 default: return 0;
             }
         }
@@ -640,6 +661,10 @@ namespace Enf.OcsFFT.App.Views
                 case 15: return SignalRecipeKind.Prbs;
                 case 16: return SignalRecipeKind.NoiseBand;
                 case 17: return SignalRecipeKind.Harmonic;
+                case 18: return SignalRecipeKind.DsbSc;
+                case 19: return SignalRecipeKind.MultiFsk;
+                case 20: return SignalRecipeKind.Qpsk;
+                case 21: return SignalRecipeKind.Iq;
                 default: return SignalRecipeKind.Tones;
             }
         }
@@ -709,7 +734,18 @@ namespace Enf.OcsFFT.App.Views
                 case SignalRecipeKind.Bpsk:
                 case SignalRecipeKind.Ask:
                 case SignalRecipeKind.Sum:
+                case SignalRecipeKind.DsbSc:
+                case SignalRecipeKind.MultiFsk:
+                case SignalRecipeKind.Qpsk:
                     recipe.CarrierHz = Parse(CarrierBox.Text, 0, ref error, "carrier");
+                    if (recipe.Kind == SignalRecipeKind.MultiFsk)
+                    {
+                        // R222: the tone table IS the carrier set; the first
+                        // tone rides the (unused) carrier field so the family
+                        // validation passes honestly.
+                        recipe.FskTonesHz = ParseTable(FskTonesBox.Text);
+                        if (recipe.FskTonesHz.Length >= 1) recipe.CarrierHz = recipe.FskTonesHz[0];
+                    }
                     recipe.CarrierAmplitude = Parse(CarrierAmpBox.Text, 1, ref error, "carrier amplitude");
                     recipe.Depth = Parse(DepthBox.Text, 0, ref error, "depth");
                     recipe.DeviationHz = Parse(DeviationBox.Text, 0, ref error, "deviation");
@@ -728,12 +764,21 @@ namespace Enf.OcsFFT.App.Views
                     recipe.Modulator = modulator;
                     break;
 
+                case SignalRecipeKind.Iq:
+                    recipe.IqOrder = IqOrderCombo.SelectedIndex == 0 ? 4
+                        : IqOrderCombo.SelectedIndex == 2 ? 64 : 16;
+                    recipe.SymbolRateHz = Parse(IqSymbolRateBox.Text, 1000, ref error, "IQ symbol rate");
+                    recipe.CarrierAmplitude = Parse(IqAmpBox.Text, 1, ref error, "IQ peak amplitude");
+                    break;
+
                 case SignalRecipeKind.Sequence:
                     recipe.Steps = ParseSequenceSteps(SeqStepsBox.Text, ref error);
                     foreach (SequenceStepRecipe step in recipe.Steps)
                     {
                         if (step.Recipe != null) step.Recipe.SampleRateHz = recipe.SampleRateHz;
                     }
+                    recipe.SeqAdvanceMode = SeqAdvanceCombo.SelectedIndex == 1
+                        ? SequenceAdvanceMode.Trigger : SequenceAdvanceMode.Auto;
                     break;
 
                 case SignalRecipeKind.Prbs:
@@ -966,9 +1011,11 @@ namespace Enf.OcsFFT.App.Views
                 if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
                 string[] parts = line.Split(new[] { ',', ' ', '\t' },
                     System.StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length != 3)
+                // R222 (SL-5): 3 numbers = the classic step; 5 = with the
+                // per-step flags (sync / marker: "S" or "-", "M" or "-").
+                if (parts.Length != 3 && parts.Length != 5)
                 {
-                    if (error == null) error = "Sequence line needs three numbers (duration_s, repeats, tone_hz): \"" + line + "\"";
+                    if (error == null) error = "Sequence line needs three numbers (duration_s, repeats, tone_hz) or five (…, sync, marker): \"" + line + "\"";
                     continue;
                 }
                 double duration;
@@ -981,11 +1028,30 @@ namespace Enf.OcsFFT.App.Views
                     if (error == null) error = "Sequence line needs three numbers (duration_s, repeats, tone_hz): \"" + line + "\"";
                     continue;
                 }
+                bool sync = false, marker = false;
+                if (parts.Length == 5)
+                {
+                    if ((parts[3] != "S" && parts[3] != "s" && parts[3] != "-")
+                        || (parts[4] != "M" && parts[4] != "m" && parts[4] != "-"))
+                    {
+                        if (error == null) error = "Sequence flags must be S or - and M or -: \"" + line + "\"";
+                        continue;
+                    }
+                    sync = parts[3] == "S" || parts[3] == "s";
+                    marker = parts[4] == "M" || parts[4] == "m";
+                }
                 var tone = new SignalRecipe();
                 tone.Kind = SignalRecipeKind.Tones;
                 tone.SampleRateHz = 48000; // overwritten by the caller's rate
                 tone.Tones.Add(new ToneRecipe { FrequencyHz = freq, Amplitude = 1 });
-                steps.Add(new SequenceStepRecipe { Recipe = tone, DurationSec = duration, Repeats = repeats });
+                steps.Add(new SequenceStepRecipe
+                {
+                    Recipe = tone,
+                    DurationSec = duration,
+                    Repeats = repeats,
+                    SyncFlag = sync,
+                    MarkerFlag = marker
+                });
             }
             if (steps.Count == 0 && error == null)
             {
@@ -1214,6 +1280,8 @@ namespace Enf.OcsFFT.App.Views
                 _playSource = SignalFactory.Create(recipe);
                 _playPair = recipe.ChannelB != null ? SignalFactory.CreatePair(recipe) : null;
                 _playPairSum = recipe.ChannelBSumEnabled;
+                playingSequenceStepCount = recipe.Kind == SignalRecipeKind.Sequence && recipe.Steps != null
+                    ? recipe.Steps.Count : 0;
 
                 // R220 (the separation round): the 16-line rack does NOT ride
                 // the analog stream anymore — the DIGITAL TIMING section has
@@ -1316,6 +1384,28 @@ namespace Enf.OcsFFT.App.Views
             // R220: the rack streams ONLY from its own timer now (the
             // digital command row inside DIGITAL TIMING) — this tick is the
             // analog section's alone.
+
+            // R222 (SL-5): the sequence's live step readout (throttled — the
+            // word-readout law: human eyes, 10 Hz) + the Advance button arms
+            // exactly while a boundary waits.
+            var playingSequence = _playSource as SequenceSource;
+            if (playingSequence != null)
+            {
+                DateTime nowSeq = DateTime.UtcNow;
+                if ((nowSeq - _seqLastUi).TotalMilliseconds >= 100)
+                {
+                    _seqLastUi = nowSeq;
+                    SeqLiveText.Text = "step " + (playingSequence.CurrentStepIndex + 1) + "/" +
+                        playingSequenceStepCount + (playingSequence.WaitingForTrigger ? " · WAITING for trigger" : "")
+                        + (playingSequence.CurrentSync ? " · S" : "")
+                        + (playingSequence.CurrentMarker ? " · M" : "");
+                }
+            }
+            if (SeqAdvanceButton != null)
+            {
+                bool waiting = playingSequence != null && playingSequence.WaitingForTrigger;
+                if (SeqAdvanceButton.IsEnabled != waiting) SeqAdvanceButton.IsEnabled = waiting;
+            }
 
             if (_playPair != null)
             {
@@ -1656,6 +1746,7 @@ namespace Enf.OcsFFT.App.Views
                                   "source: " + (string.IsNullOrEmpty(_loadedCapture.SourceType) ? "unknown" : _loadedCapture.SourceType) + " · " +
                                   (_loadedCapture.CreatedUtc == default(DateTime) ? "date unknown" : _loadedCapture.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"));
                 LoadPlayButton.IsEnabled = LoadPreviewButton.IsEnabled = true;
+                LoadToEditorButton.IsEnabled = true;
                 Log.Info("SignalLab: loaded capture " + dialog.FileName);
             }
             catch (Exception ex)
@@ -1916,9 +2007,12 @@ namespace Enf.OcsFFT.App.Views
             bool modFamily = kind == SignalRecipeKind.Am || kind == SignalRecipeKind.Fm
                 || kind == SignalRecipeKind.Pm || kind == SignalRecipeKind.Fsk
                 || kind == SignalRecipeKind.Bpsk || kind == SignalRecipeKind.Ask
-                || kind == SignalRecipeKind.Sum;
+                || kind == SignalRecipeKind.Sum
+                || kind == SignalRecipeKind.DsbSc || kind == SignalRecipeKind.MultiFsk
+                || kind == SignalRecipeKind.Qpsk;
             ModPanel.Visibility = modFamily ? Visibility.Visible : Visibility.Collapsed;
             UpdateModRowVisibility(kind);
+            IqPanel.Visibility = kind == SignalRecipeKind.Iq ? Visibility.Visible : Visibility.Collapsed;
             UpdateSweepModeRows();
             PwmPanel.Visibility = kind == SignalRecipeKind.Pwm ? Visibility.Visible : Visibility.Collapsed;
             SeqPanel.Visibility = kind == SignalRecipeKind.Sequence ? Visibility.Visible : Visibility.Collapsed;
@@ -1940,6 +2034,7 @@ namespace Enf.OcsFFT.App.Views
             DepthRow.Visibility = amOrAsk ? Visibility.Visible : Visibility.Collapsed;
             DeviationRow.Visibility = kind == SignalRecipeKind.Fm ? Visibility.Visible : Visibility.Collapsed;
             MarkRow.Visibility = kind == SignalRecipeKind.Fsk ? Visibility.Visible : Visibility.Collapsed;
+            FskTonesRow.Visibility = kind == SignalRecipeKind.MultiFsk ? Visibility.Visible : Visibility.Collapsed;
             PhaseDevRow.Visibility = kind == SignalRecipeKind.Pm ? Visibility.Visible : Visibility.Collapsed;
             SumWeightRow.Visibility = kind == SignalRecipeKind.Sum ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -2062,6 +2157,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (ValidationText == null) return; // during InitializeComponent
             UpdateValidation();
+            UpdateOutputLevelText();   // R222 (SL-8): the honest level readout
             if (ArbCountText != null) UpdateArbCount();
         }
 
@@ -2399,6 +2495,9 @@ namespace Enf.OcsFFT.App.Views
         private bool _editingB;
         private SignalRecipe _recipeA;
         private SignalRecipe _recipeB;
+        // R222 (SL-5): the sequence live readout's throttle + step count.
+        private DateTime _seqLastUi;
+        private int playingSequenceStepCount;
 
         private void OnChartScrollSizeChanged(object sender, SizeChangedEventArgs e)
         {
@@ -2701,6 +2800,363 @@ namespace Enf.OcsFFT.App.Views
             UpdateRackLedsIdle();   // R214: idle = the configured level
         }
 
+        // ==================================================================
+        // R222 — the queue closed: live knobs (SL-13), the sequence
+        // software trigger (SL-5), the spectrum shaper (SL-12), the
+        // carrier+noise quick build (SL-14), the state store (SL-11),
+        // capture→editor (SL-13), the honest load/level readout (SL-8).
+        // ==================================================================
+
+        /// <summary>SL-13: apply the live knobs to the PLAYING tone — no
+        /// stop, no rebuild (the engine's LiveTones handle; the play timer
+        /// and this button both run on the UI thread, so the mutation is
+        /// single-threaded by construction). Tones recipes only — anything
+        /// else gets the honest status, never a silent no-op.</summary>
+        private void OnLiveKnobsApply(object sender, RoutedEventArgs e)
+        {
+            var generator = _playSource as SignalGenerator;
+            if (!_playing || generator == null || generator.LiveTones.Length == 0)
+            {
+                UpdateStatus("live knobs: play a Tones recipe first (the knobs ride its first tone)");
+                return;
+            }
+            double fm, am, ph;
+            if (!double.TryParse(LiveFreqBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out fm) || fm <= 0
+                || !double.TryParse(LiveAmpBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out am) || am < 0
+                || !double.TryParse(LivePhaseBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out ph))
+            {
+                UpdateStatus("live knobs: the multipliers must be numbers (freq > 0, amp >= 0, phase in degrees)");
+                return;
+            }
+            var tone = generator.LiveTones[0];
+            double f0 = tone.FrequencyHz;
+            tone.FrequencyHz *= fm;
+            tone.Amplitude *= am;
+            tone.PhaseDeg += ph;
+            UpdateStatus("live: tone 1 is now " + EngineeringFormat.Format(tone.FrequencyHz, "Hz") +
+                " (was " + EngineeringFormat.Format(f0, "Hz") + "), amplitude x" + am.ToString("0.###", CultureInfo.InvariantCulture) +
+                ", phase +" + ph.ToString("0.###", CultureInfo.InvariantCulture) + "°");
+        }
+
+        /// <summary>SL-5: the software trigger — releases ONE step boundary
+        /// of a Trigger-advance sequence.</summary>
+        private void OnSeqAdvance(object sender, RoutedEventArgs e)
+        {
+            var seq = _playSource as SequenceSource;
+            if (seq == null || !seq.WaitingForTrigger)
+            {
+                UpdateStatus("advance: nothing is waiting (play a Trigger-advance sequence to its boundary)");
+                return;
+            }
+            seq.SoftwareTrigger();
+            UpdateStatus("sequence: trigger accepted — the next step plays");
+        }
+
+        /// <summary>SL-12: the spectrum shaper — lines to an exact waveform,
+        /// loaded into the Arbitrary editor (editable, live preview).</summary>
+        private void OnSynthesizeSpectrum(object sender, RoutedEventArgs e)
+        {
+            var freqs = new List<double>();
+            var amps = new List<double>();
+            var phases = new List<double>();
+            string[] lines = (SpecLinesBox.Text ?? "").Split('\n');
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim().TrimEnd('\r');
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                string[] parts = line.Split(new[] { ',', ' ', '\t' },
+                    System.StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 2 || parts.Length > 3)
+                {
+                    UpdateStatus("spectrum shaper: each line is freq_hz, amplitude[, phase_deg]");
+                    return;
+                }
+                double f, a, ph = 0;
+                if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out f)
+                    || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out a)
+                    || (parts.Length == 3 && !double.TryParse(parts[2], NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out ph)))
+                {
+                    UpdateStatus("spectrum shaper: line '" + line + "' is not freq_hz, amplitude[, phase_deg]");
+                    return;
+                }
+                freqs.Add(f); amps.Add(a); phases.Add(ph);
+            }
+            if (freqs.Count == 0)
+            {
+                UpdateStatus("spectrum shaper: add at least one line (freq_hz, amplitude[, phase_deg])");
+                return;
+            }
+            string fsError;
+            double fs = Parse(SampleRateBox.Text, 48000, ref fsError, "sample rate");
+            if (fsError != null) { UpdateStatus("spectrum shaper: " + fsError); return; }
+            int length = (int)Parse(SpecLengthBox.Text, 4096, ref fsError, "table length");
+            if (fsError != null || length < 16 || length > 1000000)
+            {
+                UpdateStatus("spectrum shaper: the table length must be 16..1,000,000 samples");
+                return;
+            }
+            try
+            {
+                double[] table = SpectrumSynthesizer.Synthesize(fs, length, freqs, amps, phases);
+                LoadArbitraryTable(table, fs);
+                UpdateStatus("spectrum shaper: " + freqs.Count + " line" + (freqs.Count == 1 ? "" : "s") +
+                    " → " + Format.Points(length) + " samples @ " +
+                    Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s — loaded into the Arbitrary editor");
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus("spectrum shaper: " + ex.Message);
+            }
+        }
+
+        /// <summary>SL-14: the carrier+noise one-click — the honest SNR math
+        /// (noiseRms = carrierRms / 10^(SNR/20)), built as a Sum recipe.</summary>
+        private void OnBuildCarrierNoise(object sender, RoutedEventArgs e)
+        {
+            double carrierHz, snrDb;
+            if (!double.TryParse(CnCarrierBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out carrierHz)
+                || carrierHz <= 0
+                || !double.TryParse(CnSnrBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out snrDb))
+            {
+                UpdateStatus("carrier+noise: the carrier (Hz) and SNR (dB) must be numbers");
+                return;
+            }
+            string fsError;
+            double fs = Parse(SampleRateBox.Text, 48000, ref fsError, "sample rate");
+            if (fsError != null) { UpdateStatus("carrier+noise: " + fsError); return; }
+            const double amp = 1.0;
+            double noiseRms = SnrMath.NoiseRmsForSnr(amp, snrDb);
+            var recipe = new SignalRecipe();
+            recipe.Kind = SignalRecipeKind.Sum;
+            recipe.SampleRateHz = fs;
+            recipe.CarrierHz = carrierHz;
+            recipe.CarrierAmplitude = amp;
+            recipe.SumWeight = noiseRms;   // unit-RMS noise, weighted to the target
+            var noise = new SignalRecipe();
+            noise.Kind = SignalRecipeKind.NoiseBand;
+            noise.SampleRateHz = fs;
+            noise.NoiseRms = 1.0;
+            noise.Seed = 1;
+            recipe.Modulator = noise;
+            string error = recipe.Validate();
+            if (error != null) { UpdateStatus("carrier+noise: " + error); return; }
+            ApplyRecipeToForm(recipe);
+            UpdateStatus("carrier+noise: " + EngineeringFormat.Format(carrierHz, "Hz") + " @ 1 V plus noise RMS " +
+                EngineeringFormat.Format(noiseRms, "V") + " = SNR " + snrDb.ToString("0.##", CultureInfo.InvariantCulture) +
+                " dB (the Sum recipe — tweak anything you like)");
+        }
+
+        /// <summary>SL-11: save the whole lab state — the A/B pair recipe +
+        /// the output assignment + the load — on the proven .enfcap rails
+        /// (the recipe rides the header parametrically; one dummy sample
+        /// carries the format's body).</summary>
+        private void OnSaveState(object sender, RoutedEventArgs e)
+        {
+            string error;
+            SignalRecipe recipe = BuildRecipe(out error);
+            if (error == null) error = recipe.Validate();
+            if (error != null) { UpdateStatus("save state: fix the recipe first (" + error + ")"); return; }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save lab state",
+                Filter = "ENF lab state (*.enfcap)|*.enfcap|All files|*.*",
+                FileName = "labstate.enfcap"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                var parameters = recipe.ToDict();
+                parameters["enf_state"] = true;
+                parameters["state_ao1"] = Ao1SourceCombo.SelectedIndex;
+                parameters["state_ao2"] = Ao2SourceCombo.SelectedIndex;
+                parameters["state_load"] = OutputLoadCombo.SelectedIndex;
+                var capture = new UnifiedCapture();
+                capture.CreatedUtc = DateTime.UtcNow;
+                capture.SourceType = "recipe/" + recipe.Kind.ConfigValue();
+                capture.SourceParams = parameters;
+                capture.Analog.Add(new AnalogChannel
+                {
+                    Name = "state",
+                    Samples = new double[1],
+                    SampleRateHz = recipe.SampleRateHz
+                });
+                CaptureFile.SaveUnified(dialog.FileName, capture);
+                UpdateStatus("state saved: " + dialog.FileName + " (the recipe + the assignment + the load)");
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus("save state failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>SL-11: recall a state file — the recipe lands in the
+        /// editor (parametrically when the file carries it), the assignment
+        /// and the load come back.</summary>
+        private void OnRecallState(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Recall lab state",
+                Filter = "ENF lab state / capture (*.enfcap)|*.enfcap|All files|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                UnifiedCapture capture = CaptureFile.Load(dialog.FileName);
+                bool parametric;
+                SignalRecipe recipe = CaptureToRecipe.FromCapture(capture, out parametric);
+                if (!parametric)
+                {
+                    UpdateStatus("recall state: this file carries no recipe (a plain capture) — use To editor for those");
+                    return;
+                }
+                ApplyRecipeToForm(recipe);
+                var p = capture.SourceParams;
+                if (p != null && Dicts.Get(p, "state_ao1") != null)
+                {
+                    Ao1SourceCombo.SelectedIndex = Dicts.AsInt(p, "state_ao1", 0);
+                    Ao2SourceCombo.SelectedIndex = Dicts.AsInt(p, "state_ao2", 1);
+                    OutputLoadCombo.SelectedIndex = Dicts.AsInt(p, "state_load", 0);
+                }
+                UpdateStatus("state recalled: " + recipe.Describe());
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus("recall state failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>SL-13: the capture → EDITOR rail (the drag-from-scope
+        /// one-click): a recipe capture restores its recipe parametrically;
+        /// a plain capture becomes the Arbitrary table.</summary>
+        private void OnCaptureToEditor(object sender, RoutedEventArgs e)
+        {
+            if (_loadedCapture == null)
+            {
+                UpdateStatus("to editor: open a capture first (the Open capture button)");
+                return;
+            }
+            try
+            {
+                bool parametric;
+                SignalRecipe recipe = CaptureToRecipe.FromCapture(_loadedCapture, out parametric);
+                if (parametric)
+                {
+                    ApplyRecipeToForm(recipe);
+                    UpdateStatus("capture → editor: the recipe restored parametrically (" +
+                        recipe.Describe() + ")");
+                }
+                else
+                {
+                    double[] samples = _loadedCapture.Samples;
+                    if (samples != null && samples.Length > 0)
+                    {
+                        LoadArbitraryTable((double[])samples.Clone(), _loadedCapture.SampleRateHz);
+                        UpdateStatus("capture → editor: " + Format.Points(samples.Length) +
+                            " samples as the Arbitrary table");
+                    }
+                    else
+                    {
+                        UpdateStatus("capture → editor: the capture carries no samples");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus("capture → editor failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>SL-8: the load selector — only the custom box shows.</summary>
+        private void OnOutputLoadChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (OutputLoadOhmsBox == null || OutputLevelText == null) return;   // during InitializeComponent
+            OutputLoadOhmsBox.Visibility = OutputLoadCombo.SelectedIndex == 2
+                ? Visibility.Visible : Visibility.Collapsed;
+            UpdateOutputLevelText();
+        }
+
+        /// <summary>SL-8: the honest level readout — what the CURRENT recipe
+        /// would deliver into the selected load (Vpp in SI + dBm). The peak
+        /// is read from the recipe's own fields (no generation, no cost);
+        /// kinds without a meaningful single peak say so honestly.</summary>
+        private void UpdateOutputLevelText()
+        {
+            if (OutputLevelText == null || KindCombo == null) return;
+            string error;
+            SignalRecipe recipe = BuildPanelsRecipe(out error);
+            double peak = 0;
+            bool known = error == null && recipe != null;
+            if (known)
+            {
+                switch (recipe.Kind)
+                {
+                    case SignalRecipeKind.Tones:
+                        foreach (ToneRecipe tone in recipe.Tones) peak += tone.Amplitude;
+                        break;
+                    case SignalRecipeKind.Sweep:
+                        peak = recipe.SweepTarget == SweepTarget.Frequency
+                            ? recipe.SweepAmplitudeStart
+                            : Math.Max(recipe.SweepAmplitudeStart, recipe.SweepAmplitudeEnd);
+                        break;
+                    case SignalRecipeKind.Am:
+                    case SignalRecipeKind.Fm:
+                    case SignalRecipeKind.Pm:
+                    case SignalRecipeKind.Fsk:
+                    case SignalRecipeKind.Bpsk:
+                    case SignalRecipeKind.Ask:
+                    case SignalRecipeKind.Sum:
+                    case SignalRecipeKind.DsbSc:
+                    case SignalRecipeKind.MultiFsk:
+                    case SignalRecipeKind.Qpsk:
+                        peak = recipe.CarrierAmplitude;
+                        break;
+                    case SignalRecipeKind.Iq:
+                        peak = recipe.CarrierAmplitude;
+                        break;
+                    default:
+                        known = false;   // arb/library/sequence/…: no single honest peak
+                        break;
+                }
+            }
+            if (!known || peak <= 0)
+            {
+                OutputLevelText.Text = "Level: " + (error != null ? "fix the definition (" + error + ")"
+                    : "this kind carries no single peak level (arb table / sequence / …) — the chart shows the truth");
+                return;
+            }
+            double vpp = 2.0 * peak;
+            string loadText;
+            double ohms;
+            if (OutputLoadCombo.SelectedIndex == 1) { loadText = "50 Ω"; ohms = 50; }
+            else if (OutputLoadCombo.SelectedIndex == 2)
+            {
+                double custom;
+                if (double.TryParse(OutputLoadOhmsBox.Text, NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out custom) && custom > 0)
+                {
+                    ohms = custom;
+                    loadText = custom.ToString("0.##", CultureInfo.InvariantCulture) + " Ω";
+                }
+                else
+                {
+                    OutputLevelText.Text = "Level: the custom load must be a positive number of ohms";
+                    return;
+                }
+            }
+            else { loadText = "Hi-Z"; ohms = 0; }
+            string text = "Level: " + EngineeringFormat.Format(vpp, "Vpp") + " (peak " +
+                EngineeringFormat.Format(peak, "V") + ")" +
+                (ohms > 0
+                    ? " · into " + loadText + ": " +
+                      (10.0 * Math.Log10(peak * peak / 2.0 / ohms / 0.001)).ToString("0.##",
+                          CultureInfo.InvariantCulture) + " dBm"
+                    : " · Hi-Z: no power is drawn") +
+                (vpp > 20.0 ? " · OVER the ±10 V arch — the transport will clip" : "");
+            OutputLevelText.Text = text;
+        }
+
         /// <summary>R219 (ENF: "which signal gets transferred?"): the
         /// per-DAC output assignment — the contract the transport epoch
         /// (Phase 7) will execute. Nothing sends today; the summary says
@@ -2713,6 +3169,7 @@ namespace Enf.OcsFFT.App.Views
             string ao2 = ((System.Windows.Controls.ComboBoxItem)Ao2SourceCombo.SelectedItem)?.Content?.ToString();
             OutputAssignmentText.Text = "AO1 ← " + ao1 + " · AO2 ← " + ao2
                 + " — the transport epoch (Phase 7) will carry exactly this assignment. Today the lab saves (.enfcap / recipe) and simulates (chart, speaker, digital lanes); nothing pretends to send.";
+            UpdateOutputLevelText();
         }
 
         /// <summary>Swap the preview between the time view (YT, the

@@ -74,6 +74,25 @@ namespace Enf.OcsFFT.Core.Signals
                          + "+exp(-((t-0.37)/0.012)^2)"
                          + "-0.15*exp(-((t-0.4)/0.01)^2)"
                          + "+0.3*exp(-((t-0.6)/0.05)^2)";
+
+                // R222 (SL-9): the FAMILY PACKS — video / radar / medical /
+                // dual-tone, all as expressions over t in [0,1] (one period).
+                case "Dual Tone":
+                    return "0.5*sin(2*pi*3*t)+0.5*sin(2*pi*7*t)";
+                case "Chirp":
+                    // linear chirp 1->8 cycles per period, phase-continuous
+                    return "sin(2*pi*(t+3.5*t^2))";
+                case "Pulse Train":
+                    // 50 Hz bursts at a 5 Hz rate, 20% duty
+                    return "sin(2*pi*50*t)*(1-min(floor((5*t-floor(5*t))*5),1))";
+                case "ECG":
+                    // a sharper medical ECG: P wave, QRS complex, T wave
+                    return "0.15*exp(-((t-0.2)/0.025)^2)-0.3*exp(-((t-0.315)/0.008)^2)"
+                         + "+1.0*exp(-((t-0.33)/0.01)^2)-0.25*exp(-((t-0.345)/0.01)^2)"
+                         + "+0.3*exp(-((t-0.55)/0.05)^2)";
+                case "PAL Bars":
+                    // the 8-step staircase, white to black
+                    return "1-floor((t-floor(t))*8)/7";
                 default:
                     throw new ArgumentException(
                         "Unknown preset '" + name + "'. The library ships: "
