@@ -780,6 +780,142 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         // ==================================================================
+        // R224: the FREEHAND EDIT HOOK — the arb editor's draw-on-chart.
+        // The chart owns the pixel->data translation (its axes know the
+        // ranges and the plot-area origin); the host owns the table. The
+        // SciChart API used here is the shipped-XML-doc-verified set:
+        // AxisBase.GetCurrentCoordinateCalculator() -> ICoordinateCalculator
+        // .GetDataValue(pixel), and the surface's AxisArea margins for the
+        // plot-area origin (pure WPF ActualWidth/ActualHeight).
+        // SetEditMode(true): left-drag stops zooming (the rubber-band
+        // modifier is disabled; the wheel stays live) and every pointer
+        // hop raises FreehandEdit with DATA coordinates. The stroke starts
+        // on mouse-down (IsStrokeStart = true) and ends on mouse-up.
+        // ==================================================================
+
+        /// <summary>One pointer hop of a draw stroke, in data coordinates.</summary>
+        public sealed class FreehandEditEventArgs : EventArgs
+        {
+            /// <summary>The X (time) value under the pointer, in seconds.</summary>
+            public double TimeSec;
+            /// <summary>The Y (value) under the pointer.</summary>
+            public double Value;
+            /// <summary>True on the FIRST hop of a stroke (mouse-down).</summary>
+            public bool IsStrokeStart;
+        }
+
+        /// <summary>Raised for every pointer hop while the edit mode is on
+        /// and the left button is down.</summary>
+        public event EventHandler<FreehandEditEventArgs> FreehandEdit;
+
+        private bool _editMode;
+        private bool _editWired;
+        private bool _strokeActive;
+
+        /// <summary>Switch left-drag between zoom (off) and draw (on).</summary>
+        public void SetEditMode(bool enabled)
+        {
+            _editMode = enabled;
+            if (enabled && !_editWired)
+            {
+                _editWired = true;
+                Chart.PreviewMouseLeftButtonDown += OnEditDown;
+                Chart.PreviewMouseMove += OnEditMove;
+                Chart.PreviewMouseLeftButtonUp += OnEditUp;
+            }
+            SetZoomModifierEnabled(!enabled);
+            _strokeActive = false;
+        }
+
+        /// <summary>The rubber-band zoom must not fight the pencil; the
+        /// wheel zoom and the fit stay live either way.</summary>
+        private void SetZoomModifierEnabled(bool on)
+        {
+            var group = Chart.ChartModifier as ModifierGroup;
+            if (group == null) return;
+            foreach (var child in group.ChildModifiers)
+            {
+                var rubber = child as RubberBandXyZoomModifier;
+                if (rubber != null) rubber.IsEnabled = on;
+            }
+        }
+
+        private void OnEditDown(object sender, MouseButtonEventArgs e)
+        {
+            if (!_editMode) return;
+            double t, v;
+            if (!EditPointToData(e, out t, out v)) return;
+            _strokeActive = true;
+            Chart.CaptureMouse();
+            RaiseEdit(t, v, true);
+            e.Handled = true;
+        }
+
+        private void OnEditMove(object sender, MouseEventArgs e)
+        {
+            if (!_editMode || !_strokeActive) return;
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                _strokeActive = false;
+                return;
+            }
+            double t, v;
+            if (!EditPointToData(e, out t, out v)) return;
+            RaiseEdit(t, v, false);
+            e.Handled = true;
+        }
+
+        private void OnEditUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_editMode || !_strokeActive) return;
+            _strokeActive = false;
+            try
+            {
+                if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
+            }
+            catch (Exception)
+            {
+                // capture was already lost — the stroke simply ends
+            }
+            e.Handled = true;
+        }
+
+        /// <summary>Pixel -> data: the pointer position relative to the
+        /// surface, shifted by the plot-area origin (the axis margins),
+        /// through each axis' current coordinate calculator.</summary>
+        private bool EditPointToData(MouseEventArgs e, out double t, out double v)
+        {
+            t = 0;
+            v = 0;
+            try
+            {
+                Point p = e.GetPosition(Chart);
+                double originX = Chart.AxisAreaLeft.ActualWidth;
+                double originY = Chart.AxisAreaTop.ActualHeight;
+                var xCalc = ((NumericAxis)Chart.XAxis).GetCurrentCoordinateCalculator();
+                var yCalc = ((NumericAxis)Chart.YAxis).GetCurrentCoordinateCalculator();
+                if (xCalc == null || yCalc == null) return false;
+                t = xCalc.GetDataValue(p.X - originX);
+                v = yCalc.GetDataValue(p.Y - originY);
+                return !double.IsNaN(t) && !double.IsInfinity(t)
+                    && !double.IsNaN(v) && !double.IsInfinity(v);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private void RaiseEdit(double t, double v, bool start)
+        {
+            EventHandler<FreehandEditEventArgs> handler = FreehandEdit;
+            if (handler != null)
+            {
+                handler(this, new FreehandEditEventArgs { TimeSec = t, Value = v, IsStrokeStart = start });
+            }
+        }
+
+        // ==================================================================
         // R66: NAVIGATION — every zoom/pan gesture goes through the Core
         // NavigationModel (mirror71-verified): a REGION (the retained
         // capture) and a WINDOW (what the chart shows). The CAPTURE

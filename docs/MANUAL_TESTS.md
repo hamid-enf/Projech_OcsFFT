@@ -77,6 +77,17 @@ Per the standing directive: the master self-test + one overall pass. R212 delive
 | 56 | R223: **XY** with two different tables | the Lissajous view: A on X, B on Y, the shortest table's window; unequal lengths get the honest "the real trace DRIFTS" note |
 | 57 | R223: build both channels → **Send PAIR to Signal Lab…** | the lab opens with Channel B ENABLED: A is its Channel A (arbitrary recipe), B is its Channel B — one click, the coherent dual output |
 | 58 | R223 (R221 law): look at all three views of the arb editor | every control sits in bars ABOVE the charts; the charts carry only the folded ≡ zoom handles — nothing covers a signal anywhere in the window |
+| 59 | R224 (draw): build a table (≤ 1M samples) → press **Draw: A** in the view bar → left-drag across chart A | the button shows "Draw: A ●"; the drag PAINTS samples along the pointer path (gaps fill linearly — no holes on fast drags); rubber-band zoom is suspended while drawing (the wheel still zooms); switching to B moves the pencil to chart B |
+| 60 | R224 (draw WYSIWYG): set channel A scale 2 / offset 0.1 / invert ON → draw on the chart | the pen lands EXACTLY under the cursor (the draw writes the INVERSE of the channel arithmetic: v = (y − dc)/(±scale)) — what you draw is what you see |
+| 61 | R224 (undo): Reverse → Rotate → draw one stroke → press **⟲ Undo** (or Ctrl+Z) three times | each press steps ONE edit back (the stroke, then the rotate, then the reverse) with the label in the hint; ⟳ Redo (Ctrl+Y) walks forward; a NEW edit clears the redo path; a fresh Build clears the history (a new authoring) |
+| 62 | R224 (session): build both channels with different settings → **Save session…** → change everything → **Open session…** | BOTH channels return exactly: tables, fs, scale/offset/invert, and the authored sources (points/expression texts); the undo histories start clean |
+| 63 | R224 (stereo): import a STEREO WAV while editing channel A | L lands in A, R lands in B (the hint names the split and the frame count); both channels' previous tables are undoable; a MONO wav behaves as before (single channel) |
+| 64 | R224 (library): pick a preset in the **Library** row → **Load → channel** | one period of the preset loads into the edited channel at the current length/fs (Track applies as usual — a second channel gets the copy) |
+| 65 | R224 (math): A = a small table, B = another (same fs) → Math **A − B** into **A** → Apply | the result lands in A: the LCM beat of the two looping tables (the hint names the period); equal lengths combine element-wise; A × B multiplies; with different fs the apply is REFUSED ("one clock"); a result beyond 16M says "capped — honest truncation" |
+| 66 | R224 (smooth): set Smooth window 5 → **Smooth** on the edited channel | the table smooths (the one kernel — centered moving average, partial edges); window 1 = identity; it is undoable like every edit |
+| 67 | R224 (peaks): tick **Mark peaks** in the view bar | dashed point markers appear at each channel's max and min samples with value + time labels; untick removes them |
+| 68 | R224 (shortcuts): focus the editor window → Ctrl+Z / Ctrl+Y | undo/redo fire from the keyboard exactly like the buttons |
+| 69 | R224 (cap): build a table > 1,000,000 samples → press **Draw** | an honest refusal: the hint says the table exceeds the draw cap and points to the ops and sources |
 
 If every row matches, reply "card SL-1 OK"; otherwise the row number + what you saw.
 

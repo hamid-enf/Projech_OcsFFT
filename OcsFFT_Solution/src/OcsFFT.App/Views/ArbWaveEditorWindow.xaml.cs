@@ -27,6 +27,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Charting.Views;
@@ -57,6 +58,22 @@ namespace Enf.OcsFFT.App.Views
         private readonly ChannelState _chA = new ChannelState();
         private readonly ChannelState _chB = new ChannelState();
         private bool _editingB;
+        // R224: the per-channel undo/redo (every destructive edit pushes first)
+        private readonly ArbEditStack _undoA = new ArbEditStack(64);
+        private readonly ArbEditStack _undoB = new ArbEditStack(64);
+        private ArbEditStack UndoStack
+        {
+            get { return _editingB ? _undoB : _undoA; }
+        }
+        // R224: the draw-on-chart state (one stroke = one undo entry)
+        private bool _drawMode;
+        private int _drawLastIndex = -1;
+        private double _drawLastValue;
+        // R224: the peak markers
+        private bool _markPeaks;
+        /// <summary>The draw cap: a chart-editable table (beyond this the
+        /// ops and the sources stay the honest editors).</summary>
+        private const int DrawMaxSamples = 1000000;
 
         /// <summary>The V/div ladder (the R215 law, the same 15 rungs as
         /// the Signal Lab; combo index 0 = "auto", rung[i-1] pairs with
@@ -97,8 +114,34 @@ namespace Enf.OcsFFT.App.Views
 
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
 
+            // R224: the library combo (the built-in presets)
+            foreach (string preset in WaveformLibrary.Presets)
+            {
+                LibraryCombo.Items.Add(preset);
+            }
+            if (LibraryCombo.Items.Count > 0) LibraryCombo.SelectedIndex = 0;
+
+            // R224: the freehand edit hook (both charts; the handler checks
+            // which one is ACTIVE)
+            ChartA.FreehandEdit += OnFreehandEdit;
+            ChartB.FreehandEdit += OnFreehandEdit;
+
             SetEditingChannel(false);
             SetView(ViewMode.Ab);
+        }
+
+        protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+        {
+            base.OnPreviewKeyDown(e);
+            if (e.KeyboardModifiers == System.Windows.Input.ModifierKeys.Control && e.Key == System.Windows.Input.Key.Z)
+            {
+                if (UndoStack.CanUndo) { OnUndo(this, e); e.Handled = true; }
+            }
+            else if ((e.KeyboardModifiers == System.Windows.Input.ModifierKeys.Control && e.Key == System.Windows.Input.Key.Y)
+                || (e.KeyboardModifiers == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift) && e.Key == System.Windows.Input.Key.Z))
+            {
+                if (UndoStack.CanRedo) { OnRedo(this, e); e.Handled = true; }
+            }
         }
 
         private enum ViewMode { Ab, Sum, Xy }
@@ -127,6 +170,7 @@ namespace Enf.OcsFFT.App.Views
             InvertToggle.IsChecked = Active.Invert;
             PaintSegment(EditChAButton, !_editingB);
             PaintSegment(EditChBButton, _editingB);
+            if (_drawMode) ApplyDrawMode();   // the pencil follows the edited channel
             UpdateOpButtons();
         }
 
@@ -150,10 +194,66 @@ namespace Enf.OcsFFT.App.Views
             SendPairButton.IsEnabled = SendButton.IsEnabled
                 && _chB.Table != null && _chB.Table.Length > 0;
             ExportButton.IsEnabled = has;
+            UndoButton.IsEnabled = UndoStack.CanUndo;
+            RedoButton.IsEnabled = UndoStack.CanRedo;
+            DrawToggleButton.Content = "Draw: " + side + (_drawMode ? " ●" : "");
             HintText.Text = has
                 ? "Editing channel " + side + " — its table has " + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples. Ops and the output arithmetic apply to " + side + "."
                 : "Editing channel " + side + " — build its table first (points · expression · import).";
+        }
+
+        /// <summary>R224: record the ACTIVE table BEFORE a destructive
+        /// edit (an op, a math result, a draw stroke). Non-destructive
+        /// loads (a fresh build/import) clear the history — the new table
+        /// is a new authoring, not an edit of the old one.</summary>
+        private void PushUndo(string label)
+        {
+            if (Active.Table != null && Active.Table.Length > 0)
+            {
+                UndoStack.Push(Active.Table, label);
+            }
+        }
+
+        private void PushUndoOn(ChannelState ch, ArbEditStack stack, string label)
+        {
+            if (ch.Table != null && ch.Table.Length > 0)
+            {
+                stack.Push(ch.Table, label);
+            }
+        }
+
+        private void OnUndo(object sender, RoutedEventArgs e)
+        {
+            double[] table;
+            string label;
+            if (!UndoStack.Undo(out table, out label))
+            {
+                HintText.Text = "Nothing to undo on channel " + (_editingB ? "B" : "A") + ".";
+                return;
+            }
+            Active.Table = table;
+            Active.LengthText = table.Length.ToString(CultureInfo.InvariantCulture);
+            Active.SourceNote = Active.SourceNote + " · undone '" + label + "'";
+            RenderAll();
+            UpdateOpButtons();
+            HintText.Text = "Undone on " + (_editingB ? "B" : "A") + ": '" + label + "'.";
+        }
+
+        private void OnRedo(object sender, RoutedEventArgs e)
+        {
+            double[] table;
+            string label;
+            if (!UndoStack.Redo(out table, out label))
+            {
+                HintText.Text = "Nothing to redo on channel " + (_editingB ? "B" : "A") + ".";
+                return;
+            }
+            Active.Table = table;
+            Active.LengthText = table.Length.ToString(CultureInfo.InvariantCulture);
+            RenderAll();
+            UpdateOpButtons();
+            HintText.Text = "Re-done on " + (_editingB ? "B" : "A") + ": '" + label + "'.";
         }
 
         // ==================================================================
@@ -197,6 +297,7 @@ namespace Enf.OcsFFT.App.Views
         /// into BOTH (the Siglent canon: B mirrors A).</summary>
         private void BuiltTable(double[] table, double fs, string source)
         {
+            UndoStack.Clear();   // a fresh build is a new authoring, not an edit
             Active.Table = table;
             Active.Fs = fs;
             Active.SourceNote = source;
@@ -267,11 +368,42 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                WaveFile wave = WaveImport.FromWav(File.ReadAllBytes(dialog.FileName));
-                BuiltTable(wave.Samples, wave.SampleRateHz, "WAV import (" + wave.BitsPerSample + "-bit "
-                    + (wave.IsFloat ? "float" : "PCM") + ", " + wave.Channels
-                    + (wave.Channels == 1 ? " channel" : " channels — first taken") + ")");
-                SampleRateBox.Text = wave.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture);
+                double[][] channels;
+                double fs;
+                int bits;
+                bool isFloat;
+                WaveImport.FromWavMulti(File.ReadAllBytes(dialog.FileName),
+                    out channels, out fs, out bits, out isFloat);
+                if (channels.Length >= 2)
+                {
+                    // R224: the STEREO SPLIT — L lands in the edited
+                    // channel, R in the other (both histories preserved).
+                    ChannelState other = _editingB ? _chA : _chB;
+                    ArbEditStack otherUndo = _editingB ? _undoA : _undoB;
+                    PushUndo("stereo import (was L)");
+                    PushUndoOn(other, otherUndo, "stereo import (was R)");
+                    Active.Table = channels[0];
+                    Active.Fs = fs;
+                    Active.SourceNote = "WAV stereo L (" + bits + "-bit " + (isFloat ? "float" : "PCM") + ")";
+                    Active.LengthText = channels[0].Length.ToString(CultureInfo.InvariantCulture);
+                    other.Table = channels[1];
+                    other.Fs = fs;
+                    other.SourceNote = "WAV stereo R (" + bits + "-bit " + (isFloat ? "float" : "PCM") + ")";
+                    other.LengthText = channels[1].Length.ToString(CultureInfo.InvariantCulture);
+                    SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
+                    LengthBox.Text = Active.LengthText;
+                    UpdateOpButtons();
+                    RenderAll();
+                    HintText.Text = "Stereo WAV: L -> channel " + (_editingB ? "B" : "A")
+                        + ", R -> channel " + (_editingB ? "A" : "B") + " (" + channels[0].Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " frames @ " + fs.ToString("0.###", CultureInfo.InvariantCulture) + " Hz; undo brings both back).";
+                }
+                else
+                {
+                    BuiltTable(channels[0], fs, "WAV import (" + bits + "-bit "
+                        + (isFloat ? "float" : "PCM") + ", mono)");
+                    SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
+                }
             }
             catch (Exception ex)
             {
@@ -342,6 +474,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnOpReverse(object sender, RoutedEventArgs e)
         {
             if (NoTable()) return;
+            PushUndo("reverse");
             Active.Table = ArbTableOps.Reverse(Active.Table);
             Active.SourceNote = Active.SourceNote + " · reversed";
             RenderAll();
@@ -357,6 +490,7 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Rotate: the sample count must be a whole number (negative = advanced).";
                 return;
             }
+            PushUndo("rotate " + samples);
             Active.Table = ArbTableOps.Rotate(Active.Table, samples);
             Active.SourceNote = Active.SourceNote + " · rotated " + samples;
             RenderAll();
@@ -373,6 +507,7 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
+                PushUndo("normalize");
                 Active.Table = ArbTableOps.NormalizeToPeak(Active.Table, peak);
                 Active.SourceNote = Active.SourceNote + " · normalized";
                 RenderAll();
@@ -394,6 +529,7 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
+                PushUndo("resample");
                 Active.Table = ArbTableOps.Resample(Active.Table, newLength);
                 Active.LengthText = newLength.ToString(CultureInfo.InvariantCulture);
                 Active.SourceNote = Active.SourceNote + " · resampled";
@@ -403,6 +539,165 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = "Resample: " + ex.Message;
             }
+        }
+
+        // ==================================================================
+        // R224: the library load, the table math, the smooth
+        // ==================================================================
+        private void OnLoadLibrary(object sender, RoutedEventArgs e)
+        {
+            double fs;
+            int length;
+            if (!TryGetSettings(out fs, out length)) return;
+            string name = LibraryCombo.SelectedItem as string;
+            if (string.IsNullOrEmpty(name))
+            {
+                HintText.Text = "Library: pick a preset first.";
+                return;
+            }
+            try
+            {
+                double[] table = WaveformLibrary.Build(name, length);
+                BuiltTable(table, fs, "library: " + name);
+                HintText.Text = "Loaded '" + name + "' (" + length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples, one period) into channel " + (_editingB ? "B" : "A") + ".";
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Library: " + ex.Message;
+            }
+        }
+
+        private void OnMathApply(object sender, RoutedEventArgs e)
+        {
+            double[] a = Effective(_chA);
+            double[] b = Effective(_chB);
+            if (a == null || b == null)
+            {
+                HintText.Text = "Math: both channels need tables (A and B).";
+                return;
+            }
+            char op = MathOpCombo.SelectedIndex == 1 ? '-' : MathOpCombo.SelectedIndex == 2 ? '*' : '+';
+            bool intoB = MathTargetCombo.SelectedIndex == 1;
+            ChannelState target = intoB ? _chB : _chA;
+            ArbEditStack targetUndo = intoB ? _undoB : _undoA;
+            try
+            {
+                bool truncated;
+                long lcm;
+                double[] result = ArbTableOps.CombineLoop(a, _chA.Fs, b, _chB.Fs, op,
+                    SumCapSamples, out truncated, out lcm);
+                PushUndoOn(target, targetUndo, "math " + (op == '+' ? "A+B" : op == '-' ? "A-B" : "A*B"));
+                target.Table = result;
+                target.Fs = _chA.Fs;   // one clock (CombineLoop enforced it)
+                target.LengthText = result.Length.ToString(CultureInfo.InvariantCulture);
+                target.SourceNote = target.SourceNote + " · math "
+                    + (op == '+' ? "A+B" : op == '-' ? "A-B" : "A*B");
+                if (intoB && _editingB) LengthBox.Text = target.LengthText;
+                if (!intoB && !_editingB) LengthBox.Text = target.LengthText;
+                UpdateOpButtons();
+                RenderAll();
+                HintText.Text = "Math: " + (op == '+' ? "A+B" : op == '-' ? "A-B" : "A*B")
+                    + " landed in " + (intoB ? "B" : "A") + " — " + result.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples (the LCM beat; " + (truncated ? "capped at 16M — honest truncation)" : "the full period)");
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Math: " + ex.Message;
+            }
+        }
+
+        private void OnSmooth(object sender, RoutedEventArgs e)
+        {
+            if (NoTable()) return;
+            int window;
+            if (!TryParseInt(SmoothWindowBox.Text, out window) || window < 1 || window > Active.Table.Length)
+            {
+                HintText.Text = "Smooth: the window must be 1.." + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples.";
+                return;
+            }
+            PushUndo("smooth " + window);
+            Active.Table = ArbTableOps.Smooth(Active.Table, window);
+            Active.SourceNote = Active.SourceNote + " · smoothed";
+            RenderAll();
+            UpdateOpButtons();
+        }
+
+        // ==================================================================
+        // R224: the DRAW-ON-CHART (the freehand pencil) + the peak markers
+        // ==================================================================
+        private void OnDrawToggle(object sender, RoutedEventArgs e)
+        {
+            if (!_drawMode)
+            {
+                if (Active.Table == null || Active.Table.Length == 0)
+                {
+                    HintText.Text = "Draw: build channel " + (_editingB ? "B" : "A") + " first.";
+                    return;
+                }
+                if (Active.Table.Length > DrawMaxSamples)
+                {
+                    HintText.Text = "Draw: the table holds " + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples (the cap is " + DrawMaxSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + ") - use the ops and the sources for edits this large.";
+                    return;
+                }
+                _drawMode = true;
+            }
+            else
+            {
+                _drawMode = false;
+            }
+            ApplyDrawMode();
+            UpdateOpButtons();
+            HintText.Text = _drawMode
+                ? "Draw ON for channel " + (_editingB ? "B" : "A") + ": left-drag on its chart paints samples (gaps fill linearly); one stroke = one undo."
+                : "Draw off - the chart's rubber-band zoom is back.";
+        }
+
+        /// <summary>The pencil rides the ACTIVE channel's chart only; the
+        /// other chart keeps its normal modifiers.</summary>
+        private void ApplyDrawMode()
+        {
+            ChartA.SetEditMode(_drawMode && !_editingB);
+            ChartB.SetEditMode(_drawMode && _editingB);
+        }
+
+        private void OnFreehandEdit(object sender, SimpleLineChart.FreehandEditEventArgs e)
+        {
+            if (!_drawMode) return;
+            SimpleLineChart chart = sender as SimpleLineChart;
+            if (_editingB != (chart == ChartB)) return;   // only the ACTIVE channel's chart
+            if (Active.Table == null || Active.Table.Length == 0 || Active.Fs <= 0) return;
+
+            int index = (int)Math.Round(e.TimeSec * Active.Fs);
+            if (index < 0 || index >= Active.Table.Length) return;   // the drag left the span
+
+            // WYSIWYG: the chart shows out = sign*scale*v + dc, so the pen
+            // writes the INVERSE: v = (y - dc) / (sign*scale).
+            double scale, offset;
+            if (!TryParseDouble(Active.ScaleText, out scale)) scale = 1;
+            if (!TryParseDouble(Active.OffsetText, out offset)) offset = 0;
+            double sign = Active.Invert ? -1.0 : 1.0;
+            double divisor = sign * scale;
+            double value = divisor != 0 ? (e.Value - offset) / divisor : e.Value;
+
+            if (e.IsStrokeStart)
+            {
+                PushUndo("draw stroke");
+                _drawLastIndex = -1;
+            }
+            Active.Table = ArbTableOps.GapFill(Active.Table, _drawLastIndex, _drawLastValue, index, value);
+            _drawLastIndex = index;
+            _drawLastValue = value;
+            RenderAll();
+        }
+
+        private void OnPeaksToggle(object sender, RoutedEventArgs e)
+        {
+            if (PeaksToggle == null) return;   // during InitializeComponent
+            _markPeaks = PeaksToggle.IsChecked == true;
+            RenderAll();
         }
 
         private bool NoTable()
@@ -594,13 +889,29 @@ namespace Enf.OcsFFT.App.Views
             if (vdivCombo.SelectedIndex > 0) ApplyVdiv(vdivCombo, chart);
             if (sdivCombo.SelectedIndex > 0) ApplySdiv(sdivCombo, chart, effective.Length / ch.Fs);
 
+            int maxAt = 0, minAt = 0;
             double min = double.PositiveInfinity, max = double.NegativeInfinity, sumSquares = 0;
             for (int i = 0; i < effective.Length; i++)
             {
                 double v = effective[i];
-                if (v < min) min = v;
-                if (v > max) max = v;
+                if (v < min) { min = v; minAt = i; }
+                if (v > max) { max = v; maxAt = i; }
                 sumSquares += v * v;
+            }
+            // R224: the peak markers (each channel's own max/min)
+            if (_markPeaks)
+            {
+                chart.SetPointMarkers(
+                    new double[] { maxAt / ch.Fs, minAt / ch.Fs },
+                    new string[]
+                    {
+                        "max " + EngineeringFormat.Format(max, "V") + " @ " + EngineeringFormat.Format(maxAt / ch.Fs, "s"),
+                        "min " + EngineeringFormat.Format(min, "V") + " @ " + EngineeringFormat.Format(minAt / ch.Fs, "s")
+                    });
+            }
+            else
+            {
+                chart.ClearMarkers();
             }
             double rms = Math.Sqrt(sumSquares / effective.Length);
             double peak = Math.Max(Math.Abs(min), Math.Abs(max));
@@ -717,6 +1028,88 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = "Signal Lab pair hand-off failed: " + ex.Message;
             }
+        }
+
+        // ==================================================================
+        // R224: the session (both channels + the authored sources)
+        // ==================================================================
+        private void OnSaveSession(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var a = new ArbEditorChannelData
+                {
+                    Table = _chA.Table, SampleRateHz = _chA.Fs,
+                    ScaleText = _chA.ScaleText, OffsetText = _chA.OffsetText, Invert = _chA.Invert,
+                    PointsText = _chA.PointsText, ExpressionText = _chA.ExpressionText,
+                    LengthText = _chA.LengthText, SourceNote = _chA.SourceNote
+                };
+                var b = new ArbEditorChannelData
+                {
+                    Table = _chB.Table, SampleRateHz = _chB.Fs,
+                    ScaleText = _chB.ScaleText, OffsetText = _chB.OffsetText, Invert = _chB.Invert,
+                    PointsText = _chB.PointsText, ExpressionText = _chB.ExpressionText,
+                    LengthText = _chB.LengthText, SourceNote = _chB.SourceNote
+                };
+                UnifiedCapture capture = ArbEditorSession.ToCapture(a, b);
+                var dialog = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = "Save the editor session",
+                    Filter = "ENF arb editor session (*.enfcap)|*.enfcap|All files|*.*",
+                    FileName = "arb-session.enfcap"
+                };
+                if (dialog.ShowDialog(this) != true) return;
+                CaptureFile.SaveUnified(dialog.FileName, capture);
+                HintText.Text = "Session saved: " + dialog.FileName
+                    + " (both tables + both channels' settings + the authored sources).";
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Save session: " + ex.Message;
+            }
+        }
+
+        private void OnOpenSession(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Open an editor session",
+                Filter = "ENF arb editor session (*.enfcap)|*.enfcap|All files|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                UnifiedCapture capture = CaptureFile.LoadUnified(dialog.FileName);
+                ArbEditorChannelData a, b;
+                ArbEditorSession.FromCapture(capture, out a, out b);
+                LoadChannelData(_chA, a);
+                LoadChannelData(_chB, b);
+                _undoA.Clear();
+                _undoB.Clear();
+                SetEditingChannel(false);
+                UpdateOpButtons();
+                RenderAll();
+                HintText.Text = "Session recalled: A (" + _chA.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " smp) + B (" + _chB.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " smp) — the settings and the authored sources came back too.";
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Open session: " + ex.Message;
+            }
+        }
+
+        private static void LoadChannelData(ChannelState target, ArbEditorChannelData data)
+        {
+            target.Table = data.Table;
+            target.Fs = data.SampleRateHz;
+            target.ScaleText = data.ScaleText;
+            target.OffsetText = data.OffsetText;
+            target.Invert = data.Invert;
+            target.PointsText = data.PointsText;
+            target.ExpressionText = data.ExpressionText;
+            target.LengthText = data.LengthText;
+            target.SourceNote = data.SourceNote;
         }
 
         // ==================================================================

@@ -41,9 +41,33 @@ namespace Enf.OcsFFT.Core.Signals
         // ------------------------------------------------------------------
         // WAV
         // ------------------------------------------------------------------
-        /// <summary>Parse a WAV (RIFF) byte array. Strict: every rule violation throws.</summary>
+        /// <summary>Parse a WAV (RIFF) byte array — the FIRST channel (the
+        /// v1 law; see FromWavMulti for the stereo split). Strict: every
+        /// rule violation throws.</summary>
         /// <exception cref="ArgumentException">Plain-language message on any malformed input.</exception>
         public static WaveFile FromWav(byte[] bytes)
+        {
+            double[][] channels;
+            double rate;
+            int bits;
+            bool isFloat;
+            FromWavMulti(bytes, out channels, out rate, out bits, out isFloat);
+            return new WaveFile
+            {
+                Samples = channels[0],
+                SampleRateHz = rate,
+                Channels = channels.Length,
+                BitsPerSample = bits,
+                IsFloat = isFloat
+            };
+        }
+
+        /// <summary>R224 (the editor completion): parse a WAV with EVERY
+        /// channel — the stereo split (L -> channel A, R -> channel B).
+        /// Same strict parser, same normalisation, one array per
+        /// channel.</summary>
+        public static void FromWavMulti(byte[] bytes, out double[][] channels,
+            out double sampleRateHz, out int bitsPerSample, out bool isFloat)
         {
             if (bytes == null) throw new ArgumentNullException("bytes");
             if (bytes.Length < 12
@@ -56,6 +80,10 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("Not a WAV file (missing the WAVE tag).");
             }
 
+            channels = null;
+            sampleRateHz = 0;
+            bitsPerSample = -1;
+            isFloat = false;
             int fmtFormat = -1, fmtChannels = -1, fmtBits = -1, fmtAlign = -1;
             double fmtRate = 0;
             int dataOffset = -1, dataSize = -1;
@@ -138,50 +166,49 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             int frames = dataSize / frameSize;
-            var samples = new double[frames];
+            int bytesPerSample = fmtBits / 8;
+            channels = new double[fmtChannels][];
+            for (int c = 0; c < fmtChannels; c++) channels[c] = new double[frames];
             for (int f = 0; f < frames; f++)
             {
-                int o = dataOffset + f * frameSize;
-                if (!isFloat)
+                int frameOffset = dataOffset + f * frameSize;
+                for (int c = 0; c < fmtChannels; c++)
                 {
-                    switch (fmtBits)
+                    int o = frameOffset + c * bytesPerSample;
+                    if (!isFloat)
                     {
-                        case 8:
-                            samples[f] = (bytes[o] - 128) / 128.0;
-                            break;
-                        case 16:
-                            samples[f] = ReadInt16(bytes, o) / 32768.0;
-                            break;
-                        case 24:
-                            {
-                                int v = bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16);
-                                if ((v & 0x800000) != 0) v -= 0x1000000;   // sign-extend
-                                samples[f] = v / 8388608.0;
+                        switch (fmtBits)
+                        {
+                            case 8:
+                                channels[c][f] = (bytes[o] - 128) / 128.0;
                                 break;
-                            }
-                        default:
-                            samples[f] = ReadInt32(bytes, o) / 2147483648.0;
-                            break;
+                            case 16:
+                                channels[c][f] = ReadInt16(bytes, o) / 32768.0;
+                                break;
+                            case 24:
+                                {
+                                    int v = bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16);
+                                    if ((v & 0x800000) != 0) v -= 0x1000000;   // sign-extend
+                                    channels[c][f] = v / 8388608.0;
+                                    break;
+                                }
+                            default:
+                                channels[c][f] = ReadInt32(bytes, o) / 2147483648.0;
+                                break;
+                        }
+                    }
+                    else if (fmtBits == 32)
+                    {
+                        channels[c][f] = BitConverter.ToSingle(bytes, o);
+                    }
+                    else
+                    {
+                        channels[c][f] = BitConverter.ToDouble(bytes, o);
                     }
                 }
-                else if (fmtBits == 32)
-                {
-                    samples[f] = BitConverter.ToSingle(bytes, o);
-                }
-                else
-                {
-                    samples[f] = BitConverter.ToDouble(bytes, o);
-                }
             }
-
-            return new WaveFile
-            {
-                Samples = samples,
-                SampleRateHz = fmtRate,
-                Channels = fmtChannels,
-                BitsPerSample = fmtBits,
-                IsFloat = isFloat
-            };
+            sampleRateHz = fmtRate;
+            bitsPerSample = fmtBits;
         }
 
         private static int ReadInt16(byte[] b, int offset)

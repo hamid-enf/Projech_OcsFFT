@@ -3222,7 +3222,148 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(roundTrip.Length == 3 && roundTrip[0] == 0.5 && roundTrip[1] == -0.25
                 && roundTrip[2] == 1.0 / 3.0,
                 "ToCsv -> FromCsv round-trips exactly ('R' formatting)");
+
+            // ---- R224 (the editor completion) ----
+            // the table math at the LCM beat (mirror_r224 goldens)
+            bool mathTrunc; long mathLcm;
+            double[] diff = ArbTableOps.CombineLoop(new double[] { 1, 0 }, 48000,
+                new double[] { 0, 0.5, 0 }, 48000, '-', SumCap, out mathTrunc, out mathLcm);
+            SelfTest.Check(mathLcm == 6 && !mathTrunc
+                && Math.Abs(diff[1] - -0.5) < 1e-12 && Math.Abs(diff[4] - 0.5) < 1e-12,
+                "arb math: A-B at LCM(2,3)=6 -> [1, -0.5, 1, 0, 0.5, 0]");
+            double[] prod = ArbTableOps.CombineLoop(new double[] { 1, 0 }, 48000,
+                new double[] { 0, 0.5, 0 }, 48000, '*', SumCap, out mathTrunc, out mathLcm);
+            SelfTest.Check(prod[4] == 0.5 && prod[0] == 0 && prod[1] == 0,
+                "arb math: A*B at the LCM beat (only i=4 carries 0.5)");
+            double[] diffEq = ArbTableOps.CombineLoop(new double[] { 1, 2 }, 48000,
+                new double[] { 3, 4 }, 48000, '-', SumCap, out mathTrunc, out mathLcm);
+            double[] prodEq = ArbTableOps.CombineLoop(new double[] { 1, 2 }, 48000,
+                new double[] { 3, 4 }, 48000, '*', SumCap, out mathTrunc, out mathLcm);
+            SelfTest.Check(diffEq[0] == -2 && diffEq[1] == -2 && prodEq[0] == 3 && prodEq[1] == 8,
+                "arb math: equal lengths combine element-wise (A-B -> [-2,-2], A*B -> [3,8])");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+                { bool t2; long l2; ArbTableOps.CombineLoop(new double[] { 1 }, 48000, new double[] { 1 }, 48000, '/', 10, out t2, out l2); },
+                "arb math refuses division (a zero sample explodes)");
+
+            // the smooth (the one kernel)
+            double[] smoothed = ArbTableOps.Smooth(new double[] { 0, 10, 0, 10 }, 3);
+            SelfTest.Check(Math.Abs(smoothed[0] - 5) < 1e-12 && Math.Abs(smoothed[1] - 10.0 / 3) < 1e-12
+                && Math.Abs(smoothed[2] - 20.0 / 3) < 1e-12 && Math.Abs(smoothed[3] - 5) < 1e-12,
+                "arb smooth: the centered moving average with partial edges ([0,10,0,10] w3 -> [5, 3.33, 6.67, 5])");
+            double[] identity = ArbTableOps.Smooth(new double[] { 0, 10, 0, 10 }, 1);
+            SelfTest.Check(identity[0] == 0 && identity[1] == 10 && identity[3] == 10,
+                "arb smooth: window 1 is the identity");
+
+            // the freehand stroke gap fill
+            double[] canvas = new double[20];
+            canvas = ArbTableOps.GapFill(canvas, -1, 0, 10, 1.0);
+            canvas = ArbTableOps.GapFill(canvas, 10, 1.0, 14, 0.5);
+            SelfTest.Check(canvas[10] == 1.0 && Math.Abs(canvas[11] - 0.875) < 1e-12
+                && Math.Abs(canvas[12] - 0.75) < 1e-12 && Math.Abs(canvas[13] - 0.625) < 1e-12
+                && canvas[14] == 0.5,
+                "arb draw: the stroke fills gaps linearly (10->14 -> [1, .875, .75, .625, .5])");
+            double[] offCanvas = ArbTableOps.GapFill(canvas, 14, 0.5, 50, 9.0);
+            SelfTest.Check(offCanvas[19] == 0 && offCanvas.Length == 20,
+                "arb draw: a hop outside the table's span is ignored (no growth, no fake data)");
+
+            // the undo/redo stack (the semantics, mirror-pinned)
+            var editStack = new ArbEditStack(64);
+            editStack.Push(new double[] { 1 }, "one");
+            editStack.Push(new double[] { 2 }, "two");
+            editStack.Push(new double[] { 3 }, "three");
+            double[] undoTable; string undoLabel;
+            bool step3 = editStack.Undo(out undoTable, out undoLabel);
+            bool step2 = editStack.Undo(out undoTable, out undoLabel);
+            double[] redoTable; string redoLabel;
+            bool redone = editStack.Redo(out redoTable, out redoLabel);
+            SelfTest.Check(step3 && undoLabel == "three" && step2 && undoLabel == "two"
+                && redone && redoLabel == "two",
+                "arb undo: walks back and forward ('three' -> 'two' -> redo 'two')");
+            editStack.Push(new double[] { 9 }, "new");
+            bool redoAfterPush = editStack.Redo(out redoTable, out redoLabel);
+            SelfTest.Check(!redoAfterPush,
+                "arb undo: a new push clears the redo future (the classic law)");
+            var capped = new ArbEditStack(3);
+            for (int i = 0; i < 5; i++) capped.Push(new double[] { i }, "e" + i);
+            string l1 = null, l2 = null, l3 = null, l4 = null;
+            double[] t1;
+            capped.Undo(out t1, out l1); capped.Undo(out t1, out l2);
+            capped.Undo(out t1, out l3); bool fourth = capped.Undo(out t1, out l4);
+            SelfTest.Check(l1 == "e4" && l2 == "e3" && l3 == "e2" && !fourth,
+                "arb undo: the cap evicts the OLDEST (3 deep after 5 pushes: e4,e3,e2, then the end)");
+            var isolated = new ArbEditStack(8);
+            var shared = new double[] { 1.0 };
+            isolated.Push(shared, "x");
+            shared[0] = 99.0;
+            double[] snapshot; string snapLabel;
+            isolated.Undo(out snapshot, out snapLabel);
+            SelfTest.Check(snapshot[0] == 1.0,
+                "arb undo: snapshots are clones (later mutation never rewrites history)");
+
+            // the dual-channel session (round-trip on the unified rails)
+            var sessionA = new ArbEditorChannelData
+            {
+                Table = new double[] { 1, 2, 3 }, SampleRateHz = 48000,
+                ScaleText = "2", OffsetText = "0.1", Invert = true,
+                PointsText = "0, 0\n1, 1", ExpressionText = "sin(t)", LengthText = "3",
+                SourceNote = "points (Linear)"
+            };
+            var sessionB = new ArbEditorChannelData
+            {
+                Table = new double[] { -1, 0.5 }, SampleRateHz = 48000,
+                ScaleText = "0.5", OffsetText = "0", Invert = false,
+                PointsText = "", ExpressionText = "cos(t)", LengthText = "2",
+                SourceNote = "expression"
+            };
+            UnifiedCapture sessionCapture = ArbEditorSession.ToCapture(sessionA, sessionB);
+            ArbEditorChannelData backA, backB;
+            ArbEditorSession.FromCapture(sessionCapture, out backA, out backB);
+            SelfTest.Check(backA.Table.Length == 3 && backA.Table[2] == 3 && backA.SampleRateHz == 48000
+                && backA.ScaleText == "2" && backA.OffsetText == "0.1" && backA.Invert
+                && backA.PointsText == "0, 0\n1, 1" && backA.ExpressionText == "sin(t)"
+                && backB.Table.Length == 2 && backB.Table[0] == -1 && !backB.Invert
+                && backB.SourceNote == "expression",
+                "arb session: both channels round-trip exactly (tables, fs, arithmetic, sources)");
+            bool sessionRefused = false;
+            try
+            {
+                var wrong = new UnifiedCapture();
+                wrong.SourceType = "recipe/tones";
+                ArbEditorChannelData ra, rb;
+                ArbEditorSession.FromCapture(wrong, out ra, out rb);
+            }
+            catch (ArgumentException) { sessionRefused = true; }
+            SelfTest.Check(sessionRefused,
+                "arb session refuses a capture that is not an editor session");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                ArbEditorChannelData emptyA, emptyB;
+                ArbEditorSession.ToCapture(new ArbEditorChannelData { Table = new double[0], SampleRateHz = 48000 },
+                    new ArbEditorChannelData { Table = new double[] { 1 }, SampleRateHz = 48000 });
+            },
+                "arb session refuses saving a channel with no table");
+
+            // the stereo split (FromWavMulti; the 16-bit stereo golden)
+            byte[] stereoWav = BuildWav(1, 2, 8000, 16, ShortsToBytes(new short[] { 32767, 16384, -16384, 32767 }), -1);
+            double[][] stereoChannels;
+            double stereoFs;
+            int stereoBits;
+            bool stereoFloat;
+            WaveImport.FromWavMulti(stereoWav, out stereoChannels, out stereoFs, out stereoBits, out stereoFloat);
+            SelfTest.Check(stereoChannels.Length == 2 && stereoFs == 8000 && !stereoFloat
+                && Math.Abs(stereoChannels[0][0] - 32767.0 / 32768.0) < 1e-12
+                && Math.Abs(stereoChannels[0][1] - -0.5) < 1e-12
+                && Math.Abs(stereoChannels[1][0] - 0.5) < 1e-12
+                && Math.Abs(stereoChannels[1][1] - 32767.0 / 32768.0) < 1e-12,
+                "arb stereo: FromWavMulti splits L and R exactly (interleaved frames, 2 channels)");
+            WaveFile firstOnly = WaveImport.FromWav(stereoWav);
+            SelfTest.Check(firstOnly.Channels == 2 && firstOnly.Samples.Length == 2
+                && Math.Abs(firstOnly.Samples[0] - 32767.0 / 32768.0) < 1e-12,
+                "arb stereo: FromWav still returns the FIRST channel (the v1 law unchanged)");
         }
+
+        /// <summary>The LCM cap shared by the R224 math goldens (the editor's honest window cap).</summary>
+        private const int SumCap = 16 * 1024 * 1024;
 
         // ------------------------------------------------------------------
         // Helpers: build a minimal-but-valid WAV in memory.

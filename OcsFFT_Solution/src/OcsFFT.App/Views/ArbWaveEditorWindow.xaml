@@ -46,6 +46,14 @@
                     <Button x:Name="SendPairButton" Content="Send PAIR to Signal Lab…" MinWidth="152" Margin="6,0,0,0"
                             IsEnabled="False" Click="OnSendPairToSignalLab"
                             ToolTip="Send BOTH channels: A becomes the lab's Channel A, B becomes its Channel B (the coherent dual output) — the effective tables, after each channel's arithmetic." />
+                    <Button x:Name="UndoButton" Content="⟲ Undo" MinWidth="70" Margin="14,0,0,0" IsEnabled="False"
+                            Click="OnUndo" ToolTip="Step back one destructive edit (an op, a math result, a draw stroke). Ctrl+Z." />
+                    <Button x:Name="RedoButton" Content="⟳ Redo" MinWidth="70" Margin="6,0,0,0" IsEnabled="False"
+                            Click="OnRedo" ToolTip="Step forward again. Ctrl+Y." />
+                    <Button Content="Save session…" MinWidth="100" Margin="14,0,0,0" Click="OnSaveSession"
+                            ToolTip="Save the WHOLE editor: both tables + both channels' arithmetic + the authored sources (a .enfcap on the proven unified rails)." />
+                    <Button Content="Open session…" MinWidth="100" Margin="6,0,0,0" Click="OnOpenSession"
+                            ToolTip="Recall a saved editor session — both channels come back exactly." />
                 </WrapPanel>
                 <WrapPanel Margin="0,8,0,0">
                     <TextBlock Text="fs (Hz):" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -74,6 +82,14 @@
                     <Button Content="Import CSV…" MinWidth="96" Margin="8,0,0,0" Click="OnImportCsv" />
                     <Button x:Name="ExportButton" Content="Export CSV…" MinWidth="96" Margin="8,0,0,0"
                             IsEnabled="False" Click="OnExportCsv" />
+                </WrapPanel>
+                <WrapPanel Margin="0,8,0,0">
+                    <TextBlock Text="Library:" VerticalAlignment="Center" Margin="0,0,6,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="LibraryCombo" MinWidth="120" SelectedIndex="0"
+                              ToolTip="The built-in waveform library (one period each) — loads into the edited channel at the current length." />
+                    <Button Content="Load → channel" MinWidth="104" Margin="6,0,0,0" Click="OnLoadLibrary"
+                            ToolTip="Build the selected preset into the edited channel (fs and length from the fields above; Track applies as usual)." />
                 </WrapPanel>
             </StackPanel>
         </GroupBox>
@@ -106,8 +122,8 @@
                              Text="0, 0&#10;256, 1&#10;512, 0&#10;768, -1&#10;1023, 0" />
                 </GroupBox>
 
-                <!-- the TABLE layer: the geometry ops (destructive, honest) -->
-                <GroupBox Grid.Row="1" Header="TABLE OPS (on the edited channel)" Margin="0,8,0,0">
+                <!-- the TABLE layer: the geometry ops + the table math (destructive, honest, all undoable) -->
+                <GroupBox Grid.Row="1" Header="TABLE OPS + MATH (undoable)" Margin="0,8,0,0">
                     <StackPanel>
                         <WrapPanel>
                             <Button Content="Reverse" MinWidth="72" Click="OnOpReverse"
@@ -134,6 +150,31 @@
                                      ToolTip="The new sample count." />
                             <Button Content="Resample" MinWidth="76" Margin="4,0,0,0" Click="OnOpResample"
                                     ToolTip="Linear resample (endpoint-inclusive — the honest rate/length change for a looping table)." />
+                        </WrapPanel>
+                        <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Text="Math:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="MathOpCombo" MinWidth="70" SelectedIndex="0"
+                                      ToolTip="The table math, on the EFFECTIVE (output) tables, at the true LCM beat of the two looping tables.">
+                                <ComboBoxItem Content="A + B" />
+                                <ComboBoxItem Content="A − B" />
+                                <ComboBoxItem Content="A × B" />
+                            </ComboBox>
+                            <TextBlock Text="into" VerticalAlignment="Center" Margin="8,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="MathTargetCombo" MinWidth="56" SelectedIndex="0"
+                                      ToolTip="Where the result lands (the target's history gets an undo entry first).">
+                                <ComboBoxItem Content="A" />
+                                <ComboBoxItem Content="B" />
+                            </ComboBox>
+                            <Button Content="Apply" MinWidth="56" Margin="4,0,0,0" Click="OnMathApply"
+                                    ToolTip="Combine the two channels' outputs into the target (one clock — equal fs; division is refused: a zero sample explodes)." />
+                            <TextBlock Text="· Smooth window:" VerticalAlignment="Center" Margin="10,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="SmoothWindowBox" MinWidth="40" Text="5"
+                                     ToolTip="The centered moving-average window in samples (1 = identity)." />
+                            <Button Content="Smooth" MinWidth="62" Margin="4,0,0,0" Click="OnSmooth"
+                                    ToolTip="Smooth the edited channel (the one kernel — MathEngine's centered moving average, partial edges)." />
                         </WrapPanel>
                         <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,5,0,0"
                                    Foreground="{DynamicResource Brush.TextDim}"
@@ -185,6 +226,12 @@
                             ToolTip="The honest loop sum: two looping tables BEAT at LCM(lenA, lenB) — that is what AO1+AO2 really produces. One clock (equal fs) required." />
                     <Button x:Name="ViewXyButton" Content="XY" MinWidth="52" MinHeight="26" Margin="4,0,0,0" Click="OnViewXy"
                             ToolTip="The Lissajous view: channel A on X, channel B on Y (the shortest table's window)." />
+                    <Button x:Name="DrawToggleButton" Content="Draw: A" MinWidth="72" MinHeight="26" Margin="12,0,0,0"
+                            Click="OnDrawToggle"
+                            ToolTip="Draw on the ACTIVE channel's chart with the mouse: left-drag paints samples (gaps fill linearly — the pencil never leaves holes). While on, rubber-band zoom is suspended (the wheel still zooms). One stroke = one undo step. Tables up to 1,000,000 samples." />
+                    <CheckBox x:Name="PeaksToggle" VerticalAlignment="Center" Margin="12,0,0,0" Content="Mark peaks"
+                              Checked="OnPeaksToggle" Unchecked="OnPeaksToggle"
+                              ToolTip="Point markers at each channel's max and min samples (value + time)." />
                     <TextBlock x:Name="ViewNoteText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" Text="" />
                 </WrapPanel>

@@ -4313,6 +4313,110 @@ def check_separation_sweep_and_r220():
     return problems
 
 
+def check_r224_editor_completion():
+    """R224 — THE EDITOR COMPLETION (the arb editor's seven remaining
+    items, one round). Pins: (1) the DRAW-ON-CHART hook (SimpleLineChart
+    SetEditMode + the FreehandEdit event + GapFill in ArbTableOps + the
+    WYSIWYG inverse in the window + the rubber-band suspension); (2) the
+    UNDO/REDO (ArbEditStack + the buttons + the shortcuts + pushes wired
+    into every destructive edit); (3) the SESSION (ArbEditorSession on
+    the UnifiedCapture rails + both buttons); (4) the STEREO import
+    (FromWavMulti + the L/R split into both channels); (5) the LIBRARY
+    (the preset combo + the load); (6) the TABLE MATH (CombineLoop +
+    Smooth + the UI row); (7) the PEAK markers (SetPointMarkers on the
+    editor charts)."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views")
+    arb_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "ArbWaveEditorWindow.xaml")).decode("utf-8-sig")
+    arb_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    selftest = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                      "SelfTestCases.cs")).decode("utf-8-sig")
+
+    ops = read_text(os.path.join(sig, "ArbTableOps.cs")).decode("utf-8-sig")
+    stack = read_text(os.path.join(sig, "ArbEditStack.cs")).decode("utf-8-sig")
+    session = read_text(os.path.join(sig, "ArbEditorSession.cs")).decode("utf-8-sig")
+    import_cs = read_text(os.path.join(sig, "WaveImport.cs")).decode("utf-8-sig")
+    chart_cs = read_text(os.path.join(charting, "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+
+    # (1) draw on chart
+    for token in ("SetEditMode", "FreehandEdit", "GetCurrentCoordinateCalculator",
+                  "GetDataValue", "AxisAreaLeft", "AxisAreaTop"):
+        if token not in chart_cs:
+            problems.append("R224: the chart edit hook lacks %s" % token)
+    if "IsStrokeStart" not in chart_cs:
+        problems.append("R224: the edit hook has no stroke-start signal (undo needs it)")
+    if "RubberBandXyZoomModifier" not in chart_cs or "IsEnabled = on" not in chart_cs:
+        problems.append("R224: the rubber-band zoom is not suspended while drawing")
+    if "GapFill" not in ops:
+        problems.append("R224: ArbTableOps lacks GapFill (the stroke fill)")
+    if "GapFill" not in arb_cs or "(e.Value - offset) / divisor" not in arb_cs:
+        problems.append("R224: the window does not draw with the WYSIWYG inverse")
+    if "DrawMaxSamples" not in arb_cs:
+        problems.append("R224: the draw has no honest sample cap")
+    if 'x:Name="DrawToggleButton"' not in arb_xaml:
+        problems.append("R224: the Draw toggle is missing from the view bar")
+
+    # (2) undo/redo
+    for token in ("Push", "Undo", "Redo", "CanUndo", "CanRedo", "Clear"):
+        if token not in stack:
+            problems.append("R224: ArbEditStack lacks %s" % token)
+    if "Clone()" not in stack:
+        problems.append("R224: the undo snapshots are not clones (mutation rewrites history)")
+    for token in ("OnUndo", "OnRedo", "PushUndo", "PreviewKeyDown"):
+        if token not in arb_cs:
+            problems.append("R224: the window lacks %s" % token)
+    for op_call in ('PushUndo("reverse")', 'PushUndo("rotate ', 'PushUndo("normalize")',
+                    'PushUndo("resample")', 'PushUndo("draw stroke")'):
+        if op_call not in arb_cs:
+            problems.append("R224: the %s edit does not push undo first" % op_call[10:-1])
+
+    # (3) sessions
+    for token in ("ToCapture", "FromCapture", "SessionType"):
+        if token not in session:
+            problems.append("R224: ArbEditorSession lacks %s" % token)
+    if "arbeditor/session" not in session:
+        problems.append("R224: the session source type is not the pinned constant")
+    for token in ("OnSaveSession", "OnOpenSession", "SaveUnified", "LoadUnified"):
+        if token not in arb_cs:
+            problems.append("R224: the session buttons/%s are not wired" % token)
+
+    # (4) stereo
+    if "FromWavMulti" not in import_cs or "for (int c = 0; c < fmtChannels; c++)" not in import_cs:
+        problems.append("R224: WaveImport.FromWavMulti does not decode every channel")
+    if "FromWavMulti" not in arb_cs or "stereo import" not in arb_cs:
+        problems.append("R224: the import does not split stereo into both channels")
+
+    # (5) library
+    if "WaveformLibrary.Presets" not in arb_cs or "WaveformLibrary.Build" not in arb_cs:
+        problems.append("R224: the library presets are not loadable in the editor")
+
+    # (6) the table math
+    for token in ("CombineLoop", "Smooth"):
+        if token not in ops or token not in arb_cs:
+            problems.append("R224: %s is not wired end to end" % token)
+    if "division is refused" not in ops:
+        problems.append("R224: CombineLoop does not refuse division")
+
+    # (7) the peak markers
+    if "SetPointMarkers" not in arb_cs or "Mark peaks" not in arb_xaml:
+        problems.append("R224: the peak markers are not wired")
+
+    # the goldens
+    for golden in ("A-B at LCM(2,3)=6", "A*B at the LCM beat",
+                   "refuses division", "partial edges", "fills gaps linearly",
+                   "the redo future", "evicts the OLDEST", "snapshots are clones",
+                   "round-trip exactly", "splits L and R exactly",
+                   "the FIRST channel (the v1 law unchanged)"):
+        if golden not in selftest:
+            problems.append("R224: the golden '%s' is missing" % golden)
+
+    return problems
+
+
+
 def check_r223_arb_dual():
     """R223 — THE ARB EDITOR GOES DUAL (ENF: "دو تا سیگنال رو ساپورت بکنه ...
     time division و volt division و سایر optionها"). The three-layer
@@ -4728,6 +4832,8 @@ CHECKS = [
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 
     ("R223 — the arb editor goes dual: two channels + per-channel V/div and s/div + table ops + channel arithmetic + SUM/XY + the pair send", check_r223_arb_dual),
+
+    ("R224 — the editor completion: draw-on-chart + undo/redo + sessions + stereo import + library + table math + peak markers", check_r224_editor_completion),
 ]
 
 

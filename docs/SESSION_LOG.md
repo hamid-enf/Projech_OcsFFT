@@ -3734,6 +3734,16 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.349 — 2026-09-27 — "the editor completion — seven items, one round"
+
+**ENF:** «باقی مونده های این بخشو کامل کن — با هم بررسیشون کنم» — the audit's seven remaining items (draw-on-chart, undo/redo, sessions, stereo import, library presets, table math, peak markers), all in one round, delivered for review.
+
+**R224 highlights:** the draw-on-chart needed pixel→data INSIDE our chart façade — solved without a single guessed API by reading the SHIPPED SciChart XML docs (AxisBase.GetCurrentCoordinateCalculator → GetDataValue; the surface's AxisArea margins as the plot origin; ChartModifierBase.IsEnabled for the rubber-band suspension) — the house "verified API only" law, extended to mean "verified against the SDK's own documentation". The pen writes the WYSIWYG inverse so it lands under the cursor even under channel arithmetic. Undo/redo is clone-isolated with the classic semantics (mirror-pinned before the C#); a fresh build clears history by design (a new authoring). Sessions ride the UnifiedCapture rails; stereo WAVs split L→edited / R→other with BOTH channels undoable; CombineLoop generalizes SumLoop (one loop implementation) and refuses division honestly.
+
+**The discipline caught three of my own:** the mirror crashed on its own undo-walk None (fixed before any C#), the probe exposed TWO false-positive pins in check #73 (a decode-loop pattern match and a division-refusal literal — both were checking the wrong text), and the key-handler used a non-existent `e.RoutedEventArgs` (KeyEventArgs IS a RoutedEventArgs — desk-check sweep).
+
+**Numbers:** +15 goldens (expected master 2475/0) · static **73/73** · struct 268 · mirror_r224 **17/17**. Manual card rows 59-69 — the review pack for ENF.
+
 ## Session 3.348 — 2026-09-27 — "the arb editor grows its second channel"
 
 **ENF:** تکمیل بخش قبلی تأیید؛ «وارد فاز بعدی می‌شیم، پنجره ARB Waveform Editor ... دو تا سیگنال رو ساپورت بکنه ... همون time division و world division و سایر optionها ... دو تا channel رو ساپورت بکنه و امکانات لازمه ... خلاقیت خودت رو هم به خرج بده» — a comprehensive overhaul, one round.

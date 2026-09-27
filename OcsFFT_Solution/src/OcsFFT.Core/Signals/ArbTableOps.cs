@@ -134,12 +134,26 @@ namespace Enf.OcsFFT.Core.Signals
         public static double[] SumLoop(double[] a, double fsA, double[] b, double fsB,
             int maxSamples, out bool truncated, out long lcmSamples)
         {
+            return CombineLoop(a, fsA, b, fsB, '+', maxSamples, out truncated, out lcmSamples);
+        }
+
+        /// <summary>R224: the LOOP COMBINE — the table math that lands a
+        /// SAVED result (not just a view): A+B, A-B or A*B, each at the
+        /// LCM beat of the two looping tables (the same law as SumLoop —
+        /// now ONE implementation). Division is REFUSED: a zero sample in
+        /// the divisor explodes — no honest table comes out of it.</summary>
+        public static double[] CombineLoop(double[] a, double fsA, double[] b, double fsB,
+            char op, int maxSamples, out bool truncated, out long lcmSamples)
+        {
             RequireTable(a);
             RequireTable(b);
+            if (op != '+' && op != '-' && op != '*')
+                throw new ArgumentException("The table ops are +, - and * (division is refused: "
+                    + "a zero sample in the divisor explodes).");
             if (fsA <= 0) throw new ArgumentOutOfRangeException("fsA");
             if (fsB <= 0) throw new ArgumentOutOfRangeException("fsB");
             if (Math.Abs(fsA - fsB) > 0.0000001 * Math.Max(fsA, fsB))
-                throw new ArgumentException("The sum needs ONE clock - set both channels to the same sample rate ("
+                throw new ArgumentException("The combine needs ONE clock - set both channels to the same sample rate ("
                     + fsA.ToString("0.###") + " vs " + fsB.ToString("0.###") + " Hz).");
             if (maxSamples < 1) throw new ArgumentOutOfRangeException("maxSamples");
             long n = a.Length, m = b.Length;
@@ -149,7 +163,48 @@ namespace Enf.OcsFFT.Core.Signals
             var result = new double[total];
             for (long i = 0; i < total; i++)
             {
-                result[i] = a[(int)(i % n)] + b[(int)(i % m)];
+                double va = a[(int)(i % n)], vb = b[(int)(i % m)];
+                result[i] = op == '+' ? va + vb : op == '-' ? va - vb : va * vb;
+            }
+            return result;
+        }
+
+        /// <summary>R224: the SMOOTH — the one kernel (MathEngine's
+        /// centered moving average, partial edges — the R185 law: one
+        /// kernel, one place). Window 1 = the identity.</summary>
+        public static double[] Smooth(double[] table, int windowSamples)
+        {
+            RequireTable(table);
+            return MathEngine.MovingAverage(table, windowSamples);
+        }
+
+        /// <summary>R224: the FREEHAND STROKE — one mouse hop of the
+        /// draw-on-chart editor. Writes value at index; when the pointer
+        /// skipped samples (a fast drag), the gap fills LINEARLY between
+        /// the previous hop and this one (the pencil never leaves gaps).
+        /// Pure: returns a new table; out-of-range indices are ignored
+        /// (the drag may leave the table's span).</summary>
+        public static double[] GapFill(double[] table, int previousIndex, double previousValue,
+            int index, double value)
+        {
+            RequireTable(table);
+            var result = (double[])table.Clone();
+            int n = result.Length;
+            if (index < 0 || index >= n) return result;
+            bool hasPrev = previousIndex >= 0 && previousIndex < n;
+            if (!hasPrev || Math.Abs(index - previousIndex) <= 1)
+            {
+                result[index] = value;
+                return result;
+            }
+            int lo = Math.Min(previousIndex, index);
+            int hi = Math.Max(previousIndex, index);
+            double vLo = previousIndex < index ? previousValue : value;
+            double vHi = previousIndex < index ? value : previousValue;
+            for (int k = lo; k <= hi; k++)
+            {
+                double f = (double)(k - lo) / (hi - lo);
+                result[k] = vLo + (vHi - vLo) * f;
             }
             return result;
         }
