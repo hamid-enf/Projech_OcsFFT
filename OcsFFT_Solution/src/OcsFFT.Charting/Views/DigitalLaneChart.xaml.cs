@@ -298,6 +298,30 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         /// <summary>Remove all inline decoder bands (and forget them).</summary>
+        /// <summary>R219: show/hide single lanes (the "active only"
+        /// view — an idle rack's 15 dead lanes stop eating the view).
+        /// map[k] = line Dk visible; null = all visible.</summary>
+        public void SetVisibleLanes(bool[] map)
+        {
+            for (int i = 0; i < LaneCount; i++)
+            {
+                bool visible = map == null || i >= map.Length || map[i];
+                _lanes[i].Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        /// <summary>R219 (ENF: "consider the chart's units — what are X
+        /// and Y based on?"): title the time axis and route its ticks
+        /// through the SI provider (the R198 pattern; the Y axis is the
+        /// lane stack — logic level 0/1 per lane, D0 top — and carries no
+        /// numeric ticks by design).</summary>
+        public void SetTimeAxisTitle(string xTitle)
+        {
+            var axis = (NumericAxis)Chart.XAxis;
+            if (xTitle != null) axis.AxisTitle = xTitle;
+            axis.LabelProvider = new EngineeringLabelProvider(AxisTickStyle.Si);
+        }
+
         public void ClearDecoderBands()
         {
             ClearBandAnnotations();

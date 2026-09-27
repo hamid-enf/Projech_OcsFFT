@@ -14,6 +14,7 @@
 import json
 import os
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -4064,9 +4065,9 @@ def check_xy_view_and_chart_scroll_wiring():
                         "= true (a Lissajous figure is not sorted)")
 
     if 'x:Name="XyChart"' not in lab_xaml \
-            or 'x:Name="YtToggle"' not in lab_xaml \
-            or 'x:Name="XyToggle"' not in lab_xaml:
-        problems.append("the lab needs the XY chart and the YT/XY toggle")
+            or 'x:Name="YtButton"' not in lab_xaml \
+            or 'x:Name="XyButton"' not in lab_xaml:
+        problems.append("the lab needs the XY chart and the YT/XY view buttons")
     if "private void SetDisplayMode" not in lab \
             or "VdivCombo.IsEnabled = !xy" not in lab \
             or "private bool EnsureXyUsable" not in lab \
@@ -4077,6 +4078,96 @@ def check_xy_view_and_chart_scroll_wiring():
         problems.append("the XY wiring must be complete: the mode swap "
                         "(V/div disabled in XY), the honest single-channel "
                         "fallback, and all four data paths")
+    return problems
+
+
+def check_channel_b_parity_and_r219():
+    """R219 (ENF's four orders, one round): (1) the YT/XY view pair is a
+    THEMED segment (the stock ToggleButton chrome was the complaint) -
+    plain Buttons painted by code with the theme accent. (2) CHANNEL B AT
+    FULL PARITY: the one definition editor serves BOTH channels (an
+    "Editing: CH A / CH B" selector; the off-side is stashed), B is a
+    FULL recipe - any kind, every option - not the old three-box tone,
+    and COPY clones A's whole definition into B. (3) the digital view
+    gets its options row - lane visibility (all/active), fit+follow, the
+    live word readout - and states its axis basis (X = seconds SI, Y =
+    logic level per lane D0..D15). (4) THE OUTPUT ASSIGNMENT: per-DAC
+    source combos (A / B / sum / off) - the contract the transport
+    epoch will execute; the epoch itself is NOT built (ENF: "I only
+    want you to consider this") and the UI says so honestly."""
+    problems = []
+    lab_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "SignalLabWindow.xaml")).decode("utf-8-sig")
+    lab = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+    lane = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                  "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+
+    # (1) the themed view segment - no stock ToggleButton chrome left
+    if 'ToggleButton x:Name="Yt' in lab_xaml or '<ToggleButton' in lab_xaml:
+        problems.append("the YT/XY pair must be themed Buttons (the stock "
+                        "ToggleButton chrome was the complaint)")
+    if "PaintSegment(YtButton, !xy)" not in lab or "PaintSegment(XyButton, xy)" not in lab:
+        problems.append("the view pair's active side must be painted by "
+                        "code (the theme accent segment)")
+    if "private static void PaintSegment" not in lab:
+        problems.append("the segmented paint helper must exist")
+
+    # (2) channel B at full parity
+    for token in ("BuildPanelsRecipe", "SetEditingChannel", "DefaultChannelB",
+                  "CloneRecipe", "_recipeB", "LoadChannelIntoFields"):
+        if token not in lab:
+            problems.append("the parity machinery must keep '" + token + "'")
+    for token in ('x:Name="EditChAButton"', 'x:Name="EditChBButton"',
+                  'x:Name="EditingSelectorPanel"'):
+        if token not in lab_xaml:
+            problems.append("the editing selector needs " + token)
+    if "ChanBFreqBox" in lab_xaml or "ChanBFreqBox" in lab \
+            or "ChanBAmpBox" in lab or "ChanBPhaseBox" in lab:
+        problems.append("the old three-box B mini-editor must be gone (B "
+                        "is a full recipe now, not one tone)")
+    if "copied channel A's full definition to channel B" not in lab:
+        problems.append("COPY must clone A's WHOLE definition into B (the "
+                        "Keysight copy-model at full parity)")
+    if "Channel B is disabled - enable it to edit CH B." not in lab:
+        problems.append("editing B while B is disabled must refuse honestly")
+
+    # (3) the digital options row + the stated axis basis
+    for token in ("public void SetVisibleLanes", "public void SetTimeAxisTitle"):
+        if token not in lane:
+            problems.append("DigitalLaneChart must expose '" + token + "'")
+    for token in ('x:Name="RackLanesCombo"', 'x:Name="RackWordText"',
+                  "OnRackTraceFit", "OnRackLanesChanged"):
+        if token not in lab_xaml and token not in lab:
+            problems.append("the digital options row needs '" + token + "'")
+    if 'RackTraceChart.SetTimeAxisTitle("Time (s)")' not in lab:
+        problems.append("the digital view must title its time axis (seconds, SI)")
+    if "X = TIME (seconds, SI ticks" not in lab_xaml:
+        problems.append("the options row must STATE the axis basis (X = "
+                        "seconds SI, Y = logic level per lane)")
+
+    # (4) the output assignment - the contract, not the transport
+    for token in ('x:Name="Ao1SourceCombo"', 'x:Name="Ao2SourceCombo"',
+                  'x:Name="OutputAssignmentText"'):
+        if token not in lab_xaml:
+            problems.append("the output assignment needs " + token)
+    if "OnOutputAssignmentChanged" not in lab:
+        problems.append("the assignment combos must be wired")
+    if "nothing pretends to send" not in lab_xaml:
+        problems.append("the assignment block must say the honest boundary: "
+                        "nothing sends today (the transport is its own epoch)")
+
+    # the mirror: the parity + assignment contract, pinned independently
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r219.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r219.py must exist (the "
+                        "mirror-first contract for the parity assembly)")
+    else:
+        run = subprocess.run([sys.executable, mirror],
+                             capture_output=True, text=True, timeout=60)
+        if run.returncode != 0:
+            problems.append("mirror_r219 must run clean (it pins the "
+                            "parity + assignment invariants):\n" + run.stdout.strip())
     return problems
 
 
@@ -4149,6 +4240,7 @@ CHECKS = [
     ("the speaker playback wiring: mirror-pinned engine + thin pump + lab wiring (R216/SL-2)", check_speaker_playback_wiring),
     ("the speaker device fix + the rack timing trace (R217)", check_speaker_device_and_rack_trace_wiring),
     ("the chart scroll layout + the XY/Lissajous view (R218/SL-3)", check_xy_view_and_chart_scroll_wiring),
+    ("channel-B full parity + themed view pair + digital options + output assignment (R219)", check_channel_b_parity_and_r219),
 ]
 
 
@@ -4176,3 +4268,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+

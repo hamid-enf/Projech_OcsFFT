@@ -1,4 +1,4 @@
-# ENF OcsFFT — Session Log (continuity file)
+﻿# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3731,6 +3731,29 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Next session should**
 1. R166 — capture-to-AWG one-click (G11), per the E4.7 order; mirror-first, golden before code, grep the pin catalogue before growing the registry.
+
+---
+
+## Session 3.343 — 2026-09-27 — "channel B grows up — and the lab states what it will send"
+
+**ENF's four orders, one round** (R219): (1) the YT/XY toggle's background is ugly → a real theme job; (2) the digital section needs its options row — options, units, and the AXIS BASIS (what X is, what Y is); (3) «همون قابلیت‌های آپشنالی که برای کانال 1 آنالوگ در نظر گرفتی باید برای کانال 2 هم در نظر بگیری و در همین سطح ناقص نذارش. همه‌چیز رو تکمیلش کن» — channel B at FULL parity; (4) the output-assignment block — WHICH signal goes to the output — but «معماری انتقال = بحث جدا در آینده» — consider it, do NOT build the transport.
+
+**R219-A, the view pair:** ToggleButton chrome out; a themed two-button segment painted by code (`PaintSegment` — the active side carries `Brush.Accent`), shared by the view pair and the new A/B selector. No new chrome anywhere.
+
+**R219-B, the parity (the round's core):** the discovery from the R219 exploration held — the Core model was ALREADY at full parity (`SignalRecipe.ChannelB` is a full nested recipe; `CreatePair` builds both sides through the same `Create` factory); the editor was the bottleneck. The surgery: the ONE definition editor serves BOTH channels — an **Editing: CH A / CH B** selector; the off-side STASHED (`_recipeA`/`_recipeB`); `BuildRecipe` split into `BuildPanelsRecipe` (the panels → one recipe, no pair validation — the switching path stashes half-edited definitions tolerantly) + the pair assembly (fs coherence from the SHARED box — a stale A stash re-syncs every build; the pair knobs attach to the base). `ApplyRecipeToForm` split into the wrapper + `LoadChannelIntoFields`; a single-channel preset loading while editing B deep-clones into B (`CloneRecipe` = the ToDict/FromDict round-trip — the aliasing law). The three-box B mini-editor is GONE; **COPY** clones A's WHOLE definition (any kind). The mirror (`mirror_r219.py`, 11 pins) pins the invariant set BEFORE the C# review: any-kind B, switch survival, fs coherence, deep-copy, the honest single-channel recipe on disable, TRACK's Tones-on-both restriction, and the output-assignment choice model.
+
+**R219-C, the digital options row:** Lanes All-16/Active-only (`SetVisibleLanes` per-series visibility), Fit/follow-live (ZoomExtents), the live last-word hex readout, and the STATED basis: X = seconds SI (titled axis via the new `SetTimeAxisTitle`), Y = the logic level of D0..D15 top-to-bottom.
+
+**R219-D, the output assignment:** per-DAC combos AO1←/AO2← (A/B/sum/off) + a live summary that names the contract AND the boundary — the transport epoch (Phase 7) will carry exactly this; today nothing pretends to send. The transport architecture was deliberately NOT touched (ENF's epoch).
+
+**Process notes:** static check **#68** written with the probe-FAIL ritual (sabotage → FAIL → restore → PASS — two quadrants probed). Two self-bugs caught in-round: a literal-`\n` heredoc slip corrupting static_checks (AST parse caught it), and `edit_file` dropping the file's UTF-8 BOM (the BOM check caught it). `BuildRecipe`'s tail initially referenced a renamed variable — the pre-commit review pass caught it (no compiler in the sandbox; the review IS the compile gate). check_type_usings is honestly SLOW (~217 s — 807 types × 263 files); the battery needs a ≥10-minute budget, not the old 4-minute one.
+
+**Battery:** static **68/68** (#68 new; probe-FAIL verified) · mirror_r219 **11/11** · struct_scan **262** · wrap 0. Expected master **2412/0** unchanged. Card = **27 rows** (24-27 are this round's proofs).
+
+**Next session should**
+1. ENF: pull → rebuild → the 27-row card (rows 24-27 are this round's proofs).
+2. SL-4 — the queue's next row (ENF's pick) — or the transport epoch (Phase 7) when ENF opens it: the assignment is recorded and waiting.
+3. Perf wave 2 — evidence first.
 
 ---
 

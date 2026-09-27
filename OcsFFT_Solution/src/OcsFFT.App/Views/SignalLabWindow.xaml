@@ -71,6 +71,25 @@
 
                 <GroupBox Header="SIGNAL DEFINITION" Margin="0,10,0,0">
                     <StackPanel>
+                        <!-- R219 (ENF: channel B must have EVERYTHING channel
+                             A has): the ONE definition editor below serves BOTH
+                             channels — pick which one you are editing. B's
+                             definition is a full recipe (any kind), not a
+                             three-box tone anymore. -->
+                        <WrapPanel x:Name="EditingSelectorPanel" Margin="0,0,0,8" Visibility="Collapsed">
+                            <TextBlock Text="Editing:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <Button x:Name="EditChAButton" Content="CH A" MinWidth="56" MinHeight="30"
+                                    Click="OnEditChA"
+                                    Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                                    BorderBrush="{DynamicResource Brush.Border}"
+                                    ToolTip="The editor below edits channel A (AO1)." />
+                            <Button x:Name="EditChBButton" Content="CH B" MinWidth="56" MinHeight="30"
+                                    Margin="4,0,0,0" Click="OnEditChB"
+                                    Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                                    BorderBrush="{DynamicResource Brush.Border}"
+                                    ToolTip="The editor below edits channel B (AO2) — the same full editor as A." />
+                        </WrapPanel>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="130" />
@@ -607,30 +626,9 @@
                                 <Button x:Name="ChanBCopyButton" Grid.Column="1" Content="Copy CH1 to CH2"
                                         MinWidth="120" Click="OnCopyCh1ToCh2" />
                             </Grid>
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="130" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Label Content="B frequency (Hz)" />
-                                <TextBox Grid.Column="1" x:Name="ChanBFreqBox" Text="300" TextChanged="OnParameterTextChanged" />
-                            </Grid>
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="130" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Label Content="B amplitude" />
-                                <TextBox Grid.Column="1" x:Name="ChanBAmpBox" Text="0.5" TextChanged="OnParameterTextChanged" />
-                            </Grid>
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="130" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Label Content="B phase (deg)" />
-                                <TextBox Grid.Column="1" x:Name="ChanBPhaseBox" Text="0" TextChanged="OnParameterTextChanged" />
-                            </Grid>
+                            <TextBlock FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Channel B is a FULL recipe now (R219): every kind, every option — pick “Editing: CH B” above and the whole definition editor is B's. The pair-level coupling lives here:" />
                             <Grid Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />
@@ -702,6 +700,36 @@
                         <TextBlock FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Brush.TextDim}"
                                    Text="Playback here is the preview chart only. Waveform output to hardware is deliberately not implemented: the product computes on the device (R21 directive) and the transport arrives in Phase 7 — nothing pretends to output." />
+
+                        <!-- R219 (ENF: "I built the signal — HOW does it reach the
+                             output? which signal gets transferred?"): THE OUTPUT
+                             ASSIGNMENT — the per-DAC source choice the transport
+                             epoch will execute. Nothing pretends to send today
+                             (the transport is its own epoch); the assignment is
+                             the contract, visible and editable. -->
+                        <TextBlock Text="OUTPUT ASSIGNMENT (what the transport will carry)"
+                                   Margin="0,10,0,0" FontWeight="SemiBold" FontSize="11.5" />
+                        <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Text="AO1 ←" VerticalAlignment="Center" Margin="0,0,5,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="Ao1SourceCombo" MinWidth="120" SelectionChanged="OnOutputAssignmentChanged">
+                                <ComboBoxItem Content="Channel A" IsSelected="True" />
+                                <ComboBoxItem Content="Channel B" />
+                                <ComboBoxItem Content="A + B (sum)" />
+                                <ComboBoxItem Content="Off (silent)" />
+                            </ComboBox>
+                            <TextBlock Text="AO2 ←" VerticalAlignment="Center" Margin="12,0,5,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="Ao2SourceCombo" MinWidth="120" SelectionChanged="OnOutputAssignmentChanged">
+                                <ComboBoxItem Content="Channel B" IsSelected="True" />
+                                <ComboBoxItem Content="Channel A" />
+                                <ComboBoxItem Content="A + B (sum)" />
+                                <ComboBoxItem Content="Off (silent)" />
+                            </ComboBox>
+                        </WrapPanel>
+                        <TextBlock x:Name="OutputAssignmentText" FontSize="11" Margin="0,6,0,0"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="AO1 ← Channel A · AO2 ← Channel B — the transport epoch (Phase 7) will carry exactly this assignment. Today the lab saves (.enfcap / recipe) and simulates (chart, speaker, digital lanes); nothing pretends to send." />
 
                         <!-- SL-2 (R216, ENF's explicit want): SPEAKER PLAYBACK —
                              the audition. Per-channel routing (AO1 -> left,
@@ -844,12 +872,19 @@
                             ToolTip="Start the simulation and stop it automatically after the entered duration of SIGNAL time (the last tick is clamped to the exact sample count, so the run lands on the sample). Play = endless, as before." />
                     <TextBlock Text="View:" VerticalAlignment="Center" Margin="14,0,5,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <ToggleButton x:Name="YtToggle" Content="YT" MinWidth="40" MinHeight="34"
-                                  IsChecked="True" Click="OnYtToggle"
-                                  ToolTip="The time view: both channels against time (the default)." />
-                    <ToggleButton x:Name="XyToggle" Content="XY" MinWidth="40" MinHeight="34"
-                                  Margin="4,0,0,0" Click="OnXyToggle"
-                                  ToolTip="The Lissajous view: AO1 on X, AO2 on Y, volts on both axes (needs Channel B)." />
+                    <!-- R219: themed segmented pair (the stock ToggleButton
+                         chrome was the complaint); the ACTIVE side is painted
+                         by code (the accent), so the pair always reads as a
+                         two-state control. -->
+                    <Button x:Name="YtButton" Content="YT" MinWidth="40" MinHeight="34" Click="OnYtToggle"
+                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                            BorderBrush="{DynamicResource Brush.Border}"
+                            ToolTip="The time view: both channels against time (the default)." />
+                    <Button x:Name="XyButton" Content="XY" MinWidth="40" MinHeight="34" Margin="4,0,0,0"
+                            Click="OnXyToggle"
+                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                            BorderBrush="{DynamicResource Brush.Border}"
+                            ToolTip="The Lissajous view: AO1 on X, AO2 on Y, volts on both axes (needs Channel B)." />
                 </StackPanel>
                 <!-- R215 (ENF: "a V/div selector — shrink/grow the amplitude
                      scale"): the scope-style vertical sensitivity. 'auto' fits
@@ -915,7 +950,30 @@
                          and they live BELOW the analog page - scroll to it. -->
                     <Expander x:Name="RackTraceExpander" Grid.Row="1" Margin="0,8,0,0"
                               Header="DIGITAL TIMING — the rack's 16 lanes (D0..D15)" IsExpanded="False">
-                        <charting:DigitalLaneChart x:Name="RackTraceChart" Height="420" />
+                        <StackPanel Margin="2,6,0,0">
+                            <!-- R219 (ENF: "put the options here too — and consider
+                                 the units, what X and Y are based on"): the four-up
+                                 options row + the axis basis, stated. -->
+                            <WrapPanel>
+                                <TextBlock Text="Lanes:" VerticalAlignment="Center" Margin="0,0,5,0"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox x:Name="RackLanesCombo" MinWidth="110" SelectionChanged="OnRackLanesChanged"
+                                          ToolTip="All 16 lanes, or only the lines you configured (an idle rack's dead lanes stop eating the view).">
+                                    <ComboBoxItem Content="All 16 lanes" IsSelected="True" />
+                                    <ComboBoxItem Content="Active lines only" />
+                                </ComboBox>
+                                <Button Content="Fit / follow live" MinWidth="104" Margin="12,0,0,0" Click="OnRackTraceFit"
+                                        ToolTip="Fit all captured words and resume following the live edge (the wheel/rubber-band zoom sticks, as everywhere)." />
+                                <TextBlock Text="last word:" VerticalAlignment="Center" Margin="12,0,5,0"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="RackWordText" Text="0x0000" VerticalAlignment="Center"
+                                           FontFamily="Consolas" FontWeight="SemiBold" />
+                            </WrapPanel>
+                            <TextBlock FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="X = TIME (seconds, SI ticks — the same axis basis as the analog chart above). Y = the LOGIC LEVEL of each line: one lane per line D0..D15, top to bottom; high = the line's upper level, low = the lower. These are the words the output latch will carry (the digital simulation of the 16 output lines)." />
+                            <charting:DigitalLaneChart x:Name="RackTraceChart" Height="420" Margin="0,6,0,0" />
+                        </StackPanel>
                     </Expander>
                 </Grid>
             </ScrollViewer>

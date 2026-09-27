@@ -190,6 +190,17 @@ namespace Enf.OcsFFT.App.Views
             _tones.Add(new ToneRow());
             ToneList.ItemsSource = _tones;
 
+            // R219: channel B starts as the classic default pair tone (a
+            // full Tones recipe now, not three boxes); the A stash is born
+            // on the first BuildRecipe. The view segment starts on YT.
+            _recipeB = DefaultChannelB(48000);
+            PaintSegment(YtButton, true);
+            PaintSegment(XyButton, false);
+
+            // R219: the digital view states its axis basis (X = seconds SI,
+            // Y = logic level per lane D0..D15 — see the options row text).
+            RackTraceChart.SetTimeAxisTitle("Time (s)");
+
             // R76 (stage 7.2): preset RECIPE CHIPS — one click loads (the
             // combo + Load button needed three). Built from the catalogue.
             _presetChips = new Border[SignalPresets.All.Length];
@@ -316,8 +327,48 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>Load a recipe into every editor field (the inverse of BuildRecipe).</summary>
+        /// <summary>R219: a whole PAIR recipe lands here — the EDITED
+        /// channel's definition goes into the panels, the other side is
+        /// stashed, and the pair-level knobs read back. (A single-channel
+        /// recipe keeps the current side as-is on B.)</summary>
         private void ApplyRecipeToForm(SignalRecipe recipe)
         {
+            if (recipe == null) return;
+            if (_editingB && recipe.ChannelB == null)
+            {
+                // a SINGLE-channel recipe (a preset) loads into the channel
+                // being edited — B — as a deep copy, so the two stashes can
+                // never alias one object.
+                _recipeB = CloneRecipe(recipe);
+                LoadChannelIntoFields(_recipeB);
+            }
+            else
+            {
+                SignalRecipe edited = _editingB ? recipe.ChannelB : recipe;
+                _recipeA = recipe;
+                if (recipe.ChannelB != null) _recipeB = recipe.ChannelB;
+                LoadChannelIntoFields(edited);
+
+                // R165 (G9) + R219: the pair-level knobs read back
+                ChanBEnable.IsChecked = recipe.ChannelB != null;
+                ChanBTrackBox.Text = Num(recipe.ChannelBTrackRatio);
+                ChanBAmBox.Text = Num(recipe.ChannelBMutualAmDepth);
+                ChanBSumCheck.IsChecked = recipe.ChannelBSumEnabled;
+            }
+            UpdateEditingSelector();
+        }
+
+        /// <summary>Deep copy via the round-trip dict — the same cloning
+        /// machinery BuildChannelB uses, so what B stashes is never the
+        /// same object as A's stash.</summary>
+        private static SignalRecipe CloneRecipe(SignalRecipe recipe)
+        {
+            return SignalRecipe.FromDict(recipe.ToDict());
+        }
+
+        private void LoadChannelIntoFields(SignalRecipe recipe)
+        {
+            if (recipe == null) return;
             KindCombo.SelectedIndex = KindToIndex(recipe.Kind);
             SampleRateBox.Text = Num(recipe.SampleRateHz);
 
@@ -476,18 +527,6 @@ namespace Enf.OcsFFT.App.Views
                     break;
             }
 
-            // R165 (G9): the channel-B overlay read-back
-            ChanBEnable.IsChecked = recipe.ChannelB != null;
-            if (recipe.ChannelB != null && recipe.ChannelB.Tones.Count > 0)
-            {
-                ChanBFreqBox.Text = Num(recipe.ChannelB.Tones[0].FrequencyHz);
-                ChanBAmpBox.Text = Num(recipe.ChannelB.Tones[0].Amplitude);
-                ChanBPhaseBox.Text = Num(recipe.ChannelB.Tones[0].PhaseDeg);
-            }
-            ChanBTrackBox.Text = Num(recipe.ChannelBTrackRatio);
-            ChanBAmBox.Text = Num(recipe.ChannelBMutualAmDepth);
-            ChanBSumCheck.IsChecked = recipe.ChannelBSumEnabled;
-
             UpdateValidation();
             UpdateArbCount();
         }
@@ -578,7 +617,10 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>Build a recipe from the form. Returns null + error text on parse failure.</summary>
-        private SignalRecipe BuildRecipe(out string error)
+        /// <summary>The EDITED channel's recipe from the panels (no pair
+        /// assembly, no pair validation — the switching path uses this to
+        /// stash a half-edited definition without punishing the user).</summary>
+        private SignalRecipe BuildPanelsRecipe(out string error)
         {
             error = null;
             var recipe = new SignalRecipe();
@@ -733,24 +775,79 @@ namespace Enf.OcsFFT.App.Views
                     }
                     break;
             }
-            // R165 (G9): the channel-B overlay - valid for EVERY kind.
+            return recipe;
+        }
+
+        /// <summary>R219 (ENF: channel B must have EVERYTHING channel A
+        /// has): the full-parity pair assembly. The panels hold the EDITED
+        /// channel's definition (any kind); the other channel comes from
+        /// its stash. Both channels share the sample-rate box (the model's
+        /// coherence rule); the pair-level knobs (track / mutual AM / sum)
+        /// ride the base recipe as before.</summary>
+        private SignalRecipe BuildRecipe(out string error)
+        {
+            SignalRecipe edited = BuildPanelsRecipe(out error);
+            if (edited == null) return null;
+
+            SignalRecipe pair;
+            if (_editingB)
+            {
+                if (ChanBEnable.IsChecked != true)
+                {
+                    error = "Channel B is disabled - enable it to edit CH B.";
+                    return null;
+                }
+                if (_recipeA == null)
+                {
+                    error = "Channel A has no definition yet - switch to CH A and build one.";
+                    return null;
+                }
+                _recipeB = edited;
+                pair = _recipeA;
+                pair.ChannelB = _recipeB;
+            }
+            else
+            {
+                _recipeA = edited;
+                pair = edited;
+                if (ChanBEnable.IsChecked == true)
+                {
+                    if (_recipeB == null) _recipeB = DefaultChannelB(pair.SampleRateHz);
+                    pair.ChannelB = _recipeB;
+                }
+            }
             if (ChanBEnable.IsChecked == true)
             {
-                var channelB = new SignalRecipe();
-                channelB.Kind = SignalRecipeKind.Tones;
-                channelB.SampleRateHz = recipe.SampleRateHz;
-                channelB.Tones.Add(new ToneRecipe
-                {
-                    FrequencyHz = Parse(ChanBFreqBox.Text, 0, ref error, "channel B frequency"),
-                    Amplitude = Parse(ChanBAmpBox.Text, 0, ref error, "channel B amplitude"),
-                    PhaseDeg = Parse(ChanBPhaseBox.Text, 0, ref error, "channel B phase")
-                });
-                recipe.ChannelB = channelB;
-                recipe.ChannelBTrackRatio = Parse(ChanBTrackBox.Text, 0, ref error, "channel B track ratio");
-                recipe.ChannelBMutualAmDepth = Parse(ChanBAmBox.Text, 0, ref error, "channel B mutual AM depth");
-                recipe.ChannelBSumEnabled = ChanBSumCheck.IsChecked == true;
+                // the shared box governs BOTH channels (the coherence
+                // rule) — A's stash may predate the box's latest edit.
+                pair.SampleRateHz = edited.SampleRateHz;
+                pair.ChannelBTrackRatio = Parse(ChanBTrackBox.Text, 0, ref error, "channel B track ratio");
+                pair.ChannelBMutualAmDepth = Parse(ChanBAmBox.Text, 0, ref error, "channel B mutual AM depth");
+                pair.ChannelBSumEnabled = ChanBSumCheck.IsChecked == true;
+                if (pair.ChannelB != null) pair.ChannelB.SampleRateHz = pair.SampleRateHz;
             }
-            return recipe;
+            else if (pair.ChannelB != null)
+            {
+                pair.ChannelB = null;
+            }
+            return pair;
+        }
+
+        /// <summary>The B stash's birth state: the classic default pair
+        /// tone (300 Hz, half amplitude) — what the old three boxes meant,
+        /// now as a full Tones recipe.</summary>
+        private static SignalRecipe DefaultChannelB(double sampleRateHz)
+        {
+            var b = new SignalRecipe();
+            b.Kind = SignalRecipeKind.Tones;
+            b.SampleRateHz = sampleRateHz;
+            b.Tones.Add(new ToneRecipe
+            {
+                FrequencyHz = 300,
+                Amplitude = 0.5,
+                PhaseDeg = 0
+            });
+            return b;
         }
 
         /// <summary>R159: the sequence editor's line format - one step
@@ -1210,6 +1307,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 uint[] rackWords = _playRack.GenerateWords(pointsPerTick);
                 UpdateRackLedsFromWords(rackWords);
+                // R219: the options row's live word readout (the newest
+                // word, D15..D0 as hex — what the latch carries right now).
+                if (rackWords.Length > 0)
+                {
+                    RackWordText.Text = "0x" + rackWords[rackWords.Length - 1].ToString("X4");
+                }
                 if (RackTraceExpander.IsExpanded)
                 {
                     RackTraceChart.AppendStream(rackWords, _playRackRate);
@@ -1861,32 +1964,90 @@ namespace Enf.OcsFFT.App.Views
         private void OnChannelBOptionChanged(object sender, RoutedEventArgs e)
         {
             if (ValidationText == null) return;   // during InitializeComponent
+            // R219: turning B off while editing B would strand the editor —
+            // fall back to A first (the selector hides with the panel).
+            if (ChanBEnable.IsChecked != true && _editingB) SetEditingChannel(false);
+            UpdateEditingSelector();
             UpdateValidation();
         }
 
-        /// <summary>R165 (G9): COPY - the Keysight copy-model: author
-        /// channel B from channel A's first tone (A must be a Tones
-        /// recipe - the honest status line says so otherwise).</summary>
+        /// <summary>R219 (the Keysight copy-model, upgraded to full
+        /// parity): copy the WHOLE channel-A definition into B — any
+        /// kind, every option — as a deep copy. Editing B afterwards
+        /// starts from that copy; B never aliases A's object.</summary>
         private void OnCopyCh1ToCh2(object sender, RoutedEventArgs e)
         {
             string error;
-            SignalRecipe recipe = BuildRecipe(out error);
-            if (error == null) error = recipe.Validate();
-            if (error != null)
+            SignalRecipe current = BuildPanelsRecipe(out error);
+            if (error != null || current == null)
             {
-                UpdateStatus("copy: fix the recipe first (" + error + ")");
+                UpdateStatus("copy: fix the definition first (" + error + ")");
                 return;
             }
-            if (recipe.Kind != SignalRecipeKind.Tones || recipe.Tones.Count == 0)
+            SignalRecipe source = _editingB ? _recipeA : current;
+            if (source == null)
             {
-                UpdateStatus("copy: channel A must be a Tones recipe (the standard-wave engine)");
+                UpdateStatus("copy: channel A has no definition yet");
                 return;
             }
-            ChanBFreqBox.Text = Num(recipe.Tones[0].FrequencyHz);
-            ChanBAmpBox.Text = Num(recipe.Tones[0].Amplitude);
-            ChanBPhaseBox.Text = Num(recipe.Tones[0].PhaseDeg);
+            _recipeB = CloneRecipe(source);
             ChanBEnable.IsChecked = true;
-            UpdateStatus("copied CH1's first tone to channel B");
+            if (_editingB) LoadChannelIntoFields(_recipeB);
+            UpdateEditingSelector();
+            UpdateStatus("copied channel A's full definition to channel B (kind: " + _recipeB.Kind + ")");
+        }
+
+        /// <summary>R219: which channel the definition editor below is
+        /// editing. Switching stashes the current panels (tolerantly — a
+        /// half-edited definition must survive the switch, the pair is
+        /// only validated on play/record) and loads the other side.</summary>
+        private void SetEditingChannel(bool b)
+        {
+            if (b && ChanBEnable.IsChecked != true)
+            {
+                UpdateStatus("enable Channel B first — then CH B becomes editable");
+                return;
+            }
+            if (b == _editingB) { UpdateEditingSelector(); return; }
+            string error;
+            SignalRecipe panels = BuildPanelsRecipe(out error);
+            if (panels == null)
+            {
+                UpdateStatus("switch: fix the current definition first (" + error + ")");
+                return;
+            }
+            if (_editingB) _recipeB = panels; else _recipeA = panels;
+            _editingB = b;
+            LoadChannelIntoFields(b ? _recipeB : _recipeA);
+            UpdateEditingSelector();
+            UpdateValidation();
+        }
+
+        private void OnEditChA(object sender, RoutedEventArgs e) { SetEditingChannel(false); }
+        private void OnEditChB(object sender, RoutedEventArgs e) { SetEditingChannel(true); }
+
+        /// <summary>The selector's honest state: visible exactly when B
+        /// is enabled; the active side painted with the theme accent (the
+        /// same segmented treatment as the YT/XY pair).</summary>
+        private void UpdateEditingSelector()
+        {
+            if (EditChAButton == null) return;   // during InitializeComponent
+            bool show = ChanBEnable.IsChecked == true;
+            EditingSelectorPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (!show && _editingB) _editingB = false;
+            PaintSegment(EditChAButton, !_editingB);
+            PaintSegment(EditChBButton, _editingB);
+        }
+
+        /// <summary>R219: the segmented paint — the ACTIVE side carries
+        /// the theme accent, the idle side stays a surface button. Used
+        /// by the YT/XY view pair and the A/B editor selector.</summary>
+        private static void PaintSegment(System.Windows.Controls.Button button, bool active)
+        {
+            button.Background = (System.Windows.Media.Brush)button.FindResource(
+                active ? "Brush.Accent" : "Brush.Surface");
+            button.Foreground = (System.Windows.Media.Brush)button.FindResource(
+                active ? "Brush.AccentText" : "Brush.Text");
         }
 
         private void OnParameterTextChanged(object sender, TextChangedEventArgs e)
@@ -2222,6 +2383,14 @@ namespace Enf.OcsFFT.App.Views
         // SL-3 (R218): the XY/Lissajous mode — AO2 (Y) vs AO1 (X).
         private bool _xyMode;
 
+        // R219: full channel parity — the ONE definition editor serves
+        // both channels; the side not being edited is stashed here.
+        // _recipeA/_recipeB are the live stashes (BuildRecipe keeps them
+        // fresh on every build, so nothing is ever lost on a switch).
+        private bool _editingB;
+        private SignalRecipe _recipeA;
+        private SignalRecipe _recipeB;
+
         private void OnChartScrollSizeChanged(object sender, SizeChangedEventArgs e)
         {
             double viewport = ChartScroll.ViewportHeight;
@@ -2241,6 +2410,54 @@ namespace Enf.OcsFFT.App.Views
             SetDisplayMode(true);
         }
 
+        /// <summary>R219 (the digital options row): "All 16 lanes" vs
+        /// "Active lines only" — an idle rack's dead lanes stop eating the
+        /// view. With no configured line the chart would go blind, so the
+        /// choice falls back to all 16 with an honest notice.</summary>
+        private void OnRackLanesChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (RackTraceChart == null || _rackConfigs == null) return;   // during InitializeComponent
+            if (RackLanesCombo.SelectedIndex != 1) { RackTraceChart.SetVisibleLanes(null); return; }
+            var active = new bool[DigitalLaneChart.LaneCount];
+            int count = 0;
+            for (int k = 0; k < _rackConfigs.Length && k < active.Length; k++)
+            {
+                active[k] = _rackConfigs[k].Mode == OutputLineMode.Pwm || _rackConfigs[k].LatchLevel;
+                if (active[k]) count++;
+            }
+            if (count == 0)
+            {
+                RackTraceChart.SetVisibleLanes(null);
+                UpdateStatus("no configured lines — showing all 16 lanes");
+                return;
+            }
+            RackTraceChart.SetVisibleLanes(active);
+            UpdateStatus("digital view: " + count + " active line" + (count == 1 ? "" : "s")
+                + " only (configure more lines on the rack cards)");
+        }
+
+        /// <summary>R219: fit everything captured and resume following the
+        /// live edge (zooming away is sticky — this is the way back).</summary>
+        private void OnRackTraceFit(object sender, RoutedEventArgs e)
+        {
+            RackTraceChart.ZoomExtents();
+            UpdateStatus("digital timing: fitted — following the live edge again");
+        }
+
+        /// <summary>R219 (ENF: "which signal gets transferred?"): the
+        /// per-DAC output assignment — the contract the transport epoch
+        /// (Phase 7) will execute. Nothing sends today; the summary says
+        /// exactly that, honestly.</summary>
+        private void OnOutputAssignmentChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (OutputAssignmentText == null) return;   // during InitializeComponent
+            if (Ao1SourceCombo == null || Ao2SourceCombo == null) return;
+            string ao1 = ((System.Windows.Controls.ComboBoxItem)Ao1SourceCombo.SelectedItem)?.Content?.ToString();
+            string ao2 = ((System.Windows.Controls.ComboBoxItem)Ao2SourceCombo.SelectedItem)?.Content?.ToString();
+            OutputAssignmentText.Text = "AO1 ← " + ao1 + " · AO2 ← " + ao2
+                + " — the transport epoch (Phase 7) will carry exactly this assignment. Today the lab saves (.enfcap / recipe) and simulates (chart, speaker, digital lanes); nothing pretends to send.";
+        }
+
         /// <summary>Swap the preview between the time view (YT, the
         /// default) and the Lissajous view (XY: AO1 on X, AO2 on Y — the
         /// phase-relationship instrument). The V/div selector pins the YT
@@ -2250,8 +2467,9 @@ namespace Enf.OcsFFT.App.Views
         private void SetDisplayMode(bool xy)
         {
             _xyMode = xy;
-            YtToggle.IsChecked = !xy;
-            XyToggle.IsChecked = xy;
+            // R219: the themed segmented pair (no stock ToggleButton chrome)
+            PaintSegment(YtButton, !xy);
+            PaintSegment(XyButton, xy);
             PreviewChart.Visibility = xy ? Visibility.Collapsed : Visibility.Visible;
             XyChart.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
             VdivCombo.IsEnabled = !xy;
