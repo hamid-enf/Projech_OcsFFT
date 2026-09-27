@@ -4414,8 +4414,9 @@ def check_r222_queue_closed():
     for token in ("OnSaveState", "OnRecallState"):
         if token not in labc:
             problems.append("SL-11: %s is missing" % token)
-    if "state_ao1" not in labc or "CaptureFile.SaveUnified" not in labc:
-        problems.append("SL-11: the state does not ride the .enfcap rails (SaveUnified + the assignment keys)")
+    if "state_ao1" not in labc or "CaptureFile.Save(" not in labc \
+            or "new CaptureData" not in labc:
+        problems.append("SL-11: the state does not ride the v1 .enfcap rails (CaptureFile.Save + CaptureData + the assignment keys)")
 
     # SL-13: the live knobs + capture-to-editor
     if token_missing(labx, "LiveFreqBox") or "OnLiveKnobsApply" not in labc:

@@ -2971,17 +2971,13 @@ namespace Enf.OcsFFT.App.Views
                 parameters["state_ao1"] = Ao1SourceCombo.SelectedIndex;
                 parameters["state_ao2"] = Ao2SourceCombo.SelectedIndex;
                 parameters["state_load"] = OutputLoadCombo.SelectedIndex;
-                var capture = new UnifiedCapture();
+                var capture = new CaptureData();
                 capture.CreatedUtc = DateTime.UtcNow;
+                capture.SampleRateHz = recipe.SampleRateHz;
+                capture.Samples = new double[1];   // the body's placeholder — the recipe rides the header
                 capture.SourceType = "recipe/" + recipe.Kind.ConfigValue();
                 capture.SourceParams = parameters;
-                capture.Analog.Add(new AnalogChannel
-                {
-                    Name = "state",
-                    Samples = new double[1],
-                    SampleRateHz = recipe.SampleRateHz
-                });
-                CaptureFile.SaveUnified(dialog.FileName, capture);
+                CaptureFile.Save(dialog.FileName, capture);
                 UpdateStatus("state saved: " + dialog.FileName + " (the recipe + the assignment + the load)");
             }
             catch (Exception ex)
@@ -3003,7 +2999,7 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                UnifiedCapture capture = CaptureFile.Load(dialog.FileName);
+                CaptureData capture = CaptureFile.Load(dialog.FileName);
                 bool parametric;
                 SignalRecipe recipe = CaptureToRecipe.FromCapture(capture, out parametric);
                 if (!parametric)

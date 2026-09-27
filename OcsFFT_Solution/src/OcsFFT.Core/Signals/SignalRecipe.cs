@@ -477,6 +477,11 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 foreach (double v in Table) table.Add(v);
             }
+            var fskTonesList = new List<object>();
+            if (FskTonesHz != null)
+            {
+                foreach (double f in FskTonesHz) fskTonesList.Add(f);
+            }
 
             var dict = new Dictionary<string, object>
             {
@@ -494,7 +499,7 @@ namespace Enf.OcsFFT.Core.Signals
                 { "sweep_ampl_start", SweepAmplitudeStart },
                 { "sweep_ampl_end", SweepAmplitudeEnd },
                 { "sweep_step_count", SweepStepCount },
-                { "fsk_tones_hz", new List<object>(FskTonesHz) },
+                { "fsk_tones_hz", fskTonesList },
                 { "iq_order", IqOrder },
                 { "symbol_rate_hz", SymbolRateHz },
                 { "seq_advance_mode", SeqAdvanceMode.ConfigValue() },
@@ -623,13 +628,7 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.SweepAmplitudeStart = Dicts.AsDouble(dict, "sweep_ampl_start", 1.0);
             recipe.SweepAmplitudeEnd = Dicts.AsDouble(dict, "sweep_ampl_end", 1.0);
             recipe.SweepStepCount = Dicts.AsInt(dict, "sweep_step_count", 10);
-            var fskTones = Dicts.Get(dict, "fsk_tones_hz") as System.Collections.IList;
-            if (fskTones != null)
-            {
-                var tones = new List<double>();
-                foreach (object v in fskTones) tones.Add(Dicts.AsDouble(v));
-                recipe.FskTonesHz = tones.ToArray();
-            }
+            recipe.FskTonesHz = ListToDoubles(Dicts.Get(dict, "fsk_tones_hz"));
             recipe.IqOrder = Dicts.AsInt(dict, "iq_order", 16);
             recipe.SymbolRateHz = Dicts.AsDouble(dict, "symbol_rate_hz", 1000);
             recipe.SeqAdvanceMode = SequenceAdvanceModeExtensions.Coerce(
