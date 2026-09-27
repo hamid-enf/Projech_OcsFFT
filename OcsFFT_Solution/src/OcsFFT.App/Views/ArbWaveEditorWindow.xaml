@@ -55,41 +55,28 @@
                     <Button Content="Open session…" MinWidth="100" Margin="6,0,0,0" Click="OnOpenSession"
                             ToolTip="Recall a saved editor session — both channels come back exactly." />
                 </WrapPanel>
+                <!-- R228: the MATH row lives at the pair level (it combines BOTH channels) -->
                 <WrapPanel Margin="0,8,0,0">
-                    <TextBlock Text="fs (Hz):" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="SampleRateBox" MinWidth="72">48000</TextBox>
-
-                    <TextBlock Text="Length:" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <TextBox x:Name="LengthBox" MinWidth="64">1024</TextBox>
-
-                    <TextBlock Text="Interpolation:" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <ComboBox x:Name="InterpolationCombo" MinWidth="92" SelectedIndex="0">
-                        <ComboBoxItem Content="Linear" />
-                        <ComboBoxItem Content="Step" />
-                        <ComboBoxItem Content="Smooth" />
-                    </ComboBox>
-
-                    <Button x:Name="BuildButton" Content="Build from points" MinWidth="116"
-                            Margin="14,0,0,0" Click="OnBuildFromPoints" />
-                </WrapPanel>
-                <WrapPanel Margin="0,8,0,0">
-                    <TextBlock Text="f(t) =" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="ExpressionBox" MinWidth="380">sin(2*pi*1000*t) * exp(-3*t)</TextBox>
-                    <Button x:Name="GenerateButton" Content="Generate from expression" MinWidth="150"
-                            Margin="8,0,0,0" Click="OnGenerate" />
-                    <Button Content="Import WAV… (to this channel)" MinWidth="170" Margin="16,0,0,0" Click="OnImportWav"
-                            ToolTip="The import lands in the EDITED channel (A or B — check the segmented selector)." />
-                    <Button Content="Import CSV…" MinWidth="96" Margin="8,0,0,0" Click="OnImportCsv" />
-                    <Button x:Name="ExportButton" Content="Export CSV…" MinWidth="96" Margin="8,0,0,0"
-                            IsEnabled="False" Click="OnExportCsv" />
-                </WrapPanel>
-                <WrapPanel Margin="0,8,0,0">
-                    <TextBlock Text="Library:" VerticalAlignment="Center" Margin="0,0,6,0"
+                    <TextBlock Text="Math:" VerticalAlignment="Center" Margin="0,0,4,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="LibraryCombo" MinWidth="120" SelectedIndex="0"
-                              ToolTip="The built-in waveform library (one period each) — loads into the edited channel at the current length." />
-                    <Button Content="Load → channel" MinWidth="104" Margin="6,0,0,0" Click="OnLoadLibrary"
-                            ToolTip="Build the selected preset into the edited channel (fs and length from the fields above; Track applies as usual)." />
+                    <ComboBox x:Name="MathOpCombo" MinWidth="70" SelectedIndex="0"
+                              ToolTip="The table math, on the EFFECTIVE (output) tables, at the true LCM beat of the two looping tables.">
+                        <ComboBoxItem Content="A + B" />
+                        <ComboBoxItem Content="A − B" />
+                        <ComboBoxItem Content="A × B" />
+                    </ComboBox>
+                    <TextBlock Text="into" VerticalAlignment="Center" Margin="8,0,4,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="MathTargetCombo" MinWidth="56" SelectedIndex="0"
+                              ToolTip="Where the result lands (the target's history gets an undo entry first).">
+                        <ComboBoxItem Content="A" />
+                        <ComboBoxItem Content="B" />
+                    </ComboBox>
+                    <Button Content="Apply" MinWidth="56" Margin="4,0,0,0" Click="OnMathApply"
+                            ToolTip="Combine the two channels' outputs into the target (one clock — equal fs; division is refused: a zero sample explodes)." />
+                    <TextBlock Text="· The sources (fs · length · expression · imports · library) moved INTO each channel's page on the left — scroll the left column for channel B." VerticalAlignment="Center"
+                               Margin="14,0,0,0" FontSize="10.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Brush.TextDim}" />
                 </WrapPanel>
             </StackPanel>
         </GroupBox>
@@ -111,146 +98,332 @@
                  R226: the column SCROLLS — four stacked panels outgrew fixed window heights
                  and the bottom ones clipped off-screen (only a header visible). The POINTS
                  box keeps its own internal scroll at a fixed height. ============ -->
-            <ScrollViewer Grid.Column="0" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+            <!-- ============ Left: EACH CHANNEL GETS ITS OWN FULL PAGE (R228: ENF:
+     "کل صفحه اول رو بذار چهار تا اول داشته باشه چنل اول. اسکرول بخوره پایین چنل دوم")
+     — page 1 = channel A's whole editor, scrolling reaches channel B's.
+     The column scrolls; every field belongs to ITS channel permanently
+     (no swapping — the A/B buttons above steer the focus + scroll). ============ -->
+            <ScrollViewer x:Name="LeftScroll" Grid.Column="0" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+<!-- ============ CHANNEL A's FULL PAGE (R228: page 1 = channel A's panels, scroll down for channel B) ============ -->
+                    <Border Tag="A">
+                        <Border.Background>
+                            <SolidColorBrush Color="#FF26262E" Opacity="0.6" />
+                        </Border.Background>
+                        <Border.Style>
+                            <Style TargetType="Border" />
+                        </Border.Style>
+                        <StackPanel Margin="6">
+                            <TextBlock FontSize="12" FontWeight="Bold" Margin="2,0,0,6"
+                                       Text="CHANNEL A — its whole page: sources · points · ops · output · seam (scroll for the other channel)" />
 
-                    <GroupBox Grid.Row="0" Header="POINTS — index, value per line (the edited channel)">
-                        <TextBox x:Name="PointsBox" AcceptsReturn="True" TextWrapping="NoWrap"
-                                 Height="320"
-                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                                 FontFamily="Consolas" FontSize="11.5"
-                                 Text="0, 0&#10;256, 1&#10;512, 0&#10;768, -1&#10;1023, 0" />
-                    </GroupBox>
+                            <GroupBox Header="SOURCES — build channel A (fs · length · expression · imports · library)">
+                                <StackPanel>
+                                    <WrapPanel>
+                                        <TextBlock Text="fs (Hz):" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox x:Name="SampleRateBox" MinWidth="72" Tag="A">48000</TextBox>
+                                        <TextBlock Text="Length:" VerticalAlignment="Center" Margin="12,0,6,0" />
+                                        <TextBox x:Name="LengthBox" MinWidth="64" Tag="A">1024</TextBox>
+                                        <TextBlock Text="Interpolation:" VerticalAlignment="Center" Margin="12,0,6,0" />
+                                        <ComboBox x:Name="InterpolationCombo" MinWidth="92" SelectedIndex="0" Tag="A">
+                                            <ComboBoxItem Content="Linear" />
+                                            <ComboBoxItem Content="Step" />
+                                            <ComboBoxItem Content="Smooth" />
+                                        </ComboBox>
+                                        <Button x:Name="BuildButton" Content="Build from points" MinWidth="116"
+                                                Margin="14,0,0,0" Click="OnBuildFromPoints" Tag="A" />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="f(t) =" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox x:Name="ExpressionBox" MinWidth="218" Tag="A">sin(2*pi*1000*t) * exp(-3*t)</TextBox>
+                                        <Button x:Name="GenerateButton" Content="Generate" MinWidth="82"
+                                                Margin="8,0,0,0" Click="OnGenerate" Tag="A" />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Content="Import WAV…" MinWidth="96" Click="OnImportWav" Tag="A"
+                                                ToolTip="The import lands in THIS channel (mono; a stereo file splits L here / R into the other channel)." />
+                                        <Button Content="Import CSV…" MinWidth="86" Margin="6,0,0,0" Click="OnImportCsv" Tag="A" />
+                                        <Button x:Name="ExportButton" Content="Export CSV…" MinWidth="86" Margin="6,0,0,0"
+                                                IsEnabled="False" Click="OnExportCsv" Tag="A" />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Library:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <ComboBox x:Name="LibraryCombo" MinWidth="120" SelectedIndex="0" Tag="A"
+                                                  ToolTip="The built-in waveform library (one period each) — loads into THIS channel at its fs/length." />
+                                        <Button Content="Load → A" MinWidth="76" Margin="6,0,0,0" Click="OnLoadLibrary" Tag="A" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
 
-                <!-- the TABLE layer: the geometry ops + the table math (destructive, honest, all undoable) -->
-                <GroupBox Grid.Row="1" Header="TABLE OPS + MATH (undoable)" Margin="0,8,0,0">
-                    <StackPanel>
-                        <WrapPanel>
-                            <Button Content="Reverse" MinWidth="72" Click="OnOpReverse"
-                                    ToolTip="Time-reverse the table (out[i] = t[n-1-i])." />
-                            <TextBlock Text="Rotate:" VerticalAlignment="Center" Margin="10,0,4,0"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <TextBox x:Name="RotateBox" MinWidth="52" Text="64"
-                                     ToolTip="Samples (positive = delayed, negative = advanced; the table is a loop)." />
-                            <Button Content="Go" MinWidth="38" Margin="4,0,0,0" Click="OnOpRotate"
-                                    ToolTip="Circular rotate — the delay/phase op." />
-                        </WrapPanel>
-                        <WrapPanel Margin="0,6,0,0">
-                            <TextBlock Text="Peak (V):" VerticalAlignment="Center" Margin="0,0,4,0"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <TextBox x:Name="PeakBox" MinWidth="52" Text="1"
-                                     ToolTip="The target: the largest |value| lands exactly here." />
-                            <Button Content="Normalize" MinWidth="76" Margin="4,0,0,0" Click="OnOpNormalize"
-                                    ToolTip="Scale so the largest |value| equals the peak above." />
-                        </WrapPanel>
-                        <WrapPanel Margin="0,6,0,0">
-                            <TextBlock Text="Length:" VerticalAlignment="Center" Margin="0,0,4,0"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <TextBox x:Name="ResampleBox" MinWidth="52" Text="1024"
-                                     ToolTip="The new sample count." />
-                            <Button Content="Resample" MinWidth="76" Margin="4,0,0,0" Click="OnOpResample"
-                                    ToolTip="Linear resample (endpoint-inclusive — the honest rate/length change for a looping table)." />
-                        </WrapPanel>
-                        <WrapPanel Margin="0,6,0,0">
-                            <TextBlock Text="Math:" VerticalAlignment="Center" Margin="0,0,4,0"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <ComboBox x:Name="MathOpCombo" MinWidth="70" SelectedIndex="0"
-                                      ToolTip="The table math, on the EFFECTIVE (output) tables, at the true LCM beat of the two looping tables.">
-                                <ComboBoxItem Content="A + B" />
-                                <ComboBoxItem Content="A − B" />
-                                <ComboBoxItem Content="A × B" />
-                            </ComboBox>
-                            <TextBlock Text="into" VerticalAlignment="Center" Margin="8,0,4,0"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <ComboBox x:Name="MathTargetCombo" MinWidth="56" SelectedIndex="0"
-                                      ToolTip="Where the result lands (the target's history gets an undo entry first).">
-                                <ComboBoxItem Content="A" />
-                                <ComboBoxItem Content="B" />
-                            </ComboBox>
-                            <Button Content="Apply" MinWidth="56" Margin="4,0,0,0" Click="OnMathApply"
-                                    ToolTip="Combine the two channels' outputs into the target (one clock — equal fs; division is refused: a zero sample explodes)." />
-                            <TextBlock Text="· Smooth window:" VerticalAlignment="Center" Margin="10,0,4,0"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <TextBox x:Name="SmoothWindowBox" MinWidth="40" Text="5"
-                                     ToolTip="The centered moving-average window in samples (1 = identity)." />
-                            <Button Content="Smooth" MinWidth="62" Margin="4,0,0,0" Click="OnSmooth"
-                                    ToolTip="Smooth the edited channel (the one kernel — MathEngine's centered moving average, partial edges)." />
-                        </WrapPanel>
-                        <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,5,0,0"
-                                   Foreground="{DynamicResource Brush.TextDim}"
-                                   Text="Destructive geometry: they rewrite the built table (a rebuild from the anchors/expression starts clean — the source stays authored)." />
-                    </StackPanel>
-                </GroupBox>
+                            <GroupBox Header="POINTS — index, value per line (channel A)" Margin="0,8,0,0">
+                                <TextBox x:Name="PointsBox" AcceptsReturn="True" TextWrapping="NoWrap"
+                                         Height="320" Tag="A"
+                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                         FontFamily="Consolas" FontSize="11.5"
+                                         Text="0, 0&#10;256, 1&#10;512, 0&#10;768, -1&#10;1023, 0" />
+                            </GroupBox>
 
-                <!-- the CHANNEL layer: the output arithmetic (live, never touches the table) -->
-                <GroupBox Grid.Row="2" Header="CHANNEL OUTPUT (× scale · + offset · invert)" Margin="0,8,0,0">
-                    <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="76" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="× scale" Padding="0" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" x:Name="ScaleBox" TextChanged="OnChannelParameterChanged">1</TextBox>
-                        </Grid>
-                        <Grid Margin="0,5,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="76" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="+ offset (V)" Padding="0" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" x:Name="OffsetBox" TextChanged="OnChannelParameterChanged">0</TextBox>
-                        </Grid>
-                        <CheckBox x:Name="InvertToggle" Margin="0,6,0,0" Content="Invert (the wave flips, the offset survives)"
-                                  Checked="OnChannelParameterChanged" Unchecked="OnChannelParameterChanged"
-                                  ToolTip="out = -scale·v + dc — a real AFG's invert: the wave flips, the DC operating point stays." />
-                    </StackPanel>
-                </GroupBox>
+                            <GroupBox Header="TABLE OPS (undoable — channel A)" Margin="0,8,0,0">
+                                <StackPanel>
+                                    <WrapPanel>
+                                        <Button Content="Reverse" MinWidth="72" Click="OnOpReverse" Tag="A"
+                                                ToolTip="Time-reverse the table (out[i] = t[n-1-i])." />
+                                        <TextBlock Text="Rotate:" VerticalAlignment="Center" Margin="10,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <TextBox x:Name="RotateBox" MinWidth="52" Text="64" Tag="A"
+                                                 ToolTip="Samples (positive = delayed, negative = advanced; the table is a loop)." />
+                                        <Button Content="Go" MinWidth="38" Margin="4,0,0,0" Click="OnOpRotate" Tag="A"
+                                                ToolTip="Circular rotate — the delay/phase op." />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <TextBlock Text="Peak (V):" VerticalAlignment="Center" Margin="0,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <TextBox x:Name="PeakBox" MinWidth="52" Text="1" Tag="A"
+                                                 ToolTip="The target: the largest |value| lands exactly here." />
+                                        <Button Content="Normalize" MinWidth="76" Margin="4,0,0,0" Click="OnOpNormalize" Tag="A"
+                                                ToolTip="Scale so the largest |value| equals the peak above." />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <TextBlock Text="Length:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <TextBox x:Name="ResampleBox" MinWidth="52" Text="1024" Tag="A"
+                                                 ToolTip="The new sample count." />
+                                        <Button Content="Resample" MinWidth="76" Margin="4,0,0,0" Click="OnOpResample" Tag="A"
+                                                ToolTip="Linear resample (endpoint-inclusive — the honest rate/length change for a looping table)." />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <TextBlock Text="Smooth window:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <TextBox x:Name="SmoothWindowBox" MinWidth="40" Text="5" Tag="A"
+                                                 ToolTip="The centered moving-average window in samples (1 = identity)." />
+                                        <Button Content="Smooth" MinWidth="62" Margin="4,0,0,0" Click="OnSmooth" Tag="A"
+                                                ToolTip="Smooth THIS channel (the one kernel — MathEngine's centered moving average, partial edges)." />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
 
-                <!-- R225: THE LOOP SEAM — the wrap continuity law (the pin output
-                     is the judge: the step from the last sample back to the first
-                     may not exceed the table's own biggest natural step) -->
-                <GroupBox Grid.Row="3" Header="LOOP SEAM — ρ law (the wrap continuity, per channel)" Margin="0,8,0,0">
-                    <StackPanel>
-                        <TextBlock x:Name="SeamText" FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource Brush.TextDim}"
-                                   Text="A: ρ=— · B: ρ=—"
-                                   ToolTip="ρ = |x[0] − x[N−1]| / max natural step. SEAMLESS ⟺ ρ ≤ 1.05 — the loop wrap continues as naturally as the table itself (no voltage pop, no phantom trigger at the repeat point)." />
-                        <WrapPanel Margin="0,6,0,0">
-                            <Button Content="SNAP" MinWidth="64" Click="OnSeamSnap"
-                                    ToolTip="Snap the edited channel to WHOLE cycles: the period is measured (autocorrelation), the table is cut (or phase-continuously padded) at K whole cycles, then refined against the seam itself. A table that already passes is a certified no-op; nonstationary content is refused honestly — crossfade instead." />
-                            <TextBlock Text="Crossfade:" VerticalAlignment="Center" Margin="10,0,4,0"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <TextBox x:Name="CrossfadeBox" MinWidth="40" Text="16"
-                                     ToolTip="The blend window in samples (the wrap step becomes a ramp of this many samples)." />
-                            <Button Content="Go" MinWidth="38" Margin="4,0,0,0" Click="OnSeamCrossfade"
-                                    ToolTip="Blend the tail into the head over W samples — for content you choose to keep as-is (the 5V→0V pop becomes a ramp)." />
-                        </WrapPanel>
-                        <WrapPanel Margin="0,6,0,0">
-                            <TextBlock Text="HW table:" VerticalAlignment="Center" Margin="0,0,4,0"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <ComboBox x:Name="HwLengthCombo" MinWidth="80" SelectedIndex="2"
-                                      ToolTip="The hardware lookup ladder (the micro's table size).">
-                                <ComboBoxItem Content="256" />
-                                <ComboBoxItem Content="512" />
-                                <ComboBoxItem Content="1024" />
-                                <ComboBoxItem Content="2048" />
-                                <ComboBoxItem Content="4096" />
-                                <ComboBoxItem Content="8192" />
-                                <ComboBoxItem Content="16384" />
-                            </ComboBox>
-                            <Button Content="Build" MinWidth="52" Margin="4,0,0,0" Click="OnBuildHwTable"
-                                    ToolTip="Build the edited channel at the ladder length: snap to whole cycles, loop-resample to N (the loop maps onto the loop — whole cycles survive ANY length), crossfade only if the law still fails. This is the table the micro plays." />
-                        </WrapPanel>
-                    </StackPanel>
-                </GroupBox>
-                </Grid>
+                            <GroupBox Header="CHANNEL OUTPUT (× scale · + offset · invert — channel A)" Margin="0,8,0,0">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="76" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="× scale" Padding="0" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" x:Name="ScaleBox" TextChanged="OnChannelParameterChanged" Tag="A">1</TextBox>
+                                    </Grid>
+                                    <Grid Margin="0,5,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="76" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="+ offset (V)" Padding="0" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" x:Name="OffsetBox" TextChanged="OnChannelParameterChanged" Tag="A">0</TextBox>
+                                    </Grid>
+                                    <CheckBox x:Name="InvertToggle" Margin="0,6,0,0" Tag="A"
+                                              Content="Invert (the wave flips, the offset survives)"
+                                              Checked="OnChannelParameterChanged" Unchecked="OnChannelParameterChanged"
+                                              ToolTip="out = -scale·v + dc — a real AFG's invert: the wave flips, the DC operating point stays." />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="LOOP SEAM — ρ law + the equilibrium closure (channel A)" Margin="0,8,0,0">
+                                <StackPanel>
+                                    <TextBlock x:Name="SeamText" FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               Text="ρ=—"
+                                               ToolTip="ρ = |x[0] − x[N−1]| / max natural step. SEAMLESS ⟺ ρ ≤ 1.05 — the loop wrap continues as naturally as the table itself (no voltage pop, no phantom trigger at the repeat point)." />
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="SNAP" MinWidth="64" Click="OnSeamSnap" Tag="A"
+                                                ToolTip="Close THIS channel's loop at its own length: the period is measured, the integer basis S is searched (each candidate judged on the FULL table by the wrap's value + slope error), then the rate refines to sub-sample precision. EQUILIBRIUM on both axes; a passing table is a bit-exact no-op; nonstationary content is refused honestly — crossfade instead." />
+                                        <TextBlock Text="Crossfade:" VerticalAlignment="Center" Margin="10,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <TextBox x:Name="CrossfadeBox" MinWidth="40" Text="16" Tag="A"
+                                                 ToolTip="The blend window in samples (the wrap step becomes a ramp of this many samples)." />
+                                        <Button Content="Go" MinWidth="38" Margin="4,0,0,0" Click="OnSeamCrossfade" Tag="A"
+                                                ToolTip="Blend the tail into the head over W samples — for content you choose to keep as-is (the 5V→0V pop becomes a ramp)." />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <TextBlock Text="HW table:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <ComboBox x:Name="HwLengthCombo" MinWidth="80" SelectedIndex="2" Tag="A"
+                                                  ToolTip="The hardware lookup ladder (the micro's table size).">
+                                            <ComboBoxItem Content="256" />
+                                            <ComboBoxItem Content="512" />
+                                            <ComboBoxItem Content="1024" />
+                                            <ComboBoxItem Content="2048" />
+                                            <ComboBoxItem Content="4096" />
+                                            <ComboBoxItem Content="8192" />
+                                            <ComboBoxItem Content="16384" />
+                                        </ComboBox>
+                                        <Button Content="Build" MinWidth="52" Margin="4,0,0,0" Click="OnBuildHwTable" Tag="A"
+                                                ToolTip="Build THIS channel at the ladder length: the equilibrium closure pinned to exactly N (the cycles survive any length), crossfade only if the law still fails. This is the table the micro plays." />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                    </Border>
+<!-- ============ CHANNEL B's FULL PAGE (R228: page 1 = channel A's panels, scroll down for channel B) ============ -->
+                    <Border Tag="B">
+                        <Border.Background>
+                            <SolidColorBrush Color="#FF26262E" Opacity="0.6" />
+                        </Border.Background>
+                        <Border.Style>
+                            <Style TargetType="Border" />
+                        </Border.Style>
+                        <StackPanel Margin="6">
+                            <TextBlock FontSize="12" FontWeight="Bold" Margin="2,0,0,6"
+                                       Text="CHANNEL B — its whole page: sources · points · ops · output · seam (scroll for the other channel)" />
+
+                            <GroupBox Header="SOURCES — build channel B (fs · length · expression · imports · library)">
+                                <StackPanel>
+                                    <WrapPanel>
+                                        <TextBlock Text="fs (Hz):" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox x:Name="SampleRateBox_B" MinWidth="72" Tag="B">48000</TextBox>
+                                        <TextBlock Text="Length:" VerticalAlignment="Center" Margin="12,0,6,0" />
+                                        <TextBox x:Name="LengthBox_B" MinWidth="64" Tag="B">1024</TextBox>
+                                        <TextBlock Text="Interpolation:" VerticalAlignment="Center" Margin="12,0,6,0" />
+                                        <ComboBox x:Name="InterpolationCombo_B" MinWidth="92" SelectedIndex="0" Tag="B">
+                                            <ComboBoxItem Content="Linear" />
+                                            <ComboBoxItem Content="Step" />
+                                            <ComboBoxItem Content="Smooth" />
+                                        </ComboBox>
+                                        <Button x:Name="BuildButton_B" Content="Build from points" MinWidth="116"
+                                                Margin="14,0,0,0" Click="OnBuildFromPoints" Tag="B" />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="f(t) =" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox x:Name="ExpressionBox_B" MinWidth="218" Tag="B">sin(2*pi*1000*t) * exp(-3*t)</TextBox>
+                                        <Button x:Name="GenerateButton_B" Content="Generate" MinWidth="82"
+                                                Margin="8,0,0,0" Click="OnGenerate" Tag="B" />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Content="Import WAV…" MinWidth="96" Click="OnImportWav" Tag="B"
+                                                ToolTip="The import lands in THIS channel (mono; a stereo file splits L here / R into the other channel)." />
+                                        <Button Content="Import CSV…" MinWidth="86" Margin="6,0,0,0" Click="OnImportCsv" Tag="B" />
+                                        <Button x:Name="ExportButton_B" Content="Export CSV…" MinWidth="86" Margin="6,0,0,0"
+                                                IsEnabled="False" Click="OnExportCsv" Tag="B" />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Library:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <ComboBox x:Name="LibraryCombo_B" MinWidth="120" SelectedIndex="0" Tag="B"
+                                                  ToolTip="The built-in waveform library (one period each) — loads into THIS channel at its fs/length." />
+                                        <Button Content="Load → B" MinWidth="76" Margin="6,0,0,0" Click="OnLoadLibrary" Tag="B" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="POINTS — index, value per line (channel B)" Margin="0,8,0,0">
+                                <TextBox x:Name="PointsBox_B" AcceptsReturn="True" TextWrapping="NoWrap"
+                                         Height="320" Tag="B"
+                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                         FontFamily="Consolas" FontSize="11.5"
+                                         Text="0, 0&#10;256, 1&#10;512, 0&#10;768, -1&#10;1023, 0" />
+                            </GroupBox>
+
+                            <GroupBox Header="TABLE OPS (undoable — channel B)" Margin="0,8,0,0">
+                                <StackPanel>
+                                    <WrapPanel>
+                                        <Button Content="Reverse" MinWidth="72" Click="OnOpReverse" Tag="B"
+                                                ToolTip="Time-reverse the table (out[i] = t[n-1-i])." />
+                                        <TextBlock Text="Rotate:" VerticalAlignment="Center" Margin="10,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <TextBox x:Name="RotateBox_B" MinWidth="52" Text="64" Tag="B"
+                                                 ToolTip="Samples (positive = delayed, negative = advanced; the table is a loop)." />
+                                        <Button Content="Go" MinWidth="38" Margin="4,0,0,0" Click="OnOpRotate" Tag="B"
+                                                ToolTip="Circular rotate — the delay/phase op." />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <TextBlock Text="Peak (V):" VerticalAlignment="Center" Margin="0,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <TextBox x:Name="PeakBox_B" MinWidth="52" Text="1" Tag="B"
+                                                 ToolTip="The target: the largest |value| lands exactly here." />
+                                        <Button Content="Normalize" MinWidth="76" Margin="4,0,0,0" Click="OnOpNormalize" Tag="B"
+                                                ToolTip="Scale so the largest |value| equals the peak above." />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <TextBlock Text="Length:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <TextBox x:Name="ResampleBox_B" MinWidth="52" Text="1024" Tag="B"
+                                                 ToolTip="The new sample count." />
+                                        <Button Content="Resample" MinWidth="76" Margin="4,0,0,0" Click="OnOpResample" Tag="B"
+                                                ToolTip="Linear resample (endpoint-inclusive — the honest rate/length change for a looping table)." />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <TextBlock Text="Smooth window:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <TextBox x:Name="SmoothWindowBox_B" MinWidth="40" Text="5" Tag="B"
+                                                 ToolTip="The centered moving-average window in samples (1 = identity)." />
+                                        <Button Content="Smooth" MinWidth="62" Margin="4,0,0,0" Click="OnSmooth" Tag="B"
+                                                ToolTip="Smooth THIS channel (the one kernel — MathEngine's centered moving average, partial edges)." />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="CHANNEL OUTPUT (× scale · + offset · invert — channel B)" Margin="0,8,0,0">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="76" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="× scale" Padding="0" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" x:Name="ScaleBox_B" TextChanged="OnChannelParameterChanged" Tag="B">1</TextBox>
+                                    </Grid>
+                                    <Grid Margin="0,5,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="76" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="+ offset (V)" Padding="0" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" x:Name="OffsetBox_B" TextChanged="OnChannelParameterChanged" Tag="B">0</TextBox>
+                                    </Grid>
+                                    <CheckBox x:Name="InvertToggle_B" Margin="0,6,0,0" Tag="B"
+                                              Content="Invert (the wave flips, the offset survives)"
+                                              Checked="OnChannelParameterChanged" Unchecked="OnChannelParameterChanged"
+                                              ToolTip="out = -scale·v + dc — a real AFG's invert: the wave flips, the DC operating point stays." />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="LOOP SEAM — ρ law + the equilibrium closure (channel B)" Margin="0,8,0,0">
+                                <StackPanel>
+                                    <TextBlock x:Name="SeamText_B" FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               Text="ρ=—"
+                                               ToolTip="ρ = |x[0] − x[N−1]| / max natural step. SEAMLESS ⟺ ρ ≤ 1.05 — the loop wrap continues as naturally as the table itself (no voltage pop, no phantom trigger at the repeat point)." />
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="SNAP" MinWidth="64" Click="OnSeamSnap" Tag="B"
+                                                ToolTip="Close THIS channel's loop at its own length: the period is measured, the integer basis S is searched (each candidate judged on the FULL table by the wrap's value + slope error), then the rate refines to sub-sample precision. EQUILIBRIUM on both axes; a passing table is a bit-exact no-op; nonstationary content is refused honestly — crossfade instead." />
+                                        <TextBlock Text="Crossfade:" VerticalAlignment="Center" Margin="10,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <TextBox x:Name="CrossfadeBox_B" MinWidth="40" Text="16" Tag="B"
+                                                 ToolTip="The blend window in samples (the wrap step becomes a ramp of this many samples)." />
+                                        <Button Content="Go" MinWidth="38" Margin="4,0,0,0" Click="OnSeamCrossfade" Tag="B"
+                                                ToolTip="Blend the tail into the head over W samples — for content you choose to keep as-is (the 5V→0V pop becomes a ramp)." />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <TextBlock Text="HW table:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                        <ComboBox x:Name="HwLengthCombo_B" MinWidth="80" SelectedIndex="2" Tag="B"
+                                                  ToolTip="The hardware lookup ladder (the micro's table size).">
+                                            <ComboBoxItem Content="256" />
+                                            <ComboBoxItem Content="512" />
+                                            <ComboBoxItem Content="1024" />
+                                            <ComboBoxItem Content="2048" />
+                                            <ComboBoxItem Content="4096" />
+                                            <ComboBoxItem Content="8192" />
+                                            <ComboBoxItem Content="16384" />
+                                        </ComboBox>
+                                        <Button Content="Build" MinWidth="52" Margin="4,0,0,0" Click="OnBuildHwTable" Tag="B"
+                                                ToolTip="Build THIS channel at the ladder length: the equilibrium closure pinned to exactly N (the cycles survive any length), crossfade only if the law still fails. This is the table the micro plays." />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </ScrollViewer>
 
             <GridSplitter Grid.Column="1" Width="4" Margin="4,10,4,0" HorizontalAlignment="Center"

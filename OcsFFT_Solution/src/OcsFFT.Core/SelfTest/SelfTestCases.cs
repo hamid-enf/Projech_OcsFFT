@@ -1134,6 +1134,76 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(gridK == 43 && Math.Abs(gridHz - 2015.625) < 1e-9 && !gridOn,
                 "loop grid: the fold goes both ways (2000 -> K=43 -> 2015.625)");
 
+            // --- R228: THE EQUILIBRIUM CLOSURE (ENF: «هم محور y هم در محور x
+            //     به تعادل برسه ... به معنای واقعی کلمه باید دقیق باشه») — the
+            //     wrap closes on BOTH axes in absolute volts, to the precision
+            //     of a BORN-PERFECT grid table. Every golden simulated first
+            //     (mirror_r228.py, 18/18).
+            var cl2k = new double[1024];
+            for (int ci = 0; ci < 1024; ci++) cl2k[ci] = Math.Sin(2.0 * Math.PI * 2000 * ci / 48000);
+            LoopSeam.LoopClosureReport clRep;
+            double[] clOut = LoopSeam.CloseLoop(lawExact, 1008, out clRep);
+            bool clNoopSame = clOut != null && clOut.Length == lawExact.Length;
+            if (clNoopSame) for (int ci = 0; ci < lawExact.Length; ci++) if (clOut[ci] != lawExact[ci]) clNoopSame = false;
+            SelfTest.Check(clRep.Path == "noop" && clNoopSame,
+                "closure trust: an exact 21-cycle table is a BIT-EXACT no-op (not one sample moves)");
+            double[] clDual = LoopSeam.CloseLoop(dual, 1024, out clRep);
+            bool clDualSame = clDual != null && clDual.Length == dual.Length;
+            if (clDualSame) for (int ci = 0; ci < dual.Length; ci++) if (clDual[ci] != dual[ci]) clDualSame = false;
+            SelfTest.Check(clRep.Path == "noop" && clDualSame,
+                "closure trust: the 3+7 dual tone is a bit-exact no-op");
+            clOut = LoopSeam.CloseLoop(lawFrac, 1024, out clRep);
+            SelfTest.Check(clOut != null && clOut.Length == 1024 && Math.Abs(clRep.ValidationErrorAfter) <= 10e-6,
+                "closure equilibrium: 1 kHz @1024 closes the VALUE axis to <= 10 uV (was " + clRep.ValidationErrorBefore.ToString("0.###") + " V)");
+            var clIdeal21 = new double[1024];
+            for (int ci = 0; ci < 1024; ci++) clIdeal21[ci] = Math.Sin(2.0 * Math.PI * 21 * ci / 1024);
+            double clEyI, clExI;
+            LoopSeam.SeamErrorsPublic(clIdeal21, out clEyI, out clExI);
+            double clWorst1 = 0;
+            for (int ci = 0; ci < 1024; ci++)
+            {
+                double d = Math.Abs(clOut[ci] - clIdeal21[ci]);
+                if (d > clWorst1) clWorst1 = d;
+            }
+            SelfTest.Check(Math.Abs(clRep.ValidationErrorAfter - clEyI) <= 10e-6
+                && Math.Abs(clRep.SlopeErrorAfter - clExI) <= 10e-6 && clWorst1 <= 2e-4,
+                "closure precision: 1 kHz matches the BORN-PERFECT 21-cycle grid (both axes <= 10 uV, every sample <= 0.2 mV)");
+            SelfTest.Check(Math.Abs(clRep.ValidationErrorBefore) > 0.5 && clOut[0] == lawFrac[0],
+                "closure trust: the BEFORE error is reported honestly (>0.5 V raw) and the phase anchor never moves (out[0] == src[0] - no time shift)");
+            double[] clPad = LoopSeam.CloseLoop(cl2k, 1024, out clRep);
+            var clIdeal43 = new double[1024];
+            for (int ci = 0; ci < 1024; ci++) clIdeal43[ci] = Math.Sin(2.0 * Math.PI * 43 * ci / 1024);
+            double clEyI2, clExI2;
+            LoopSeam.SeamErrorsPublic(clIdeal43, out clEyI2, out clExI2);
+            double clWorst2 = 0;
+            for (int ci = 0; ci < 1024; ci++)
+            {
+                double d = Math.Abs(clPad[ci] - clIdeal43[ci]);
+                if (d > clWorst2) clWorst2 = d;
+            }
+            SelfTest.Check(clPad != null && clPad.Length == 1024 && clRep.Cycles == 43
+                && Math.Abs(clRep.ValidationErrorAfter - clEyI2) <= 10e-6
+                && Math.Abs(clRep.SlopeErrorAfter - clExI2) <= 10e-6 && clWorst2 <= 5e-4,
+                "closure equilibrium: the PAD case (2 kHz, S=1032 > 1024) closes through the period continuation, matching the born-perfect 43-cycle grid");
+            double clRmsSrc = 0, clRmsOut = 0, clMeanOut = 0;
+            for (int ci = 0; ci < 1024; ci++)
+            {
+                clRmsSrc += lawFrac[ci] * lawFrac[ci];
+                clRmsOut += clOut[ci] * clOut[ci];
+                clMeanOut += clOut[ci];
+            }
+            clRmsSrc = Math.Sqrt(clRmsSrc / 1024);
+            clRmsOut = Math.Sqrt(clRmsOut / 1024);
+            clMeanOut /= 1024;
+            SelfTest.Check(Math.Abs(clRmsOut - clRmsSrc) <= 2e-3 && Math.Abs(clMeanOut) <= 2e-3,
+                "closure trust: the level is preserved (RMS within 0.2%) and the fractional cycle's residual DC is closed by construction");
+            double[] clRefused = LoopSeam.CloseLoop(sine60, 1000, out clRep);
+            SelfTest.Check(clRefused == null && clRep.Path == "refused",
+                "closure trust: fewer than ~2.5 cycles is still refused honestly");
+            double[] clResampled = LoopSeam.CloseLoop(lawExact, 2048, out clRep);
+            SelfTest.Check(clResampled != null && clResampled.Length == 2048 && Math.Abs(clRep.ValidationErrorAfter) <= 10e-6,
+                "closure equilibrium: a seamless table at another length resamples (1008 -> 2048) still closed");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);

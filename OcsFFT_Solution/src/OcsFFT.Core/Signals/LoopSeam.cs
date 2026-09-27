@@ -376,6 +376,254 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         // ------------------------------------------------------------------
+        // THE EQUILIBRIUM CLOSURE (R228: ENF: «هم محور y هم در محور x به
+        // تعادل برسه ... به معنای واقعی کلمه باید دقیق باشه») — the R226
+        // pinned snap closed the seam by RATIO; at high frequencies a
+        // ratio-passing seam still carried a real ABSOLUTE error (the
+        // wrap step vs the natural continuation, ~200 mV class at 1 Vpp)
+        // because its only precision knob was the INTEGER truncation
+        // length — one sample of S error = one full phase slip. THE NEW
+        // LAW: equilibrium on BOTH axes, in absolute volts —
+        //   Y (value): ey = (out[0] − out[N−1]) − (out[1] − out[0]) → 0
+        //   X (phase): ex = (out[1] − out[0]) − (out[N−1] − out[N−2]) → 0
+        // (against a BORN-PERFECT grid table both land at the signal's
+        // own curvature scale O(φ³) — the law is that the closure adds
+        // NOTHING on top of it.) Reads go through a CUBIC (Catmull-Rom)
+        // period-continuation sampler with a step-detecting linear
+        // fallback — linear's own error (~1..9 mV) would have been the
+        // floor. THE TRUST ANSWERS, all pinned: a passing table is a
+        // BIT-EXACT no-op (not one sample moves), the length is pinned,
+        // out[0] == src[0] (the phase anchor — NO time shift), the level
+        // is preserved, the refusals stay honest, and the report carries
+        // the absolute errors before/after.
+        // ------------------------------------------------------------------
+        /// <summary>The closure's story: the path taken, the whole-cycle
+        /// count, the ABSOLUTE wrap errors (value + slope) before and
+        /// after, the integer basis length S, the applied rate (source
+        /// samples per output sample), and the period estimate.</summary>
+        public sealed class LoopClosureReport
+        {
+            /// <summary>"noop" (bit-exact), "resample" (a seamless table
+            /// at another length), "integer" / "refined" (the closure),
+            /// "refused" (unmeasurable / nonstationary).</summary>
+            public string Path;
+            public int Cycles;
+            public double ValueErrorBefore, ValueErrorAfter;
+            public double SlopeErrorBefore, SlopeErrorAfter;
+            public int BasisLength;
+            public double Rate;
+            public double Period;
+            public double Strength;
+        }
+
+        /// <summary>The wrap's equilibrium errors (R228), public so tests
+        /// and readouts can state them: the VALUE error ey = (x[0] −
+        /// x[N−1]) − (x[1] − x[0]) and the SLOPE error ex = (x[1] − x[0])
+        /// − (x[N−1] − x[N−2]), in the table's own units.</summary>
+        public static void SeamErrorsPublic(double[] table, out double valueError, out double slopeError)
+        {
+            if (table == null) throw new ArgumentNullException("table");
+            if (table.Length < 3) throw new ArgumentException("The seam errors need at least 3 samples.");
+            SeamErrors(table, out valueError, out slopeError);
+        }
+
+        private static void SeamErrors(double[] t, out double ey, out double ex)
+        {
+            int n = t.Length;
+            ey = (t[0] - t[n - 1]) - (t[1] - t[0]);
+            ex = (t[1] - t[0]) - (t[n - 1] - t[n - 2]);
+        }
+
+        /// <summary>The cubic period-continuation sampler: any real
+        /// position, folded into the table by whole periods, read with
+        /// Catmull-Rom (UNCLAMPED — a crest between samples may exceed
+        /// its neighbours) and a LINEAR fallback on step-like
+        /// neighborhoods (the cubic would ring ~10% of a step; linear is
+        /// also the exact reconstruction for piecewise-linear
+        /// content).</summary>
+        private sealed class PeriodSampler
+        {
+            private readonly double[] _table;
+            private readonly double _period;
+            public PeriodSampler(double[] table, double period)
+            {
+                _table = table;
+                _period = period;
+            }
+            private double Raw(int i)
+            {
+                double pos = i;
+                while (pos >= _table.Length) pos -= _period;
+                while (pos < 0) pos += _period;
+                return _table[(int)pos];
+            }
+            public double At(double pos)
+            {
+                while (pos >= _table.Length) pos -= _period;
+                while (pos < 0) pos += _period;
+                int i = (int)pos;
+                double t = pos - i;
+                double p0 = Raw(i - 1), p1 = Raw(i), p2 = Raw(i + 1), p3 = Raw(i + 2);
+                double bigJump = Math.Abs(p2 - p1);
+                double range = Math.Max(Math.Max(p0, p1), Math.Max(p2, p3))
+                    - Math.Min(Math.Min(p0, p1), Math.Min(p2, p3));
+                bool stepLike = range > 0 && bigJump >= 0.5 * range
+                    && ((p2 - p1) * (p1 - p0) <= 0 || (p3 - p2) * (p2 - p1) <= 0);
+                if (stepLike || t == 0.0) return p1 + t * (p2 - p1);
+                return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3
+                    + t * (3 * (p1 - p2) + p3 - p0)));
+            }
+        }
+
+        private static double[] ClosureAtRate(double[] table, double rate, int target, double period)
+        {
+            var sampler = new PeriodSampler(table, period);
+            var result = new double[target];
+            for (int j = 0; j < target; j++) result[j] = sampler.At(j * rate);
+            return result;
+        }
+
+        /// <summary>Close the loop to EQUILIBRIUM IN BOTH AXES at exactly
+        /// targetLength samples. THE LAW FIRST: a passing table at its
+        /// length is a bit-exact no-op; at another length the loop maps
+        /// onto the loop. Otherwise: the period estimate, the INTEGER S
+        /// search (round(K·P) ± 2, each candidate judged on the FULL
+        /// table by |ey|+|ex|), then a CONTINUOUS secant refinement of
+        /// the rate inside the S bucket — the sub-sample phase. Returns
+        /// null with Path="refused" for unmeasurable / nonstationary
+        /// content (crossfade instead).</summary>
+        public static double[] CloseLoop(double[] table, int targetLength, out LoopClosureReport report)
+        {
+            if (table == null) throw new ArgumentNullException("table");
+            if (targetLength < 2) throw new ArgumentOutOfRangeException("targetLength");
+            int n = table.Length;
+            if (n < 16) throw new ArgumentException("The closure needs at least 16 samples.");
+            report = new LoopClosureReport();
+
+            double ey0, ex0;
+            SeamErrors(table, out ey0, out ex0);
+            report.ValidationErrorBefore = ey0;
+            report.SlopeErrorBefore = ex0;
+
+            // THE LAW FIRST — a passing table is never touched
+            if (IsSeamless(table) && n == targetLength)
+            {
+                report.Path = "noop";
+                report.Cycles = 0;
+                report.Period = 0;
+                report.Strength = 1;
+                report.BasisLength = n;
+                report.Rate = 1.0;
+                report.ValidationErrorAfter = ey0;
+                report.SlopeErrorAfter = ex0;
+                return (double[])table.Clone();
+            }
+            if (IsSeamless(table))
+            {
+                // a seamless table IS its own period: the closed curve
+                // maps onto itself (the cycle count survives any length)
+                double rate = (double)n / targetLength;
+                double[] resampled = ClosureAtRate(table, rate, targetLength, n);
+                double ey1, ex1;
+                SeamErrors(resampled, out ey1, out ex1);
+                report.Path = "resample";
+                report.Cycles = 0;
+                report.Period = 0;
+                report.Strength = 1;
+                report.BasisLength = n;
+                report.Rate = rate;
+                report.ValidationErrorAfter = ey1;
+                report.SlopeErrorAfter = ex1;
+                return resampled;
+            }
+
+            double strength;
+            double period = EstimatePeriod(table, out strength);
+            report.Period = period;
+            report.Strength = strength;
+            if (strength < 0.75 || period <= 0)
+            {
+                report.Path = "refused";
+                report.Cycles = 0;
+                report.ValidationErrorAfter = double.NaN;
+                report.SlopeErrorAfter = double.NaN;
+                return null;
+            }
+
+            int k = Math.Max(1, (int)Math.Round(n / period));
+
+            // THE INTEGER SEARCH — the only integer knob (one sample of S
+            // error = one full phase slip at the wrap)
+            int s0 = (int)Math.Round(k * period);
+            double bestScore = double.PositiveInfinity;
+            int sBest = s0;
+            double[] bestOut = null;
+            double bestEy = 0, bestEx = 0;
+            for (int cand = Math.Max(8, s0 - 2); cand <= s0 + 2; cand++)
+            {
+                double rate = cand / (double)targetLength;
+                double[] candidate = ClosureAtRate(table, rate, targetLength, cand / (double)k);
+                double ey, ex;
+                SeamErrors(candidate, out ey, out ex);
+                double score = Math.Abs(ey) + Math.Abs(ex);
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    sBest = cand;
+                    bestOut = candidate;
+                    bestEy = ey;
+                    bestEx = ex;
+                }
+            }
+
+            // THE CONTINUOUS REFINEMENT — the secant on ey(rate) inside
+            // the S bucket (± half a source sample), the sub-sample phase
+            double r0 = sBest / (double)targetLength;
+            double lo = (sBest - 0.5) / (double)targetLength;
+            double hi = (sBest + 0.5) / (double)targetLength;
+            double r1 = r0 + 0.25 / targetLength;
+            double f0 = bestEy, f1 = ValueErrorsAt(table, r1, targetLength, k);
+            double rateBest = r0;
+            for (int iter = 0; iter < 24; iter++)
+            {
+                if (f1 == f0) break;
+                double r2 = r1 - f1 * (r1 - r0) / (f1 - f0);
+                if (r2 < lo) r2 = lo;
+                if (r2 > hi) r2 = hi;
+                double e2 = ValueErrorsAt(table, r2, targetLength, k);
+                r0 = r1; f0 = f1;
+                r1 = r2; f1 = e2;
+                if (Math.Abs(f1) <= 1e-12) break;
+            }
+            if (Math.Abs(f1) < Math.Abs(bestEy))
+            {
+                bestOut = ClosureAtRate(table, r1, targetLength, r1 * targetLength / k);
+                SeamErrors(bestOut, out bestEy, out bestEx);
+                rateBest = r1;
+                report.Path = "refined";
+            }
+            else
+            {
+                rateBest = sBest / (double)targetLength;   // the integer bucket's own rate
+                report.Path = "integer";
+            }
+            report.Cycles = k;
+            report.BasisLength = sBest;
+            report.Rate = rateBest;
+            report.ValidationErrorAfter = bestEy;
+            report.SlopeErrorAfter = bestEx;
+            return bestOut;
+        }
+
+        private static double ValueErrorsAt(double[] table, double rate, int target, int k)
+        {
+            double[] candidate = ClosureAtRate(table, rate, target, rate * target / k);
+            double ey, ex;
+            SeamErrors(candidate, out ey, out ex);
+            return ey;
+        }
+
+        // ------------------------------------------------------------------
         // THE PINNED SNAP (R226: the designated length is the law — the
         // interpolation never produces more points than the table's set
         // length, 1024/4096/whatever the ladder says)
@@ -393,36 +641,29 @@ namespace Enf.OcsFFT.Core.Signals
         public static double[] SnapToLength(double[] table, int targetLength,
             out double periodSamples, out double strength, out double seamRatioAfter, out int cycleCount)
         {
-            if (table == null) throw new ArgumentNullException("table");
-            if (targetLength < 2) throw new ArgumentOutOfRangeException("targetLength");
-            if (table.Length < 2) throw new ArgumentException("The pinned snap needs at least 2 samples.");
-            if (IsSeamless(table) && table.Length == targetLength)
+            LoopClosureReport report;
+            return SnapToLength(table, targetLength, out periodSamples, out strength,
+                out seamRatioAfter, out cycleCount, out report);
+        }
+
+        /// <summary>The pinned snap WITH the closure report (the absolute
+        /// wrap errors before/after — the editor's trust story).</summary>
+        public static double[] SnapToLength(double[] table, int targetLength,
+            out double periodSamples, out double strength, out double seamRatioAfter,
+            out int cycleCount, out LoopClosureReport report)
+        {
+            double[] closed = CloseLoop(table, targetLength, out report);
+            periodSamples = report.Period;
+            strength = report.Strength;
+            if (closed == null)
             {
-                periodSamples = 0;
-                strength = 1;
-                seamRatioAfter = SeamRatio(table);
-                cycleCount = 0;
-                return (double[])table.Clone();
-            }
-            if (IsSeamless(table))
-            {
-                double[] resampled = ResampleLoop(table, targetLength);
-                periodSamples = 0;
-                strength = 1;
-                seamRatioAfter = SeamRatio(resampled);
-                cycleCount = 0;
-                return resampled;
-            }
-            double[] basis = SnapToWholeCycles(table, out periodSamples, out strength, out seamRatioAfter);
-            if (basis == null)
-            {
+                seamRatioAfter = double.NaN;
                 cycleCount = 0;
                 return null;
             }
-            cycleCount = (int)Math.Round(basis.Length / periodSamples);
-            double[] pinned = ResampleLoop(basis, targetLength);
-            seamRatioAfter = SeamRatio(pinned);
-            return pinned;
+            seamRatioAfter = SeamRatio(closed);
+            cycleCount = report.Cycles;
+            return closed;
         }
 
         // ------------------------------------------------------------------

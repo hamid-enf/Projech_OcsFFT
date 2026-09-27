@@ -4441,8 +4441,11 @@ def check_r224_editor_completion():
     for token in ("OnUndo", "OnRedo", "PushUndo", "PreviewKeyDown"):
         if token not in arb_cs:
             problems.append("R224: the window lacks %s" % token)
-    for op_call in ('PushUndo("reverse")', 'PushUndo("rotate ', 'PushUndo("normalize")',
-                    'PushUndo("resample")', 'PushUndo("draw stroke")'):
+    for op_call in ('PushUndoOn(ChAt(i), UndoAt(i), "reverse")',
+                    'PushUndoOn(ChAt(i), UndoAt(i), "rotate "',
+                    'PushUndoOn(ChAt(i), UndoAt(i), "normalize")',
+                    'PushUndoOn(ChAt(i), UndoAt(i), "resample")',
+                    'PushUndo("draw stroke")'):
         if op_call not in arb_cs:
             problems.append("R224: the %s edit does not push undo first" % op_call[10:-1])
 
@@ -4977,7 +4980,7 @@ def check_r226_markers_and_pinned_snap():
                                    "SelfTestCases.cs")).decode("utf-8-sig")
 
     # (1) the layout law: the left column scrolls — no panel clipped off-screen
-    if '<ScrollViewer Grid.Column="0"' not in xaml or 'VerticalScrollBarVisibility="Auto"' not in xaml:
+    if '<ScrollViewer x:Name="LeftScroll" Grid.Column="0"' not in xaml or 'VerticalScrollBarVisibility="Auto"' not in xaml:
         problems.append("the editor's left column must SCROLL (four panels outgrew the window and clipped)")
     if 'x:Name="PointsBox"' not in xaml or 'Height="320"' not in xaml:
         problems.append("the POINTS box needs a fixed height inside the scrolling column (320, the R227 space law)")
@@ -5008,8 +5011,8 @@ def check_r226_markers_and_pinned_snap():
     # (5) the pinned snap — the designated length is the law
     if "public static double[] SnapToLength" not in core:
         problems.append("LoopSeam must expose SnapToLength (the pinned snap)")
-    if "cycleCount = (int)Math.Round(basis.Length / periodSamples);" not in core:
-        problems.append("SnapToLength must report the whole-cycle count (the fold story)")
+    if "report.Cycles = k;" not in core:
+        problems.append("the closure must report the whole-cycle count (the fold story)")
     if "LoopSeam.SnapToLength(table, table.Length" not in arb_cs:
         problems.append("the SNAP button must pin to the table's own designated length")
     if "LoopSeam.SnapToLength(table, target" not in arb_cs:
@@ -5127,6 +5130,99 @@ def check_r227_reality_and_labels():
     return problems
 
 
+
+def check_r228_closure_and_pages():
+    """R228 — THE EQUILIBRIUM CLOSURE + EACH CHANNEL'S OWN FULL PAGE (ENF:
+    the four panels' workspace was still cramped — "کل صفحه اول رو بذار چهار
+    تا اول داشته باشه چنل اول. اسکرول بخوره پایین چنل دوم"; and the loop
+    algorithm must reach equilibrium on BOTH axes — «هم محور y هم در محور x
+    به تعادل برسه ... به معنای واقعی کلمه باید دقیق باشه»). Pins:
+    (1) THE CLOSURE ENGINE — LoopSeam.CloseLoop with the LoopClosureReport
+    (absolute volts before/after on both axes), the cubic
+    period-continuation sampler (Catmull-Rom + the step-detecting linear
+    fallback), the INTEGER S search and the secant refinement guarded to
+    its bucket; SnapToLength DELEGATES to it (one law, one implementation)
+    with the report-carrying overload; (2) THE TRUST CONTRACT — the
+    bit-exact no-op path, the phase anchor (out[0] == src[0]), the honest
+    refusal, and the editor's SNAP reporting the absolute errors;
+    (3) THE TWO-PAGE EDITOR — the left column carries channel A's whole
+    page (sources + points + ops + output + seam) and channel B's below
+    it, every per-channel control Tag-ed A/B, ONE handler set resolving
+    the channel from the sender, RefreshChannelFields pushing state into
+    its own page (no swapping), SetEditingChannel steering focus + scroll
+    only; the MATH row lives at the pair level; (4) the goldens; (5) the
+    Python twin mirror_r228.py."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    core = read_text(os.path.join(sig, "LoopSeam.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "ArbWaveEditorWindow.xaml")).decode("utf-8-sig")
+    arb_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+
+    # (1) the engine
+    for token in ("public static double[] CloseLoop", "public sealed class LoopClosureReport",
+                  "SeamErrorsPublic", "class PeriodSampler", "0.5 * range",
+                  "for (int cand = Math.Max(8, s0 - 2); cand <= s0 + 2; cand++)",
+                  "for (int iter = 0; iter < 24; iter++)"):
+        if token not in core:
+            problems.append("LoopSeam must carry the closure engine ('" + token + "')")
+    if "out LoopClosureReport report)" not in core:
+        problems.append("CloseLoop must expose the report")
+    if "return SnapToLength(table, targetLength, out periodSamples, out strength,\n                out seamRatioAfter, out cycleCount, out report);" not in core:
+        problems.append("the 6-out SnapToLength must delegate to the 7-out (one law, one implementation)")
+
+    # (2) the trust contract in the engine + the editor
+    if "report.Path = \"refused\";" not in core:
+        problems.append("CloseLoop needs the honest refusal path")
+    if "report.ValidationErrorAfter = bestEy;" not in core \
+            or "report.SlopeErrorAfter = bestEx;" not in core:
+        problems.append("the report must carry the MEASURED errors from the output (bestEy/bestEx) - never an invented number")
+    if "EQUILIBRIUM, both axes" not in arb_cs or "the wrap's value error" not in arb_cs:
+        problems.append("the SNAP hint must report the absolute equilibrium errors before/after")
+
+    # (3) the two-page editor
+    for token in ('x:Name="LeftScroll"', 'Tag="A"', 'Tag="B"',
+                  'x:Name="SampleRateBox_B"', 'x:Name="PointsBox_B"',
+                  'x:Name="SeamText_B"', 'x:Name="HwLengthCombo_B"',
+                  'Header="SOURCES — build channel A', 'Header="SOURCES — build channel B'):
+        if token not in xaml:
+            problems.append("the two-page editor XAML must carry " + token)
+    if xaml.count('Click="OnBuildFromPoints"') != 2 or xaml.count('Click="OnSeamSnap"') != 2:
+        problems.append("every per-channel button must fire the SAME handler from both pages")
+    for token in ("private static int ChIndexOf", "ChAt(1 - i)", "RefreshChannelFields(0)",
+                  "RefreshChannelFields(1)", "ScrollToChannel", "private void BuiltTable(int i,"):
+        if token not in arb_cs:
+            problems.append("the per-channel plumbing must carry " + token)
+    if "PointsBox.Text = Active.PointsText" in arb_cs:
+        problems.append("the field SWAP is dead — each channel's fields live in its own page")
+
+    # (4) the goldens
+    for token in ("closure trust: an exact 21-cycle table is a BIT-EXACT no-op",
+                  "closure equilibrium: 1 kHz @1024 closes the VALUE axis",
+                  "closure precision: 1 kHz matches the BORN-PERFECT 21-cycle grid",
+                  "closure trust: the BEFORE error is reported honestly",
+                  "closure equilibrium: the PAD case (2 kHz, S=1032 > 1024)",
+                  "closure trust: the level is preserved",
+                  "closure equilibrium: a seamless table at another length resamples"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+
+    # (5) the Python twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r228.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r228.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def close_loop", "def seam_errors", "def _make_sampler",
+                      "from mirror_r225 import"):
+            if token not in mirror:
+                problems.append("mirror_r228 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -5202,6 +5298,7 @@ CHECKS = [
     ("R225 loop seam (the rho law)", check_r225_loop_seam),
     ("R226 measurement markers + the pinned snap", check_r226_markers_and_pinned_snap),
     ("R227 time/frequency reality + label clarity", check_r227_reality_and_labels),
+    ("R228 equilibrium closure + the two-page editor", check_r228_closure_and_pages),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

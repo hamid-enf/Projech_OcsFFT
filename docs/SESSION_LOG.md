@@ -3748,6 +3748,29 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.353 — 2026-09-27 — "equilibrium on both axes"
+
+**ENF:** the four panels' space still cramped — the FIRST PAGE should be channel one's whole editor, the scroll reaching channel two below; and the deep order: how much can the SNR/Loop algorithm really be trusted (no time shift, no unexpected shift, no data corruption)? The observed residual (~200 mV, visible at high frequencies) must go — «الگوریتم فوق‌فوق پیشرفته ... هم محور y هم در محور x به تعادل برسه، نه به صورت اجباری ... مهم نیست چند خط کد».
+
+**The residual's root cause:** the R226 pinned snap's ONLY precision knob was the INTEGER truncation length S = round(K·P_est) — a one-sample error in S is one full phase slip at the wrap (2π/K per sample ≈ 230 mV at 1 Vpp for K=21), and the continuous P-refinement was a no-op inside an S bucket (the resample factor is S/N — integer). The ratio law ρ ≤ 1.05 cannot see it: at high frequencies one natural step is already ~130 mV, so a "passing" seam carried a real absolute error.
+
+**The engine (CloseLoop):** integer S search (±2, judged on the FULL table by the wrap's VALUE error ey = (x0−xn−1)−(x1−x0) and SLOPE error ex) then a continuous secant on ey(rate) inside the S bucket — the sub-sample phase. All reads through a cubic Catmull-Rom period-continuation sampler (linear interpolation's own ~1..9 mV error would have been the floor; the naive clamp variant cut sine crests by 2 mV — caught in simulation, replaced by a step-detecting linear fallback: a square never rings, a crest never cut). The PAD path (S > N, e.g. 2 kHz @1024: S=1032) reads one PERIOD back — the old ResampleLoop wrapped into the raw seam there (a real flaw, now designed out in the closure path).
+
+**The honest metric discovery:** the ideal grid sine's own ex is NOT zero (the wrap sits between samples — O(φ³) inherent curvature: 18 mV for 43 cycles @1024!). So the precision claim is not "ex = 0" but "INDISTINGUISHABLE FROM A BORN-PERFECT table" — the closure matches the ideal K-cycle grid within 10 µV on both axes, every sample within 0.2 mV (1 kHz) / 0.5 mV (2 kHz). Also caught by the mirror: a correct closure REMOVES the fractional cycle's residual DC (+14 mV on the 21.333-cycle source) — my first "no DC invention" pin was wrong; the closed loop's own DC is ~0 by construction.
+
+**The trust contract (all pinned):** bit-exact no-op for passing tables; length pinned; out[0] == src[0] (the phase anchor — no time shift); level preserved; honest refusals; the SNAP hint reports the ABSOLUTE errors ("the wrap's value error 1.054 V → 4.5 µV … refined to sub-sample precision").
+
+**The two-page refactor:** every per-channel control Tag-ed A/B, ONE handler set (ChIndexOf from the sender), ChannelControls[] arrays, RefreshChannelFields per page, SetEditingChannel = focus + scroll only, MATH to the top bar. My own patch bug caught by the battery: the section template went in RAW ({ch}/{suf} placeholders — the R159a check flagged LibraryCombo missing); and SeamTextB vs SeamText_B (a real CS0103) caught by check #78's name pin.
+
+**The probe that taught:** the first sabotage (a lying report — errors zeroed, display-only precision, exactly ENF's "fake" warning) PASSED check #78 — the check pinned structure, not honesty. Strengthened: the report's After values must be the MEASURED bestEy/bestEx. Second probe FAILED as required.
+
+**Battery:** mirror_r228 **18/18** (11 law + 7 SnapToLength compat) · r225 15/15 · r226 12/12 · r227 7/7 · static **78/78** · struct 269 · +10 checks → expected master **2519/0** (2509 + 10). Manual card rows 92-100.
+
+**Next session should**
+1. ENF's machine: the pending runs R224 (2477/0) → R225 (2493/0) → R226 (2504/0) → R227 (2509/0) → R228 (2519/0) + the card rows 48-100 — the full review pack, five rounds.
+
+---
+
 ## Session 3.352 — 2026-09-27 — "everything real — the loop grid law"
 
 **ENF:** the markers are largely good now — but the four panels' space shrank (give it room + scroll), the marker labels are unclear and fall on each other, and the big order: «محاسبات رو از بعد زمانی و فرکانسی، چه علمی و چه روی نمودار، کاملاً ارزیابی کنی. همه‌چیز واقعی باشه، نه فیک یا صرفاً نمایشی».
