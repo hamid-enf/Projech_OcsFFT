@@ -3720,6 +3720,68 @@ def check_mean_locals_divided():
     return problems
 
 
+def check_no_duplicate_member_signatures():
+    """R214a (the CS0111 catch, machine-caught by ENF's build): two members
+    with the same signature in one type cannot compile — but this sandbox
+    has no compiler, and R214 shipped exactly that: a fresh PanY landed
+    beside a long-dead un-wired PanY the greps never saw (they looked for
+    'PanVertical', not 'PanY'). This check reads every source, tracks the
+    enclosing type via brace depth, accumulates multi-line signatures
+    (until the parentheses balance), and flags any identical full
+    signature inside one type. Known limits (accepted, documented): ';'
+    one-liner and expression-bodied members are not compared, and files
+    using #if/#else conditional compilation are skipped entirely."""
+    problems = []
+    class_re = re.compile(r"\b(class|struct|interface|enum)\s+([A-Za-z_]\w*)")
+    sig_re = re.compile(r"^(public|private|internal|protected)\s+.*\(.*$")
+    for path in iter_files(SOLUTION, {".cs"}):
+        text = read_text(path).decode("utf-8-sig")
+        if "#if" in text or "#else" in text:
+            continue
+        lines = text.split("\n")
+        depth = 0
+        # the type stack: [name, open_depth, opened] — a type pops only
+        # AFTER its body opened (depth rose past open_depth) and closed
+        # (depth fell back to it). The naive "pop when depth <= decl
+        # depth" popped on the decl line's own brace, before the body.
+        stack = []
+        seen = {}
+        consumed = set()
+        for i, raw in enumerate(lines):
+            stripped = raw.strip()
+            if i not in consumed:
+                m = class_re.search(stripped)
+                if m and not stripped.startswith("//"):
+                    stack.append([m.group(2), depth, False])
+                if sig_re.match(stripped) and not stripped.endswith(";") \
+                        and stack and stack[-1][2]:
+                    sig = stripped
+                    j = i
+                    while sig.count("(") > sig.count(")") \
+                            and j + 1 < len(lines) and j - i < 10:
+                        j += 1
+                        sig += " " + lines[j].strip()
+                        consumed.add(j)
+                    norm = " ".join(sig.split())
+                    # the FULL type path (Outer.Nested): two private
+                    # nested classes may share a name in one file (legal),
+                    # and only a same-path duplicate is a CS0111
+                    owner = ".".join(entry[0] for entry in stack)
+                    key = (owner, norm)
+                    if key in seen:
+                        problems.append(os.path.relpath(path, ROOT) +
+                            ":%d and :%d — %s redefines '%s'" %
+                            (seen[key], i + 1, owner, norm[:90]))
+                    else:
+                        seen[key] = i + 1
+            depth += raw.count("{") - raw.count("}")
+            if stack and not stack[-1][2] and depth > stack[-1][1]:
+                stack[-1][2] = True
+            while stack and stack[-1][2] and depth <= stack[-1][1]:
+                stack.pop()
+    return problems
+
+
 def check_signal_lab_r214_wiring():
     """R214 (ENF's machine feedback on the Signal Lab): the UI wiring the
     headless battery cannot click is pinned here. (1) BOTH preview axes in
@@ -3842,6 +3904,7 @@ CHECKS = [
     ("a mean-named local is divided before it is compared (R196b)", check_mean_locals_divided),
     ("a null literal is never an out argument (R200a)", check_out_argument_never_null),
     ("the Signal Lab R214 wiring: SI unit axes + Y pan + LED levels + legend", check_signal_lab_r214_wiring),
+    ("no duplicate member signatures in a type (R214a CS0111)", check_no_duplicate_member_signatures),
 ]
 
 

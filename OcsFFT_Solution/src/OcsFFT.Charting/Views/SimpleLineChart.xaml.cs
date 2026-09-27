@@ -867,22 +867,6 @@ namespace Enf.OcsFFT.Charting.Views
             RaiseUserViewChanged();
         }
 
-        /// <summary>R214 (ENF: "a control for the Y axis"): pan the
-        /// vertical view by a fraction of the window height (+ = up).
-        /// Panning takes the view — Y auto-range goes OFF (the sticky-zoom
-        /// rule), so the axis obeys the user instead of springing back;
-        /// "fit" hands the view to the data again.</summary>
-        public void PanY(double fractionOfHeight)
-        {
-            double min, max;
-            if (!TryGetVisibleYRange(out min, out max)) return;
-            SetAxisAutoRange(((NumericAxis)Chart.XAxis).AutoRange == AutoRange.Always, false);
-            double shift = (max - min) * fractionOfHeight;
-            ((NumericAxis)Chart.YAxis).VisibleRange =
-                new SciChart.Data.Model.DoubleRange(min + shift, max + shift);
-            RaiseUserViewChanged();
-        }
-
         /// <summary>Jump the window to the start of the retained capture.</summary>
         public void JumpStart()
         {
@@ -905,7 +889,12 @@ namespace Enf.OcsFFT.Charting.Views
             RaiseUserViewChanged();
         }
 
-        /// <summary>Pan vertically by a fraction of the window height (+ = up).</summary>
+        /// <summary>R214: pan vertically by a fraction of the window
+        /// height (+ = up). This method has lived here un-wired since the
+        /// nav wave (the class never declared IVerticalPanChart, so the
+        /// toolbar's Y buttons never appeared); R214 declares the interface
+        /// and enables the buttons — panning TAKES the view (Y auto-range
+        /// off), "fit" hands it back to the data.</summary>
         public void PanY(double fractionOfHeight)
         {
             double yMin, yMax;

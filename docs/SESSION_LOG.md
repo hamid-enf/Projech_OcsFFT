@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.336 — 2026-09-27 — "build catch #31: the dead PanY — and the guard that makes it the last"
+
+**ENF's rebuild failed: CS0111 — SimpleLineChart already defines 'PanY'** (plus 21 cascading MC3074 "tag does not exist" errors — Charting didn't build, so every App XAML reference to it failed; ONE real error, one root). The R214 surgery added a PanY without seeing that a COMPLETE, UN-WIRED PanY had lived in the file since the R66 nav wave (the class never declared IVerticalPanChart, so the toolbar Y buttons never appeared — dead code). The greps looked for `PanVertical`, never for `PanY` — the exact anchor-verification failure the memory rules warn about, now paid for.
+
+**The fix:** the OLD PanY stays (its logic is sound and it now satisfies the freshly declared IVerticalPanChart); the R214 duplicate is deleted; the survivor carries the R214 story comment. 
+
+**The guard (static check #64 — "no duplicate member signatures in a type"):** the sandbox has no compiler, so CS0111 was invisible until ENF's machine. The check walks every source with a type-stack state machine (a type pops only after its body opened and closed — the naive depth compare popped on the decl line's own brace), accumulates multi-line signatures until the parens balance, and keys owners by the FULL type path (two private nested `CaptureWire` classes in different test classes are legal — name-only keys false-positived on exactly that). **Proven live by a planted probe (a real duplicate MUST fail the check — a check that cannot fail is worthless), then verified zero false positives repo-wide.** Battery: static **64/64** · struct_scan 259 · wrap_audit 0. Card SL-1 unchanged (the 11 rows stand; nothing user-visible moved).
+
+**Next session should**
+1. ENF: pull → rebuild → the 11-row card (this note is the R214a fix; the card's expectations are unchanged).
+2. SL-2 — speaker playback.
+3. Perf wave 2 (the scope's `_deepBuffer` ring; the math-channel per-tick dictionary).
+
+---
+
 ## Session 3.335 — 2026-09-27 — "the law changes: every round advances AND optimizes — the polish wave"
 
 **ENF's new standing law:** «از این به بعد هر کاری می‌کنیم با حداکثر پرفورمنس و بهترین روش‌ها باشه؛ با تمرکز هر بخش، هم پیشرفت، هم بهینه‌سازی به سمت حداکثر سرعت، قطع و پرفورمنس.» (Recorded in the constitution's constraints: focused progress + optimization per section.) **And the R213 targeted run is GREEN on his machine: 324/0, 15 of 151 core cases, `Slowest cases:` reporting real per-case timings** (Arb editor 850 ms · PatternOut 477 · Pulse+arb 459 · PRBS/noise/harmonic 432 · Sequence+burst 284).
