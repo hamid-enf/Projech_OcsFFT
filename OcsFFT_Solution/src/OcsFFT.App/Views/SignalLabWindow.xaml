@@ -722,6 +722,10 @@
                                      ToolTip="The speaker level, 0..400 % (applies live while playing)." />
                             <TextBlock Text="%" VerticalAlignment="Center" Margin="3,0,0,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBlock Text="Device:" VerticalAlignment="Center" Margin="12,0,5,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="SpeakerDeviceCombo" MinWidth="150" MaxWidth="240"
+                                      ToolTip="Which output device the audition plays through (the wave mapper = the system default)." />
                         </WrapPanel>
                         <TextBlock x:Name="SpeakerStatus" FontSize="11" Margin="0,6,0,0"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
@@ -870,7 +874,19 @@
                 </StackPanel>
             </Grid>
 
-            <StackPanel Grid.Row="1" Margin="0,8,0,0">
+            <!-- R217 (ENF: "what does the digital section DO? nothing
+                 happens!"): the rack's 16 lanes as a REAL timing view —
+                 the words the output latch will carry, drawn D0..D15
+                 under the analog preview during Play (the LA-style view;
+                 the same DigitalLaneChart the pattern out player uses).
+                 Collapsed by default (LAW-C3); it OPENS ITSELF at Play
+                 when any line is configured (PWM or a High latch). -->
+            <Expander x:Name="RackTraceExpander" Grid.Row="1" Margin="0,8,0,0"
+                      Header="DIGITAL TIMING — the rack's 16 lanes (D0..D15)" IsExpanded="False">
+                <charting:DigitalLaneChart x:Name="RackTraceChart" Height="190" />
+            </Expander>
+
+            <StackPanel Grid.Row="2" Margin="0,8,0,0">
                 <TextBlock x:Name="PreviewStatus" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
                 <TextBlock x:Name="StatusLine" Margin="0,2,0,0" FontFamily="Consolas" FontSize="11.5" />

@@ -30,13 +30,15 @@ Per the standing directive: the master self-test + one overall pass. R212 delive
 | 9 | **Stop** | "rack stopped - the LEDs show the configured levels."; the LEDs return to the configured glow (D1 stays green while High is checked) |
 | 10 | Narrow the window with the panel open | the rack panel scrolls (MaxHeight 230) — the chart keeps its space, nothing is pushed away |
 | 11 | Tools → Run self-test… with **Signal Lab** in the Section combo (preselected while the Signal Lab window is the only tool open) | only the Signal Lab cases execute (16 of 151); the summary reads "✓ … checks passed (section 'Signal Lab' · N cases skipped)" — a fraction of the master time |
-| 12 | OUTPUT ROUTING → tick **AO1 → left** (fs = 48000, the 1 kHz preset) → **Play** | SOUND from the left speaker; SpeakerStatus: "speaker streaming - AO1→left @ 48 kS/s."; the chart streams as before |
+| 12 | OUTPUT ROUTING → tick **AO1 → left** (fs = 48000, the 1 kHz preset) → **Play** | SOUND from the left speaker; SpeakerStatus: "speaker streaming - AO1→left @ 48 kS/s → <device name>." (R217: the status NAMES the device — if it names the wrong one, pick it in the **Device** combo) |
 | 13 | Add **AO2 → right** (Channel B on, a different frequency) → Play | stereo: A on the left, B on the right; SpeakerStatus lists both routes |
 | 14 | While playing, set the speaker **Level** to **200** | the sound gets louder LIVE (no restart); setting 0 mutes; 400 is the cap (Play validates loudly outside 0..400) |
 | 15 | Set the sample rate to **1 MS/s** (rate preset) with a speaker box ticked → **Play** | a loud refusal naming the 384 kS/s audition cap ("…the audible content is empty physics — the chart is the preview") |
 | 16 | **Stop** | SpeakerStatus: "speaker stopped - N frames played" (+ "· X underruns" only if the stream starved — at 48 kS/s there should be none) |
 | 17 | In the command strip set **Timed: 10 ms** → press **Play for** (speaker still ticked) | the run stops BY ITSELF at the exact sample count; "timed run finished - 10.00 ms = N samples @ … S/s"; the speaker stops with it (its own status line accounts the frames) |
 | 18 | Set Timed: **1 µs** (with the default 48 kS/s) → **Play for** | a loud refusal: "…the smallest playable duration is one sample = 20.83 µs — the entered duration is below it." (no run starts) |
+| 19 | DIGITAL OUTPUTS → set D0 = PWM (250 Hz, 25%), D1 = Latch + High → **Play** | the **DIGITAL TIMING** panel under the chart OPENS BY ITSELF and the 16 lanes draw live: D0 a 250 Hz train at 25 % duty, D1 a solid high level, the rest low — the words the output latch will carry, as a real timing view |
+| 20 | While playing, collapse DIGITAL TIMING → reopen it; then **Clear** | the lanes keep streaming after the reopen; Clear empties them (with the chart) |
 
 If every row matches, reply "card SL-1 OK"; otherwise the row number + what you saw.
 

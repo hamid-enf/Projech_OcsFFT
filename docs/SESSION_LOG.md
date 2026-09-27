@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.341 — 2026-09-27 — "the silent speaker and the invisible rack"
+
+**ENF's machine: two reports.** (1) «چیزی از بلندگو پخش نمی‌شه» — the speaker: total silence, no error. **Root cause (a real one):** the pump WIPED `WAVEHDR.Flags` after prepare and before every write — destroying the driver's `WHDR_PREPARED` bit, so every `waveOutWrite` was refused in perfect silence. Fix: flags are the driver's business (the prime ORs DONE in; the loop never assigns). The class now confesses: `BuffersSubmitted`/`LastWriteResult` + StopPlay's "N buffers accepted" or "DEVICE WRITE ERROR (winmm result R)". Plus the **device picker** (waveOutGetDevCaps — the wave mapper default first, every output named; a silent DEFAULT device is the other classic no-sound cause) and the status NAMING the device. (2) «کاربرد این بخش دیجیتالش چی هست؟ اتفاق خاصی که نمی‌افته!» — fair: the rack was LEDs only. Its purpose (R211): the definition + simulation of the 16 hardware output lines the transport latch will carry (SL-11 rides the session). What was missing was the VIEW: **the DIGITAL TIMING panel** — the words drawn D0..D15 as a 16-lane timing trace under the preview during Play (Charting's DigitalLaneChart, the pattern-out player's own control), auto-opening when the rack is configured (`RackHasActiveLines`), streaming only while open (the perf law), clearing with the chart.
+
+**Battery:** static **66/66** (#66 new — the flags-never-assigned rule pinned inverted) · mirror_r216 17/17 · struct_scan 261 · wrap 0. Expected master **2412/0** unchanged. Card = **20 rows**.
+
+**Next session should**
+1. ENF: pull → rebuild → the 20-row card (rows 12-16 speaker with the device name; 19-20 the digital timing lanes).
+2. SL-3 — the XY/Lissajous view.
+3. Perf wave 2 — evidence first.
+
+---
+
 ## Session 3.340 — 2026-09-27 — "build catch #33: the double rate into the int door"
 
 **ENF's build: two CS1503s in the speaker wiring.** (1) `new SpeakerEngine(recipe.SampleRateHz, …)` — the ctor took `int` but the recipe's rate is `double`; the honest fix is the ENGINE taking `double` (the rate box is free-form; no truncation), the property with it. (2) `Format.Points(recipe.SampleRateHz)` — `Points(int)` demands the house cast idiom `(int)Math.Min(int.MaxValue, …)` that every other call site already uses. Both fixed; the test literals widen to double silently, nothing else moved. **Lesson recorded: `Format.Points` is int-only — the cast idiom is not optional.** Battery after: static 65/65 · mirror 17/17 · struct 261.

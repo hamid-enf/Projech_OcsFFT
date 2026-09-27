@@ -127,6 +127,9 @@ namespace Enf.OcsFFT.App.Views
         private SpeakerEngine _speakerEngine;
         private WaveOutSpeaker _speaker;
 
+        // R217: the rack trace rides the play stream (the words, drawn).
+        private double _playRackRate;
+
         // R215 (ENF: "play for a duration"): the TIMED run state. The
         // duration is SIGNAL time — samples = duration x fs — and the last
         // tick is clamped to the exact remaining count, so the run lands
@@ -224,6 +227,23 @@ namespace Enf.OcsFFT.App.Views
             _playTimer.Tick += OnPlayTick;
 
             BuildRackPanel();
+
+            // SL-2/R217: the speaker's device list (the wave mapper first —
+            // a silent DEFAULT device is the classic "no sound" mystery; the
+            // picker names the way out).
+            try
+            {
+                string[] devices = WaveOutSpeaker.ListDeviceNames();
+                for (int i = 0; i < devices.Length; i++)
+                {
+                    SpeakerDeviceCombo.Items.Add(devices[i]);
+                }
+            }
+            catch
+            {
+                SpeakerDeviceCombo.Items.Add("Default (wave mapper)");
+            }
+            SpeakerDeviceCombo.SelectedIndex = 0;
 
             Closed += OnWindowClosed;
             UpdateValidation();
@@ -1103,7 +1123,8 @@ namespace Enf.OcsFFT.App.Views
                             MessageBoxButton.OK, MessageBoxImage.Warning);
                         return;
                     }
-                    _speaker = new WaveOutSpeaker(_speakerEngine);
+                    int deviceId = SpeakerDeviceCombo.SelectedIndex - 1;
+                    _speaker = new WaveOutSpeaker(_speakerEngine, deviceId);
                     if (!_speaker.IsOpen)
                     {
                         SpeakerStatus.Text = _speaker.OpenError;
@@ -1120,9 +1141,18 @@ namespace Enf.OcsFFT.App.Views
                                 recipe.SampleRateHz)) + " S/s" +
                             (recipe.SampleRateHz != SpeakerEngine.DeviceRateHz
                                 ? " (resampled to " + Format.Points(SpeakerEngine.DeviceRateHz) + " S/s)"
-                                : "") + ".";
+                                : "") + " → " + _speaker.DeviceName + ".";
                     }
                 }
+
+                _playRackRate = recipe.SampleRateHz;
+
+                // R217: the digital timing view — the rack's words drawn
+                // D0..D15 under the preview. It OPENS ITSELF when the user
+                // actually configured the rack (any PWM or a High latch);
+                // an all-default rack stays closed (nothing to see).
+                RackTraceChart.BeginStream(20000);
+                RackTraceExpander.IsExpanded = RackHasActiveLines();
 
                 _previewShows = null;
                 PreviewChart.ClearMarkers();
@@ -1157,9 +1187,17 @@ namespace Enf.OcsFFT.App.Views
             // R212 (SL-1): the rack streams beside the analog channels —
             // bounded (16 lines). R214: the LEDs show the MEASURED level
             // of the whole tick (duty-weighted — alias-free at any rate).
+            // R217: the SAME words draw the digital timing lanes when the
+            // view is open (one generation, two consumers; the lane chart
+            // decodes only while it renders — the perf law).
             if (_playRack != null)
             {
-                UpdateRackLedsFromWords(_playRack.GenerateWords(pointsPerTick));
+                uint[] rackWords = _playRack.GenerateWords(pointsPerTick);
+                UpdateRackLedsFromWords(rackWords);
+                if (RackTraceExpander.IsExpanded)
+                {
+                    RackTraceChart.AppendStream(rackWords, _playRackRate);
+                }
             }
 
             if (_playPair != null)
@@ -1273,6 +1311,8 @@ namespace Enf.OcsFFT.App.Views
                 long played = _speakerEngine.FramesPlayed;
                 long underruns = _speakerEngine.Underruns;
                 long overruns = _speakerEngine.Overruns;
+                long submitted = _speaker != null ? _speaker.BuffersSubmitted : 0;
+                int writeResult = _speaker != null ? _speaker.LastWriteResult : 0;
                 if (_speaker != null) _speaker.Dispose();
                 _speaker = null;
                 _speakerEngine = null;
@@ -1282,7 +1322,10 @@ namespace Enf.OcsFFT.App.Views
                         Format.Points((int)Math.Min(int.MaxValue, played)) +
                         " frames played" +
                         (underruns > 0 ? " · " + underruns + " underruns" : "") +
-                        (overruns > 0 ? " · " + overruns + " overruns" : "") + ".";
+                        (overruns > 0 ? " · " + overruns + " overruns" : "") +
+                        (writeResult != 0
+                            ? " · DEVICE WRITE ERROR (winmm result " + writeResult + ")"
+                            : " · " + submitted + " buffers accepted by the device") + ".";
                 }
             }
             PlayButton.Content = "Play";
@@ -1295,6 +1338,7 @@ namespace Enf.OcsFFT.App.Views
             StopPlay();
             PreviewChart.ClearAll();
             PreviewChart.ClearMarkers();
+            RackTraceChart.ClearAll();
             ShowChannelLegend(false, false, false);
             _previewShows = null;
             PreviewStatus.Text = "";
@@ -2246,6 +2290,19 @@ namespace Enf.OcsFFT.App.Views
                 }
                 SetLedLevel(k, level);
             }
+        }
+
+        /// <summary>R217: true when the user actually configured the rack
+        /// (any PWM line or any High latch) — the digital timing view
+        /// opens itself only then.</summary>
+        private bool RackHasActiveLines()
+        {
+            for (int k = 0; k < _rackConfigs.Length; k++)
+            {
+                if (_rackConfigs[k].Mode == OutputLineMode.Pwm) return true;
+                if (_rackConfigs[k].LatchLevel) return true;
+            }
+            return false;
         }
 
         /// <summary>R214: the STREAMING glow — the MEASURED level of this

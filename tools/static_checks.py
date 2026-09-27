@@ -3948,6 +3948,70 @@ def check_speaker_playback_wiring():
     return problems
 
 
+def check_speaker_device_and_rack_trace_wiring():
+    """R217 (two machine reports, one round): (1) the speaker played
+    NOTHING — the pump wiped WAVEHDR.Flags after waveOutPrepareHeader,
+    destroying the driver's WHDR_PREPARED bit, so every waveOutWrite was
+    refused ("header not prepared") in total silence. Pinned: the prime
+    ORs the DONE bit (never assigns), no 'Flags = 0' anywhere in the
+    pump, and the diagnostics exist (the device list, the accepted-buffer
+    counter, the last write error — that bug class now announces itself
+    in the stop accounting). (2) ENF: "what does the digital section DO?
+    nothing happens!" — the rack now draws its words as a real 16-lane
+    timing view under the preview (auto-opening when the rack is
+    configured)."""
+    problems = []
+    pump = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                  "Audio", "WaveOutSpeaker.cs")).decode("utf-8-sig")
+    lab_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "SignalLabWindow.xaml")).decode("utf-8-sig")
+    lab = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+
+    if "_headers[i].Flags |= WhdrDone" not in pump \
+            or "_headers[i].Flags = 0;" in pump \
+            or "_headers[i].Flags = WhdrDone;" in pump:
+        problems.append("the WAVEHDR flags must never be ASSIGNED after "
+                        "prepare (only OR-ed): wiping Flags destroys "
+                        "WHDR_PREPARED and every waveOutWrite is refused "
+                        "in silence")
+    for token in ("public static string[] ListDeviceNames",
+                  "public long BuffersSubmitted",
+                  "public int LastWriteResult",
+                  "public string DeviceName"):
+        if token not in pump:
+            problems.append("WaveOutSpeaker must expose the '" + token +
+                            "' diagnostic")
+
+    if 'x:Name="SpeakerDeviceCombo"' not in lab_xaml \
+            or 'x:Name="RackTraceChart"' not in lab_xaml \
+            or 'x:Name="RackTraceExpander"' not in lab_xaml:
+        problems.append("the speaker device combo and the digital timing "
+                        "expander/chart must exist in the XAML")
+
+    if "SpeakerDeviceCombo.SelectedIndex - 1" not in lab \
+            or "ListDeviceNames()" not in lab \
+            or "DeviceName" not in lab:
+        problems.append("StartPlay must pass the picked device and the "
+                        "status must name it")
+
+    tick_block = lab.split("private void OnPlayTick")[1][:4000]
+    if "RackTraceChart.AppendStream(rackWords" not in tick_block:
+        problems.append("the play tick must feed the rack words to the "
+                        "timing lanes")
+    if "RackTraceChart.BeginStream(20000)" not in lab \
+            or "RackTraceExpander.IsExpanded = RackHasActiveLines()" not in lab \
+            or "private bool RackHasActiveLines" not in lab \
+            or "RackTraceChart.ClearAll()" not in lab:
+        problems.append("the trace lifecycle must be wired: BeginStream at "
+                        "start, auto-open on configured lines, ClearAll on "
+                        "clear")
+    if "DEVICE WRITE ERROR" not in lab:
+        problems.append("StopPlay must surface the device write error "
+                        "loudly (the R217 bug class must announce itself)")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -4015,6 +4079,7 @@ CHECKS = [
     ("the Signal Lab R214/R215 wiring: SI axes + LED levels + legend + timed play + V/div", check_signal_lab_r214_wiring),
     ("no duplicate member signatures in a type (R214a CS0111)", check_no_duplicate_member_signatures),
     ("the speaker playback wiring: mirror-pinned engine + thin pump + lab wiring (R216/SL-2)", check_speaker_playback_wiring),
+    ("the speaker device fix + the rack timing trace (R217)", check_speaker_device_and_rack_trace_wiring),
 ]
 
 

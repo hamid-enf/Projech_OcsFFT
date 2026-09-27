@@ -18,6 +18,8 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -33,6 +35,13 @@ namespace Enf.OcsFFT.Core.Audio
         private const int CallbackFunction = 0x30000;
         private const int WomanDone = 0x3BD;            // WOM_DONE
         private const uint WhdrDone = 0x1;
+        // R217 (the machine catch: total silence, no error): WHDR_PREPARED
+        // is set by waveOutPrepareHeader and MUST SURVIVE — every write
+        // refills a header whose DONE bit the driver (or our one-time
+        // prime) set; wiping Flags destroyed PREPARED and every
+        // waveOutWrite came back "not prepared". We never assign Flags
+        // after prepare; we only OR the DONE bit in once, at the prime.
+        private const uint WhdrPrepared = 0x2;
 
         // ------------------------------------------------------------------
         // winmm interop
@@ -88,6 +97,27 @@ namespace Enf.OcsFFT.Core.Audio
         [DllImport("winmm.dll", CallingConvention = CallingConvention.StdCall)]
         private static extern int waveOutClose(IntPtr waveOut);
 
+        [DllImport("winmm.dll", CallingConvention = CallingConvention.StdCall)]
+        private static extern int waveOutGetNumDevs();
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+        private struct WaveOutCaps
+        {
+            public short ManufacturerId;
+            public short ProductId;
+            public uint DriverVersion;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string ProductName;
+            public uint Formats;
+            public short Channels;
+            public short Reserved;
+            public uint Support;
+        }
+
+        [DllImport("winmm.dll", CallingConvention = CallingConvention.StdCall)]
+        private static extern int waveOutGetDevCaps(int deviceId,
+            ref WaveOutCaps caps, int capsSize);
+
         // ------------------------------------------------------------------
         // state
         // ------------------------------------------------------------------
@@ -108,15 +138,64 @@ namespace Enf.OcsFFT.Core.Audio
         /// <summary>The soft open failure (null when open).</summary>
         public string OpenError { get; private set; }
 
+        /// <summary>The opened device's name (diagnostics — a silent
+        /// default device is the classic "no sound" cause).</summary>
+        public string DeviceName { get; private set; }
+
+        /// <summary>Buffers the device accepted (R217 diagnostics — the
+        /// write-refusal class of bug shows here as a near-zero count).</summary>
+        public long BuffersSubmitted { get { return _buffersSubmitted; } }
+
+        /// <summary>The last waveOutWrite error code (0 = none).</summary>
+        public int LastWriteResult { get { return _lastWriteResult; } }
+
+        private long _buffersSubmitted;
+        private volatile int _lastWriteResult;
+
+        /// <summary>Enumerate the output devices: [0] = the wave mapper
+        /// (the system default), then each device's product name.</summary>
+        public static string[] ListDeviceNames()
+        {
+            var names = new List<string>();
+            names.Add("Default (wave mapper)");
+            try
+            {
+                int count = waveOutGetNumDevs();
+                for (int i = 0; i < count; i++)
+                {
+                    var caps = new WaveOutCaps();
+                    if (waveOutGetDevCaps(i, ref caps,
+                            Marshal.SizeOf(typeof(WaveOutCaps))) == 0
+                        && !string.IsNullOrEmpty(caps.ProductName))
+                    {
+                        names.Add(caps.ProductName.Trim());
+                    }
+                    else
+                    {
+                        names.Add("Device " + i.ToString(CultureInfo.InvariantCulture));
+                    }
+                }
+            }
+            catch
+            {
+                // enumeration is diagnostics only — the mapper entry stands
+            }
+            return names.ToArray();
+        }
+
         /// <summary>Open the default audio device and start pumping the
         /// engine's ring. A failure is SOFT: IsOpen stays false and
         /// OpenError carries the reason — the caller's chart/streams are
         /// never taken down with it.</summary>
-        public WaveOutSpeaker(SpeakerEngine engine)
+        public WaveOutSpeaker(SpeakerEngine engine, int deviceId)
         {
             if (engine == null) throw new ArgumentNullException("engine");
             _engine = engine;
             _callback = OnWaveMessage;
+            string[] devices = ListDeviceNames();
+            DeviceName = deviceId >= 0 && deviceId + 1 < devices.Length
+                ? devices[deviceId + 1]
+                : devices[0];
 
             var format = new WaveFormatEx
             {
@@ -128,7 +207,7 @@ namespace Enf.OcsFFT.Core.Audio
                 BitsPerSample = 16,
                 ExtraSize = 0
             };
-            int result = waveOutOpen(out _waveOut, WaveMapper, ref format,
+            int result = waveOutOpen(out _waveOut, deviceId, ref format,
                 _callback, IntPtr.Zero, CallbackFunction);
             if (result != 0)
             {
@@ -148,7 +227,8 @@ namespace Enf.OcsFFT.Core.Audio
                     _headers[i].Data = Marshal.UnsafeAddrOfPinnedArrayElement(
                         _buffers[i], 0);
                     _headers[i].BufferLength = (uint)(_buffers[i].Length * 2);
-                    _headers[i].Flags = 0;
+                    // Flags stay as prepare leaves them (WHDR_PREPARED set);
+                    // the prime below ORs the DONE bit in — never assigns
                     waveOutPrepareHeader(_waveOut, HeaderPtr(i), HeaderSize);
                 }
 
@@ -161,8 +241,9 @@ namespace Enf.OcsFFT.Core.Audio
                 _pump.Start();
 
                 // prime: every buffer starts DONE so the first pump pass
-                // fills and submits all four
-                for (int i = 0; i < BufferCount; i++) _headers[i].Flags = WhdrDone;
+                // fills and submits all four — OR, never assign, so the
+                // PREPARED bit survives (the R217 machine catch)
+                for (int i = 0; i < BufferCount; i++) _headers[i].Flags |= WhdrDone;
                 _done.Set();
                 IsOpen = true;
             }
@@ -202,10 +283,13 @@ namespace Enf.OcsFFT.Core.Audio
                     if (!_running) break;
                     if ((_headers[i].Flags & WhdrDone) == 0) continue;
                     // refill from the engine's ring (zero-fills on deficit,
-                    // counts the underrun — honest silence)
+                    // counts the underrun — honest silence). Flags are the
+                    // driver's business from here: the write itself clears
+                    // DONE and sets INQUEUE, completion sets DONE again.
                     _engine.ReadInterleaved(_buffers[i], FramesPerBuffer);
-                    _headers[i].Flags = 0;
-                    waveOutWrite(_waveOut, HeaderPtr(i), HeaderSize);
+                    int result = waveOutWrite(_waveOut, HeaderPtr(i), HeaderSize);
+                    if (result != 0) _lastWriteResult = result;
+                    else _buffersSubmitted++;
                 }
             }
         }
