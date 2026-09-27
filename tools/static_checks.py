@@ -4313,25 +4313,71 @@ def check_separation_sweep_and_r220():
     return problems
 
 
+def _check_first_argument(call):
+    """The CONDITION of a Check call: everything up to the first comma at
+    bracket depth zero, with string literals skipped (a message text may
+    legitimately contain 'x == 1' as documentation — it is not code)."""
+    depth = 0
+    i = 0
+    in_string = False
+    while i < len(call):
+        ch = call[i]
+        if in_string:
+            if ch == "\\":
+                i += 1   # skip the escaped character
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            return call[:i]
+        i += 1
+    return call
+
+
 def check_no_always_false_goldens():
     """R224b — THE GOLDEN-TWIN BUG CLASS, pinned permanently: inside ONE
-    SelfTest.Check call, the same identifier compared == to two DIFFERENT
-    literals with no || anywhere in the call. The variable cannot hold
-    both values at once, so the condition is ALWAYS FALSE — the shipped
-    bug (a reused out-variable asserted against both 'three' and 'two'
-    after two Undo calls; the third always-false golden in a week, all
-    caught only by ENF's live run). An || accepts alternatives and stays
-    legal."""
+    SelfTest.Check CONDITION, the same left-hand side compared == to two
+    DIFFERENT literals with no || anywhere in the condition. The variable
+    cannot hold both values at once, so the condition is ALWAYS FALSE —
+    the shipped bug (a reused out-variable asserted against both 'three'
+    and 'two' after two Undo calls; the third always-false golden in a
+    week, all caught only by ENF's live run). An || accepts alternatives
+    and stays legal; only the first argument (the condition) is scanned —
+    message strings are documentation, not code."""
     problems = []
     st = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
                                 "SelfTestCases.cs")).decode("utf-8-sig")
     for m in re.finditer(r'SelfTest\.Check\((.*?);\s*\n', st, re.DOTALL):
-        call = m.group(1)
-        if "||" in call:
+        condition = _check_first_argument(m.group(1))
+        if "||" in condition:
             continue   # an OR accepts alternatives - legal
         seen = {}
-        for c in re.finditer(r'(\w+)\s*==\s*("[^"]*"|-?\d+(?:\.\d+)?)', call):
+        # a CLEAN left-hand side only: an identifier with .member/[index]
+        # chains (label2, pts[0].Index, e1.FailCount), starting at a true
+        # expression boundary. Call receivers (Math.Pow(2, 1)) and member
+        # accesses on them (Get().Value) are skipped — commas inside call
+        # parens and fragment matches make them unreliable textually, and
+        # the shipped bug class is PLAIN VARIABLE reuse.
+        lhs = r'(?<![\w.\]\)])([A-Za-z_]\w*(?:\.\w+|\[[^\]]*\])*)'
+        for c in re.finditer(lhs + r'\s*==\s*("[^"]*"|-?\d+(?:\.\d+)?)', condition):
             var, lit = c.group(1), c.group(2)
+            # (i) the LHS must BE the compared operand, not a piece of a
+            # larger arithmetic expression (TriggerIndex - StartIndex == 100):
+            # the first non-space character before it must be a boolean
+            # operator, an opener, or nothing at all.
+            before = condition[:c.start(1)].rstrip()
+            if before and before[-1] not in "&(|!,":
+                continue
+            # (ii) a variable the condition itself passes out/ref to a call
+            # can be REASSIGNED between comparisons (TryEvaluate's out good)
+            # — its semantics are beyond a textual check.
+            if re.search(r'\b(?:out|ref)\s+' + re.escape(var) + r'\b', condition):
+                continue
             if var in seen and seen[var] != lit:
                 problems.append("an always-false golden: '%s' is compared to both %s and %s in one Check"
                                 % (var, seen[var], lit))
