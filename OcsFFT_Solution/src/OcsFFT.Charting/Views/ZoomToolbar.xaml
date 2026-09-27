@@ -4,8 +4,20 @@
     <!-- R66: the full navigation toolbar — jump-start, pan left/right,
          jump-end, zoom out/in, fit; optional vertical pan (analog charts).
          Targets an IZoomableChart (IVerticalPanChart for the ▲▼ buttons).
-         Touch-friendly: every button is >= 40x36 px. -->
+         Touch-friendly: every button is >= 40x36 px.
+         R221 (ENF's standing law: "no control elements ON the chart — they
+         fall on the signal and hide part of it"): the whole row is
+         COLLAPSIBLE. Collapsed (the default) only a tiny handle sits in
+         the chart's corner; one click unfolds the row again. The 23
+         overlay usages across the app inherit this at once. -->
     <StackPanel Orientation="Horizontal">
+        <Button x:Name="CollapseHandle" Content="≡" MinWidth="30" MinHeight="24" Margin="0,0,4,0"
+                Padding="6,0" FontSize="13" FontWeight="Bold"
+                Click="OnToggleCollapsed"
+                Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                BorderBrush="{DynamicResource Brush.Border}" Opacity="0.85"
+                ToolTip="Chart controls (zoom / pan / fit) — click to show, click × to get them off the signal." />
+        <StackPanel x:Name="ButtonRow" Orientation="Horizontal">
         <Button x:Name="JumpStartButton" Content="|◀" MinWidth="42" MinHeight="36" Margin="0,0,3,0"
                 Click="OnJumpStart" ToolTip="Jump to the start of the capture"
                 Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
@@ -44,5 +56,6 @@
                 Click="OnPanDown" ToolTip="Pan the vertical axis down"
                 Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
                 BorderBrush="{DynamicResource Brush.Border}" FontWeight="Bold" FontSize="11" />
+        </StackPanel>
     </StackPanel>
 </UserControl>

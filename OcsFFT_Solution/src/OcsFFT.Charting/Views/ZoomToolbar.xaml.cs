@@ -25,9 +25,85 @@ namespace Enf.OcsFFT.Charting.Views
             "VerticalPanEnabled", typeof(bool), typeof(ZoomToolbar),
             new PropertyMetadata(true, OnVerticalPanChanged));
 
+        /// <summary>R221 (ENF's standing law: no control elements on the
+        /// chart — they fall on the signal and hide part of it): when true
+        /// (the default) the button row collapses to a tiny corner handle;
+        /// one click unfolds it. Set Collapsible="False" only for toolbars
+        /// that live OUTSIDE the chart area (a dedicated layout row).</summary>
+        public static readonly DependencyProperty CollapsibleProperty = DependencyProperty.Register(
+            "Collapsible", typeof(bool), typeof(ZoomToolbar),
+            new PropertyMetadata(true, OnCollapseOptionsChanged));
+
+        /// <summary>R221: the start state when Collapsible is true —
+        /// collapsed by default (the signal owns the chart; the controls
+        /// come out on request).</summary>
+        public static readonly DependencyProperty StartCollapsedProperty = DependencyProperty.Register(
+            "StartCollapsed", typeof(bool), typeof(ZoomToolbar),
+            new PropertyMetadata(true, OnCollapseOptionsChanged));
+
+        private bool _expanded;
+        private bool _collapseStateApplied;
+
         public ZoomToolbar()
         {
             InitializeComponent();
+            Loaded += delegate { ApplyCollapseState(); };
+        }
+
+        /// <summary>True when the button row is folded out.</summary>
+        public bool IsExpanded
+        {
+            get { return _expanded; }
+        }
+
+        public bool Collapsible
+        {
+            get { return (bool)GetValue(CollapsibleProperty); }
+            set { SetValue(CollapsibleProperty, value); }
+        }
+
+        public bool StartCollapsed
+        {
+            get { return (bool)GetValue(StartCollapsedProperty); }
+            set { SetValue(StartCollapsedProperty, value); }
+        }
+
+        private static void OnCollapseOptionsChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            ((ZoomToolbar)d).ApplyCollapseState();
+        }
+
+        /// <summary>The collapse law: with Collapsible off, the row is
+        /// always visible and the handle is gone (a toolbar that lives
+        /// outside the chart). Otherwise the row follows _expanded, and
+        /// the first application honours StartCollapsed.</summary>
+        private void ApplyCollapseState()
+        {
+            if (CollapseHandle == null || ButtonRow == null) return;   // during InitializeComponent
+            if (Collapsible && !_collapseStateApplied)
+            {
+                _expanded = !StartCollapsed;
+                _collapseStateApplied = true;
+            }
+            if (!Collapsible)
+            {
+                _expanded = true;
+                ButtonRow.Visibility = Visibility.Visible;
+                CollapseHandle.Visibility = Visibility.Collapsed;
+                return;
+            }
+            ButtonRow.Visibility = _expanded ? Visibility.Visible : Visibility.Collapsed;
+            CollapseHandle.Content = _expanded ? "×" : "≡";
+            CollapseHandle.ToolTip = _expanded
+                ? "Hide the chart controls — get them off the signal."
+                : "Chart controls (zoom / pan / fit) — click to show.";
+        }
+
+        private void OnToggleCollapsed(object sender, RoutedEventArgs e)
+        {
+            _expanded = !_expanded;
+            _collapseStateApplied = true;
+            ApplyCollapseState();
         }
 
         /// <summary>The zoomable chart this toolbar drives.</summary>

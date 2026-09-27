@@ -866,9 +866,77 @@
              (the bench pattern: the waveform owns the space). -->
         <Grid Grid.Row="2" Grid.Column="2">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
+
+            <!-- R221 (ENF's standing law: "the control elements must NOT sit
+                 ON the chart — they fall on the signal and hide part of it;
+                 put them ABOVE the chart"): the TRANSPORT BAR. Everything
+                 that used to overlay the preview (the R76 command strip and
+                 the R215 V/div selector) lives in this dedicated row ABOVE
+                 the charts; the zoom toolbar folds to a corner handle. The
+                 bar wraps on narrow windows (the house pattern). -->
+            <WrapPanel x:Name="TransportBar" Grid.Row="0" Margin="0,0,0,6">
+                <Button Content="Preview" MinWidth="92" Click="OnPreview" />
+                <Button x:Name="PlayButton" Content="Play" MinWidth="80" Margin="8,0,0,0" Click="OnPlay" />
+                <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClearChart" />
+                <TextBlock Text="Timed:" VerticalAlignment="Center" Margin="14,0,5,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <TextBox x:Name="TimedPlayBox" Width="52" Text="1"
+                         ToolTip="The duration to simulate, with its unit (signal time — samples = duration x sample rate)." />
+                <ComboBox x:Name="TimedPlayUnit" Width="54" Margin="4,0,0,0"
+                          ToolTip="The duration's time unit.">
+                    <ComboBoxItem Content="s" />
+                    <ComboBoxItem Content="ms" IsSelected="True" />
+                    <ComboBoxItem Content="µs" />
+                    <ComboBoxItem Content="ns" />
+                </ComboBox>
+                <Button x:Name="TimedPlayButton" Content="Play for" MinWidth="74" Margin="6,0,0,0"
+                        Click="OnPlayTimed"
+                        ToolTip="Start the simulation and stop it automatically after the entered duration of SIGNAL time (the last tick is clamped to the exact sample count, so the run lands on the sample). Play = endless, as before." />
+                <TextBlock Text="View:" VerticalAlignment="Center" Margin="14,0,5,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <!-- R219: themed segmented pair (the stock ToggleButton
+                     chrome was the complaint); the ACTIVE side is painted
+                     by code (the accent), so the pair always reads as a
+                     two-state control. -->
+                <Button x:Name="YtButton" Content="YT" MinWidth="40" MinHeight="34" Click="OnYtToggle"
+                        Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                        BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="The time view: both channels against time (the default)." />
+                <Button x:Name="XyButton" Content="XY" MinWidth="40" MinHeight="34" Margin="4,0,0,0"
+                        Click="OnXyToggle"
+                        Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                        BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="The Lissajous view: AO1 on X, AO2 on Y, volts on both axes (needs Channel B)." />
+                <!-- R215 (ENF: "a V/div selector — shrink/grow the amplitude
+                     scale"): the scope-style vertical sensitivity, in the BAR
+                     now (R221) — never on the chart. 'auto' fits the data; a
+                     rung pins the Y axis to 8 divisions, zero-centred. -->
+                <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="14,0,5,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <ComboBox x:Name="VdivCombo" Width="86" SelectionChanged="OnVdivChanged"
+                          ToolTip="The manual vertical scale — 8 divisions, zero-centred (the scope's V/div). 'auto' fits the data again. (A YT control: disabled in the XY view.)">
+                    <ComboBoxItem Content="auto" IsSelected="True" />
+                    <ComboBoxItem Content="1 mV/div" />
+                    <ComboBoxItem Content="2 mV/div" />
+                    <ComboBoxItem Content="5 mV/div" />
+                    <ComboBoxItem Content="10 mV/div" />
+                    <ComboBoxItem Content="20 mV/div" />
+                    <ComboBoxItem Content="50 mV/div" />
+                    <ComboBoxItem Content="100 mV/div" />
+                    <ComboBoxItem Content="200 mV/div" />
+                    <ComboBoxItem Content="500 mV/div" />
+                    <ComboBoxItem Content="1 V/div" />
+                    <ComboBoxItem Content="2 V/div" />
+                    <ComboBoxItem Content="5 V/div" />
+                    <ComboBoxItem Content="10 V/div" />
+                    <ComboBoxItem Content="20 V/div" />
+                    <ComboBoxItem Content="50 V/div" />
+                </ComboBox>
+            </WrapPanel>
 
             <!-- R218 (ENF: "the charts got small - give it scroll; the
                  analog chart owns the page by default"): the chart column
@@ -879,7 +947,7 @@
                  reached by scrolling. The scroll amount does not matter.
                  (This rebuild also fixes the R217 slip: the status panel
                  pointed at a row that was never defined.) -->
-            <ScrollViewer x:Name="ChartScroll" Grid.Row="0"
+            <ScrollViewer x:Name="ChartScroll" Grid.Row="1"
                           VerticalScrollBarVisibility="Auto">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -897,80 +965,17 @@
                 <!-- Stage 7.0: easy zoom + fit on every chart. -->
                 <charting:ZoomToolbar x:Name="PreviewZoomBar" HorizontalAlignment="Right"
                                       VerticalAlignment="Top" Margin="0,8,8,0" />
-                <!-- R76: the command strip overlays the chart (top-left).
-                     R215 (ENF: "play for a duration"): the TIMED play — the
-                     simulation runs EXACTLY the entered duration (in signal
-                     time: samples = duration x fs), then stops by itself. -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top"
-                            Margin="8,8,0,0">
-                    <Button Content="Preview" MinWidth="92" Click="OnPreview" />
-                    <Button x:Name="PlayButton" Content="Play" MinWidth="80" Margin="8,0,0,0" Click="OnPlay" />
-                    <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClearChart" />
-                    <TextBlock Text="Timed:" VerticalAlignment="Center" Margin="14,0,5,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="TimedPlayBox" Width="52" Text="1"
-                             ToolTip="The duration to simulate, with its unit (signal time — samples = duration x sample rate)." />
-                    <ComboBox x:Name="TimedPlayUnit" Width="54" Margin="4,0,0,0"
-                              ToolTip="The duration's time unit.">
-                        <ComboBoxItem Content="s" />
-                        <ComboBoxItem Content="ms" IsSelected="True" />
-                        <ComboBoxItem Content="µs" />
-                        <ComboBoxItem Content="ns" />
-                    </ComboBox>
-                    <Button x:Name="TimedPlayButton" Content="Play for" MinWidth="74" Margin="6,0,0,0"
-                            Click="OnPlayTimed"
-                            ToolTip="Start the simulation and stop it automatically after the entered duration of SIGNAL time (the last tick is clamped to the exact sample count, so the run lands on the sample). Play = endless, as before." />
-                    <TextBlock Text="View:" VerticalAlignment="Center" Margin="14,0,5,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                    <!-- R219: themed segmented pair (the stock ToggleButton
-                         chrome was the complaint); the ACTIVE side is painted
-                         by code (the accent), so the pair always reads as a
-                         two-state control. -->
-                    <Button x:Name="YtButton" Content="YT" MinWidth="40" MinHeight="34" Click="OnYtToggle"
-                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
-                            BorderBrush="{DynamicResource Brush.Border}"
-                            ToolTip="The time view: both channels against time (the default)." />
-                    <Button x:Name="XyButton" Content="XY" MinWidth="40" MinHeight="34" Margin="4,0,0,0"
-                            Click="OnXyToggle"
-                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
-                            BorderBrush="{DynamicResource Brush.Border}"
-                            ToolTip="The Lissajous view: AO1 on X, AO2 on Y, volts on both axes (needs Channel B)." />
-                </StackPanel>
-                <!-- R215 (ENF: "a V/div selector — shrink/grow the amplitude
-                     scale"): the scope-style vertical sensitivity. 'auto' fits
-                     the data (the old behaviour); a rung pins the Y axis to 8
-                     divisions, zero-centred, and it STICKS (zoom/pan rules
-                     unchanged). -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
-                            Margin="0,48,8,0">
-                    <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="0,0,5,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="VdivCombo" Width="86" SelectionChanged="OnVdivChanged"
-                              ToolTip="The manual vertical scale — 8 divisions, zero-centred (the scope's V/div). 'auto' fits the data again.">
-                        <ComboBoxItem Content="auto" IsSelected="True" />
-                        <ComboBoxItem Content="1 mV/div" />
-                        <ComboBoxItem Content="2 mV/div" />
-                        <ComboBoxItem Content="5 mV/div" />
-                        <ComboBoxItem Content="10 mV/div" />
-                        <ComboBoxItem Content="20 mV/div" />
-                        <ComboBoxItem Content="50 mV/div" />
-                        <ComboBoxItem Content="100 mV/div" />
-                        <ComboBoxItem Content="200 mV/div" />
-                        <ComboBoxItem Content="500 mV/div" />
-                        <ComboBoxItem Content="1 V/div" />
-                        <ComboBoxItem Content="2 V/div" />
-                        <ComboBoxItem Content="5 V/div" />
-                        <ComboBoxItem Content="10 V/div" />
-                        <ComboBoxItem Content="20 V/div" />
-                        <ComboBoxItem Content="50 V/div" />
-                    </ComboBox>
-                </StackPanel>
+                <!-- R221: the transport controls and the V/div selector are
+                     GONE from the chart area — they live in the TransportBar
+                     row ABOVE (ENF's standing law: the signal owns the
+                     chart). The zoom toolbar stays, FOLDED to its corner
+                     handle by default (one click unfolds it). -->
                 <!-- R214 (ENF's machine feedback): the channel legend — the
                      trace colours name themselves. AO1 orange / AO2 cyan /
                      the sum green, exactly the colours SimpleLineChart
                      draws; a chip is visible only while its line has data. -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top"
-                            Margin="8,46,0,0" IsHitTestVisible="False">
+                            Margin="8,8,0,0" IsHitTestVisible="False">
                     <Border x:Name="LegendAo1" CornerRadius="2" Padding="7,1" Margin="0,0,6,0"
                             Background="#29FF7A00" BorderBrush="#FFFF7A00" BorderThickness="1"
                             Visibility="Collapsed">
@@ -1058,7 +1063,7 @@
 
             <!-- the status stays FIXED at the bottom (the bench pattern):
                  always visible, never scrolled away. -->
-            <StackPanel Grid.Row="1" Margin="0,8,0,0">
+            <StackPanel Grid.Row="2" Margin="0,8,0,0">
                 <TextBlock x:Name="PreviewStatus" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
                 <TextBlock x:Name="StatusLine" Margin="0,2,0,0" FontFamily="Consolas" FontSize="11.5" />

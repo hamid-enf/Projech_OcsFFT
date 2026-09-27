@@ -3734,6 +3734,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.346 — 2026-09-27 — "the signal owns the chart"
+
+**ENF confirmed R220a green** («خب اینم برطرف شد») and set a STANDING LAW: «المان‌های کنترولی روی چارت رو نذار — بالاتر از چارت بذارشون یا حالت گمشوندگی داشته باشن که هر وقت بخوام بازشون کنم. روی سیگنال میفتن و یک بخش از سیگنال دیده نمیشه و بخش از چارت رو درگیر می‌کنن. توی کل چارت‌های دیگه هم ازش استفاده نکن» — plus the standing asks: report what remains of the Signal Lab section, finish it, continue carefully.
+
+**R221-A, the Signal Lab:** the transport strip (R76's overlay decision, honestly reversed) and the V/div selector (R215) left the chart surface — a dedicated TransportBar WrapPanel row ABOVE the charts; the centre grid is now bar / scroll / status (the R218 viewport pin and the fixed status row carry over). PreviewArea carries ZERO interactive elements (ET-walked by the check); the legend chips stay — passive, hit-test-free chart labels.
+
+**R221-B, the app-wide sweep — one control, 23 windows:** the discovery made the round cheap: EVERY on-chart control overlay in the app is the one `ZoomToolbar` control (23 usages: scope, FFT, LA, correlation, FRA ×2, impedance ×2, dashboard, audio ×2, arb editor, filter designer, measurement suite ×2, …). The control itself became collapsible — `Collapsible`/`StartCollapsed` DPs (both default true = folded), a tiny ≡/× corner handle, `IsExpanded`, `ApplyCollapseState`; `Collapsible="False"` stays legal only for off-chart rows, and the check pins that an overlay usage may never set `StartCollapsed="False"`. No per-window XAML edits — the default does the work everywhere at once.
+
+**Process notes:** check #70 written probe-FAIL-first; the FIRST sabotage run caught my own incomplete pin (I flipped the wrong default — `Collapsible` instead of `StartCollapsed` — and the check stayed silent on it: the pin for `Collapsible`'s default was missing). Added, re-sabotaged correctly, caught. Check #67's status-row pin honestly re-derived for the 3-row grid (the R217-slip rule is "a defined row", not "row 2 must not exist"). The centre-grid rebuild re-verified: brace/paren balance, handler↔x:Name wiring, BOMs.
+
+**Battery:** static **70/70** (#70 new; probe-FAIL verified) · mirror_r220 13/13 · struct 262 · wrap 0. Expected master **2427/0** unchanged (UI law; no new runtime checks). Card = **36 rows** (34-36 are this round's proofs).
+
+**Next session should**
+1. ENF: pull → rebuild → the 36-row card (rows 34-36) — the master stands at 2427/0.
+2. SL-5 — the professional Sequence (advance modes + per-step Sync/Marker flags routable to the output lines); then the queue to SL-14, then the transport epoch.
+
+---
+
 ## Session 3.345 — 2026-09-27 — "the engine was right; six goldens were wrong"
 
 **ENF's machine ran the self-test: 350 passed / 6 failed — all six in R220's new golden cases.** The verdict after a line-by-line Python twin of both engines: **the engine is correct in every case; my golden EXPECTATIONS carried math slips.** The proof: the simulation reproduces ENF's measured numbers exactly — 1.9831 (vs 1.983), 0/2 edges (vs 0/2), 2.9941 (vs 2.994). Three slip classes, all mine:

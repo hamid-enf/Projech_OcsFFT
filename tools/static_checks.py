@@ -4067,12 +4067,15 @@ def check_xy_view_and_chart_scroll_wiring():
         problems.append("the preview row's MinHeight must be pinned to the "
                         "scroll viewport in code (the analog chart owns the "
                         "page by default)")
-    status_row = [line for line in lab_xaml.split("\n")
-                  if 'x:Name="PreviewStatus"' in line]
-    # the status panel must sit in a DEFINED row (the R217 slip)
-    if not status_row or 'Grid.Row="2" Margin="0,8,0,0"' in lab_xaml:
+    status_idx = lab_xaml.find('x:Name="PreviewStatus"')
+    # the status panel must sit in a DEFINED row (the R217 slip). R221: the
+    # centre grid grew to THREE rows (the transport bar above the charts),
+    # so row 2 is defined and legal — the pin is "a defined row", not "row 2
+    # must not exist". The row lives on the enclosing StackPanel, a few
+    # characters before the status text itself.
+    if status_idx < 0 or 'Grid.Row="2"' not in lab_xaml[status_idx - 200:status_idx]:
         problems.append("the status panel must sit in a defined, fixed row "
-                        "(the R217 row-2-without-definition slip must not "
+                        "(the R217 row-without-definition slip must not "
                         "return)")
 
     # (2) the XY view
@@ -4310,6 +4313,108 @@ def check_separation_sweep_and_r220():
     return problems
 
 
+def check_no_controls_on_charts():
+    """R221 — ENF's STANDING LAW: "the control elements must not sit ON the
+    chart — they fall on the signal and hide part of it; put them ABOVE the
+    chart or give them a hideable state; apply this in ALL the other charts
+    too." Pins: (1) the Signal Lab's transport controls (Preview / Play /
+    Clear / Timed / View / V/div) live in a dedicated TransportBar row
+    ABOVE the charts — the chart area (PreviewArea) carries NO interactive
+    elements at all (the passive, hit-test-free legend chips are chart
+    labels, not controls); (2) the zoom toolbar — used as an overlay in 23
+    places across the app — is COLLAPSIBLE with a tiny corner handle,
+    collapsed by default (nothing covers any chart's signal until asked);
+    an overlay usage may never force itself visible (StartCollapsed=False
+    is legal only off-chart)."""
+    problems = []
+    lab_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "SignalLabWindow.xaml")).decode("utf-8-sig")
+    zoom_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                     "ZoomToolbar.xaml.cs")).decode("utf-8-sig")
+    zoom_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                       "ZoomToolbar.xaml")).decode("utf-8-sig")
+
+    # (1) the collapsible zoom toolbar
+    for token in ("CollapsibleProperty", "StartCollapsedProperty", "public bool IsExpanded",
+                  "ApplyCollapseState", "OnToggleCollapsed"):
+        if token not in zoom_cs:
+            problems.append("ZoomToolbar must expose the collapse machinery ('" + token + "')")
+    for token in ('x:Name="CollapseHandle"', 'x:Name="ButtonRow"'):
+        if token not in zoom_xaml:
+            problems.append("ZoomToolbar.xaml needs " + token)
+    # collapsed by default (the signal owns the chart until asked), and
+    # collapsible at all (flipping either default re-covers every chart)
+    if "StartCollapsedProperty = DependencyProperty.Register(\n            \"StartCollapsed\", typeof(bool), typeof(ZoomToolbar),\n            new PropertyMetadata(true" not in zoom_cs:
+        problems.append("StartCollapsed must default to TRUE (the collapsed "
+                        "state is the law's default)")
+    if "CollapsibleProperty = DependencyProperty.Register(\n            \"Collapsible\", typeof(bool), typeof(ZoomToolbar),\n            new PropertyMetadata(true" not in zoom_cs:
+        problems.append("Collapsible must default to TRUE (a toolbar that "
+                        "cannot fold covers the signal forever)")
+
+    # (2) the Signal Lab: the transport bar above the charts
+    if 'x:Name="TransportBar"' not in lab_xaml:
+        problems.append("the Signal Lab needs the TransportBar row above the charts")
+    else:
+        bar_block = lab_xaml.split('x:Name="TransportBar"')[1].split("</WrapPanel>")[0]
+        for token in ('x:Name="PlayButton"', 'x:Name="TimedPlayButton"',
+                      'x:Name="VdivCombo"', 'x:Name="YtButton"', 'x:Name="XyButton"'):
+            if token not in bar_block:
+                problems.append("the transport bar must carry " + token)
+        if lab_xaml.find('x:Name="TransportBar"') > lab_xaml.find('x:Name="ChartScroll"'):
+            problems.append("the transport bar must sit ABOVE the chart scroll")
+
+    # (3) the chart area carries NO interactive elements (ET walk)
+    WPF = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+    XNS = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+    try:
+        root = ET.fromstring(lab_xaml)
+    except ET.ParseError as ex:
+        return ["the lab XAML must stay well-formed (the well-formed check "
+                "reports details): %s" % ex]
+    preview_area = None
+    for el in root.iter():
+        if el.get(XNS + "Name") == "PreviewArea":
+            preview_area = el
+            break
+    if preview_area is None:
+        problems.append("the PreviewArea grid must exist")
+    else:
+        interactive = {"Button", "TextBox", "ComboBox", "CheckBox",
+                       "RadioButton", "Slider", "ToggleButton", "ListBox"}
+        # walk WITHOUT descending into the collapsible ZoomToolbar (its own
+        # buttons are the sanctioned hideable overlay) — everything else in
+        # the chart area must be passive
+        stack = list(preview_area)
+        while stack:
+            el = stack.pop()
+            tag = el.tag.split("}")[-1] if isinstance(el.tag, str) else ""
+            if tag in interactive:
+                problems.append("an interactive element (" + tag + ") sits in "
+                                "the chart area — the R221 law: controls live "
+                                "above the chart or fold away")
+            if tag != "ZoomToolbar":
+                stack.extend(list(el))
+    # the legend stays a passive chart label (hit-test-free)
+    legend_idx = lab_xaml.find('x:Name="LegendAo1"')
+    if legend_idx < 0 or 'IsHitTestVisible="False"' not in lab_xaml[legend_idx - 400:legend_idx]:
+        problems.append("the legend chips must stay passive (IsHitTestVisible="
+                        "False) — they are chart labels, not controls")
+
+    # (4) app-wide: an overlay toolbar usage may never force itself visible
+    overlay_pattern = re.compile(r"VerticalAlignment=\"Top\"")
+    for path in list(iter_files(os.path.join("OcsFFT_Solution", "src", "OcsFFT.App"),
+                                {".xaml"})):
+        text = read_text(path).decode("utf-8-sig")
+        for m in re.finditer(r"<charting:ZoomToolbar[^>]*", text):
+            usage = text[m.start():m.start() + 400]
+            if overlay_pattern.search(usage) and 'StartCollapsed="False"' in usage:
+                problems.append(
+                    "%s: an ON-CHART zoom toolbar may not force itself visible "
+                    "(StartCollapsed=False is for off-chart rows only)" %
+                    os.path.relpath(path, ROOT))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -4381,6 +4486,7 @@ CHECKS = [
     ("the chart scroll layout + the XY/Lissajous view (R218/SL-3)", check_xy_view_and_chart_scroll_wiring),
     ("channel-B full parity + themed view pair + digital options + output assignment (R219)", check_channel_b_parity_and_r219),
     ("the section separation + the digital section's own play + the full sweep + the perf pass (R220)", check_separation_sweep_and_r220),
+    ("no control elements on the charts — the transport bar + the collapsible zoom toolbar (R221)", check_no_controls_on_charts),
 ]
 
 
