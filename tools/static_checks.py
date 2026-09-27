@@ -3794,7 +3794,11 @@ def check_signal_lab_r214_wiring():
     (AO1/AO2/sum) exist in the XAML and are driven by ShowChannelLegend.
     (4) Charting: SimpleLineChart implements IVerticalPanChart (PanY) and
     the streaming X grid is a reused per-line scratch, not a per-tick
-    allocation."""
+    allocation. R215: the toolbar Y-pan buttons are GONE (ENF's order -
+    the assertion inverted), the TIMED play exists end to end (box + unit
+    + button, StartPlay split, the tick clamped to the exact remaining
+    samples, FinishTimedRun), and the V/div selector (auto + the 1-2-5
+    ladder) pins Y to 8 zero-centred divisions."""
     problems = []
     lab_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                       "SignalLabWindow.xaml")).decode("utf-8-sig")
@@ -3806,9 +3810,11 @@ def check_signal_lab_r214_wiring():
     if 'SetAxisStyle("Time (s)", "Amplitude (V)"' not in lab \
             or "AxisTickStyle.Si, AxisTickStyle.Si" not in lab \
             or "AutoStickyZoom = true" not in lab \
-            or "VerticalPanEnabled = true" not in lab:
+            or "VerticalPanEnabled = true" in lab:
         problems.append("the preview axes must be SI with the unit on the Y "
-                        "title, sticky zoom on, and the Y pan buttons enabled")
+                        "title, sticky zoom on, and NO toolbar Y-pan buttons "
+                        "(R215: ENF ordered them removed - the V/div "
+                        "selector is the vertical control)")
 
     if "UpdateRackLedsFromWords(" not in lab.split("private void OnPlayTick")[1][:2000] \
             or "private void UpdateRackLedsFromWords" not in lab \
@@ -3836,6 +3842,28 @@ def check_signal_lab_r214_wiring():
             or "double[] x = new double[samples.Length];" in chart:
         problems.append("the streaming X grid must be a reused per-line "
                         "scratch (no per-tick allocation)")
+
+    # R215: the timed play (value + unit + button; the tick clamps to the
+    # exact remaining samples and finishes by itself) and the V/div
+    # selector (auto + the 1-2-5 ladder pinning Y to 8 divisions)
+    if 'x:Name="TimedPlayBox"' not in lab_xaml \
+            or 'x:Name="TimedPlayUnit"' not in lab_xaml \
+            or 'x:Name="TimedPlayButton"' not in lab_xaml \
+            or "private void OnPlayTimed" not in lab \
+            or "private void FinishTimedRun" not in lab \
+            or "pointsPerTick = (int)Math.Min(pointsPerTick, _timedRemaining);" not in lab \
+            or "private void StartPlay" not in lab:
+        problems.append("the timed play must exist end to end: box + unit + "
+                        "button, StartPlay split, the tick clamped to the "
+                        "remaining samples, and FinishTimedRun")
+    if 'x:Name="VdivCombo"' not in lab_xaml \
+            or "private void OnVdivChanged" not in lab \
+            or "VdivLadder" not in lab \
+            or lab_xaml.count('/div"') < 15 \
+            or lab.count("SetYRange(-4.0 * vdiv, 4.0 * vdiv)") != 1:
+        problems.append("the V/div selector must exist: auto + the 1-2-5 "
+                        "ladder (1 mV..50 V), pinning Y to 8 zero-centred "
+                        "divisions")
     return problems
 
 
@@ -3903,7 +3931,7 @@ CHECKS = [
     ("a const member is never read through an instance (R196a CS0176)", check_const_via_instance),
     ("a mean-named local is divided before it is compared (R196b)", check_mean_locals_divided),
     ("a null literal is never an out argument (R200a)", check_out_argument_never_null),
-    ("the Signal Lab R214 wiring: SI unit axes + Y pan + LED levels + legend", check_signal_lab_r214_wiring),
+    ("the Signal Lab R214/R215 wiring: SI axes + LED levels + legend + timed play + V/div", check_signal_lab_r214_wiring),
     ("no duplicate member signatures in a type (R214a CS0111)", check_no_duplicate_member_signatures),
 ]
 

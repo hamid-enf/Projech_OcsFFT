@@ -24,6 +24,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting.Views;
 
@@ -118,6 +119,24 @@ namespace Enf.OcsFFT.App.Views
         // instead of allocating per tick — AppendStream copies what it
         // takes, so nothing downstream holds the reference.
         private double[] _sumScratch;
+
+        // R215 (ENF: "play for a duration"): the TIMED run state. The
+        // duration is SIGNAL time — samples = duration x fs — and the last
+        // tick is clamped to the exact remaining count, so the run lands
+        // on the sample, never past it.
+        private bool _timedActive;
+        private long _timedRemaining;
+        private long _timedTotal;
+        private double _timedSeconds;
+
+        /// <summary>The V/div ladder (1-2-5 per decade, 1 mV .. 50 V) —
+        /// the scope's vertical sensitivity rungs. Index 0 of the combo is
+        /// "auto"; ladder[i-1] pairs with combo index i.</summary>
+        private static readonly double[] VdivLadder = new double[]
+        {
+            0.001, 0.002, 0.005, 0.01, 0.02, 0.05,
+            0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0
+        };
         private OutputRack _playRack;              // streams during Play (digital simulation)
         private Border[] _rackLeds;                // per-line live level indicators
         private TextBox[] _rackFreqBoxes;
@@ -141,14 +160,13 @@ namespace Enf.OcsFFT.App.Views
             // BOTH axes in SI now — the Y axis was Plain, which prints
             // sub-mV ticks as bare "0"s, and it carried no unit. The unit
             // rides the title (the R211 constitution: standard units on
-            // every axis), and the ▲▼ buttons give the Y axis an explicit,
-            // obeying control (the toolbar hides them unless the target
-            // implements IVerticalPanChart — SimpleLineChart does, R214).
+            // every axis). R215: the ▲▼ toolbar buttons are GONE (ENF's
+            // call — "they are no use"); the vertical control is the
+            // V/div selector below (PanY stays as chart API, unused here).
             PreviewChart.SetAxisStyle("Time (s)", "Amplitude (V)",
                 AxisTickStyle.Si, AxisTickStyle.Si);
             PreviewChart.AutoStickyZoom = true;
             PreviewZoomBar.Target = PreviewChart;
-            PreviewZoomBar.VerticalPanEnabled = true;
 
 
             // R71: the editor column docks LEFT by default (the scope/FFT panel
@@ -946,7 +964,72 @@ namespace Enf.OcsFFT.App.Views
                 MessageBox.Show(this, error, "Signal invalid", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
+            StartPlay(recipe, false, 0, 0.0);
+        }
 
+        /// <summary>R215 (ENF: "simulate for a duration"): parse the box +
+        /// unit, refuse anything below one sample, and start the timed run.
+        /// The duration is SIGNAL time (samples = duration x fs), not wall
+        /// time — the same rule the record path uses.</summary>
+        private void OnPlayTimed(object sender, RoutedEventArgs e)
+        {
+            if (_playing)
+            {
+                StopPlay();
+                return;
+            }
+
+            string error;
+            SignalRecipe recipe = BuildRecipe(out error);
+            if (error == null) error = recipe.Validate();
+            if (error != null)
+            {
+                MessageBox.Show(this, error, "Signal invalid", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            double value;
+            if (!double.TryParse(TimedPlayBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value) || value <= 0)
+            {
+                MessageBox.Show(this,
+                    "The timed play needs a positive duration (e.g. 10 ms).",
+                    "Timed play", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            double seconds = value * TimedUnitMultiplier();
+            long samples = (long)Math.Round(seconds * recipe.SampleRateHz,
+                MidpointRounding.AwayFromZero);
+            if (samples < 1)
+            {
+                MessageBox.Show(this,
+                    "At " + Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) +
+                    " S/s the smallest playable duration is one sample = " +
+                    EngineeringFormat.Format(1.0 / recipe.SampleRateHz, "s") +
+                    " — the entered duration is below it.",
+                    "Timed play", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            StartPlay(recipe, true, samples, seconds);
+        }
+
+        private double TimedUnitMultiplier()
+        {
+            switch (TimedPlayUnit.SelectedIndex)
+            {
+                case 0: return 1.0;        // s
+                case 2: return 1e-6;       // µs
+                case 3: return 1e-9;       // ns
+                default: return 1e-3;      // ms
+            }
+        }
+
+        private void StartPlay(SignalRecipe recipe, bool timed, long timedSamples, double timedSeconds)
+        {
+            _timedActive = timed;
+            _timedRemaining = timedSamples;
+            _timedTotal = timedSamples;
+            _timedSeconds = timedSeconds;
             try
             {
                 _playSource = SignalFactory.Create(recipe);
@@ -974,7 +1057,10 @@ namespace Enf.OcsFFT.App.Views
                 }
                 RackStatus.Text = "16-line rack streaming @ " +
                     Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) +
-                    " Hz - the words the output latch will carry.";
+                    " Hz - the words the output latch will carry." +
+                    (timed ? " Timed run: " + EngineeringFormat.Format(timedSeconds, "s") +
+                        " = " + Format.Points((int)Math.Min(int.MaxValue, timedSamples)) +
+                        " samples." : "");
 
                 _previewShows = null;
                 PreviewChart.ClearMarkers();
@@ -982,6 +1068,7 @@ namespace Enf.OcsFFT.App.Views
                 _playTimer.Start();
                 _playing = true;
                 PlayButton.Content = "Stop";
+                TimedPlayButton.IsEnabled = false;
             }
             catch (Exception ex)
             {
@@ -993,6 +1080,17 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_playing) return;
             int pointsPerTick = 2048;
+            if (_timedActive)
+            {
+                // R215: the timed run — clamp the last tick to the exact
+                // remaining sample count so the run LANDS ON THE SAMPLE.
+                if (_timedRemaining <= 0)
+                {
+                    FinishTimedRun();
+                    return;
+                }
+                pointsPerTick = (int)Math.Min(pointsPerTick, _timedRemaining);
+            }
 
             // R212 (SL-1): the rack streams beside the analog channels —
             // bounded (16 lines). R214: the LEDs show the MEASURED level
@@ -1025,26 +1123,74 @@ namespace Enf.OcsFFT.App.Views
                     }
                     PreviewChart.AppendStream(2, summed, _playPair.SampleRateHz);
                 }
+                if (_timedActive)
+                {
+                    // after the sum too — the finishing tick must not lose
+                    // its A+B samples (all three lines stay consistent)
+                    _timedRemaining -= both[0].Length;
+                    if (_timedRemaining <= 0)
+                    {
+                        FinishTimedRun();
+                        return;
+                    }
+                }
                 return;
             }
             if (_playSource == null) return;
             double[] chunk = _playSource.Generate(pointsPerTick);
             if (chunk.Length == 0)
             {
+                // a finite source (arb table, sequence) ended before the
+                // timed duration elapsed — honest stop, not a fake finish
+                if (_timedActive)
+                {
+                    long done = _timedTotal - _timedRemaining;
+                    UpdateStatus("source exhausted after " +
+                        Format.Points((int)Math.Min(int.MaxValue, done)) +
+                        " of " + Format.Points((int)Math.Min(int.MaxValue, _timedTotal)) +
+                        " samples - before the timed duration.");
+                }
                 StopPlay();
                 return;
             }
             PreviewChart.AppendStream(0, chunk, _playSource.SampleRateHz);
             ShowChannelLegend(true, false, false);
+            if (_timedActive)
+            {
+                _timedRemaining -= chunk.Length;
+                if (_timedRemaining <= 0)
+                {
+                    FinishTimedRun();
+                }
+            }
+        }
+
+        /// <summary>R215: the timed run reached its exact sample count —
+        /// stop and say so (duration in engineering units + samples).</summary>
+        private void FinishTimedRun()
+        {
+            double seconds = _timedSeconds;
+            long total = _timedTotal;
+            double fs = 0;
+            if (_playSource != null) fs = _playSource.SampleRateHz;
+            else if (_playPair != null) fs = _playPair.SampleRateHz;
+            StopPlay();
+            UpdateStatus("timed run finished - " + EngineeringFormat.Format(seconds, "s") +
+                " = " + Format.Points((int)Math.Min(int.MaxValue, total)) + " samples" +
+                (fs > 0 ? " @ " + Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s" : "") +
+                " - the chart holds the trailing window.");
         }
 
         private void StopPlay()
         {
             _playTimer.Stop();
             _playing = false;
+            _timedActive = false;
+            _timedRemaining = 0;
             _playSource = null;
             _playPair = null;
             _playRack = null;
+            if (TimedPlayButton != null) TimedPlayButton.IsEnabled = true;
             if (RackStatus != null)
             {
                 RackStatus.Text = "rack stopped - the LEDs show the configured levels.";
@@ -1920,6 +2066,27 @@ namespace Enf.OcsFFT.App.Views
             }
             error = null;
             return true;
+        }
+
+        /// <summary>R215 (ENF: "a V/div selector — shrink/grow the amplitude
+        /// scale for different signals"): the scope-style vertical
+        /// sensitivity. 'auto' = fit the data (the old behaviour); a rung
+        /// pins the Y axis to 8 divisions, zero-centred, and it STICKS
+        /// (Y auto-range off — the zoom/pan rules are unchanged). Both
+        /// analog traces share the scale (the coupled-vertical v1; the
+        /// axis title carries the unit).</summary>
+        private void OnVdivChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (PreviewChart == null) return;   // during InitializeComponent
+            int index = VdivCombo.SelectedIndex;
+            if (index <= 0)
+            {
+                PreviewChart.SetAxisAutoRange(true, true);
+                return;
+            }
+            double vdiv = VdivLadder[index - 1];
+            PreviewChart.SetAxisAutoRange(true, false);
+            PreviewChart.SetYRange(-4.0 * vdiv, 4.0 * vdiv);
         }
 
         /// <summary>R214 (ENF's machine feedback — "no separation between

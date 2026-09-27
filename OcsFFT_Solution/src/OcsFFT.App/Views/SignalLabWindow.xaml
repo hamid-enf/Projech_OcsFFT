@@ -769,12 +769,58 @@
                 <!-- Stage 7.0: easy zoom + fit on every chart. -->
                 <charting:ZoomToolbar x:Name="PreviewZoomBar" HorizontalAlignment="Right"
                                       VerticalAlignment="Top" Margin="0,8,8,0" />
-                <!-- R76: the command strip overlays the chart (top-left). -->
+                <!-- R76: the command strip overlays the chart (top-left).
+                     R215 (ENF: "play for a duration"): the TIMED play — the
+                     simulation runs EXACTLY the entered duration (in signal
+                     time: samples = duration x fs), then stops by itself. -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top"
                             Margin="8,8,0,0">
                     <Button Content="Preview" MinWidth="92" Click="OnPreview" />
                     <Button x:Name="PlayButton" Content="Play" MinWidth="80" Margin="8,0,0,0" Click="OnPlay" />
                     <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClearChart" />
+                    <TextBlock Text="Timed:" VerticalAlignment="Center" Margin="14,0,5,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBox x:Name="TimedPlayBox" Width="52" Text="1"
+                             ToolTip="The duration to simulate, with its unit (signal time — samples = duration x sample rate)." />
+                    <ComboBox x:Name="TimedPlayUnit" Width="54" Margin="4,0,0,0"
+                              ToolTip="The duration's time unit.">
+                        <ComboBoxItem Content="s" />
+                        <ComboBoxItem Content="ms" IsSelected="True" />
+                        <ComboBoxItem Content="µs" />
+                        <ComboBoxItem Content="ns" />
+                    </ComboBox>
+                    <Button x:Name="TimedPlayButton" Content="Play for" MinWidth="74" Margin="6,0,0,0"
+                            Click="OnPlayTimed"
+                            ToolTip="Start the simulation and stop it automatically after the entered duration of SIGNAL time (the last tick is clamped to the exact sample count, so the run lands on the sample). Play = endless, as before." />
+                </StackPanel>
+                <!-- R215 (ENF: "a V/div selector — shrink/grow the amplitude
+                     scale"): the scope-style vertical sensitivity. 'auto' fits
+                     the data (the old behaviour); a rung pins the Y axis to 8
+                     divisions, zero-centred, and it STICKS (zoom/pan rules
+                     unchanged). -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="0,48,8,0">
+                    <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="0,0,5,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="VdivCombo" Width="86" SelectionChanged="OnVdivChanged"
+                              ToolTip="The manual vertical scale — 8 divisions, zero-centred (the scope's V/div). 'auto' fits the data again.">
+                        <ComboBoxItem Content="auto" IsSelected="True" />
+                        <ComboBoxItem Content="1 mV/div" />
+                        <ComboBoxItem Content="2 mV/div" />
+                        <ComboBoxItem Content="5 mV/div" />
+                        <ComboBoxItem Content="10 mV/div" />
+                        <ComboBoxItem Content="20 mV/div" />
+                        <ComboBoxItem Content="50 mV/div" />
+                        <ComboBoxItem Content="100 mV/div" />
+                        <ComboBoxItem Content="200 mV/div" />
+                        <ComboBoxItem Content="500 mV/div" />
+                        <ComboBoxItem Content="1 V/div" />
+                        <ComboBoxItem Content="2 V/div" />
+                        <ComboBoxItem Content="5 V/div" />
+                        <ComboBoxItem Content="10 V/div" />
+                        <ComboBoxItem Content="20 V/div" />
+                        <ComboBoxItem Content="50 V/div" />
+                    </ComboBox>
                 </StackPanel>
                 <!-- R214 (ENF's machine feedback): the channel legend — the
                      trace colours name themselves. AO1 orange / AO2 cyan /

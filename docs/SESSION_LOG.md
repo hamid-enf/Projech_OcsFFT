@@ -3734,6 +3734,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.337 — 2026-09-27 — "master green — the timed play and the V/div"
+
+**ENF's machine: BOTH runs green — targeted 324/0 (15/151) and MASTER 2395/0.** The first master timing table (the perf evidence base, recorded in ROADMAP): Hardening/error-proofing 10152 ms · Rub & Buzz 3113 · stepped-distortion 1765 · script host 1573 · Morlet scalogram 1545. His approvals: the digitals visible in the output, the two-channel preview good.
+
+**Three orders → R215:** (1) **the timed play** — «چقدت شبیه‌سازی بشه»: Play for [value][s/ms/µs/ns] — SIGNAL time (samples = duration × fs, the record path's rule), the last tick clamped to the exact remaining count (lands on the sample; the finishing tick's sum appended first), FinishTimedRun's honest status, "source exhausted after N of M" for finite sources, below-one-sample = loud refusal naming the 1/fs minimum ("20.83 µs"); OnPlay split into StartPlay(recipe, timed, samples, seconds). (2) **the V/div selector** — what he actually meant: the scope's vertical sensitivity (auto + 1-2-5 ladder 1 mV..50 V per div, 8 zero-centred divisions, sticks; coupled-vertical v1). (3) **the ▲▼ buttons removed** («به درد نمی‌خوره») — pinned INVERTED in check #63 so they stay out; PanY remains as chart API.
+
+**Perf note (the standing law):** UpdateNavRegion audited — already signature-cached with zero idle invalidation (R68; nothing to do); the timed clamp reduces work; no new per-tick allocations. **The battery caught its own author:** check #63's V/div assertion counted `/div>` but the XAML writes `/div"` — fixed, 64/64.
+
+**Next session should**
+1. ENF: pull → rebuild → the 13-row card (rows 5, 12, 13 are the R215 proofs).
+2. SL-2 — speaker playback (per-channel checkbox, in-box audio, no NuGet).
+3. Perf wave 2 with the new evidence: the scope's `_deepBuffer` O(n) shift → ring buffer; the math-channel per-tick dictionary.
+
+---
+
 ## Session 3.336 — 2026-09-27 — "build catch #31: the dead PanY — and the guard that makes it the last"
 
 **ENF's rebuild failed: CS0111 — SimpleLineChart already defines 'PanY'** (plus 21 cascading MC3074 "tag does not exist" errors — Charting didn't build, so every App XAML reference to it failed; ONE real error, one root). The R214 surgery added a PanY without seeing that a COMPLETE, UN-WIRED PanY had lived in the file since the R66 nav wave (the class never declared IVerticalPanChart, so the toolbar Y buttons never appeared — dead code). The greps looked for `PanVertical`, never for `PanY` — the exact anchor-verification failure the memory rules warn about, now paid for.
