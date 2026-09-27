@@ -5392,6 +5392,71 @@ def check_r230_h7_clock_truth():
     return problems
 
 
+def check_r231_point_on_point():
+    """R231 — POINT ON POINT, THE TRUTH ABOUT THE WRAP (ENF: «چرا وقتی
+    دکمه snap رو میزنم نقطه با نقطه برابر نیست؟ از 256 تا 1024×16
+    دستو باز گذاشتم بازم نمی‌تونی نقطه پایان رو با نقطه شروع
+    هماهنگ کنی!»). THE MATHEMATICAL FACT (simulated, mirror_r231 9/9):
+    a perfect loop ENDS ONE NATURAL STEP BELOW ITS START — the wrap
+    itself supplies the step, so the pin's staircase stays uniform and
+    the loop replays the SAME samples bit-exactly (max deviation
+    3.3e-14 over 4 loops). Forcing end == start is worse than a
+    duplicate: the start value plays TWICE (a one-sample hold) AND the
+    loop stretches to S+1, folding the frequency to K·fs/(S+1) =
+    996.54 Hz for the 1 kHz cut (−3,460 ppm). WHAT WAS ACTUALLY BROKEN:
+    THE CHART never drew the wrap — the trace stopped one step short
+    and LOOKED unmatched. Pins: (1) the render DRAWS the closure
+    (display-only: one appended display point = the first sample; the
+    authored table is never touched); (2) the seam readout's seamless
+    story; (3) the SNAP hint's point-on-point note (the step in volts,
+    the folded frequency, the double-play warning); (4) the goldens;
+    (5) the Python twin mirror_r231.py."""
+    problems = []
+    arb_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+
+    # (1) the wrap is drawn (display-only)
+    for token in ("var drawn = new double[effective.Length + 1];",
+                  "drawn[effective.Length] = effective[0];",
+                  "chart.SetLineData(0, drawn,"):
+        if token not in arb_cs:
+            problems.append("the render must draw the wrap (display-only) — '" + token + "'")
+
+    # (2) the seam readout's story
+    for token in ("perfect loop (N=", "the end sits one natural step below the start"):
+        if token not in arb_cs:
+            problems.append("the seam readout must tell the wrap law — '" + token + "'")
+
+    # (3) the SNAP hint's point-on-point note
+    for token in ("POINT ON POINT: the end sample sits one natural step",
+                  "BY DESIGN: the wrap itself",
+                  "value TWICE and stretch the loop to",
+                  "folding the frequency to",
+                  "the trace LANDS on the start point"):
+        if token not in arb_cs:
+            problems.append("the SNAP hint must carry the point-on-point truth — '" + token + "'")
+
+    # (4) the goldens
+    for token in ("point on point: the cut's loop replays the SAME samples bit-exactly",
+                  "point on point: forcing end == start is NOT perfection"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+
+    # (5) the Python twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r231.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r231.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def display_closure", "def closed_table", "996.5398",
+                      "one natural step"):
+            if token not in mirror:
+                problems.append("mirror_r231 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -5470,6 +5535,7 @@ CHECKS = [
     ("R228 equilibrium closure + the full-page charts", check_r228_closure_and_pages),
     ("R229 the first-return cut (free the length; the exactness lives in the clock)", check_r229_first_return_cut),
     ("R230 the H7 clock truth (the integer clock law; the editor tells the pin's whole truth)", check_r230_h7_clock_truth),
+    ("R231 point on point (the wrap is drawn; the end-step truth is told)", check_r231_point_on_point),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

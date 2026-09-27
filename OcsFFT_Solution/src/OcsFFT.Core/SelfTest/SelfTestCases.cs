@@ -1331,6 +1331,35 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(DacClock.ZohGain(48000.0, 48000.0)) <= 1e-12,
                 "H7 clock truth: the pin is a zero-order-hold staircase — the 1 kHz fundamental at fs = 48 kHz comes out ×0.999286 (−6.2 mdB) and nulls exactly at fs (the images live at n·fs ± f)");
 
+            // --- R231: POINT ON POINT — the wrap's truth (ENF: «چرا وقتی
+            //     snap رو میزنم نقطه با نقطه برابر نیست؟»). The perfect
+            //     loop ends ONE NATURAL STEP below its start: the wrap
+            //     supplies the step, the pin replays the SAME samples
+            //     forever. Forcing end == start plays the start value
+            //     TWICE and stretches the loop (the frequency folds).
+            //     Simulated first (mirror_r231.py, 9/9).
+            var pcTrue = new double[4 * 288];
+            for (int ci = 0; ci < pcTrue.Length; ci++) pcTrue[ci] = Math.Sin(2.0 * Math.PI * 1000 * ci / 48000);
+            double[] pcCut = LoopSeam.CutToFirstReturn(pcTrue, 256, 1152, out frRep);
+            double pcWorst = 0;
+            if (pcCut != null) for (int ci = 0; ci < pcTrue.Length; ci++)
+            {
+                double pcErr = Math.Abs(pcCut[ci % pcCut.Length] - pcTrue[ci]);
+                if (pcErr > pcWorst) pcWorst = pcErr;
+            }
+            double pcStep = pcCut != null && pcCut.Length >= 2 ? pcCut[1] - pcCut[0] : 1;
+            SelfTest.Check(pcCut != null && pcCut.Length == 288 && pcWorst <= 3.3e-14
+                && Math.Abs((pcCut[0] - pcCut[287]) - pcStep) <= 1e-14,
+                "point on point: the cut's loop replays the SAME samples bit-exactly (max deviation 3.3e-14 over 4 loops) — the end sits ONE natural step below the start and the WRAP supplies it (a uniform staircase, forever)");
+            var pcClosed = new double[289];
+            for (int ci = 0; ci < 288; ci++) pcClosed[ci] = pcCut[ci];
+            pcClosed[288] = pcCut[0];
+            double pcFold = 6 * 48000.0 / 289;
+            SelfTest.Check(pcClosed[287] == pcClosed[288] && pcClosed[288] == 0.0
+                && Math.Abs(pcTrue[289] - 0.130526) < 1e-4
+                && Math.Abs(pcFold - 996.5398) < 1e-3 && (pcFold - 1000.0) / 1000.0 * 1e6 < -3400,
+                "point on point: forcing end == start is NOT perfection — the start value plays TWICE (a one-sample hold: the true next sample is +130.5 mV) and the loop stretches to 289, folding the frequency to 996.54 Hz (−3,460 ppm)");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);

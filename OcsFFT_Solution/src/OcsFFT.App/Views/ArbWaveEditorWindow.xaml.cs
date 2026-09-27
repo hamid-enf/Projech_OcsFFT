@@ -769,7 +769,8 @@ namespace Enf.OcsFFT.App.Views
             if (effective == null) return "no table yet";
             double rho = LoopSeam.SeamRatio(effective);
             return "ρ=" + FormatRho(rho) + (LoopSeam.IsSeamless(effective)
-                ? " ✓ seamless (N=" + effective.Length.ToString("N0", CultureInfo.InvariantCulture) + ")"
+                ? " ✓ perfect loop (N=" + effective.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + "; the end sits one natural step below the start — the wrap supplies it)"
                 : " ✗ FAILS — SNAP or crossfade");
         }
 
@@ -824,6 +825,20 @@ namespace Enf.OcsFFT.App.Views
                 + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + ", K=" + fr.Cycles + ")";
             RenderAll();
             double fLoop = Active.Fs > 0 ? fr.Cycles * Active.Fs / fr.CutLength : 0;
+            // R231: THE POINT-ON-POINT TRUTH — why the end SAMPLE is one step
+            // below the start, and why forcing it onto the start is worse.
+            double frStep = cut.Length >= 2 ? cut[1] - cut[0] : 0;
+            double fFolded = Active.Fs > 0 ? fr.Cycles * Active.Fs / (fr.CutLength + 1.0) : 0;
+            string pointNote = " POINT ON POINT: the end sample sits one natural step ("
+                + EngineeringFormat.Format(frStep, "V") + ") below the start — BY DESIGN: the wrap itself "
+                + "supplies that step, so the pin's staircase stays perfectly uniform (the loop replays the "
+                + "SAME samples forever — bit-exact). Forcing the end ONTO the start would play the start "
+                + "value TWICE and stretch the loop to "
+                + (fr.CutLength + 1).ToString("N0", CultureInfo.InvariantCulture) + " points"
+                + (fFolded > 0
+                    ? ", folding the frequency to " + fFolded.ToString("0.###", CultureInfo.InvariantCulture) + " Hz"
+                    : "")
+                + ". The chart draws the wrap — the trace LANDS on the start point.";
             string story = "Cut channel " + (_editingB ? "B" : "A") + " at the FIRST RETURN: "
                 + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " points kept ("
                 + fr.Cycles + " whole cycles), "
@@ -855,7 +870,7 @@ namespace Enf.OcsFFT.App.Views
                     + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + fr.Cycles
                     + " (the timer math — the data stays untouched), or crossfade the residual away.";
             }
-            HintText.Text = story;
+            HintText.Text = story + pointNote;
         }
 
         private void OnSeamCrossfade(object sender, RoutedEventArgs e)
@@ -1295,7 +1310,13 @@ namespace Enf.OcsFFT.App.Views
                 readout.Text = label + ": no table yet";
                 return;
             }
-            chart.SetLineData(0, effective, ch.Fs, _profile.ScopeMaxPointsPerRender);
+            // R231: THE WRAP IS DRAWN — the loop's next sample IS the first
+            // one; one display point closes the trace ON its start (point on
+            // point). DISPLAY-ONLY: the authored table is never touched.
+            var drawn = new double[effective.Length + 1];
+            Array.Copy(effective, drawn, effective.Length);
+            drawn[effective.Length] = effective[0];
+            chart.SetLineData(0, drawn, ch.Fs, _profile.ScopeMaxPointsPerRender);
             // re-apply the rungs (SetLineData re-ranges)
             if (vdivCombo.SelectedIndex > 0) ApplyVdiv(vdivCombo, chart);
             if (sdivCombo.SelectedIndex > 0) ApplySdiv(sdivCombo, chart, effective.Length / ch.Fs);

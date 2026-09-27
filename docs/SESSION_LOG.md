@@ -3748,6 +3748,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.357 — 2026-09-28 — "point on point"
+
+**ENF (angry):** why, when I press SNAP, is the end point not equal to the start point? "I gave you the freedom from 256 to 16384 and you still can't match the end with the start!"
+
+**The investigation (mirror_r231, written before any C#):** his eye was right — the trace visibly stopped one step short of the start. But the FIX he asked for (end == start) is mathematically the one thing a perfect loop must NOT do: the loop plays ..., x[S-1], x[0], ... — the wrap SUPPLIES the step, so the end must sit exactly one natural step below the start (x[0]−x[S−1] == x[1]−x[0]; uniform staircase; the played stream equals the true signal to 3.3e-14). Forcing end == start (the closed-table convention) costs TWICE: the start value plays twice (a one-sample hold — the true next sample is +130.5 mV for his 1 kHz sine) AND the loop stretches to S+1=289, folding the frequency to 6×48000/289 = 996.54 Hz — −3,460 ppm. My first mirror draft had the wrong numbers (I compared a 289-loop against an unstretched reference — a 24% "error" that was really phase drift); the simulation exposed it and the pins were rewritten with the honest tolerances (5.7e-15 step agreement, 3.3e-14 playback, −3460.2 ppm fold).
+
+**What was actually broken: the CHART never drew the wrap.** The fix is display-only: RenderChannel appends one display point — the first sample — so the trace LANDS ON the start (point on point, exactly what he wanted to see, and it is the truth: that IS the pin's next value). The authored table is never touched. DescribeSeam's seamless story and the SNAP hint now say the law in words with the numbers (the step in volts, the double-play warning, the folded frequency, "the trace LANDS on the start point").
+
+**Battery:** mirror_r231 **9/9** · static **81/81** (#81 probe-tested: pointing the wrap at the last sample FAILS) · struct 270 · +2 goldens → expected master **2543/0**. Manual card rows 119-123.
+
+**Next session should**
+1. ENF's machine: the pending runs R224 → R225 → R226 → R227 → R228 → R229 → R230 → R231 (2543/0) + the card rows 48-123 — the full review pack, eight rounds.
+
+---
+
 ## Session 3.356 — 2026-09-28 — "the pin's whole truth"
 
 **ENF:** generate a DAC signal at the output — arbitrary shape, CONTINUOUS and with an EXACT frequency; what we get here must be what we see on the hardware (one cycle is enough to verify — the goal is not staring at cycles). No rules imposed — my method. First RESEARCH the DAC, its rules, and signal continuity, then work. The chip: STM32H743IIT6.
