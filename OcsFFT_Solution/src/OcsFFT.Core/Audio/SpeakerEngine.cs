@@ -65,7 +65,7 @@ namespace Enf.OcsFFT.Core.Audio
         private const int FirTaps = 641;
         private const int FirDelay = (FirTaps - 1) / 2;
 
-        private readonly int _sourceRate;
+        private readonly double _sourceRate;
         private readonly bool _routeA;
         private readonly bool _routeB;
         private readonly double _ratio;      // device frames per source sample
@@ -100,13 +100,13 @@ namespace Enf.OcsFFT.Core.Audio
         /// <summary>Build the engine for one stream. The level is a
         /// multiplier (1.0 = 100 %; the UI's percent / 100) and may be
         /// changed live mid-stream (it applies to subsequent writes).</summary>
-        public SpeakerEngine(int sourceRateHz, bool routeA, bool routeB,
+        public SpeakerEngine(double sourceRateHz, bool routeA, bool routeB,
             double level, int ringFrames)
         {
             if (sourceRateHz <= 0)
             {
                 throw new ArgumentException("The source sample rate must be positive, got " +
-                    sourceRateHz.ToString(CultureInfo.InvariantCulture) + ".");
+                    sourceRateHz.ToString("0.###", CultureInfo.InvariantCulture) + ".");
             }
             if (sourceRateHz > MaxSourceRateHz)
             {
@@ -161,7 +161,7 @@ namespace Enf.OcsFFT.Core.Audio
         public long Overruns { get { lock (_gate) { return _overruns; } } }
 
         /// <summary>The source stream's sample rate.</summary>
-        public int SourceRateHz { get { return _sourceRate; } }
+        public double SourceRateHz { get { return _sourceRate; } }
 
         /// <summary>The live level multiplier (0..4). UI-thread property:
         /// applied at WRITE time, so a mid-stream change lands on the

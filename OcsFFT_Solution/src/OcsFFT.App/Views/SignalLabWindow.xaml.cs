@@ -1116,7 +1116,8 @@ namespace Enf.OcsFFT.App.Views
                         SpeakerStatus.Text = "speaker streaming - " +
                             (routeA ? "AO1→left " : "") +
                             (routeB ? "AO2→right " : "") +
-                            "@ " + Format.Points(recipe.SampleRateHz) + " S/s" +
+                            "@ " + Format.Points((int)Math.Min(int.MaxValue,
+                                recipe.SampleRateHz)) + " S/s" +
                             (recipe.SampleRateHz != SpeakerEngine.DeviceRateHz
                                 ? " (resampled to " + Format.Points(SpeakerEngine.DeviceRateHz) + " S/s)"
                                 : "") + ".";

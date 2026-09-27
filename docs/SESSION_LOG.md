@@ -3734,6 +3734,17 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.340 — 2026-09-27 — "build catch #33: the double rate into the int door"
+
+**ENF's build: two CS1503s in the speaker wiring.** (1) `new SpeakerEngine(recipe.SampleRateHz, …)` — the ctor took `int` but the recipe's rate is `double`; the honest fix is the ENGINE taking `double` (the rate box is free-form; no truncation), the property with it. (2) `Format.Points(recipe.SampleRateHz)` — `Points(int)` demands the house cast idiom `(int)Math.Min(int.MaxValue, …)` that every other call site already uses. Both fixed; the test literals widen to double silently, nothing else moved. **Lesson recorded: `Format.Points` is int-only — the cast idiom is not optional.** Battery after: static 65/65 · mirror 17/17 · struct 261.
+
+**Next session should**
+1. ENF: pull → rebuild → the 18-row card (rows 12-16 = the speaker's audible proofs).
+2. SL-3 — the XY/Lissajous view.
+3. Perf wave 2 — evidence first.
+
+---
+
 ## Session 3.339 — 2026-09-27 — "the speaker sings — SL-2 delivered"
 
 **ENF: "اکی بریم ادامه" with a clean debug log (exit 0, no exceptions)** — SL-1 stands; the queue moves to SL-2, the constitution's named feature: the per-channel speaker playback.
