@@ -32,10 +32,19 @@ using SciChart.Charting.Visuals.RenderableSeries;
 
 namespace Enf.OcsFFT.Charting.Views
 {
-    public partial class SimpleLineChart : UserControl, IZoomableChart
+    public partial class SimpleLineChart : UserControl, IZoomableChart, IVerticalPanChart
     {
         private readonly FastLineRenderableSeries[] _lines;
         private readonly long[] _streamPosition;
+
+        // R214 (perf wave 1): the streaming X grid, reused per line. Every
+        // tick used to allocate a fresh double[count]; at scope/lab tick
+        // rates that is a steady MB/s of pure garbage. Safe because (a) all
+        // AppendStream callers run on the UI thread (the windows stream
+        // from DispatcherTimer ticks), (b) XyDataSeries.Append COPIES into
+        // its FIFO, and (c) the mirror/overview path takes scalars, never
+        // the array. Grown on demand; never shrunk (one buffer per line).
+        private readonly double[][] _streamScratchX = new double[LineCount][];
         private bool _streaming;
 
         /// <summary>
@@ -240,7 +249,12 @@ namespace Enf.OcsFFT.Charting.Views
 
             double t0 = _streamPosition[line] / sampleRateHz;
             double dt = 1.0 / sampleRateHz;
-            double[] x = new double[samples.Length];
+            double[] x = _streamScratchX[line];
+            if (x == null || x.Length < samples.Length)
+            {
+                x = new double[samples.Length];
+                _streamScratchX[line] = x;
+            }
             for (int i = 0; i < samples.Length; i++)
             {
                 x[i] = t0 + i * dt;
@@ -850,6 +864,22 @@ namespace Enf.OcsFFT.Charting.Views
             _navX.ViewFromAxis(a, b);
             _navX.Pan(fractionOfWidth);
             PushXRange(_navX.Offset, _navX.WindowMax);
+            RaiseUserViewChanged();
+        }
+
+        /// <summary>R214 (ENF: "a control for the Y axis"): pan the
+        /// vertical view by a fraction of the window height (+ = up).
+        /// Panning takes the view — Y auto-range goes OFF (the sticky-zoom
+        /// rule), so the axis obeys the user instead of springing back;
+        /// "fit" hands the view to the data again.</summary>
+        public void PanY(double fractionOfHeight)
+        {
+            double min, max;
+            if (!TryGetVisibleYRange(out min, out max)) return;
+            SetAxisAutoRange(((NumericAxis)Chart.XAxis).AutoRange == AutoRange.Always, false);
+            double shift = (max - min) * fractionOfHeight;
+            ((NumericAxis)Chart.YAxis).VisibleRange =
+                new SciChart.Data.Model.DoubleRange(min + shift, max + shift);
             RaiseUserViewChanged();
         }
 

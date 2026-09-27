@@ -776,6 +776,28 @@
                     <Button x:Name="PlayButton" Content="Play" MinWidth="80" Margin="8,0,0,0" Click="OnPlay" />
                     <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClearChart" />
                 </StackPanel>
+                <!-- R214 (ENF's machine feedback): the channel legend — the
+                     trace colours name themselves. AO1 orange / AO2 cyan /
+                     the sum green, exactly the colours SimpleLineChart
+                     draws; a chip is visible only while its line has data. -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            Margin="8,46,0,0" IsHitTestVisible="False">
+                    <Border x:Name="LegendAo1" CornerRadius="2" Padding="7,1" Margin="0,0,6,0"
+                            Background="#29FF7A00" BorderBrush="#FFFF7A00" BorderThickness="1"
+                            Visibility="Collapsed">
+                        <TextBlock Text="AO1" FontSize="11" FontWeight="SemiBold" Foreground="#FFFF7A00" />
+                    </Border>
+                    <Border x:Name="LegendAo2" CornerRadius="2" Padding="7,1" Margin="0,0,6,0"
+                            Background="#2900C8D8" BorderBrush="#FF00C8D8" BorderThickness="1"
+                            Visibility="Collapsed">
+                        <TextBlock Text="AO2" FontSize="11" FontWeight="SemiBold" Foreground="#FF00C8D8" />
+                    </Border>
+                    <Border x:Name="LegendSum" CornerRadius="2" Padding="7,1"
+                            Background="#297AC820" BorderBrush="#FF7AC820" BorderThickness="1"
+                            Visibility="Collapsed">
+                        <TextBlock Text="AO1+AO2" FontSize="11" FontWeight="SemiBold" Foreground="#FF7AC820" />
+                    </Border>
+                </StackPanel>
             </Grid>
 
             <StackPanel Grid.Row="1" Margin="0,8,0,0">

@@ -71,6 +71,53 @@ namespace Enf.OcsFFT.App.Views
         private bool _playing;
         // R212 (SL-1): the 16-line digital output rack (latch / PWM per line).
         private readonly OutputLineConfig[] _rackConfigs = OutputRack.DefaultConfigs();
+
+        // R214 (ENF's machine feedback — "the digital LEDs don't respond"):
+        // the LED now answers at every stage. IDLE shows the CONFIGURED
+        // level (latch state / PWM duty) the moment a knob changes;
+        // STREAMING shows the MEASURED level of the tick's words — a
+        // duty-weighted glow, immune to the last-word aliasing that made
+        // fast PWM lines look dead. The brushes are quantised to 17 steps
+        // and frozen once; the last-step cache keeps unchanged LEDs out of
+        // the WPF property system entirely (perf wave 1).
+        private int[] _rackHighCounts = new int[0];
+        private int[] _rackLedLastStep = new int[0];
+        private static readonly Brush[] RackLevelBrushes = BuildRackLevelBrushes();
+
+        /// <summary>The LED's always-visible ring (frozen once).</summary>
+        private static readonly Brush RackLedRingBrush = MakeFrozenBrush(0x6A, 0x6A, 0x75);
+
+        private static Brush MakeFrozenBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>The LED level ramp, dark → full green, 17 frozen steps.
+        /// A fresh brush per LED per tick was avoidable garbage; one step of
+        /// 1/16 is far below what a 12 px LED can express anyway.</summary>
+        private static Brush[] BuildRackLevelBrushes()
+        {
+            var brushes = new Brush[17];
+            brushes[0] = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x3A));
+            brushes[0].Freeze();
+            for (int step = 1; step <= 16; step++)
+            {
+                byte r = (byte)(0x24 + (0x50 - 0x24) * step / 16);
+                byte g = (byte)(0x50 + (0xE8 - 0x50) * step / 16);
+                byte b = (byte)(0x28 + (0x40 - 0x28) * step / 16);
+                var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+                brush.Freeze();
+                brushes[step] = brush;
+            }
+            return brushes;
+        }
+
+        // R214 (perf wave 1): the play loop's sum reuses one scratch buffer
+        // instead of allocating per tick — AppendStream copies what it
+        // takes, so nothing downstream holds the reference.
+        private double[] _sumScratch;
         private OutputRack _playRack;              // streams during Play (digital simulation)
         private Border[] _rackLeds;                // per-line live level indicators
         private TextBox[] _rackFreqBoxes;
@@ -89,19 +136,27 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
 
-            // R199 (wave 2): titled axes + SI ticks
-            PreviewChart.SetAxisStyle("Time (s)", "Amplitude",
-                AxisTickStyle.Si, AxisTickStyle.Plain);
+            // R199 (wave 2): titled axes + SI ticks. R214 (ENF's machine
+            // feedback — "the Y axis grows big, nothing is legible in it"):
+            // BOTH axes in SI now — the Y axis was Plain, which prints
+            // sub-mV ticks as bare "0"s, and it carried no unit. The unit
+            // rides the title (the R211 constitution: standard units on
+            // every axis), and the ▲▼ buttons give the Y axis an explicit,
+            // obeying control (the toolbar hides them unless the target
+            // implements IVerticalPanChart — SimpleLineChart does, R214).
+            PreviewChart.SetAxisStyle("Time (s)", "Amplitude (V)",
+                AxisTickStyle.Si, AxisTickStyle.Si);
             PreviewChart.AutoStickyZoom = true;
             PreviewZoomBar.Target = PreviewChart;
+            PreviewZoomBar.VerticalPanEnabled = true;
 
 
             // R71: the editor column docks LEFT by default (the scope/FFT panel
             // pattern); the preview chart owns the window centre.
             SetEditorDock(EditorDockSide.Left);
 
-            // Stage 7.0: zoom toolbar over the preview chart.
-            PreviewZoomBar.Target = PreviewChart;
+            // Stage 7.0: the zoom toolbar over the preview chart (its
+            // target is set once, with the axis style above).
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
 
             _tones.Add(new ToneRow());
@@ -840,6 +895,7 @@ namespace Enf.OcsFFT.App.Views
                     double[][] both = pair.GeneratePair(count);
                     PreviewChart.SetLineData(0, both[0], recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
                     PreviewChart.SetLineData(1, both[1], recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                    ShowChannelLegend(true, true, recipe.ChannelBSumEnabled);
                     if (recipe.ChannelBSumEnabled)
                     {
                         var summed = new double[both[0].Length];
@@ -862,6 +918,7 @@ namespace Enf.OcsFFT.App.Views
                     PreviewChart.SetLineData(0, samples, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
                     PreviewChart.ClearLine(1);
                     PreviewChart.ClearLine(2);
+                    ShowChannelLegend(true, false, false);
                     PreviewStatus.Text = recipe.Describe();
                     UpdateStatus("preview: " + samples.Length + " samples @ " +
                                  Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " Hz");
@@ -938,11 +995,11 @@ namespace Enf.OcsFFT.App.Views
             int pointsPerTick = 2048;
 
             // R212 (SL-1): the rack streams beside the analog channels —
-            // bounded (16 lines), the LEDs show the LAST word of the tick.
+            // bounded (16 lines). R214: the LEDs show the MEASURED level
+            // of the whole tick (duty-weighted — alias-free at any rate).
             if (_playRack != null)
             {
-                uint[] rackWords = _playRack.GenerateWords(pointsPerTick);
-                if (rackWords.Length > 0) UpdateRackLeds(rackWords[rackWords.Length - 1]);
+                UpdateRackLedsFromWords(_playRack.GenerateWords(pointsPerTick));
             }
 
             if (_playPair != null)
@@ -952,10 +1009,20 @@ namespace Enf.OcsFFT.App.Views
                 double[][] both = _playPair.GeneratePair(pointsPerTick);
                 PreviewChart.AppendStream(0, both[0], _playPair.SampleRateHz);
                 PreviewChart.AppendStream(1, both[1], _playPair.SampleRateHz);
+                ShowChannelLegend(true, true, _playPairSum);
                 if (_playPairSum)
                 {
-                    var summed = new double[both[0].Length];
-                    for (int i = 0; i < summed.Length; i++) summed[i] = both[0][i] + both[1][i];
+                    // R214 (perf wave 1): one scratch buffer, reused every
+                    // tick — AppendStream copies what it takes.
+                    if (_sumScratch == null || _sumScratch.Length < both[0].Length)
+                    {
+                        _sumScratch = new double[both[0].Length];
+                    }
+                    double[] summed = _sumScratch;
+                    for (int i = 0; i < both[0].Length; i++)
+                    {
+                        summed[i] = both[0][i] + both[1][i];
+                    }
                     PreviewChart.AppendStream(2, summed, _playPair.SampleRateHz);
                 }
                 return;
@@ -968,6 +1035,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             PreviewChart.AppendStream(0, chunk, _playSource.SampleRateHz);
+            ShowChannelLegend(true, false, false);
         }
 
         private void StopPlay()
@@ -979,8 +1047,9 @@ namespace Enf.OcsFFT.App.Views
             _playRack = null;
             if (RackStatus != null)
             {
-                RackStatus.Text = "rack stopped - the LEDs hold the last word.";
+                RackStatus.Text = "rack stopped - the LEDs show the configured levels.";
             }
+            UpdateRackLedsIdle();   // R214: idle = the configured level
             PlayButton.Content = "Play";
             LoadPlayButton.Content = "Play as AWG";
             PreviewChart.EndStream();
@@ -991,6 +1060,7 @@ namespace Enf.OcsFFT.App.Views
             StopPlay();
             PreviewChart.ClearAll();
             PreviewChart.ClearMarkers();
+            ShowChannelLegend(false, false, false);
             _previewShows = null;
             PreviewStatus.Text = "";
             UpdateStatus("cleared");
@@ -1123,6 +1193,7 @@ namespace Enf.OcsFFT.App.Views
                         _previewShows = "recorded";
                         PreviewChart.SetLineData(0, snap.Samples, recipe.SampleRateHz,
                             _profile.ScopeMaxPointsPerRender);
+                        ShowChannelLegend(true, false, false);
                         RefreshAnnMarkers();
                         PreviewStatus.Text = "recorded capture (annotations draw on it)";
                     }
@@ -1250,6 +1321,7 @@ namespace Enf.OcsFFT.App.Views
             _previewShows = "loaded";
             PreviewChart.SetLineData(0, _loadedCapture.Samples, _loadedCapture.SampleRateHz,
                 _profile.ScopeMaxPointsPerRender);
+            ShowChannelLegend(true, false, false);
             RefreshAnnMarkers();
             PreviewStatus.Text = "capture: " + _loadedCapture.SourceType;
             UpdateStatus("showing " + Format.Points((int)Math.Min(int.MaxValue, _loadedCapture.Samples.Length)) +
@@ -1702,6 +1774,9 @@ namespace Enf.OcsFFT.App.Views
         private void BuildRackPanel()
         {
             int count = _rackConfigs.Length;
+            _rackHighCounts = new int[count];
+            _rackLedLastStep = new int[count];
+            for (int k = 0; k < count; k++) _rackLedLastStep[k] = -1;
             _rackLeds = new Border[count];
             _rackFreqBoxes = new TextBox[count];
             _rackDutyBoxes = new TextBox[count];
@@ -1730,9 +1805,13 @@ namespace Enf.OcsFFT.App.Views
                     Foreground = (Brush)FindResource("Brush.Text")
                 };
 
-                var mode = new ComboBox { Width = 66, SelectedIndex = 0 };
+                var mode = new ComboBox { Width = 66 };
                 mode.Items.Add("Latch");
                 mode.Items.Add("PWM");
+                // R214: select AFTER the items exist — the old
+                // SelectedIndex=0 rode in the object initializer, where an
+                // empty selector can drop it (the "blank combo" trap).
+                mode.SelectedIndex = 0;
 
                 var latchBox = new CheckBox
                 {
@@ -1759,15 +1838,22 @@ namespace Enf.OcsFFT.App.Views
                 pwmPanel.Children.Add(dutyBox);
                 pwmPanel.Children.Add(dutyLabel);
 
+                // R214: a 12 px LED with an always-visible ring — the old
+                // 10 px DimGray dot vanished into the dark card surface,
+                // which read as "the LEDs do nothing".
                 var led = new Border
                 {
-                    Width = 10,
-                    Height = 10,
-                    CornerRadius = new CornerRadius(5),
-                    Background = Brushes.DimGray,
+                    Width = 12,
+                    Height = 12,
+                    CornerRadius = new CornerRadius(6),
+                    Background = RackLevelBrushes[0],
+                    BorderBrush = RackLedRingBrush,
+                    BorderThickness = new Thickness(1),
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(8, 0, 0, 0),
-                    ToolTip = "The line's level while the rack streams (digital simulation)."
+                    ToolTip = "The line's level. Idle: the CONFIGURED level "
+                            + "(latch state / PWM duty). Streaming: the MEASURED "
+                            + "level of this tick's words (digital simulation)."
                 };
 
                 mode.SelectionChanged += delegate
@@ -1776,9 +1862,23 @@ namespace Enf.OcsFFT.App.Views
                     pwmPanel.Visibility = pwm ? Visibility.Visible : Visibility.Collapsed;
                     latchBox.Visibility = pwm ? Visibility.Collapsed : Visibility.Visible;
                     _rackConfigs[line].Mode = pwm ? OutputLineMode.Pwm : OutputLineMode.Latch;
+                    UpdateRackLedsIdle();   // R214: the LED answers immediately
                 };
-                latchBox.Checked += delegate { _rackConfigs[line].LatchLevel = true; };
-                latchBox.Unchecked += delegate { _rackConfigs[line].LatchLevel = false; };
+                latchBox.Checked += delegate
+                {
+                    _rackConfigs[line].LatchLevel = true;
+                    UpdateRackLedsIdle();
+                };
+                latchBox.Unchecked += delegate
+                {
+                    _rackConfigs[line].LatchLevel = false;
+                    UpdateRackLedsIdle();
+                };
+                // R214: an edited duty box re-glows the LED at once (Play
+                // still re-parses and validates loudly — this is feedback,
+                // not validation).
+                freqBox.TextChanged += delegate { UpdateRackLedsIdle(); };
+                dutyBox.TextChanged += delegate { UpdateRackLedsIdle(); };
 
                 row.Children.Add(name);
                 row.Children.Add(mode);
@@ -1822,13 +1922,84 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
-        /// <summary>The LEDs follow the rack's words (bit k = line k).</summary>
-        private void UpdateRackLeds(uint word)
+        /// <summary>R214 (ENF's machine feedback — "no separation between
+        /// analog ch1/ch2"): the preview legend. Colored chips name the
+        /// drawn traces — AO1 orange / AO2 cyan / the sum green — exactly
+        /// the trace colours SimpleLineChart draws, shown only while the
+        /// corresponding line carries data.</summary>
+        private void ShowChannelLegend(bool ao1, bool ao2, bool sum)
         {
-            for (int k = 0; k < _rackLeds.Length; k++)
+            LegendAo1.Visibility = ao1 ? Visibility.Visible : Visibility.Collapsed;
+            LegendAo2.Visibility = ao2 ? Visibility.Visible : Visibility.Collapsed;
+            LegendSum.Visibility = sum ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>Set one LED's glow from a 0..1 level. The step is
+        /// cached per LED — an unchanged line never touches the WPF
+        /// property system (perf wave 1).</summary>
+        private void SetLedLevel(int k, double level)
+        {
+            if (level < 0) level = 0;
+            if (level > 1) level = 1;
+            int step = (int)Math.Round(level * 16.0);
+            if (step == _rackLedLastStep[k]) return;
+            _rackLedLastStep[k] = step;
+            _rackLeds[k].Background = RackLevelBrushes[step];
+        }
+
+        /// <summary>R214: the IDLE glow — the CONFIGURED level. Latch lines
+        /// show their held 0/1 at once; PWM lines glow at their edited duty.
+        /// The boxes are feedback only here — Play re-parses and refuses
+        /// loudly on bad values (the no-silent-default rule stands).</summary>
+        private void UpdateRackLedsIdle()
+        {
+            if (_playing || _rackLeds == null) return;
+            for (int k = 0; k < _rackConfigs.Length; k++)
             {
-                bool high = (word & (1u << k)) != 0;
-                _rackLeds[k].Background = high ? Brushes.LimeGreen : Brushes.DimGray;
+                if (_rackLeds[k] == null) continue;   // mid-BuildRackPanel
+                OutputLineConfig cfg = _rackConfigs[k];
+                double level;
+                if (cfg.Mode == OutputLineMode.Pwm)
+                {
+                    double dutyPercent;
+                    level = _rackDutyBoxes[k] != null
+                        && double.TryParse(_rackDutyBoxes[k].Text, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out dutyPercent)
+                        && dutyPercent > 0
+                            ? Math.Min(1.0, dutyPercent / 100.0)
+                            : cfg.Duty;
+                }
+                else
+                {
+                    level = cfg.LatchLevel ? 1.0 : 0.0;
+                }
+                SetLedLevel(k, level);
+            }
+        }
+
+        /// <summary>R214: the STREAMING glow — the MEASURED level of this
+        /// tick's words, per line (bit k = line k). A duty-weighted glow
+        /// instead of the last word's instant level: the old sampling
+        /// aliased at high sample rates (a 250 Hz train at a 1 MS/s rate
+        /// never completes a period inside one tick — the LED looked
+        /// dead). One pass over the words; latch lines settle at 0/1.</summary>
+        private void UpdateRackLedsFromWords(uint[] words)
+        {
+            if (words == null || words.Length == 0) return;
+            int lines = _rackLeds.Length;
+            for (int k = 0; k < lines; k++) _rackHighCounts[k] = 0;
+            for (int w = 0; w < words.Length; w++)
+            {
+                uint word = words[w];
+                for (int k = 0; k < lines; k++)
+                {
+                    if ((word & (1u << k)) != 0) _rackHighCounts[k]++;
+                }
+            }
+            double scale = 1.0 / words.Length;
+            for (int k = 0; k < lines; k++)
+            {
+                SetLedLevel(k, _rackHighCounts[k] * scale);
             }
         }
     }

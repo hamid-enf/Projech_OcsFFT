@@ -3720,6 +3720,63 @@ def check_mean_locals_divided():
     return problems
 
 
+def check_signal_lab_r214_wiring():
+    """R214 (ENF's machine feedback on the Signal Lab): the UI wiring the
+    headless battery cannot click is pinned here. (1) BOTH preview axes in
+    SI with the unit on the Y title ("Amplitude (V)" — the old Plain Y
+    printed sub-mV ticks as bare "0"s) + sticky zoom + the toolbar's
+    vertical pan enabled. (2) The LED answers at every stage: idle shows
+    the CONFIGURED level, streaming the MEASURED level of the tick's words
+    (UpdateRackLedsFromWords called from the play tick; UpdateRackLedsIdle
+    on stop), through a cached-step setter. (3) The channel legend chips
+    (AO1/AO2/sum) exist in the XAML and are driven by ShowChannelLegend.
+    (4) Charting: SimpleLineChart implements IVerticalPanChart (PanY) and
+    the streaming X grid is a reused per-line scratch, not a per-tick
+    allocation."""
+    problems = []
+    lab_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "SignalLabWindow.xaml")).decode("utf-8-sig")
+    lab = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                   "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+
+    if 'SetAxisStyle("Time (s)", "Amplitude (V)"' not in lab \
+            or "AxisTickStyle.Si, AxisTickStyle.Si" not in lab \
+            or "AutoStickyZoom = true" not in lab \
+            or "VerticalPanEnabled = true" not in lab:
+        problems.append("the preview axes must be SI with the unit on the Y "
+                        "title, sticky zoom on, and the Y pan buttons enabled")
+
+    if "UpdateRackLedsFromWords(" not in lab.split("private void OnPlayTick")[1][:2000] \
+            or "private void UpdateRackLedsFromWords" not in lab \
+            or "private void UpdateRackLedsIdle" not in lab \
+            or "UpdateRackLedsIdle();" not in lab.split("private void StopPlay")[1][:1800] \
+            or "private void SetLedLevel" not in lab:
+        problems.append("the rack LEDs must answer at every stage: measured "
+                        "level in the play tick, configured level on stop, "
+                        "through the cached-step setter")
+
+    if 'x:Name="LegendAo1"' not in lab_xaml \
+            or 'x:Name="LegendAo2"' not in lab_xaml \
+            or 'x:Name="LegendSum"' not in lab_xaml \
+            or "private void ShowChannelLegend" not in lab \
+            or lab.count("ShowChannelLegend(true") < 5:
+        problems.append("the channel legend chips (AO1/AO2/sum) must exist "
+                        "and ride every draw path")
+
+    if "IVerticalPanChart" not in chart.split("class SimpleLineChart")[1][:200] \
+            or "public void PanY" not in chart:
+        problems.append("SimpleLineChart must implement IVerticalPanChart "
+                        "(PanY) so the toolbar Y buttons exist")
+
+    if "_streamScratchX" not in chart \
+            or "double[] x = new double[samples.Length];" in chart:
+        problems.append("the streaming X grid must be a reused per-line "
+                        "scratch (no per-tick allocation)")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -3784,6 +3841,7 @@ CHECKS = [
     ("a const member is never read through an instance (R196a CS0176)", check_const_via_instance),
     ("a mean-named local is divided before it is compared (R196b)", check_mean_locals_divided),
     ("a null literal is never an out argument (R200a)", check_out_argument_never_null),
+    ("the Signal Lab R214 wiring: SI unit axes + Y pan + LED levels + legend", check_signal_lab_r214_wiring),
 ]
 
 

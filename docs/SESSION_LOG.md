@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.335 — 2026-09-27 — "the law changes: every round advances AND optimizes — the polish wave"
+
+**ENF's new standing law:** «از این به بعد هر کاری می‌کنیم با حداکثر پرفورمنس و بهترین روش‌ها باشه؛ با تمرکز هر بخش، هم پیشرفت، هم بهینه‌سازی به سمت حداکثر سرعت، قطع و پرفورمنس.» (Recorded in the constitution's constraints: focused progress + optimization per section.) **And the R213 targeted run is GREEN on his machine: 324/0, 15 of 151 core cases, `Slowest cases:` reporting real per-case timings** (Arb editor 850 ms · PatternOut 477 · Pulse+arb 459 · PRBS/noise/harmonic 432 · Sequence+burst 284).
+
+**His three machine-report faults (all real, all fixed — R214):** (1) **"a Y-axis control that only grows, nothing legible"** — the lab's preview was the one chart R199 left on Plain Y ticks (sub-mV ticks print as bare "0"s) with no unit; now both axes SI + "Amplitude (V)" title, and SimpleLineChart implements IVerticalPanChart (PanY takes the view, fit returns it) so the ▲▼ Y-pan buttons exist and obey. (2) **"no separation between analog ch1/ch2"** — the channel legend chips (AO1 orange / AO2 cyan / AO1+AO2 green), wired at every draw path, visible only while the line has data. (3) **"the digital section's three [configured] icons don't respond"** — the LEDs now answer at every stage: idle = the CONFIGURED level the moment a knob changes (High → green at once; PWM → duty glow), streaming = the MEASURED duty-weighted level of the tick's words (the old last-word sample aliased — at 1 MS/s a 250 Hz train never completes a period per tick, the LED looked dead); plus the blank-combo trap (SelectedIndex=0 in the object initializer, before items existed).
+
+**Perf wave 1 (the law's first application — evidence-backed, no contract changes):** AppendStream's X grid is a reused per-line scratch (was a fresh double[count] per line per tick — a steady MB/s of garbage on the hottest shared path; Append COPIES, all callers ride DispatcherTimers); the play-loop sum reuses one scratch; LED brushes = 17 frozen steps + a last-step cache (unchanged LEDs never touch the WPF property system); ring/level brushes frozen once. Static check **#63** pins the whole wiring. Battery: static **63/63** · struct_scan 259 · wrap_audit 0 · BOMs verified after every edit (the standing rule; the agent tools eat them). The 13th sandbox reset struck before the first command (fetch+reset, one step, zero loss).
+
+**Card SL-1 rewritten (11 rows, R214-revised).** Expected master **2395/0** (no new runtime checks — UI wiring is the static battery's job). ENF also asked for machine steps ONE AT A TIME, numbered, as a standing rule — the card and the chat reply now follow it.
+
+**Next session should**
+1. ENF: the 11-row card (rows 2-9 are the R214 visible proofs).
+2. SL-2 — speaker playback (per-channel checkbox, in-box audio, no NuGet).
+3. Perf wave 2 candidates (evidence first, per the standing review-only-then-approve rule — now superseded by the optimize-per-section law): the scope's `_deepBuffer` O(n) RemoveRange shift (ring buffer), the per-tick math-channel dictionary.
+
+---
+
 ## Session 3.334 — 2026-09-27 — "the targeted run — tests that know where you work"
 
 **ENF: «هر بار کل suite زمان‌گیر است؛ فقط تست‌های بخشِ فعال اجرا شود» → R213, the targeted self-test run.** A second directive arrived with it: the Performance prompt is **review-only** until ENF approves any change (report delivered in chat — the R213 timing line is its evidence base).
