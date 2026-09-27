@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # ENF OcsFFT — tools/mirrors/mirror_r222.py
 # ---------------------------------------------------------------------------
 # THE MIRROR CONTRACT for R222 — THE QUEUE CLOSED (SL-5..SL-14, one round,
@@ -210,6 +210,20 @@ def pins():
     changes = sum(1 for k in range(1, 2000) if i1[k] != i1[k - 1] or q1[k] != q1[k - 1])
     pin("M4c IQ symbol stream advances (PRBS, ~2000/100 symbols -> changes)",
         2 <= changes <= 40, str(changes))
+
+    # the pair-cache contract (the C# pair tick): I then Q serve the SAME
+    # window (the twin returns the cache), the next pair the NEXT window —
+    # the stream advances exactly once per pair tick. Chunk-independence
+    # (500-chunks == the joint stream) + the teeth (block 2 != block 3, so
+    # a double-advance bug cannot hide behind a coincidental repeat).
+    joint_i, joint_q = iq_streams(10000, 4, 100, 7, 1.0, 1500)
+    c1_i, c1_q = iq_streams(10000, 4, 100, 7, 1.0, 500)
+    c2_i, c2_q = iq_streams(10000, 4, 100, 7, 1.0, 1000)
+    pin("M4d pair tick: I+Q share one window, the next pair the next (once)",
+        c1_i == joint_i[:500] and c1_q == joint_q[:500]
+        and c2_i[500:1000] == joint_i[500:1000]
+        and c2_q[500:1000] == joint_q[500:1000]
+        and joint_i[500:1000] != joint_i[1000:1500])
 
     # SL-5
     steps = [(500, lambda: 1.0), (500, lambda: -1.0)]

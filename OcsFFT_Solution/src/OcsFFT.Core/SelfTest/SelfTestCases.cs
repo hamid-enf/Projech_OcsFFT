@@ -875,7 +875,7 @@ namespace Enf.OcsFFT.Core
             bool iqDet = true;
             for (int i = 0; i < 2000; i++) { if (iA[i] != iB[i]) { iqDet = false; break; } }
             SelfTest.Check(iqDet, "IQ: deterministic for a fixed seed");
-            double[] qA = iq1.QChannel.Generate(2000);   // the twin half of the LAST tick? no — a fresh produce
+            double[] qA = iq1.QChannel.Generate(2000);   // the cached twin of the SAME tick (the pair cache)
             double maxI = 0; bool iqRange = true;
             var corners = new System.Collections.Generic.HashSet<string>();
             for (int i = 0; i < 2000; i++)
@@ -889,18 +889,31 @@ namespace Enf.OcsFFT.Core
                 maxI.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
             SelfTest.Check(corners.Count >= 2 && corners.Count <= 4,
                 "IQ order 4: the symbols sit on the 4 grid corners: " + corners.Count + " distinct");
-            // pair coherence: I then Q with the same n advance the symbols ONCE
+            // pair coherence, the double-entry twin: STANDALONE views (every
+            // call produces fresh) pin the TRUE stream; the PAIRED views
+            // (I then Q, the DualChannelSource order) must match them
+            // block-for-block — the twin call returns the CACHE, so one pair
+            // tick advances the symbol stream exactly ONCE. (A double-advance
+            // bug would serve stream block 3 as block 2 — the sim proves the
+            // seed-7 blocks differ, so the pin has teeth.)
+            var refI = new IqSignal(10000, 4, 100, 7, 1.0);
+            double[] rI1 = refI.IChannel.Generate(500);
+            double[] rI2 = refI.IChannel.Generate(500);
+            var refQ = new IqSignal(10000, 4, 100, 7, 1.0);
+            double[] rQ1 = refQ.QChannel.Generate(500);
+            double[] rQ2 = refQ.QChannel.Generate(500);
             var iq3 = new IqSignal(10000, 4, 100, 7, 1.0);
             double[] pI = iq3.IChannel.Generate(500);
             double[] pQ = iq3.QChannel.Generate(500);
-            bool pairOk = pI.Length == pQ.Length;
             double[] pI2 = iq3.IChannel.Generate(500);
             double[] pQ2 = iq3.QChannel.Generate(500);
+            bool pairOk = pI.Length == 500 && pQ.Length == 500 && pI2.Length == 500 && pQ2.Length == 500;
             for (int i = 0; pairOk && i < 500; i++)
             {
-                if (pI[i] == pI2[i] && pQ[i] == pQ2[i]) { pairOk = false; }   // symbols must ADVANCE
+                if (pI[i] != rI1[i] || pQ[i] != rQ1[i]) { pairOk = false; break; }
+                if (pI2[i] != rI2[i] || pQ2[i] != rQ2[i]) { pairOk = false; break; }
             }
-            SelfTest.Check(pairOk, "IQ pair coherence: I+Q tick advances the symbol stream once");
+            SelfTest.Check(pairOk, "IQ pair coherence: I+Q tick advances the symbol stream once (the twin returns the cache)");
 
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
@@ -913,8 +926,11 @@ namespace Enf.OcsFFT.Core
             var trig = new SequenceSource(10000,
                 new List<SequenceStep> { stepA, stepB }, SequenceAdvanceMode.Trigger);
             double[] trig1 = trig.Generate(500);         // step A plays in full
-            SelfTest.Check(trig.CurrentSync && !trig.CurrentMarker && !trig.WaitingForTrigger,
-                "sequence flags: step A reports Sync while playing");
+            // The hold begins the INSTANT A's last sample is consumed — the
+            // engine parks at the boundary right away (the readout keeps
+            // showing A's flags while holding: "step 1/2 · WAITING · S").
+            SelfTest.Check(trig.CurrentSync && !trig.CurrentMarker && trig.WaitingForTrigger,
+                "sequence flags: A's boundary parks at once — Sync live while holding");
             double[] trig2 = trig.Generate(100);         // the boundary: HOLD
             bool holdOk = trig.WaitingForTrigger;
             for (int i = 0; i < 100; i++) { if (trig2[i] != trig1[499]) { holdOk = false; break; } }
@@ -15283,7 +15299,9 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && burstBack.BurstDurationSec == 0.05 && burstBack.BurstPeriodSec == 0.2
                 && burstBack.BurstCount == 5 && burstBack.BurstIdleLevel == 0.25,
                 "recipe round-trip: sequence steps (sub-recipe + duration + repeats) and burst fields survive ToDict->FromDict");
-            SelfTest.Check(seqRecipe.Describe() == "Sequence 2 steps @ 48000 Hz"
+            // R222 (SL-5): the sequence describe grew the advance law — the
+            // golden tracks the CURRENT contract.
+            SelfTest.Check(seqRecipe.Describe() == "Sequence 2 steps, Auto advance @ 48000 Hz"
                 && burstRecipe.Describe() == "Burst 0.05 s / 0.2 s period x 5 @ 48000 Hz",
                 "recipe describe: the exact goldens ("
                 + seqRecipe.Describe() + " | " + burstRecipe.Describe() + ")");
