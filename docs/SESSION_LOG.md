@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.342 — 2026-09-27 — "the page belongs to the analog chart — and the Lissajous lands"
+
+**ENF: "مشکلات برطرف شد" (speaker + digital timing work) — two orders: scroll the chart area (analog owns the page by default; the 16 digital lanes legible below; scroll amount irrelevant), and continue the queue simultaneously.**
+
+**R218-A, the layout:** the centre cell became a ScrollViewer; the preview row's MinHeight is pinned to the viewport IN CODE (SizeChanged → `Math.Max(320, viewport - 32)`) so the analog chart fills the visible page first; the lane chart grew 190 → **420 px** below it; the status line stays FIXED at the bottom. **The rebuild also caught my own R217 slip:** the status panel carried `Grid.Row="2"` while the grid defined only two rows — a row that never existed (the "charts got small" mystery's accomplice).
+
+**R218-B, SL-3 the XY/Lissajous view:** `Charting/Views/XyTraceChart` (pair-plot facade: `AcceptsUnsortedData = true` — a Lissajous figure is NOT sorted, and the `AAccepts` typo class is pinned out; optional FIFO trail; SI volts on both axes; sticky zoom; double-click fits). The lab's **View: YT/XY** toggle swaps the preview (AO1 on X, AO2 on Y); Preview draws the figure, Play streams the trail; single-channel recipes fall back to YT with an honest notice; V/div (a YT control) disables in XY.
+
+**Battery:** static **67/67** (#67 new) · struct_scan **262** · wrap 0. Expected master **2412/0** unchanged. Card = **23 rows**.
+
+**Next session should**
+1. ENF: pull → rebuild → the 23-row card (rows 21-23 are this round's proofs).
+2. SL-4 — the queue's next row (ENF's pick: annotations-on-preview polish / the signal-statistics readout).
+3. Perf wave 2 — evidence first.
+
+---
+
 ## Session 3.341 — 2026-09-27 — "the silent speaker and the invisible rack"
 
 **ENF's machine: two reports.** (1) «چیزی از بلندگو پخش نمی‌شه» — the speaker: total silence, no error. **Root cause (a real one):** the pump WIPED `WAVEHDR.Flags` after prepare and before every write — destroying the driver's `WHDR_PREPARED` bit, so every `waveOutWrite` was refused in perfect silence. Fix: flags are the driver's business (the prime ORs DONE in; the loop never assigns). The class now confesses: `BuffersSubmitted`/`LastWriteResult` + StopPlay's "N buffers accepted" or "DEVICE WRITE ERROR (winmm result R)". Plus the **device picker** (waveOutGetDevCaps — the wave mapper default first, every output named; a silent DEFAULT device is the other classic no-sound cause) and the status NAMING the device. (2) «کاربرد این بخش دیجیتالش چی هست؟ اتفاق خاصی که نمی‌افته!» — fair: the rack was LEDs only. Its purpose (R211): the definition + simulation of the 16 hardware output lines the transport latch will carry (SL-11 rides the session). What was missing was the VIEW: **the DIGITAL TIMING panel** — the words drawn D0..D15 as a 16-lane timing trace under the preview during Play (Charting's DigitalLaneChart, the pattern-out player's own control), auto-opening when the rack is configured (`RackHasActiveLines`), streaming only while open (the perf law), clearing with the chart.

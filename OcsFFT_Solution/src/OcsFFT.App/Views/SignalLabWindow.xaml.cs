@@ -245,6 +245,12 @@ namespace Enf.OcsFFT.App.Views
             }
             SpeakerDeviceCombo.SelectedIndex = 0;
 
+            // R218: the preview row is pinned to the SCROLL VIEWPORT — the
+            // analog chart always fills the visible page first; the digital
+            // lanes below it are reached by scrolling. The slack covers the
+            // collapsed expander's header so a closed rack shows no scrollbar.
+            ChartScroll.SizeChanged += OnChartScrollSizeChanged;
+
             Closed += OnWindowClosed;
             UpdateValidation();
             UpdateArbCount();
@@ -931,6 +937,7 @@ namespace Enf.OcsFFT.App.Views
             PreviewChart.ClearMarkers();
             try
             {
+                EnsureXyUsable(recipe);
                 int count = (int)Math.Min(PreviewSamples, Math.Max(1024, _profile.ScopeMaxPointsPerRender));
                 if (recipe.ChannelB != null)
                 {
@@ -938,6 +945,10 @@ namespace Enf.OcsFFT.App.Views
                     // line 1 = channel B (post mutual AM), line 2 = the sum.
                     DualChannelSource pair = SignalFactory.CreatePair(recipe);
                     double[][] both = pair.GeneratePair(count);
+                    if (_xyMode)
+                    {
+                        XyChart.SetTrace(both[0], both[1], _profile.ScopeMaxPointsPerRender);
+                    }
                     PreviewChart.SetLineData(0, both[0], recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
                     PreviewChart.SetLineData(1, both[1], recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
                     ShowChannelLegend(true, true, recipe.ChannelBSumEnabled);
@@ -1145,6 +1156,11 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
 
+                // SL-3: XY needs both channels — a single-channel recipe
+                // switches back to YT with an honest notice.
+                EnsureXyUsable(recipe);
+                if (_xyMode) XyChart.BeginTrail(20000);
+
                 _playRackRate = recipe.SampleRateHz;
 
                 // R217: the digital timing view — the rack's words drawn
@@ -1206,6 +1222,7 @@ namespace Enf.OcsFFT.App.Views
                 // (line 0 = A, line 1 = B, line 2 = the sum when enabled).
                 double[][] both = _playPair.GeneratePair(pointsPerTick);
                 if (_speakerEngine != null) _speakerEngine.WriteChunk(both[0], both[1]);
+                if (_xyMode) XyChart.AppendTrail(both[0], both[1]);
                 PreviewChart.AppendStream(0, both[0], _playPair.SampleRateHz);
                 PreviewChart.AppendStream(1, both[1], _playPair.SampleRateHz);
                 ShowChannelLegend(true, true, _playPairSum);
@@ -1338,6 +1355,7 @@ namespace Enf.OcsFFT.App.Views
             StopPlay();
             PreviewChart.ClearAll();
             PreviewChart.ClearMarkers();
+            XyChart.ClearTrace();
             RackTraceChart.ClearAll();
             ShowChannelLegend(false, false, false);
             _previewShows = null;
@@ -2199,6 +2217,63 @@ namespace Enf.OcsFFT.App.Views
             }
             error = null;
             return true;
+        }
+
+        // SL-3 (R218): the XY/Lissajous mode — AO2 (Y) vs AO1 (X).
+        private bool _xyMode;
+
+        private void OnChartScrollSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            double viewport = ChartScroll.ViewportHeight;
+            if (viewport > 0)
+            {
+                PreviewRow.MinHeight = Math.Max(320.0, viewport - 32.0);
+            }
+        }
+
+        private void OnYtToggle(object sender, RoutedEventArgs e)
+        {
+            SetDisplayMode(false);
+        }
+
+        private void OnXyToggle(object sender, RoutedEventArgs e)
+        {
+            SetDisplayMode(true);
+        }
+
+        /// <summary>Swap the preview between the time view (YT, the
+        /// default) and the Lissajous view (XY: AO1 on X, AO2 on Y — the
+        /// phase-relationship instrument). The V/div selector pins the YT
+        /// axis only, so it disables in XY; XY needs BOTH analog channels —
+        /// a single-channel recipe switches back to YT with an honest
+        /// notice (never a fake empty plot).</summary>
+        private void SetDisplayMode(bool xy)
+        {
+            _xyMode = xy;
+            YtToggle.IsChecked = !xy;
+            XyToggle.IsChecked = xy;
+            PreviewChart.Visibility = xy ? Visibility.Collapsed : Visibility.Visible;
+            XyChart.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
+            VdivCombo.IsEnabled = !xy;
+            if (xy)
+            {
+                XyChart.SetAxisTitles("AO1 (V)", "AO2 (V)");
+                UpdateStatus("XY view: AO1 on X, AO2 on Y - needs Channel B "
+                    + "(wheel/rubber-band zoom sticks; double-click fits).");
+            }
+        }
+
+        /// <summary>True when the recipe can drive the XY view (both
+        /// analog channels). A single-channel recipe in XY mode falls back
+        /// to YT with an honest notice.</summary>
+        private bool EnsureXyUsable(SignalRecipe recipe)
+        {
+            if (!_xyMode) return true;
+            if (recipe.ChannelB != null) return true;
+            SetDisplayMode(false);
+            PreviewStatus.Text = "XY needs Channel B (two analog channels) - "
+                + "switched back to the time view.";
+            return false;
         }
 
         /// <summary>SL-2: the live speaker level — a mid-play edit lands

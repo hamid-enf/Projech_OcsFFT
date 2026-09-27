@@ -792,8 +792,30 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0">
+            <!-- R218 (ENF: "the charts got small - give it scroll; the
+                 analog chart owns the page by default"): the chart column
+                 scrolls. The preview row's MinHeight is pinned to the
+                 VIEWPORT in code (ChartScroll.SizeChanged) - the analog
+                 chart always fills the visible page first; the digital
+                 timing lanes (tall, 16-lane legible) sit BELOW it and are
+                 reached by scrolling. The scroll amount does not matter.
+                 (This rebuild also fixes the R217 slip: the status panel
+                 pointed at a row that was never defined.) -->
+            <ScrollViewer x:Name="ChartScroll" Grid.Row="0"
+                          VerticalScrollBarVisibility="Auto">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition x:Name="PreviewRow" Height="Auto"
+                                       MinHeight="320" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" x:Name="PreviewArea">
                 <charting:SimpleLineChart x:Name="PreviewChart" />
+                <!-- SL-3 (R218): the XY/Lissajous view — AO2 (Y) vs AO1
+                     (X), volts on both axes, swapped in place of the YT
+                     preview (the View toggle in the command strip). -->
+                <charting:XyTraceChart x:Name="XyChart" Visibility="Collapsed" />
                 <!-- Stage 7.0: easy zoom + fit on every chart. -->
                 <charting:ZoomToolbar x:Name="PreviewZoomBar" HorizontalAlignment="Right"
                                       VerticalAlignment="Top" Margin="0,8,8,0" />
@@ -820,6 +842,14 @@
                     <Button x:Name="TimedPlayButton" Content="Play for" MinWidth="74" Margin="6,0,0,0"
                             Click="OnPlayTimed"
                             ToolTip="Start the simulation and stop it automatically after the entered duration of SIGNAL time (the last tick is clamped to the exact sample count, so the run lands on the sample). Play = endless, as before." />
+                    <TextBlock Text="View:" VerticalAlignment="Center" Margin="14,0,5,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ToggleButton x:Name="YtToggle" Content="YT" MinWidth="40" MinHeight="34"
+                                  IsChecked="True" Click="OnYtToggle"
+                                  ToolTip="The time view: both channels against time (the default)." />
+                    <ToggleButton x:Name="XyToggle" Content="XY" MinWidth="40" MinHeight="34"
+                                  Margin="4,0,0,0" Click="OnXyToggle"
+                                  ToolTip="The Lissajous view: AO1 on X, AO2 on Y, volts on both axes (needs Channel B)." />
                 </StackPanel>
                 <!-- R215 (ENF: "a V/div selector — shrink/grow the amplitude
                      scale"): the scope-style vertical sensitivity. 'auto' fits
@@ -881,12 +911,18 @@
                  the same DigitalLaneChart the pattern out player uses).
                  Collapsed by default (LAW-C3); it OPENS ITSELF at Play
                  when any line is configured (PWM or a High latch). -->
-            <Expander x:Name="RackTraceExpander" Grid.Row="1" Margin="0,8,0,0"
-                      Header="DIGITAL TIMING — the rack's 16 lanes (D0..D15)" IsExpanded="False">
-                <charting:DigitalLaneChart x:Name="RackTraceChart" Height="190" />
-            </Expander>
+                    <!-- R218: the lanes are TALL now (16 lanes, LA-legible)
+                         and they live BELOW the analog page - scroll to it. -->
+                    <Expander x:Name="RackTraceExpander" Grid.Row="1" Margin="0,8,0,0"
+                              Header="DIGITAL TIMING — the rack's 16 lanes (D0..D15)" IsExpanded="False">
+                        <charting:DigitalLaneChart x:Name="RackTraceChart" Height="420" />
+                    </Expander>
+                </Grid>
+            </ScrollViewer>
 
-            <StackPanel Grid.Row="2" Margin="0,8,0,0">
+            <!-- the status stays FIXED at the bottom (the bench pattern):
+                 always visible, never scrolled away. -->
+            <StackPanel Grid.Row="1" Margin="0,8,0,0">
                 <TextBlock x:Name="PreviewStatus" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
                 <TextBlock x:Name="StatusLine" Margin="0,2,0,0" FontFamily="Consolas" FontSize="11.5" />

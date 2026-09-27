@@ -39,6 +39,9 @@ Per the standing directive: the master self-test + one overall pass. R212 delive
 | 18 | Set Timed: **1 µs** (with the default 48 kS/s) → **Play for** | a loud refusal: "…the smallest playable duration is one sample = 20.83 µs — the entered duration is below it." (no run starts) |
 | 19 | DIGITAL OUTPUTS → set D0 = PWM (250 Hz, 25%), D1 = Latch + High → **Play** | the **DIGITAL TIMING** panel under the chart OPENS BY ITSELF and the 16 lanes draw live: D0 a 250 Hz train at 25 % duty, D1 a solid high level, the rest low — the words the output latch will carry, as a real timing view |
 | 20 | While playing, collapse DIGITAL TIMING → reopen it; then **Clear** | the lanes keep streaming after the reopen; Clear empties them (with the chart) |
+| 21 | R218: with DIGITAL TIMING open, look at the layout | the ANALOG chart still fills the visible page (the preview row is pinned to the viewport); scrolling DOWN brings the digital lanes — now a TALL 420 px 16-lane view, every lane legible; the status line stays FIXED at the bottom while you scroll |
+| 22 | R218/SL-3: enable Channel B (two different frequencies) → **View: XY** → Preview, then Play | the preview swaps to the XY graticule: AO1 on X, AO2 on Y, volts with SI ticks on both axes; Play draws the live Lissajous figure (circle/ellipse at equal frequencies, the ratio loops at 1:2); wheel/rubber-band zoom STICKS, double-click fits |
+| 23 | In XY mode, UNCHECK Channel B → Preview | the honest fallback: it switches back to the time view with the notice "XY needs Channel B (two analog channels) — switched back to the time view." (never a fake empty plot); the V/div selector is disabled while XY is active |
 
 If every row matches, reply "card SL-1 OK"; otherwise the row number + what you saw.
 

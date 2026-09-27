@@ -4012,6 +4012,74 @@ def check_speaker_device_and_rack_trace_wiring():
     return problems
 
 
+def check_xy_view_and_chart_scroll_wiring():
+    """R218 (ENF's two orders, one round): (1) "the charts got small -
+    give it scroll; the analog chart owns the page by default; the 16
+    digital lanes must be legible": the centre cell is a ScrollViewer;
+    the preview row's MinHeight is pinned to the viewport IN CODE (the
+    analog chart fills the page first), the lane chart is 420 px (16
+    lanes, LA-legible) and lives BELOW it, and the status stays FIXED at
+    the bottom (this rebuild also fixes the R217 slip: the status panel
+    pointed at a row that was never defined). (2) SL-3, the XY/Lissajous
+    view: XyTraceChart exists with the pair API (AcceptsUnsortedData
+    true - a Lissajous trace is not sorted; the AAccepts typo class is
+    pinned out), and the lab swaps YT/XY with the honest single-channel
+    fallback (never a fake empty plot)."""
+    problems = []
+    lab_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "SignalLabWindow.xaml")).decode("utf-8-sig")
+    lab = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+    xy = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                "XyTraceChart.xaml.cs")).decode("utf-8-sig")
+
+    # (1) the scroll layout
+    if 'x:Name="ChartScroll"' not in lab_xaml \
+            or 'x:Name="PreviewRow"' not in lab_xaml \
+            or 'Height="420"' not in lab_xaml:
+        problems.append("the scroll layout must exist: ChartScroll + the "
+                        "viewport-pinned PreviewRow + the 420px lane chart")
+    if "PreviewRow.MinHeight = Math.Max(320.0, viewport - 32.0);" not in lab \
+            or "OnChartScrollSizeChanged" not in lab:
+        problems.append("the preview row's MinHeight must be pinned to the "
+                        "scroll viewport in code (the analog chart owns the "
+                        "page by default)")
+    status_row = [line for line in lab_xaml.split("\n")
+                  if 'x:Name="PreviewStatus"' in line]
+    # the status panel must sit in a DEFINED row (the R217 slip)
+    if not status_row or 'Grid.Row="2" Margin="0,8,0,0"' in lab_xaml:
+        problems.append("the status panel must sit in a defined, fixed row "
+                        "(the R217 row-2-without-definition slip must not "
+                        "return)")
+
+    # (2) the XY view
+    for token in ("public void SetTrace", "public void AppendTrail",
+                  "public void BeginTrail", "public void ClearTrace",
+                  "public void SetAxisTitles", "public void ZoomExtents"):
+        if token not in xy:
+            problems.append("XyTraceChart must expose '" + token + "'")
+    if "AcceptsUnsortedData = true" not in xy \
+            or "AAcceptsUnsortedData" in xy:
+        problems.append("the XY trace series must set AcceptsUnsortedData "
+                        "= true (a Lissajous figure is not sorted)")
+
+    if 'x:Name="XyChart"' not in lab_xaml \
+            or 'x:Name="YtToggle"' not in lab_xaml \
+            or 'x:Name="XyToggle"' not in lab_xaml:
+        problems.append("the lab needs the XY chart and the YT/XY toggle")
+    if "private void SetDisplayMode" not in lab \
+            or "VdivCombo.IsEnabled = !xy" not in lab \
+            or "private bool EnsureXyUsable" not in lab \
+            or "XyChart.AppendTrail(both[0], both[1])" not in lab \
+            or "XyChart.BeginTrail(20000)" not in lab \
+            or "XyChart.SetTrace(both[0], both[1]" not in lab \
+            or "XyChart.ClearTrace()" not in lab:
+        problems.append("the XY wiring must be complete: the mode swap "
+                        "(V/div disabled in XY), the honest single-channel "
+                        "fallback, and all four data paths")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -4080,6 +4148,7 @@ CHECKS = [
     ("no duplicate member signatures in a type (R214a CS0111)", check_no_duplicate_member_signatures),
     ("the speaker playback wiring: mirror-pinned engine + thin pump + lab wiring (R216/SL-2)", check_speaker_playback_wiring),
     ("the speaker device fix + the rack timing trace (R217)", check_speaker_device_and_rack_trace_wiring),
+    ("the chart scroll layout + the XY/Lissajous view (R218/SL-3)", check_xy_view_and_chart_scroll_wiring),
 ]
 
 
