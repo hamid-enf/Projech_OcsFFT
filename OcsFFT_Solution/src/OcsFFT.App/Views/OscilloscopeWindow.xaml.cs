@@ -209,7 +209,21 @@ namespace Enf.OcsFFT.App.Views
         // per channel (volts, newest kept); triggered keeps the last window;
         // file mode analyses the full capture directly.
         private const int DeepBufferCap = 1000000;
-        private readonly List<double>[] _deepBuffer = CreateBuffers();
+        // R232: the deep buffer is a RING — the List's RemoveRange(0, ...)
+        // moved up to 8 MB per tick once full; the ring never moves more
+        // than the chunk itself (mirror_r232: ~200x less copying).
+        private readonly ScopeAcquisition.DeepRing[] _deepBuffer;
+        // R232: the acquisition modes (the researched canon) + the hot-path
+        // scratch (no per-tick allocation: the transform buffers, the math
+        // dictionary, the raw-tick jagged, the stats tail)
+        private AcquireMode _acquireMode = AcquireMode.Sample;
+        private int _avgCount = 16;
+        private ScopeAcquisition.Averager[] _avgers;
+        private double[][] _transformScratch;
+        private readonly Dictionary<string, double[]> _mathChannels = new Dictionary<string, double[]>(8);
+        private double[][] _rawTick;
+        private double[] _statsTail = new double[4096];
+        private int _readoutTickMs;   // the live readout throttle (66 ms = ~15 Hz)
         // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
         // would be a double[4] (four doubles!), not four double[] slots.
         private readonly double[][] _deepWindow = new double[4][];
@@ -392,6 +406,17 @@ namespace Enf.OcsFFT.App.Views
 
             BuildMeasurementGrid();
 
+            // R232: the acquisition engine's per-channel state
+            _deepBuffer = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];
+            _avgers = new ScopeAcquisition.Averager[ChannelCatalog.AnalogInputCount];
+            _transformScratch = new double[ChannelCatalog.AnalogInputCount][];
+            for (int ch = 0; ch < _deepBuffer.Length; ch++)
+            {
+                _deepBuffer[ch] = new ScopeAcquisition.DeepRing(DeepBufferCap);
+                _avgers[ch] = new ScopeAcquisition.Averager(_avgCount);
+                _mathChannels["CH" + (ch + 1)] = null;   // prebuilt keys — no per-tick strings
+            }
+
             _streamTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
                 Interval = TimeSpan.FromMilliseconds(Math.Max(4.0, _profile.FrameIntervalMs))
@@ -525,9 +550,18 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Raw volts -> graticule divisions: (raw - position) / Vdiv.</summary>
         private double[] Transform(int ch, double[] raw)
         {
+            // R232: the transform writes into a REUSED scratch buffer (the
+            // old per-tick allocation was up to 4 x 100k doubles x 250 Hz).
+            // Safe: every consumer (SciChart Append, the mirror ring, the
+            // XY/persist Lists) copies what it keeps.
+            double[] result = _transformScratch[ch];
+            if (result == null || result.Length != raw.Length)
+            {
+                result = new double[raw.Length];
+                _transformScratch[ch] = result;
+            }
             double vdiv = VdivOf(ch);
             double position = PositionOf(ch);
-            double[] result = new double[raw.Length];
             for (int i = 0; i < raw.Length; i++)
             {
                 result[i] = (raw[i] - position) / vdiv;
@@ -881,6 +915,38 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Run / Stop / Single
         // ==================================================================
+        // R232: THE ACQUISITION MODE (the researched canon — Sample / Peak
+        // Detect / Hi-Res / Average). The averagers restart with the new N
+        // (a new acquisition geometry is a new experiment).
+        private void OnDetectModeChanged(object sender, RoutedEventArgs e)
+        {
+            if (DetectCombo == null || AvgCountBox == null) return;   // during InitializeComponent
+            int mode = DetectCombo.SelectedIndex;
+            _acquireMode = mode == 1 ? AcquireMode.PeakDetect
+                : mode == 2 ? AcquireMode.HighRes
+                : mode == 3 ? AcquireMode.Average
+                : AcquireMode.Sample;
+            int n;
+            if (!TryParseInt(AvgCountBox.Text, out n)) n = 16;
+            _avgCount = Math.Max(2, Math.Min(512, n));
+            if (_avgers != null)
+            {
+                for (int ch = 0; ch < _avgers.Length; ch++)
+                {
+                    _avgers[ch] = new ScopeAcquisition.Averager(_avgCount);   // fresh state, same law
+                }
+            }
+            if (DisplayHint == null) return;
+            DisplayHint.Text = _acquireMode == AcquireMode.Sample
+                ? "Sample: one point per interval — the default acquisition."
+                : _acquireMode == AcquireMode.PeakDetect
+                    ? "Peak detect: the highest and lowest of each consecutive pair — a glitch narrower than the interval can never hide again (the interval rate halves; the time axis follows honestly)."
+                    : _acquireMode == AcquireMode.HighRes
+                        ? "Hi-Res: the pairwise average — more vertical resolution, less bandwidth (the boxcar rolls off like a one-pole filter; the interval rate halves)."
+                        : "Average: the running mean over N = " + _avgCount
+                            + " windows — the repetitive signal reinforces, uncorrelated noise cancels (sigma falls exactly 1/sqrt(N)).";
+        }
+
         private void OnRunStop(object sender, RoutedEventArgs e)
         {
             if (_running)
@@ -923,6 +989,11 @@ namespace Enf.OcsFFT.App.Views
 
             _triggerMode = false;
             _lastTriggerStatus = "";
+            if (_avgers != null)
+            {
+                for (int ch = 0; ch < _avgers.Length; ch++) _avgers[ch].Reset();   // R232: a new run is a new experiment
+            }
+            _readoutTickMs = 0;   // R232: the first live tick refreshes the readout immediately
             _pointsPerTick = Math.Max(1000, Math.Min(100000,
                 _profile.ScopeMaxPointsPerRender / 10 / Math.Max(1, _enabledCount)));
             ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity);   // R66: full scrollback depth
@@ -2453,7 +2524,12 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_running || _triggerMode) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            var rawTick = new double[_sources.Length][];   // R104: this tick's raw volts, for the math channel
+            // R232: the raw-tick jagged is REUSED (no per-tick allocation)
+            if (_rawTick == null || _rawTick.Length != _sources.Length)
+            {
+                _rawTick = new double[_sources.Length][];
+            }
+            double[][] rawTick = _rawTick;   // R104: this tick's acquired volts, for the math channel
 
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -2462,13 +2538,35 @@ namespace Enf.OcsFFT.App.Views
 
                 double[] chunk = source.Generate(_pointsPerTick);
                 if (chunk.Length == 0) continue;
+                int generated = chunk.Length;   // the source's real output (FPS honesty)
+
+                // R232: THE ACQUISITION MODE (the researched canon). The
+                // record is what the scope ACQUIRED: peak/hires reshape the
+                // chunk (the interval rate halves — passed to the chart
+                // honestly); average keeps the rate and quiets the noise.
+                double rate = _activeSampleRate;
+                if (_acquireMode == AcquireMode.PeakDetect)
+                {
+                    chunk = ScopeAcquisition.PeakDetect(chunk);
+                    rate *= 0.5;
+                }
+                else if (_acquireMode == AcquireMode.HighRes)
+                {
+                    chunk = ScopeAcquisition.HighRes(chunk);
+                    rate *= 0.5;
+                }
+                else if (_acquireMode == AcquireMode.Average)
+                {
+                    chunk = _avgers[ch].Process(chunk);   // the accumulator itself — read-only consumers
+                }
+                if (chunk.Length == 0) continue;
                 rawTick[ch] = chunk;
 
                 if (_recorder != null && ch == _recChannel)
                 {
                     try
                     {
-                        _recorder.Append(chunk);   // stage 4.7: raw volts, pre-transform
+                        _recorder.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform
                     }
                     catch (Exception recEx)
                     {
@@ -2480,7 +2578,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] view = Transform(ch, chunk);
                 if (DisplayMode == 0)
                 {
-                    ScopeChart.AppendStream(ch, view, _activeSampleRate);
+                    ScopeChart.AppendStream(ch, view, rate);
                 }
                 else if (DisplayMode == 1)
                 {
@@ -2494,12 +2592,8 @@ namespace Enf.OcsFFT.App.Views
                     _persistCarry[ch].AddRange(view);   // all enabled channels paint the phosphor
                 }
                 _measurements[ch].Add(chunk);
-                _deepBuffer[ch].AddRange(chunk);   // stage 4.6: DeepMeasure input
-                if (_deepBuffer[ch].Count > DeepBufferCap)
-                {
-                    _deepBuffer[ch].RemoveRange(0, _deepBuffer[ch].Count - DeepBufferCap);
-                }
-                _fps.AddPoints(chunk.Length);
+                _deepBuffer[ch].AddRange(chunk);   // stage 4.6: DeepMeasure input (the R232 ring — O(1))
+                _fps.AddPoints(generated);
             }
 
             // R104 (E1.3 UI): the math channel rides the rolling stream —
@@ -2508,14 +2602,18 @@ namespace Enf.OcsFFT.App.Views
             // (per Apply) instead of erroring on every tick.
             if (DisplayMode == 0 && _mathFormula != null)
             {
-                var mathChannels = new Dictionary<string, double[]>();
+                // R232: one prebuilt dictionary, reused every tick (the keys
+                // are fixed CH1..CH4 — the old per-tick build was pure churn)
+                Dictionary<string, double[]> mathChannels = _mathChannels;
                 for (int ch = 0; ch < rawTick.Length; ch++)
                 {
-                    if (rawTick[ch] != null) mathChannels["CH" + (ch + 1)] = rawTick[ch];
+                    if (ch < mathChannels.Count) mathChannels["CH" + (ch + 1)] = rawTick[ch];
                 }
                 try
                 {
-                    double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels, _activeSampleRate);
+                    double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels,
+                        _acquireMode == AcquireMode.PeakDetect || _acquireMode == AcquireMode.HighRes
+                            ? _activeSampleRate * 0.5 : _activeSampleRate);
                     double vdiv = VdivOf(0);
                     var mathView = new double[mathRaw.Length];
                     for (int i = 0; i < mathRaw.Length; i++)
@@ -2553,8 +2651,16 @@ namespace Enf.OcsFFT.App.Views
             if (DisplayMode == 1) RenderXy();
             if (DisplayMode == 2) RenderPersistenceRolling();
 
-            SlideRollingCursors();   // R47: A/B ride the live edge
-            UpdateCursorReadout();   // stage 4.4: values track the live stream
+            SlideRollingCursors();   // R47: A/B ride the live edge (every tick — position is cheap)
+            // R232: the readout text + the stats/DMM panels are THROTTLED to
+            // ~15 Hz on the live path (the 250 Hz StringBuilder + WPF text
+            // churn was real UI time; user-driven cursor moves stay immediate
+            // — they call UpdateCursorReadout directly)
+            if (Environment.TickCount - _readoutTickMs >= 66)
+            {
+                UpdateCursorReadout();   // stage 4.4: values track the live stream
+                _readoutTickMs = Environment.TickCount;
+            }
 
             // R69: per-tick work timing (EMA) - separates OUR work from the
             // render cost: a low tick-ms with a low FPS means the renderer,
@@ -5239,11 +5345,12 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (_deepBuffer[ch].Count > 0)
                 {
-                    List<double> buffer = _deepBuffer[ch];
-                    int start = Math.Max(0, buffer.Count - 4096);
-                    for (int i = start; i < buffer.Count; i++)
+                    // R232: the ring's tail copy (the old List scan is gone
+                    // with the List — the ring never shifts)
+                    int n = _deepBuffer[ch].CopyTail(_statsTail);
+                    for (int i = 0; i < n; i++)
                     {
-                        double v = buffer[i];
+                        double v = _statsTail[i];
                         if (v < min) min = v;
                         if (v > max) max = v;
                         scanned++;

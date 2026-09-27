@@ -1360,6 +1360,68 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(pcFold - 996.5398) < 1e-3 && (pcFold - 1000.0) / 1000.0 * 1e6 < -3400,
                 "point on point: forcing end == start is NOT perfection — the start value plays TWICE (a one-sample hold: the true next sample is +130.5 mV) and the loop stretches to 289, folding the frequency to 996.54 Hz (−3,460 ppm)");
 
+            // --- R232: THE ACQUISITION MODES + THE DEEP RING (ENF: the
+            //     scope round — «تحقیق جامع، اپشن‌های مناسب، دیباگ اساسی،
+            //     حداکثر پرفورمنس»). The researched canon (Tek/Keysight/
+            //     Hantek): Sample / Peak Detect / Hi-Res / Average. Every
+            //     number simulated first (mirror_r232.py, 14/14).
+            var acqClean = new double[400];
+            for (int ci = 0; ci < 400; ci++) acqClean[ci] = Math.Sin(2.0 * Math.PI * ci / 40);
+            var acqGlitch = (double[])acqClean.Clone();
+            acqGlitch[201] = 3.7;      // a 1-sample spike between grid points
+            double[] acqPk = ScopeAcquisition.PeakDetect(acqGlitch);
+            bool acqHasGlitch = false;
+            for (int ci = 0; ci < acqPk.Length; ci++) if (acqPk[ci] == 3.7) acqHasGlitch = true;
+            SelfTest.Check(acqPk.Length == 400 && acqHasGlitch,
+                "acquisition modes: peak detect CAPTURES the 1-sample glitch (3.7 V present; 2 points per pair — 400 in, 200 pairs, 400 out, the interval rate halves)");
+            double[] acqPkClean = ScopeAcquisition.PeakDetect(acqClean);
+            double acqPkMin = double.PositiveInfinity, acqPkMax = double.NegativeInfinity;
+            for (int ci = 0; ci < acqPkClean.Length; ci++)
+            {
+                if (acqPkClean[ci] < acqPkMin) acqPkMin = acqPkClean[ci];
+                if (acqPkClean[ci] > acqPkMax) acqPkMax = acqPkClean[ci];
+            }
+            SelfTest.Check(Math.Abs(acqPkMin + 1.0) <= 1e-12 && Math.Abs(acqPkMax - 1.0) <= 1e-12,
+                "acquisition modes: peak detect keeps a clean sine's extremes exactly (min -1, max 1)");
+            double[] acqHr = ScopeAcquisition.HighRes(new double[] { 2.5, 2.5, 2.5, 2.5, 1.0 });
+            SelfTest.Check(ScopeAcquisition.HighRes(new double[800]).Length == 400
+                && acqHr[0] == 2.5 && acqHr[1] == 2.5,
+                "acquisition modes: hi-res averages each pair (a DC level survives exactly; 800 in, 400 out — the rate halves, the resolution gains)");
+            var acqAvg = new ScopeAcquisition.Averager(16);
+            var acqRng = new Random(232);
+            double acqSigma = 0.2;
+            double[] acqOut = null;
+            for (int ci = 0; ci < 4000; ci++)
+            {
+                var acqNoise = new double[200];
+                for (int j = 0; j < 200; j++) acqNoise[j] = acqRng.NextDouble() * 2 - 1;
+                double[] g = acqNoise;
+                for (int j = 0; j < 200; j++) g[j] = (g[j] + g[j] + g[j] + g[j]) * 0.25 * acqSigma;
+                acqOut = acqAvg.Process(g);
+            }
+            double acqResid = 0;
+            for (int ci = 0; ci < acqOut.Length; ci++) acqResid += acqOut[ci] * acqOut[ci];
+            acqResid = Math.Sqrt(acqResid / acqOut.Length);
+            SelfTest.Check(Math.Abs(acqResid - acqSigma / 4.0) <= 0.15 * (acqSigma / 4.0),
+                "acquisition modes: average N=16 brings uncorrelated noise to exactly 1/sqrt(16) of the input (the EMA alpha=2/(N+1) has the boxcar's steady-state law) — was " + acqResid.ToString("0.0000", CultureInfo.InvariantCulture));
+            var acqStep = new ScopeAcquisition.Averager(4);
+            acqStep.Process(new double[10]);
+            double[] acqStepOut = acqStep.Process(new double[] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 });
+            SelfTest.Check(Math.Abs(acqStepOut[0] - 0.4) <= 1e-12,
+                "acquisition modes: the averager converges to a step exactly (alpha = 2/(4+1): 0 -> 0.4 after one chunk)");
+            var acqRing = new ScopeAcquisition.DeepRing(1000);
+            var acqStream = new double[2500];
+            for (int ci = 0; ci < 2500; ci++) acqStream[ci] = ci * 0.5;
+            acqRing.AddRange(acqStream);
+            double[] acqRingOut = acqRing.ToArray();
+            SelfTest.Check(acqRing.Count == 1000 && acqRingOut[0] == acqStream[1500]
+                && acqRingOut[999] == acqStream[2499] && acqRingOut[500] == acqStream[2000],
+                "the deep ring: O(1) appends keep the logical order (the last 1000 of 2500: oldest=1500, newest=2499) — the List's 8 MB-per-tick RemoveRange shift is dead");
+            var acqTail = new double[16];
+            int acqTailN = acqRing.CopyTail(acqTail);
+            SelfTest.Check(acqTailN == 16 && acqTail[15] == acqStream[2499] && acqTail[0] == acqStream[2484],
+                "the deep ring: the tail copy serves the stats window scan (the last 16, in order)");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);

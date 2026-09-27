@@ -1,0 +1,210 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / ScopeAcquisition.cs
+// ---------------------------------------------------------------------------
+// R232 — THE ACQUISITION MODES + THE DEEP RING (ENF: «بریم سراغ بخش اصلی
+// کارمون، اسیلوسکوپ... ابتدا یک تحقیق جامع... چه اپشنی بدرد بخور هست
+// و ما نداریمش و بذارش توی کار... یک دیباگ اساسی از همه ابعاد...
+// حداکثر پرفورمنس»).
+//
+// THE RESEARCHED CANON (the Tek TDS/MDO acquisition primer, the Keysight
+// guide, Hantek DSO2000) — the modes every real scope carries:
+//   SAMPLE      — one sample per interval (the default; what we had).
+//   PEAK DETECT — the highest and lowest of each consecutive PAIR of
+//                 intervals: 2 points per pair (the interval rate
+//                 halves), and a glitch narrower than the interval can
+//                 never hide again.
+//   HI-RES      — the average of each consecutive pair: 1 point per
+//                 pair (the rate halves, the vertical resolution gains;
+//                 the boxcar rolls off like a one-pole filter).
+//   AVERAGE     — the running mean over N acquisitions (2..512): the
+//                 repetitive signal reinforces, uncorrelated noise
+//                 cancels — sigma falls exactly 1/sqrt(N).
+//   (+ ENVELOPE — min/max over acquisitions; deferred to the next
+//    round with the channel coupling/invert/BW-limit gaps.)
+//
+// THE AUDIT FIX: DeepRing — the 1M-point deep buffer was a List doing
+// RemoveRange(0, ...) every tick once full (up to 8 MB of memmove per
+// tick; block eviction only amortizes by the block factor). The ring
+// appends in O(1) (one or two seam copies of the CHUNK), never shifts,
+// and pins one 8 MB array. Twin: tools/mirrors/mirror_r232.py (14/14).
+// =====================================================================
+
+using System;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>The researched acquisition-mode canon.</summary>
+    public enum AcquireMode
+    {
+        Sample = 0,
+        PeakDetect = 1,
+        HighRes = 2,
+        Average = 3
+    }
+
+    public static class ScopeAcquisition
+    {
+        /// <summary>Peak Detect: the highest and lowest of each
+        /// consecutive pair — 2 points per pair, so the interval rate
+        /// halves and a 1-sample glitch between grid points can never
+        /// hide again. An odd trailing sample is dropped (pairs only).</summary>
+        public static double[] PeakDetect(double[] chunk)
+        {
+            if (chunk == null) throw new ArgumentNullException("chunk");
+            int pairs = (chunk.Length - 1) / 2;   // floor: the odd tail drops
+            var result = new double[2 * pairs];
+            for (int p = 0; p < pairs; p++)
+            {
+                double a = chunk[2 * p], b = chunk[2 * p + 1];
+                if (a <= b) { result[2 * p] = a; result[2 * p + 1] = b; }
+                else { result[2 * p] = b; result[2 * p + 1] = a; }
+            }
+            return result;
+        }
+
+        /// <summary>Hi-Res: the average of each consecutive pair — 1
+        /// point per pair (the interval rate halves, the vertical
+        /// resolution gains; the boxcar rolls off like a one-pole
+        /// filter at the halved rate). An odd trailing sample drops.</summary>
+        public static double[] HighRes(double[] chunk)
+        {
+            if (chunk == null) throw new ArgumentNullException("chunk");
+            int pairs = (chunk.Length - 1) / 2;
+            var result = new double[pairs];
+            for (int p = 0; p < pairs; p++)
+            {
+                result[p] = 0.5 * (chunk[2 * p] + chunk[2 * p + 1]);
+            }
+            return result;
+        }
+
+        /// <summary>The streaming AVERAGE: an exponential mean with
+        /// alpha = 2/(N+1) — whose steady-state noise variance is
+        /// EXACTLY 1/N (the boxcar's sigma/sqrt(N) without the N-record
+        /// memory). Process returns the ACCUMULATOR itself: every hot
+        /// path consumer only reads it within the same tick. A length
+        /// change resets the accumulator honestly (a new acquisition
+        /// geometry is a new experiment).</summary>
+        public sealed class Averager
+        {
+            private double[] _accumulator;
+            private int _count;
+            private readonly int _n;
+
+            /// <param name="acquisitions">N: the equivalent boxcar depth
+            /// (2..512 — the canon's range).</param>
+            public Averager(int acquisitions)
+            {
+                _n = Math.Max(2, Math.Min(512, acquisitions));
+            }
+
+            /// <summary>The chunks processed since the last reset.</summary>
+            public int Count { get { return _count; } }
+
+            public double[] Process(double[] chunk)
+            {
+                if (chunk == null) throw new ArgumentNullException("chunk");
+                if (_accumulator == null || _accumulator.Length != chunk.Length)
+                {
+                    _accumulator = new double[chunk.Length];
+                    Array.Copy(chunk, _accumulator, chunk.Length);
+                    _count = 1;
+                    return _accumulator;
+                }
+                double alpha = 2.0 / (_n + 1);
+                for (int i = 0; i < chunk.Length; i++)
+                {
+                    _accumulator[i] += alpha * (chunk[i] - _accumulator[i]);
+                }
+                _count++;
+                return _accumulator;
+            }
+
+            public void Reset()
+            {
+                _accumulator = null;
+                _count = 0;
+            }
+        }
+
+        /// <summary>A circular sample buffer: O(1) Append (one or two
+        /// seam copies of the chunk), zero shifting, one pinned array.
+        /// The 1M-point deep buffer's List.RemoveRange(0, ...) moved up
+        /// to 8 MB per tick once full; the ring never moves more than
+        /// the chunk itself. Logical order: index 0 = the oldest.</summary>
+        public sealed class DeepRing
+        {
+            private readonly double[] _buffer;
+            private readonly int _capacity;
+            private int _head;      // the next write slot
+            private int _count;
+
+            public DeepRing(int capacity)
+            {
+                if (capacity < 1) throw new ArgumentOutOfRangeException("capacity");
+                _capacity = capacity;
+                _buffer = new double[capacity];
+            }
+
+            public int Count { get { return _count; } }
+            public int Capacity { get { return _capacity; } }
+
+            public void AddRange(double[] chunk)
+            {
+                if (chunk == null || chunk.Length == 0) return;
+                if (chunk.Length >= _capacity)
+                {
+                    // keep only the chunk's own tail — it overwrites everything
+                    Array.Copy(chunk, chunk.Length - _capacity, _buffer, 0, _capacity);
+                    _head = 0;
+                    _count = _capacity;
+                    return;
+                }
+                int first = Math.Min(chunk.Length, _capacity - _head);
+                Array.Copy(chunk, 0, _buffer, _head, first);
+                if (first < chunk.Length)
+                {
+                    Array.Copy(chunk, first, _buffer, 0, chunk.Length - first);   // the seam
+                }
+                _head = (_head + chunk.Length) % _capacity;
+                if (_count > _capacity - chunk.Length) _count = _capacity;
+                else _count += chunk.Length;
+            }
+
+            /// <summary>Logical access: 0 = the oldest retained sample.</summary>
+            public double this[int index]
+            {
+                get
+                {
+                    if (index < 0 || index >= _count)
+                        throw new ArgumentOutOfRangeException("index");
+                    return _buffer[(_head - _count + index + _capacity) % _capacity];
+                }
+            }
+
+            /// <summary>Copy the LAST dest.Length retained samples, in
+            /// order, into dest. Returns the number actually copied (the
+            /// buffer may hold fewer). The stats-window scan's reader.</summary>
+            public int CopyTail(double[] dest)
+            {
+                int n = Math.Min(dest.Length, _count);
+                int start = _count - n;
+                for (int i = 0; i < n; i++) dest[i] = this[start + i];
+                return n;
+            }
+
+            public double[] ToArray()
+            {
+                var result = new double[_count];
+                for (int i = 0; i < _count; i++) result[i] = this[i];
+                return result;
+            }
+
+            public void Clear()
+            {
+                _head = 0;
+                _count = 0;
+            }
+        }
+    }
+}

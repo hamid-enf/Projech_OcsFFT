@@ -5457,6 +5457,98 @@ def check_r231_point_on_point():
     return problems
 
 
+def check_r232_scope_perf_and_acquisition():
+    """R232 — THE SCOPE ROUND: the researched acquisition modes + the
+    hot-path performance audit (ENF: «بریم سراغ بخش اصلی کارمون،
+    اسیلوسکوپ... ابتدا یک تحقیق جامع... چه اپشنی بدرد بخور هست و ما
+    نداریمش و بذارش توی کار... یک دیباگ اساسی از همه ابعاد... حداکثر
+    پرفورمنس»). THE RESEARCHED CANON (Tek TDS/MDO, Keysight, Hantek):
+    Sample / Peak Detect (the highest and lowest of each pair — a
+    glitch narrower than the interval can never hide; the interval rate
+    halves) / Hi-Res (the pairwise average — more bits, less
+    bandwidth) / Average (the running mean over N — sigma falls exactly
+    1/sqrt(N); the EMA alpha=2/(N+1) carries the boxcar's steady-state
+    law without the N-record memory). THE AUDIT FIXES (all pinned in
+    mirror_r232 14/14): the 1M-point deep buffer's List.RemoveRange
+    moved up to 8 MB per tick once full -> DeepRing (O(1), never more
+    than the chunk); the transform allocated per channel per tick ->
+    reused scratch; the math channel built a Dictionary per tick ->
+    one prebuilt; the readout text churned at 250 Hz -> a 66 ms
+    throttle on the live path only."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    core = read_text(os.path.join(sig, "ScopeAcquisition.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "OscilloscopeWindow.xaml")).decode("utf-8-sig")
+    cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+
+    # (1) the engine
+    for token in ("public static class ScopeAcquisition", "public enum AcquireMode",
+                  "public static double[] PeakDetect", "public static double[] HighRes",
+                  "public sealed class Averager", "public sealed class DeepRing",
+                  "2.0 / (_n + 1)", "public int CopyTail", "public void Clear()"):
+        if token not in core:
+            problems.append("ScopeAcquisition must carry the researched law ('" + token + "')")
+
+    # (2) the panel
+    for token in ('x:Name="DetectCombo"', 'x:Name="AvgCountBox"',
+                  'SelectionChanged="OnDetectModeChanged"',
+                  '<ComboBoxItem Content="Sample" />', '<ComboBoxItem Content="Peak detect" />',
+                  '<ComboBoxItem Content="Hi-Res" />', '<ComboBoxItem Content="Average" />'):
+        if token not in xaml:
+            problems.append("the acquisition panel must carry " + token)
+
+    # (3) the hot path
+    # the rate law is pinned PER BRANCH (the probe caught a shared-token
+    # escape: both peak and hi-res MUST halve the interval rate, or the
+    # time axis lies about the acquisition)
+    peak_branch = ("if (_acquireMode == AcquireMode.PeakDetect)\n                {\n"
+                   "                    chunk = ScopeAcquisition.PeakDetect(chunk);\n"
+                   "                    rate *= 0.5;\n                }")
+    hires_branch = ("else if (_acquireMode == AcquireMode.HighRes)\n                {\n"
+                    "                    chunk = ScopeAcquisition.HighRes(chunk);\n"
+                    "                    rate *= 0.5;\n                }")
+    for token in ("private void OnDetectModeChanged",
+                  "_avgers[ch].Process(chunk)",
+                  "_transformScratch[ch]", "Environment.TickCount - _readoutTickMs >= 66",
+                  "new ScopeAcquisition.DeepRing(DeepBufferCap)", "CopyTail(_statsTail)",
+                  "_mathChannels["):
+        if token not in cs:
+            problems.append("the scope hot path must carry '" + token + "'")
+    if peak_branch not in cs or hires_branch not in cs:
+        problems.append("peak detect AND hi-res must each halve the interval rate (rate *= 0.5 in both branches)")
+    if "RemoveRange(0, _deepBuffer" in cs:
+        problems.append("the deep-buffer List shift is DEAD — the ring owns the cap")
+    if "double[] result = new double[raw.Length];" in cs:
+        problems.append("the transform must write into the reused scratch, not allocate per tick")
+
+    # (4) the goldens
+    for token in ("acquisition modes: peak detect CAPTURES the 1-sample glitch",
+                  "acquisition modes: peak detect keeps a clean sine's extremes exactly",
+                  "acquisition modes: hi-res averages each pair",
+                  "acquisition modes: average N=16 brings uncorrelated noise to exactly 1/sqrt(16)",
+                  "acquisition modes: the averager converges to a step exactly",
+                  "the deep ring: O(1) appends keep the logical order",
+                  "the deep ring: the tail copy serves the stats window scan"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+
+    # (5) the Python twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r232.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r232.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def peak_detect", "def high_res", "class Averager", "class DeepRing",
+                      "moved_bytes_per_tick_ring", "2.0 / (self.n + 1)"):
+            if token not in mirror:
+                problems.append("mirror_r232 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -5536,6 +5628,7 @@ CHECKS = [
     ("R229 the first-return cut (free the length; the exactness lives in the clock)", check_r229_first_return_cut),
     ("R230 the H7 clock truth (the integer clock law; the editor tells the pin's whole truth)", check_r230_h7_clock_truth),
     ("R231 point on point (the wrap is drawn; the end-step truth is told)", check_r231_point_on_point),
+    ("R232 the scope round (the researched acquisition modes + the hot-path audit)", check_r232_scope_perf_and_acquisition),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

@@ -77,6 +77,22 @@
                         <ComboBoxItem Content="Triggered" />
                     </ComboBox>
 
+                    <!-- R232: THE ACQUISITION MODES (the researched canon —
+                         Sample / Peak Detect / Hi-Res / Average; Tek's TDS/MDO
+                         primer, Keysight's guide, Hantek's DSO2000 all carry
+                         these; we had only Sample). -->
+                    <TextBlock Text="Detect:" VerticalAlignment="Center" Margin="12,0,6,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="DetectCombo" MinWidth="100" SelectedIndex="0" SelectionChanged="OnDetectModeChanged"
+                              ToolTip="The acquisition mode. Sample: one point per interval (the default). Peak Detect: the highest and lowest of each consecutive pair — a glitch narrower than the interval can never hide again (the interval rate halves, honestly reported). Hi-Res: the pairwise average — more vertical resolution, less bandwidth (the boxcar rolls off like a one-pole filter). Average: the running mean over N windows — the repetitive signal reinforces, uncorrelated noise cancels (sigma falls exactly 1/sqrt(N)).">
+                        <ComboBoxItem Content="Sample" />
+                        <ComboBoxItem Content="Peak detect" />
+                        <ComboBoxItem Content="Hi-Res" />
+                        <ComboBoxItem Content="Average" />
+                    </ComboBox>
+                    <TextBox x:Name="AvgCountBox" Width="44" Margin="6,0,0,0" Text="16" TextChanged="OnDetectModeChanged"
+                             ToolTip="Average N (2..512): the equivalent boxcar depth — the steady-state noise variance is exactly 1/N." />
+
 
                     <TextBlock Text="Rate:" VerticalAlignment="Center" Margin="14,0,6,0" />
                     <!-- R70: the full bench ladder 1 MHz..10 GS/s (1-2.5-5 per

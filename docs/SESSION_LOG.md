@@ -3748,6 +3748,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.358 — 2026-09-28 — "the main section"
+
+**ENF:** the Signal Lab and the waveform editor stay parked until he can judge the real hardware output. The main section now: THE OSCILLOSCOPE — comprehensive research first (what useful options exist that we lack — put them to work), a fundamental debug audit from every dimension, maximum performance.
+
+**The research (web):** Tek's TDS/MDO acquisition-mode primer (Sample / Peak Detect / Hi-Res / Envelope / Average / WfmDB — with the exact pair semantics: peak = "the highest and lowest of all the samples in two consecutive acquisition intervals", Hi-Res = the average of them, Average = per-record-point over N acquisitions, σ↓ by reinforcement/cancellation), Keysight's guide (BW limit + averaging as the noise fixes, 10× probes), Hantek DSO2000 (Average N: 4..512; coupling DC/AC/GND; BW limit 20 MHz; probe 1×/10×/100×/1000×; sin(x)/x). We had ONE acquisition mode (Sample); the vertical channel canon (coupling/BW/invert/probe) is missing entirely — that gap list is recorded in the ROADMAP for the next rounds.
+
+**The audit (the real findings, all fixed + pinned in mirror_r232 14/14):** (P0) the 1M-point deep buffer did List.RemoveRange(0, ...) every tick once full — up to 8 MB of memmove per tick at up to 250 ticks/s (I first sketched block eviction; the mirror's cost model killed it — only ~4× at a 100k tick — so the honest fix is the ring: DeepRing, O(1), never moves more than the chunk, ~200× less copying at the typical tick); (P0) UpdateCursorReadout rebuilt the readout + stats + DMM panels every tick — a 66 ms throttle on the live path only; (P1) Transform allocated per channel per tick — a reused scratch (safe: SciChart Append, the mirror ring, and the XY/persist Lists all copy); (P1) the math channel built a Dictionary + "CH"+n strings per tick — one prebuilt dictionary.
+
+**The delivery:** `ScopeAcquisition` (Core): PeakDetect (the canon's pair law — the 1-sample glitch at index 201 is captured, pinned), HighRes (a DC level survives exactly), Averager (α = 2/(N+1): steady-state noise variance EXACTLY 1/N — the boxcar's law without the memory; converges to a step as 0→0.4 at N=4, pinned), DeepRing (order preserved under wrap, the oversized chunk keeps its tail, CopyTail serves the stats scan). The panel: the ACQUISITION row's "Detect" combo + the N box; the rate halving is passed to the chart honestly in both branches — check #82's FIRST probe caught a shared-token escape (removing one branch's `rate *= 0.5` still passed because the token existed twice); the pins are now per-branch exact and the second probe FAILED as required.
+
+**Battery:** mirror_r232 **14/14** (my own arithmetic errors — the peak pair count, the ring's head formula, the honest ~200× ratio — all caught by the simulation before any C#) · static **82/82** · struct 271 · +7 goldens → expected master **2550/0**. Manual card rows 124-130.
+
+**Next session should**
+1. ENF's machine: the pending runs R224 → ... → R231 → R232 (2550/0) + the card rows 48-130.
+2. The next scope round (the researched gap list): Envelope mode, the per-channel coupling AC/DC/GND + BW-limit + invert + probe attenuation, sin(x)/x interpolation, measurement statistics over acquisitions.
+
+---
+
 ## Session 3.357 — 2026-09-28 — "point on point"
 
 **ENF (angry):** why, when I press SNAP, is the end point not equal to the start point? "I gave you the freedom from 256 to 16384 and you still can't match the end with the start!"
