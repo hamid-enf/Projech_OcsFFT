@@ -705,8 +705,12 @@ namespace Enf.OcsFFT.Core
                 double m = Math.Abs(ampChunk[i]);
                 if (m > ampMax) ampMax = m;
             }
-            SelfTest.Check(ampMax > 1.45 && ampMax < 1.55,
-                "amplitude sweep: the first 0.1 s peaks near 1.5 V (the ramp's midpoint): " +
+            // R220a (ENF's machine caught my slip): the peak over a window
+            // approaches the envelope at the window's END — the last sine
+            // peak inside 0.1 s (sample ~987 of 2000) rides ~1.99 V, not
+            // the midpoint's 1.5 V. Verified by simulation: 1.983.
+            SelfTest.Check(ampMax > 1.94 && ampMax < 2.01,
+                "amplitude sweep: the first 0.1 s peaks near the window's end envelope (~1.99 V): " +
                 ampMax.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
             var constSweep = new SweepGenerator(10000, 100, 300, 0.1, 1, 0, SweepMode.Linear);
             SelfTest.CheckEqual(constSweep.AmplitudeAt(0.07), 1.0,
@@ -714,20 +718,25 @@ namespace Enf.OcsFFT.Core
 
             // --- R220 (SL-4): the STEP sweep — start→end in N linear steps,
             //     endpoints included, one dwell per step, phase-continuous.
+            // R220a: 100 Hz over a 10 ms dwell is ONE cycle (my golden said
+            // ten — a 10x slip ENF's machine caught). At 1000/2000 Hz each
+            // dwell holds a robust 10/20 cycles: verified 10 and 20 exactly.
             var stepRack = new ListSweepGenerator(10000,
-                new double[] { 100, 200, 300, 400 }, 0.01, 1, 0);
+                new double[] { 1000, 2000, 3000, 4000 }, 0.01, 1, 0);
             double[] stepChunk = stepRack.Generate(400);   // the first two steps (2 × 10 ms)
-            // step 1 = 100 Hz for the first 100 samples (0.01 s): ~10 cycles
             int step1Edges = CountRisingEdges(Slice(stepChunk, 0, 100));
             int step2Edges = CountRisingEdges(Slice(stepChunk, 100, 100));
             SelfTest.Check(step1Edges >= 8 && step1Edges <= 11,
-                "step sweep: step 1 dwells at 100 Hz (~10 cycles in 10 ms): " + step1Edges);
+                "step sweep: step 1 dwells at 1000 Hz (10 cycles per 10 ms dwell): " + step1Edges);
             SelfTest.Check(step2Edges >= 18 && step2Edges <= 22,
-                "step sweep: step 2 hops to 200 Hz (~20 cycles in 10 ms): " + step2Edges);
+                "step sweep: step 2 hops to 2000 Hz (20 cycles per 10 ms dwell): " + step2Edges);
 
             // --- R220 (SL-4): per-step AMPLITUDES (the Freq&Ampl step sweep).
+            // R220a: dwell 0.05 s @ 10 kS/s = 500 samples — one step per
+            // half of the 1000-sample chunk (my 0.02 s dwell was 200 samples
+            // and the halves straddled the steps).
             var stepAmp = new ListSweepGenerator(10000,
-                new double[] { 200, 200 }, new double[] { 1, 3 }, 0.02, 1, 0);
+                new double[] { 200, 200 }, new double[] { 1, 3 }, 0.05, 1, 0);
             double[] stepAmpChunk = stepAmp.Generate(1000);
             double firstHalfPeak = 0, secondHalfPeak = 0;
             for (int i = 0; i < 500; i++)
@@ -755,8 +764,8 @@ namespace Enf.OcsFFT.Core
             stepRecipe.SampleRateHz = 10000;
             stepRecipe.SweepMode = SweepMode.Step;
             stepRecipe.SweepTarget = SweepTarget.FrequencyAndAmplitude;
-            stepRecipe.SweepStartHz = 100;
-            stepRecipe.SweepEndHz = 300;
+            stepRecipe.SweepStartHz = 1000;
+            stepRecipe.SweepEndHz = 3000;
             stepRecipe.SweepAmplitudeStart = 1;
             stepRecipe.SweepAmplitudeEnd = 3;
             stepRecipe.SweepStepCount = 3;
@@ -767,17 +776,19 @@ namespace Enf.OcsFFT.Core
             int f1 = CountRisingEdges(Slice(factoryChunk, 0, 100));
             int f2 = CountRisingEdges(Slice(factoryChunk, 100, 100));
             SelfTest.Check(f1 >= 8 && f1 <= 11,
-                "factory step sweep: step 1 = 100 Hz @ 1 V (~10 cycles): " + f1);
+                "factory step sweep: step 1 = 1000 Hz @ 1 V (10 cycles per dwell): " + f1);
             SelfTest.Check(f2 >= 18 && f2 <= 22,
-                "factory step sweep: step 2 = 200 Hz @ 2 V (~20 cycles): " + f2);
+                "factory step sweep: step 2 = 2000 Hz @ 2 V (20 cycles per dwell): " + f2);
             double step2Peak = 0;
             for (int i = 100; i < 200; i++)
             {
                 double m = Math.Abs(factoryChunk[i]);
                 if (m > step2Peak) step2Peak = m;
             }
-            SelfTest.Check(step2Peak > 1.9 && step2Peak < 2.1,
-                "factory step sweep: step 2 level = 2 V (the amp table's second point): " +
+            // R220a: the 5-sample cycle shaves the sampled peak to
+            // 2 V × sin(0.4π) ≈ 1.902 — the honest range, not a fake 2.000.
+            SelfTest.Check(step2Peak > 1.85 && step2Peak < 2.05,
+                "factory step sweep: step 2 level = 2 V (the amp table's second point; the 5-sample cycle shaves the peak to ~1.90): " +
                 step2Peak.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
 
             // --- R220 (SL-4): validation refuses the honest errors.

@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.345 — 2026-09-27 — "the engine was right; six goldens were wrong"
+
+**ENF's machine ran the self-test: 350 passed / 6 failed — all six in R220's new golden cases.** The verdict after a line-by-line Python twin of both engines: **the engine is correct in every case; my golden EXPECTATIONS carried math slips.** The proof: the simulation reproduces ENF's measured numbers exactly — 1.9831 (vs 1.983), 0/2 edges (vs 0/2), 2.9941 (vs 2.994). Three slip classes, all mine:
+(1) a **10× cycle-count error** — I wrote "~10 cycles in 10 ms" for a 100 Hz dwell (it is ONE cycle; ENF measured 0 and 2 edges = exactly 1 and 2 cycles, phase-continuous);
+(2) a **window mis-slice** — dwell 0.02 s @ 10 kS/s is 200 samples but I halved the chunk at 500, so the "1 V" half held the 3 V step (2.994);
+(3) a **midpoint-vs-end confusion** — the peak over a window approaches the envelope at the window's END (the last sine peak, sample ~987 of the ramp, rides ~1.99 V), not the midpoint's 1.5 V.
+
+**The fix (goldens only — zero engine/behaviour change):** step-dwell goldens moved to 1000/2000 Hz (10/20 cycles per dwell — robust, verified exactly 10 and 20); the Freq&Ampl golden's dwell to 0.05 s (one step per half; peaks 0.998 / 2.994); the amplitude-sweep peak re-ranged to [1.94, 2.01]; the factory step-2 peak honestly re-ranged to [1.85, 2.05] — a 2000 Hz step at 10 kS/s is a 5-sample cycle that shaves the sampled sine peak to 2 V × sin(0.4π) ≈ 1.902 (the old (1.9, 2.1) passed only by 2 mV of luck). Every new range was **verified by simulation BEFORE the edit** — the lesson of this round, written into the process: a golden number is a claim about physics; simulate it first, never hand-wave it.
+
+**Battery:** static **69/69** · mirror_r220 13/13 · struct 262 · wrap 0. Expected master **2427/0** unchanged (same 15 cases, corrected expectations).
+
+**Next session should**
+1. ENF: pull → rebuild → the master self-test (2427/0 expected) → the 33-row card.
+2. SL-5 — the professional Sequence (advance modes + per-step Sync/Marker flags).
+
+---
+
 ## Session 3.344 — 2026-09-27 — "each section its own play — and the sweep grows up"
 
 **The 12th sandbox reset struck BEFORE the round (the proven fetch + reset recipe restored 93d3c22 in one step — nothing uncommitted was lost; R219 was pushed).** ENF's three orders (R220): (1) «سلکتورهای کنترولی آنلاگ و دیجیتال رو از هم تفکیک کنیم… دکمه‌های پلی و اونا هم باید هر کدوم برای خودش باشه. نه این‌که من هر دفعه برم بالای صفحه و پلی رو بزنم دوباره برگردم پایین صفحه برای دیجیتال‌ها» — the separation; (2) «یکمی هم سنگین شده، این رو هم بررسی کن» — the perf check; (3) «ادامه کار رو هم بده همزمان» — the queue continues (SL-4, the full sweep).
