@@ -38,40 +38,40 @@ using System;
 
 namespace Enf.OcsFFT.Core.Signals
 {
-    /// <summary>The STM32H7 DAC waveform program: everything the firmware
-    /// needs, and everything the editor must tell the truth about.</summary>
-    public sealed class DacClockPlan
-    {
-        /// <summary>"exact" (the error is identically zero), "approx"
-        /// (the best factorable divider, error reported), "refused".</summary>
-        public string Path;
-        /// <summary>The honest refusal reason (empty when not refused).</summary>
-        public string Refusal;
-        public double TimclkHz;
-        public double TargetHz;
-        /// <summary>S: the seamless loop's points (the DMA table length).</summary>
-        public int LoopLength;
-        /// <summary>K: the whole cycles in the loop.</summary>
-        public int Cycles;
-        /// <summary>The TIM6 prescaler to load (PSC register).</summary>
-        public int Psc;
-        /// <summary>The TIM6 autoreload to load (ARR register).</summary>
-        public int Arr;
-        /// <summary>The sample clock the timer produces.</summary>
-        public double Fs;
-        /// <summary>The output frequency the pin will actually play.</summary>
-        public double Fout;
-        public double ErrorHz;
-        public double ErrorPpm;
-        /// <summary>fs is above the DAC's 1 Msps spec — full-scale steps
-        /// will not settle (the H743 buffer needs ~1.7 µs typ).</summary>
-        public bool RateAboveSpec;
-        /// <summary>S × 2 bytes — the circular DMA payload.</summary>
-        public int DmaBytes;
-    }
-
     public static class DacClock
     {
+        /// <summary>The STM32H7 DAC waveform program: everything the firmware
+        /// needs, and everything the editor must tell the truth about.</summary>
+        public sealed class DacClockPlan
+        {
+            /// <summary>"exact" (the error is identically zero), "approx"
+            /// (the best factorable divider, error reported), "refused".</summary>
+            public string Path;
+            /// <summary>The honest refusal reason (empty when not refused).</summary>
+            public string Refusal;
+            public double TimclkHz;
+            public double TargetHz;
+            /// <summary>S: the seamless loop's points (the DMA table length).</summary>
+            public int LoopLength;
+            /// <summary>K: the whole cycles in the loop.</summary>
+            public int Cycles;
+            /// <summary>The TIM6 prescaler to load (PSC register).</summary>
+            public int Psc;
+            /// <summary>The TIM6 autoreload to load (ARR register).</summary>
+            public int Arr;
+            /// <summary>The sample clock the timer produces.</summary>
+            public double Fs;
+            /// <summary>The output frequency the pin will actually play.</summary>
+            public double Fout;
+            public double ErrorHz;
+            public double ErrorPpm;
+            /// <summary>fs is above the DAC's 1 Msps spec — full-scale steps
+            /// will not settle (the H743 buffer needs ~1.7 µs typ).</summary>
+            public bool RateAboveSpec;
+            /// <summary>S × 2 bytes — the circular DMA payload.</summary>
+            public int DmaBytes;
+        }
+
         /// <summary>The DMA count register (NDTR) is 16-bit: the table may
         /// not exceed 65,535 points.</summary>
         public const int NdtrMax = 65535;
@@ -117,6 +117,13 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 plan.Refusal = "the target is above the loop's ceiling (f* > K·TIMxCLK/S = "
                     + (cycles * timclkHz / loopLength).ToString("0.######", System.Globalization.CultureInfo.InvariantCulture) + " Hz)";
+                return plan;
+            }
+            if (dIdeal > int.MaxValue - 8)
+            {
+                // a divider past 2^31 means fs < TIMxCLK/2^31 (0.11 Hz at 240 MHz)
+                // — beyond the timer's practical integer reach; refuse honestly
+                plan.Refusal = "the target is below the timer's integer reach (d > 2^31)";
                 return plan;
             }
 
@@ -167,8 +174,10 @@ namespace Enf.OcsFFT.Core.Signals
         public static bool TryFactor16(int d, out int a, out int b)
         {
             a = 0; b = 0;
-            if (d < 1 || d > TimerMax * TimerMax) return false;
-            int lo = Math.Max(1, (d + TimerMax - 1) / TimerMax);   // ceil(d/65536)
+            // (long) casts: 65536*65536 = 2^32 overflows int in checked mode,
+            // and d + 65535 can overflow near int.MaxValue
+            if (d < 1 || d > (long)TimerMax * TimerMax) return false;
+            int lo = Math.Max(1, (int)(((long)d + TimerMax - 1) / TimerMax));   // ceil(d/65536)
             int root = (int)Math.Sqrt(d);
             for (int cand = root; cand >= lo; cand--)
             {
