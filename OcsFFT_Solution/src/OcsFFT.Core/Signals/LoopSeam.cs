@@ -502,7 +502,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             double ey0, ex0;
             SeamErrors(table, out ey0, out ex0);
-            report.ValidationErrorBefore = ey0;
+            report.ValueErrorBefore = ey0;
             report.SlopeErrorBefore = ex0;
 
             // THE LAW FIRST — a passing table is never touched
@@ -514,7 +514,7 @@ namespace Enf.OcsFFT.Core.Signals
                 report.Strength = 1;
                 report.BasisLength = n;
                 report.Rate = 1.0;
-                report.ValidationErrorAfter = ey0;
+                report.ValueErrorAfter = ey0;
                 report.SlopeErrorAfter = ex0;
                 return (double[])table.Clone();
             }
@@ -532,7 +532,7 @@ namespace Enf.OcsFFT.Core.Signals
                 report.Strength = 1;
                 report.BasisLength = n;
                 report.Rate = rate;
-                report.ValidationErrorAfter = ey1;
+                report.ValueErrorAfter = ey1;
                 report.SlopeErrorAfter = ex1;
                 return resampled;
             }
@@ -545,7 +545,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 report.Path = "refused";
                 report.Cycles = 0;
-                report.ValidationErrorAfter = double.NaN;
+                report.ValueErrorAfter = double.NaN;
                 report.SlopeErrorAfter = double.NaN;
                 return null;
             }
@@ -610,7 +610,7 @@ namespace Enf.OcsFFT.Core.Signals
             report.Cycles = k;
             report.BasisLength = sBest;
             report.Rate = rateBest;
-            report.ValidationErrorAfter = bestEy;
+            report.ValueErrorAfter = bestEy;
             report.SlopeErrorAfter = bestEx;
             return bestOut;
         }

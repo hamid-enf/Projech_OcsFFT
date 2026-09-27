@@ -5177,7 +5177,7 @@ def check_r228_closure_and_pages():
     # (2) the trust contract in the engine + the editor
     if "report.Path = \"refused\";" not in core:
         problems.append("CloseLoop needs the honest refusal path")
-    if "report.ValidationErrorAfter = bestEy;" not in core \
+    if "report.ValueErrorAfter = bestEy;" not in core \
             or "report.SlopeErrorAfter = bestEx;" not in core:
         problems.append("the report must carry the MEASURED errors from the output (bestEy/bestEx) - never an invented number")
     if "EQUILIBRIUM, both axes" not in arb_cs or "the wrap's value error" not in arb_cs:

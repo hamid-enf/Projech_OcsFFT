@@ -941,9 +941,9 @@ namespace Enf.OcsFFT.App.Views
             }
             HintText.Text = "Seam closed for channel " + (idx == 1 ? "B" : "A") + " — EQUILIBRIUM, both axes: "
                 + "the wrap's value error "
-                + EngineeringFormat.Format(closure.ValidationErrorBefore, "V") + " → "
-                + EngineeringFormat.Format(Math.Abs(closure.ValidationErrorAfter) < 1e-12
-                    ? 0 : closure.ValidationErrorAfter, "V")
+                + EngineeringFormat.Format(closure.ValueErrorBefore, "V") + " → "
+                + EngineeringFormat.Format(Math.Abs(closure.ValueErrorAfter) < 1e-12
+                    ? 0 : closure.ValueErrorAfter, "V")
                 + ", the slope kink "
                 + EngineeringFormat.Format(closure.SlopeErrorBefore, "V") + " → "
                 + EngineeringFormat.Format(Math.Abs(closure.SlopeErrorAfter) < 1e-12

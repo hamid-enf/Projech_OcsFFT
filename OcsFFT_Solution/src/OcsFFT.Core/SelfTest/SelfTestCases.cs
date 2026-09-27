@@ -1153,8 +1153,8 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(clRep.Path == "noop" && clDualSame,
                 "closure trust: the 3+7 dual tone is a bit-exact no-op");
             clOut = LoopSeam.CloseLoop(lawFrac, 1024, out clRep);
-            SelfTest.Check(clOut != null && clOut.Length == 1024 && Math.Abs(clRep.ValidationErrorAfter) <= 10e-6,
-                "closure equilibrium: 1 kHz @1024 closes the VALUE axis to <= 10 uV (was " + clRep.ValidationErrorBefore.ToString("0.###") + " V)");
+            SelfTest.Check(clOut != null && clOut.Length == 1024 && Math.Abs(clRep.ValueErrorAfter) <= 10e-6,
+                "closure equilibrium: 1 kHz @1024 closes the VALUE axis to <= 10 uV (was " + clRep.ValueErrorBefore.ToString("0.###") + " V)");
             var clIdeal21 = new double[1024];
             for (int ci = 0; ci < 1024; ci++) clIdeal21[ci] = Math.Sin(2.0 * Math.PI * 21 * ci / 1024);
             double clEyI, clExI;
@@ -1162,13 +1162,13 @@ namespace Enf.OcsFFT.Core
             double clWorst1 = 0;
             for (int ci = 0; ci < 1024; ci++)
             {
-                double d = Math.Abs(clOut[ci] - clIdeal21[ci]);
-                if (d > clWorst1) clWorst1 = d;
+                double clDiff = Math.Abs(clOut[ci] - clIdeal21[ci]);
+                if (clDiff > clWorst1) clWorst1 = clDiff;
             }
-            SelfTest.Check(Math.Abs(clRep.ValidationErrorAfter - clEyI) <= 10e-6
+            SelfTest.Check(Math.Abs(clRep.ValueErrorAfter - clEyI) <= 10e-6
                 && Math.Abs(clRep.SlopeErrorAfter - clExI) <= 10e-6 && clWorst1 <= 2e-4,
                 "closure precision: 1 kHz matches the BORN-PERFECT 21-cycle grid (both axes <= 10 uV, every sample <= 0.2 mV)");
-            SelfTest.Check(Math.Abs(clRep.ValidationErrorBefore) > 0.5 && clOut[0] == lawFrac[0],
+            SelfTest.Check(Math.Abs(clRep.ValueErrorBefore) > 0.5 && clOut[0] == lawFrac[0],
                 "closure trust: the BEFORE error is reported honestly (>0.5 V raw) and the phase anchor never moves (out[0] == src[0] - no time shift)");
             double[] clPad = LoopSeam.CloseLoop(cl2k, 1024, out clRep);
             var clIdeal43 = new double[1024];
@@ -1178,11 +1178,11 @@ namespace Enf.OcsFFT.Core
             double clWorst2 = 0;
             for (int ci = 0; ci < 1024; ci++)
             {
-                double d = Math.Abs(clPad[ci] - clIdeal43[ci]);
-                if (d > clWorst2) clWorst2 = d;
+                double clDiff2 = Math.Abs(clPad[ci] - clIdeal43[ci]);
+                if (clDiff2 > clWorst2) clWorst2 = clDiff2;
             }
             SelfTest.Check(clPad != null && clPad.Length == 1024 && clRep.Cycles == 43
-                && Math.Abs(clRep.ValidationErrorAfter - clEyI2) <= 10e-6
+                && Math.Abs(clRep.ValueErrorAfter - clEyI2) <= 10e-6
                 && Math.Abs(clRep.SlopeErrorAfter - clExI2) <= 10e-6 && clWorst2 <= 5e-4,
                 "closure equilibrium: the PAD case (2 kHz, S=1032 > 1024) closes through the period continuation, matching the born-perfect 43-cycle grid");
             double clRmsSrc = 0, clRmsOut = 0, clMeanOut = 0;
@@ -1201,7 +1201,7 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(clRefused == null && clRep.Path == "refused",
                 "closure trust: fewer than ~2.5 cycles is still refused honestly");
             double[] clResampled = LoopSeam.CloseLoop(lawExact, 2048, out clRep);
-            SelfTest.Check(clResampled != null && clResampled.Length == 2048 && Math.Abs(clRep.ValidationErrorAfter) <= 10e-6,
+            SelfTest.Check(clResampled != null && clResampled.Length == 2048 && Math.Abs(clRep.ValueErrorAfter) <= 10e-6,
                 "closure equilibrium: a seamless table at another length resamples (1008 -> 2048) still closed");
 
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
