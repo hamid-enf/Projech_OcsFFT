@@ -3748,6 +3748,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.354 — 2026-09-28 — "the space belongs to the CHARTS"
+
+**ENF's correction:** «منظور من این نبود که بری پنل سمت چپ ویفرم ادیتر رو این‌قدر زشت و عریض کنیم. برعکس، به همون حالت خودش زیبا و قشنگ بود. من گفتم فضای چارت‌های سمت راست رو بزرگ‌تر کنیم، به صورت اسکرول محوری، یکی از چارت‌ها کل صفحه رو داشته باشه. اگه خواستم چهار تا رو ببینم، اسکرول کنم پایین.» — I had misread the layout order: the left panel was never the problem; the CHARTS were the point.
+
+**The fix:** both editor files restored from the R227 commit (the compact single-page editor: sources in the top bar, the A/B selector swapping the edited channel, MATH in TABLE OPS — nothing duplicated, nothing renamed), then the RIGHT chart area rebuilt: a `ChartsScroll` ScrollViewer carrying FOUR full-page chart Grids (A · B · SUM · XY), each `Height`-bound to the scroll's `ViewportHeight` — one chart = exactly one screen; the per-chart bars ride above their chart (R221), the view buttons JUMP to their page (`k × ViewportHeight`), and `PageVisible` + `ScrollChanged` render a page when it scrolls into view (the SUM beat's 16M cap never burns time off-screen; the old hidden-view early-returns are gone). The R228 seam-closure SNAP hint was re-ported onto the single-channel base (the `ValidationError*` → `ValueError*` compile fix included).
+
+**The pins followed the reality (the R227 lesson):** #73 back to the single-editor `PushUndo` form, #76 back to the unnamed left-column scroller, the R223 dual-UI pin from the three exclusive `View*Panel`s to the four `PageChart*` pages, and #78's layout section rewritten for the full-page charts — probe-tested both ways (a page pinned at `Height="600"` FAILs the check).
+
+**Battery:** static **78/78** · struct 269 · mirrors r223 17/17 · r225 15/15 · r226 12/12 · r227 7/7 · r228 18/18. Expected master run unchanged: **2519/0** (the engine and the +10 goldens are untouched).
+
+**Next session should**
+1. ENF's machine: the pending runs R224 (2477/0) → R225 (2493/0) → R226 (2504/0) → R227 (2509/0) → R228 (2519/0) + the card rows 48-100 — the full review pack, five rounds.
+
+---
+
 ## Session 3.353 — 2026-09-27 — "equilibrium on both axes"
 
 **ENF:** the four panels' space still cramped — the FIRST PAGE should be channel one's whole editor, the scroll reaching channel two below; and the deep order: how much can the SNR/Loop algorithm really be trusted (no time shift, no unexpected shift, no data corruption)? The observed residual (~200 mV, visible at high frequencies) must go — «الگوریتم فوق‌فوق پیشرفته ... هم محور y هم در محور x به تعادل برسه، نه به صورت اجباری ... مهم نیست چند خط کد».

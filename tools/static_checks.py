@@ -4441,11 +4441,8 @@ def check_r224_editor_completion():
     for token in ("OnUndo", "OnRedo", "PushUndo", "PreviewKeyDown"):
         if token not in arb_cs:
             problems.append("R224: the window lacks %s" % token)
-    for op_call in ('PushUndoOn(ChAt(i), UndoAt(i), "reverse")',
-                    'PushUndoOn(ChAt(i), UndoAt(i), "rotate "',
-                    'PushUndoOn(ChAt(i), UndoAt(i), "normalize")',
-                    'PushUndoOn(ChAt(i), UndoAt(i), "resample")',
-                    'PushUndo("draw stroke")'):
+    for op_call in ('PushUndo("reverse")', 'PushUndo("rotate ', 'PushUndo("normalize")',
+                    'PushUndo("resample")', 'PushUndo("draw stroke")', 'PushUndo("seam closure (pinned)")'):
         if op_call not in arb_cs:
             problems.append("R224: the %s edit does not push undo first" % op_call[10:-1])
 
@@ -4547,7 +4544,7 @@ def check_r223_arb_dual():
     for name in ("EditChAButton", "EditChBButton", "TrackToggle",
                  "ChartA", "ChartB", "ChartSum", "ChartXy",
                  "AvDivCombo", "AsDivCombo", "BvDivCombo", "BsDivCombo",
-                 "ViewAbPanel", "ViewSumPanel", "ViewXyPanel"):
+                 "PageChartA", "PageChartB", "PageChartSum", "PageChartXy"):
         if ('x:Name="%s"' % name) not in arb_xaml:
             problems.append("R223: the arb editor lacks %s" % name)
     for handler in ("OnCopyToB", "OnSwapChannels", "OnOpReverse", "OnOpRotate",
@@ -4980,7 +4977,7 @@ def check_r226_markers_and_pinned_snap():
                                    "SelfTestCases.cs")).decode("utf-8-sig")
 
     # (1) the layout law: the left column scrolls — no panel clipped off-screen
-    if '<ScrollViewer x:Name="LeftScroll" Grid.Column="0"' not in xaml or 'VerticalScrollBarVisibility="Auto"' not in xaml:
+    if '<ScrollViewer Grid.Column="0"' not in xaml or 'VerticalScrollBarVisibility="Auto"' not in xaml:
         problems.append("the editor's left column must SCROLL (four panels outgrew the window and clipped)")
     if 'x:Name="PointsBox"' not in xaml or 'Height="320"' not in xaml:
         problems.append("the POINTS box needs a fixed height inside the scrolling column (320, the R227 space law)")
@@ -5145,13 +5142,15 @@ def check_r228_closure_and_pages():
     with the report-carrying overload; (2) THE TRUST CONTRACT — the
     bit-exact no-op path, the phase anchor (out[0] == src[0]), the honest
     refusal, and the editor's SNAP reporting the absolute errors;
-    (3) THE TWO-PAGE EDITOR — the left column carries channel A's whole
-    page (sources + points + ops + output + seam) and channel B's below
-    it, every per-channel control Tag-ed A/B, ONE handler set resolving
-    the channel from the sender, RefreshChannelFields pushing state into
-    its own page (no swapping), SetEditingChannel steering focus + scroll
-    only; the MATH row lives at the pair level; (4) the goldens; (5) the
-    Python twin mirror_r228.py."""
+    (3) THE FULL-PAGE CHARTS — the CORRECTED layout (ENF: «منظور من این
+    نبود که پنل سمت چپ رو زشت و عریض کنیم ... فضای چارت‌های سمت راست رو
+    بزرگ‌تر کنیم، یکی از چارت‌ها کل صفحه رو داشته باشه»): the LEFT panel
+    stays its compact single-page self (the R226/R227 editor), the RIGHT
+    chart area became a vertical scroll of FOUR full-page charts (A · B ·
+    SUM · XY — each exactly one viewport tall, its bar above it per the
+    R221 law), the view buttons JUMP to their page, and a page renders
+    when it scrolls into view (PageVisible — no hidden views, no wasted
+    beats); (4) the goldens; (5) the Python twin mirror_r228.py."""
     problems = []
     sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
     core = read_text(os.path.join(sig, "LoopSeam.cs")).decode("utf-8-sig")
@@ -5183,21 +5182,27 @@ def check_r228_closure_and_pages():
     if "EQUILIBRIUM, both axes" not in arb_cs or "the wrap's value error" not in arb_cs:
         problems.append("the SNAP hint must report the absolute equilibrium errors before/after")
 
-    # (3) the two-page editor
-    for token in ('x:Name="LeftScroll"', 'Tag="A"', 'Tag="B"',
-                  'x:Name="SampleRateBox_B"', 'x:Name="PointsBox_B"',
-                  'x:Name="SeamText_B"', 'x:Name="HwLengthCombo_B"',
-                  'Header="SOURCES — build channel A', 'Header="SOURCES — build channel B'):
+    # (3) the full-page charts (the corrected layout)
+    if '<ScrollViewer x:Name="ChartsScroll" Grid.Row="1"' not in xaml:
+        problems.append("the CHART area itself must scroll (ChartsScroll carries the four chart pages)")
+    if xaml.count('Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"') != 4:
+        problems.append("exactly FOUR chart pages, each exactly one viewport tall (one chart = the whole screen)")
+    for token in ('x:Name="PageChartA"', 'x:Name="PageChartB"', 'x:Name="PageChartSum"', 'x:Name="PageChartXy"',
+                  'ScrollChanged="OnChartsScrollChanged"',
+                  'x:Name="ChartA"', 'x:Name="ChartB"', 'x:Name="ChartSum"', 'x:Name="ChartXy"'):
         if token not in xaml:
-            problems.append("the two-page editor XAML must carry " + token)
-    if xaml.count('Click="OnBuildFromPoints"') != 2 or xaml.count('Click="OnSeamSnap"') != 2:
-        problems.append("every per-channel button must fire the SAME handler from both pages")
-    for token in ("private static int ChIndexOf", "ChAt(1 - i)", "RefreshChannelFields(0)",
-                  "RefreshChannelFields(1)", "ScrollToChannel", "private void BuiltTable(int i,"):
+            problems.append("the full-page chart XAML must carry " + token)
+    for token in ('x:Name="PointsBox_B"', 'x:Name="SampleRateBox_B"', 'x:Name="LeftScroll"'):
+        if token in xaml:
+            problems.append("the LEFT panel must stay the compact single-page editor (no " + token + ")")
+    for token in ("ChartsScroll.ScrollToVerticalOffset(2.0 * ChartsScroll.ViewportHeight)",
+                  "ChartsScroll.ScrollToHome()", "private bool PageVisible(",
+                  "void OnChartsScrollChanged"):
         if token not in arb_cs:
-            problems.append("the per-channel plumbing must carry " + token)
-    if "PointsBox.Text = Active.PointsText" in arb_cs:
-        problems.append("the field SWAP is dead — each channel's fields live in its own page")
+            problems.append("the page plumbing must carry " + token)
+    if "if (!PageVisible(2) && _view != ViewMode.Sum) return;" not in arb_cs \
+            or "if (!PageVisible(3) && _view != ViewMode.Xy) return;" not in arb_cs:
+        problems.append("the SUM and XY pages must render when their page is on screen")
 
     # (4) the goldens
     for token in ("closure trust: an exact 21-cycle table is a BIT-EXACT no-op",
@@ -5298,7 +5303,7 @@ CHECKS = [
     ("R225 loop seam (the rho law)", check_r225_loop_seam),
     ("R226 measurement markers + the pinned snap", check_r226_markers_and_pinned_snap),
     ("R227 time/frequency reality + label clarity", check_r227_reality_and_labels),
-    ("R228 equilibrium closure + the two-page editor", check_r228_closure_and_pages),
+    ("R228 equilibrium closure + the full-page charts", check_r228_closure_and_pages),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

@@ -62,31 +62,6 @@ namespace Enf.OcsFFT.App.Views
         private readonly ChannelState _chA = new ChannelState();
         private readonly ChannelState _chB = new ChannelState();
         private bool _editingB;
-        // R228: EVERY channel owns its page — the controls live per
-        // channel (Tag "A"/"B"), one handler set, no field swapping
-        private sealed class ChannelControls
-        {
-            public TextBox SampleRate, Length, Points, Expression, Rotate, Peak, Resample, SmoothWindow, Scale, Offset, Crossfade;
-            public ComboBox Interpolation, Library, HwLength;
-            public CheckBox Invert;
-            public Button Build, Export;
-            public TextBlock Seam;
-        }
-        private ChannelControls[] _ui;
-        private ChannelState[] _chs;
-
-        private ChannelState ChAt(int i) { return i == 1 ? _chB : _chA; }
-        private ArbEditStack UndoAt(int i) { return i == 1 ? _undoB : _undoA; }
-        private ChannelControls UiAt(int i) { return _ui[i]; }
-
-        /// <summary>The channel a control belongs to (Tag "A"/"B" — every
-        /// per-channel control carries one).</summary>
-        private static int ChIndexOf(object sender)
-        {
-            var fe = sender as System.Windows.FrameworkElement;
-            string tag = fe != null ? fe.Tag as string : null;
-            return tag == "B" ? 1 : 0;
-        }
         // R224: the per-channel undo/redo (every destructive edit pushes first)
         private readonly ArbEditStack _undoA = new ArbEditStack(64);
         private readonly ArbEditStack _undoB = new ArbEditStack(64);
@@ -145,41 +120,12 @@ namespace Enf.OcsFFT.App.Views
 
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
 
-            // R228: the per-channel plumbing — both channels' controls
-            _chs = new ChannelState[] { _chA, _chB };
-            _ui = new ChannelControls[]
-            {
-                new ChannelControls
-                {
-                    SampleRate = SampleRateBox, Length = LengthBox, Points = PointsBox,
-                    Expression = ExpressionBox, Rotate = RotateBox, Peak = PeakBox,
-                    Resample = ResampleBox, SmoothWindow = SmoothWindowBox,
-                    Scale = ScaleBox, Offset = OffsetBox, Crossfade = CrossfadeBox,
-                    Interpolation = InterpolationCombo, Library = LibraryCombo,
-                    HwLength = HwLengthCombo, Invert = InvertToggle,
-                    Build = BuildButton, Export = ExportButton, Seam = SeamText
-                },
-                new ChannelControls
-                {
-                    SampleRate = SampleRateBox_B, Length = LengthBox_B, Points = PointsBox_B,
-                    Expression = ExpressionBox_B, Rotate = RotateBox_B, Peak = PeakBox_B,
-                    Resample = ResampleBox_B, SmoothWindow = SmoothWindowBox_B,
-                    Scale = ScaleBox_B, Offset = OffsetBox_B, Crossfade = CrossfadeBox_B,
-                    Interpolation = InterpolationCombo_B, Library = LibraryCombo_B,
-                    HwLength = HwLengthCombo_B, Invert = InvertToggle_B,
-                    Build = BuildButton_B, Export = ExportButton_B, Seam = SeamText_B
-                }
-            };
-            // R224: the library combo (the built-in presets) — BOTH channels now
+            // R224: the library combo (the built-in presets)
             foreach (string preset in WaveformLibrary.Presets)
             {
                 LibraryCombo.Items.Add(preset);
-                LibraryCombo_B.Items.Add(preset);
             }
             if (LibraryCombo.Items.Count > 0) LibraryCombo.SelectedIndex = 0;
-            if (LibraryCombo_B.Items.Count > 0) LibraryCombo_B.SelectedIndex = 0;
-            RefreshChannelFields(0);
-            RefreshChannelFields(1);
 
             // R224: the freehand edit hook (both charts; the handler checks
             // which one is ACTIVE)
@@ -227,41 +173,20 @@ namespace Enf.OcsFFT.App.Views
         private void SetEditingChannel(bool b)
         {
             _editingB = b;
-            // R228: the fields live in each channel's own page — switching
-            // only steers the FOCUS (the pencil, the charts) and scrolls
-            // the left column to that channel's page
+            // the fields carry the ACTIVE channel's own authored state
+            PointsBox.Text = Active.PointsText;
+            ExpressionBox.Text = Active.ExpressionText;
+            SampleRateBox.Text = Active.Fs > 0
+                ? Active.Fs.ToString("0.###", CultureInfo.InvariantCulture) : "48000";
+            LengthBox.Text = Active.LengthText;
+            InterpolationCombo.SelectedIndex = 0;   // per-build choice, honest v1
+            ScaleBox.Text = Active.ScaleText;
+            OffsetBox.Text = Active.OffsetText;
+            InvertToggle.IsChecked = Active.Invert;
             PaintSegment(EditChAButton, !_editingB);
             PaintSegment(EditChBButton, _editingB);
-            ScrollToChannel(_editingB ? 1 : 0);
             if (_drawMode) ApplyDrawMode();   // the pencil follows the edited channel
             UpdateOpButtons();
-        }
-
-        /// <summary>Scroll the left column to a channel's page (page 1 =
-        /// channel A; channel B sits below it).</summary>
-        private void ScrollToChannel(int i)
-        {
-            if (LeftScroll == null || i != 1) return;   // A is the top — home
-            LeftScroll.UpdateLayout();
-            LeftScroll.ScrollToVerticalOffset(LeftScroll.ScrollableHeight);
-        }
-
-        /// <summary>Push one channel's authored state into ITS controls
-        /// (its own page — the fields never swap between channels).</summary>
-        private void RefreshChannelFields(int i)
-        {
-            ChannelState ch = ChAt(i);
-            ChannelControls ui = UiAt(i);
-            if (ui == null || ui.Points == null) return;   // during InitializeComponent
-            ui.Points.Text = ch.PointsText;
-            ui.Expression.Text = ch.ExpressionText;
-            ui.SampleRate.Text = ch.Fs > 0
-                ? ch.Fs.ToString("0.###", CultureInfo.InvariantCulture) : "48000";
-            ui.Length.Text = ch.LengthText;
-            ui.Interpolation.SelectedIndex = 0;   // per-build choice, honest v1
-            ui.Scale.Text = ch.ScaleText;
-            ui.Offset.Text = ch.OffsetText;
-            ui.Invert.IsChecked = ch.Invert;
         }
 
         private void OnEditChA(object sender, RoutedEventArgs e) { SetEditingChannel(false); }
@@ -279,14 +204,11 @@ namespace Enf.OcsFFT.App.Views
         {
             bool has = Active.Table != null && Active.Table.Length > 0;
             string side = _editingB ? "B" : "A";
-            for (int i = 0; i < 2; i++)
-            {
-                UiAt(i).Build.IsEnabled = true;
-                UiAt(i).Export.IsEnabled = ChAt(i).Table != null && ChAt(i).Table.Length > 0;
-            }
+            BuildButton.IsEnabled = true;
             SendButton.IsEnabled = _chA.Table != null && _chA.Table.Length > 0;
             SendPairButton.IsEnabled = SendButton.IsEnabled
                 && _chB.Table != null && _chB.Table.Length > 0;
+            ExportButton.IsEnabled = has;
             UndoButton.IsEnabled = UndoStack.CanUndo;
             RedoButton.IsEnabled = UndoStack.CanRedo;
             DrawToggleButton.Content = "Draw: " + side + (_drawMode ? " ●" : "");
@@ -352,9 +274,9 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Table sources (the ACTIVE channel; Track builds both)
         // ==================================================================
-        private PointInterpolation SelectedInterpolation(int i)
+        private PointInterpolation SelectedInterpolation()
         {
-            switch (UiAt(i).Interpolation.SelectedIndex)
+            switch (InterpolationCombo.SelectedIndex)
             {
                 case 1: return PointInterpolation.Step;
                 case 2: return PointInterpolation.Smooth;
@@ -362,53 +284,47 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private bool TryGetSettings(int i, out double fs, out int length)
+        private bool TryGetSettings(out double fs, out int length)
         {
             fs = 0;
             length = 0;
-            if (!TryParseDouble(UiAt(i).SampleRate.Text, out fs) || fs <= 0)
+            if (!TryParseDouble(SampleRateBox.Text, out fs) || fs <= 0)
             {
-                HintText.Text = "Sample rate must be a positive number (channel "
-                    + (i == 1 ? "B" : "A") + ").";
+                HintText.Text = "Sample rate must be a positive number.";
                 return false;
             }
-            if (!TryParseInt(UiAt(i).Length.Text, out length) || length <= 0 || length > 16 * 1024 * 1024)
+            if (!TryParseInt(LengthBox.Text, out length) || length <= 0 || length > 16 * 1024 * 1024)
             {
-                HintText.Text = "Length must be 1..16777216 samples (channel "
-                    + (i == 1 ? "B" : "A") + ").";
+                HintText.Text = "Length must be 1..16777216 samples.";
                 return false;
             }
             return true;
         }
 
-        private void StashFields(int i)
+        private void StashFields()
         {
-            ChannelState ch = ChAt(i);
-            ChannelControls ui = UiAt(i);
-            ch.PointsText = ui.Points.Text;
-            ch.ExpressionText = ui.Expression.Text;
-            ch.LengthText = ui.Length.Text;
+            Active.PointsText = PointsBox.Text;
+            Active.ExpressionText = ExpressionBox.Text;
+            Active.LengthText = LengthBox.Text;
         }
 
-        /// <summary>Build into channel i — and, when Track is on and i is
-        /// A, into BOTH (the Siglent canon: B mirrors A).</summary>
-        private void BuiltTable(int i, double[] table, double fs, string source)
+        /// <summary>Build into the ACTIVE channel — and, when Track is on,
+        /// into BOTH (the Siglent canon: B mirrors A).</summary>
+        private void BuiltTable(double[] table, double fs, string source)
         {
-            ChannelState ch = ChAt(i);
-            UndoAt(i).Clear();   // a fresh build is a new authoring, not an edit
-            ch.Table = table;
-            ch.Fs = fs;
-            ch.SourceNote = source;
-            ch.LengthText = table.Length.ToString(CultureInfo.InvariantCulture);
-            UiAt(i).Length.Text = ch.LengthText;
-            StashFields(i);
-            if (TrackToggle.IsChecked == true && i == 0)
+            UndoStack.Clear();   // a fresh build is a new authoring, not an edit
+            Active.Table = table;
+            Active.Fs = fs;
+            Active.SourceNote = source;
+            Active.LengthText = table.Length.ToString(CultureInfo.InvariantCulture);
+            LengthBox.Text = Active.LengthText;
+            StashFields();
+            if (TrackToggle.IsChecked == true && !_editingB)
             {
                 _chB.Table = (double[])table.Clone();
                 _chB.Fs = fs;
                 _chB.SourceNote = source + " (tracked)";
-                _chB.LengthText = ch.LengthText;
-                RefreshChannelFields(1);
+                _chB.LengthText = Active.LengthText;
             }
             UpdateOpButtons();
             RenderAll();
@@ -416,16 +332,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnBuildFromPoints(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
             double fs;
             int length;
-            if (!TryGetSettings(i, out fs, out length)) return;
+            if (!TryGetSettings(out fs, out length)) return;
 
             try
             {
-                PointInterpolation interpolation = SelectedInterpolation(i);
-                double[] table = PointWave.Build(PointWave.Parse(UiAt(i).Points.Text), interpolation, length);
-                BuiltTable(i, table, fs, "points (" + interpolation + ")");
+                double[] table = PointWave.Build(PointWave.Parse(PointsBox.Text), SelectedInterpolation(), length);
+                BuiltTable(table, fs, "points (" + SelectedInterpolation() + ")");
             }
             catch (Exception ex)
             {
@@ -435,12 +349,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnGenerate(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
             double fs;
             int length;
-            if (!TryGetSettings(i, out fs, out length)) return;
+            if (!TryGetSettings(out fs, out length)) return;
 
-            string expression = UiAt(i).Expression.Text;
+            string expression = ExpressionBox.Text;
             double result;
             string error;
             if (!ExpressionEvaluator.TryEvaluate(expression, 0, 0, fs, out result, out error))
@@ -452,7 +365,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 double[] table = ExpressionEvaluator.Sample(expression, fs, length);
-                BuiltTable(i, table, fs, "expression");
+                BuiltTable(table, fs, "expression");
             }
             catch (Exception ex)
             {
@@ -462,7 +375,6 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnImportWav(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Filter = "WAV files (*.wav)|*.wav|All files (*.*)|*.*"
@@ -479,33 +391,33 @@ namespace Enf.OcsFFT.App.Views
                     out channels, out fs, out bits, out isFloat);
                 if (channels.Length >= 2)
                 {
-                    // R224: the STEREO SPLIT — L lands in THIS channel, R in
-                    // the other (both histories preserved).
-                    ChannelState ch = ChAt(i);
-                    ChannelState other = ChAt(1 - i);
-                    PushUndoOn(ch, UndoAt(i), "stereo import (was L)");
-                    PushUndoOn(other, UndoAt(1 - i), "stereo import (was R)");
-                    ch.Table = channels[0];
-                    ch.Fs = fs;
-                    ch.SourceNote = "WAV stereo L (" + bits + "-bit " + (isFloat ? "float" : "PCM") + ")";
-                    ch.LengthText = channels[0].Length.ToString(CultureInfo.InvariantCulture);
+                    // R224: the STEREO SPLIT — L lands in the edited
+                    // channel, R in the other (both histories preserved).
+                    ChannelState other = _editingB ? _chA : _chB;
+                    ArbEditStack otherUndo = _editingB ? _undoA : _undoB;
+                    PushUndo("stereo import (was L)");
+                    PushUndoOn(other, otherUndo, "stereo import (was R)");
+                    Active.Table = channels[0];
+                    Active.Fs = fs;
+                    Active.SourceNote = "WAV stereo L (" + bits + "-bit " + (isFloat ? "float" : "PCM") + ")";
+                    Active.LengthText = channels[0].Length.ToString(CultureInfo.InvariantCulture);
                     other.Table = channels[1];
                     other.Fs = fs;
                     other.SourceNote = "WAV stereo R (" + bits + "-bit " + (isFloat ? "float" : "PCM") + ")";
                     other.LengthText = channels[1].Length.ToString(CultureInfo.InvariantCulture);
-                    RefreshChannelFields(0);
-                    RefreshChannelFields(1);
+                    SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
+                    LengthBox.Text = Active.LengthText;
                     UpdateOpButtons();
                     RenderAll();
-                    HintText.Text = "Stereo WAV: L -> channel " + (i == 1 ? "B" : "A")
-                        + ", R -> channel " + (i == 1 ? "A" : "B") + " (" + channels[0].Length.ToString("N0", CultureInfo.InvariantCulture)
+                    HintText.Text = "Stereo WAV: L -> channel " + (_editingB ? "B" : "A")
+                        + ", R -> channel " + (_editingB ? "A" : "B") + " (" + channels[0].Length.ToString("N0", CultureInfo.InvariantCulture)
                         + " frames @ " + fs.ToString("0.###", CultureInfo.InvariantCulture) + " Hz; undo brings both back).";
                 }
                 else
                 {
-                    BuiltTable(i, channels[0], fs, "WAV import (" + bits + "-bit "
+                    BuiltTable(channels[0], fs, "WAV import (" + bits + "-bit "
                         + (isFloat ? "float" : "PCM") + ", mono)");
-                    UiAt(i).SampleRate.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
+                    SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
                 }
             }
             catch (Exception ex)
@@ -516,7 +428,6 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnImportCsv(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Filter = "CSV files (*.csv)|*.csv|Text files (*.txt)|*.txt|All files (*.*)|*.*"
@@ -527,7 +438,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 double fs;
                 int length;
-                if (!TryGetSettings(i, out fs, out length))
+                if (!TryGetSettings(out fs, out length))
                 {
                     return;   // fs needed for the preview time axis
                 }
@@ -537,7 +448,7 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "CSV import: no samples found in the file.";
                     return;
                 }
-                BuiltTable(i, table, fs, "CSV import");
+                BuiltTable(table, fs, "CSV import");
             }
             catch (Exception ex)
             {
@@ -547,17 +458,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnExportCsv(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
-            double[] table = Effective(ChAt(i));
+            double[] table = Effective(Active);
             if (table == null || table.Length == 0)
             {
-                HintText.Text = "Build channel " + (i == 1 ? "B" : "A") + " first — export needs samples.";
+                HintText.Text = "Build a table first — export needs samples.";
                 return;
             }
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
                 Filter = "CSV sample table (*.csv)|*.csv",
-                FileName = "arbitrary-wave-" + (i == 1 ? "B" : "A")
+                FileName = "arbitrary-wave-" + (_editingB ? "B" : "A")
             };
             if (dialog.ShowDialog(this) != true) return;
 
@@ -578,49 +488,43 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnOpReverse(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
-            if (NoTable(i)) return;
-            PushUndoOn(ChAt(i), UndoAt(i), "reverse");
-            ChannelState ch = ChAt(i);
-            ch.Table = ArbTableOps.Reverse(ch.Table);
-            ch.SourceNote = ch.SourceNote + " · reversed";
+            if (NoTable()) return;
+            PushUndo("reverse");
+            Active.Table = ArbTableOps.Reverse(Active.Table);
+            Active.SourceNote = Active.SourceNote + " · reversed";
             RenderAll();
-            HintText.Text = "Reversed channel " + (i == 1 ? "B" : "A") + " (the anchors stay authored — a rebuild starts clean).";
+            HintText.Text = "Reversed channel " + (_editingB ? "B" : "A") + " (the anchors stay authored — a rebuild starts clean).";
         }
 
         private void OnOpRotate(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
-            if (NoTable(i)) return;
+            if (NoTable()) return;
             int samples;
-            if (!TryParseInt(UiAt(i).Rotate.Text, out samples))
+            if (!TryParseInt(RotateBox.Text, out samples))
             {
                 HintText.Text = "Rotate: the sample count must be a whole number (negative = advanced).";
                 return;
             }
-            PushUndoOn(ChAt(i), UndoAt(i), "rotate " + samples);
-            ChannelState ch = ChAt(i);
-            ch.Table = ArbTableOps.Rotate(ch.Table, samples);
-            ch.SourceNote = ch.SourceNote + " · rotated " + samples;
+            PushUndo("rotate " + samples);
+            Active.Table = ArbTableOps.Rotate(Active.Table, samples);
+            Active.SourceNote = Active.SourceNote + " · rotated " + samples;
             RenderAll();
         }
 
         private void OnOpNormalize(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
-            if (NoTable(i)) return;
+            if (NoTable()) return;
             double peak;
-            if (!TryParseDouble(UiAt(i).Peak.Text, out peak))
+            if (!TryParseDouble(PeakBox.Text, out peak))
             {
                 HintText.Text = "Normalize: the peak must be a number.";
                 return;
             }
             try
             {
-                PushUndoOn(ChAt(i), UndoAt(i), "normalize");
-                ChannelState ch = ChAt(i);
-                ch.Table = ArbTableOps.NormalizeToPeak(ch.Table, peak);
-                ch.SourceNote = ch.SourceNote + " · normalized";
+                PushUndo("normalize");
+                Active.Table = ArbTableOps.NormalizeToPeak(Active.Table, peak);
+                Active.SourceNote = Active.SourceNote + " · normalized";
                 RenderAll();
             }
             catch (Exception ex)
@@ -631,22 +535,19 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnOpResample(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
-            if (NoTable(i)) return;
+            if (NoTable()) return;
             int newLength;
-            if (!TryParseInt(UiAt(i).Resample.Text, out newLength))
+            if (!TryParseInt(ResampleBox.Text, out newLength))
             {
                 HintText.Text = "Resample: the length must be a whole number of samples.";
                 return;
             }
             try
             {
-                PushUndoOn(ChAt(i), UndoAt(i), "resample");
-                ChannelState ch = ChAt(i);
-                ch.Table = ArbTableOps.Resample(ch.Table, newLength);
-                ch.LengthText = newLength.ToString(CultureInfo.InvariantCulture);
-                UiAt(i).Length.Text = ch.LengthText;
-                ch.SourceNote = ch.SourceNote + " · resampled";
+                PushUndo("resample");
+                Active.Table = ArbTableOps.Resample(Active.Table, newLength);
+                Active.LengthText = newLength.ToString(CultureInfo.InvariantCulture);
+                Active.SourceNote = Active.SourceNote + " · resampled";
                 RenderAll();
             }
             catch (Exception ex)
@@ -660,11 +561,10 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnLoadLibrary(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
             double fs;
             int length;
-            if (!TryGetSettings(i, out fs, out length)) return;
-            string name = UiAt(i).Library.SelectedItem as string;
+            if (!TryGetSettings(out fs, out length)) return;
+            string name = LibraryCombo.SelectedItem as string;
             if (string.IsNullOrEmpty(name))
             {
                 HintText.Text = "Library: pick a preset first.";
@@ -673,9 +573,9 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 double[] table = WaveformLibrary.Build(name, length);
-                BuiltTable(i, table, fs, "library: " + name);
+                BuiltTable(table, fs, "library: " + name);
                 HintText.Text = "Loaded '" + name + "' (" + length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples, one period) into channel " + (i == 1 ? "B" : "A") + ".";
+                    + " samples, one period) into channel " + (_editingB ? "B" : "A") + ".";
             }
             catch (Exception ex)
             {
@@ -708,8 +608,8 @@ namespace Enf.OcsFFT.App.Views
                 target.LengthText = result.Length.ToString(CultureInfo.InvariantCulture);
                 target.SourceNote = target.SourceNote + " · math "
                     + (op == '+' ? "A+B" : op == '-' ? "A-B" : "A*B");
-                RefreshChannelFields(0);
-                RefreshChannelFields(1);
+                if (intoB && _editingB) LengthBox.Text = target.LengthText;
+                if (!intoB && !_editingB) LengthBox.Text = target.LengthText;
                 UpdateOpButtons();
                 RenderAll();
                 HintText.Text = "Math: " + (op == '+' ? "A+B" : op == '-' ? "A-B" : "A*B")
@@ -724,18 +624,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSmooth(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
-            if (NoTable(i)) return;
-            ChannelState ch = ChAt(i);
+            if (NoTable()) return;
             int window;
-            if (!TryParseInt(UiAt(i).SmoothWindow.Text, out window) || window < 1 || window > ch.Table.Length)
+            if (!TryParseInt(SmoothWindowBox.Text, out window) || window < 1 || window > Active.Table.Length)
             {
-                HintText.Text = "Smooth: the window must be 1.." + ch.Table.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples.";
+                HintText.Text = "Smooth: the window must be 1.." + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples.";
                 return;
             }
-            PushUndoOn(ch, UndoAt(i), "smooth " + window);
-            ch.Table = ArbTableOps.Smooth(ch.Table, window);
-            ch.SourceNote = ch.SourceNote + " · smoothed";
+            PushUndo("smooth " + window);
+            Active.Table = ArbTableOps.Smooth(Active.Table, window);
+            Active.SourceNote = Active.SourceNote + " · smoothed";
             RenderAll();
             UpdateOpButtons();
         }
@@ -822,12 +720,11 @@ namespace Enf.OcsFFT.App.Views
             RenderAll();
         }
 
-        private bool NoTable(int i)
+        private bool NoTable()
         {
-            ChannelState ch = ChAt(i);
-            if (ch.Table == null || ch.Table.Length == 0)
+            if (Active.Table == null || Active.Table.Length == 0)
             {
-                HintText.Text = "Build channel " + (i == 1 ? "B" : "A") + " first — the ops need a table.";
+                HintText.Text = "Build channel " + (_editingB ? "B" : "A") + " first — the ops need a table.";
                 return true;
             }
             return false;
@@ -838,15 +735,11 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnChannelParameterChanged(object sender, RoutedEventArgs e)
         {
-            if (_ui == null) return;   // during InitializeComponent
-            int i = ChIndexOf(sender);
-            ChannelState ch = ChAt(i);
-            ChannelControls ui = UiAt(i);
-            if (ui.Scale == null) return;
-            ch.ScaleText = ui.Scale.Text;
-            ch.OffsetText = ui.Offset.Text;
-            ch.Invert = ui.Invert.IsChecked == true;
-            if (ch.Table != null && ch.Table.Length > 0) RenderAll();
+            if (ScaleBox == null || OffsetBox == null || InvertToggle == null) return;   // during InitializeComponent
+            Active.ScaleText = ScaleBox.Text;
+            Active.OffsetText = OffsetBox.Text;
+            Active.Invert = InvertToggle.IsChecked == true;
+            if (Active.Table != null && Active.Table.Length > 0) RenderAll();
         }
 
         /// <summary>The channel's OUTPUT table: out = ±scale·v + dc (the
@@ -882,16 +775,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateSeamText()
         {
-            if (_ui == null || UiAt(0).Seam == null) return;   // during InitializeComponent
-            UiAt(0).Seam.Text = "A: " + DescribeSeam(_chA);
-            UiAt(1).Seam.Text = "B: " + DescribeSeam(_chB);
+            if (SeamText == null) return;   // during InitializeComponent
+            SeamText.Text = "A: " + DescribeSeam(_chA) + "\nB: " + DescribeSeam(_chB);
         }
 
         private void OnSeamSnap(object sender, RoutedEventArgs e)
         {
-            int idx = ChIndexOf(sender);
-            if (NoTable(idx)) return;
-            double[] table = ChAt(idx).Table;
+            if (NoTable()) return;
+            double[] table = Active.Table;
             if (table.Length < 16)
             {
                 HintText.Text = "Seam snap: the table needs at least 16 samples.";
@@ -900,7 +791,7 @@ namespace Enf.OcsFFT.App.Views
             double rhoBefore = LoopSeam.SeamRatio(table);
             if (LoopSeam.IsSeamless(table))
             {
-                HintText.Text = "Channel " + (idx == 1 ? "B" : "A") + " already passes the seam law (ρ="
+                HintText.Text = "Channel " + (_editingB ? "B" : "A") + " already passes the seam law (ρ="
                     + FormatRho(rhoBefore) + ") — nothing to fix.";
                 return;
             }
@@ -922,24 +813,23 @@ namespace Enf.OcsFFT.App.Views
             }
             if (closure.Path == "noop")
             {
-                HintText.Text = "Channel " + (idx == 1 ? "B" : "A") + " already passes the seam law (ρ="
+                HintText.Text = "Channel " + (_editingB ? "B" : "A") + " already passes the seam law (ρ="
                     + FormatRho(rhoBefore) + ") — a BIT-EXACT no-op, not one sample touched.";
                 return;
             }
-            ChannelState ch = ChAt(idx);
-            PushUndoOn(ch, UndoAt(idx), "seam closure (pinned)");
-            ch.Table = snapped;
-            ch.SourceNote = ch.SourceNote + " · seam-closed in place (ρ "
+            PushUndo("seam closure (pinned)");
+            Active.Table = snapped;
+            Active.SourceNote = Active.SourceNote + " · seam-closed in place (ρ "
                 + FormatRho(rhoBefore) + "→" + FormatRho(rhoAfter) + ")";
             RenderAll();
             string fold = "";
-            if (cycles > 0 && ch.Fs > 0)
+            if (cycles > 0 && Active.Fs > 0)
             {
                 fold = " The loop pitch lands on the fs/N grid: f' = K·fs/N = "
-                    + (cycles * ch.Fs / snapped.Length).ToString("0.########", CultureInfo.InvariantCulture)
+                    + (cycles * Active.Fs / snapped.Length).ToString("0.########", CultureInfo.InvariantCulture)
                     + " Hz (the fold — an N-point table cannot hold every frequency; measure it with the cursors).";
             }
-            HintText.Text = "Seam closed for channel " + (idx == 1 ? "B" : "A") + " — EQUILIBRIUM, both axes: "
+            HintText.Text = "Seam closed for channel " + (_editingB ? "B" : "A") + " — EQUILIBRIUM, both axes: "
                 + "the wrap's value error "
                 + EngineeringFormat.Format(closure.ValueErrorBefore, "V") + " → "
                 + EngineeringFormat.Format(Math.Abs(closure.ValueErrorAfter) < 1e-12
@@ -959,46 +849,42 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSeamCrossfade(object sender, RoutedEventArgs e)
         {
-            int i = ChIndexOf(sender);
-            if (NoTable(i)) return;
-            ChannelState ch = ChAt(i);
+            if (NoTable()) return;
             int window;
-            if (!TryParseInt(UiAt(i).Crossfade.Text, out window))
+            if (!TryParseInt(CrossfadeBox.Text, out window))
             {
                 HintText.Text = "Crossfade: the window must be a whole number of samples.";
                 return;
             }
-            if (window < 1 || window >= ch.Table.Length)
+            if (window < 1 || window >= Active.Table.Length)
             {
-                HintText.Text = "Crossfade: the window must be 1.." + (ch.Table.Length - 1)
-                    + " samples (the table has " + ch.Table.Length.ToString("N0", CultureInfo.InvariantCulture) + ").";
+                HintText.Text = "Crossfade: the window must be 1.." + (Active.Table.Length - 1)
+                    + " samples (the table has " + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture) + ").";
                 return;
             }
-            double rhoBefore = LoopSeam.SeamRatio(ch.Table);
-            PushUndoOn(ch, UndoAt(i), "seam crossfade " + window);
-            ch.Table = LoopSeam.Crossfade(ch.Table, window);
-            double rhoAfter = LoopSeam.SeamRatio(ch.Table);
-            ch.SourceNote = ch.SourceNote + " · crossfaded w=" + window
+            double rhoBefore = LoopSeam.SeamRatio(Active.Table);
+            PushUndo("seam crossfade " + window);
+            Active.Table = LoopSeam.Crossfade(Active.Table, window);
+            double rhoAfter = LoopSeam.SeamRatio(Active.Table);
+            Active.SourceNote = Active.SourceNote + " · crossfaded w=" + window
                 + " (ρ " + FormatRho(rhoBefore) + "→" + FormatRho(rhoAfter) + ")";
             RenderAll();
-            HintText.Text = "Crossfaded channel " + (i == 1 ? "B" : "A") + " over " + window
+            HintText.Text = "Crossfaded channel " + (_editingB ? "B" : "A") + " over " + window
                 + " samples: ρ " + FormatRho(rhoBefore) + " → " + FormatRho(rhoAfter)
-                + (LoopSeam.IsSeamless(ch.Table) ? " ✓ seamless." : " — still failing (try a longer window or SNAP).");
+                + (LoopSeam.IsSeamless(Active.Table) ? " ✓ seamless." : " — still failing (try a longer window or SNAP).");
         }
 
         private void OnBuildHwTable(object sender, RoutedEventArgs e)
         {
-            int hwIdx = ChIndexOf(sender);
-            if (NoTable(hwIdx)) return;
-            ComboBoxItem item = UiAt(hwIdx).HwLength.SelectedItem as ComboBoxItem;
+            if (NoTable()) return;
+            ComboBoxItem item = HwLengthCombo.SelectedItem as ComboBoxItem;
             int target;
             if (item == null || !TryParseInt(item.Content.ToString(), out target))
             {
                 HintText.Text = "HW table: pick a ladder length first.";
                 return;
             }
-            ChannelState ch = ChAt(hwIdx);
-            double[] table = ch.Table;
+            double[] table = Active.Table;
             if (table.Length < 16)
             {
                 HintText.Text = "HW table: the source needs at least 16 samples.";
@@ -1035,13 +921,12 @@ namespace Enf.OcsFFT.App.Views
                 story += "crossfaded w=" + window + ", ";
             }
             double rhoFinal = LoopSeam.SeamRatio(hw);
-            PushUndoOn(ch, UndoAt(hwIdx), "HW table " + target);
-            ch.Table = hw;
-            ch.LengthText = target.ToString(CultureInfo.InvariantCulture);
-            UiAt(hwIdx).Length.Text = ch.LengthText;
-            ch.SourceNote = ch.SourceNote + " · HW " + target + " (ρ " + FormatRho(rhoFinal) + ")";
+            PushUndo("HW table " + target);
+            Active.Table = hw;
+            Active.LengthText = target.ToString(CultureInfo.InvariantCulture);
+            Active.SourceNote = Active.SourceNote + " · HW " + target + " (ρ " + FormatRho(rhoFinal) + ")";
             RenderAll();
-            HintText.Text = "HW table built for channel " + (hwIdx == 1 ? "B" : "A") + ": " + story
+            HintText.Text = "HW table built for channel " + (_editingB ? "B" : "A") + ": " + story
                 + table.Length.ToString("N0", CultureInfo.InvariantCulture) + "→"
                 + target.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples, ρ=" + FormatRho(rhoFinal)
@@ -1206,8 +1091,6 @@ namespace Enf.OcsFFT.App.Views
             to.ScaleText = from.ScaleText;
             to.OffsetText = from.OffsetText;
             to.Invert = from.Invert;
-            RefreshChannelFields(0);
-            RefreshChannelFields(1);
             UpdateOpButtons();
             RenderAll();
             HintText.Text = "Copied " + label + " (" + to.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
@@ -1231,9 +1114,7 @@ namespace Enf.OcsFFT.App.Views
             s = _chA.ScaleText; _chA.ScaleText = _chB.ScaleText; _chB.ScaleText = s;
             s = _chA.OffsetText; _chA.OffsetText = _chB.OffsetText; _chB.OffsetText = s;
             bool inv = _chA.Invert; _chA.Invert = _chB.Invert; _chB.Invert = inv;
-            RefreshChannelFields(0);        // R228: both channels' own pages reload
-            RefreshChannelFields(1);
-            SetEditingChannel(_editingB);   // focus + scroll (same side)
+            SetEditingChannel(_editingB);   // reload the fields (same side, new content)
             RenderAll();
             HintText.Text = "Swapped A and B.";
         }
@@ -1244,13 +1125,45 @@ namespace Enf.OcsFFT.App.Views
         private void SetView(ViewMode mode)
         {
             _view = mode;
-            ViewAbPanel.Visibility = mode == ViewMode.Ab ? Visibility.Visible : Visibility.Collapsed;
-            ViewSumPanel.Visibility = mode == ViewMode.Sum ? Visibility.Visible : Visibility.Collapsed;
-            ViewXyPanel.Visibility = mode == ViewMode.Xy ? Visibility.Visible : Visibility.Collapsed;
             PaintSegment(ViewAbButton, mode == ViewMode.Ab);
             PaintSegment(ViewSumButton, mode == ViewMode.Sum);
             PaintSegment(ViewXyButton, mode == ViewMode.Xy);
+            // R228 (corrected): the charts own the space — one chart per FULL
+            // PAGE, the scroll walks the four pages; the buttons JUMP to
+            // their page. Each page is exactly one viewport tall, so page k
+            // starts at k × ViewportHeight.
+            if (ChartsScroll != null)
+            {
+                if (mode == ViewMode.Sum)
+                    ChartsScroll.ScrollToVerticalOffset(2.0 * ChartsScroll.ViewportHeight);
+                else if (mode == ViewMode.Xy)
+                    ChartsScroll.ScrollToVerticalOffset(3.0 * ChartsScroll.ViewportHeight);
+                else
+                    ChartsScroll.ScrollToHome();
+            }
             RenderAll();
+        }
+
+        /// <summary>R228: is chart page k (0=A, 1=B, 2=SUM, 3=XY) on screen
+        /// right now? A full-page chart renders when its page is visible —
+        /// the SUM beat (up to the 16M cap) and the Lissajous never burn
+        /// time on pages nobody is looking at.</summary>
+        private bool PageVisible(int pageIndex)
+        {
+            if (ChartsScroll == null) return pageIndex == 0;
+            double h = ChartsScroll.ViewportHeight;
+            if (h <= 0) return pageIndex == 0;
+            double top = pageIndex * h;
+            return ChartsScroll.VerticalOffset < top + h
+                && ChartsScroll.VerticalOffset + h > top;
+        }
+
+        private void OnChartsScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            // a page scrolled into view renders NOW (tables may have changed
+            // while it was off-screen)
+            if (PageVisible(2)) RenderSum();
+            if (PageVisible(3)) RenderXy();
         }
 
         private void OnViewAb(object sender, RoutedEventArgs e) { SetView(ViewMode.Ab); }
@@ -1410,7 +1323,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderSum()
         {
-            if (_view != ViewMode.Sum) return;
+            if (!PageVisible(2) && _view != ViewMode.Sum) return;
             double[] a = Effective(_chA);
             double[] b = Effective(_chB);
             if (a == null || b == null)
@@ -1444,7 +1357,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderXy()
         {
-            if (_view != ViewMode.Xy) return;
+            if (!PageVisible(3) && _view != ViewMode.Xy) return;
             double[] a = Effective(_chA);
             double[] b = Effective(_chB);
             if (a == null || b == null)
@@ -1568,8 +1481,6 @@ namespace Enf.OcsFFT.App.Views
                 LoadChannelData(_chB, b);
                 _undoA.Clear();
                 _undoB.Clear();
-                RefreshChannelFields(0);
-                RefreshChannelFields(1);
                 SetEditingChannel(false);
                 UpdateOpButtons();
                 RenderAll();
