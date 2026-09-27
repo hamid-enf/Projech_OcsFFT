@@ -3864,6 +3864,20 @@ def check_signal_lab_r214_wiring():
         problems.append("the V/div selector must exist: auto + the 1-2-5 "
                         "ladder (1 mV..50 V), pinning Y to 8 zero-centred "
                         "divisions")
+
+    # R215a (ENF's machine catch: "X and Y values should have the same
+    # number of values"): SciChart's Append(x[], y[]) refuses mismatched
+    # counts — a grow-only scratch kept the old size on the clamped FINAL
+    # tick of a timed run. Both reuse scratches must be EXACT-length-or-
+    # reallocate; the grow-only compare must not come back.
+    if "if (x == null || x.Length != samples.Length)" not in chart \
+            or "x.Length < samples.Length" in chart \
+            or "_sumScratch.Length != both[0].Length" not in lab \
+            or "_sumScratch.Length < both[0].Length" in lab:
+        problems.append("the reuse scratches must be exact-length-or-"
+                        "reallocate (grow-only buffers broke the clamped "
+                        "final tick of a timed run: SciChart X/Y count "
+                        "mismatch)")
     return problems
 
 

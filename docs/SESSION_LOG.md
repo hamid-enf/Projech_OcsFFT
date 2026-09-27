@@ -3734,6 +3734,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.338 — 2026-09-27 — "machine catch #32: the scratch that would not shrink"
+
+**ENF's machine: "List of X values and Y values should have the same number of values" — sometimes when setting values and playing.** Root cause, mine: the R214 perf-wave-1 reuse scratches were GROW-ONLY. SciChart's `Append(x[], y[])` refuses mismatched counts, and R215's clamped FINAL tick of a timed run (e.g. 480 of 2048) handed X at the old scratch size with Y at the clamp size. A finite source's tail (arb table at 2048/tick) had the same trap since R214; the lab's sum scratch would additionally have appended a STALE tail past the fresh data. **Fix: exact-length-or-reallocate** — the steady state (same chunk size every tick) still never allocates; only a size change (the last timed tick, a source tail) pays one fresh array. Pinned in check #63 (the grow-only `<` compare must not return). Battery 64/64 after.
+
+(Also explained to ENF: the pile of first-chance ArgumentException/FormatException/ArgumentOutOfRangeException noise in the VS Debug output is validation-parse chatter — caught, pre-existing, not the bug. The actionable error was the X/Y dialog.)
+
+**Next session should**
+1. ENF: pull → rebuild → re-run card rows 5-13 (timed play + V/div are the fixed paths; row 12's exact-sample finish is the proof).
+2. SL-2 — speaker playback.
+3. Perf wave 2 (the scope's `_deepBuffer` O(n) shift → ring; the math-channel per-tick dictionary) — evidence first.
+
+---
+
 ## Session 3.337 — 2026-09-27 — "master green — the timed play and the V/div"
 
 **ENF's machine: BOTH runs green — targeted 324/0 (15/151) and MASTER 2395/0.** The first master timing table (the perf evidence base, recorded in ROADMAP): Hardening/error-proofing 10152 ms · Rub & Buzz 3113 · stepped-distortion 1765 · script host 1573 · Morlet scalogram 1545. His approvals: the digitals visible in the output, the two-channel preview good.

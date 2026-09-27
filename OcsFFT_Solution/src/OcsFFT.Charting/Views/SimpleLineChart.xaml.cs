@@ -43,7 +43,15 @@ namespace Enf.OcsFFT.Charting.Views
         // AppendStream callers run on the UI thread (the windows stream
         // from DispatcherTimer ticks), (b) XyDataSeries.Append COPIES into
         // its FIFO, and (c) the mirror/overview path takes scalars, never
-        // the array. Grown on demand; never shrunk (one buffer per line).
+        // the array.
+        // R215a (ENF's machine catch: "X and Y values should have the same
+        // number of values"): the buffer must be EXACTLY the chunk length —
+        // SciChart's Append(x[], y[]) refuses mismatched counts, and a
+        // grow-only buffer kept the old size on the clamped FINAL tick of a
+        // timed run (480 vs 2048). The policy is exact-length-or-reallocate:
+        // the steady state (same chunk size every tick) still never
+        // allocates; only a size CHANGE (the last timed tick, a finite
+        // source's tail) pays one fresh array.
         private readonly double[][] _streamScratchX = new double[LineCount][];
         private bool _streaming;
 
@@ -250,7 +258,7 @@ namespace Enf.OcsFFT.Charting.Views
             double t0 = _streamPosition[line] / sampleRateHz;
             double dt = 1.0 / sampleRateHz;
             double[] x = _streamScratchX[line];
-            if (x == null || x.Length < samples.Length)
+            if (x == null || x.Length != samples.Length)
             {
                 x = new double[samples.Length];
                 _streamScratchX[line] = x;

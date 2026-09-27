@@ -1111,8 +1111,13 @@ namespace Enf.OcsFFT.App.Views
                 if (_playPairSum)
                 {
                     // R214 (perf wave 1): one scratch buffer, reused every
-                    // tick — AppendStream copies what it takes.
-                    if (_sumScratch == null || _sumScratch.Length < both[0].Length)
+                    // tick — AppendStream copies what it takes. R215a: the
+                    // buffer must be EXACTLY the chunk length (a grow-only
+                    // buffer would hand AppendStream a stale tail on the
+                    // clamped final tick of a timed run — wrong data and a
+                    // count mismatch). Exact-length-or-reallocate: the
+                    // steady state still never allocates.
+                    if (_sumScratch == null || _sumScratch.Length != both[0].Length)
                     {
                         _sumScratch = new double[both[0].Length];
                     }
