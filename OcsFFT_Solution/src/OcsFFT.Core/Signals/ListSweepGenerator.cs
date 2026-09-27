@@ -24,6 +24,7 @@ namespace Enf.OcsFFT.Core.Signals
     {
         private readonly double[] _frequenciesHz;
         private readonly double _amplitude;
+        private readonly double[] _amplitudes;   // R220: per-point levels (null = constant)
         private readonly double _dcOffset;
         private readonly double _dwellSamples;   // dwell per point (fractional samples)
         private double _phase;                   // carried carrier phase (radians, wrapped)
@@ -34,6 +35,16 @@ namespace Enf.OcsFFT.Core.Signals
 
         public ListSweepGenerator(double sampleRateHz, double[] frequenciesHz,
                                   double dwellSec, double amplitude, double dcOffset)
+            : this(sampleRateHz, frequenciesHz, null, dwellSec, amplitude, dcOffset)
+        {
+        }
+
+        /// <summary>R220 (SL-4): the step-sweep ctor — one amplitude per
+        /// point (the Siglent Freq&amp;Ampl step sweep); a null amplitudes
+        /// table keeps the constant-level classic.</summary>
+        public ListSweepGenerator(double sampleRateHz, double[] frequenciesHz,
+                                  double[] amplitudes, double dwellSec,
+                                  double amplitude, double dcOffset)
         {
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             if (dwellSec <= 0) throw new ArgumentOutOfRangeException("dwellSec");
@@ -51,8 +62,15 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
+            if (amplitudes != null && amplitudes.Length != frequenciesHz.Length)
+            {
+                throw new ArgumentException(
+                    "The amplitudes table must match the frequency table (" +
+                    frequenciesHz.Length + " points).");
+            }
             SampleRateHz = sampleRateHz;
             _frequenciesHz = (double[])frequenciesHz.Clone();   // defensive copy
+            _amplitudes = amplitudes == null ? null : (double[])amplitudes.Clone();
             _amplitude = amplitude;
             _dcOffset = dcOffset;
             _dwellSamples = dwellSec * sampleRateHz;
@@ -82,7 +100,8 @@ namespace Enf.OcsFFT.Core.Signals
                 if (_phase >= twoPi) _phase -= twoPi * Math.Floor(_phase / twoPi);
                 if (_phase < 0) _phase += twoPi;
 
-                chunk[i] = _dcOffset + _amplitude * Math.Sin(_phase);
+                double a = _amplitudes == null ? _amplitude : _amplitudes[point];
+                chunk[i] = _dcOffset + a * Math.Sin(_phase);
 
                 _position += 1;
                 if (_position >= loopSamples) _position = 0;    // loop restart

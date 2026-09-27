@@ -114,7 +114,17 @@ namespace Enf.OcsFFT.Charting.Views
             Chart.ManipulationDelta += OnChartPinch;
             _overviewTimer.Interval = TimeSpan.FromMilliseconds(250);
             _overviewTimer.Tick += OnOverviewTimer;
-            _overviewTimer.Start();
+            // R220 (perf, ENF: "it got a bit heavy"): the overview refresh
+            // runs ONLY while the chart is actually VISIBLE. Inside a
+            // collapsed expander (the Signal Lab's default) the 4 Hz tick
+            // was pure idle cost from window-open forever; IsVisibleChanged
+            // fires false→true on first show, so every host keeps its
+            // overview (the LA window) and hidden hosts pay nothing.
+            IsVisibleChanged += delegate
+            {
+                if (IsVisible) _overviewTimer.Start();
+                else _overviewTimer.Stop();
+            };
             // R80: decoder-band LOD throttle (see ScheduleBandLod).
             _bandLodTimer.Interval = TimeSpan.FromMilliseconds(120);
             _bandLodTimer.Tick += OnBandLodTick;

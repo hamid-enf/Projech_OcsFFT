@@ -3734,6 +3734,27 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.344 — 2026-09-27 — "each section its own play — and the sweep grows up"
+
+**The 12th sandbox reset struck BEFORE the round (the proven fetch + reset recipe restored 93d3c22 in one step — nothing uncommitted was lost; R219 was pushed).** ENF's three orders (R220): (1) «سلکتورهای کنترولی آنلاگ و دیجیتال رو از هم تفکیک کنیم… دکمه‌های پلی و اونا هم باید هر کدوم برای خودش باشه. نه این‌که من هر دفعه برم بالای صفحه و پلی رو بزنم دوباره برگردم پایین صفحه برای دیجیتال‌ها» — the separation; (2) «یکمی هم سنگین شده، این رو هم بررسی کن» — the perf check; (3) «ادامه کار رو هم بده همزمان» — the queue continues (SL-4, the full sweep).
+
+**R220-A, the separation (the round's core):** the DIGITAL TIMING section owns its full command row now — Preview / Play / Clear / Timed — INSIDE the expander, on its own timer + engine (`_rackPlayTimer`, `_rackEngine` on the session fs). The analog path is scrubbed clean: OnPlayTick generates no rack word, StartPlay builds no rack, the analog Clear leaves the lanes alone, the analog stop leaves the LEDs alone (`UpdateRackLedsIdle`'s guard flips from `_playing` to `_rackPlaying`; the dead `RackHasActiveLines` auto-open is removed — the section's own Play button makes it moot). The timed digital run follows the R215 law verbatim (rack time, the last tick lands ON THE WORD); the digital Preview is a static 50 ms capture (FIFO-capped). R217's "one stream, two consumers" note is retired with honours — the perf law it served is now satisfied by NOT generating what the other section doesn't need.
+
+**R220-B, SL-4 the full sweep (the Siglent canon):** Mode: **Step** (start→end in N linear steps, endpoints included, one dwell per step, phase-continuous — the factory builds the table and runs the list engine) + the **Sweeps target: Frequency / Amplitude / Freq & Ampl** (the glide linear in volts, ≤ 10 V per the ±10 V arch; the amplitude target holds the carrier and relabels "Start" to "Carrier (Hz)"). Model: `SweepMode.Step`, `SweepTarget`, `SweepAmplitudeStart/End`, `SweepStepCount` — round-tripped (legacy recipes byte-identical); `SweepGenerator` grows the amplitude ramp (NaN end = the constant classic, the old goldens untouched) + `AmplitudeAt`; `ListSweepGenerator` grows the per-point amplitudes ctor. **15 golden SelfTest cases** (engine, factory, honest refusals) — expected master **2427/0**.
+
+**R220-C, the perf pass (evidence first):** measured-in-code: (1) the lane chart's 4 Hz overview timer ran from window-open FOREVER even inside the collapsed expander — now gated on `IsVisibleChanged`; (2) the word readout built a string + set text EVERY tick — now 10 Hz (human eyes); (3) the separation removes all rack work from the analog tick; (4) the battery's slowest check (type-usings, 217 s — 807 regexes × 263 files, the re-cache thrashing past 512 entries) now compiles once + substring-prefilters: **the battery is ~70 s, was ~4.5 min**, identical results. LEDs were measured CHEAP already (the quantized-step early-out) — left alone, honestly. The FEEL needs ENF's machine (LAW-T; card row 33).
+
+**Process notes:** check #69 written probe-FAIL-first (sabotage: a cross-feed restored into the analog tick → caught by #66's updated pin; the step endpoints law broken → caught by #69). Four self-bugs caught in-round by the battery: an unescaped `<` in a XAML tooltip (the well-formedness check), the enum's `List,` trailing comma tripping the BCL heuristic's comma-flank pattern (fixed by ordering — List stays LAST, as it always was), a CS0177-class out-param (assigned before any return), and two stale R214/R217 pins (#64/#66) honestly updated to the separation epoch. The `RackHasActiveLines` dead code is removed.
+
+**Battery:** static **69/69** (#69 new; probe-FAIL verified) · mirror_r220 **13/13** · mirror_r219 11/11 · mirror_r216 17/17 · struct 262 · wrap 0. Expected master **2427/0** (+15). Card = **33 rows** (28-33 are this round's proofs).
+
+**Next session should**
+1. ENF: pull → rebuild → the 33-row card (rows 28-33 are this round's proofs) → the master self-test (2427/0 expected).
+2. SL-5 — the professional Sequence (advance modes + per-step Sync/Marker flags routable to the output lines).
+3. The transport epoch (Phase 7) whenever ENF opens it; perf wave 2 after the SL queue.
+
+---
+
 ## Session 3.343 — 2026-09-27 — "channel B grows up — and the lab states what it will send"
 
 **ENF's four orders, one round** (R219): (1) the YT/XY toggle's background is ugly → a real theme job; (2) the digital section needs its options row — options, units, and the AXIS BASIS (what X is, what Y is); (3) «همون قابلیت‌های آپشنالی که برای کانال 1 آنالوگ در نظر گرفتی باید برای کانال 2 هم در نظر بگیری و در همین سطح ناقص نذارش. همه‌چیز رو تکمیلش کن» — channel B at FULL parity; (4) the output-assignment block — WHICH signal goes to the output — but «معماری انتقال = بحث جدا در آینده» — consider it, do NOT build the transport.

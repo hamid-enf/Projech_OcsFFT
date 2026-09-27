@@ -20,9 +20,25 @@ namespace Enf.OcsFFT.Core.Signals
         Linear,
         /// <summary>f(t) = f0 · (f1 / f0)^(t / T)</summary>
         Exponential,
+        /// <summary>R220 (SL-4, the Siglent canon): start→end in N linear
+        /// steps, one dwell per step — the factory builds the step table
+        /// and runs it on the ListSweepGenerator (phase-continuous).</summary>
+        Step,
         /// <summary>A table of frequencies, one dwell per point (R157;
         /// ListSweepGenerator — phase-continuous across the steps).</summary>
         List
+    }
+
+    /// <summary>R220 (SL-4, the Siglent canon): WHAT the sweep sweeps —
+    /// the frequency (the classic), the amplitude (a fixed carrier whose
+    /// level glides), or both at once (Freq &amp; Ampl). The amplitude
+    /// glide is LINEAR IN VOLTS (the log-in-dB variant is a future row,
+    /// not hidden).</summary>
+    public enum SweepTarget
+    {
+        Frequency,
+        Amplitude,
+        FrequencyAndAmplitude
     }
 
     public sealed class SweepGenerator : ISampleSource
@@ -30,6 +46,7 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly double _startHz;
         private readonly double _endHz;
         private readonly double _amplitude;
+        private readonly double _amplitudeEnd;   // R220: NaN = constant (the classic sweep)
         private readonly double _dcOffset;
         private readonly SweepMode _mode;
         private readonly double _periodSamples; // sweep length in samples (fractional)
@@ -46,6 +63,23 @@ namespace Enf.OcsFFT.Core.Signals
                               double amplitude,
                               double dcOffset,
                               SweepMode mode)
+            : this(sampleRateHz, startHz, endHz, sweepPeriodSec, amplitude, dcOffset,
+                   mode, double.NaN)
+        {
+        }
+
+        /// <summary>R220 (SL-4): the amplitude-sweep ctor — the level glides
+        /// linearly (in volts) from amplitude to amplitudeEnd across the
+        /// sweep period; amplitudeEnd = NaN keeps the constant-amplitude
+        /// classic (byte-identical output, the old tests stay golden).</summary>
+        public SweepGenerator(double sampleRateHz,
+                              double startHz,
+                              double endHz,
+                              double sweepPeriodSec,
+                              double amplitude,
+                              double dcOffset,
+                              SweepMode mode,
+                              double amplitudeEnd)
         {
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             if (sweepPeriodSec <= 0) throw new ArgumentOutOfRangeException("sweepPeriodSec");
@@ -58,6 +92,7 @@ namespace Enf.OcsFFT.Core.Signals
             _startHz = startHz;
             _endHz = endHz;
             _amplitude = amplitude;
+            _amplitudeEnd = amplitudeEnd;
             _dcOffset = dcOffset;
             _mode = mode;
             _periodSamples = sweepPeriodSec * sampleRateHz;
@@ -79,15 +114,20 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < count; i++)
             {
                 double t = _position / SampleRateHz; // time inside the current sweep
+                double frac = _position / _periodSamples;   // 0..1 inside the sweep
                 double f = _mode == SweepMode.Linear
-                    ? _startHz + (_endHz - _startHz) * (t * SampleRateHz / _periodSamples)
-                    : _startHz * Math.Pow(_endHz / _startHz, t * SampleRateHz / _periodSamples);
+                    ? _startHz + (_endHz - _startHz) * frac
+                    : _startHz * Math.Pow(_endHz / _startHz, frac);
 
                 _phase += twoPi * f / SampleRateHz;
                 if (_phase >= twoPi) _phase -= twoPi * Math.Floor(_phase / twoPi);
                 if (_phase < 0) _phase += twoPi;
 
-                chunk[i] = _dcOffset + _amplitude * Math.Sin(_phase);
+                // R220: the amplitude glide — linear in volts; NaN = constant.
+                double a = double.IsNaN(_amplitudeEnd)
+                    ? _amplitude
+                    : _amplitude + (_amplitudeEnd - _amplitude) * frac;
+                chunk[i] = _dcOffset + a * Math.Sin(_phase);
 
                 _position += 1;
                 if (_position >= _periodSamples) _position = 0; // periodic restart
@@ -103,6 +143,16 @@ namespace Enf.OcsFFT.Core.Signals
             return _mode == SweepMode.Linear
                 ? _startHz + (_endHz - _startHz) * frac
                 : _startHz * Math.Pow(_endHz / _startHz, frac);
+        }
+
+        /// <summary>R220: the instantaneous amplitude at a time inside the
+        /// sweep (test helper) — linear in volts; a NaN end = the constant.</summary>
+        public double AmplitudeAt(double timeSec)
+        {
+            double frac = timeSec * SampleRateHz / _periodSamples;
+            return double.IsNaN(_amplitudeEnd)
+                ? _amplitude
+                : _amplitude + (_amplitudeEnd - _amplitude) * frac;
         }
     }
 }

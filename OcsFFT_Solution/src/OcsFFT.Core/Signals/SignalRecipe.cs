@@ -153,16 +153,41 @@ namespace Enf.OcsFFT.Core.Signals
         public static string ConfigValue(this SweepMode value)
         {
             if (value == SweepMode.Exponential) return "exponential";
+            if (value == SweepMode.Step) return "step";
             return value == SweepMode.List ? "list" : "linear";
         }
 
         public static string Label(this SweepMode value)
         {
             if (value == SweepMode.Exponential) return "Exponential";
+            if (value == SweepMode.Step) return "Step";
             return value == SweepMode.List ? "List" : "Linear";
         }
 
         public static SweepMode Coerce(object raw, SweepMode fallback)
+        {
+            return EnumCoercion.Coerce(raw, fallback, ConfigValue, Label);
+        }
+    }
+
+    /// <summary>R220 (SL-4): the sweep's TARGET — frequency (the classic),
+    /// amplitude (a fixed carrier whose level glides), or both (the Siglent
+    /// Freq &amp; Ampl canon). The amplitude glide is linear in volts.</summary>
+    public static class SweepTargetExtensions
+    {
+        public static string ConfigValue(this SweepTarget value)
+        {
+            if (value == SweepTarget.Amplitude) return "amplitude";
+            return value == SweepTarget.FrequencyAndAmplitude ? "freq_ampl" : "frequency";
+        }
+
+        public static string Label(this SweepTarget value)
+        {
+            if (value == SweepTarget.Amplitude) return "Amplitude";
+            return value == SweepTarget.FrequencyAndAmplitude ? "Freq & Ampl" : "Frequency";
+        }
+
+        public static SweepTarget Coerce(object raw, SweepTarget fallback)
         {
             return EnumCoercion.Coerce(raw, fallback, ConfigValue, Label);
         }
@@ -281,6 +306,15 @@ namespace Enf.OcsFFT.Core.Signals
         public double[] SweepListHz;
         public double SweepDwellSec;
 
+        // R220 (SL-4, the Siglent canon): WHAT the sweep sweeps, the step
+        // count, and the amplitude range. Defaults keep the classic
+        // behaviour (frequency sweep, constant 1 V) — old recipes round-trip
+        // byte-identically.
+        public SweepTarget SweepTarget;
+        public double SweepAmplitudeStart;
+        public double SweepAmplitudeEnd;
+        public int SweepStepCount;
+
         // PWM
         public double PwmFrequencyHz;
         public double PwmDuty;
@@ -346,6 +380,10 @@ namespace Enf.OcsFFT.Core.Signals
             SweepMode = SweepMode.Linear;
             Table = new double[0];
             SweepListHz = new double[0];
+            SweepTarget = SweepTarget.Frequency;
+            SweepAmplitudeStart = 1.0;
+            SweepAmplitudeEnd = 1.0;
+            SweepStepCount = 10;
             SumWeight = 0.5;
             Steps = new List<SequenceStepRecipe>();
             BurstCount = 1;
@@ -382,6 +420,10 @@ namespace Enf.OcsFFT.Core.Signals
                 { "sweep_end_hz", SweepEndHz },
                 { "sweep_period_sec", SweepPeriodSec },
                 { "sweep_mode", SweepMode.ConfigValue() },
+                { "sweep_target", SweepTarget.ConfigValue() },
+                { "sweep_ampl_start", SweepAmplitudeStart },
+                { "sweep_ampl_end", SweepAmplitudeEnd },
+                { "sweep_step_count", SweepStepCount },
                 { "table", table },
                 { "carrier_hz", CarrierHz },
                 { "carrier_amplitude", CarrierAmplitude },
@@ -503,6 +545,10 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.SweepEndHz = Dicts.AsDouble(dict, "sweep_end_hz", 0);
             recipe.SweepPeriodSec = Dicts.AsDouble(dict, "sweep_period_sec", 0);
             recipe.SweepMode = SweepModeExtensions.Coerce(Dicts.Get(dict, "sweep_mode"), SweepMode.Linear);
+            recipe.SweepTarget = SweepTargetExtensions.Coerce(Dicts.Get(dict, "sweep_target"), SweepTarget.Frequency);
+            recipe.SweepAmplitudeStart = Dicts.AsDouble(dict, "sweep_ampl_start", 1.0);
+            recipe.SweepAmplitudeEnd = Dicts.AsDouble(dict, "sweep_ampl_end", 1.0);
+            recipe.SweepStepCount = Dicts.AsInt(dict, "sweep_step_count", 10);
             recipe.CarrierHz = Dicts.AsDouble(dict, "carrier_hz", 0);
             recipe.CarrierAmplitude = Dicts.AsDouble(dict, "carrier_amplitude", 0);
             recipe.Depth = Dicts.AsDouble(dict, "depth", 0);
@@ -604,15 +650,31 @@ namespace Enf.OcsFFT.Core.Signals
             switch (Kind)
             {
                 case SignalRecipeKind.Sweep:
+                    string ampl = SweepTarget == SweepTarget.Frequency ? ""
+                        : ", ampl " + SweepAmplitudeStart.ToString("0.###") + "→" +
+                          SweepAmplitudeEnd.ToString("0.###") + " V";
                     if (SweepMode == SweepMode.List)
                     {
                         int points = SweepListHz == null ? 0 : SweepListHz.Length;
                         return "Sweep list " + points + " points, " + SweepDwellSec.ToString("0.###") +
                                " s dwell @ " + SampleRateHz.ToString("0.##") + " Hz";
                     }
+                    if (SweepMode == SweepMode.Step)
+                    {
+                        return "Step sweep " + SweepStartHz.ToString("0.###") + "→" + SweepEndHz.ToString("0.###") +
+                               " Hz, " + SweepStepCount + " steps × " + SweepDwellSec.ToString("0.###") + " s" +
+                               ampl + " @ " + SampleRateHz.ToString("0.##") + " Hz";
+                    }
+                    if (SweepTarget == SweepTarget.Amplitude)
+                    {
+                        return "Amplitude sweep " + SweepAmplitudeStart.ToString("0.###") + "→" +
+                               SweepAmplitudeEnd.ToString("0.###") + " V over " + SweepPeriodSec.ToString("0.###") +
+                               " s @ carrier " + SweepStartHz.ToString("0.###") + " Hz, " +
+                               SampleRateHz.ToString("0.##") + " Hz";
+                    }
                     return "Sweep " + SweepStartHz.ToString("0.###") + "→" + SweepEndHz.ToString("0.###") +
-                           " Hz (" + SweepMode.Label() + ", " + SweepPeriodSec.ToString("0.###") + " s) @ " +
-                           SampleRateHz.ToString("0.##") + " Hz";
+                           " Hz (" + SweepMode.Label() + ", " + SweepPeriodSec.ToString("0.###") + " s)" +
+                           ampl + " @ " + SampleRateHz.ToString("0.##") + " Hz";
                 case SignalRecipeKind.Arbitrary:
                     return "Arbitrary " + Table.Length + " samples @ " + SampleRateHz.ToString("0.##") + " Hz";
                 case SignalRecipeKind.Am:
@@ -714,6 +776,20 @@ namespace Enf.OcsFFT.Core.Signals
             switch (Kind)
             {
                 case SignalRecipeKind.Sweep:
+                    // R220 (SL-4): the target decides which ranges matter —
+                    // an unused range is not validated (the amplitude target
+                    // holds one carrier; the frequency target never glides
+                    // the level).
+                    bool sweepAmpl = SweepTarget != SweepTarget.Frequency;
+                    bool sweepFreq = SweepTarget != SweepTarget.Amplitude;
+                    if (sweepAmpl)
+                    {
+                        if (SweepAmplitudeStart <= 0 || SweepAmplitudeStart > 10
+                            || SweepAmplitudeEnd <= 0 || SweepAmplitudeEnd > 10)
+                        {
+                            return "Sweep amplitude must be > 0 and at most 10 V (the ±10 V output arch).";
+                        }
+                    }
                     if (SweepMode == SweepMode.List)
                     {
                         if (SweepListHz == null || SweepListHz.Length == 0)
@@ -727,9 +803,14 @@ namespace Enf.OcsFFT.Core.Signals
                         }
                         return null;
                     }
-                    if (SweepPeriodSec <= 0) return "Sweep period must be positive.";
+                    if (SweepMode == SweepMode.Step)
+                    {
+                        if (SweepStepCount < 2) return "A step sweep needs at least 2 steps.";
+                        if (SweepDwellSec <= 0) return "Sweep dwell must be positive.";
+                    }
+                    else if (SweepPeriodSec <= 0) return "Sweep period must be positive.";
                     if (SweepStartHz <= 0 || SweepStartHz >= nyquist) return "Sweep start must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
-                    if (SweepEndHz <= 0 || SweepEndHz >= nyquist) return "Sweep end must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
+                    if (sweepFreq && (SweepEndHz <= 0 || SweepEndHz >= nyquist)) return "Sweep end must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
                     return null;
 
                 case SignalRecipeKind.Arbitrary:
@@ -901,10 +982,52 @@ namespace Enf.OcsFFT.Core.Signals
                     if (recipe.SweepMode == SweepMode.List)
                     {
                         return new ListSweepGenerator(recipe.SampleRateHz, recipe.SweepListHz,
-                                                      recipe.SweepDwellSec, 1.0, recipe.DcOffset);
+                                                      recipe.SweepDwellSec, recipe.SweepAmplitudeStart,
+                                                      recipe.DcOffset);
+                    }
+                    if (recipe.SweepMode == SweepMode.Step)
+                    {
+                        // R220 (SL-4): the Siglent Step sweep — start→end in
+                        // N linear steps (endpoints included), one dwell per
+                        // step, phase-continuous on the list engine.
+                        int n = recipe.SweepStepCount;
+                        bool amp = recipe.SweepTarget != SweepTarget.Frequency;
+                        bool freq = recipe.SweepTarget != SweepTarget.Amplitude;
+                        double[] freqs = new double[n];
+                        double[] amps = amp ? new double[n] : null;
+                        for (int i = 0; i < n; i++)
+                        {
+                            double frac = (double)i / (n - 1);
+                            freqs[i] = freq
+                                ? recipe.SweepStartHz + (recipe.SweepEndHz - recipe.SweepStartHz) * frac
+                                : recipe.SweepStartHz;   // the amplitude target holds the carrier
+                            if (amp)
+                            {
+                                amps[i] = recipe.SweepAmplitudeStart +
+                                          (recipe.SweepAmplitudeEnd - recipe.SweepAmplitudeStart) * frac;
+                            }
+                        }
+                        return new ListSweepGenerator(recipe.SampleRateHz, freqs, amps,
+                                                      recipe.SweepDwellSec, recipe.SweepAmplitudeStart,
+                                                      recipe.DcOffset);
+                    }
+                    if (recipe.SweepTarget == SweepTarget.Amplitude)
+                    {
+                        // a FIXED carrier (start = end) whose level glides
+                        return new SweepGenerator(recipe.SampleRateHz, recipe.SweepStartHz,
+                                                  recipe.SweepStartHz, recipe.SweepPeriodSec,
+                                                  recipe.SweepAmplitudeStart, recipe.DcOffset,
+                                                  SweepMode.Linear, recipe.SweepAmplitudeEnd);
+                    }
+                    if (recipe.SweepTarget == SweepTarget.FrequencyAndAmplitude)
+                    {
+                        return new SweepGenerator(recipe.SampleRateHz, recipe.SweepStartHz, recipe.SweepEndHz,
+                                                  recipe.SweepPeriodSec, recipe.SweepAmplitudeStart,
+                                                  recipe.DcOffset, recipe.SweepMode, recipe.SweepAmplitudeEnd);
                     }
                     return new SweepGenerator(recipe.SampleRateHz, recipe.SweepStartHz, recipe.SweepEndHz,
-                                              recipe.SweepPeriodSec, 1.0, recipe.DcOffset, recipe.SweepMode);
+                                              recipe.SweepPeriodSec, recipe.SweepAmplitudeStart,
+                                              recipe.DcOffset, recipe.SweepMode);
 
                 case SignalRecipeKind.Arbitrary:
                     return new ArbitrarySignal(recipe.Table, recipe.SampleRateHz, true);

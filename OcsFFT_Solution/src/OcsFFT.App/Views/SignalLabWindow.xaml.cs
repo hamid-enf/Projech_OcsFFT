@@ -60,6 +60,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly PerformanceProfile _profile;
         private readonly ObservableCollection<ToneRow> _tones = new ObservableCollection<ToneRow>();
         private readonly DispatcherTimer _playTimer;
+        private readonly DispatcherTimer _rackPlayTimer;   // R220: the digital section's own
 
         private ISampleSource _playSource;
         private DualChannelSource _playPair;     // R165 (G9): dual play
@@ -128,7 +129,19 @@ namespace Enf.OcsFFT.App.Views
         private WaveOutSpeaker _speaker;
 
         // R217: the rack trace rides the play stream (the words, drawn).
-        private double _playRackRate;
+        // R220: the DIGITAL section's OWN playback (the separation round) —
+        // the analog tick never touches the rack anymore; this timer, its
+        // engine and its timed-run state belong to the digital command row
+        // inside the DIGITAL TIMING expander.
+        private double _rackRate;
+        private OutputRack _rackEngine;
+        private bool _rackPlaying;
+        private bool _rackTimedActive;
+        private long _rackTimedRemaining;
+        private long _rackTimedTotal;
+        private double _rackTimedSeconds;
+        private DateTime _rackLastWordUi;      // the word readout throttle (perf)
+        private string _rackLastWordText;
 
         // R215 (ENF: "play for a duration"): the TIMED run state. The
         // duration is SIGNAL time — samples = duration x fs — and the last
@@ -147,7 +160,6 @@ namespace Enf.OcsFFT.App.Views
             0.001, 0.002, 0.005, 0.01, 0.02, 0.05,
             0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0
         };
-        private OutputRack _playRack;              // streams during Play (digital simulation)
         private Border[] _rackLeds;                // per-line live level indicators
         private TextBox[] _rackFreqBoxes;
         private TextBox[] _rackDutyBoxes;
@@ -236,6 +248,15 @@ namespace Enf.OcsFFT.App.Views
                 Interval = TimeSpan.FromMilliseconds(Math.Max(4.0, _profile.FrameIntervalMs))
             };
             _playTimer.Tick += OnPlayTick;
+
+            // R220: the digital section's own tick — same pacing law, its own
+            // engine (the separation: pressing the analog Play never starts
+            // this, and this never touches the analog charts).
+            _rackPlayTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(Math.Max(4.0, _profile.FrameIntervalMs))
+            };
+            _rackPlayTimer.Tick += OnRackPlayTick;
 
             BuildRackPanel();
 
@@ -378,8 +399,15 @@ namespace Enf.OcsFFT.App.Views
                     SweepStartBox.Text = Num(recipe.SweepStartHz);
                     SweepEndBox.Text = Num(recipe.SweepEndHz);
                     SweepPeriodBox.Text = Num(recipe.SweepPeriodSec);
+                    // R220: 0/1/2/3 = Linear/Exponential/Step/List
                     SweepModeCombo.SelectedIndex = recipe.SweepMode == SweepMode.Exponential ? 1
-                        : recipe.SweepMode == SweepMode.List ? 2 : 0;
+                        : recipe.SweepMode == SweepMode.Step ? 2
+                        : recipe.SweepMode == SweepMode.List ? 3 : 0;
+                    SweepTargetCombo.SelectedIndex = recipe.SweepTarget == SweepTarget.Amplitude ? 1
+                        : recipe.SweepTarget == SweepTarget.FrequencyAndAmplitude ? 2 : 0;
+                    SweepAmplStartBox.Text = Num(recipe.SweepAmplitudeStart);
+                    SweepAmplEndBox.Text = Num(recipe.SweepAmplitudeEnd);
+                    SweepStepCountBox.Text = Num(recipe.SweepStepCount);
                     SweepListBox.Text = FormatTable(recipe.SweepListHz);
                     SweepDwellBox.Text = Num(recipe.SweepDwellSec);
                     break;
@@ -631,8 +659,17 @@ namespace Enf.OcsFFT.App.Views
             switch (recipe.Kind)
             {
                 case SignalRecipeKind.Sweep:
-                    recipe.SweepMode = SweepModeCombo.SelectedIndex == 2 ? SweepMode.List
+                    // R220 (SL-4): 0/1/2/3 = Linear/Exponential/Step/List
+                    // and the target combo picks WHAT the sweep sweeps.
+                    recipe.SweepMode = SweepModeCombo.SelectedIndex == 3 ? SweepMode.List
+                        : SweepModeCombo.SelectedIndex == 2 ? SweepMode.Step
                         : SweepModeCombo.SelectedIndex == 1 ? SweepMode.Exponential : SweepMode.Linear;
+                    recipe.SweepTarget = SweepTargetCombo.SelectedIndex == 1 ? SweepTarget.Amplitude
+                        : SweepTargetCombo.SelectedIndex == 2 ? SweepTarget.FrequencyAndAmplitude
+                        : SweepTarget.Frequency;
+                    recipe.SweepAmplitudeStart = Parse(SweepAmplStartBox.Text, 1, ref error, "sweep amplitude start");
+                    recipe.SweepAmplitudeEnd = Parse(SweepAmplEndBox.Text, 1, ref error, "sweep amplitude end");
+                    recipe.SweepStepCount = (int)Parse(SweepStepCountBox.Text, 10, ref error, "sweep step count");
                     if (recipe.SweepMode == SweepMode.List)
                     {
                         recipe.SweepListHz = ParseTable(SweepListBox.Text);
@@ -647,6 +684,13 @@ namespace Enf.OcsFFT.App.Views
                         recipe.SweepStartHz = Parse(SweepStartBox.Text, 0, ref error, "sweep start");
                         recipe.SweepEndHz = Parse(SweepEndBox.Text, 0, ref error, "sweep end");
                         recipe.SweepPeriodSec = Parse(SweepPeriodBox.Text, 0, ref error, "sweep period");
+                        // the amplitude target HOLDS the carrier — a self-consistent
+                        // recipe (the end box is hidden in the UI; the round-trip
+                        // stays sane).
+                        if (recipe.SweepTarget == SweepTarget.Amplitude)
+                        {
+                            recipe.SweepEndHz = recipe.SweepStartHz;
+                        }
                     }
                     break;
 
@@ -1171,31 +1215,12 @@ namespace Enf.OcsFFT.App.Views
                 _playPair = recipe.ChannelB != null ? SignalFactory.CreatePair(recipe) : null;
                 _playPairSum = recipe.ChannelBSumEnabled;
 
-                // R212 (SL-1): the 16-line rack rides the same stream — the
-                // words the output latch will carry (digital simulation).
-                string rackError;
-                if (!TryUpdateRackPwmValues(out rackError))
-                {
-                    MessageBox.Show(this, rackError, "Digital outputs",
-                        MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                try
-                {
-                    _playRack = new OutputRack(recipe.SampleRateHz, _rackConfigs);
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(this, ex.Message, "Digital outputs",
-                        MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                RackStatus.Text = "16-line rack streaming @ " +
-                    Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) +
-                    " Hz - the words the output latch will carry." +
-                    (timed ? " Timed run: " + EngineeringFormat.Format(timedSeconds, "s") +
-                        " = " + Format.Points((int)Math.Min(int.MaxValue, timedSamples)) +
-                        " samples." : "");
+                // R220 (the separation round): the 16-line rack does NOT ride
+                // the analog stream anymore — the DIGITAL TIMING section has
+                // its own Preview / Play / Clear / Timed command row, and it
+                // plays independently. (R212's "one stream, two consumers"
+                // law served its epoch; ENF's order is the new law: each
+                // section its own controls.)
 
                 // SL-2 (R216): the speaker audition — per ENF's tick, AO1
                 // routes LEFT and AO2 routes RIGHT; one live level. A bad
@@ -1258,15 +1283,6 @@ namespace Enf.OcsFFT.App.Views
                 EnsureXyUsable(recipe);
                 if (_xyMode) XyChart.BeginTrail(20000);
 
-                _playRackRate = recipe.SampleRateHz;
-
-                // R217: the digital timing view — the rack's words drawn
-                // D0..D15 under the preview. It OPENS ITSELF when the user
-                // actually configured the rack (any PWM or a High latch);
-                // an all-default rack stays closed (nothing to see).
-                RackTraceChart.BeginStream(20000);
-                RackTraceExpander.IsExpanded = RackHasActiveLines();
-
                 _previewShows = null;
                 PreviewChart.ClearMarkers();
                 PreviewChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
@@ -1297,27 +1313,9 @@ namespace Enf.OcsFFT.App.Views
                 pointsPerTick = (int)Math.Min(pointsPerTick, _timedRemaining);
             }
 
-            // R212 (SL-1): the rack streams beside the analog channels —
-            // bounded (16 lines). R214: the LEDs show the MEASURED level
-            // of the whole tick (duty-weighted — alias-free at any rate).
-            // R217: the SAME words draw the digital timing lanes when the
-            // view is open (one generation, two consumers; the lane chart
-            // decodes only while it renders — the perf law).
-            if (_playRack != null)
-            {
-                uint[] rackWords = _playRack.GenerateWords(pointsPerTick);
-                UpdateRackLedsFromWords(rackWords);
-                // R219: the options row's live word readout (the newest
-                // word, D15..D0 as hex — what the latch carries right now).
-                if (rackWords.Length > 0)
-                {
-                    RackWordText.Text = "0x" + rackWords[rackWords.Length - 1].ToString("X4");
-                }
-                if (RackTraceExpander.IsExpanded)
-                {
-                    RackTraceChart.AppendStream(rackWords, _playRackRate);
-                }
-            }
+            // R220: the rack streams ONLY from its own timer now (the
+            // digital command row inside DIGITAL TIMING) — this tick is the
+            // analog section's alone.
 
             if (_playPair != null)
             {
@@ -1416,13 +1414,9 @@ namespace Enf.OcsFFT.App.Views
             _timedRemaining = 0;
             _playSource = null;
             _playPair = null;
-            _playRack = null;
             if (TimedPlayButton != null) TimedPlayButton.IsEnabled = true;
-            if (RackStatus != null)
-            {
-                RackStatus.Text = "rack stopped - the LEDs show the configured levels.";
-            }
-            UpdateRackLedsIdle();   // R214: idle = the configured level
+            // R220: the rack's LEDs/status are the DIGITAL section's — its
+            // own Stop (StopRackPlay) resets them, not the analog stop.
 
             // SL-2: stop the audition and account for it honestly (the
             // underrun/overrun counters are facts, not decorations)
@@ -1459,7 +1453,8 @@ namespace Enf.OcsFFT.App.Views
             PreviewChart.ClearAll();
             PreviewChart.ClearMarkers();
             XyChart.ClearTrace();
-            RackTraceChart.ClearAll();
+            // R220: the digital lanes are the DIGITAL section's — its own
+            // Clear button (OnRackClear) clears them.
             ShowChannelLegend(false, false, false);
             _previewShows = null;
             PreviewStatus.Text = "";
@@ -1954,11 +1949,24 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateSweepModeRows()
         {
             if (SweepListRow == null) return; // during InitializeComponent
-            bool list = SweepModeCombo.SelectedIndex == 2;
+            // R220 (SL-4): 0/1/2/3 = Linear/Exponential/Step/List; the
+            // target combo picks the frequency, the amplitude, or both.
+            bool list = SweepModeCombo.SelectedIndex == 3;
+            bool step = SweepModeCombo.SelectedIndex == 2;
+            bool amplOnly = SweepTargetCombo != null && SweepTargetCombo.SelectedIndex == 1;
+            bool ampl = SweepTargetCombo != null && SweepTargetCombo.SelectedIndex != 0;
             SweepListRow.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
             SweepStartRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
-            SweepEndRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
-            SweepPeriodRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
+            SweepEndRow.Visibility = (list || amplOnly) ? Visibility.Collapsed : Visibility.Visible;
+            SweepPeriodRow.Visibility = (list || step) ? Visibility.Collapsed : Visibility.Visible;
+            SweepTargetRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
+            SweepAmplRow.Visibility = (list || !ampl) ? Visibility.Collapsed : Visibility.Visible;
+            SweepStepRow.Visibility = step ? Visibility.Visible : Visibility.Collapsed;
+            SweepDwellRow.Visibility = (list || step) ? Visibility.Visible : Visibility.Collapsed;
+            if (SweepStartLabel != null)
+            {
+                SweepStartLabel.Content = amplOnly ? "Carrier (Hz)" : "Start (Hz)";
+            }
         }
 
         private void OnChannelBOptionChanged(object sender, RoutedEventArgs e)
@@ -2097,6 +2105,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnWindowClosed(object sender, EventArgs e)
         {
             StopPlay();
+            StopRackPlay();   // R220: the digital section's own playback
         }
         // ------------------------------------------------------------------
         // R71: the editor-panel dock system (the scope/FFT pattern).
@@ -2444,6 +2453,254 @@ namespace Enf.OcsFFT.App.Views
             UpdateStatus("digital timing: fitted — following the live edge again");
         }
 
+        // ==================================================================
+        // R220 — THE DIGITAL SECTION'S OWN PLAYBACK (the separation round:
+        // ENF: "the play buttons too — each section its own; not that I
+        // press Play at the top then scroll down for the digital ones").
+        // Preview / Play / Clear / Timed live INSIDE the DIGITAL TIMING
+        // expander and drive ONLY the rack: lanes + LEDs + the word readout.
+        // The analog strip at the top never touches the rack, and this
+        // never touches the analog charts or the speaker.
+        // ==================================================================
+
+        /// <summary>The rack's timebase: the SESSION's sample rate (the
+        /// shared fs box — the latch and the analog stream ride one clock;
+        /// an honest parse, never a silent default).</summary>
+        private double RackTimebaseHz(out string error)
+        {
+            error = null;   // assigned before any return (the CS0177 class)
+            return Parse(SampleRateBox.Text, 48000, ref error, "rack sample rate (the session fs)");
+        }
+
+        private void OnRackPlay(object sender, RoutedEventArgs e)
+        {
+            if (_rackPlaying)
+            {
+                StopRackPlay();
+                return;
+            }
+            StartRackPlay(false, 0, 0.0);
+        }
+
+        /// <summary>The digital timed run — the same law as the analog's
+        /// (R215): rack time, words = duration x fs, the last tick clamped
+        /// so the run LANDS ON THE WORD.</summary>
+        private void OnRackPlayTimed(object sender, RoutedEventArgs e)
+        {
+            if (_rackPlaying)
+            {
+                StopRackPlay();
+                return;
+            }
+            double value;
+            if (!double.TryParse(RackTimedBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value) || value <= 0)
+            {
+                MessageBox.Show(this,
+                    "The timed digital run needs a positive duration (e.g. 10 ms).",
+                    "Timed digital run", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            string error;
+            double fs = RackTimebaseHz(out error);
+            if (error != null)
+            {
+                MessageBox.Show(this, error, "Timed digital run",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            double seconds = value * RackTimedUnitMultiplier();
+            long words = (long)Math.Round(seconds * fs, MidpointRounding.AwayFromZero);
+            if (words < 1)
+            {
+                MessageBox.Show(this,
+                    "At " + Format.Points((int)Math.Min(int.MaxValue, fs)) +
+                    " S/s the smallest duration is one word = " +
+                    EngineeringFormat.Format(1.0 / fs, "s") +
+                    " — the entered duration is below it.",
+                    "Timed digital run", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            StartRackPlay(true, words, seconds);
+        }
+
+        private double RackTimedUnitMultiplier()
+        {
+            switch (RackTimedUnit.SelectedIndex)
+            {
+                case 0: return 1.0;        // s
+                case 2: return 1e-6;       // µs
+                case 3: return 1e-9;       // ns
+                default: return 1e-3;      // ms
+            }
+        }
+
+        private void StartRackPlay(bool timed, long timedWords, double timedSeconds)
+        {
+            string error;
+            double fs = RackTimebaseHz(out error);
+            if (error != null)
+            {
+                UpdateStatus("digital: " + error);
+                return;
+            }
+            if (!TryUpdateRackPwmValues(out error))
+            {
+                MessageBox.Show(this, error, "Digital outputs",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                _rackEngine = new OutputRack(fs, _rackConfigs);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Digital outputs",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            _rackRate = fs;
+            _rackTimedActive = timed;
+            _rackTimedRemaining = timedWords;
+            _rackTimedTotal = timedWords;
+            _rackTimedSeconds = timedSeconds;
+            _rackLastWordUi = DateTime.UtcNow - TimeSpan.FromSeconds(1);   // force the first readout
+            RackTraceChart.BeginStream(20000);
+            RackStatus.Text = "16-line rack streaming @ " +
+                Format.Points((int)Math.Min(int.MaxValue, fs)) +
+                " Hz - the words the output latch will carry." +
+                (timed ? " Timed run: " + EngineeringFormat.Format(timedSeconds, "s") +
+                    " = " + Format.Points((int)Math.Min(int.MaxValue, timedWords)) +
+                    " words." : "");
+            _rackPlayTimer.Start();
+            _rackPlaying = true;
+            RackPlayButton.Content = "Stop";
+            RackTimedButton.IsEnabled = false;
+            UpdateStatus("digital timing: streaming on its own playback (the analog Play is untouched)");
+        }
+
+        private void OnRackPlayTick(object sender, EventArgs e)
+        {
+            if (!_rackPlaying || _rackEngine == null) return;
+            int wordsPerTick = 2048;
+            if (_rackTimedActive)
+            {
+                if (_rackTimedRemaining <= 0)
+                {
+                    FinishRackTimedRun();
+                    return;
+                }
+                wordsPerTick = (int)Math.Min(wordsPerTick, _rackTimedRemaining);
+            }
+            uint[] rackWords = _rackEngine.GenerateWords(wordsPerTick);
+            UpdateRackLedsFromWords(rackWords);
+            UpdateRackWordText(rackWords.Length > 0 ? rackWords[rackWords.Length - 1] : 0, false);
+            if (RackTraceExpander.IsExpanded)
+            {
+                RackTraceChart.AppendStream(rackWords, _rackRate);
+            }
+            if (_rackTimedActive)
+            {
+                _rackTimedRemaining -= rackWords.Length;
+                if (_rackTimedRemaining <= 0)
+                {
+                    FinishRackTimedRun();
+                }
+            }
+        }
+
+        /// <summary>R219's live word readout, now R220-throttled: a string
+        /// build + text set at most every 100 ms (the readout is for human
+        /// eyes — the words still stream at full rate into the lanes).</summary>
+        private void UpdateRackWordText(uint word, bool force)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (!force && (now - _rackLastWordUi).TotalMilliseconds < 100) return;
+            _rackLastWordUi = now;
+            string text = "0x" + word.ToString("X4");
+            if (text == _rackLastWordText) return;
+            _rackLastWordText = text;
+            if (RackWordText != null) RackWordText.Text = text;
+        }
+
+        /// <summary>The digital PREVIEW: a static 50 ms capture of the
+        /// rack's words (FIFO-capped), drawn in one shot — no timer, no
+        /// playback, exactly like the analog Preview.</summary>
+        private void OnRackPreview(object sender, RoutedEventArgs e)
+        {
+            StopRackPlay();
+            string error;
+            double fs = RackTimebaseHz(out error);
+            if (error != null)
+            {
+                UpdateStatus("digital: " + error);
+                return;
+            }
+            if (!TryUpdateRackPwmValues(out error))
+            {
+                MessageBox.Show(this, error, "Digital outputs",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            OutputRack engine;
+            try
+            {
+                engine = new OutputRack(fs, _rackConfigs);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Digital outputs",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            int count = (int)Math.Min(20000, Math.Max(64, (long)Math.Ceiling(fs * 0.05)));
+            uint[] rackWords = engine.GenerateWords(count);
+            RackTraceChart.BeginStream(20000);
+            RackTraceChart.AppendStream(rackWords, fs);
+            UpdateRackLedsFromWords(rackWords);
+            UpdateRackWordText(rackWords.Length > 0 ? rackWords[rackWords.Length - 1] : 0, true);
+            RackStatus.Text = "digital preview - " + Format.Points(count) +
+                " words = 50 ms @ " + Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s.";
+            UpdateStatus("digital preview: " + Format.Points(count) + " words = 50 ms @ " +
+                Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s (a static capture)");
+        }
+
+        private void OnRackClear(object sender, RoutedEventArgs e)
+        {
+            StopRackPlay();
+            RackTraceChart.ClearAll();
+            UpdateRackWordText(0, true);
+            UpdateStatus("digital view cleared");
+        }
+
+        private void FinishRackTimedRun()
+        {
+            double seconds = _rackTimedSeconds;
+            long total = _rackTimedTotal;
+            double fs = _rackRate;
+            StopRackPlay();
+            UpdateStatus("digital timed run finished - " + EngineeringFormat.Format(seconds, "s") +
+                " = " + Format.Points((int)Math.Min(int.MaxValue, total)) + " words @ " +
+                Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s - the lanes hold the trailing window.");
+        }
+
+        private void StopRackPlay()
+        {
+            _rackPlayTimer.Stop();
+            _rackPlaying = false;
+            _rackTimedActive = false;
+            _rackTimedRemaining = 0;
+            _rackEngine = null;
+            if (RackTimedButton != null) RackTimedButton.IsEnabled = true;
+            if (RackPlayButton != null) RackPlayButton.Content = "Play";
+            if (RackStatus != null)
+            {
+                RackStatus.Text = "rack stopped - the LEDs show the configured levels.";
+            }
+            UpdateRackLedsIdle();   // R214: idle = the configured level
+        }
+
         /// <summary>R219 (ENF: "which signal gets transferred?"): the
         /// per-DAC output assignment — the contract the transport epoch
         /// (Phase 7) will execute. Nothing sends today; the summary says
@@ -2561,7 +2818,7 @@ namespace Enf.OcsFFT.App.Views
         /// loudly on bad values (the no-silent-default rule stands).</summary>
         private void UpdateRackLedsIdle()
         {
-            if (_playing || _rackLeds == null) return;
+            if (_rackPlaying || _rackLeds == null) return;
             for (int k = 0; k < _rackConfigs.Length; k++)
             {
                 if (_rackLeds[k] == null) continue;   // mid-BuildRackPanel
@@ -2583,19 +2840,6 @@ namespace Enf.OcsFFT.App.Views
                 }
                 SetLedLevel(k, level);
             }
-        }
-
-        /// <summary>R217: true when the user actually configured the rack
-        /// (any PWM line or any High latch) — the digital timing view
-        /// opens itself only then.</summary>
-        private bool RackHasActiveLines()
-        {
-            for (int k = 0; k < _rackConfigs.Length; k++)
-            {
-                if (_rackConfigs[k].Mode == OutputLineMode.Pwm) return true;
-                if (_rackConfigs[k].LatchLevel) return true;
-            }
-            return false;
         }
 
         /// <summary>R214: the STREAMING glow — the MEASURED level of this

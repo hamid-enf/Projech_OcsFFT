@@ -690,6 +690,117 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(sweepCycles >= 18 && sweepCycles <= 21,
                 "linear sweep ~20 cycles over one period (avg 200 Hz): " + sweepCycles);
 
+            // --- R220 (SL-4): the amplitude sweep — a fixed carrier whose
+            //     level glides linearly in volts; AmplitudeAt pins the ramp,
+            //     and the constant (NaN end) is byte-identical to the classic.
+            var ampSweep = new SweepGenerator(10000, 200, 200, 0.2, 1, 0,
+                SweepMode.Linear, 3);
+            SelfTest.CheckEqual(1.0, ampSweep.AmplitudeAt(0.0), "amplitude sweep starts at 1 V");
+            SelfTest.CheckEqual(2.0, ampSweep.AmplitudeAt(0.1), "amplitude sweep midpoint 2 V");
+            SelfTest.CheckEqual(3.0, ampSweep.AmplitudeAt(0.2), "amplitude sweep ends at 3 V");
+            double[] ampChunk = ampSweep.Generate(1000);
+            double ampMax = 0;
+            for (int i = 0; i < ampChunk.Length; i++)
+            {
+                double m = Math.Abs(ampChunk[i]);
+                if (m > ampMax) ampMax = m;
+            }
+            SelfTest.Check(ampMax > 1.45 && ampMax < 1.55,
+                "amplitude sweep: the first 0.1 s peaks near 1.5 V (the ramp's midpoint): " +
+                ampMax.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            var constSweep = new SweepGenerator(10000, 100, 300, 0.1, 1, 0, SweepMode.Linear);
+            SelfTest.CheckEqual(constSweep.AmplitudeAt(0.07), 1.0,
+                "constant sweep (NaN end) reports amplitude 1 V at any time");
+
+            // --- R220 (SL-4): the STEP sweep — start→end in N linear steps,
+            //     endpoints included, one dwell per step, phase-continuous.
+            var stepRack = new ListSweepGenerator(10000,
+                new double[] { 100, 200, 300, 400 }, 0.01, 1, 0);
+            double[] stepChunk = stepRack.Generate(400);   // the first two steps (2 × 10 ms)
+            // step 1 = 100 Hz for the first 100 samples (0.01 s): ~10 cycles
+            int step1Edges = CountRisingEdges(Slice(stepChunk, 0, 100));
+            int step2Edges = CountRisingEdges(Slice(stepChunk, 100, 100));
+            SelfTest.Check(step1Edges >= 8 && step1Edges <= 11,
+                "step sweep: step 1 dwells at 100 Hz (~10 cycles in 10 ms): " + step1Edges);
+            SelfTest.Check(step2Edges >= 18 && step2Edges <= 22,
+                "step sweep: step 2 hops to 200 Hz (~20 cycles in 10 ms): " + step2Edges);
+
+            // --- R220 (SL-4): per-step AMPLITUDES (the Freq&Ampl step sweep).
+            var stepAmp = new ListSweepGenerator(10000,
+                new double[] { 200, 200 }, new double[] { 1, 3 }, 0.02, 1, 0);
+            double[] stepAmpChunk = stepAmp.Generate(1000);
+            double firstHalfPeak = 0, secondHalfPeak = 0;
+            for (int i = 0; i < 500; i++)
+            {
+                double m = Math.Abs(stepAmpChunk[i]);
+                if (m > firstHalfPeak) firstHalfPeak = m;
+            }
+            for (int i = 500; i < 1000; i++)
+            {
+                double m = Math.Abs(stepAmpChunk[i]);
+                if (m > secondHalfPeak) secondHalfPeak = m;
+            }
+            SelfTest.Check(firstHalfPeak > 0.95 && firstHalfPeak < 1.05,
+                "Freq&Ampl step sweep: step 1 amplitude 1 V: " +
+                firstHalfPeak.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            SelfTest.Check(secondHalfPeak > 2.9 && secondHalfPeak < 3.1,
+                "Freq&Ampl step sweep: step 2 amplitude 3 V: " +
+                secondHalfPeak.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+
+            // --- R220 (SL-4): the FACTORY path — a Step + Freq&Ampl recipe
+            //     builds the step tables (endpoints included, linearly
+            //     spaced) and plays them on the phase-continuous list engine.
+            var stepRecipe = new SignalRecipe();
+            stepRecipe.Kind = SignalRecipeKind.Sweep;
+            stepRecipe.SampleRateHz = 10000;
+            stepRecipe.SweepMode = SweepMode.Step;
+            stepRecipe.SweepTarget = SweepTarget.FrequencyAndAmplitude;
+            stepRecipe.SweepStartHz = 100;
+            stepRecipe.SweepEndHz = 300;
+            stepRecipe.SweepAmplitudeStart = 1;
+            stepRecipe.SweepAmplitudeEnd = 3;
+            stepRecipe.SweepStepCount = 3;
+            stepRecipe.SweepDwellSec = 0.01;
+            SelfTest.Check(stepRecipe.Validate() == null, "step recipe validates");
+            ISampleSource stepSource = SignalFactory.Create(stepRecipe);
+            double[] factoryChunk = stepSource.Generate(400);   // the first two of three steps
+            int f1 = CountRisingEdges(Slice(factoryChunk, 0, 100));
+            int f2 = CountRisingEdges(Slice(factoryChunk, 100, 100));
+            SelfTest.Check(f1 >= 8 && f1 <= 11,
+                "factory step sweep: step 1 = 100 Hz @ 1 V (~10 cycles): " + f1);
+            SelfTest.Check(f2 >= 18 && f2 <= 22,
+                "factory step sweep: step 2 = 200 Hz @ 2 V (~20 cycles): " + f2);
+            double step2Peak = 0;
+            for (int i = 100; i < 200; i++)
+            {
+                double m = Math.Abs(factoryChunk[i]);
+                if (m > step2Peak) step2Peak = m;
+            }
+            SelfTest.Check(step2Peak > 1.9 && step2Peak < 2.1,
+                "factory step sweep: step 2 level = 2 V (the amp table's second point): " +
+                step2Peak.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+
+            // --- R220 (SL-4): validation refuses the honest errors.
+            var badSteps = new SignalRecipe();
+            badSteps.Kind = SignalRecipeKind.Sweep;
+            badSteps.SampleRateHz = 10000;
+            badSteps.SweepMode = SweepMode.Step;
+            badSteps.SweepStepCount = 1;      // one step is a tone, not a sweep
+            badSteps.SweepStartHz = 100;
+            badSteps.SweepEndHz = 300;
+            badSteps.SweepDwellSec = 0.01;
+            SelfTest.Check(badSteps.Validate() != null, "step sweep refuses 1 step");
+            var badAmp = new SignalRecipe();
+            badAmp.Kind = SignalRecipeKind.Sweep;
+            badAmp.SampleRateHz = 10000;
+            badAmp.SweepTarget = SweepTarget.Amplitude;
+            badAmp.SweepStartHz = 200;
+            badAmp.SweepEndHz = 200;
+            badAmp.SweepPeriodSec = 0.1;
+            badAmp.SweepAmplitudeStart = 1;
+            badAmp.SweepAmplitudeEnd = 12;    // over the ±10 V arch
+            SelfTest.Check(badAmp.Validate() != null, "amplitude sweep refuses > 10 V");
+
             // --- Arbitrary: looping table playback.
             var arb = new ArbitrarySignal(new double[] { 0, 1, 2, 3 }, 100, true);
             double[] looped = arb.Generate(10);
@@ -766,6 +877,15 @@ namespace Enf.OcsFFT.Core
                 if (x[i - 1] < 0 && x[i] >= 0) count++;
             }
             return count;
+        }
+
+        /// <summary>R220: a count-bounded slice of a chunk (the step-sweep
+        /// golden cases inspect one step at a time).</summary>
+        private static double[] Slice(double[] x, int start, int count)
+        {
+            var result = new double[count];
+            Array.Copy(x, start, result, 0, count);
+            return result;
         }
     }
 

@@ -222,7 +222,9 @@
                                     <ColumnDefinition Width="130" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Label Content="Start (Hz)" />
+                                <!-- R220: the label flips to "Carrier (Hz)" when the
+                                     target is amplitude-only (the frequency is held). -->
+                                <Label x:Name="SweepStartLabel" Content="Start (Hz)" />
                                 <TextBox Grid.Column="1" x:Name="SweepStartBox" Text="100" TextChanged="OnParameterTextChanged" />
                             </Grid>
                             <Grid x:Name="SweepEndRow" Margin="0,6,0,0">
@@ -247,23 +249,71 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Label Content="Mode" />
+                                <!-- R220 (SL-4): Linear / Exponential / Step / List —
+                                     the Siglent sweep-type canon. -->
                                 <ComboBox Grid.Column="1" x:Name="SweepModeCombo" SelectionChanged="OnParameterSelectionChanged">
                                     <ComboBoxItem Content="Linear" IsSelected="True" />
                                     <ComboBoxItem Content="Exponential" />
+                                    <ComboBoxItem Content="Step" />
                                     <ComboBoxItem Content="List (points)" />
                                 </ComboBox>
+                            </Grid>
+                            <!-- R220 (SL-4): WHAT the sweep sweeps — frequency (the
+                                 classic), amplitude (fixed carrier, gliding level),
+                                 or both (Freq &amp; Ampl). -->
+                            <Grid x:Name="SweepTargetRow" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Sweeps" />
+                                <ComboBox Grid.Column="1" x:Name="SweepTargetCombo" SelectionChanged="OnParameterSelectionChanged"
+                                          ToolTip="Frequency: the classic glide. Amplitude: a fixed carrier whose LEVEL glides (linear in volts). Freq &amp; Ampl: both at once.">
+                                    <ComboBoxItem Content="Frequency" IsSelected="True" />
+                                    <ComboBoxItem Content="Amplitude" />
+                                    <ComboBoxItem Content="Freq &amp; Ampl" />
+                                </ComboBox>
+                            </Grid>
+                            <Grid x:Name="SweepAmplRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Amplitude (V)" />
+                                <TextBox Grid.Column="1" x:Name="SweepAmplStartBox" Text="1" TextChanged="OnParameterTextChanged"
+                                         ToolTip="The level at the sweep start (volts, linear glide; 0 &lt; V ≤ 10 per the ±10 V arch)." />
+                                <Label Grid.Column="2" Content="→" HorizontalAlignment="Center" />
+                                <TextBox Grid.Column="3" Margin="6,0,0,0" x:Name="SweepAmplEndBox" Text="1" TextChanged="OnParameterTextChanged"
+                                         ToolTip="The level at the sweep end (volts)." />
+                            </Grid>
+                            <Grid x:Name="SweepStepRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Steps" />
+                                <TextBox Grid.Column="1" x:Name="SweepStepCountBox" Text="10" TextChanged="OnParameterTextChanged"
+                                         ToolTip="The number of steps from start to end (endpoints included, linearly spaced). A step sweep needs at least 2." />
                             </Grid>
                             <Grid x:Name="SweepListRow" Visibility="Collapsed" Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="90" />
                                 </Grid.ColumnDefinitions>
                                 <Label Content="List (Hz)" />
                                 <TextBox Grid.Column="1" x:Name="SweepListBox" Text="100, 200, 400"
                                          TextChanged="OnParameterTextChanged"
                                          ToolTip="Frequencies, comma or space separated" />
-                                <TextBox Grid.Column="2" Margin="6,0,0,0" x:Name="SweepDwellBox" Text="0.05"
+                            </Grid>
+                            <Grid x:Name="SweepDwellRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Dwell / step (s)" />
+                                <TextBox Grid.Column="1" x:Name="SweepDwellBox" Text="0.05"
                                          TextChanged="OnParameterTextChanged" ToolTip="Dwell per point (s)" />
                             </Grid>
                         </StackPanel>
@@ -951,6 +1001,34 @@
                     <Expander x:Name="RackTraceExpander" Grid.Row="1" Margin="0,8,0,0"
                               Header="DIGITAL TIMING — the rack's 16 lanes (D0..D15)" IsExpanded="False">
                         <StackPanel Margin="2,6,0,0">
+                            <!-- R220 (ENF: "the four control selectors — each section
+                             its own; not that I press Play at the top then scroll
+                             down for the digital ones"): the DIGITAL section's OWN
+                             command row — its Preview / Play / Clear / Timed, driving
+                             ONLY the rack (lanes + LEDs + word). The top strip is the
+                             ANALOG section's; neither touches the other. -->
+                            <WrapPanel>
+                                <Button x:Name="RackPreviewButton" Content="Preview" MinWidth="92" Click="OnRackPreview"
+                                        ToolTip="Draw a static 50 ms capture of the rack's words (no timer, no play)." />
+                                <Button x:Name="RackPlayButton" Content="Play" MinWidth="80" Margin="8,0,0,0" Click="OnRackPlay"
+                                        ToolTip="Stream the rack's 16 lines into the lanes + LEDs (independent of the analog Play — this section's own playback)." />
+                                <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnRackClear"
+                                        ToolTip="Stop the digital playback and clear the lanes; the LEDs return to their configured levels." />
+                                <TextBlock Text="Timed:" VerticalAlignment="Center" Margin="14,0,5,0"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBox x:Name="RackTimedBox" Width="52" Text="1"
+                                         ToolTip="The duration to run the digital playback, with its unit (rack time — words = duration x sample rate)." />
+                                <ComboBox x:Name="RackTimedUnit" Width="54" Margin="4,0,0,0"
+                                          ToolTip="The duration's time unit.">
+                                    <ComboBoxItem Content="s" />
+                                    <ComboBoxItem Content="ms" IsSelected="True" />
+                                    <ComboBoxItem Content="µs" />
+                                    <ComboBoxItem Content="ns" />
+                                </ComboBox>
+                                <Button x:Name="RackTimedButton" Content="Play for" MinWidth="74" Margin="6,0,0,0"
+                                        Click="OnRackPlayTimed"
+                                        ToolTip="Run the digital playback for exactly the entered duration of rack time, then stop by itself." />
+                            </WrapPanel>
                             <!-- R219 (ENF: "put the options here too — and consider
                                  the units, what X and Y are based on"): the four-up
                                  options row + the axis basis, stated. -->

@@ -532,6 +532,23 @@ def check_type_usings():
     # names declared in more than one namespace are ambiguous -> skip them
     unique = dict((t, sorted(nss)[0]) for t, nss in decls.items() if len(nss) == 1)
 
+    # R220 (perf): the per-type regexes are compiled ONCE — 807 patterns ×
+    # 263 files used to recompile per file (the re module's 512-entry cache
+    # thrashes), plus a literal-substring prefilter below: an escaped name
+    # cannot match if it is not present at all. Same semantics, far faster.
+    use_patterns = {}
+    for type_name in unique:
+        t = re.escape(type_name)
+        use_patterns[type_name] = re.compile(
+            r"(?<![\w.])" + t + r"\s*\.[A-Za-z_]"                 # T.member
+            r"|(?<![\w.])new\s+" + t + r"(?![\w.])"               # new T
+            r"|(?<![\w.])typeof\s*\(\s*" + t + r"(?![\w.])"       # typeof(T)
+            r"|(?<![\w.])" + t + r"\s*[\[<]"                   # T[ / T<
+            r"|(?<=[<,])\s*" + t + r"(?=[>,])"                    # <T, / <T>
+            r"|(?<![\w.])" + t + r"\s+\w+\s*(?=[;=,)(]|\sin\b)"   # T ident
+            r"|(?<![\w.])(?:is|as)\s+" + t + r"(?![\w.])"         # is/as T
+            r"|(?<![\w.])\(\s*" + t + r"\s*\)")                   # (T) cast
+
     problems = []
     for path in list(iter_files("OcsFFT_Solution", {".cs"})):
         code = read_text(path).decode("utf-8-sig")
@@ -544,17 +561,9 @@ def check_type_usings():
                 continue
             if ("using %s;" % ns) in stripped:
                 continue
-            t = re.escape(type_name)
-            use = re.compile(
-                r"(?<![\w.])" + t + r"\s*\.[A-Za-z_]"                 # T.member
-                r"|(?<![\w.])new\s+" + t + r"(?![\w.])"               # new T
-                r"|(?<![\w.])typeof\s*\(\s*" + t + r"(?![\w.])"       # typeof(T)
-                r"|(?<![\w.])" + t + r"\s*[\[<]"                   # T[ / T<
-                r"|(?<=[<,])\s*" + t + r"(?=[>,])"                    # <T, / <T>
-                r"|(?<![\w.])" + t + r"\s+\w+\s*(?=[;=,)(]|\sin\b)"   # T ident
-                r"|(?<![\w.])(?:is|as)\s+" + t + r"(?![\w.])"         # is/as T
-                r"|(?<![\w.])\(\s*" + t + r"\s*\)")                   # (T) cast
-            hit = use.search(stripped)
+            if type_name not in stripped:
+                continue    # the escaped name cannot match if absent
+            hit = use_patterns[type_name].search(stripped)
             if hit:
                 problems.append(
                     "%s uses %s (namespace %s) with no 'using %s;'"
@@ -3817,10 +3826,12 @@ def check_signal_lab_r214_wiring():
                         "(R215: ENF ordered them removed - the V/div "
                         "selector is the vertical control)")
 
-    if "UpdateRackLedsFromWords(" not in lab.split("private void OnPlayTick")[1][:2000] \
+    # R220 (the separation): the LEDs answer on the DIGITAL section's own
+    # tick now (OnRackPlayTick) — the analog OnPlayTick never touches them.
+    if "UpdateRackLedsFromWords(" not in lab.split("private void OnRackPlayTick")[1][:2000] \
             or "private void UpdateRackLedsFromWords" not in lab \
             or "private void UpdateRackLedsIdle" not in lab \
-            or "UpdateRackLedsIdle();" not in lab.split("private void StopPlay")[1][:1800] \
+            or "UpdateRackLedsIdle();" not in lab.split("private void StopRackPlay")[1][:1500] \
             or "private void SetLedLevel" not in lab:
         problems.append("the rack LEDs must answer at every stage: measured "
                         "level in the play tick, configured level on stop, "
@@ -3996,17 +4007,28 @@ def check_speaker_device_and_rack_trace_wiring():
         problems.append("StartPlay must pass the picked device and the "
                         "status must name it")
 
-    tick_block = lab.split("private void OnPlayTick")[1][:4000]
-    if "RackTraceChart.AppendStream(rackWords" not in tick_block:
-        problems.append("the play tick must feed the rack words to the "
-                        "timing lanes")
+    # R220 (the separation epoch): the lanes are fed by the DIGITAL
+    # section's OWN tick (OnRackPlayTick) — the analog OnPlayTick must NOT
+    # touch the rack at all. (R217's shared-stream law served its epoch;
+    # ENF's R220 order is the new law: each section its own controls.)
+    rack_tick_block = lab.split("private void OnRackPlayTick")[1][:4000]
+    if "RackTraceChart.AppendStream(rackWords" not in rack_tick_block:
+        problems.append("the DIGITAL section's own tick (OnRackPlayTick) "
+                        "must feed the rack words to the timing lanes")
+    analog_tick_block = lab.split("private void OnPlayTick")[1][:3000]
+    if "GenerateWords" in analog_tick_block \
+            or "UpdateRackLedsFromWords" in analog_tick_block \
+            or "RackTraceChart" in analog_tick_block:
+        problems.append("the analog OnPlayTick must NOT touch the rack "
+                        "(the R220 separation: each section its own play)")
     if "RackTraceChart.BeginStream(20000)" not in lab \
-            or "RackTraceExpander.IsExpanded = RackHasActiveLines()" not in lab \
-            or "private bool RackHasActiveLines" not in lab \
-            or "RackTraceChart.ClearAll()" not in lab:
-        problems.append("the trace lifecycle must be wired: BeginStream at "
-                        "start, auto-open on configured lines, ClearAll on "
-                        "clear")
+            or "RackTraceChart.ClearAll()" not in lab \
+            or "private void StartRackPlay" not in lab \
+            or "private void StopRackPlay" not in lab \
+            or "StopRackPlay();   // R220" not in lab:
+        problems.append("the digital section's lifecycle must be wired: its "
+                        "own Start/Stop (BeginStream at start, ClearAll on "
+                        "its own Clear, stopped on window close)")
     if "DEVICE WRITE ERROR" not in lab:
         problems.append("StopPlay must surface the device write error "
                         "loudly (the R217 bug class must announce itself)")
@@ -4171,6 +4193,123 @@ def check_channel_b_parity_and_r219():
     return problems
 
 
+def check_separation_sweep_and_r220():
+    """R220 (ENF's three orders, one round): (1) THE SEPARATION — the
+    analog and the digital sections each own their controls: the digital
+    section (inside DIGITAL TIMING) has its OWN Preview / Play / Clear /
+    Timed row driving ONLY the rack (lanes + LEDs + word readout); the
+    analog strip drives ONLY the analog charts + speaker; neither tick
+    touches the other's outputs. (2) SL-4 THE FULL SWEEP (the Siglent
+    canon): the Step mode (start→end in N linear steps, endpoints
+    included, one dwell per step, phase-continuous) and the sweep TARGET
+    (frequency / amplitude / both — the glide linear in volts, capped at
+    the ±10 V arch), round-tripped through the recipe dict and pinned by
+    golden SelfTest cases + mirror_r220. (3) THE PERF PASS: the lane
+    chart's overview timer runs ONLY while visible (a collapsed expander
+    paid a 4 Hz tick forever), the word readout is throttled, and the
+    type-usings check compiles its patterns once (same semantics)."""
+    problems = []
+    lab_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "SignalLabWindow.xaml")).decode("utf-8-sig")
+    lab = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+    core = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                  "SignalRecipe.cs")).decode("utf-8-sig")
+    sweep = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                   "SweepGenerator.cs")).decode("utf-8-sig")
+    listsweep = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                       "ListSweepGenerator.cs")).decode("utf-8-sig")
+    lane = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                  "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    selftest = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                      "SelfTestCases.cs")).decode("utf-8-sig")
+
+    # (1) the separation
+    for token in ('x:Name="RackPreviewButton"', 'x:Name="RackPlayButton"',
+                  'x:Name="RackTimedBox"', 'x:Name="RackTimedButton"'):
+        if token not in lab_xaml:
+            problems.append("the digital command row needs " + token)
+    for token in ("private void StartRackPlay", "private void StopRackPlay",
+                  "private void OnRackPlayTick", "private void OnRackPreview",
+                  "private void OnRackClear", "private void OnRackPlayTimed",
+                  "private void FinishRackTimedRun", "UpdateRackWordText"):
+        if token not in lab:
+            problems.append("the digital playback needs '" + token + "'")
+    if "_rackPlayTimer" not in lab or "_rackEngine" not in lab:
+        problems.append("the digital playback needs its own timer + engine")
+    if "StopRackPlay();   // R220: the digital section's own playback" not in lab:
+        problems.append("closing the window must stop the digital playback too")
+    if "new OutputRack(fs, _rackConfigs)" not in lab:
+        problems.append("the digital play must build the rack on the session fs")
+    if "_playRack" in lab or "_playRackRate" in lab:
+        problems.append("the analog path must not carry rack state anymore "
+                        "(the R220 separation)")
+
+    # (2) SL-4 the full sweep
+    if "Step" not in sweep or "public enum SweepTarget" not in sweep:
+        problems.append("the sweep engine needs the Step mode + the SweepTarget enum")
+    if '"step"' not in core or "SweepTargetExtensions" not in core:
+        problems.append("the recipe must round-trip 'step' + the sweep target")
+    for token in ("sweep_target", "sweep_ampl_start", "sweep_ampl_end",
+                  "sweep_step_count"):
+        if token not in core:
+            problems.append("the recipe dict must carry '" + token + "'")
+    if "A step sweep needs at least 2 steps." not in core \
+            or "at most 10 V" not in core:
+        problems.append("the sweep validation must refuse 1-step sweeps and "
+                        "amplitudes over the ±10 V arch")
+    if "double[] amplitudes" not in listsweep:
+        problems.append("the list engine needs the per-point amplitudes ctor "
+                        "(the Freq&Ampl step sweep)")
+    if "public double AmplitudeAt" not in sweep:
+        problems.append("SweepGenerator must expose AmplitudeAt (the ramp's "
+                        "test helper)")
+    if "recipe.SweepMode == SweepMode.Step" not in core \
+            or "(double)i / (n - 1)" not in core:
+        problems.append("the factory must build the step tables (endpoints "
+                        "included, linearly spaced)")
+    for token in ('x:Name="SweepTargetCombo"', 'x:Name="SweepAmplStartBox"',
+                  'x:Name="SweepAmplEndBox"', 'x:Name="SweepStepCountBox"',
+                  'x:Name="SweepDwellRow"'):
+        if token not in lab_xaml:
+            problems.append("the sweep panel needs " + token)
+    if '<ComboBoxItem Content="Step" />' not in lab_xaml:
+        problems.append("the mode combo must offer Step")
+    if "SweepModeCombo.SelectedIndex == 3 ? SweepMode.List" not in lab \
+            or "SweepModeCombo.SelectedIndex == 2 ? SweepMode.Step" not in lab:
+        problems.append("the mode mapping must be 0/1/2/3 = Linear/Exp/Step/List")
+    if "SweepStartLabel.Content = amplOnly ? \"Carrier (Hz)\" : \"Start (Hz)\"" not in lab:
+        problems.append("the amplitude target must relabel the start box to "
+                        "Carrier (Hz)")
+    for token in ("factory step sweep: step 2", "step sweep refuses 1 step",
+                  "amplitude sweep refuses > 10 V", "Freq&Ampl step sweep"):
+        if token not in selftest:
+            problems.append("the golden SelfTest cases must pin '" + token + "'")
+
+    # (3) the perf pass
+    if "if (IsVisible) _overviewTimer.Start();" not in lane:
+        problems.append("the lane chart's overview timer must run ONLY while "
+                        "visible (a collapsed expander paid 4 Hz forever)")
+    if "_rackLastWordUi" not in lab:
+        problems.append("the word readout must be throttled (100 ms, human eyes)")
+    if "use_patterns" not in open(os.path.abspath(__file__), encoding="utf-8-sig").read():
+        problems.append("the type-usings check must compile its patterns once")
+
+    # the mirror: the separation + sweep contract, pinned independently
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r220.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r220.py must exist (the "
+                        "mirror-first contract for the round)")
+    else:
+        run = subprocess.run([sys.executable, mirror],
+                             capture_output=True, text=True, timeout=60)
+        if run.returncode != 0:
+            problems.append("mirror_r220 must run clean (it pins the step "
+                            "tables, the amp glide, the timed accounting, the "
+                            "separation):\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -4241,6 +4380,7 @@ CHECKS = [
     ("the speaker device fix + the rack timing trace (R217)", check_speaker_device_and_rack_trace_wiring),
     ("the chart scroll layout + the XY/Lissajous view (R218/SL-3)", check_xy_view_and_chart_scroll_wiring),
     ("channel-B full parity + themed view pair + digital options + output assignment (R219)", check_channel_b_parity_and_r219),
+    ("the section separation + the digital section's own play + the full sweep + the perf pass (R220)", check_separation_sweep_and_r220),
 ]
 
 
