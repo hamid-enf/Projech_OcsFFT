@@ -26,6 +26,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
@@ -130,15 +131,21 @@ namespace Enf.OcsFFT.App.Views
             SetView(ViewMode.Ab);
         }
 
-        protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
         {
             base.OnPreviewKeyDown(e);
-            if (e.KeyboardModifiers == System.Windows.Input.ModifierKeys.Control && e.Key == System.Windows.Input.Key.Z)
+            // the house shortcut pattern (TestSequenceWindow): the STATIC
+            // Keyboard.Modifiers — KeyEventArgs has no KeyboardModifiers
+            // member in WPF (that name belongs to other UI stacks).
+            if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 if (UndoStack.CanUndo) { OnUndo(this, e); e.Handled = true; }
             }
-            else if ((e.KeyboardModifiers == System.Windows.Input.ModifierKeys.Control && e.Key == System.Windows.Input.Key.Y)
-                || (e.KeyboardModifiers == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift) && e.Key == System.Windows.Input.Key.Z))
+            else if (e.Key == Key.Y && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                if (UndoStack.CanRedo) { OnRedo(this, e); e.Handled = true; }
+            }
+            else if (e.Key == Key.Z && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
             {
                 if (UndoStack.CanRedo) { OnRedo(this, e); e.Handled = true; }
             }
