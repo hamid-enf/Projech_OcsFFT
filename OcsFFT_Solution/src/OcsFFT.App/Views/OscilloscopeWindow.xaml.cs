@@ -927,7 +927,8 @@ namespace Enf.OcsFFT.App.Views
                 : mode == 3 ? AcquireMode.Average
                 : AcquireMode.Sample;
             int n;
-            if (!TryParseInt(AvgCountBox.Text, out n)) n = 16;
+            if (!int.TryParse((AvgCountBox.Text ?? "").Trim(), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out n)) n = 16;
             _avgCount = Math.Max(2, Math.Min(512, n));
             if (_avgers != null)
             {

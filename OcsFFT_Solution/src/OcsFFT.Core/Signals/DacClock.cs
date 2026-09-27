@@ -174,9 +174,10 @@ namespace Enf.OcsFFT.Core.Signals
         public static bool TryFactor16(int d, out int a, out int b)
         {
             a = 0; b = 0;
-            // (long) casts: 65536*65536 = 2^32 overflows int in checked mode,
-            // and d + 65535 can overflow near int.MaxValue
-            if (d < 1 || d > (long)TimerMax * TimerMax) return false;
+            // d is an int: it can never exceed TimerMax*TimerMax = 2^32 (the
+            // old comparison against a long constant was dead code — CS0652)
+            if (d < 1) return false;
+            // (long) casts: d + 65535 can overflow int near int.MaxValue
             int lo = Math.Max(1, (int)(((long)d + TimerMax - 1) / TimerMax));   // ceil(d/65536)
             int root = (int)Math.Sqrt(d);
             for (int cand = root; cand >= lo; cand--)
