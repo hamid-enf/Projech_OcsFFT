@@ -885,86 +885,94 @@ namespace Enf.OcsFFT.App.Views
                 + (LoopSeam.IsSeamless(Active.Table) ? " ✓ seamless." : " — still failing (try a longer window or SNAP).");
         }
 
-        private void OnBuildHwTable(object sender, RoutedEventArgs e)
+        // R230: THE H7 PROGRAM — the editor tells the hardware's whole
+        // truth (TIM6 TRGO on update -> the DAC trigger -> circular
+        // half-word DMA into DHR12R1, 12-bit right-aligned). The frequency
+        // law is INTEGER: f = K·TIMxCLK/(S·(PSC+1)·(ARR+1)) — the seamless
+        // loop (the R229 first-return cut) plus the solved clock IS the
+        // program; the pin's 12-bit zero-order-hold staircase follows.
+        // Report-only: the authored table is never mutated here.
+        private void OnHardwarePlan(object sender, RoutedEventArgs e)
         {
             if (NoTable()) return;
-            ComboBoxItem item = HwLengthCombo.SelectedItem as ComboBoxItem;
-            int target;
-            if (item == null || !TryParseInt(item.Content.ToString(), out target))
-            {
-                HintText.Text = "HW table: pick a ladder length first.";
-                return;
-            }
             double[] table = Active.Table;
             if (table.Length < 16)
             {
-                HintText.Text = "HW table: the source needs at least 16 samples.";
+                HintText.Text = "H7 program: the table needs at least 16 samples.";
                 return;
             }
-            // R229: the hardware loop is the FIRST-RETURN CUT inside the
-            // ladder window — the samples go to the pin UNTOUCHED (the old
-            // snap→resample→crossfade chain is RETIRED: it bent the data to
-            // fit the ladder and folded the frequency). The DMA count is
-            // the loop length S; the output frequency is K·fs/S (exact when
-            // the return was exact), and any other exact target comes from
-            // the sample clock (fs' = f*·S/K), never from bending the data.
-            if (table.Length < 256)
+            double target, timclk, vref;
+            if (!double.TryParse(HwTargetBox.Text, System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out target) || target <= 0
+                || !double.TryParse(HwTimclkBox.Text, System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out timclk) || timclk <= 0
+                || !double.TryParse(HwVrefBox.Text, System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out vref) || vref <= 0)
             {
-                HintText.Text = "HW loop REFUSED: the table ("
-                    + table.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " points) is below the ladder minimum of 256 — build a longer table first.";
+                HintText.Text = "H7 program: f*, TIMxCLK and Vref must be positive numbers.";
                 return;
             }
-            LoopSeam.FirstReturnReport hwFr;
-            double[] hw = LoopSeam.CutToFirstReturn(table, 256, target, out hwFr);
-            if (hw == null)
+            // 1) the seamless loop: the first-return cut (reported, not materialized)
+            LoopSeam.FirstReturnReport fr;
+            double[] loop = LoopSeam.CutToFirstReturn(table, 16, DacClock.NdtrMax, out fr);
+            if (loop == null)
             {
-                HintText.Text = "HW loop REFUSED for channel " + (_editingB ? "B" : "A")
-                    + (hwFr.Period > 0 && hwFr.Strength >= 0.75
-                        ? " — the signal's first return does not fit the "
-                            + target.ToString("N0", CultureInfo.InvariantCulture)
-                            + "-point window (pick a bigger rung)"
-                        : " — the return is not identifiable (record a longer table)")
+                HintText.Text = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
+                    + (fr.Period <= 0 || fr.Strength <= 0
+                        ? " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)"
+                        : " — the content is not stationary enough (strength "
+                            + fr.Strength.ToString("0.00", CultureInfo.InvariantCulture) + " < 0.75)")
                     + ".";
                 return;
             }
-            double hwF = Active.Fs > 0 ? hwFr.Cycles * Active.Fs / hwFr.CutLength : 0;
-            if (hwFr.Path == "noop")
+            // 2) the integer clock
+            DacClock.DacClockPlan plan = DacClock.Solve(timclk, target, fr.CutLength, fr.Cycles);
+            if (plan.Path == "refused")
             {
-                HintText.Text = "HW loop for channel " + (_editingB ? "B" : "A")
-                    + ": the table's own length IS the loop — no cut needed. The DMA carries all "
-                    + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
-                    + " points (K=" + hwFr.Cycles + "); the loop frequency is "
-                    + hwF.ToString("0.########", CultureInfo.InvariantCulture)
-                    + " Hz = " + hwFr.Cycles + " × " + Active.Fs.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " / " + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
-                    + " — an exact target f* needs the timer: fs' = f* × "
-                    + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + hwFr.Cycles + ".";
+                HintText.Text = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
+                    + ": " + plan.Refusal + ".";
                 return;
             }
-            PushUndo("HW loop " + hwFr.CutLength);
-            Active.Table = hw;
-            Active.LengthText = hwFr.CutLength.ToString(CultureInfo.InvariantCulture);
-            Active.SourceNote = Active.SourceNote + " · HW loop "
-                + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " (K=" + hwFr.Cycles + ")";
-            RenderAll();
-            HintText.Text = "HW loop built for channel " + (_editingB ? "B" : "A") + ": "
-                + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " points ("
-                + hwFr.Cycles + " whole cycles), "
-                + hwFr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture)
-                + " dropped — the samples are UNTOUCHED (a bit-exact prefix; nothing was resampled to the ladder). "
-                + "The DMA carries " + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
-                + " points; the loop frequency is "
-                + hwF.ToString("0.########", CultureInfo.InvariantCulture)
-                + " Hz = " + hwFr.Cycles + " × " + Active.Fs.ToString("0.###", CultureInfo.InvariantCulture)
-                + " / " + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
-                + (hwFr.Path == "exact"
-                    ? " — EXACT (the wrap at the cut is below one DAC LSB; any other exact target f* needs the timer: fs' = f* × "
-                        + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + hwFr.Cycles + ")."
-                    : " — the BEST cut (the period is not a whole number of samples; the wrap still steps "
-                        + EngineeringFormat.Format(hwFr.SeamValueError, "V")
-                        + "; an exact target f* needs the timer: fs' = f* × "
-                        + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + hwFr.Cycles + ").");
+            // 3) the 12-bit staircase truth
+            double dcLsb, dcWorst;
+            DacClock.Quantize12(loop, out dcLsb, out dcWorst);
+            double zoh = DacClock.ZohGain(plan.Fout, plan.Fs);
+            // 4) the program
+            string seamNote = fr.Path == "approx"
+                ? " The loop's own wrap still steps " + EngineeringFormat.Format(fr.SeamValueError, "V")
+                    + " (the period is not a whole number of samples — crossfade first if you need it cleaner)."
+                : "";
+            HintText.Text = "H7 PROGRAM for channel " + (_editingB ? "B" : "A") + " — the pin does EXACTLY this:"
+                + " Loop: the first return at " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                + " points (" + fr.Cycles + " whole cycles)"
+                + (fr.Path == "noop"
+                    ? " (the table's own length IS the loop)"
+                    : ", " + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture) + " dropped")
+                + " — the samples are untouched." + seamNote
+                + " TIM6: PSC=" + plan.Psc + ", ARR=" + plan.Arr
+                + " → TRGO at fs = TIMxCLK/((PSC+1)(ARR+1)) = "
+                + plan.Fs.ToString("0.########", CultureInfo.InvariantCulture) + " Hz — the DAC's trigger."
+                + " Frequency: f = K·fs/S = " + plan.Fout.ToString("0.########", CultureInfo.InvariantCulture) + " Hz"
+                + (plan.Path == "exact"
+                    ? " — EXACT (the error is identically zero: every term an integer)."
+                    : " — the best the integers allow (Δ "
+                        + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture) + " Hz = "
+                        + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture)
+                        + " ppm; a different TIMxCLK or a different table length can close it — never bent data).")
+                + " DMA: circular, half-word, NDTR = " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                + " → " + plan.DmaBytes.ToString("N0", CultureInfo.InvariantCulture)
+                + " bytes — the loop replays forever, zero CPU."
+                + " DAC: 12-bit right-aligned (DHR12R1), codes 0..4095 across the table's span — worst quantization ±"
+                + EngineeringFormat.Format(dcWorst, "V") + " (LSB " + EngineeringFormat.Format(dcLsb, "V")
+                + "; the pin's own step is Vref/4096 = " + EngineeringFormat.Format(vref / 4096.0, "V") + ")."
+                + " The pin: a zero-order-hold staircase — the fundamental comes out ×"
+                + zoh.ToString("0.######", CultureInfo.InvariantCulture)
+                + "; the images live at n·fs ± f (your reconstruction filter's job)."
+                + (plan.RateAboveSpec
+                    ? " [!] fs = " + EngineeringFormat.Format(plan.Fs, "Hz")
+                        + " is ABOVE the DAC's 1 Msps spec (the buffer settles a full-scale step in ~1.7 µs typ)"
+                        + " — full-scale steps will not settle; lower fs or accept the slew."
+                    : "");
         }
 
         // ==================================================================

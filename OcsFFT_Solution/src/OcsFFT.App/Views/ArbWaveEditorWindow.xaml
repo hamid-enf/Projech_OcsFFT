@@ -232,21 +232,26 @@
                             <Button Content="Go" MinWidth="38" Margin="4,0,0,0" Click="OnSeamCrossfade"
                                     ToolTip="Blend the tail into the head over W samples — for content you choose to keep as-is (the 5V→0V pop becomes a ramp)." />
                         </WrapPanel>
+                        <!-- R230: THE H7 PROGRAM — the integer clock law
+                             f = K·TIMxCLK/(S·(PSC+1)(ARR+1)): the editor solves
+                             it and hands over the whole firmware program. -->
                         <WrapPanel Margin="0,6,0,0">
-                            <TextBlock Text="HW table:" VerticalAlignment="Center" Margin="0,0,4,0"
+                            <TextBlock Text="H7 program:" VerticalAlignment="Center" Margin="0,0,6,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
-                            <ComboBox x:Name="HwLengthCombo" MinWidth="80" SelectedIndex="2"
-                                      ToolTip="The hardware loop window (the ladder). The cut must land inside it — the DMA carries the cut, not the whole table.">
-                                <ComboBoxItem Content="256" />
-                                <ComboBoxItem Content="512" />
-                                <ComboBoxItem Content="1024" />
-                                <ComboBoxItem Content="2048" />
-                                <ComboBoxItem Content="4096" />
-                                <ComboBoxItem Content="8192" />
-                                <ComboBoxItem Content="16384" />
-                            </ComboBox>
-                            <Button Content="Build" MinWidth="52" Margin="4,0,0,0" Click="OnBuildHwTable"
-                                    ToolTip="Build the hardware loop: cut at the signal's first return inside the ladder window (256..16384) — the samples go to the pin UNTOUCHED and the DMA carries only the loop's S points. The output frequency is K·fs/S (exact when the return was exact); any other exact target comes from the timer (fs' = f*·S/K), never from bending the data." />
+                            <TextBlock Text="f* (Hz):" VerticalAlignment="Center" Margin="0,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="HwTargetBox" MinWidth="72" Text="1000"
+                                     ToolTip="The target output frequency. The solver finds the TIM6 PSC/ARR that hits it EXACTLY with the seamless loop (f = K·TIMxCLK/(S·(PSC+1)(ARR+1)) — all integers); when no integer divider exists the best one is reported with its honest ppm error." />
+                            <TextBlock Text="TIMxCLK:" VerticalAlignment="Center" Margin="8,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="HwTimclkBox" MinWidth="88" Text="240000000"
+                                     ToolTip="The timer kernel clock (H743 @ 480 MHz core: APB1 120 MHz × 2 = 240 MHz; a 400 MHz core gives 200 MHz — the exactness depends on it)." />
+                            <TextBlock Text="Vref:" VerticalAlignment="Center" Margin="8,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="HwVrefBox" MinWidth="44" Text="3.3"
+                                     ToolTip="The DAC's reference (the pin's own step is Vref/4096)." />
+                            <Button Content="Compute" MinWidth="64" Margin="4,0,0,0" Click="OnHardwarePlan"
+                                    ToolTip="THE H7 PROGRAM: cut the channel at its first return (the seamless loop), solve the integer clock law for the target, and report everything the firmware needs — TIM6 PSC/ARR (TRGO → the DAC trigger), the circular half-word DMA (NDTR = the loop's points), the 12-bit codes (DHR12R1), the exact-or-ppm frequency, the zero-order-hold staircase truth and the 1 Msps settling warning. What you see here is what the pin does." />
                         </WrapPanel>
                     </StackPanel>
                 </GroupBox>

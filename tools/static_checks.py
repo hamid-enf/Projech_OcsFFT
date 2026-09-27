@@ -4442,8 +4442,7 @@ def check_r224_editor_completion():
         if token not in arb_cs:
             problems.append("R224: the window lacks %s" % token)
     for op_call in ('PushUndo("reverse")', 'PushUndo("rotate ', 'PushUndo("normalize")',
-                    'PushUndo("resample")', 'PushUndo("draw stroke")', 'PushUndo("first-return cut")',
-                    'PushUndo("HW loop "'):
+                    'PushUndo("resample")', 'PushUndo("draw stroke")', 'PushUndo("first-return cut")'):
         if op_call not in arb_cs:
             problems.append("R224: the %s edit does not push undo first" % op_call[10:-1])
 
@@ -4879,7 +4878,7 @@ def check_r225_loop_seam():
         problems.append("the editor must have UpdateSeamText (the live seam panel)")
     elif ("SnapToWholeCycles" in m.group(1) or "Crossfade" in m.group(1)):
         problems.append("UpdateSeamText must only READ the law (no snap/crossfade inside the render path)")
-    for handler in ("OnSeamSnap", "OnSeamCrossfade", "OnBuildHwTable"):
+    for handler in ("OnSeamSnap", "OnSeamCrossfade", "OnHardwarePlan"):   # R230: the H7 program panel
         if ("private void " + handler + "(") not in editor_cs:
             problems.append("the editor must wire '" + handler + "'")
     if "UpdateSeamText();" not in editor_cs:
@@ -4928,12 +4927,11 @@ def check_r225_loop_seam():
     editor_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                          "ArbWaveEditorWindow.xaml")).decode("utf-8-sig")
     for token in ('x:Name="SeamText"', 'Click="OnSeamSnap"', 'Click="OnSeamCrossfade"',
-                  'Click="OnBuildHwTable"', 'x:Name="HwLengthCombo"',
                   'x:Name="CrossfadeBox"'):
         if token not in editor_xaml:
             problems.append("the editor XAML must carry " + token)
-    for rung in ("256", "512", "1024", "2048", "4096"):
-        if ('Content="' + rung + '"') not in editor_xaml:
+    # R230: the ladder combo is gone — the H7 program panel (check #80)
+    # replaced it; the loop length is FREE inside the DMA's 16-bit NDTR.
             problems.append("the HW ladder must offer " + rung + " points")
 
     # (7) the Signal Lab arb readout
@@ -5244,11 +5242,10 @@ def check_r229_first_return_cut():
     the TRUE cycle count (s/P, not the return count — 1125 Hz returns
     every 128 samples but K at 256 is SIX), the certified no-op (the
     SAME array), the honest approx (the residual in volts) and the
-    refusal; (2) the SNAP button = the cut (the ladder-range window,
-    the before/after absolute errors, the DMA count, the timer law);
-    (3) the HW build = the cut inside the ladder window (the old
-    snap→resample→crossfade chain retired); (4) the goldens; (5) the
-    Python twin mirror_r229.py."""
+    refusal; (2) the SNAP button = the cut (the before/after absolute
+    errors, the DMA count, the timer law); (3) the hardware program is
+    R230's law (check #80); (4) the goldens; (5) the Python twin
+    mirror_r229.py."""
     problems = []
     sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
     core = read_text(os.path.join(sig, "LoopSeam.cs")).decode("utf-8-sig")
@@ -5282,13 +5279,8 @@ def check_r229_first_return_cut():
         if token not in arb_cs:
             problems.append("the SNAP button must be the first-return cut ('" + token + "')")
 
-    # (3) the HW build is the cut inside the ladder window
-    for token in ("LoopSeam.CutToFirstReturn(table, 256, target, out hwFr)",
-                  "The DMA carries",
-                  "nothing was resampled to the ladder",
-                  "does not fit the"):
-        if token not in arb_cs:
-            problems.append("the HW build must be the cut at the ladder window ('" + token + "')")
+    # (3) the hardware program is R230's law (check #80 pins the panel);
+    # here only the SNAP button stays the cut
 
     # (4) the goldens
     for token in ("first-return cut: 1 kHz @1024 captures its first ladder-range return at 288",
@@ -5314,6 +5306,89 @@ def check_r229_first_return_cut():
                       "def sample_clock_for", "from mirror_r228 import"):
             if token not in mirror:
                 problems.append("mirror_r229 must twin '" + token + "'")
+    return problems
+
+
+def check_r230_h7_clock_truth():
+    """R230 — THE H7 CLOCK TRUTH (ENF: «سیگنال DAC تولید کنیم توی خروجی...
+    هم فرکانسمون پیوسته در بیاد و هم دقیق؛ چیزی که اینجا به دست میاریم
+    همون باشه که توی سخت‌افزار می‌بینیم. اول تحقیق کن DAC» — the DAC is
+    the STM32H743IIT6's: TIM6 TRGO on update -> the DAC trigger ->
+    circular half-word DMA into DHR12R1). The researched laws, pinned:
+    fs = TIMxCLK/((PSC+1)(ARR+1)) with 16-bit PSC/ARR; f = K·fs/S (S =
+    the R229 seamless loop, K its cycles — S/K invariant to the cut);
+    EXACT iff d = K·TIMxCLK/(S·f*) is an integer factoring into two
+    16-bit values (the prime 65537 cannot); NDTR is 16-bit (the table
+    <= 65,535); the 12-bit DAC is specified to 1 Msps (the H743 buffer
+    settles ~1.7 µs typ — fs above that gets the honest warning); the
+    pin is a zero-order-hold staircase (fundamental × sinc(f/fs),
+    images at n·fs ± f). Pins: (1) the engine — DacClock.Solve +
+    DacClockPlan + TryFactor16 + Quantize12 + ZohGain + the constants;
+    (2) the H7 PROGRAM panel (f*/TIMxCLK/Vref + Compute, report-only)
+    with the full story in the hint (PSC/ARR, NDTR, the codes, the
+    exact-or-ppm frequency, the ZOH truth, the spec warning); (3) the
+    goldens; (4) the Python twin mirror_r230.py."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    core = read_text(os.path.join(sig, "DacClock.cs")).decode("utf-8-sig")
+    arb_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "ArbWaveEditorWindow.xaml")).decode("utf-8-sig")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+
+    # (1) the engine
+    for token in ("public static class DacClock", "public sealed class DacClockPlan",
+                  "public const int NdtrMax = 65535", "public const double SpecMaxFs = 1e6",
+                  "public static DacClockPlan Solve", "public static bool TryFactor16",
+                  "public static int[] Quantize12", "public static double ZohGain",
+                  "Math.Sin(x) / x"):
+        if token not in core:
+            problems.append("DacClock must carry the researched law ('" + token + "')")
+
+    # (2) the H7 program panel (report-only — the authored table is never mutated)
+    for token in ('x:Name="HwTargetBox"', 'x:Name="HwTimclkBox"', 'x:Name="HwVrefBox"',
+                  'Click="OnHardwarePlan"'):
+        if token not in xaml:
+            problems.append("the H7 program panel must carry " + token)
+    for token in ("private void OnHardwarePlan", "DacClock.NdtrMax, out fr)",
+                  "DacClock.Solve(timclk, target, fr.CutLength, fr.Cycles)",
+                  "DacClock.Quantize12", "DacClock.ZohGain",
+                  "the pin does EXACTLY this", "PSC=", "NDTR = ",
+                  "circular, half-word", "12-bit right-aligned (DHR12R1)",
+                  "the error is identically zero: every term an integer",
+                  "the best the integers allow", "zero-order-hold staircase",
+                  "ABOVE the DAC's 1 Msps spec"):
+        if token not in arb_cs:
+            problems.append("the H7 program hint must carry '" + token + "'")
+    if "PushUndo" in arb_cs[arb_cs.index("private void OnHardwarePlan"):]:
+        problems.append("the H7 program is REPORT-ONLY — it must not mutate the authored table")
+
+    # (3) the goldens
+    for token in ("H7 clock truth: 1 kHz is EXACT — TIM6 PSC=49, ARR=99",
+                  "H7 clock truth: the cut INVARIANT",
+                  "H7 clock truth: 2 kHz (S=264, K=11) and the 60 Hz table",
+                  "H7 clock truth: 997 Hz has NO integer divider",
+                  "H7 clock truth: the clock CONFIG matters",
+                  "H7 clock truth: the speed law",
+                  "H7 clock truth: the honest refusals",
+                  "H7 clock truth: the 16-bit factorization",
+                  "H7 clock truth: the 12-bit pin table",
+                  "H7 clock truth: the pin is a zero-order-hold staircase"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+
+    # (4) the Python twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r230.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r230.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def solve", "def factor16", "def quantize12", "def zoh_gain",
+                      "NDTR_MAX = 65535", "SPEC_MAX_FS = 1e6"):
+            if token not in mirror:
+                problems.append("mirror_r230 must twin '" + token + "'")
     return problems
 
 
@@ -5394,6 +5469,7 @@ CHECKS = [
     ("R227 time/frequency reality + label clarity", check_r227_reality_and_labels),
     ("R228 equilibrium closure + the full-page charts", check_r228_closure_and_pages),
     ("R229 the first-return cut (free the length; the exactness lives in the clock)", check_r229_first_return_cut),
+    ("R230 the H7 clock truth (the integer clock law; the editor tells the pin's whole truth)", check_r230_h7_clock_truth),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

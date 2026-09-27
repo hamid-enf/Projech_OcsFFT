@@ -3748,6 +3748,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.356 — 2026-09-28 — "the pin's whole truth"
+
+**ENF:** generate a DAC signal at the output — arbitrary shape, CONTINUOUS and with an EXACT frequency; what we get here must be what we see on the hardware (one cycle is enough to verify — the goal is not staring at cycles). No rules imposed — my method. First RESEARCH the DAC, its rules, and signal continuity, then work. The chip: STM32H743IIT6.
+
+**The research (web, recorded):** the canonical engine is TIM6/TIM7 TRGO on update → the DAC trigger → circular half-word DMA into DHR12R1 (12-bit right-aligned); fs = TIMxCLK/((PSC+1)(ARR+1)), PSC and ARR 16-bit; H743 @ 480 MHz core → APB1 120 MHz → TIMxCLK 240 MHz (a 400 MHz core gives 200 MHz). The 12-bit DAC is specified to 1 Msps (AN4566) and the H743's output buffer settles a full-scale step in ~1.7 µs typ (techoverflow's scope trace matches the datasheet) — fs above 1 MHz is a slew limit, not a silence. The pin is a zero-order-hold staircase: the fundamental comes out ×sinc(f/fs) and the images live at n·fs ± f — the reconstruction filter is external. The DMA's NDTR is 16-bit → the table ≤ 65,535 points.
+
+**The idea that fell out:** EXACTNESS IS A NUMBER-THEORY QUESTION. f = K·TIMxCLK/(S·(PSC+1)(ARR+1)) — every term an integer; the frequency is exact iff d = K·TIMxCLK/(S·f*) is an integer that factors into two 16-bit values. And S/K is the signal's own samples-per-cycle — INVARIANT to the cut — so the only clock freedom is d (the m-multiples lever is provably useless: a table of m loops plays at the same frequency; I caught this while designing the solver and the mirror confirmed the invariance pin). 1 kHz on the R229 cut (S=288, K=6): d = 5000 = 50×100 → PSC=49, ARR=99, fs = 48.000 kHz, f = 1000.000000 Hz, error IDENTICALLY zero. 997 Hz: d = 5000.03 — no integer exists; the best divider's +32.7 ppm is reported, never bent data. The prime 65537 famously cannot be programmed into PSC/ARR — pinned.
+
+**The engine (`DacClock.cs`, twin mirror_r230 18/18):** Solve (exact / nearest factorable + honest mHz/ppm / refusals: NDTR, ceiling), TryFactor16 (balanced, outward from √d), Quantize12 (full-span codes, worst ≤ half a code — 244 µV at 1 Vpp), ZohGain (×0.999286 at 1 kHz/48 kHz; the null at fs). **The panel:** LOOP SEAM's "H7 program" row (f* · TIMxCLK · Vref → Compute) — REPORT-ONLY: cut at the first return + solve + print the whole firmware program (TIM6 PSC/ARR, the circular DMA NDTR+bytes, the 12-bit codes + worst quantization, the ZOH truth, the 1 Msps settling warning when fs = 1.92 MHz). The old HW ladder is fully retired. My own pin errors caught by the mirror before any C#: the balanced factor of 4800 is 64×75 (not 60×80) and the true ZOH gain at 1 kHz/48 kHz is 0.999286 (not 0.999657) — the mirror's numbers are the law.
+
+**Battery:** mirror_r230 **18/18** · static **80/80** (#73/#76/#79 re-pinned; #80 probe-tested: erasing the 1 Msps spec FAILS) · struct 270 · +10 goldens → expected master **2541/0**. Manual card rows 111-118.
+
+**Next session should**
+1. ENF's machine: the pending runs R224 (2477/0) → R225 (2493/0) → R226 (2504/0) → R227 (2509/0) → R228 (2519/0) → R229 (2531/0) → R230 (2541/0) + the card rows 48-118 — the full review pack, seven rounds.
+2. The natural follow-up ENF may want: the C-array export of the solved program (the DMA table as `const uint16_t` + the PSC/ARR/NDTR init lines) — the editor already knows every number.
+
+---
+
 ## Session 3.355 — 2026-09-28 — "free the length"
 
 **ENF:** the snap algorithm still not efficient — sometimes good, sometimes bad. His idea: drop the fixed-point-count law; consider the standard ladder range (256..8192, or up to 96k); capture the signal's first return to its starting point and delete the leftover points (1024 points, continuous at 1000 → drop 24); in hardware limit the DMA transfer to that count; and compute the exact output frequency from the timer values.

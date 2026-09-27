@@ -1270,6 +1270,67 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(48000.0 / 480 - 100.0) <= 1e-9,
                 "first-return cut: 100 Hz (2.13 cycles — below the estimator's floor) is still found: the 480-sample return is a mathematical fact");
 
+            // --- R230: THE H7 CLOCK TRUTH (ENF: «هم فرکانسمون پیوسته در
+            //     بیاد و هم دقیق؛ چیزی که اینجا به دست میاریم همون باشه
+            //     که توی سخت‌افزار می‌بینیم» — TIM6 TRGO -> DAC trigger ->
+            //     circular half-word DMA into DHR12R1). The integer law:
+            //     d = K·TIMxCLK/(S·f*) must factor into (PSC+1)(ARR+1).
+            //     Every number simulated first (mirror_r230.py, 18/18).
+            DacClock.DacClockPlan dcPlan = DacClock.Solve(240000000.0, 1000.0, 288, 6);
+            SelfTest.Check(dcPlan.Path == "exact" && dcPlan.Psc == 49 && dcPlan.Arr == 99
+                && Math.Abs(dcPlan.Fs - 48000.0) <= 1e-9 && dcPlan.ErrorHz == 0
+                && dcPlan.DmaBytes == 576 && !dcPlan.RateAboveSpec,
+                "H7 clock truth: 1 kHz is EXACT — TIM6 PSC=49, ARR=99 → fs = 240 MHz/5000 = 48.000 kHz, f = 6·48000/288 = 1,000.000000 Hz; the error is IDENTICALLY zero (every term an integer) and the DMA carries 288 half-words");
+            DacClock.DacClockPlan dcInv = DacClock.Solve(240000000.0, 1000.0, 1008, 21);
+            SelfTest.Check(dcInv.Path == "exact" && dcInv.Psc == 49 && dcInv.Arr == 99
+                && Math.Abs(dcInv.Fs - 48000.0) <= 1e-9,
+                "H7 clock truth: the cut INVARIANT — any whole-cycle cut of the same signal gives the same program (S/K is the signal's own samples-per-cycle; the clock does not care which return was captured)");
+            DacClock.DacClockPlan dc2k = DacClock.Solve(240000000.0, 2000.0, 264, 11);
+            DacClock.DacClockPlan dc60 = DacClock.Solve(240000000.0, 60.0, 800, 1);
+            SelfTest.Check(dc2k.Path == "exact" && Math.Abs(dc2k.Fout - 2000.0) <= 1e-9
+                && dc60.Path == "exact" && Math.Abs(dc60.Fout - 60.0) <= 1e-9,
+                "H7 clock truth: 2 kHz (S=264, K=11) and the 60 Hz table the old snap REFUSED (S=800, K=1) both land EXACTLY on fs = 48 kHz — the seamless loop plus the integer clock");
+            DacClock.DacClockPlan dc997 = DacClock.Solve(240000000.0, 997.0, 337, 7);
+            SelfTest.Check(dc997.Path == "approx" && Math.Abs(dc997.Fout - 997.032641) <= 1e-4
+                && Math.Abs(dc997.ErrorHz - 0.032641) <= 1e-4 && dc997.ErrorPpm > 32 && dc997.ErrorPpm < 33.5,
+                "H7 clock truth: 997 Hz has NO integer divider (d = 5000.03) — the best divider's error is reported honestly (997.032641 Hz, +32.7 ppm), never bent data");
+            DacClock.DacClockPlan dc200 = DacClock.Solve(200000000.0, 1000.0, 288, 6);
+            SelfTest.Check(dc200.Path == "approx" && Math.Abs(dc200.ErrorPpm) < 200,
+                "H7 clock truth: the clock CONFIG matters — TIMxCLK = 200 MHz (the 400 MHz core) cannot hit 1 kHz exactly with this loop; the honest granularity is reported");
+            DacClock.DacClockPlan dcFast = DacClock.Solve(240000000.0, 20000.0, 288, 6);
+            DacClock.DacClockPlan dcOver = DacClock.Solve(240000000.0, 40000.0, 288, 6);
+            SelfTest.Check(dcFast.Path == "exact" && Math.Abs(dcFast.Fs - 960000.0) <= 1e-6 && !dcFast.RateAboveSpec
+                && dcOver.Path == "exact" && Math.Abs(dcOver.Fs - 1920000.0) <= 1e-3 && dcOver.RateAboveSpec,
+                "H7 clock truth: the speed law — 20 kHz rides fs = 960 kHz inside the DAC's 1 Msps spec; 40 kHz is EXACT at fs = 1.92 MHz but FLAGGED (the buffer settles a full-scale step in ~1.7 µs typ)");
+            DacClock.DacClockPlan dcNdtr = DacClock.Solve(240000000.0, 1000.0, 70000, 146);
+            DacClock.DacClockPlan dcCeil = DacClock.Solve(240000000.0, 6000000.0, 288, 6);
+            SelfTest.Check(dcNdtr.Path == "refused" && dcNdtr.Refusal.Contains("NDTR")
+                && dcCeil.Path == "refused" && dcCeil.Refusal.Contains("ceiling"),
+                "H7 clock truth: the honest refusals — the DMA's 16-bit NDTR caps the table at 65,535 points, and a target above the loop's ceiling (f* > K·TIMxCLK/S) is refused, not faked");
+            int dcA, dcB;
+            bool dcF5000 = DacClock.TryFactor16(5000, out dcA, out dcB);
+            int dcFa = dcA, dcFb = dcB;
+            bool dcF4800 = DacClock.TryFactor16(4800, out dcA, out dcB);
+            int dcGa = dcA, dcGb = dcB;
+            SelfTest.Check(dcF5000 && dcFa == 50 && dcFb == 100 && dcF4800 && dcGa == 64 && dcGb == 75
+                && DacClock.TryFactor16(65536, out dcA, out dcB) && dcA == 256 && dcB == 256
+                && !DacClock.TryFactor16(65537, out dcA, out dcB),
+                "H7 clock truth: the 16-bit factorization — the balanced pick (5000 → 50×100, 4800 → 64×75), and the famous prime 65537 CANNOT be programmed into PSC/ARR");
+            double dcLsb, dcWorst;
+            int[] dcCodes = DacClock.Quantize12(lawFrac, out dcLsb, out dcWorst);
+            int dcMin = int.MaxValue, dcMax = int.MinValue;
+            for (int ci = 0; ci < dcCodes.Length; ci++)
+            {
+                if (dcCodes[ci] < dcMin) dcMin = dcCodes[ci];
+                if (dcCodes[ci] > dcMax) dcMax = dcCodes[ci];
+            }
+            SelfTest.Check(dcMin == 0 && dcMax == 4095 && Math.Abs(dcLsb - 2.0 / 4096.0) <= 1e-12
+                && dcWorst <= 2.0 / 8190.0 + 1e-12 && dcWorst > 0.0002,
+                "H7 clock truth: the 12-bit pin table — the codes span the full DAC range (0..4095, LSB = span/4096) and the worst quantization error stays under half a code (244 µV at 1 Vpp)");
+            SelfTest.Check(Math.Abs(DacClock.ZohGain(1000.0, 48000.0) - 0.99928605) <= 1e-6
+                && Math.Abs(DacClock.ZohGain(48000.0, 48000.0)) <= 1e-12,
+                "H7 clock truth: the pin is a zero-order-hold staircase — the 1 kHz fundamental at fs = 48 kHz comes out ×0.999286 (−6.2 mdB) and nulls exactly at fs (the images live at n·fs ± f)");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);
