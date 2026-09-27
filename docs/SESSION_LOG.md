@@ -3748,6 +3748,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.351 — 2026-09-27 — "make the seam visible, pin the length"
+
+**ENF:** the left panels hid after R225 (only a title visible — the fourth GroupBox pushed the bottom off-window); the seam work is genuinely useful but INVISIBLE — he wants markers: a dashed midline, the start/end markers that land on each other with their distance shown (so the resample/snap result is EXACTLY visible), plus two more markers for precision + TIMING he can type into the Signal Generator; and the interpolation/resampling may NEVER produce more points than the designated length (1024/4096/…).
+
+**The layout root cause:** the left column was `*` + three Auto rows — the Auto rows measure first, and four stacked panels exceed a fixed window height, so the star row collapsed and the bottom GroupBoxes clipped (header-only ghosts). The column now scrolls (ScrollViewer, all rows Auto, the POINTS box at a fixed 170 with its own inner scroll) — pinned by check #76.
+
+**The markers, three layers:** the SEAM GAUGE (static dashed lines per chart — gray midline at (min+max)/2, teal start at x[0], orange end at x[N−1], left-pinned labels, start's label above the line and end's below so a coincident pair stays readable — new façade API SetHorizontalGuides on the verified annotation set); the CURSORS (the stage-4.4 machinery, finally used by the editor: draggable A/B time + C/D voltage per chart, A/B defaulting to one measured period via ArbTableOps.AutoTimeCursors — first two rising MIDLINE crossings, offset-robust, honest (0,n−1) fallback — C/D at max/min = Vpp); the READOUT below the bar, SAMPLE-EXACT: Δt in samples and f = fs/Δsmp at full precision (984.375 Hz — the fold made measurable, the number for the Signal Generator). Draw mode and cursors are mutually exclusive (the pencil owns the pointer). The render pipeline became one deterministic clear-then-add — which also killed a latent leak: repeated renders stacked duplicate peak markers while peaks stayed on.
+
+**The pinned snap:** SnapToLength(table, N) — law-first no-op at N, resample when seamless at another length, snap-to-K-cycles then loop-resample back to EXACTLY N otherwise (the cycle count survives any length — the R225 discovery, now the load-bearing beam). The SNAP button no longer moves the length field (1,024 stays 1,024; the hint names K and the folded pitch f' = K·fs/N); the HW build rides the same call. ENF's law is now structural: the interpolation can never produce more points than the designated count.
+
+**The discipline caught three of mine:** the mirror's first run failed my own resample expectation (I "knew" 1008→1000 would break the seam — the cycle count survives, it doesn't); the 21.333-cycle sine's rising crossings land at 49/97, not 48/96 (sin(2π) is a hair NEGATIVE in floating point — the at-level sample is not HIGH — the golden now documents it); and the probe round's restore used `git checkout --` on the sabotaged XAML, which also reverted the live R226 XAML work — caught immediately (the battery went red on missing tokens), rebuilt verbatim, and the lesson recorded: restore probes by reversing the sabotage string, never by git on a dirty file.
+
+**Battery:** mirror_r226 **12/12** (imports the R225 law — one law, one implementation) · mirror_r225 15/15 · static **76/76** (probe both directions: ScrollViewer→Grid sabotage FAILED #76; restored → all green) · struct 269 · +11 checks → expected master **2504/0** (2493 + 11). Manual card rows 78-85; rows 72/74 of the R225 card updated to the pinned behavior.
+
+**Next session should**
+1. ENF's machine: the R224 run (2477/0) + R225 (2493/0) + R226 (2504/0) + the card rows 48-85 — the full review pack, three rounds.
+
+---
+
 ## Session 3.350 — 2026-09-27 — "the loop-seam law — ours"
 
 **ENF:** «پیوستگی سیگنال در عمل از بین نره — خروجی ملاک عمله، نمایش مهم نیست» — the loop seam must be solved ROOT-AND-STANDARD (our own standard), the judge is the micro's pin output, the HW table is 256/512/1024/4096 points, both the demo and the practical path. R224's run is still pending on his machine (expected 2477/0).

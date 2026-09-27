@@ -53,6 +53,9 @@ namespace Enf.OcsFFT.App.Views
             public string ScaleText = "1";
             public string OffsetText = "0";
             public bool Invert;
+            // R226: the per-channel measurement cursors (A/B time, C/D voltage)
+            public double CursorTimeA, CursorTimeB, CursorVoltC, CursorVoltD;
+            public bool CursorsPlaced;
         }
 
         private readonly PerformanceProfile _profile;
@@ -72,6 +75,8 @@ namespace Enf.OcsFFT.App.Views
         private double _drawLastValue;
         // R224: the peak markers
         private bool _markPeaks;
+        // R226: the seam guides (midline + start/end) + the measurement cursors
+        private bool _seamGuides;
         /// <summary>The draw cap: a chart-editable table (beyond this the
         /// ops and the sources stay the honest editors).</summary>
         private const int DrawMaxSamples = 1000000;
@@ -126,6 +131,9 @@ namespace Enf.OcsFFT.App.Views
             // which one is ACTIVE)
             ChartA.FreehandEdit += OnFreehandEdit;
             ChartB.FreehandEdit += OnFreehandEdit;
+            // R226: the draggable measurement cursors (per channel)
+            ChartA.CursorMoved += delegate { OnChartCursorMoved(_chA, ChartA); };
+            ChartB.CursorMoved += delegate { OnChartCursorMoved(_chB, ChartB); };
 
             SetEditingChannel(false);
             SetView(ViewMode.Ab);
@@ -650,6 +658,11 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
                 _drawMode = true;
+                // R226: the pencil owns the pointer — the cursors step aside
+                if (CursorsToggle != null && CursorsToggle.IsChecked == true)
+                {
+                    CursorsToggle.IsChecked = false;   // its handler just re-renders
+                }
             }
             else
             {
@@ -783,7 +796,11 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             double period, strength, rhoAfter;
-            double[] snapped = LoopSeam.SnapToWholeCycles(table, out period, out strength, out rhoAfter);
+            int cycles;
+            // R226: the PINNED snap — the interpolation never produces more
+            // (or fewer) points than the table's designated length
+            double[] snapped = LoopSeam.SnapToLength(table, table.Length,
+                out period, out strength, out rhoAfter, out cycles);
             if (snapped == null)
             {
                 HintText.Text = "Seam snap REFUSED for channel " + (_editingB ? "B" : "A")
@@ -794,18 +811,25 @@ namespace Enf.OcsFFT.App.Views
                     + ". Crossfade instead: the wrap step becomes a ramp.";
                 return;
             }
-            int oldLength = table.Length;
-            PushUndo("seam snap");
+            PushUndo("seam snap (pinned)");
             Active.Table = snapped;
-            Active.LengthText = snapped.Length.ToString(CultureInfo.InvariantCulture);
-            Active.SourceNote = Active.SourceNote + " · seam-snapped " + oldLength + "→" + snapped.Length
-                + " (ρ " + FormatRho(rhoBefore) + "→" + FormatRho(rhoAfter) + ")";
+            Active.SourceNote = Active.SourceNote + " · seam-snapped in place (ρ "
+                + FormatRho(rhoBefore) + "→" + FormatRho(rhoAfter) + ")";
             RenderAll();
-            HintText.Text = "Snapped channel " + (_editingB ? "B" : "A") + " to whole cycles: "
-                + oldLength.ToString("N0", CultureInfo.InvariantCulture) + "→"
+            string fold = "";
+            if (cycles > 0 && Active.Fs > 0)
+            {
+                fold = " The loop pitch lands on the fs/N grid: f' = K·fs/N = "
+                    + (cycles * Active.Fs / snapped.Length).ToString("0.########", CultureInfo.InvariantCulture)
+                    + " Hz (the fold — an N-point table cannot hold every frequency; measure it with the cursors).";
+            }
+            HintText.Text = "Snapped channel " + (_editingB ? "B" : "A") + " IN PLACE: "
                 + snapped.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples, ρ " + FormatRho(rhoBefore) + " → " + FormatRho(rhoAfter)
-                + (LoopSeam.IsSeamless(snapped) ? " ✓ seamless — the wrap now continues naturally." : " (still failing — crossfade).");
+                + " samples stay " + snapped.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + (cycles > 0 ? " (K=" + cycles + " whole cycles)" : "")
+                + ", ρ " + FormatRho(rhoBefore) + " → " + FormatRho(rhoAfter)
+                + (LoopSeam.IsSeamless(snapped) ? " ✓ seamless — the wrap now continues naturally." : " (still failing — crossfade).")
+                + fold;
         }
 
         private void OnSeamCrossfade(object sender, RoutedEventArgs e)
@@ -858,23 +882,23 @@ namespace Enf.OcsFFT.App.Views
             //    cycles survive ANY ladder length
             // 4) if the law still fails at the ladder: crossfade, reported
             string story = "";
-            double[] basis = table;
-            if (!LoopSeam.IsSeamless(basis))
+            // R226: the pinned snap covers every path — a seamless table at
+            // the target is a no-op, at another length it resamples, a
+            // failing one snaps to K whole cycles THEN resamples to exactly
+            // the ladder length (the cycles survive any length)
+            double hwPeriod, hwStrength, hwRho;
+            int hwCycles;
+            double[] hw = LoopSeam.SnapToLength(table, target,
+                out hwPeriod, out hwStrength, out hwRho, out hwCycles);
+            if (hw == null)
             {
-                double period, strength, rhoAfter;
-                double[] snapped = LoopSeam.SnapToWholeCycles(basis, out period, out strength, out rhoAfter);
-                if (snapped != null)
-                {
-                    basis = snapped;
-                    story = "snapped to " + snapped.Length.ToString("N0", CultureInfo.InvariantCulture)
-                        + " smp (ρ→" + FormatRho(rhoAfter) + "), ";
-                }
-                else
-                {
-                    story = "snap refused (content not stationary), ";
-                }
+                story = "snap refused (content not stationary), ";
+                hw = LoopSeam.ResampleLoop(table, target);
             }
-            double[] hw = LoopSeam.ResampleLoop(basis, target);
+            else if (hwCycles > 0)
+            {
+                story = "snapped to " + hwCycles + " whole cycles (ρ→" + FormatRho(hwRho) + "), ";
+            }
             if (!LoopSeam.IsSeamless(hw))
             {
                 int window = Math.Min(64, Math.Max(8, target / 32));
@@ -895,6 +919,126 @@ namespace Enf.OcsFFT.App.Views
                     : " ✗ STILL FAILING — the content fights the ladder; record it longer or crossfade by hand.")
                 + " The loop duration is now " + target.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples (the pitch follows the length).";
+        }
+
+        // ==================================================================
+        // R226: THE MEASUREMENT CURSORS (A/B time · C/D voltage) + the seam
+        // guides (midline + start/end) — the sample-exact readout that
+        // feeds the Signal Generator
+        // ==================================================================
+        private void OnSeamGuidesToggle(object sender, RoutedEventArgs e)
+        {
+            if (SeamGuidesToggle == null) return;   // during InitializeComponent
+            _seamGuides = SeamGuidesToggle.IsChecked == true;
+            RenderAll();
+        }
+
+        private void OnCursorsToggle(object sender, RoutedEventArgs e)
+        {
+            if (CursorsToggle == null) return;   // during InitializeComponent
+            if (CursorsToggle.IsChecked == true && _drawMode)
+            {
+                CursorsToggle.IsChecked = false;   // re-fires this handler (off): plain re-render
+                HintText.Text = "Cursors: turn Draw off first — the pencil owns the pointer while it is on.";
+                return;
+            }
+            RenderAll();
+        }
+
+        /// <summary>Place/re-place the cursors on one chart: the stored
+        /// positions when they exist, otherwise the honest defaults — A/B
+        /// at the measured period (the first two rising midline crossings),
+        /// C/D at the table's max/min (ΔV = Vpp).</summary>
+        private void ApplyCursors(ChannelState ch, SimpleLineChart chart)
+        {
+            if (CursorsToggle == null) return;
+            double[] eff = Effective(ch);
+            bool on = CursorsToggle.IsChecked == true && eff != null && eff.Length >= 2 && ch.Fs > 0;
+            if (!on)
+            {
+                chart.SetCursors(false, false, 0, 0, 0, 0);
+                return;
+            }
+            double duration = (eff.Length - 1) / ch.Fs;
+            if (!ch.CursorsPlaced)
+            {
+                int s1, s2;
+                ArbTableOps.AutoTimeCursors(eff, out s1, out s2);
+                double min = eff[0], max = eff[0];
+                for (int i = 1; i < eff.Length; i++)
+                {
+                    if (eff[i] < min) min = eff[i];
+                    if (eff[i] > max) max = eff[i];
+                }
+                ch.CursorTimeA = s1 / ch.Fs;
+                ch.CursorTimeB = s2 / ch.Fs;
+                ch.CursorVoltC = max;
+                ch.CursorVoltD = min;
+                ch.CursorsPlaced = true;
+            }
+            // clamp into the window (a rebuild may have shortened it)
+            if (ch.CursorTimeA < 0) ch.CursorTimeA = 0;
+            if (ch.CursorTimeB < 0) ch.CursorTimeB = 0;
+            if (ch.CursorTimeA > duration) ch.CursorTimeA = duration;
+            if (ch.CursorTimeB > duration) ch.CursorTimeB = duration;
+            chart.SetCursors(true, true, ch.CursorTimeA, ch.CursorTimeB, ch.CursorVoltC, ch.CursorVoltD);
+        }
+
+        private void OnChartCursorMoved(ChannelState ch, SimpleLineChart chart)
+        {
+            if (CursorsToggle == null || CursorsToggle.IsChecked != true) return;
+            double a, b, c, d;
+            chart.GetCursorPositions(out a, out b, out c, out d);
+            ch.CursorTimeA = a;
+            ch.CursorTimeB = b;
+            ch.CursorVoltC = c;
+            ch.CursorVoltD = d;
+            UpdateCursorReadout();
+        }
+
+        private void UpdateCursorReadout()
+        {
+            if (CursorReadoutText == null) return;
+            if (CursorsToggle == null || CursorsToggle.IsChecked != true)
+            {
+                CursorReadoutText.Text = "";
+                return;
+            }
+            string a = DescribeCursors("A", _chA);
+            string b = DescribeCursors("B", _chB);
+            CursorReadoutText.Text = a.Length == 0 && b.Length == 0
+                ? ""
+                : (a + b).TrimEnd(' ', '·');
+        }
+
+        /// <summary>One channel's cursor story, SAMPLE-EXACT: the readout
+        /// snaps the dragged positions to the sample grid, so Δt and
+        /// f = fs/Δsmp are the honest numbers you can type into the Signal
+        /// Generator (a 1024-point table holds 984.375 Hz, not 1000.000).</summary>
+        private string DescribeCursors(string label, ChannelState ch)
+        {
+            double[] eff = Effective(ch);
+            if (eff == null || eff.Length < 2 || ch.Fs <= 0) return "";
+            int n = eff.Length;
+            int s1 = (int)Math.Round(ch.CursorTimeA * ch.Fs);
+            int s2 = (int)Math.Round(ch.CursorTimeB * ch.Fs);
+            if (s1 < 0) s1 = 0;
+            if (s1 > n - 1) s1 = n - 1;
+            if (s2 < 0) s2 = 0;
+            if (s2 > n - 1) s2 = n - 1;
+            int span = Math.Abs(s2 - s1);
+            double dt = span / ch.Fs;
+            string f = span > 0
+                ? (ch.Fs / span).ToString("0.########", CultureInfo.InvariantCulture) + " Hz"
+                : "—";
+            return label + ": Δt " + EngineeringFormat.Format(dt, "s")
+                + " (" + s1.ToString(CultureInfo.InvariantCulture)
+                + "→" + s2.ToString(CultureInfo.InvariantCulture) + " smp)"
+                + " · f " + f
+                + " · C " + EngineeringFormat.Format(ch.CursorVoltC, "V")
+                + " · D " + EngineeringFormat.Format(ch.CursorVoltD, "V")
+                + " · ΔV " + EngineeringFormat.Format(Math.Abs(ch.CursorVoltD - ch.CursorVoltC), "V")
+                + "   ·   ";
         }
 
         // ==================================================================
@@ -1037,6 +1181,9 @@ namespace Enf.OcsFFT.App.Views
             RenderSum();
             RenderXy();
             UpdateSeamText();
+            ApplyCursors(_chA, ChartA);
+            ApplyCursors(_chB, ChartB);
+            UpdateCursorReadout();
         }
 
         private void RenderChannel(ChannelState ch, SimpleLineChart chart, TextBlock readout,
@@ -1063,6 +1210,10 @@ namespace Enf.OcsFFT.App.Views
                 if (v > max) { max = v; maxAt = i; }
                 sumSquares += v * v;
             }
+            // R226: ONE deterministic annotation pipeline — clear, then add
+            // exactly what is on (this also ends the old additive leak, where
+            // repeated renders stacked duplicate peak markers while peaks stayed on)
+            chart.ClearMarkers();
             // R224: the peak markers (each channel's own max/min)
             if (_markPeaks)
             {
@@ -1074,9 +1225,24 @@ namespace Enf.OcsFFT.App.Views
                         "min " + EngineeringFormat.Format(min, "V") + " @ " + EngineeringFormat.Format(minAt / ch.Fs, "s")
                     });
             }
-            else
+            // R226: the SEAM GAUGE — the dashed midline + the start/end lines.
+            // The start line sits at the FIRST sample's value, the end line at
+            // the LAST sample's value: when the loop is continuous they LAND ON
+            // EACH OTHER (the pin output never pops at the repeat point); their
+            // separation IS the seam step. Judged on the EFFECTIVE (output)
+            // table — the pin is the judge, not the picture.
+            if (_seamGuides && effective.Length >= 2)
             {
-                chart.ClearMarkers();
+                double mid = 0.5 * (min + max);
+                chart.SetHorizontalGuides(
+                    new double[] { mid, effective[0], effective[effective.Length - 1] },
+                    new string[]
+                    {
+                        "mid " + EngineeringFormat.Format(mid, "V"),
+                        "start " + EngineeringFormat.Format(effective[0], "V"),
+                        "end " + EngineeringFormat.Format(effective[effective.Length - 1], "V")
+                    },
+                    new bool[] { true, true, false });
             }
             double rms = Math.Sqrt(sumSquares / effective.Length);
             double peak = Math.Max(Math.Abs(min), Math.Abs(max));

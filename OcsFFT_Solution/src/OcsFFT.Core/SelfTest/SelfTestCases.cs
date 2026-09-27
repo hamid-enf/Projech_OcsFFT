@@ -1061,6 +1061,56 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(LoopSeam.IsSeamless(chirpTable),
                 "seam law: the Chirp preset loops continuously (4 whole cycles - the 4.5-cycle wrap bug is dead)");
 
+            // --- R226: THE PINNED SNAP + THE MEASUREMENT MARKERS (ENF: the
+            //     interpolation may never produce more points than the
+            //     designated length; the seam gauge and the time cursors
+            //     make the continuity VISIBLE and measurable). Every golden
+            //     simulated first (mirror_r226.py).
+            double pinPeriod, pinStrength, pinRho;
+            int pinCycles;
+            double[] pinnedFrac = LoopSeam.SnapToLength(lawFrac, 1024, out pinPeriod, out pinStrength, out pinRho, out pinCycles);
+            SelfTest.Check(pinnedFrac != null && pinnedFrac.Length == 1024 && pinRho <= 1.05 && pinCycles == 21
+                && Math.Abs(pinCycles * 48000.0 / 1024 - 984.375) < 1e-9,
+                "seam pinned: 21.333c @1024 stays EXACTLY 1024 samples, K=21 whole cycles - the pitch lands on the fs/N grid (984.375 Hz)");
+            double[] pinnedDefault = LoopSeam.SnapToLength(editorDefault, 1024, out pinPeriod, out pinStrength, out pinRho, out pinCycles);
+            SelfTest.Check(pinnedDefault != null && pinnedDefault.Length == 1024 && pinRho <= 1.05 && pinCycles == 21,
+                "seam pinned: the editor's DEFAULT expression snaps IN PLACE (1024 stays 1024, seamless)");
+            double[] pinned512 = LoopSeam.SnapToLength(lawFrac, 512, out pinPeriod, out pinStrength, out pinRho, out pinCycles);
+            SelfTest.Check(pinned512 != null && pinned512.Length == 512 && pinRho <= 1.05 && pinCycles == 21,
+                "seam pinned: the HW ladder gets exactly N (1024->512, the cycle count survives any length)");
+            double[] pinnedDual = LoopSeam.SnapToLength(dual, 1024, out pinPeriod, out pinStrength, out pinRho, out pinCycles);
+            bool pinnedDualSame = pinnedDual != null && pinnedDual.Length == dual.Length;
+            if (pinnedDualSame) for (int pd = 0; pd < dual.Length; pd++) if (pinnedDual[pd] != dual[pd]) pinnedDualSame = false;
+            SelfTest.Check(pinnedDualSame && pinPeriod == 0,
+                "seam pinned: an already-seamless table at its designated length is a certified no-op");
+            double[] pinnedExact = LoopSeam.SnapToLength(lawExact, 1024, out pinPeriod, out pinStrength, out pinRho, out pinCycles);
+            SelfTest.Check(pinnedExact != null && pinnedExact.Length == 1024 && pinRho <= 1.05 && pinCycles == 0,
+                "seam pinned: a seamless table at ANOTHER length resamples to the target (1008->1024, cycles survive)");
+            double[] pinnedRefused = LoopSeam.SnapToLength(sine60, 1000, out pinPeriod, out pinStrength, out pinRho, out pinCycles);
+            SelfTest.Check(pinnedRefused == null && double.IsNaN(pinRho),
+                "seam pinned: the honest refusal travels (fewer than ~2.5 cycles - crossfade instead)");
+            double[] pinnedPulse = LoopSeam.SnapToLength(lawPulse, 40, out pinPeriod, out pinStrength, out pinRho, out pinCycles);
+            bool pinnedPulseSame = pinnedPulse != null && pinnedPulse.Length == lawPulse.Length;
+            if (pinnedPulseSame) for (int pp = 0; pp < lawPulse.Length; pp++) if (pinnedPulse[pp] != lawPulse[pp]) pinnedPulseSame = false;
+            SelfTest.Check(pinnedPulseSame,
+                "seam pinned: an intended pulse at its designated length is a no-op (the wrap IS the leading edge)");
+
+            int tc1, tc2;
+            bool tcFound = ArbTableOps.AutoTimeCursors(lawFrac, out tc1, out tc2);
+            SelfTest.Check(tcFound && tc1 == 49 && tc2 == 97 && tc2 - tc1 == 48,
+                "time cursors: the 21.333c sine's first two rising crossings (49->97; the span is exactly 48 samples = 1 ms - sin(2pi) is a hair NEGATIVE in floating point, the at-level sample is not HIGH)");
+            bool tpFound = ArbTableOps.AutoTimeCursors(lawPulse, out tc1, out tc2);
+            SelfTest.Check(!tpFound && tc1 == 0 && tc2 == 39,
+                "time cursors: a one-edge pulse -> the honest fallback span (never a borrowed crossing)");
+            var dc30 = new double[30];
+            for (int dc = 0; dc < 30; dc++) dc30[dc] = 2.5;
+            bool tdFound = ArbTableOps.AutoTimeCursors(dc30, out tc1, out tc2);
+            SelfTest.Check(!tdFound && tc1 == 0 && tc2 == 29,
+                "time cursors: DC -> the fallback span");
+            bool teFound = ArbTableOps.AutoTimeCursors(lawExact, out tc1, out tc2);
+            SelfTest.Check(teFound && Math.Abs(48000.0 / (tc2 - tc1) - 1000.0) < 1e-9,
+                "time cursors: the 21-cycle table measures a WHOLE period (f = fs/dsmp = 1000.000000 - the number you type into the Signal Generator)");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);

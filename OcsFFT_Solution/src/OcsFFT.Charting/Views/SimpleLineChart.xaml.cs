@@ -407,6 +407,58 @@ namespace Enf.OcsFFT.Charting.Views
             Chart.Annotations.Clear();
         }
 
+        // ------------------------------------------------------------------
+        // R226 guides: static dashed HORIZONTAL reference lines with
+        // left-pinned labels (the seam gauge: the midline + the table's
+        // start/end values — the lines that LAND ON EACH OTHER when the
+        // loop is continuous). Same verified annotation API as the
+        // cursors (HorizontalLineAnnotation + TextAnnotation with
+        // AnnotationCoordinateMode.RelativeX). ADDITIVE — ClearMarkers
+        // clears them with everything else.
+        // ------------------------------------------------------------------
+        private static readonly SolidColorBrush GuideMidBrush = CreateFrozen(0x9E, 0x9E, 0xA6);   // gray
+        private static readonly SolidColorBrush GuideStartBrush = CreateFrozen(0x4E, 0xC9, 0xB0); // teal
+        private static readonly SolidColorBrush GuideEndBrush = CreateFrozen(0xFF, 0x7A, 0x00);   // orange
+
+        /// <summary>Draw static dashed horizontal guide lines: one per
+        /// value, its label pinned at the left edge (above the line when
+        /// labelAbove[i], below it otherwise — so a coincident start/end
+        /// pair stays readable). The first three lines carry the house
+        /// colours mid/start/end; later ones reuse the last. ADDITIVE —
+        /// call <see cref="ClearMarkers"/> first for a clean slate.</summary>
+        public void SetHorizontalGuides(double[] ys, string[] labels, bool[] labelAbove)
+        {
+            if (ys == null || labels == null || labelAbove == null)
+                throw new ArgumentNullException("ys");
+            if (ys.Length != labels.Length || ys.Length != labelAbove.Length)
+                throw new ArgumentException("ys/labels/labelAbove must have equal length.");
+            SolidColorBrush[] brushes = new SolidColorBrush[]
+            {
+                GuideMidBrush, GuideStartBrush, GuideEndBrush
+            };
+            for (int i = 0; i < ys.Length; i++)
+            {
+                SolidColorBrush brush = brushes[i < brushes.Length ? i : brushes.Length - 1];
+                Chart.Annotations.Add(new HorizontalLineAnnotation
+                {
+                    Y1 = ys[i],
+                    Stroke = brush,
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 6, 3 }
+                });
+                Chart.Annotations.Add(new TextAnnotation
+                {
+                    CoordinateMode = AnnotationCoordinateMode.RelativeX,
+                    X1 = 0.005,
+                    Y1 = ys[i],
+                    Text = labels[i] ?? "",
+                    Foreground = brush,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Left,
+                    VerticalAnchorPoint = labelAbove[i] ? VerticalAnchorPoint.Bottom : VerticalAnchorPoint.Top
+                });
+            }
+        }
+
         /// <summary>
         /// Toggle axis auto-ranging (off = manual/zoomed). Named
         /// "AutoRangeEnabled" — a member named AutoRange would shadow the

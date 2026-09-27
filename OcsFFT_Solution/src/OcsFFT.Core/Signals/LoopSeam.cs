@@ -345,6 +345,56 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         // ------------------------------------------------------------------
+        // THE PINNED SNAP (R226: the designated length is the law — the
+        // interpolation never produces more points than the table's set
+        // length, 1024/4096/whatever the ladder says)
+        // ------------------------------------------------------------------
+        /// <summary>Snap to whole cycles WITHOUT leaving the designated
+        /// length: the law first (a seamless table at its target length is
+        /// a no-op clone; a seamless table at another length resamples —
+        /// the loop maps onto the loop); otherwise snap to K whole cycles
+        /// (the phase-continuous basis) and loop-resample back to EXACTLY
+        /// targetLength — the cycle count survives any length, so the
+        /// result is seamless at the designated N and the loop pitch
+        /// lands on the fs/N grid (f' = cycles·fs/N — the fold, reported
+        /// through cycleCount). Returns null with the honest refusal when
+        /// the snap itself refuses (unmeasurable / nonstationary).</summary>
+        public static double[] SnapToLength(double[] table, int targetLength,
+            out double periodSamples, out double strength, out double seamRatioAfter, out int cycleCount)
+        {
+            if (table == null) throw new ArgumentNullException("table");
+            if (targetLength < 2) throw new ArgumentOutOfRangeException("targetLength");
+            if (table.Length < 2) throw new ArgumentException("The pinned snap needs at least 2 samples.");
+            if (IsSeamless(table) && table.Length == targetLength)
+            {
+                periodSamples = 0;
+                strength = 1;
+                seamRatioAfter = SeamRatio(table);
+                cycleCount = 0;
+                return (double[])table.Clone();
+            }
+            if (IsSeamless(table))
+            {
+                double[] resampled = ResampleLoop(table, targetLength);
+                periodSamples = 0;
+                strength = 1;
+                seamRatioAfter = SeamRatio(resampled);
+                cycleCount = 0;
+                return resampled;
+            }
+            double[] basis = SnapToWholeCycles(table, out periodSamples, out strength, out seamRatioAfter);
+            if (basis == null)
+            {
+                cycleCount = 0;
+                return null;
+            }
+            cycleCount = (int)Math.Round(basis.Length / periodSamples);
+            double[] pinned = ResampleLoop(basis, targetLength);
+            seamRatioAfter = SeamRatio(pinned);
+            return pinned;
+        }
+
+        // ------------------------------------------------------------------
         // CROSSFADE (a step becomes a ramp — for content you keep)
         // ------------------------------------------------------------------
         /// <summary>Blend the last W samples toward the head's content

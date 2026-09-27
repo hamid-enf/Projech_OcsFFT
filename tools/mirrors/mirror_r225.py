@@ -129,6 +129,16 @@ def _interp_periodic(table, position):
     return table[i] + (table[(i + 1) % n] - table[i]) * f
 
 
+def resample_loop(table, new_len):
+    """The loop-preserving resample (R226: shared with mirror_r226): the
+    closed curve maps onto itself, so the CYCLE COUNT survives any
+    target length."""
+    n = len(table)
+    if n < 2 or new_len < 2:
+        raise ValueError(">= 2")
+    return [_interp_periodic(table, j * n / new_len) for j in range(new_len)]
+
+
 def _build_snapped(table, period):
     n = len(table)
     k = max(1, round(n / period))
@@ -254,12 +264,6 @@ def pins():
     except ValueError:
         refused = True
     pin("crossfade: refuses a window >= the table", refused)
-
-    def resample_loop(table, new_len):
-        n = len(table)
-        if n < 2 or new_len < 2:
-            raise ValueError(">= 2")
-        return [_interp_periodic(table, j * n / new_len) for j in range(new_len)]
 
     up = resample_loop(law_exact, 2016)
     down = resample_loop(law_exact, 1000)

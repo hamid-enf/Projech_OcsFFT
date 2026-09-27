@@ -107,21 +107,26 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- ============ Left: the anchors + the table ops + the channel arithmetic ============ -->
-            <Grid Grid.Column="0" Margin="0,10,0,0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+            <!-- ============ Left: the anchors + the table ops + the channel arithmetic.
+                 R226: the column SCROLLS — four stacked panels outgrew fixed window heights
+                 and the bottom ones clipped off-screen (only a header visible). The POINTS
+                 box keeps its own internal scroll at a fixed height. ============ -->
+            <ScrollViewer Grid.Column="0" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                <GroupBox Grid.Row="0" Header="POINTS — index, value per line (the edited channel)">
-                    <TextBox x:Name="PointsBox" AcceptsReturn="True" TextWrapping="NoWrap"
-                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                             FontFamily="Consolas" FontSize="11.5"
-                             Text="0, 0&#10;256, 1&#10;512, 0&#10;768, -1&#10;1023, 0" />
-                </GroupBox>
+                    <GroupBox Grid.Row="0" Header="POINTS — index, value per line (the edited channel)">
+                        <TextBox x:Name="PointsBox" AcceptsReturn="True" TextWrapping="NoWrap"
+                                 Height="170"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                 FontFamily="Consolas" FontSize="11.5"
+                                 Text="0, 0&#10;256, 1&#10;512, 0&#10;768, -1&#10;1023, 0" />
+                    </GroupBox>
 
                 <!-- the TABLE layer: the geometry ops + the table math (destructive, honest, all undoable) -->
                 <GroupBox Grid.Row="1" Header="TABLE OPS + MATH (undoable)" Margin="0,8,0,0">
@@ -245,7 +250,8 @@
                         </WrapPanel>
                     </StackPanel>
                 </GroupBox>
-            </Grid>
+                </Grid>
+            </ScrollViewer>
 
             <GridSplitter Grid.Column="1" Width="4" Margin="4,10,4,0" HorizontalAlignment="Center"
                           VerticalAlignment="Stretch" Background="#FF3A3A42" />
@@ -258,7 +264,8 @@
                 </Grid.RowDefinitions>
 
                 <!-- the view selector (segmented, the R219 pattern) + the honest view note -->
-                <WrapPanel Grid.Row="0" Margin="0,0,0,8">
+                <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                <WrapPanel>
                     <Button x:Name="ViewAbButton" Content="A · B" MinWidth="64" MinHeight="26" Click="OnViewAb"
                             ToolTip="The dual stack: channel A and channel B, each on its own chart with its own V/div and s/div." />
                     <Button x:Name="ViewSumButton" Content="SUM A+B" MinWidth="82" MinHeight="26" Margin="4,0,0,0" Click="OnViewSum"
@@ -271,9 +278,21 @@
                     <CheckBox x:Name="PeaksToggle" VerticalAlignment="Center" Margin="12,0,0,0" Content="Mark peaks"
                               Checked="OnPeaksToggle" Unchecked="OnPeaksToggle"
                               ToolTip="Point markers at each channel's max and min samples (value + time)." />
+                    <CheckBox x:Name="SeamGuidesToggle" VerticalAlignment="Center" Margin="12,0,0,0" Content="Seam lines"
+                              Checked="OnSeamGuidesToggle" Unchecked="OnSeamGuidesToggle"
+                              ToolTip="The seam gauge on each channel's chart: a dashed MIDLINE at (min+max)/2, the START line at the first sample's value and the END line at the last sample's value. When the loop is continuous the start and end lines LAND ON EACH OTHER (the pin output never pops); their distance is the seam step. Draggable? No — these are the honest auto guides; use the cursors to measure." />
+                    <CheckBox x:Name="CursorsToggle" VerticalAlignment="Center" Margin="12,0,0,0" Content="Cursors"
+                              Checked="OnCursorsToggle" Unchecked="OnCursorsToggle"
+                              ToolTip="The measurement cursors on each channel's chart: two DRAGGABLE vertical time cursors (A/B) defaulting to one measured period — the readout gives the sample-exact Δt and f = fs/Δsmp, the number you type into the Signal Generator — and two draggable horizontal voltage cursors (C/D) defaulting to the table's max/min (ΔV = Vpp). Dragging pauses while Draw mode is on." />
                     <TextBlock x:Name="ViewNoteText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" Text="" />
                 </WrapPanel>
+
+                    <!-- R226: the cursor readout (sample-exact — below the bar, never on a chart) -->
+                    <TextBlock x:Name="CursorReadoutText" Margin="0,4,0,0" FontSize="11"
+                               FontFamily="Consolas" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                </StackPanel>
 
                 <!-- the A·B dual stack -->
                 <Grid x:Name="ViewAbPanel" Grid.Row="1">

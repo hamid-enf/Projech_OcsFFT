@@ -234,6 +234,52 @@ namespace Enf.OcsFFT.Core.Signals
             return 10.0 * Math.Log10(peak * peak / 2.0 / ohms / 0.001);
         }
 
+        /// <summary>R226: the default TIME-CURSOR placement — the first
+        /// two rising midline crossings of the table (the measured
+        /// PERIOD: sample2 − sample1 is one full cycle, so fs/Δsamples is
+        /// the frequency you type into the Signal Generator). The midline
+        /// is (min+max)/2 of the table itself (robust under offset); the
+        /// crossing rule is the EdgeTrigger convention — an at-level
+        /// sample is HIGH (x[i−1] &lt; mid ≤ x[i]). A shape with fewer than
+        /// two rising crossings (one edge, DC, a ramp) gets the honest
+        /// fallback (0, n−1), the full table span, and found = false —
+        /// never a borrowed crossing.</summary>
+        public static bool AutoTimeCursors(double[] table, out int sample1, out int sample2)
+        {
+            RequireTable(table);
+            int n = table.Length;
+            if (n < 2) throw new ArgumentException("The cursor placement needs at least 2 samples.");
+            double min = table[0], max = table[0];
+            for (int i = 1; i < n; i++)
+            {
+                if (table[i] < min) min = table[i];
+                if (table[i] > max) max = table[i];
+            }
+            double mid = 0.5 * (min + max);
+            int found = 0;
+            sample1 = 0;
+            sample2 = n - 1;
+            for (int i = 1; i < n; i++)
+            {
+                if (table[i - 1] < mid && table[i] >= mid)
+                {
+                    if (found == 0)
+                    {
+                        sample1 = i;
+                        found = 1;
+                    }
+                    else
+                    {
+                        sample2 = i;
+                        return true;
+                    }
+                }
+            }
+            sample1 = 0;
+            sample2 = n - 1;
+            return false;
+        }
+
         private static void RequireTable(double[] table)
         {
             if (table == null) throw new ArgumentNullException("table");

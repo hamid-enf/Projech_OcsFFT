@@ -4943,6 +4943,104 @@ def check_r225_loop_seam():
     return problems
 
 
+
+def check_r226_markers_and_pinned_snap():
+    """R226 — THE MEASUREMENT MARKERS + THE PINNED SNAP (ENF: the seam
+    must be VISIBLE — a dashed midline, the start/end markers that land
+    on each other, their distance shown, time cursors precise enough to
+    type into the Signal Generator; and the interpolation may NEVER
+    produce more points than the designated length 1024/4096/...).
+    Also the layout repair: the editor's left column SCROLLS — four
+    stacked panels outgrew the fixed window and clipped off-screen.
+    Pins: (1) the ScrollViewer left column + the fixed-height POINTS box;
+    (2) the view-bar toggles (Seam lines / Cursors) + the cursor readout
+    BELOW the bar (the R221 law); (3) the façade SetHorizontalGuides
+    (verified API: HorizontalLineAnnotation + VerticalAnchorPoint.Bottom
+    from the shipped XML docs); (4) the ONE deterministic annotation
+    pipeline (clear-then-add, the guides judged on the EFFECTIVE table);
+    (5) the PINNED snap — LoopSeam.SnapToLength, wired into both the SNAP
+    button (the table's own length) and the HW build (the ladder length);
+    ArbTableOps.AutoTimeCursors for the honest default placement;
+    (6) the C# goldens; (7) the Python twin mirror_r226.py (reusing the
+    R225 law by import — one law, one implementation)."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    core = read_text(os.path.join(sig, "LoopSeam.cs")).decode("utf-8-sig")
+    ops = read_text(os.path.join(sig, "ArbTableOps.cs")).decode("utf-8-sig")
+    chart_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                      "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "ArbWaveEditorWindow.xaml")).decode("utf-8-sig")
+    arb_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+
+    # (1) the layout law: the left column scrolls — no panel clipped off-screen
+    if '<ScrollViewer Grid.Column="0"' not in xaml or 'VerticalScrollBarVisibility="Auto"' not in xaml:
+        problems.append("the editor's left column must SCROLL (four panels outgrew the window and clipped)")
+    if 'x:Name="PointsBox"' not in xaml or 'Height="170"' not in xaml:
+        problems.append("the POINTS box needs a fixed height inside the scrolling column")
+
+    # (2) the view-bar toggles + the readout below the bar
+    for token in ('x:Name="SeamGuidesToggle"', 'Checked="OnSeamGuidesToggle"',
+                  'x:Name="CursorsToggle"', 'Checked="OnCursorsToggle"',
+                  'x:Name="CursorReadoutText"'):
+        if token not in xaml:
+            problems.append("the view bar must carry " + token)
+
+    # (3) the façade guide API (verified annotation API only)
+    for token in ("public void SetHorizontalGuides", "HorizontalLineAnnotation",
+                  "VerticalAnchorPoint.Bottom", "AnnotationCoordinateMode.RelativeX"):
+        if token not in chart_cs:
+            problems.append("SimpleLineChart must expose the guide API ('" + token + "')")
+
+    # (4) the one deterministic pipeline; the guides judge the EFFECTIVE table
+    if "chart.ClearMarkers();" not in arb_cs:
+        problems.append("RenderChannel must clear-then-add (the additive marker leak)")
+    if "SetHorizontalGuides(" not in arb_cs or '"start "' not in arb_cs or '"end "' not in arb_cs:
+        problems.append("the seam gauge (midline + start/end lines) must render from the effective table")
+    if "ApplyCursors(_chA, ChartA)" not in arb_cs or "ApplyCursors(_chB, ChartB)" not in arb_cs:
+        problems.append("RenderAll must re-apply the cursors after the re-render")
+    if "AutoTimeCursors(eff" not in arb_cs or "UpdateCursorReadout" not in arb_cs:
+        problems.append("the cursor defaults + the sample-exact readout are not wired")
+
+    # (5) the pinned snap — the designated length is the law
+    if "public static double[] SnapToLength" not in core:
+        problems.append("LoopSeam must expose SnapToLength (the pinned snap)")
+    if "cycleCount = (int)Math.Round(basis.Length / periodSamples);" not in core:
+        problems.append("SnapToLength must report the whole-cycle count (the fold story)")
+    if "LoopSeam.SnapToLength(table, table.Length" not in arb_cs:
+        problems.append("the SNAP button must pin to the table's own designated length")
+    if "LoopSeam.SnapToLength(table, target" not in arb_cs:
+        problems.append("the HW build must pin to the ladder length")
+    if "public static bool AutoTimeCursors" not in ops:
+        problems.append("ArbTableOps must expose AutoTimeCursors (the honest default placement)")
+
+    # (6) the goldens
+    for token in ("seam pinned: 21.333c @1024 stays EXACTLY 1024 samples",
+                  "seam pinned: the HW ladder gets exactly N",
+                  "seam pinned: an already-seamless table at its designated length",
+                  "seam pinned: the honest refusal travels",
+                  "time cursors: the 21.333c sine's first two rising crossings",
+                  "time cursors: a one-edge pulse",
+                  "time cursors: the 21-cycle table measures a WHOLE period"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+
+    # (7) the Python twin (reusing the R225 law — one law, one implementation)
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r226.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r226.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def snap_to_length", "def auto_time_cursors",
+                      "from mirror_r225 import"):
+            if token not in mirror:
+                problems.append("mirror_r226 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -5016,6 +5114,7 @@ CHECKS = [
     ("the section separation + the digital section's own play + the full sweep + the perf pass (R220)", check_separation_sweep_and_r220),
     ("no control elements on the charts — the transport bar + the collapsible zoom toolbar (R221)", check_no_controls_on_charts),
     ("R225 loop seam (the rho law)", check_r225_loop_seam),
+    ("R226 measurement markers + the pinned snap", check_r226_markers_and_pinned_snap),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 
