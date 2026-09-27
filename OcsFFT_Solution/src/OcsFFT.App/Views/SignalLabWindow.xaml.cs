@@ -2887,7 +2887,7 @@ namespace Enf.OcsFFT.App.Views
                 UpdateStatus("spectrum shaper: add at least one line (freq_hz, amplitude[, phase_deg])");
                 return;
             }
-            string fsError;
+            string fsError = null;
             double fs = Parse(SampleRateBox.Text, 48000, ref fsError, "sample rate");
             if (fsError != null) { UpdateStatus("spectrum shaper: " + fsError); return; }
             int length = (int)Parse(SpecLengthBox.Text, 4096, ref fsError, "table length");
@@ -2922,7 +2922,7 @@ namespace Enf.OcsFFT.App.Views
                 UpdateStatus("carrier+noise: the carrier (Hz) and SNR (dB) must be numbers");
                 return;
             }
-            string fsError;
+            string fsError = null;
             double fs = Parse(SampleRateBox.Text, 48000, ref fsError, "sample rate");
             if (fsError != null) { UpdateStatus("carrier+noise: " + fsError); return; }
             const double amp = 1.0;
