@@ -3242,7 +3242,7 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(diffEq[0] == -2 && diffEq[1] == -2 && prodEq[0] == 3 && prodEq[1] == 8,
                 "arb math: equal lengths combine element-wise (A-B -> [-2,-2], A*B -> [3,8])");
             SelfTest.CheckThrows<ArgumentException>(delegate
-                { bool t2; long l2; ArbTableOps.CombineLoop(new double[] { 1 }, 48000, new double[] { 1 }, 48000, '/', 10, out t2, out l2); },
+                { bool refusedTrunc; long refusedLcm; ArbTableOps.CombineLoop(new double[] { 1 }, 48000, new double[] { 1 }, 48000, '/', 10, out refusedTrunc, out refusedLcm); },
                 "arb math refuses division (a zero sample explodes)");
 
             // the smooth (the one kernel)
@@ -3337,7 +3337,6 @@ namespace Enf.OcsFFT.Core
                 "arb session refuses a capture that is not an editor session");
             SelfTest.CheckThrows<ArgumentException>(delegate
             {
-                ArbEditorChannelData emptyA, emptyB;
                 ArbEditorSession.ToCapture(new ArbEditorChannelData { Table = new double[0], SampleRateHz = 48000 },
                     new ArbEditorChannelData { Table = new double[] { 1 }, SampleRateHz = 48000 });
             },

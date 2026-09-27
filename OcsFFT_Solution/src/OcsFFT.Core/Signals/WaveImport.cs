@@ -126,7 +126,8 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("WAV file has no 'data' chunk.");
             }
 
-            bool isFloat;
+            // (isFloat is the OUT parameter — the pre-multi rebuild declared
+            // a local here, which C# scope rules turned into CS0841/CS0136.)
             if (fmtFormat == 1)
             {
                 isFloat = false;

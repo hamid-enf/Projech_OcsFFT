@@ -3744,6 +3744,8 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **Numbers:** +15 goldens (expected master 2475/0) · static **73/73** · struct 268 · mirror_r224 **17/17**. Manual card rows 59-69 — the review pack for ENF.
 
+**The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
+
 ## Session 3.348 — 2026-09-27 — "the arb editor grows its second channel"
 
 **ENF:** تکمیل بخش قبلی تأیید؛ «وارد فاز بعدی می‌شیم، پنجره ARB Waveform Editor ... دو تا سیگنال رو ساپورت بکنه ... همون time division و world division و سایر optionها ... دو تا channel رو ساپورت بکنه و امکانات لازمه ... خلاقیت خودت رو هم به خرج بده» — a comprehensive overhaul, one round.
