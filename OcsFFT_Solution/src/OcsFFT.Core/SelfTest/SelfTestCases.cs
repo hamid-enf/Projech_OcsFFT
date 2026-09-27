@@ -1204,6 +1204,72 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(clResampled != null && clResampled.Length == 2048 && Math.Abs(clRep.ValueErrorAfter) <= 10e-6,
                 "closure equilibrium: a seamless table at another length resamples (1008 -> 2048) still closed");
 
+            // --- R229: THE FIRST-RETURN CUT (ENF: «قانون پوینت ثابت نذاریم
+            //     — اولین جایی دوباره که به نقطه شروع سیگنال رسیدیم همونو
+            //     کپچر کنیم و بای‌مونده‌ها رو پاک کنیم؛ توی سخت‌افزار مقدار
+            //     دیتای DMA رو محدود کنیم و فرکانس دقیق از تایمر بیاد») —
+            //     the samples are NEVER touched: the loop ends at the
+            //     signal's own first return, and the exactness lives in the
+            //     clock (f = K·fs/S; any target f* needs fs' = f*·S/K).
+            //     Every number simulated first (mirror_r229.py, 17/17).
+            LoopSeam.FirstReturnReport frRep;
+            double[] frCut = LoopSeam.CutToFirstReturn(lawFrac, 256, 1024, out frRep);
+            bool frPrefix = frCut != null && frCut.Length == 288;
+            if (frPrefix) for (int ci = 0; ci < 288; ci++) if (frCut[ci] != lawFrac[ci]) frPrefix = false;
+            SelfTest.Check(frRep.Path == "exact" && frPrefix && frRep.CutLength == 288
+                && frRep.Cycles == 6 && frRep.DroppedPoints == 736,
+                "first-return cut: 1 kHz @1024 captures its first ladder-range return at 288 (6 whole cycles, 736 dropped) — a BIT-EXACT prefix");
+            SelfTest.Check(frRep.SeamValueError <= 1e-6 && frRep.SeamSlopeError <= 1e-6,
+                "first-return cut: the wrap at the cut is below one DAC LSB on BOTH axes (the half-cycle crossings die on the slope axis)");
+            SelfTest.Check(Math.Abs(frRep.Cycles * 48000.0 / frRep.CutLength - 1000.0) <= 1e-9,
+                "first-return cut: the loop frequency is EXACTLY 1000 Hz = 6·48000/288 — the 984.375 Hz fold is DEAD (the exactness lives in the clock, not in bent data)");
+            double[] fr2k = LoopSeam.CutToFirstReturn(cl2k, 256, 1024, out frRep);
+            SelfTest.Check(frRep.Path == "exact" && frRep.CutLength == 264 && frRep.Cycles == 11
+                && Math.Abs(11 * 48000.0 / 264 - 2000.0) <= 1e-9,
+                "first-return cut: the 2 kHz PAD case collapses to 11×24 = 264 — exact, no period-continuation machinery needed");
+            var frRat = new double[1024];
+            for (int ci = 0; ci < 1024; ci++) frRat[ci] = Math.Sin(2.0 * Math.PI * 1125 * ci / 48000);
+            double[] frRatCut = LoopSeam.CutToFirstReturn(frRat, 256, 1024, out frRep);
+            bool frRatPrefix = frRatCut != null && frRatCut.Length == 256;
+            if (frRatPrefix) for (int ci = 0; ci < 256; ci++) if (frRatCut[ci] != frRat[ci]) frRatPrefix = false;
+            SelfTest.Check(frRep.Path == "exact" && frRatPrefix && frRep.Cycles == 6
+                && Math.Abs(6 * 48000.0 / 256 - 1125.0) <= 1e-9,
+                "first-return cut: a non-integer period (1125 Hz = 3 cycles in 128 samples) returns exactly at the ladder minimum 256 with K = SIX — the TRUE cycle count, not the return count");
+            double[] frTight = LoopSeam.CutToFirstReturn(lawExact, 256, 1008, out frRep);
+            SelfTest.Check(frRep.Path == "exact" && frTight != null && frTight.Length == 288
+                && frRep.DroppedPoints == 720,
+                "first-return cut: an already-perfect 1008-point table TIGHTENS to the same loop in 288 points (720 fewer for the DMA — the output is identical)");
+            double[] frGrid = LoopSeam.CutToFirstReturn(clIdeal21, 256, 1024, out frRep);
+            SelfTest.Check(frRep.Path == "noop" && frGrid == clIdeal21 && frRep.DroppedPoints == 0
+                && frRep.SeamValueError <= 1e-9 && 0.001 <= frRep.SeamSlopeError && frRep.SeamSlopeError <= 0.01,
+                "first-return cut: the 21-cycle grid has NO shorter return — a certified no-op (the SAME array, the grid's own 2.1 mV slope kink reported honestly)");
+            double[] frDual = LoopSeam.CutToFirstReturn(dual, 256, 1024, out frRep);
+            SelfTest.Check(frRep.Path == "noop" && frDual == dual,
+                "first-return cut: the 3+7 dual tone's LCM return is the full table — a no-op even though the period is unmeasurable (strength 0.26)");
+            var frOdd = new double[1024];
+            for (int ci = 0; ci < 1024; ci++) frOdd[ci] = Math.Sin(2.0 * Math.PI * 997 * ci / 48000);
+            double[] frOddCut = LoopSeam.CutToFirstReturn(frOdd, 256, 1024, out frRep);
+            bool frOddPrefix = frOddCut != null && frOddCut.Length == frRep.CutLength;
+            if (frOddPrefix) for (int ci = 0; ci < frRep.CutLength; ci++) if (frOddCut[ci] != frOdd[ci]) frOddPrefix = false;
+            SelfTest.Check(frRep.Path == "approx" && frOddPrefix && frRep.CutLength == 337 && frRep.Cycles == 7
+                && Math.Abs(frRep.SeamValueError - 0.001439896) <= 1e-6
+                && Math.Abs(frRep.SeamSlopeError - 0.000012110) <= 1e-6,
+                "first-return cut: 997 Hz (period 48.144 samples) has NO exact return — the BEST cut (337, K=7) is reported honestly: the wrap still steps 1.440 mV (the sub-sample phase)");
+            double frFsNeeded = 997.0 * frRep.CutLength / frRep.Cycles;
+            SelfTest.Check(Math.Abs(frRep.Cycles * 48000.0 / frRep.CutLength - 997.032641) <= 1e-4
+                && Math.Abs(frRep.Cycles * frFsNeeded / frRep.CutLength - 997.0) <= 1e-9,
+                "first-return cut: the timer law — the direct loop is 997.0326 Hz, and fs' = f*·S/K = 47,998.43 Hz hits EXACTLY 997.000 Hz with the data untouched");
+            double[] fr60 = LoopSeam.CutToFirstReturn(sine60, 256, 1000, out frRep);
+            SelfTest.Check(frRep.Path == "exact" && fr60 != null && fr60.Length == 800 && frRep.Cycles == 1
+                && Math.Abs(48000.0 / 800 - 60.0) <= 1e-9,
+                "first-return cut: 60 Hz in 1000 samples (1.25 cycles — the R226 snap's REFUSAL) loops PERFECTLY at 800: the full scan needs no period estimate");
+            var frHund = new double[1024];
+            for (int ci = 0; ci < 1024; ci++) frHund[ci] = Math.Sin(2.0 * Math.PI * 100 * ci / 48000);
+            double[] frHundCut = LoopSeam.CutToFirstReturn(frHund, 256, 1024, out frRep);
+            SelfTest.Check(frRep.Path == "exact" && frHundCut != null && frHundCut.Length == 480
+                && Math.Abs(48000.0 / 480 - 100.0) <= 1e-9,
+                "first-return cut: 100 Hz (2.13 cycles — below the estimator's floor) is still found: the 480-sample return is a mathematical fact");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);

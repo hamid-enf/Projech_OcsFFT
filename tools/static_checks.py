@@ -4442,7 +4442,8 @@ def check_r224_editor_completion():
         if token not in arb_cs:
             problems.append("R224: the window lacks %s" % token)
     for op_call in ('PushUndo("reverse")', 'PushUndo("rotate ', 'PushUndo("normalize")',
-                    'PushUndo("resample")', 'PushUndo("draw stroke")', 'PushUndo("seam closure (pinned)")'):
+                    'PushUndo("resample")', 'PushUndo("draw stroke")', 'PushUndo("first-return cut")',
+                    'PushUndo("HW loop "'):
         if op_call not in arb_cs:
             problems.append("R224: the %s edit does not push undo first" % op_call[10:-1])
 
@@ -5010,10 +5011,9 @@ def check_r226_markers_and_pinned_snap():
         problems.append("LoopSeam must expose SnapToLength (the pinned snap)")
     if "report.Cycles = k;" not in core:
         problems.append("the closure must report the whole-cycle count (the fold story)")
-    if "LoopSeam.SnapToLength(table, table.Length" not in arb_cs:
-        problems.append("the SNAP button must pin to the table's own designated length")
-    if "LoopSeam.SnapToLength(table, target" not in arb_cs:
-        problems.append("the HW build must pin to the ladder length")
+    # R229: the SNAP button and the HW build moved to the FIRST-RETURN CUT
+    # (check #79 pins the new wiring); SnapToLength stays as the pinned-length
+    # engine (the resample path), pinned above.
     if "public static bool AutoTimeCursors" not in ops:
         problems.append("ArbTableOps must expose AutoTimeCursors (the honest default placement)")
 
@@ -5179,8 +5179,8 @@ def check_r228_closure_and_pages():
     if "report.ValueErrorAfter = bestEy;" not in core \
             or "report.SlopeErrorAfter = bestEx;" not in core:
         problems.append("the report must carry the MEASURED errors from the output (bestEy/bestEx) - never an invented number")
-    if "EQUILIBRIUM, both axes" not in arb_cs or "the wrap's value error" not in arb_cs:
-        problems.append("the SNAP hint must report the absolute equilibrium errors before/after")
+    if "the wrap's value error" not in arb_cs:
+        problems.append("the SNAP hint must report the absolute errors before/after (the R228 wording survives in the R229 cut hint)")
 
     # (3) the full-page charts (the corrected layout)
     if '<ScrollViewer x:Name="ChartsScroll" Grid.Row="1"' not in xaml:
@@ -5225,6 +5225,95 @@ def check_r228_closure_and_pages():
                       "from mirror_r225 import"):
             if token not in mirror:
                 problems.append("mirror_r228 must twin '" + token + "'")
+    return problems
+
+
+def check_r229_first_return_cut():
+    """R229 — THE FIRST-RETURN CUT (ENF: «ما قانون پوینت ثابت نذاریم ...
+    اولین جایی دوباره که به نقطه شروع سیگنال‌مون رسیدیم، همونو کپچر
+    کنیم و تعداد پوینت‌های بای‌مونده رو ازش پاک کنیم ... توی سخت‌افزار
+    مقدار دیتایی که باید انتقال بشه (DMA) رو محدود می‌کنیم و برای
+    فرکانس خروجی مقدار تایمرها»). FREE THE LENGTH: the samples are never
+    touched (a bit-exact prefix — no interpolation, no resample, no fold);
+    the loop ends at the signal's own first return inside the ladder
+    window, and the exactness lives in the clock (f = K·fs/S; any exact
+    target f* needs the timer fs' = f*·S/K). Pins: (1) the engine —
+    CutToFirstReturn + FirstReturnReport, the full scan (<= 8192, the
+    literal first return, no period needed) with the slope axis killing
+    the half-cycle false returns, the k·P ± 2% windows for big tables,
+    the TRUE cycle count (s/P, not the return count — 1125 Hz returns
+    every 128 samples but K at 256 is SIX), the certified no-op (the
+    SAME array), the honest approx (the residual in volts) and the
+    refusal; (2) the SNAP button = the cut (the ladder-range window,
+    the before/after absolute errors, the DMA count, the timer law);
+    (3) the HW build = the cut inside the ladder window (the old
+    snap→resample→crossfade chain retired); (4) the goldens; (5) the
+    Python twin mirror_r229.py."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    core = read_text(os.path.join(sig, "LoopSeam.cs")).decode("utf-8-sig")
+    arb_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+
+    # (1) the engine
+    for token in ("public static double[] CutToFirstReturn",
+                  "public sealed class FirstReturnReport",
+                  "private const double ExactReturnVolts = 1e-6",
+                  "private const int FullScanLimit = 8192",
+                  "for (int s = 8; s <= n - 2; s++)",
+                  "0.02 * k * period",
+                  "return table;   // THE SAME ARRAY",
+                  "(int)Math.Round(s / period) : exactHits"):
+        if token not in core:
+            problems.append("LoopSeam must carry the cut engine ('" + token + "')")
+    if "report.Path = \"approx\";" not in core or "RefuseShare" not in core:
+        problems.append("the honest approx path + the refusal cap must stay")
+
+    # (2) the SNAP button is the cut
+    for token in ("LoopSeam.CutToFirstReturn(table,",
+                  "Math.Min(256, table.Length), table.Length, out fr)",
+                  "at the FIRST RETURN:",
+                  "the samples are UNTOUCHED",
+                  "that is the DMA count",
+                  "the timer math",
+                  "fs' = f* ×"):
+        if token not in arb_cs:
+            problems.append("the SNAP button must be the first-return cut ('" + token + "')")
+
+    # (3) the HW build is the cut inside the ladder window
+    for token in ("LoopSeam.CutToFirstReturn(table, 256, target, out hwFr)",
+                  "The DMA carries",
+                  "nothing was resampled to the ladder",
+                  "does not fit the"):
+        if token not in arb_cs:
+            problems.append("the HW build must be the cut at the ladder window ('" + token + "')")
+
+    # (4) the goldens
+    for token in ("first-return cut: 1 kHz @1024 captures its first ladder-range return at 288",
+                  "first-return cut: the loop frequency is EXACTLY 1000 Hz = 6·48000/288",
+                  "first-return cut: the 2 kHz PAD case collapses to 11×24 = 264",
+                  "first-return cut: a non-integer period (1125 Hz = 3 cycles in 128 samples)",
+                  "first-return cut: an already-perfect 1008-point table TIGHTENS",
+                  "first-return cut: the 21-cycle grid has NO shorter return",
+                  "first-return cut: 997 Hz (period 48.144 samples) has NO exact return",
+                  "first-return cut: the timer law",
+                  "first-return cut: 60 Hz in 1000 samples (1.25 cycles — the R226 snap's REFUSAL)",
+                  "first-return cut: 100 Hz (2.13 cycles — below the estimator's floor)"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+
+    # (5) the Python twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r229.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r229.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def cut_to_first_return", "FULL_SCAN_LIMIT",
+                      "def sample_clock_for", "from mirror_r228 import"):
+            if token not in mirror:
+                problems.append("mirror_r229 must twin '" + token + "'")
     return problems
 
 
@@ -5304,6 +5393,7 @@ CHECKS = [
     ("R226 measurement markers + the pinned snap", check_r226_markers_and_pinned_snap),
     ("R227 time/frequency reality + label clarity", check_r227_reality_and_labels),
     ("R228 equilibrium closure + the full-page charts", check_r228_closure_and_pages),
+    ("R229 the first-return cut (free the length; the exactness lives in the clock)", check_r229_first_return_cut),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

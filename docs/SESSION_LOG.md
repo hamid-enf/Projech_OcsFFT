@@ -3748,6 +3748,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.355 — 2026-09-28 — "free the length"
+
+**ENF:** the snap algorithm still not efficient — sometimes good, sometimes bad. His idea: drop the fixed-point-count law; consider the standard ladder range (256..8192, or up to 96k); capture the signal's first return to its starting point and delete the leftover points (1024 points, continuous at 1000 → drop 24); in hardware limit the DMA transfer to that count; and compute the exact output frequency from the timer values.
+
+**My opinion (he asked):** he is right — this inverts the whole snap family. The R226/R228 approaches bent the data to keep a pinned N (the resample folded 1 kHz to 984.375 Hz; the R228 sub-sample machinery existed to fight the fold the pin created). Freeing the length kills the fold at the root: bit-exact samples, f = K·fs/S exactly, and any other exact target from the clock (fs' = f*·S/K) — the standard AWG/DDS architecture. Two subtleties I added under the "دقیق" standard: (1) "the first return" must be phase-TRUE — value AND slope — or the half-cycle zero crossing of a sine fools it (the slope axis rejects it: ex = 0.261 V at s=24 for 1 kHz); (2) K must be the TRUE cycle count s/P, not the count of returns — the mirror caught my first version reporting K=2 for 1125 Hz at s=256 (the returns sit 128 apart but K is SIX — the frequency would have been off by 3×).
+
+**The engine (CutToFirstReturn):** every candidate cut s judged by the wrap it would create (ey = |x[0]−x[s]|, ex = |(x1−x0)−(xs+1−xs)|); both ≤ 1 µV (under any DAC's LSB) = an exact return — a mathematical fact, no stationarity assumption. Tables ≤ 8192 scanned in full (the 60 Hz-in-1000 table the R226 snap REFUSED loops perfectly at 800 — the full scan needs no period estimate); bigger tables via the period windows (k·P ± 2%). First exact return inside [256, 16384] wins; no exact return → the best cut + the residual in volts + the timer law; the full table as the best loop → a certified no-op (the SAME array). The SNAP button and the HW build both rewired to the cut (the old snap→resample→crossfade HW chain retired); the hint reports before/after absolute errors, the DMA count, the exact frequency, and the fs' = f*·S/K line.
+
+**Battery:** mirror_r229 **17/17** (simulated first — the 1125 K-bug and the estimator's 2.5-cycle floor both surfaced there) · static **79/79** (#73/#76/#78 re-pinned to the new mechanism; #79 probe-tested: the K-rule sabotage FAILS) · struct 269 · +12 goldens → expected master **2531/0**. Manual card rows 101-110.
+
+**Next session should**
+1. ENF's machine: the pending runs R224 (2477/0) → R225 (2493/0) → R226 (2504/0) → R227 (2509/0) → R228 (2519/0) → R229 (2531/0) + the card rows 48-110 — the full review pack, six rounds.
+
+---
+
 ## Session 3.354 — 2026-09-28 — "the space belongs to the CHARTS"
 
 **ENF's correction:** «منظور من این نبود که بری پنل سمت چپ ویفرم ادیتر رو این‌قدر زشت و عریض کنیم. برعکس، به همون حالت خودش زیبا و قشنگ بود. من گفتم فضای چارت‌های سمت راست رو بزرگ‌تر کنیم، به صورت اسکرول محوری، یکی از چارت‌ها کل صفحه رو داشته باشه. اگه خواستم چهار تا رو ببینم، اسکرول کنم پایین.» — I had misread the layout order: the left panel was never the problem; the CHARTS were the point.

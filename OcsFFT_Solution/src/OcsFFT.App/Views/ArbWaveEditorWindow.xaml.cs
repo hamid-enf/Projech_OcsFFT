@@ -788,63 +788,74 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Seam snap: the table needs at least 16 samples.";
                 return;
             }
-            double rhoBefore = LoopSeam.SeamRatio(table);
-            if (LoopSeam.IsSeamless(table))
+            // R229: THE FIRST-RETURN CUT — no pinned length, no resampling,
+            // no fold: the samples are NEVER touched; the loop simply ends
+            // at the signal's own first return (>= the ladder minimum), and
+            // the exactness lives in the clock (f = K·fs/S; any target f*
+            // needs the timer fs' = f*·S/K), never in bent data.
+            LoopSeam.FirstReturnReport fr;
+            double[] cut = LoopSeam.CutToFirstReturn(table,
+                Math.Min(256, table.Length), table.Length, out fr);
+            if (cut == null)
             {
-                HintText.Text = "Channel " + (_editingB ? "B" : "A") + " already passes the seam law (ρ="
-                    + FormatRho(rhoBefore) + ") — nothing to fix.";
-                return;
-            }
-            double period, strength, rhoAfter;
-            int cycles;
-            LoopSeam.LoopClosureReport closure;
-            // R228: the EQUILIBRIUM CLOSURE — both axes, absolute volts
-            double[] snapped = LoopSeam.SnapToLength(table, table.Length,
-                out period, out strength, out rhoAfter, out cycles, out closure);
-            if (snapped == null)
-            {
-                HintText.Text = "Seam snap REFUSED for channel " + (_editingB ? "B" : "A")
-                    + (strength <= 0
-                        ? " — the period is not measurable (fewer than ~2.5 cycles in the table; record a longer table)"
+                HintText.Text = "Seam cut REFUSED for channel " + (_editingB ? "B" : "A")
+                    + (fr.Period <= 0 || fr.Strength <= 0
+                        ? " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)"
                         : " — the content is not stationary enough (strength "
-                            + strength.ToString("0.00", CultureInfo.InvariantCulture) + " < 0.75)")
+                            + fr.Strength.ToString("0.00", CultureInfo.InvariantCulture) + " < 0.75)")
                     + ". Crossfade instead: the wrap step becomes a ramp.";
                 return;
             }
-            if (closure.Path == "noop")
+            double eyBefore, exBefore;
+            LoopSeam.SeamErrorsPublic(table, out eyBefore, out exBefore);
+            if (fr.Path == "noop")
             {
-                HintText.Text = "Channel " + (_editingB ? "B" : "A") + " already passes the seam law (ρ="
-                    + FormatRho(rhoBefore) + ") — a BIT-EXACT no-op, not one sample touched.";
+                HintText.Text = "Channel " + (_editingB ? "B" : "A")
+                    + " already loops at its own length — no shorter return exists, nothing to cut (the wrap still steps "
+                    + EngineeringFormat.Format(fr.SeamValueError, "V") + " value / "
+                    + EngineeringFormat.Format(fr.SeamSlopeError, "V")
+                    + " slope — the sampling grid's own curvature; crossfade, or record at a length the grid supports).";
                 return;
             }
-            PushUndo("seam closure (pinned)");
-            Active.Table = snapped;
-            Active.SourceNote = Active.SourceNote + " · seam-closed in place (ρ "
-                + FormatRho(rhoBefore) + "→" + FormatRho(rhoAfter) + ")";
+            PushUndo("first-return cut");
+            Active.Table = cut;
+            Active.LengthText = fr.CutLength.ToString(CultureInfo.InvariantCulture);
+            Active.SourceNote = Active.SourceNote + " · cut at the first return ("
+                + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + ", K=" + fr.Cycles + ")";
             RenderAll();
-            string fold = "";
-            if (cycles > 0 && Active.Fs > 0)
+            double fLoop = Active.Fs > 0 ? fr.Cycles * Active.Fs / fr.CutLength : 0;
+            string story = "Cut channel " + (_editingB ? "B" : "A") + " at the FIRST RETURN: "
+                + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " points kept ("
+                + fr.Cycles + " whole cycles), "
+                + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture)
+                + " dropped — the samples are UNTOUCHED (a bit-exact prefix; no interpolation, no resample). EQUILIBRIUM: the wrap's value error "
+                + EngineeringFormat.Format(Math.Abs(eyBefore) < 1e-12 ? 0 : eyBefore, "V") + " → "
+                + EngineeringFormat.Format(fr.SeamValueError, "V") + " and the slope kink "
+                + EngineeringFormat.Format(Math.Abs(exBefore) < 1e-12 ? 0 : exBefore, "V") + " → "
+                + EngineeringFormat.Format(fr.SeamSlopeError, "V") + ".";
+            if (fr.Path == "exact")
             {
-                fold = " The loop pitch lands on the fs/N grid: f' = K·fs/N = "
-                    + (cycles * Active.Fs / snapped.Length).ToString("0.########", CultureInfo.InvariantCulture)
-                    + " Hz (the fold — an N-point table cannot hold every frequency; measure it with the cursors).";
+                story += " The loop frequency is EXACTLY "
+                    + fLoop.ToString("0.########", CultureInfo.InvariantCulture)
+                    + " Hz = " + fr.Cycles + " × " + Active.Fs.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " / " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                    + " (below one DAC LSB — no fold, the data was never bent; any other exact target f* needs the sample clock fs' = f* × "
+                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + fr.Cycles
+                    + " — the timer math). The hardware loops "
+                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                    + " points: that is the DMA count.";
             }
-            HintText.Text = "Seam closed for channel " + (_editingB ? "B" : "A") + " — EQUILIBRIUM, both axes: "
-                + "the wrap's value error "
-                + EngineeringFormat.Format(closure.ValueErrorBefore, "V") + " → "
-                + EngineeringFormat.Format(Math.Abs(closure.ValueErrorAfter) < 1e-12
-                    ? 0 : closure.ValueErrorAfter, "V")
-                + ", the slope kink "
-                + EngineeringFormat.Format(closure.SlopeErrorBefore, "V") + " → "
-                + EngineeringFormat.Format(Math.Abs(closure.SlopeErrorAfter) < 1e-12
-                    ? 0 : closure.SlopeErrorAfter, "V")
-                + " (" + closure.Path + (closure.Path == "refined" ? " to sub-sample precision" : "") + "). "
-                + snapped.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples stay "
-                + snapped.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + (cycles > 0 ? " (K=" + cycles + " whole cycles)" : "")
-                + ", ρ " + FormatRho(rhoBefore) + " → " + FormatRho(rhoAfter)
-                + (LoopSeam.IsSeamless(snapped) ? " ✓ seamless — the wrap now continues naturally." : " (still failing — crossfade).")
-                + fold;
+            else
+            {
+                story += " No exact return exists (the period "
+                    + fr.Period.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " samples is not a whole number) — the BEST cut keeps this residual. The direct loop frequency is "
+                    + fLoop.ToString("0.########", CultureInfo.InvariantCulture)
+                    + " Hz; for an exact target f* set the sample clock to fs' = f* × "
+                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + fr.Cycles
+                    + " (the timer math — the data stays untouched), or crossfade the residual away.";
+            }
+            HintText.Text = story;
         }
 
         private void OnSeamCrossfade(object sender, RoutedEventArgs e)
@@ -890,50 +901,70 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "HW table: the source needs at least 16 samples.";
                 return;
             }
-            // 1) the law first: a seamless table goes straight to the ladder
-            // 2) a failing table tries the snap (whole cycles); a refusal
-            //    keeps the content and takes the crossfade path
-            // 3) the loop resample maps the loop onto the loop — whole
-            //    cycles survive ANY ladder length
-            // 4) if the law still fails at the ladder: crossfade, reported
-            string story = "";
-            // R226: the pinned snap covers every path — a seamless table at
-            // the target is a no-op, at another length it resamples, a
-            // failing one snaps to K whole cycles THEN resamples to exactly
-            // the ladder length (the cycles survive any length)
-            double hwPeriod, hwStrength, hwRho;
-            int hwCycles;
-            double[] hw = LoopSeam.SnapToLength(table, target,
-                out hwPeriod, out hwStrength, out hwRho, out hwCycles);
+            // R229: the hardware loop is the FIRST-RETURN CUT inside the
+            // ladder window — the samples go to the pin UNTOUCHED (the old
+            // snap→resample→crossfade chain is RETIRED: it bent the data to
+            // fit the ladder and folded the frequency). The DMA count is
+            // the loop length S; the output frequency is K·fs/S (exact when
+            // the return was exact), and any other exact target comes from
+            // the sample clock (fs' = f*·S/K), never from bending the data.
+            if (table.Length < 256)
+            {
+                HintText.Text = "HW loop REFUSED: the table ("
+                    + table.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " points) is below the ladder minimum of 256 — build a longer table first.";
+                return;
+            }
+            LoopSeam.FirstReturnReport hwFr;
+            double[] hw = LoopSeam.CutToFirstReturn(table, 256, target, out hwFr);
             if (hw == null)
             {
-                story = "snap refused (content not stationary), ";
-                hw = LoopSeam.ResampleLoop(table, target);
+                HintText.Text = "HW loop REFUSED for channel " + (_editingB ? "B" : "A")
+                    + (hwFr.Period > 0 && hwFr.Strength >= 0.75
+                        ? " — the signal's first return does not fit the "
+                            + target.ToString("N0", CultureInfo.InvariantCulture)
+                            + "-point window (pick a bigger rung)"
+                        : " — the return is not identifiable (record a longer table)")
+                    + ".";
+                return;
             }
-            else if (hwCycles > 0)
+            double hwF = Active.Fs > 0 ? hwFr.Cycles * Active.Fs / hwFr.CutLength : 0;
+            if (hwFr.Path == "noop")
             {
-                story = "snapped to " + hwCycles + " whole cycles (ρ→" + FormatRho(hwRho) + "), ";
+                HintText.Text = "HW loop for channel " + (_editingB ? "B" : "A")
+                    + ": the table's own length IS the loop — no cut needed. The DMA carries all "
+                    + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                    + " points (K=" + hwFr.Cycles + "); the loop frequency is "
+                    + hwF.ToString("0.########", CultureInfo.InvariantCulture)
+                    + " Hz = " + hwFr.Cycles + " × " + Active.Fs.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " / " + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                    + " — an exact target f* needs the timer: fs' = f* × "
+                    + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + hwFr.Cycles + ".";
+                return;
             }
-            if (!LoopSeam.IsSeamless(hw))
-            {
-                int window = Math.Min(64, Math.Max(8, target / 32));
-                hw = LoopSeam.Crossfade(hw, window);
-                story += "crossfaded w=" + window + ", ";
-            }
-            double rhoFinal = LoopSeam.SeamRatio(hw);
-            PushUndo("HW table " + target);
+            PushUndo("HW loop " + hwFr.CutLength);
             Active.Table = hw;
-            Active.LengthText = target.ToString(CultureInfo.InvariantCulture);
-            Active.SourceNote = Active.SourceNote + " · HW " + target + " (ρ " + FormatRho(rhoFinal) + ")";
+            Active.LengthText = hwFr.CutLength.ToString(CultureInfo.InvariantCulture);
+            Active.SourceNote = Active.SourceNote + " · HW loop "
+                + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " (K=" + hwFr.Cycles + ")";
             RenderAll();
-            HintText.Text = "HW table built for channel " + (_editingB ? "B" : "A") + ": " + story
-                + table.Length.ToString("N0", CultureInfo.InvariantCulture) + "→"
-                + target.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples, ρ=" + FormatRho(rhoFinal)
-                + (LoopSeam.IsSeamless(hw) ? " ✓ seamless — this is what the micro's pin plays."
-                    : " ✗ STILL FAILING — the content fights the ladder; record it longer or crossfade by hand.")
-                + " The loop duration is now " + target.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples (the pitch follows the length).";
+            HintText.Text = "HW loop built for channel " + (_editingB ? "B" : "A") + ": "
+                + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " points ("
+                + hwFr.Cycles + " whole cycles), "
+                + hwFr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture)
+                + " dropped — the samples are UNTOUCHED (a bit-exact prefix; nothing was resampled to the ladder). "
+                + "The DMA carries " + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                + " points; the loop frequency is "
+                + hwF.ToString("0.########", CultureInfo.InvariantCulture)
+                + " Hz = " + hwFr.Cycles + " × " + Active.Fs.ToString("0.###", CultureInfo.InvariantCulture)
+                + " / " + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                + (hwFr.Path == "exact"
+                    ? " — EXACT (the wrap at the cut is below one DAC LSB; any other exact target f* needs the timer: fs' = f* × "
+                        + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + hwFr.Cycles + ")."
+                    : " — the BEST cut (the period is not a whole number of samples; the wrap still steps "
+                        + EngineeringFormat.Format(hwFr.SeamValueError, "V")
+                        + "; an exact target f* needs the timer: fs' = f* × "
+                        + hwFr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + hwFr.Cycles + ").");
         }
 
         // ==================================================================

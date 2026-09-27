@@ -673,6 +673,200 @@ namespace Enf.OcsFFT.Core.Signals
         /// (a = j/(W+1)): the wrap step becomes a ramp of W samples. For
         /// content whose step you choose to smooth — never applied
         /// silently.</summary>
+        // ------------------------------------------------------------------
+        // R229: THE FIRST-RETURN CUT (ENF: «ما قانون پوینت ثابت نذاریم ...
+        // نقطه شروع سیگنال رو در نظر می‌گیریم، اولین جایی دوباره که به
+        // نقطه شروع سیگنال‌مون رسیدیم، با هم در نظر می‌گیریم، بعد همونو
+        // کپچر کنیم و تعداد پوینت‌های بای‌مونده رو ازش پاک کنیم ... مثلاً
+        // ممکنه ما 1024 نقطه داریم، روی نقطه 1000 سیگنالمون پیوسته می‌شه.
+        // اون 24 نقطه رو در آب می‌کنیم ... توی سخت‌افزار مقدار دیتایی که
+        // باید انتقال بشه (DMA) رو محدود می‌کنیم و برای فرکانس خروجی
+        // مقدار تایمرها»). FREE THE LENGTH: the samples are NEVER touched
+        // (a bit-exact prefix — no interpolation, no resample, no fold);
+        // the loop simply ends at the signal's own first return, and the
+        // exactness lives in the CLOCK: f = K·fs/S, and any other exact
+        // target f* needs the sample clock fs' = f*·S/K (the timer law).
+        // ------------------------------------------------------------------
+
+        /// <summary>The cut's story. "exact" — the cut lands on the
+        /// signal's own return (both wrap axes below one DAC LSB); "noop"
+        /// — the table's own length is the best loop (the SAME array comes
+        /// back, not one sample touched); "approx" — no exact return exists
+        /// (a period that is not a whole number of samples): the best cut
+        /// keeps a residual, reported in absolute volts; "refused".</summary>
+        public sealed class FirstReturnReport
+        {
+            public string Path;
+            /// <summary>S: the points kept — the loop length, i.e. the DMA count.</summary>
+            public int CutLength;
+            /// <summary>K: the whole cycles captured (the frequency numerator).</summary>
+            public int Cycles;
+            public int DroppedPoints;
+            /// <summary>The wrap step of the CUT loop: |x[0] - x[S]| (V).</summary>
+            public double SeamValueError;
+            /// <summary>The slope kink at the cut's wrap (V).</summary>
+            public double SeamSlopeError;
+            /// <summary>The measured period (0 when unmeasurable — the cut
+            /// still works from the full scan alone).</summary>
+            public double Period;
+            public double Strength;
+        }
+
+        /// <summary>Below any DAC's LSB (a 16-bit DAC at ±5 V steps
+        /// 152.6 µV) — an exact return is a mathematical fact.</summary>
+        private const double ExactReturnVolts = 1e-6;
+        /// <summary>The best wrap error may not exceed a quarter of the
+        /// table's range — beyond that there is no return structure.</summary>
+        private const double RefuseShare = 0.25;
+        /// <summary>Up to this length every candidate cut is judged (the
+        /// ground truth); longer tables go through the period windows.</summary>
+        private const int FullScanLimit = 8192;
+
+        /// <summary>Cut the table at the signal's FIRST RETURN inside
+        /// [minLength, maxLength] (the ladder range). Every candidate cut
+        /// length s is judged by the wrap it would create:
+        /// ey = |x[0] - x[s]| (the wrap lands where the signal would have
+        /// been at s) and ex = |(x1-x0) - (xs1-xs)| (the slope after the
+        /// wrap vs the natural slope at the return). BOTH axes below one
+        /// DAC LSB = an EXACT return — no stationarity assumption needed.
+        /// Tables up to 8192 points are scanned in full (the literal first
+        /// return; the half-cycle crossings die on the slope axis); longer
+        /// tables use the period estimate with k·P ± 2% windows. Returns
+        /// null when refused (no identifiable return / nonstationary);
+        /// on a no-op the SAME array comes back.</summary>
+        public static double[] CutToFirstReturn(double[] table, int minLength, int maxLength,
+            out FirstReturnReport report)
+        {
+            report = new FirstReturnReport();
+            report.Path = "refused";
+            if (table == null) throw new ArgumentNullException("table");
+            int n = table.Length;
+            if (n < 16)
+                throw new ArgumentException("The cut needs at least 16 samples.");
+            double vmin = double.PositiveInfinity, vmax = double.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                if (table[i] < vmin) vmin = table[i];
+                if (table[i] > vmax) vmax = table[i];
+            }
+            if (vmax - vmin <= 0) return null;   // constant: nothing to loop
+
+            double strength;
+            double period = EstimatePeriod(table, out strength);
+            report.Period = period;
+            report.Strength = strength;
+
+            double bestScore = double.PositiveInfinity;
+            int bestS = -1;
+            double bestEy = 0, bestEx = 0;
+
+            if (n <= FullScanLimit)
+            {
+                // THE GROUND TRUTH: every s, ascending — the literal first
+                // return (the count of exact hits is the cycle count only
+                // when nothing measurable exists; a non-integer period
+                // completes integrally — 1125 Hz is 3 cycles in 128
+                // samples, the returns sit 128 apart but K at 256 is SIX).
+                int exactHits = 0;
+                for (int s = 8; s <= n - 2; s++)
+                {
+                    double ey = Math.Abs(table[0] - table[s]);
+                    double ex = Math.Abs((table[1] - table[0]) - (table[s + 1] - table[s]));
+                    if (ey <= ExactReturnVolts && ex <= ExactReturnVolts)
+                    {
+                        exactHits++;
+                        if (s >= minLength && s <= maxLength)
+                        {
+                            report.Path = "exact";
+                            report.CutLength = s;
+                            report.Cycles = period > 0
+                                ? (int)Math.Round(s / period) : exactHits;
+                            report.DroppedPoints = n - s;
+                            report.SeamValueError = ey;
+                            report.SeamSlopeError = ex;
+                            double[] prefix = new double[s];
+                            Array.Copy(table, prefix, s);   // bit-exact — never touched
+                            return prefix;
+                        }
+                    }
+                    else if (s >= minLength && s <= maxLength && ey + ex < bestScore)
+                    {
+                        bestScore = ey + ex;
+                        bestS = s;
+                        bestEy = ey;
+                        bestEx = ex;
+                    }
+                }
+            }
+            else
+            {
+                // the big-table path: the period estimate + the k·P windows
+                if (period <= 0) return null;   // unmeasurable and too big to scan
+                int kMax = (int)Math.Floor((n - 2) / period);
+                for (int k = 1; k <= kMax; k++)
+                {
+                    int center = (int)Math.Round(k * period);
+                    int w = Math.Max(1, (int)Math.Round(0.02 * k * period));
+                    int lo = Math.Max(8, center - w), hi = Math.Min(n - 2, center + w);
+                    for (int s = lo; s <= hi; s++)
+                    {
+                        if (s < minLength || s > maxLength) continue;
+                        double ey = Math.Abs(table[0] - table[s]);
+                        double ex = Math.Abs((table[1] - table[0]) - (table[s + 1] - table[s]));
+                        if (ey <= ExactReturnVolts && ex <= ExactReturnVolts)
+                        {
+                            report.Path = "exact";
+                            report.CutLength = s;
+                            report.Cycles = (int)Math.Round(s / period);
+                            report.DroppedPoints = n - s;
+                            report.SeamValueError = ey;
+                            report.SeamSlopeError = ex;
+                            double[] prefix = new double[s];
+                            Array.Copy(table, prefix, s);
+                            return prefix;
+                        }
+                        if (ey + ex < bestScore)
+                        {
+                            bestScore = ey + ex;
+                            bestS = s;
+                            bestEy = ey;
+                            bestEx = ex;
+                        }
+                    }
+                }
+            }
+
+            // the table's own full length is also a candidate (the no-op)
+            if (n >= minLength && n <= maxLength)
+            {
+                double eyf, exf;
+                SeamErrors(table, out eyf, out exf);
+                if (bestS < 0 || Math.Abs(eyf) + Math.Abs(exf) <= bestScore)
+                {
+                    report.Path = "noop";
+                    report.CutLength = n;
+                    report.Cycles = period > 0 ? (int)Math.Round(n / period) : 1;
+                    report.DroppedPoints = 0;
+                    report.SeamValueError = Math.Abs(eyf);
+                    report.SeamSlopeError = Math.Abs(exf);
+                    return table;   // THE SAME ARRAY — not one sample touched
+                }
+            }
+
+            // the approx path needs a trustworthy structure (the R226 gate)
+            if (period <= 0 || strength < 0.75 || bestS < 0 || bestScore > RefuseShare * (vmax - vmin))
+                return null;
+            report.Path = "approx";
+            report.CutLength = bestS;
+            report.Cycles = (int)Math.Round(bestS / period);
+            report.DroppedPoints = n - bestS;
+            report.SeamValueError = bestEy;
+            report.SeamSlopeError = bestEx;
+            double[] best = new double[bestS];
+            Array.Copy(table, best, bestS);
+            return best;
+        }
+
         public static double[] Crossfade(double[] table, int windowSamples)
         {
             if (table == null) throw new ArgumentNullException("table");

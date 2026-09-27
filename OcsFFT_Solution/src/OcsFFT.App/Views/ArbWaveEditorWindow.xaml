@@ -224,7 +224,7 @@
                                    ToolTip="ρ = |x[0] − x[N−1]| / max natural step. SEAMLESS ⟺ ρ ≤ 1.05 — the loop wrap continues as naturally as the table itself (no voltage pop, no phantom trigger at the repeat point)." />
                         <WrapPanel Margin="0,6,0,0">
                             <Button Content="SNAP" MinWidth="64" Click="OnSeamSnap"
-                                    ToolTip="Snap the edited channel to WHOLE cycles: the period is measured (autocorrelation), the table is cut (or phase-continuously padded) at K whole cycles, then refined against the seam itself. A table that already passes is a certified no-op; nonstationary content is refused honestly — crossfade instead." />
+                                    ToolTip="Cut at the FIRST RETURN: the signal's own first repetition of its starting point (value AND slope) is captured and the leftover points are dropped — the samples are NEVER touched (a bit-exact prefix, no resample, no fold). The loop frequency is exact: f = K·fs/S; any other exact target comes from the sample clock (fs' = f*·S/K — the timer math). The hardware then transfers only S points (the DMA count)." />
                             <TextBlock Text="Crossfade:" VerticalAlignment="Center" Margin="10,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="CrossfadeBox" MinWidth="40" Text="16"
@@ -236,7 +236,7 @@
                             <TextBlock Text="HW table:" VerticalAlignment="Center" Margin="0,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <ComboBox x:Name="HwLengthCombo" MinWidth="80" SelectedIndex="2"
-                                      ToolTip="The hardware lookup ladder (the micro's table size).">
+                                      ToolTip="The hardware loop window (the ladder). The cut must land inside it — the DMA carries the cut, not the whole table.">
                                 <ComboBoxItem Content="256" />
                                 <ComboBoxItem Content="512" />
                                 <ComboBoxItem Content="1024" />
@@ -246,7 +246,7 @@
                                 <ComboBoxItem Content="16384" />
                             </ComboBox>
                             <Button Content="Build" MinWidth="52" Margin="4,0,0,0" Click="OnBuildHwTable"
-                                    ToolTip="Build the edited channel at the ladder length: snap to whole cycles, loop-resample to N (the loop maps onto the loop — whole cycles survive ANY length), crossfade only if the law still fails. This is the table the micro plays." />
+                                    ToolTip="Build the hardware loop: cut at the signal's first return inside the ladder window (256..16384) — the samples go to the pin UNTOUCHED and the DMA carries only the loop's S points. The output frequency is K·fs/S (exact when the return was exact); any other exact target comes from the timer (fs' = f*·S/K), never from bending the data." />
                         </WrapPanel>
                     </StackPanel>
                 </GroupBox>
