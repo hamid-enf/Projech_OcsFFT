@@ -3271,12 +3271,16 @@ namespace Enf.OcsFFT.Core
             editStack.Push(new double[] { 1 }, "one");
             editStack.Push(new double[] { 2 }, "two");
             editStack.Push(new double[] { 3 }, "three");
-            double[] undoTable; string undoLabel;
-            bool step3 = editStack.Undo(out undoTable, out undoLabel);
-            bool step2 = editStack.Undo(out undoTable, out undoLabel);
+            // each undo's label is captured SEPARATELY — one variable reused
+            // for two sequential calls then asserted against both values is
+            // always false (the bug class check #74 now pins).
+            double[] undoTable;
+            string label3, label2;
+            bool step3 = editStack.Undo(out undoTable, out label3);
+            bool step2 = editStack.Undo(out undoTable, out label2);
             double[] redoTable; string redoLabel;
             bool redone = editStack.Redo(out redoTable, out redoLabel);
-            SelfTest.Check(step3 && undoLabel == "three" && step2 && undoLabel == "two"
+            SelfTest.Check(step3 && label3 == "three" && step2 && label2 == "two"
                 && redone && redoLabel == "two",
                 "arb undo: walks back and forward ('three' -> 'two' -> redo 'two')");
             editStack.Push(new double[] { 9 }, "new");

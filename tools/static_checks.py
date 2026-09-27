@@ -4313,6 +4313,33 @@ def check_separation_sweep_and_r220():
     return problems
 
 
+def check_no_always_false_goldens():
+    """R224b — THE GOLDEN-TWIN BUG CLASS, pinned permanently: inside ONE
+    SelfTest.Check call, the same identifier compared == to two DIFFERENT
+    literals with no || anywhere in the call. The variable cannot hold
+    both values at once, so the condition is ALWAYS FALSE — the shipped
+    bug (a reused out-variable asserted against both 'three' and 'two'
+    after two Undo calls; the third always-false golden in a week, all
+    caught only by ENF's live run). An || accepts alternatives and stays
+    legal."""
+    problems = []
+    st = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                "SelfTestCases.cs")).decode("utf-8-sig")
+    for m in re.finditer(r'SelfTest\.Check\((.*?);\s*\n', st, re.DOTALL):
+        call = m.group(1)
+        if "||" in call:
+            continue   # an OR accepts alternatives - legal
+        seen = {}
+        for c in re.finditer(r'(\w+)\s*==\s*("[^"]*"|-?\d+(?:\.\d+)?)', call):
+            var, lit = c.group(1), c.group(2)
+            if var in seen and seen[var] != lit:
+                problems.append("an always-false golden: '%s' is compared to both %s and %s in one Check"
+                                % (var, seen[var], lit))
+            seen[var] = lit
+    return problems
+
+
+
 def check_r224_editor_completion():
     """R224 — THE EDITOR COMPLETION (the arb editor's seven remaining
     items, one round). Pins: (1) the DRAW-ON-CHART hook (SimpleLineChart
@@ -4834,6 +4861,8 @@ CHECKS = [
     ("R223 — the arb editor goes dual: two channels + per-channel V/div and s/div + table ops + channel arithmetic + SUM/XY + the pair send", check_r223_arb_dual),
 
     ("R224 — the editor completion: draw-on-chart + undo/redo + sessions + stereo import + library + table math + peak markers", check_r224_editor_completion),
+
+    ("no always-false goldens: one variable compared to two different literals in a single Check (R224b)", check_no_always_false_goldens),
 ]
 
 
