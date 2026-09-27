@@ -973,6 +973,94 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(ArbTableOps.DbmInto(2.0, 50.0) - 16.0206) < 0.001,
                 "arb ops: the dBm law (1 V peak -> 10 dBm, 2 V -> +6.02 dB into 50 ohm)");
 
+            // --- R225: THE LOOP-SEAM LAW (ENF: «پیوستگی سیگنال در عمل از
+            //     بین نره — خروجی ملاک عمله») — every golden simulated first
+            //     (mirror_r225.py).
+            var lawExact = new double[1008];
+            for (int i = 0; i < 1008; i++) lawExact[i] = Math.Sin(2.0 * Math.PI * 1000 * i / 48000);
+            var lawFrac = new double[1024];
+            for (int i = 0; i < 1024; i++) lawFrac[i] = Math.Sin(2.0 * Math.PI * 1000 * i / 48000);
+            SelfTest.Check(LoopSeam.IsSeamless(lawExact) && !LoopSeam.IsSeamless(lawFrac),
+                "seam law: 21 EXACT cycles are seamless, 21.333 cycles FAIL (the wrap is 7x every natural step)");
+            var lawPulse = new double[40];
+            for (int i = 0; i < 40; i++) lawPulse[i] = i < 20 ? 0.0 : 5.0;
+            SelfTest.Check(LoopSeam.IsSeamless(lawPulse) && LoopSeam.IsSeamless(new double[] { 2.5, 2.5, 2.5 }),
+                "seam law: an intended pulse table passes (the wrap edge equals the leading edge); DC passes");
+            double ratioFrac = LoopSeam.SeamRatio(lawFrac);
+            SelfTest.Check(ratioFrac > 6.9 && ratioFrac < 7.3,
+                "seam law: the 21.333-cycle ratio is ~7.08 (the number, not just the verdict)");
+
+            // the fold (the fs/N grid)
+            SelfTest.Check(LoopSeam.FoldFrequency(1000, 48000, 1024) == 984.375
+                && LoopSeam.CycleCount(1000, 48000, 1024) == 21
+                && LoopSeam.FoldFrequency(1000, 48000, 1008) == 1000
+                && LoopSeam.FoldFrequency(2000, 48000, 1024) == 2015.625
+                && LoopSeam.FoldFrequency(1000, 48000, 4096) == 996.09375,
+                "seam fold: the fs/N grid quantises to whole cycles (984.375 / exact 1000 @1008 / 2015.625 / 996.09375)");
+            SelfTest.Check(LoopSeam.BestWholeCycleLength(1000, 48000, 1024, 256, 4096) == 1008,
+                "seam length: the nearest whole-cycle length to 1024 is 1008 (21 x 48 - no fold needed)");
+
+            // the folded tone table (seamless by construction)
+            var folded = new double[2];
+            double[] hwTone = LoopSeam.BuildToneTable(new double[] { 1000, 2000 },
+                new double[] { 1, 0.5 }, new double[] { 0, 90 }, 48000, 1024, folded);
+            SelfTest.Check(folded[0] == 984.375 && folded[1] == 2015.625
+                && Math.Abs(hwTone[0] - 0.5) < 1e-12 && LoopSeam.IsSeamless(hwTone),
+                "seam build: the folded two-tone table is seamless by construction (folds reported, value[0] exact)");
+
+            // the snap (autocorr period -> whole cycles)
+            double snapPeriod, snapStrength, snapRho;
+            double[] snappedFrac = LoopSeam.SnapToWholeCycles(lawFrac, out snapPeriod, out snapStrength, out snapRho);
+            SelfTest.Check(snappedFrac != null && snappedFrac.Length == 1008 && snapRho <= 1.05,
+                "seam snap: the 21.333-cycle table snaps to 1008 samples (21 whole cycles), seamless");
+            var sine1000 = new double[1000];
+            for (int i = 0; i < 1000; i++) sine1000[i] = Math.Sin(2.0 * Math.PI * 1000 * i / 48000);
+            double[] snapped1000 = LoopSeam.SnapToWholeCycles(sine1000, out snapPeriod, out snapStrength, out snapRho);
+            SelfTest.Check(snapped1000 != null && snapRho <= 1.05,
+                "seam snap: the 20.833-cycle table snaps seamless (truncate/pad at K x P)");
+            var sine60 = new double[1000];
+            for (int i = 0; i < 1000; i++) sine60[i] = Math.Sin(2.0 * Math.PI * 60 * i / 48000);
+            double[] refused60 = LoopSeam.SnapToWholeCycles(sine60, out snapPeriod, out snapStrength, out snapRho);
+            SelfTest.Check(refused60 == null,
+                "seam snap: fewer than ~2.5 cycles in the table -> the period is unmeasurable -> honest refusal");
+            var dual = new double[1024];
+            for (int i = 0; i < 1024; i++)
+                dual[i] = 0.5 * Math.Sin(2.0 * Math.PI * 3 * i / 1024) + 0.5 * Math.Sin(2.0 * Math.PI * 7 * i / 1024);
+            double[] dualOut = LoopSeam.SnapToWholeCycles(dual, out snapPeriod, out snapStrength, out snapRho);
+            SelfTest.Check(dualOut != null && dualOut.Length == 1024 && snapPeriod == 0 && snapRho <= 1.05,
+                "seam snap: an already-seamless table is a certified no-op (the law first - the dual tone's fundamental never gets measured)");
+            var editorDefault = new double[1024];
+            for (int i = 0; i < 1024; i++)
+                editorDefault[i] = Math.Sin(2.0 * Math.PI * 1000 * i / 48000) * Math.Exp(-3.0 * i / 48000);
+            SelfTest.Check(LoopSeam.SeamRatio(editorDefault) > 6.5,
+                "seam law: the editor's DEFAULT expression table fails (21.333 cycles + the envelope reset - the honest number)");
+            double[] snappedDefault = LoopSeam.SnapToWholeCycles(editorDefault, out snapPeriod, out snapStrength, out snapRho);
+            SelfTest.Check(snappedDefault != null && snappedDefault.Length == 1008 && snapRho <= 1.05,
+                "seam snap: the default-expression table snaps to 1008 (value-continuous; the envelope reset stays as a slope change, documented)");
+
+            // the crossfade (a step becomes a ramp)
+            double[] crossed = LoopSeam.Crossfade(lawPulse, 8);
+            SelfTest.Check(Math.Abs(crossed[39] - 5.0 / 9.0) < 1e-12 && LoopSeam.SeamRatio(crossed) < LoopSeam.SeamRatio(lawPulse),
+                "seam crossfade: the 5V pulse's wrap becomes a ramp (the wrap lands at 5/9 V, the ratio drops)");
+            bool crossRefused = false;
+            try { LoopSeam.Crossfade(lawPulse, 40); }
+            catch (ArgumentOutOfRangeException) { crossRefused = true; }
+            SelfTest.Check(crossRefused, "seam crossfade refuses a window >= the table");
+
+            // the loop resample (the HW ladder path — wrap-aware)
+            double[] resampledUp = LoopSeam.ResampleLoop(lawExact, 2016);
+            double[] resampledDown = LoopSeam.ResampleLoop(lawExact, 1000);
+            double[] resampledBroken = LoopSeam.ResampleLoop(lawFrac, 512);
+            SelfTest.Check(resampledUp.Length == 2016 && LoopSeam.IsSeamless(resampledUp)
+                && resampledDown.Length == 1000 && LoopSeam.IsSeamless(resampledDown)
+                && !LoopSeam.IsSeamless(resampledBroken),
+                "seam resample: the loop maps onto the loop — whole cycles survive ANY ladder length (1008->2016 and ->1000 both seamless, the pitch follows the length); a broken table stays broken (21.333c -> 512)");
+
+            // the CHIRP preset now obeys the law (4 whole cycles)
+            double[] chirpTable = WaveformLibrary.Build("Chirp", 1024);
+            SelfTest.Check(LoopSeam.IsSeamless(chirpTable),
+                "seam law: the Chirp preset loops continuously (4 whole cycles - the 4.5-cycle wrap bug is dead)");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);

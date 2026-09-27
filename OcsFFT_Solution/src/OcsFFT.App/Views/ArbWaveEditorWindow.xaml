@@ -113,6 +113,7 @@
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <GroupBox Grid.Row="0" Header="POINTS — index, value per line (the edited channel)">
@@ -204,6 +205,44 @@
                         <CheckBox x:Name="InvertToggle" Margin="0,6,0,0" Content="Invert (the wave flips, the offset survives)"
                                   Checked="OnChannelParameterChanged" Unchecked="OnChannelParameterChanged"
                                   ToolTip="out = -scale·v + dc — a real AFG's invert: the wave flips, the DC operating point stays." />
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- R225: THE LOOP SEAM — the wrap continuity law (the pin output
+                     is the judge: the step from the last sample back to the first
+                     may not exceed the table's own biggest natural step) -->
+                <GroupBox Grid.Row="3" Header="LOOP SEAM — ρ law (the wrap continuity, per channel)" Margin="0,8,0,0">
+                    <StackPanel>
+                        <TextBlock x:Name="SeamText" FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="A: ρ=— · B: ρ=—"
+                                   ToolTip="ρ = |x[0] − x[N−1]| / max natural step. SEAMLESS ⟺ ρ ≤ 1.05 — the loop wrap continues as naturally as the table itself (no voltage pop, no phantom trigger at the repeat point)." />
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button Content="SNAP" MinWidth="64" Click="OnSeamSnap"
+                                    ToolTip="Snap the edited channel to WHOLE cycles: the period is measured (autocorrelation), the table is cut (or phase-continuously padded) at K whole cycles, then refined against the seam itself. A table that already passes is a certified no-op; nonstationary content is refused honestly — crossfade instead." />
+                            <TextBlock Text="Crossfade:" VerticalAlignment="Center" Margin="10,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="CrossfadeBox" MinWidth="40" Text="16"
+                                     ToolTip="The blend window in samples (the wrap step becomes a ramp of this many samples)." />
+                            <Button Content="Go" MinWidth="38" Margin="4,0,0,0" Click="OnSeamCrossfade"
+                                    ToolTip="Blend the tail into the head over W samples — for content you choose to keep as-is (the 5V→0V pop becomes a ramp)." />
+                        </WrapPanel>
+                        <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Text="HW table:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="HwLengthCombo" MinWidth="80" SelectedIndex="2"
+                                      ToolTip="The hardware lookup ladder (the micro's table size).">
+                                <ComboBoxItem Content="256" />
+                                <ComboBoxItem Content="512" />
+                                <ComboBoxItem Content="1024" />
+                                <ComboBoxItem Content="2048" />
+                                <ComboBoxItem Content="4096" />
+                                <ComboBoxItem Content="8192" />
+                                <ComboBoxItem Content="16384" />
+                            </ComboBox>
+                            <Button Content="Build" MinWidth="52" Margin="4,0,0,0" Click="OnBuildHwTable"
+                                    ToolTip="Build the edited channel at the ladder length: snap to whole cycles, loop-resample to N (the loop maps onto the loop — whole cycles survive ANY length), crossfade only if the law still fails. This is the table the micro plays." />
+                        </WrapPanel>
                     </StackPanel>
                 </GroupBox>
             </Grid>

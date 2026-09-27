@@ -4829,6 +4829,120 @@ def check_no_controls_on_charts():
     return problems
 
 
+
+def check_r225_loop_seam():
+    """R225 — THE LOOP-SEAM LAW (ENF: «پیوستگی سیگنال در عمل از بین نره —
+    خروجی ملاک عمله»). The standard is OURS: a table that loops on the DAC
+    must continue NATURALLY at the wrap. Pins: (1) LoopSeam.cs in Core with
+    the law (SeamRatio / IsSeamless, tolerance 0.05) and the tools
+    (FoldFrequency, CycleCount, BestWholeCycleLength, BuildToneTable,
+    EstimatePeriod, SnapToWholeCycles, Crossfade, ResampleLoop); (2) the
+    snap's honesty: THE LAW FIRST (an already-seamless table is a no-op
+    clone), a null refusal path, and the render path never mutates (the
+    fixes are button-invoked only); (3) the C# goldens (SelfTestCases R225
+    block); (4) the Python twin mirror_r225.py; (5) the Chirp preset fixed
+    to whole cycles (t+3*t^2, the 3.5 half-cycle wrap dead); (6) the
+    editor panel (SeamText live readout + SNAP + crossfade + the HW ladder
+    256..16384 wired); (7) the Signal Lab arb readout carries the seam
+    verdict."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    core = read_text(os.path.join(sig, "LoopSeam.cs")).decode("utf-8-sig")
+
+    # (1) the law + the tools
+    for token in ("RatioTolerance = 0.05", "public static double SeamRatio",
+                  "public static bool IsSeamless", "public static double FoldFrequency",
+                  "public static int CycleCount", "public static int BestWholeCycleLength",
+                  "public static double[] BuildToneTable", "public static double EstimatePeriod",
+                  "public static double[] SnapToWholeCycles", "public static double[] Crossfade",
+                  "public static double[] ResampleLoop"):
+        if token not in core:
+            problems.append("LoopSeam must expose '" + token + "'")
+    # the law itself, verbatim
+    if "Math.Abs(table[0] - table[table.Length - 1]) / maxStep" not in core:
+        problems.append("the law must be rho = |x[0]-x[N-1]| / max natural step")
+
+    # (2) the snap's honesty
+    if "if (IsSeamless(table))" not in core:
+        problems.append("SnapToWholeCycles must check the law first (an already-seamless table is a no-op clone)")
+    if "return null;" not in core:
+        problems.append("SnapToWholeCycles needs the honest null refusal")
+    if "0.75" not in core or "bestLag <= 4" not in core:
+        problems.append("the period estimate needs the strength gate (0.75) and the unmeasurable floor (bestLag <= 4)")
+
+    editor_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                       "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    # the render path never mutates: UpdateSeamText only reads
+    m = re.search(r"private void UpdateSeamText\(\)(.*?)\n        }", editor_cs, re.S)
+    if not m:
+        problems.append("the editor must have UpdateSeamText (the live seam panel)")
+    elif ("SnapToWholeCycles" in m.group(1) or "Crossfade" in m.group(1)):
+        problems.append("UpdateSeamText must only READ the law (no snap/crossfade inside the render path)")
+    for handler in ("OnSeamSnap", "OnSeamCrossfade", "OnBuildHwTable"):
+        if ("private void " + handler + "(") not in editor_cs:
+            problems.append("the editor must wire '" + handler + "'")
+    if "UpdateSeamText();" not in editor_cs:
+        problems.append("RenderAll must refresh the seam panel")
+    if "seam ρ=" not in editor_cs:
+        problems.append("the channel readout must carry the live seam verdict")
+
+    # (3) the C# goldens
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    for token in ("seam law: 21 EXACT cycles are seamless",
+                  "seam law: the 21.333-cycle ratio is ~7.08",
+                  "seam fold: the fs/N grid",
+                  "seam length: the nearest whole-cycle length to 1024 is 1008",
+                  "seam build: the folded two-tone table is seamless by construction",
+                  "seam snap: the 21.333-cycle table snaps to 1008",
+                  "seam snap: fewer than ~2.5 cycles in the table",
+                  "seam snap: an already-seamless table is a certified no-op",
+                  "seam law: the editor's DEFAULT expression table fails",
+                  "seam crossfade: the 5V pulse's wrap becomes a ramp",
+                  "seam resample: the loop maps onto the loop",
+                  "seam law: the Chirp preset loops continuously"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+
+    # (4) the Python twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r225.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r225.py must exist (the R220a law: the mirror before the trust)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def seam_ratio", "def fold_frequency", "def snap_to_whole_cycles",
+                      "def crossfade", "def resample_loop", "def is_seamless",
+                      "TOLERANCE = 0.05"):
+            if token not in mirror:
+                problems.append("mirror_r225 must twin '" + token + "'")
+
+    # (5) the Chirp fix
+    lib = read_text(os.path.join(sig, "WaveformLibrary.cs")).decode("utf-8-sig")
+    if 'return "sin(2*pi*(t+3*t^2))";' not in lib:
+        problems.append("the Chirp preset must be sin(2*pi*(t+3*t^2)) — exactly 4 whole cycles")
+    if "t+3.5*t^2" in lib:
+        problems.append("the 3.5 half-cycle Chirp wrap must be gone from WaveformLibrary")
+
+    # (6) the editor panel
+    editor_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                         "ArbWaveEditorWindow.xaml")).decode("utf-8-sig")
+    for token in ('x:Name="SeamText"', 'Click="OnSeamSnap"', 'Click="OnSeamCrossfade"',
+                  'Click="OnBuildHwTable"', 'x:Name="HwLengthCombo"',
+                  'x:Name="CrossfadeBox"'):
+        if token not in editor_xaml:
+            problems.append("the editor XAML must carry " + token)
+    for rung in ("256", "512", "1024", "2048", "4096"):
+        if ('Content="' + rung + '"') not in editor_xaml:
+            problems.append("the HW ladder must offer " + rung + " points")
+
+    # (7) the Signal Lab arb readout
+    lab = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+    if "LoopSeam.SeamRatio" not in lab or "seam ρ=" not in lab:
+        problems.append("the Signal Lab's arb readout must carry the live seam verdict")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -4901,6 +5015,7 @@ CHECKS = [
     ("channel-B full parity + themed view pair + digital options + output assignment (R219)", check_channel_b_parity_and_r219),
     ("the section separation + the digital section's own play + the full sweep + the perf pass (R220)", check_separation_sweep_and_r220),
     ("no control elements on the charts — the transport bar + the collapsible zoom toolbar (R221)", check_no_controls_on_charts),
+    ("R225 loop seam (the rho law)", check_r225_loop_seam),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

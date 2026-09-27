@@ -2199,7 +2199,18 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateArbCount()
         {
             if (ArbCountText == null) return;
-            ArbCountText.Text = ParseTable(ArbTableBox == null ? "" : ArbTableBox.Text).Length + " samples in table";
+            double[] table = ParseTable(ArbTableBox == null ? "" : ArbTableBox.Text);
+            // R225: the loop-seam law on the OUTPUT table — the wrap step may
+            // not exceed the table's own biggest natural step (ρ ≤ 1.05)
+            string seam = "";
+            if (table.Length >= 2)
+            {
+                double rho = LoopSeam.SeamRatio(table);
+                seam = " · seam ρ=" + (double.IsInfinity(rho) ? "∞"
+                        : rho.ToString("0.###", CultureInfo.InvariantCulture))
+                    + (LoopSeam.IsSeamless(table) ? " ✓" : " ✗");
+            }
+            ArbCountText.Text = table.Length + " samples in table" + seam;
         }
 
         private void OnAddTone(object sender, RoutedEventArgs e)

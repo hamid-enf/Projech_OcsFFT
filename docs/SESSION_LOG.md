@@ -3748,6 +3748,27 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.350 — 2026-09-27 — "the loop-seam law — ours"
+
+**ENF:** «پیوستگی سیگنال در عمل از بین نره — خروجی ملاک عمله، نمایش مهم نیست» — the loop seam must be solved ROOT-AND-STANDARD (our own standard), the judge is the micro's pin output, the HW table is 256/512/1024/4096 points, both the demo and the practical path. R224's run is still pending on his machine (expected 2477/0).
+
+**The law hunt (four dead ends, all documented):** v1 raw ΔV (≤0.1% Vpp) false-FAILED an exact-cycle sine (its wrap step is a natural step) and false-PASSED nothing important; v2 slope-mismatch died on second-difference noise (h³); zero-crossing snap drops the fractional cycle; stretch-resample cannot change the cycle count; autocorr without the first-local-peak walk-back grabs a harmonic multiple. The survivor: **ρ = |x[0] − x[N−1]| / max natural step, SEAMLESS ⟺ ρ ≤ 1.05** — scale-free, shape-honest (an intended pulse passes: its wrap IS its leading edge), value-continuity v1 (a slope kink without a value step passes, documented).
+
+**The snap, simulated to death before any C#:** decimated autocorr (≤8192) → first strong local peak (r ≥ 0.9·best) → parabolic sub-sample refine → strength <0.75 REFUSES; K = round(N/P); truncate or PHASE-CONTINUOUSLY pad at K·P (the padding reads the table's own earlier phase — for a stationary tone it is the exact continuation); then P refined against the seam itself (±20×0.05%) when the first cut still fails. **THE LAW FIRST** rule came from a design review: a 3+7-cycle dual tone is seamless but its fundamental (the whole table) is unmeasurable within the lag range — so the snap checks the law BEFORE measuring (a passing table is a certified no-op), and the honest refusals are the <2.5-cycle table (60 Hz @1000: the fundamental sits beyond m/2) and nonstationary content.
+
+**The mirror's own catch (before any C#):** my resample "honesty pin" expected 1008→1000 to BREAK the seam — wrong: the loop resample maps the closed curve onto itself, so the CYCLE COUNT is preserved (21 whole cycles stay 21 at any ladder length). That discovery made the HW path trivial: snap → ladder → seamless at any N. mirror_r225 **15/15**.
+
+**The shipped round:** `Core/Signals/LoopSeam.cs` (SeamRatio, IsSeamless, FoldFrequency, CycleCount, BestWholeCycleLength, BuildToneTable, EstimatePeriod, SnapToWholeCycles, Crossfade, ResampleLoop — all pure, all loud); the editor's **LOOP SEAM** panel (live per-channel verdict + SNAP + crossfade w + the HW ladder build with the story in the hint, all undoable, the render path never mutates); the same verdict appended to every editor channel readout AND the Signal Lab's Arbitrary readout; the Chirp preset's half-cycle wrap bug killed (`t+3*t^2`, exactly 4 cycles). +16 goldens (all mirror-pinned numbers: 984.375, 1008, ρ=7.078, 6.640→0.939, 5/9 V, the dual no-op, the 60 Hz refusal, the resample cycle-preservation).
+
+**The probe round found two of mine:** the edit tool stripped BOMs on all five touched files (the standing BOM=RESTORE audit caught it — now the scripted audit runs as the last pre-battery step by habit) and check #75's first draft used a `TOOLS` variable that does not exist (ROOT) and a "seam snap:" token where the golden says "seam law:" — both fixed before the battery. Sabotage probe both directions: tolerance 0.05→0.5 → #75 FAIL; restored → **75/75**.
+
+**Battery:** mirror_r225 **15/15** · mirror_r224 17/17 (regression) · static **75/75** · struct 269 (+1: LoopSeam.cs) · +16 checks → expected master **2493/0** (2477 + 16). Manual card rows 70-77.
+
+**Next session should**
+1. ENF's machine: the R224 run (2477/0) + the R225 run (2493/0) + the card rows 48-77 — one review pack, two rounds.
+
+---
+
 ## Session 3.348 — 2026-09-27 — "the arb editor grows its second channel"
 
 **ENF:** تکمیل بخش قبلی تأیید؛ «وارد فاز بعدی می‌شیم، پنجره ARB Waveform Editor ... دو تا سیگنال رو ساپورت بکنه ... همون time division و world division و سایر optionها ... دو تا channel رو ساپورت بکنه و امکانات لازمه ... خلاقیت خودت رو هم به خرج بده» — a comprehensive overhaul, one round.

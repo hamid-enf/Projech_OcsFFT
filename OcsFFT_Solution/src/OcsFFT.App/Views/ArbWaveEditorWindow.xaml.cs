@@ -741,6 +741,163 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
+        // R225: THE LOOP SEAM — the wrap continuity law
+        // (ρ = |x[0] − x[N−1]| / max natural step; SEAMLESS ⟺ ρ ≤ 1.05)
+        // ==================================================================
+        private static string FormatRho(double rho)
+        {
+            return double.IsInfinity(rho) ? "∞" : rho.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>One channel's seam story for the panel.</summary>
+        private string DescribeSeam(ChannelState ch)
+        {
+            double[] effective = Effective(ch);
+            if (effective == null) return "no table yet";
+            double rho = LoopSeam.SeamRatio(effective);
+            return "ρ=" + FormatRho(rho) + (LoopSeam.IsSeamless(effective)
+                ? " ✓ seamless (N=" + effective.Length.ToString("N0", CultureInfo.InvariantCulture) + ")"
+                : " ✗ FAILS — SNAP or crossfade");
+        }
+
+        private void UpdateSeamText()
+        {
+            if (SeamText == null) return;   // during InitializeComponent
+            SeamText.Text = "A: " + DescribeSeam(_chA) + "\nB: " + DescribeSeam(_chB);
+        }
+
+        private void OnSeamSnap(object sender, RoutedEventArgs e)
+        {
+            if (NoTable()) return;
+            double[] table = Active.Table;
+            if (table.Length < 16)
+            {
+                HintText.Text = "Seam snap: the table needs at least 16 samples.";
+                return;
+            }
+            double rhoBefore = LoopSeam.SeamRatio(table);
+            if (LoopSeam.IsSeamless(table))
+            {
+                HintText.Text = "Channel " + (_editingB ? "B" : "A") + " already passes the seam law (ρ="
+                    + FormatRho(rhoBefore) + ") — nothing to fix.";
+                return;
+            }
+            double period, strength, rhoAfter;
+            double[] snapped = LoopSeam.SnapToWholeCycles(table, out period, out strength, out rhoAfter);
+            if (snapped == null)
+            {
+                HintText.Text = "Seam snap REFUSED for channel " + (_editingB ? "B" : "A")
+                    + (strength <= 0
+                        ? " — the period is not measurable (fewer than ~2.5 cycles in the table; record a longer table)"
+                        : " — the content is not stationary enough (strength "
+                            + strength.ToString("0.00", CultureInfo.InvariantCulture) + " < 0.75)")
+                    + ". Crossfade instead: the wrap step becomes a ramp.";
+                return;
+            }
+            int oldLength = table.Length;
+            PushUndo("seam snap");
+            Active.Table = snapped;
+            Active.LengthText = snapped.Length.ToString(CultureInfo.InvariantCulture);
+            Active.SourceNote = Active.SourceNote + " · seam-snapped " + oldLength + "→" + snapped.Length
+                + " (ρ " + FormatRho(rhoBefore) + "→" + FormatRho(rhoAfter) + ")";
+            RenderAll();
+            HintText.Text = "Snapped channel " + (_editingB ? "B" : "A") + " to whole cycles: "
+                + oldLength.ToString("N0", CultureInfo.InvariantCulture) + "→"
+                + snapped.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples, ρ " + FormatRho(rhoBefore) + " → " + FormatRho(rhoAfter)
+                + (LoopSeam.IsSeamless(snapped) ? " ✓ seamless — the wrap now continues naturally." : " (still failing — crossfade).");
+        }
+
+        private void OnSeamCrossfade(object sender, RoutedEventArgs e)
+        {
+            if (NoTable()) return;
+            int window;
+            if (!TryParseInt(CrossfadeBox.Text, out window))
+            {
+                HintText.Text = "Crossfade: the window must be a whole number of samples.";
+                return;
+            }
+            if (window < 1 || window >= Active.Table.Length)
+            {
+                HintText.Text = "Crossfade: the window must be 1.." + (Active.Table.Length - 1)
+                    + " samples (the table has " + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture) + ").";
+                return;
+            }
+            double rhoBefore = LoopSeam.SeamRatio(Active.Table);
+            PushUndo("seam crossfade " + window);
+            Active.Table = LoopSeam.Crossfade(Active.Table, window);
+            double rhoAfter = LoopSeam.SeamRatio(Active.Table);
+            Active.SourceNote = Active.SourceNote + " · crossfaded w=" + window
+                + " (ρ " + FormatRho(rhoBefore) + "→" + FormatRho(rhoAfter) + ")";
+            RenderAll();
+            HintText.Text = "Crossfaded channel " + (_editingB ? "B" : "A") + " over " + window
+                + " samples: ρ " + FormatRho(rhoBefore) + " → " + FormatRho(rhoAfter)
+                + (LoopSeam.IsSeamless(Active.Table) ? " ✓ seamless." : " — still failing (try a longer window or SNAP).");
+        }
+
+        private void OnBuildHwTable(object sender, RoutedEventArgs e)
+        {
+            if (NoTable()) return;
+            ComboBoxItem item = HwLengthCombo.SelectedItem as ComboBoxItem;
+            int target;
+            if (item == null || !TryParseInt(item.Content.ToString(), out target))
+            {
+                HintText.Text = "HW table: pick a ladder length first.";
+                return;
+            }
+            double[] table = Active.Table;
+            if (table.Length < 16)
+            {
+                HintText.Text = "HW table: the source needs at least 16 samples.";
+                return;
+            }
+            // 1) the law first: a seamless table goes straight to the ladder
+            // 2) a failing table tries the snap (whole cycles); a refusal
+            //    keeps the content and takes the crossfade path
+            // 3) the loop resample maps the loop onto the loop — whole
+            //    cycles survive ANY ladder length
+            // 4) if the law still fails at the ladder: crossfade, reported
+            string story = "";
+            double[] basis = table;
+            if (!LoopSeam.IsSeamless(basis))
+            {
+                double period, strength, rhoAfter;
+                double[] snapped = LoopSeam.SnapToWholeCycles(basis, out period, out strength, out rhoAfter);
+                if (snapped != null)
+                {
+                    basis = snapped;
+                    story = "snapped to " + snapped.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " smp (ρ→" + FormatRho(rhoAfter) + "), ";
+                }
+                else
+                {
+                    story = "snap refused (content not stationary), ";
+                }
+            }
+            double[] hw = LoopSeam.ResampleLoop(basis, target);
+            if (!LoopSeam.IsSeamless(hw))
+            {
+                int window = Math.Min(64, Math.Max(8, target / 32));
+                hw = LoopSeam.Crossfade(hw, window);
+                story += "crossfaded w=" + window + ", ";
+            }
+            double rhoFinal = LoopSeam.SeamRatio(hw);
+            PushUndo("HW table " + target);
+            Active.Table = hw;
+            Active.LengthText = target.ToString(CultureInfo.InvariantCulture);
+            Active.SourceNote = Active.SourceNote + " · HW " + target + " (ρ " + FormatRho(rhoFinal) + ")";
+            RenderAll();
+            HintText.Text = "HW table built for channel " + (_editingB ? "B" : "A") + ": " + story
+                + table.Length.ToString("N0", CultureInfo.InvariantCulture) + "→"
+                + target.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples, ρ=" + FormatRho(rhoFinal)
+                + (LoopSeam.IsSeamless(hw) ? " ✓ seamless — this is what the micro's pin plays."
+                    : " ✗ STILL FAILING — the content fights the ladder; record it longer or crossfade by hand.")
+                + " The loop duration is now " + target.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples (the pitch follows the length).";
+        }
+
+        // ==================================================================
         // Copy / swap / track (the pair tools)
         // ==================================================================
         private void OnCopyToB(object sender, RoutedEventArgs e) { CopyChannel(_chA, _chB, "A→B"); }
@@ -879,6 +1036,7 @@ namespace Enf.OcsFFT.App.Views
             RenderChannel(_chB, ChartB, ReadoutBText, "B", BvDivCombo, BsDivCombo);
             RenderSum();
             RenderXy();
+            UpdateSeamText();
         }
 
         private void RenderChannel(ChannelState ch, SimpleLineChart chart, TextBlock readout,
@@ -931,6 +1089,9 @@ namespace Enf.OcsFFT.App.Views
                 + " · " + ArbTableOps.DbmInto(peak, 50).ToString("0.##", CultureInfo.InvariantCulture) + " dBm@50Ω"
                 + (peak > 10 ? " · OVER ±10 V" : "")
                 + (ch.Invert ? " · inverted" : "");
+            // R225: the seam verdict on the OUTPUT table (the pin is the judge)
+            double seamRho = LoopSeam.SeamRatio(effective);
+            readout.Text += " · seam ρ=" + FormatRho(seamRho) + (LoopSeam.IsSeamless(effective) ? " ✓" : " ✗");
         }
 
         private void RenderSum()

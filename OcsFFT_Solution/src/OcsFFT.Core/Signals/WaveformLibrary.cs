@@ -80,8 +80,12 @@ namespace Enf.OcsFFT.Core.Signals
                 case "Dual Tone":
                     return "0.5*sin(2*pi*3*t)+0.5*sin(2*pi*7*t)";
                 case "Chirp":
-                    // linear chirp 1->8 cycles per period, phase-continuous
-                    return "sin(2*pi*(t+3.5*t^2))";
+                    // R225: a linear chirp over exactly 4 whole cycles
+                    // (1 -> 7 cycles/period) — the 3.5 coefficient ended the
+                    // period at 4.5 cycles, a half-cycle DISCONTINUITY at
+                    // every loop wrap. 3 lands the wrap on the same phase
+                    // it started (the loop-seam law, mirror_r225).
+                    return "sin(2*pi*(t+3*t^2))";
                 case "Pulse Train":
                     // 50 Hz bursts at a 5 Hz rate, 20% duty
                     return "sin(2*pi*50*t)*(1-min(floor((5*t-floor(5*t))*5),1))";
