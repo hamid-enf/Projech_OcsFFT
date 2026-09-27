@@ -23,6 +23,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Core.Signals;
@@ -119,6 +120,12 @@ namespace Enf.OcsFFT.App.Views
         // instead of allocating per tick — AppendStream copies what it
         // takes, so nothing downstream holds the reference.
         private double[] _sumScratch;
+
+        // SL-2 (R216, ENF's explicit want): the speaker audition — the
+        // engine owns every drop of math (mirror-pinned); WaveOutSpeaker
+        // is the thin winmm pump. Null = chart-only play.
+        private SpeakerEngine _speakerEngine;
+        private WaveOutSpeaker _speaker;
 
         // R215 (ENF: "play for a duration"): the TIMED run state. The
         // duration is SIGNAL time — samples = duration x fs — and the last
@@ -1062,6 +1069,60 @@ namespace Enf.OcsFFT.App.Views
                         " = " + Format.Points((int)Math.Min(int.MaxValue, timedSamples)) +
                         " samples." : "");
 
+                // SL-2 (R216): the speaker audition — per ENF's tick, AO1
+                // routes LEFT and AO2 routes RIGHT; one live level. A bad
+                // level or an over-cap source rate refuses the PLAY loudly
+                // (the house rule); a failed device open is SOFT (the chart
+                // keeps playing, only the sound is gone).
+                _speakerEngine = null;
+                _speaker = null;
+                bool routeA = SpeakerACheck.IsChecked == true;
+                bool routeB = SpeakerBCheck.IsChecked == true;
+                if (routeA || routeB)
+                {
+                    double levelPercent;
+                    if (!double.TryParse(SpeakerLevelBox.Text, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out levelPercent)
+                        || levelPercent < 0 || levelPercent > 400)
+                    {
+                        MessageBox.Show(this,
+                            "The speaker level must be a number in 0..400 %.",
+                            "Speaker playback", MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        return;
+                    }
+                    try
+                    {
+                        _speakerEngine = new SpeakerEngine(
+                            recipe.SampleRateHz, routeA, routeB,
+                            levelPercent / 100.0, SpeakerEngine.DeviceRateHz * 2);
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, ex.Message, "Speaker playback",
+                            MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    _speaker = new WaveOutSpeaker(_speakerEngine);
+                    if (!_speaker.IsOpen)
+                    {
+                        SpeakerStatus.Text = _speaker.OpenError;
+                        _speaker.Dispose();
+                        _speaker = null;
+                        _speakerEngine = null;
+                    }
+                    else
+                    {
+                        SpeakerStatus.Text = "speaker streaming - " +
+                            (routeA ? "AO1→left " : "") +
+                            (routeB ? "AO2→right " : "") +
+                            "@ " + Format.Points(recipe.SampleRateHz) + " S/s" +
+                            (recipe.SampleRateHz != SpeakerEngine.DeviceRateHz
+                                ? " (resampled to " + Format.Points(SpeakerEngine.DeviceRateHz) + " S/s)"
+                                : "") + ".";
+                    }
+                }
+
                 _previewShows = null;
                 PreviewChart.ClearMarkers();
                 PreviewChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
@@ -1105,6 +1166,7 @@ namespace Enf.OcsFFT.App.Views
                 // R165 (G9): the coherent pair streams BOTH channels
                 // (line 0 = A, line 1 = B, line 2 = the sum when enabled).
                 double[][] both = _playPair.GeneratePair(pointsPerTick);
+                if (_speakerEngine != null) _speakerEngine.WriteChunk(both[0], both[1]);
                 PreviewChart.AppendStream(0, both[0], _playPair.SampleRateHz);
                 PreviewChart.AppendStream(1, both[1], _playPair.SampleRateHz);
                 ShowChannelLegend(true, true, _playPairSum);
@@ -1158,6 +1220,7 @@ namespace Enf.OcsFFT.App.Views
                 StopPlay();
                 return;
             }
+            if (_speakerEngine != null) _speakerEngine.WriteChunk(chunk, null);
             PreviewChart.AppendStream(0, chunk, _playSource.SampleRateHz);
             ShowChannelLegend(true, false, false);
             if (_timedActive)
@@ -1201,6 +1264,26 @@ namespace Enf.OcsFFT.App.Views
                 RackStatus.Text = "rack stopped - the LEDs show the configured levels.";
             }
             UpdateRackLedsIdle();   // R214: idle = the configured level
+
+            // SL-2: stop the audition and account for it honestly (the
+            // underrun/overrun counters are facts, not decorations)
+            if (_speakerEngine != null)
+            {
+                long played = _speakerEngine.FramesPlayed;
+                long underruns = _speakerEngine.Underruns;
+                long overruns = _speakerEngine.Overruns;
+                if (_speaker != null) _speaker.Dispose();
+                _speaker = null;
+                _speakerEngine = null;
+                if (SpeakerStatus != null)
+                {
+                    SpeakerStatus.Text = "speaker stopped - " +
+                        Format.Points((int)Math.Min(int.MaxValue, played)) +
+                        " frames played" +
+                        (underruns > 0 ? " · " + underruns + " underruns" : "") +
+                        (overruns > 0 ? " · " + overruns + " overruns" : "") + ".";
+                }
+            }
             PlayButton.Content = "Play";
             LoadPlayButton.Content = "Play as AWG";
             PreviewChart.EndStream();
@@ -2071,6 +2154,21 @@ namespace Enf.OcsFFT.App.Views
             }
             error = null;
             return true;
+        }
+
+        /// <summary>SL-2: the live speaker level — a mid-play edit lands
+        /// on the next chunk (the engine applies it at WRITE time). A
+        /// non-numeric box is ignored here; Play validates it loudly.</summary>
+        private void OnSpeakerLevelChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_speakerEngine == null) return;
+            double percent;
+            if (double.TryParse(SpeakerLevelBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out percent)
+                && percent >= 0 && percent <= 400)
+            {
+                _speakerEngine.Level = percent / 100.0;
+            }
         }
 
         /// <summary>R215 (ENF: "a V/div selector — shrink/grow the amplitude

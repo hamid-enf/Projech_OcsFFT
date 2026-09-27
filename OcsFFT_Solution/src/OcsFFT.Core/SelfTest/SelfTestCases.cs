@@ -27293,4 +27293,242 @@ steps:
             }
         }
     }
+
+    // ------------------------------------------------------------------
+    // SL-2 (R216): THE SPEAKER PLAYBACK ENGINE — the mirror's 17 pins,
+    // ported (tools/mirrors/mirror_r216.py ran 17/17 BEFORE this class
+    // existed). The engine is PURE (winmm is WaveOutSpeaker's business,
+    // never the suite's — LAW-T: no test touches the audio hardware).
+    // ------------------------------------------------------------------
+    internal static class SpeakerPlaybackTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Speaker playback (R216/SL-2)");
+
+            // full-scale mapping + AO1 -> LEFT
+            var engine = new SpeakerEngine(48000, true, false, 1.0, 48000);
+            engine.WriteChunk(new double[] { 10.0, -10.0 }, null);
+            short[] buf = new short[4];
+            engine.ReadInterleaved(buf, 2);
+            SelfTest.Check(buf[0] == 32767 && buf[2] == -32767,
+                "full-scale: +10 V -> +32767, -10 V -> -32767");
+            SelfTest.Check(buf[1] == 0 && buf[3] == 0,
+                "AO1 routes LEFT, the right channel stays silent");
+
+            // AO2 -> RIGHT
+            engine = new SpeakerEngine(48000, false, true, 1.0, 48000);
+            engine.WriteChunk(null, new double[] { 10.0, -10.0 });
+            engine.ReadInterleaved(buf, 2);
+            SelfTest.Check(buf[0] == 0 && buf[2] == 0 && buf[1] == 32767,
+                "AO2 routes RIGHT, the left channel stays silent");
+
+            // level 50 % halves the RMS
+            engine = new SpeakerEngine(48000, true, false, 0.5, 48000);
+            engine.WriteChunk(Sine(1000, 48000, 480, 1.0), null);
+            short[] wave = new short[480 * 2];
+            engine.ReadInterleaved(wave, 480);
+            double want = 0.5 * (1.0 / SpeakerEngine.FullScaleVolts) * 0.7071;
+            double got = Rms(wave, 0, 480);
+            SelfTest.Check(Math.Abs(got - want) < 0.01 * 0.7071,
+                "level 50 % halves the RMS");
+
+            // clamp at full scale (no wrap)
+            engine = new SpeakerEngine(48000, true, false, 1.0, 48000);
+            engine.WriteChunk(new double[] { 15.0, -15.0 }, null);
+            engine.ReadInterleaved(buf, 2);
+            SelfTest.Check(buf[0] == 32767 && buf[2] == -32767,
+                "clamp at full scale (+15/-15 V never wraps)");
+
+            // dual routing: L = +0.5 FS, R = -0.5 FS
+            engine = new SpeakerEngine(48000, true, true, 1.0, 48000);
+            engine.WriteChunk(new double[] { 5.0, 5.0 }, new double[] { -5.0, -5.0 });
+            engine.ReadInterleaved(buf, 2);
+            SelfTest.Check(Math.Abs(buf[0] - 16384) <= 1 && Math.Abs(buf[3] + 16384) <= 1,
+                "dual: L carries AO1, R carries AO2 (half scale each)");
+
+            // passthrough length
+            engine = new SpeakerEngine(48000, true, false, 1.0, 48000);
+            engine.WriteChunk(Sine(1000, 48000, 480, 1.0), null);
+            SelfTest.Check(engine.FramesWritten == 480,
+                "passthrough: 480 samples -> 480 frames");
+
+            // upsample 24 k -> 48 k: length doubles, RMS held
+            engine = new SpeakerEngine(24000, true, false, 1.0, 48000);
+            engine.WriteChunk(Sine(1000, 24000, 240, 1.0), null);
+            wave = new short[480 * 2];
+            int got479 = engine.ReadInterleaved(wave, 480);
+            want = 0.7071 / SpeakerEngine.FullScaleVolts;
+            SelfTest.Check(got479 == 479 && Math.Abs(Rms(wave, 0, 479) - want) < 0.02 / 10.0,
+                "upsample 2x: 240 -> 479 frames + one zero fill, RMS held");
+
+            // downsample 96 k -> 48 k after Flush: exact length, in-band held
+            engine = new SpeakerEngine(96000, true, false, 1.0, 48000);
+            engine.WriteChunk(Sine(3000, 96000, 960, 1.0), null);
+            engine.Flush();
+            wave = new short[480 * 2];
+            int got480 = engine.ReadInterleaved(wave, 480);
+            SelfTest.Check(got480 == 480 && Math.Abs(Rms(wave, 0, 480) - want) < 0.02 / 10.0,
+                "downsample 2x: 960 -> 480 frames, in-band RMS held");
+
+            // the anti-alias: 30 kHz at 96 kS/s must die >= 40 dB
+            engine = new SpeakerEngine(96000, true, false, 1.0, 48000);
+            engine.WriteChunk(Sine(30000, 96000, 4800, 1.0), null);
+            engine.Flush();
+            wave = new short[2400 * 2];
+            engine.ReadInterleaved(wave, 2400);
+            double hot = Rms(wave, 200, 2000);
+            double db = 20.0 * Math.Log10(Math.Max(hot, 1e-12) / want);
+            SelfTest.Check(db < -40.0,
+                "anti-alias FIR: 30 kHz at 96 kS/s attenuated >= 40 dB");
+
+            // underrun: zero tail, one count
+            engine = new SpeakerEngine(48000, true, false, 1.0, 48000);
+            engine.WriteChunk(new double[100], null);
+            short[] big = new short[300 * 2];
+            engine.ReadInterleaved(big, 300);
+            bool tailZero = true;
+            for (int i = 200; i < 300; i++)
+            {
+                if (big[2 * i] != 0 || big[2 * i + 1] != 0) { tailZero = false; break; }
+            }
+            SelfTest.Check(engine.Underruns == 1 && tailZero,
+                "underrun: zero-filled tail, one honest count");
+
+            // refusals
+            bool refuses =
+                Throws(delegate { new SpeakerEngine(0, true, false, 1.0, 48000); }) &&
+                throwsRate() &&
+                Throws(delegate { new SpeakerEngine(48000, true, false, -0.1, 48000); }) &&
+                Throws(delegate { new SpeakerEngine(48000, true, false, 4.1, 48000); }) &&
+                Throws(delegate
+                {
+                    var e2 = new SpeakerEngine(48000, true, true, 1.0, 48000);
+                    e2.WriteChunk(null, null);
+                });
+            SelfTest.Check(refuses,
+                "refusals: fs<=0, fs>384 k, level<0, level>4, empty write");
+
+            // overrun: drop-oldest, newest survives
+            engine = new SpeakerEngine(48000, true, false, 1.0, 100);
+            double[] ramp = new double[150];
+            for (int i = 0; i < 150; i++) ramp[i] = i / 15.0;
+            engine.WriteChunk(ramp, null);
+            short[] over = new short[100 * 2];
+            engine.ReadInterleaved(over, 100);
+            double headWant = 50.0 / 15.0 / SpeakerEngine.FullScaleVolts * 32767.0;
+            double tailWant = 149.0 / 15.0 / SpeakerEngine.FullScaleVolts * 32767.0;
+            SelfTest.Check(engine.Overruns == 50
+                && Math.Abs(over[0] - headWant) <= 1
+                && Math.Abs(over[2 * 99] - tailWant) <= 1,
+                "overrun: drop-oldest 50, the newest survives");
+
+            // reset clears everything
+            engine = new SpeakerEngine(48000, true, false, 1.0, 48000);
+            engine.WriteChunk(new double[10], null);
+            engine.Reset();
+            SelfTest.Check(engine.FramesWritten == 0 && engine.FramesPlayed == 0
+                && engine.Underruns == 0 && engine.Overruns == 0,
+                "reset: rings and counters clear");
+
+            // live level: a mid-stream change applies to subsequent writes
+            engine = new SpeakerEngine(48000, true, false, 1.0, 48000);
+            engine.WriteChunk(Five(10), null);
+            engine.Level = 0.5;
+            engine.WriteChunk(Five(10), null);
+            short[] both = new short[20 * 2];
+            engine.ReadInterleaved(both, 20);
+            SelfTest.Check(Math.Abs(both[0] - 16384) <= 1
+                && Math.Abs(both[2 * 15] - 8192) <= 1,
+                "live level: the change lands on subsequent writes");
+
+            // routed-but-absent channel = honest silence
+            engine = new SpeakerEngine(48000, true, true, 1.0, 48000);
+            double[] tens = new double[10];
+            for (int i = 0; i < 10; i++) tens[i] = 10.0;
+            engine.WriteChunk(tens, null);
+            short[] dual = new short[10 * 2];
+            engine.ReadInterleaved(dual, 10);
+            bool leftFull = true, rightZero = true;
+            for (int i = 0; i < 10; i++)
+            {
+                if (dual[2 * i] == 0) leftFull = false;
+                if (dual[2 * i + 1] != 0) rightZero = false;
+            }
+            SelfTest.Check(leftFull && rightZero,
+                "routed-but-absent channel is honest silence");
+
+            // the cap message says the limit (a zero-value quiet tick on the
+            // level would pass 0-underrun silently; the message must not)
+            SelfTest.Check(speakerCapMessage().IndexOf("384") >= 0,
+                "the cap refusal names the 384 kS/s limit");
+        }
+
+        private static bool throwsRate()
+        {
+            try
+            {
+                new SpeakerEngine(480001, true, false, 1.0, 48000);
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                return true;
+            }
+        }
+
+        private static string speakerCapMessage()
+        {
+            try
+            {
+                new SpeakerEngine(480001, true, false, 1.0, 48000);
+                return "";
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message;
+            }
+        }
+
+        private static bool Throws(Action action)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                return true;
+            }
+        }
+
+        private static double[] Five(double volts)
+        {
+            var x = new double[10];
+            for (int i = 0; i < x.Length; i++) x[i] = volts / 2.0;
+            return x;
+        }
+
+        private static double[] Sine(double freqHz, double fs, int count, double amp)
+        {
+            var x = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                x[i] = amp * Math.Sin(2.0 * Math.PI * freqHz * i / fs);
+            }
+            return x;
+        }
+
+        private static double Rms(short[] interleaved, int from, int count)
+        {
+            double acc = 0;
+            for (int i = from; i < from + count; i++)
+            {
+                double v = interleaved[2 * i] / 32767.0;
+                acc += v * v;
+            }
+            return Math.Sqrt(acc / count);
+        }
+    }
 }

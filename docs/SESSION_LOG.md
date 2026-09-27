@@ -3734,6 +3734,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.339 — 2026-09-27 — "the speaker sings — SL-2 delivered"
+
+**ENF: "اکی بریم ادامه" with a clean debug log (exit 0, no exceptions)** — SL-1 stands; the queue moves to SL-2, the constitution's named feature: the per-channel speaker playback.
+
+**The round (R216):** mirror-first (`tools/mirrors/mirror_r216.py` — **17/17 before any C#**; it caught its own blind P13 fixture first: overrun data outside full scale is clamp-invisible). Then `Core/Audio/SpeakerEngine.cs` — the PURE engine: AO1→LEFT / AO2→RIGHT (ENF's per-channel tick), ±10 V = full scale (the 20-Vpp architecture), live level 0..400 % (applied at write), resampling onto the 48 kS/s DAC grid (passthrough / linear-up / 641-tap Hann FIR at 21.6 kHz via Core's own FirDesign, with carried tails + Flush() landing finite streams on the contract's exact length), a drop-oldest never-blocking ring (overruns counted, never thrown), honest underruns, honest silence for routed-but-absent channels, the 384 kS/s cap refusing loudly. `Core/Audio/WaveOutSpeaker.cs` — the thin winmm pump (4 pinned 10 ms buffers, background thread, minimal callback, SOFT open failure). UI: the SPEAKER PLAYBACK block in OUTPUT ROUTING (two checkboxes + level + status), both play paths feed it, StopPlay disposes and accounts. **+17 checks (census-verified, the mirror's pins 1:1 — the suite never touches the audio hardware, LAW-T).** Static check #65 pins the whole wiring; #64 (duplicates) guards the new files too. Perf law: exact-length-or-reallocate scratches everywhere (R215a).
+
+**Desk-check catches before the battery:** the Flush blend was asymmetric (left-only) — rewritten; P16's fixture fed zeros but asserted nonzero (the mirror's own lesson, repeated and caught); the level+FS mapping was missing from the up/down resample paths (the mirror's write_chunk order pinned it — scale FIRST, clamp at the ring).
+
+**Battery:** mirror_r216 **17/17** · static_checks **65/65** (#65 new) · struct_scan **261** (+2 files) · wrap_audit 0. Expected master **2412/0**; the targeted Signal Lab run = 16 cases. Card = **SL-1+2, 18 rows**.
+
+**Next session should**
+1. ENF: pull → rebuild → the 18-row card (rows 12-16 are the speaker's audible proofs).
+2. SL-3 — the XY/Lissajous view (AO1 vs AO2 on one graticule).
+3. Perf wave 2 (the scope's `_deepBuffer` O(n) shift → ring; the math-channel per-tick dictionary) — evidence first.
+
+---
+
 ## Session 3.338 — 2026-09-27 — "machine catch #32: the scratch that would not shrink"
 
 **ENF's machine: "List of X values and Y values should have the same number of values" — sometimes when setting values and playing.** Root cause, mine: the R214 perf-wave-1 reuse scratches were GROW-ONLY. SciChart's `Append(x[], y[])` refuses mismatched counts, and R215's clamped FINAL tick of a timed run (e.g. 480 of 2048) handed X at the old scratch size with Y at the clamp size. A finite source's tail (arb table at 2048/tick) had the same trap since R214; the lab's sum scratch would additionally have appended a STALE tail past the fresh data. **Fix: exact-length-or-reallocate** — the steady state (same chunk size every tick) still never allocates; only a size change (the last timed tick, a source tail) pays one fresh array. Pinned in check #63 (the grow-only `<` compare must not return). Battery 64/64 after.

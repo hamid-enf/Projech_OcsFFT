@@ -3881,6 +3881,73 @@ def check_signal_lab_r214_wiring():
     return problems
 
 
+def check_speaker_playback_wiring():
+    """SL-2 (R216, ENF's explicit want): the speaker playback wiring.
+    (1) The engine is PURE and mirror-pinned (mirror_r216.py must exist
+    and carry its pins; the engine class carries the pinned constants).
+    (2) The winmm pump is a SEPARATE thin class (the suite never touches
+    the audio hardware — LAW-T). (3) The lab wires it end to end: the
+    per-channel checkboxes + the level box + the status line exist; the
+    play tick feeds WriteChunk on BOTH paths (dual + single); StopPlay
+    disposes and reports the honest underrun/overrun accounting; the
+    live level handler exists. (4) The suite registers the case in the
+    Signal Lab section."""
+    problems = []
+    core = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                  "Audio", "SpeakerEngine.cs")).decode("utf-8-sig")
+    pump = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                  "Audio", "WaveOutSpeaker.cs")).decode("utf-8-sig")
+    lab_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "SignalLabWindow.xaml")).decode("utf-8-sig")
+    lab = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+    suite = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                   "SelfTest", "SelfTest.cs")).decode("utf-8-sig")
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r216.py")
+
+    for token in ("DeviceRateHz = 48000", "FullScaleVolts = 10.0",
+                  "MaxSourceRateHz = 384000.0", "FirCutoffHz = 21600.0",
+                  "public int ReadInterleaved", "public void WriteChunk",
+                  "public void Flush"):
+        if token not in core:
+            problems.append("SpeakerEngine must pin '" + token + "'")
+    if "DllImport(\"winmm.dll\"" not in pump \
+            or "SpeakerEngine" not in pump:
+        problems.append("WaveOutSpeaker must be the thin winmm pump over "
+                        "the engine (no math of its own)")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r216.py must exist "
+                        "(mirror-first: the contract before the code)")
+
+    if 'x:Name="SpeakerACheck"' not in lab_xaml \
+            or 'x:Name="SpeakerBCheck"' not in lab_xaml \
+            or 'x:Name="SpeakerLevelBox"' not in lab_xaml \
+            or 'x:Name="SpeakerStatus"' not in lab_xaml \
+            or "private void OnSpeakerLevelChanged" not in lab:
+        problems.append("the speaker panel must exist: AO1/AO2 checkboxes, "
+                        "the level box (live handler) and the status line")
+
+    tick_block = lab.split("private void OnPlayTick")[1][:5200]
+    if "_speakerEngine.WriteChunk(both[0], both[1])" not in tick_block \
+            or "_speakerEngine.WriteChunk(chunk, null)" not in tick_block:
+        problems.append("the play tick must feed the speaker on BOTH paths "
+                        "(dual + single)")
+    stop_block = lab.split("private void StopPlay")[1][:2400]
+    if "_speaker.Dispose()" not in stop_block \
+            or "FramesPlayed" not in stop_block \
+            or "Underruns" not in stop_block:
+        problems.append("StopPlay must dispose the pump and report the "
+                        "honest underrun/overrun accounting")
+    if "new SpeakerEngine(" not in lab.split("private void StartPlay")[1][:5200] \
+            or "new WaveOutSpeaker(" not in lab:
+        problems.append("StartPlay must build the engine and the pump")
+
+    if "The speaker playback engine (R216/SL-2)" not in suite:
+        problems.append("the suite must register the speaker case in the "
+                        "Signal Lab section")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -3947,6 +4014,7 @@ CHECKS = [
     ("a null literal is never an out argument (R200a)", check_out_argument_never_null),
     ("the Signal Lab R214/R215 wiring: SI axes + LED levels + legend + timed play + V/div", check_signal_lab_r214_wiring),
     ("no duplicate member signatures in a type (R214a CS0111)", check_no_duplicate_member_signatures),
+    ("the speaker playback wiring: mirror-pinned engine + thin pump + lab wiring (R216/SL-2)", check_speaker_playback_wiring),
 ]
 
 

@@ -200,6 +200,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The filter formula language (R185)", FilterFormulaTests.Run);
             RunCase("Filter design - windowed FIR, RBJ biquads, b/a (R193)", FilterDesignTests.Run);
             RunCase("The output rack (R212/SL-1)", OutputRackTests.Run);
+            RunCase("The speaker playback engine (R216/SL-2)", SpeakerPlaybackTests.Run);
             Area("Oscilloscope");
             RunCase("Scope", ScopeViewTests.Run);
             RunCase("Trigger", TriggerTests.Run);

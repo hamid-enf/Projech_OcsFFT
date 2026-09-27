@@ -702,6 +702,30 @@
                         <TextBlock FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Brush.TextDim}"
                                    Text="Playback here is the preview chart only. Waveform output to hardware is deliberately not implemented: the product computes on the device (R21 directive) and the transport arrives in Phase 7 — nothing pretends to output." />
+
+                        <!-- SL-2 (R216, ENF's explicit want): SPEAKER PLAYBACK —
+                             the audition. Per-channel routing (AO1 -> left,
+                             AO2 -> right), one live level, the PC's DAC in-box
+                             (winmm, no NuGet). ±10 V = full scale; source
+                             rates above 384 kS/s are refused honestly. -->
+                        <TextBlock Text="SPEAKER PLAYBACK (audition — the PC's DAC)"
+                                   Margin="0,10,0,0" FontWeight="SemiBold" FontSize="11.5" />
+                        <WrapPanel Margin="0,6,0,0">
+                            <CheckBox x:Name="SpeakerACheck" Content="AO1 → left"
+                                      VerticalAlignment="Center" />
+                            <CheckBox x:Name="SpeakerBCheck" Content="AO2 → right"
+                                      Margin="12,0,0,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Level:" VerticalAlignment="Center" Margin="12,0,5,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="SpeakerLevelBox" Width="42" Text="100"
+                                     TextChanged="OnSpeakerLevelChanged"
+                                     ToolTip="The speaker level, 0..400 % (applies live while playing)." />
+                            <TextBlock Text="%" VerticalAlignment="Center" Margin="3,0,0,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                        </WrapPanel>
+                        <TextBlock x:Name="SpeakerStatus" FontSize="11" Margin="0,6,0,0"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="Tick a channel and press Play — the generated samples stream to the speaker beside the chart (±10 V = full scale; the level applies live)." />
                     </StackPanel>
                 </GroupBox>
 
