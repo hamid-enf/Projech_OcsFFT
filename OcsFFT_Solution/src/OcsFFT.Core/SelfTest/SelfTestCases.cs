@@ -965,8 +965,9 @@ namespace Enf.OcsFFT.Core
 
             double[] xs2, ys2;
             ArbTableOps.XyPairs(new double[] { 1, 2, 3, 4, 5 }, new double[] { 9, 8, 7 }, out xs2, out ys2);
-            SelfTest.Check(xs2.Length == 3 && xs2[0] == 1 && ys2[0] == 9 && ys2[2] == 3,
-                "arb ops: the XY pairs ride the SHORTEST table (5 vs 3 -> 3 points)");
+            SelfTest.Check(xs2.Length == 3 && xs2[0] == 1 && ys2[0] == 9
+                && xs2[2] == 3 && ys2[2] == 7,
+                "arb ops: the XY pairs ride the SHORTEST table (5 vs 3 -> 3 points, each axis its own)");
 
             SelfTest.Check(Math.Abs(ArbTableOps.DbmInto(1.0, 50.0) - 10.0) < 0.01
                 && Math.Abs(ArbTableOps.DbmInto(2.0, 50.0) - 16.0206) < 0.001,

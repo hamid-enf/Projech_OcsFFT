@@ -3742,7 +3742,9 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The discipline worked twice:** the golden sim caught TWO of my own hand-calculations before any C# existed — the LCM beat value (a[1,0]+b[0,.5,0] at i=4 reads 1.5, not 1) and the invert law (a real AFG negates the WAVE, the offset survives: −1 not −2.1). And the check #72 probes caught two bugs IN THE CHECK ITSELF (a case mismatch on "HONESTLY truncated" and a wrong target — "ChannelB" vs the real ChanBEnable/SetEditingChannel path). Also survived the batch: XML comments may not contain `--` (my decorative `----` broke well-formedness), the R159a heuristic dislikes `Property.field +=` (rewritten as explicit assignment), and InputBox was replaced with inline boxes (no Microsoft.VisualBasic dependency).
 
-**Numbers:** +12 goldens (expected master 2454/0) · static **72/72** · struct 266 · mirror_r223 **17/17** · mirror_r222 19/19. Manual card rows 48-58. The compile/self-test gates run on ENF's machine as usual.
+**Numbers:** +12 goldens · static **72/72** · struct 266 · mirror_r223 **17/17** · mirror_r222 19/19. Manual card rows 48-58. The compile/self-test gates run on ENF's machine as usual.
+
+**The self-test gate (ENF's first live run, 2459/1):** the one failure was MY golden again, not the engine — the XY-pairs assertion read `ys2[2] == 3`, the X array's value (ys2 = [9,8,7], so ys2[2] == 7; 3 belongs to xs2). A copy-line between the two axes; the engine and the mirror were right all along. Fixed to assert each axis's own value. Run total: **2460** cases → expected **2460/0**.
 
 ## Session 3.347 — 2026-09-27 — "the queue closed — all of it, with precision and performance"
 
