@@ -915,6 +915,63 @@ namespace Enf.OcsFFT.Core
             }
             SelfTest.Check(pairOk, "IQ pair coherence: I+Q tick advances the symbol stream once (the twin returns the cache)");
 
+            // --- R223 (the arb editor goes dual): the table ops — every
+            //     golden simulated in Python FIRST (mirror_r223.py).
+            double[] opsRev = ArbTableOps.Reverse(new double[] { 1, 2, 3, 4 });
+            SelfTest.Check(opsRev.Length == 4 && opsRev[0] == 4 && opsRev[3] == 1,
+                "arb ops: reverse is exact (out[0] = t[n-1])");
+
+            double[] opsRot = ArbTableOps.Rotate(new double[] { 1, 2, 3, 4, 5 }, 2);
+            SelfTest.Check(opsRot[0] == 4 && opsRot[1] == 5 && opsRot[2] == 1 && opsRot[4] == 3,
+                "arb ops: circular rotate delays and wraps (out[i] = t[(i-2) mod 5])");
+            double[] opsRotNeg = ArbTableOps.Rotate(new double[] { 1, 2, 3, 4, 5 }, -1);
+            SelfTest.Check(opsRotNeg[0] == 2 && opsRotNeg[4] == 1,
+                "arb ops: a negative rotate advances ([2,3,4,5,1])");
+
+            double[] opsNorm = ArbTableOps.NormalizeToPeak(new double[] { 1, 2 }, 0.5);
+            SelfTest.Check(Math.Abs(opsNorm[0] - 0.25) < 1e-12 && Math.Abs(opsNorm[1] - 0.5) < 1e-12,
+                "arb ops: normalize lands the LARGEST |value| on the peak exactly");
+            bool normRefused = false;
+            try { ArbTableOps.NormalizeToPeak(new double[] { 0, 0 }, 1.0); }
+            catch (ArgumentException) { normRefused = true; }
+            SelfTest.Check(normRefused, "arb ops: an all-zero table is refused (no peak to normalize)");
+
+            double[] opsRes = ArbTableOps.Resample(new double[] { 0, 10 }, 5);
+            SelfTest.Check(opsRes.Length == 5 && Math.Abs(opsRes[1] - 2.5) < 1e-12
+                && Math.Abs(opsRes[3] - 7.5) < 1e-12 && opsRes[4] == 10,
+                "arb ops: resample is endpoint-inclusive linear ([0,10] -> [0, 2.5, 5, 7.5, 10])");
+
+            double[] opsCh = ArbTableOps.ApplyChannel(new double[] { 1, -0.5 }, 2, 0.1, true);
+            SelfTest.Check(Math.Abs(opsCh[0] - -1.9) < 1e-12 && Math.Abs(opsCh[1] - 1.1) < 1e-12,
+                "arb ops: the channel law out = -scale*v + dc — the OFFSET SURVIVES the invert (the Keysight law)");
+
+            bool trunc;
+            long lcm;
+            double[] opsSum = ArbTableOps.SumLoop(new double[] { 1, 0 }, 48000,
+                new double[] { 0, 0.5, 0 }, 48000, 100, out trunc, out lcm);
+            SelfTest.Check(lcm == 6 && !trunc && opsSum.Length == 6
+                && opsSum[0] == 1 && Math.Abs(opsSum[1] - 0.5) < 1e-12
+                && Math.Abs(opsSum[4] - 1.5) < 1e-12 && opsSum[5] == 0,
+                "arb ops: the loop sum beats at LCM(2,3)=6 — [1, 0.5, 1, 0, 1.5, 0]");
+            double[] opsSumCap;
+            opsSumCap = ArbTableOps.SumLoop(new double[] { 1, 0 }, 48000,
+                new double[] { 0, 0.5, 0 }, 48000, 4, out trunc, out lcm);
+            SelfTest.Check(trunc && opsSumCap.Length == 4 && Math.Abs(opsSumCap[1] - 0.5) < 1e-12,
+                "arb ops: a capped beat window is HONESTLY truncated (flag set)");
+            bool sumRefused = false;
+            try { ArbTableOps.SumLoop(new double[] { 1 }, 48000, new double[] { 1 }, 44100, 10, out trunc, out lcm); }
+            catch (ArgumentException) { sumRefused = true; }
+            SelfTest.Check(sumRefused, "arb ops: the sum refuses two clocks (unequal fs, the one-clock law)");
+
+            double[] xs2, ys2;
+            ArbTableOps.XyPairs(new double[] { 1, 2, 3, 4, 5 }, new double[] { 9, 8, 7 }, out xs2, out ys2);
+            SelfTest.Check(xs2.Length == 3 && xs2[0] == 1 && ys2[0] == 9 && ys2[2] == 3,
+                "arb ops: the XY pairs ride the SHORTEST table (5 vs 3 -> 3 points)");
+
+            SelfTest.Check(Math.Abs(ArbTableOps.DbmInto(1.0, 50.0) - 10.0) < 0.01
+                && Math.Abs(ArbTableOps.DbmInto(2.0, 50.0) - 16.0206) < 0.001,
+                "arb ops: the dBm law (1 V peak -> 10 dBm, 2 V -> +6.02 dB into 50 ohm)");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);

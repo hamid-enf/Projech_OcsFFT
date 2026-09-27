@@ -1,0 +1,199 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / ArbTableOps.cs
+// ---------------------------------------------------------------------------
+// R223 (the arb editor goes dual): the deterministic TABLE OPERATIONS —
+// the geometry layer of the editor's three-layer model:
+//   TABLE    — these ops (Reverse / Rotate / Normalize / Resample): the
+//              honest, destructive geometry edits; the anchors/expression
+//              stay authored, a rebuild starts from them again;
+//   CHANNEL  — the output controls (x scale, + offset, invert): a real
+//              AFG's channel arithmetic (out = ±scale·v + dc, the offset
+//              survives an invert — the Keysight law), never touching the
+//              stored table;
+//   VIEW     — V/div + s/div (the scope rungs) + the SUM/XY views.
+// Every op is pure and mirror-pinned (mirror_r223.py, goldens simulated
+// BEFORE this file existed).
+// =====================================================================
+
+using System;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>Table geometry operations for the arbitrary-waveform
+    /// editor. All ops are pure (a new table, the input untouched) and
+    /// loud (a degenerate input is refused, never silently faked).</summary>
+    public static class ArbTableOps
+    {
+        /// <summary>Time-reverse: out[i] = t[n-1-i].</summary>
+        public static double[] Reverse(double[] table)
+        {
+            RequireTable(table);
+            var result = new double[table.Length];
+            for (int i = 0; i < table.Length; i++) result[i] = table[table.Length - 1 - i];
+            return result;
+        }
+
+        /// <summary>Circular rotate (the delay/phase op): out[i] =
+        /// t[(i - samples) mod n]. Positive = delayed, negative = advanced;
+        /// the table is a LOOP, so the shift wraps (an arb phase offset in
+        /// samples, exactly what a looping DAC emits).</summary>
+        public static double[] Rotate(double[] table, int samples)
+        {
+            RequireTable(table);
+            int n = table.Length;
+            int shift = samples % n;
+            if (shift < 0) shift += n;
+            var result = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                int src = i - shift;
+                if (src < 0) src += n;
+                result[i] = table[src];
+            }
+            return result;
+        }
+
+        /// <summary>Normalize so the LARGEST |value| equals the requested
+        /// peak (the per-axis peak law — one sample touches it).</summary>
+        public static double[] NormalizeToPeak(double[] table, double peak)
+        {
+            RequireTable(table);
+            if (peak <= 0 || double.IsNaN(peak) || double.IsInfinity(peak))
+                throw new ArgumentOutOfRangeException("peak", "The target peak must be a positive, finite number.");
+            double maxAbs = 0;
+            for (int i = 0; i < table.Length; i++)
+            {
+                double a = Math.Abs(table[i]);
+                if (a > maxAbs) maxAbs = a;
+            }
+            if (maxAbs == 0)
+                throw new ArgumentException("An all-zero table has no peak - write a waveform first.");
+            double k = peak / maxAbs;
+            var result = new double[table.Length];
+            for (int i = 0; i < table.Length; i++) result[i] = table[i] * k;
+            return result;
+        }
+
+        /// <summary>Linear resample to a new length (endpoint-inclusive):
+        /// for m outputs, pos = j*(n-1)/(m-1), floor+frac lerp. m = 1
+        /// returns the first sample. The honest rate/length change for a
+        /// LOOPING table (no windowing, no invention).</summary>
+        public static double[] Resample(double[] table, int newLength)
+        {
+            RequireTable(table);
+            if (newLength < 1 || newLength > 16 * 1024 * 1024)
+                throw new ArgumentOutOfRangeException("newLength", "The new length must be 1..16777216 samples.");
+            int n = table.Length;
+            var result = new double[newLength];
+            if (newLength == 1)
+            {
+                result[0] = table[0];
+                return result;
+            }
+            for (int j = 0; j < newLength; j++)
+            {
+                double pos = (double)j * (n - 1) / (newLength - 1);
+                int i = (int)Math.Floor(pos);
+                if (i >= n - 1)
+                {
+                    result[j] = table[n - 1];
+                }
+                else
+                {
+                    double f = pos - i;
+                    result[j] = table[i] + (table[i + 1] - table[i]) * f;
+                }
+            }
+            return result;
+        }
+
+        /// <summary>The CHANNEL arithmetic (the Keysight law): out =
+        /// ±scale·v + dc — the invert flips the WAVE, the offset survives
+        /// (a real AFG's channel: amplitude, offset, invert are channel
+        /// properties, the table is the shape). Pure.</summary>
+        public static double[] ApplyChannel(double[] table, double scale, double offset, bool invert)
+        {
+            RequireTable(table);
+            if (double.IsNaN(scale) || double.IsInfinity(scale))
+                throw new ArgumentOutOfRangeException("scale", "The channel scale must be finite.");
+            if (double.IsNaN(offset) || double.IsInfinity(offset))
+                throw new ArgumentOutOfRangeException("offset", "The channel offset must be finite.");
+            double sign = invert ? -1.0 : 1.0;
+            var result = new double[table.Length];
+            for (int i = 0; i < table.Length; i++) result[i] = sign * scale * table[i] + offset;
+            return result;
+        }
+
+        /// <summary>The honest LOOP SUM of two tables that play
+        /// independently on one clock: the true sum's period is
+        /// LCM(lenA, lenB) samples (two looping tables of different
+        /// lengths BEAT — that is what the summed output really does).
+        /// The window is capped at maxSamples (a long beat is honestly
+        /// truncated, never silently shortened). fs equality is the
+        /// caller's law (two DACs on one clock) — refused here, loudly.</summary>
+        public static double[] SumLoop(double[] a, double fsA, double[] b, double fsB,
+            int maxSamples, out bool truncated, out long lcmSamples)
+        {
+            RequireTable(a);
+            RequireTable(b);
+            if (fsA <= 0) throw new ArgumentOutOfRangeException("fsA");
+            if (fsB <= 0) throw new ArgumentOutOfRangeException("fsB");
+            if (Math.Abs(fsA - fsB) > 0.0000001 * Math.Max(fsA, fsB))
+                throw new ArgumentException("The sum needs ONE clock - set both channels to the same sample rate ("
+                    + fsA.ToString("0.###") + " vs " + fsB.ToString("0.###") + " Hz).");
+            if (maxSamples < 1) throw new ArgumentOutOfRangeException("maxSamples");
+            long n = a.Length, m = b.Length;
+            lcmSamples = n / Gcd(n, m) * m;
+            truncated = lcmSamples > maxSamples;
+            long total = Math.Min(lcmSamples, maxSamples);
+            var result = new double[total];
+            for (long i = 0; i < total; i++)
+            {
+                result[i] = a[(int)(i % n)] + b[(int)(i % m)];
+            }
+            return result;
+        }
+
+        /// <summary>The XY/Lissajous pairing: sample i of A against sample
+        /// i of B, over the SHORTEST table (the honest v1: the view shows
+        /// the first common window; with different lengths the real trace
+        /// drifts — the caller says so, we do not fake it).</summary>
+        public static void XyPairs(double[] a, double[] b, out double[] xs, out double[] ys)
+        {
+            RequireTable(a);
+            RequireTable(b);
+            int count = Math.Min(a.Length, b.Length);
+            xs = new double[count];
+            ys = new double[count];
+            Array.Copy(a, xs, count);
+            Array.Copy(b, ys, count);
+        }
+
+        /// <summary>The dBm law (the SL-8 law, one place): a sine of the
+        /// table's PEAK into the load. Purely resistive, no crest-factor
+        /// invention — the readout says "into R".</summary>
+        public static double DbmInto(double peak, double ohms)
+        {
+            if (peak < 0) throw new ArgumentOutOfRangeException("peak");
+            if (ohms <= 0) throw new ArgumentOutOfRangeException("ohms");
+            return 10.0 * Math.Log10(peak * peak / 2.0 / ohms / 0.001);
+        }
+
+        private static void RequireTable(double[] table)
+        {
+            if (table == null) throw new ArgumentNullException("table");
+            if (table.Length == 0) throw new ArgumentException("The table needs at least one sample.");
+        }
+
+        private static long Gcd(long a, long b)
+        {
+            while (b != 0)
+            {
+                long t = a % b;
+                a = b;
+                b = t;
+            }
+            return a;
+        }
+    }
+}

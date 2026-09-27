@@ -2,26 +2,52 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
-        Title="Arbitrary Waveform Editor — points · expression · import (3.7 · R35)"
-        Width="1180" Height="760" MinWidth="900" MinHeight="560"
+        Title="Arbitrary Waveform Editor — dual channel · points · expression · import (3.7 · R223)"
+        Width="1280" Height="860" MinWidth="980" MinHeight="620"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Style="{DynamicResource WindowStyle}">
-    <!-- Phase 3 stage 3.7: the arbitrary-waveform editor — three real paths
-         to one sample table, all feeding the Signal Lab arbitrary recipe:
-           * POINTS: anchor points (index, value) + interpolation
-             (linear / step / smooth raised-cosine);
-           * EXPRESSION: the safe math composer (no dynamic compile) with
-             t (seconds), n (sample index), fs — e.g. sin(2*pi*1000*t);
-           * IMPORT: WAV (PCM 8/16/24-bit, IEEE float 32/64) and CSV
-             (value-per-line or index,value), culture-invariant.
-         Everything previewed is the REAL table; nothing is invented. -->
+    <!-- R223 (ENF: "دو تا سیگنال رو ساپورت بکنه ... time division و volt
+         division و سایر optionها"): the editor goes DUAL — two independent
+         channels (A on AO1, B on AO2), each with its own table, its own
+         anchors/expression/import, its own scope-style view controls.
+         The three-layer model:
+           TABLE    — the geometry ops (reverse / rotate / normalize /
+                      resample) on the built samples;
+           CHANNEL  — the output arithmetic (x scale, + offset, invert —
+                      out = ±scale·v + dc, the offset survives an invert);
+           VIEW     — V/div + s/div rungs per chart (the R221 law: every
+                      control in a BAR ABOVE the chart, never on it), the
+                      SUM view (the honest LCM beat, one clock), and the
+                      XY view (A vs B, the shortest table). -->
     <DockPanel Margin="10">
 
-        <!-- ======================= Controls ======================= -->
-        <GroupBox DockPanel.Dock="Top" Header="SOURCE / TABLE">
+        <!-- ======================= Channel strip + sources ======================= -->
+        <GroupBox DockPanel.Dock="Top" Header="CHANNELS — A on AO1 · B on AO2 (the edited channel owns the fields below)">
             <StackPanel>
-                <StackPanel Orientation="Horizontal">
+                <WrapPanel>
+                    <!-- the segmented A/B pair (the R219 house pattern) -->
+                    <Button x:Name="EditChAButton" Content="A" MinWidth="46" MinHeight="26"
+                            Click="OnEditChA" ToolTip="Edit channel A (AO1) — the fields below are A's own." />
+                    <Button x:Name="EditChBButton" Content="B" MinWidth="46" MinHeight="26" Margin="4,0,0,0"
+                            Click="OnEditChB" ToolTip="Edit channel B (AO2) — the fields below are B's own." />
+                    <CheckBox x:Name="TrackToggle" VerticalAlignment="Center" Margin="14,0,0,0"
+                              Content="Track (build both)"
+                              ToolTip="Siglent's track canon: every build (points / expression / import) lands in BOTH channels — B gets a copy of A until you switch tracking off." />
+                    <Button Content="Copy A→B" MinWidth="82" Margin="14,0,0,0" Click="OnCopyToB"
+                            ToolTip="Copy A's table (and channel settings) into B." />
+                    <Button Content="Copy B→A" MinWidth="82" Margin="6,0,0,0" Click="OnCopyToA"
+                            ToolTip="Copy B's table (and channel settings) into A." />
+                    <Button Content="Swap A↔B" MinWidth="82" Margin="6,0,0,0" Click="OnSwapChannels"
+                            ToolTip="Swap the two channels entirely." />
+                    <Button x:Name="SendButton" Content="Send A to Signal Lab…" MinWidth="140" Margin="14,0,0,0"
+                            IsEnabled="False" Click="OnSendToSignalLab"
+                            ToolTip="Send channel A's OUTPUT table (after the channel arithmetic) to the Signal Lab as an arbitrary recipe." />
+                    <Button x:Name="SendPairButton" Content="Send PAIR to Signal Lab…" MinWidth="152" Margin="6,0,0,0"
+                            IsEnabled="False" Click="OnSendPairToSignalLab"
+                            ToolTip="Send BOTH channels: A becomes the lab's Channel A, B becomes its Channel B (the coherent dual output) — the effective tables, after each channel's arithmetic." />
+                </WrapPanel>
+                <WrapPanel Margin="0,8,0,0">
                     <TextBlock Text="fs (Hz):" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBox x:Name="SampleRateBox" MinWidth="72">48000</TextBox>
 
@@ -37,57 +63,286 @@
 
                     <Button x:Name="BuildButton" Content="Build from points" MinWidth="116"
                             Margin="14,0,0,0" Click="OnBuildFromPoints" />
-                    <Button x:Name="SendButton" Content="Send to Signal Lab…" MinWidth="128"
-                            Margin="8,0,0,0" IsEnabled="False" Click="OnSendToSignalLab" />
-                </StackPanel>
+                </WrapPanel>
                 <WrapPanel Margin="0,8,0,0">
                     <TextBlock Text="f(t) =" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="ExpressionBox" MinWidth="440">sin(2*pi*1000*t) * exp(-3*t)</TextBox>
+                    <TextBox x:Name="ExpressionBox" MinWidth="380">sin(2*pi*1000*t) * exp(-3*t)</TextBox>
                     <Button x:Name="GenerateButton" Content="Generate from expression" MinWidth="150"
                             Margin="8,0,0,0" Click="OnGenerate" />
-                    <Button Content="Import WAV…" MinWidth="96" Margin="16,0,0,0" Click="OnImportWav" />
+                    <Button Content="Import WAV… (to this channel)" MinWidth="170" Margin="16,0,0,0" Click="OnImportWav"
+                            ToolTip="The import lands in the EDITED channel (A or B — check the segmented selector)." />
                     <Button Content="Import CSV…" MinWidth="96" Margin="8,0,0,0" Click="OnImportCsv" />
                     <Button x:Name="ExportButton" Content="Export CSV…" MinWidth="96" Margin="8,0,0,0"
                             IsEnabled="False" Click="OnExportCsv" />
                 </WrapPanel>
-                <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
         </GroupBox>
 
-        <!-- ======================= Readout ======================= -->
-        <GroupBox DockPanel.Dock="Bottom" Header="TABLE" Margin="0,10,0,0">
-            <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"
-                       Text="build a table: points, expression, or import" />
-        </GroupBox>
+        <!-- ======================= Hint ======================= -->
+        <TextBlock DockPanel.Dock="Bottom" x:Name="HintText" Margin="0,8,0,0" FontSize="11"
+                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                   Text="Pick a channel (A / B), build its table (points · expression · import), set its output arithmetic — then view A·B, the SUM, or XY. Both channels send to the Signal Lab as a PAIR." />
 
-        <!-- ======================= R76: points + preview, splitter-resizable =======================
-             (stage 7.2: the points panel was a FIXED 244 px dock — widen it to
-             edit comfortably or shrink it and the preview grows. -->
+        <!-- ======================= Editor column + views ======================= -->
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="244" />
+                <ColumnDefinition Width="268" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Anchor points (left, resizable) -->
-            <GroupBox Grid.Column="0" Header="POINTS — index, value per line" Margin="0,10,0,10">
-                <TextBox x:Name="PointsBox" AcceptsReturn="True" TextWrapping="NoWrap"
-                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                         FontFamily="Consolas" FontSize="11.5"
-                         Text="0, 0&#10;256, 1&#10;512, 0&#10;768, -1&#10;1023, 0" />
-            </GroupBox>
-            <GridSplitter Grid.Column="1" Width="4" Margin="4,10,4,10" HorizontalAlignment="Center"
+            <!-- ============ Left: the anchors + the table ops + the channel arithmetic ============ -->
+            <Grid Grid.Column="0" Margin="0,10,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <GroupBox Grid.Row="0" Header="POINTS — index, value per line (the edited channel)">
+                    <TextBox x:Name="PointsBox" AcceptsReturn="True" TextWrapping="NoWrap"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             FontFamily="Consolas" FontSize="11.5"
+                             Text="0, 0&#10;256, 1&#10;512, 0&#10;768, -1&#10;1023, 0" />
+                </GroupBox>
+
+                <!-- the TABLE layer: the geometry ops (destructive, honest) -->
+                <GroupBox Grid.Row="1" Header="TABLE OPS (on the edited channel)" Margin="0,8,0,0">
+                    <StackPanel>
+                        <WrapPanel>
+                            <Button Content="Reverse" MinWidth="72" Click="OnOpReverse"
+                                    ToolTip="Time-reverse the table (out[i] = t[n-1-i])." />
+                            <TextBlock Text="Rotate:" VerticalAlignment="Center" Margin="10,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="RotateBox" MinWidth="52" Text="64"
+                                     ToolTip="Samples (positive = delayed, negative = advanced; the table is a loop)." />
+                            <Button Content="Go" MinWidth="38" Margin="4,0,0,0" Click="OnOpRotate"
+                                    ToolTip="Circular rotate — the delay/phase op." />
+                        </WrapPanel>
+                        <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Text="Peak (V):" VerticalAlignment="Center" Margin="0,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="PeakBox" MinWidth="52" Text="1"
+                                     ToolTip="The target: the largest |value| lands exactly here." />
+                            <Button Content="Normalize" MinWidth="76" Margin="4,0,0,0" Click="OnOpNormalize"
+                                    ToolTip="Scale so the largest |value| equals the peak above." />
+                        </WrapPanel>
+                        <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Text="Length:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="ResampleBox" MinWidth="52" Text="1024"
+                                     ToolTip="The new sample count." />
+                            <Button Content="Resample" MinWidth="76" Margin="4,0,0,0" Click="OnOpResample"
+                                    ToolTip="Linear resample (endpoint-inclusive — the honest rate/length change for a looping table)." />
+                        </WrapPanel>
+                        <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,5,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="Destructive geometry: they rewrite the built table (a rebuild from the anchors/expression starts clean — the source stays authored)." />
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- the CHANNEL layer: the output arithmetic (live, never touches the table) -->
+                <GroupBox Grid.Row="2" Header="CHANNEL OUTPUT (× scale · + offset · invert)" Margin="0,8,0,0">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="76" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Label Content="× scale" Padding="0" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1" x:Name="ScaleBox" TextChanged="OnChannelParameterChanged">1</TextBox>
+                        </Grid>
+                        <Grid Margin="0,5,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="76" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Label Content="+ offset (V)" Padding="0" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1" x:Name="OffsetBox" TextChanged="OnChannelParameterChanged">0</TextBox>
+                        </Grid>
+                        <CheckBox x:Name="InvertToggle" Margin="0,6,0,0" Content="Invert (the wave flips, the offset survives)"
+                                  Checked="OnChannelParameterChanged" Unchecked="OnChannelParameterChanged"
+                                  ToolTip="out = -scale·v + dc — a real AFG's invert: the wave flips, the DC operating point stays." />
+                    </StackPanel>
+                </GroupBox>
+            </Grid>
+
+            <GridSplitter Grid.Column="1" Width="4" Margin="4,10,4,0" HorizontalAlignment="Center"
                           VerticalAlignment="Stretch" Background="#FF3A3A42" />
 
-            <!-- ======================= Preview (fills remaining space) ======================= -->
-            <Grid Grid.Column="2">
-                <charting:SimpleLineChart x:Name="PreviewChart" Margin="0,10,10,10" />
-                <!-- R76: the stage-7.0 zoom + fit toolbar on the last chart
-                     that was still missing it. -->
-                <charting:ZoomToolbar x:Name="PreviewZoomBar" HorizontalAlignment="Right"
-                                      VerticalAlignment="Top" Margin="0,16,16,0" />
+            <!-- ============ Right: the view area (bars ABOVE the charts — the R221 law) ============ -->
+            <Grid Grid.Column="2" Margin="0,10,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- the view selector (segmented, the R219 pattern) + the honest view note -->
+                <WrapPanel Grid.Row="0" Margin="0,0,0,8">
+                    <Button x:Name="ViewAbButton" Content="A · B" MinWidth="64" MinHeight="26" Click="OnViewAb"
+                            ToolTip="The dual stack: channel A and channel B, each on its own chart with its own V/div and s/div." />
+                    <Button x:Name="ViewSumButton" Content="SUM A+B" MinWidth="82" MinHeight="26" Margin="4,0,0,0" Click="OnViewSum"
+                            ToolTip="The honest loop sum: two looping tables BEAT at LCM(lenA, lenB) — that is what AO1+AO2 really produces. One clock (equal fs) required." />
+                    <Button x:Name="ViewXyButton" Content="XY" MinWidth="52" MinHeight="26" Margin="4,0,0,0" Click="OnViewXy"
+                            ToolTip="The Lissajous view: channel A on X, channel B on Y (the shortest table's window)." />
+                    <TextBlock x:Name="ViewNoteText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                </WrapPanel>
+
+                <!-- the A·B dual stack -->
+                <Grid x:Name="ViewAbPanel" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- A's bar (above A's chart — never on it) -->
+                    <WrapPanel Grid.Row="0" Margin="0,0,0,4">
+                        <Border Background="#FFF08C1E" CornerRadius="3" Padding="7,1" VerticalAlignment="Center">
+                            <TextBlock Text="AO1 · A" Foreground="Black" FontSize="11" FontWeight="Bold" />
+                        </Border>
+                        <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="12,0,4,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="AvDivCombo" MinWidth="76" SelectedIndex="0" SelectionChanged="OnAvDivChanged">
+                            <ComboBoxItem Content="auto" />
+                            <ComboBoxItem Content="1 mV" />  <ComboBoxItem Content="2 mV" />
+                            <ComboBoxItem Content="5 mV" />  <ComboBoxItem Content="10 mV" />
+                            <ComboBoxItem Content="20 mV" /> <ComboBoxItem Content="50 mV" />
+                            <ComboBoxItem Content="100 mV" /><ComboBoxItem Content="200 mV" />
+                            <ComboBoxItem Content="500 mV" /><ComboBoxItem Content="1 V" />
+                            <ComboBoxItem Content="2 V" />   <ComboBoxItem Content="5 V" />
+                            <ComboBoxItem Content="10 V" />  <ComboBoxItem Content="20 V" />
+                            <ComboBoxItem Content="50 V" />
+                        </ComboBox>
+                        <TextBlock Text="s/div:" VerticalAlignment="Center" Margin="12,0,4,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="AsDivCombo" MinWidth="86" SelectedIndex="0" SelectionChanged="OnAsDivChanged">
+                            <ComboBoxItem Content="auto" />
+                            <ComboBoxItem Content="100 ns" /> <ComboBoxItem Content="200 ns" />
+                            <ComboBoxItem Content="500 ns" /> <ComboBoxItem Content="1 µs" />
+                            <ComboBoxItem Content="2 µs" />   <ComboBoxItem Content="5 µs" />
+                            <ComboBoxItem Content="10 µs" />  <ComboBoxItem Content="20 µs" />
+                            <ComboBoxItem Content="50 µs" />  <ComboBoxItem Content="100 µs" />
+                            <ComboBoxItem Content="200 µs" /> <ComboBoxItem Content="500 µs" />
+                            <ComboBoxItem Content="1 ms" />   <ComboBoxItem Content="2 ms" />
+                            <ComboBoxItem Content="5 ms" />   <ComboBoxItem Content="10 ms" />
+                            <ComboBoxItem Content="20 ms" />  <ComboBoxItem Content="50 ms" />
+                            <ComboBoxItem Content="100 ms" /> <ComboBoxItem Content="200 ms" />
+                            <ComboBoxItem Content="500 ms" /> <ComboBoxItem Content="1 s" />
+                            <ComboBoxItem Content="2 s" />    <ComboBoxItem Content="5 s" />
+                            <ComboBoxItem Content="10 s" />
+                        </ComboBox>
+                        <TextBlock x:Name="ReadoutAText" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   FontFamily="Consolas" FontSize="11" Text="A: no table yet"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </WrapPanel>
+                    <Grid Grid.Row="1">
+                        <charting:SimpleLineChart x:Name="ChartA" />
+                        <charting:ZoomToolbar x:Name="ZoomA" HorizontalAlignment="Right"
+                                              VerticalAlignment="Top" Margin="0,16,16,0" />
+                    </Grid>
+
+                    <!-- B's bar -->
+                    <WrapPanel Grid.Row="2" Margin="0,6,0,4">
+                        <Border Background="#FF39B7D8" CornerRadius="3" Padding="7,1" VerticalAlignment="Center">
+                            <TextBlock Text="AO2 · B" Foreground="Black" FontSize="11" FontWeight="Bold" />
+                        </Border>
+                        <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="12,0,4,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="BvDivCombo" MinWidth="76" SelectedIndex="0" SelectionChanged="OnBvDivChanged">
+                            <ComboBoxItem Content="auto" />
+                            <ComboBoxItem Content="1 mV" />  <ComboBoxItem Content="2 mV" />
+                            <ComboBoxItem Content="5 mV" />  <ComboBoxItem Content="10 mV" />
+                            <ComboBoxItem Content="20 mV" /> <ComboBoxItem Content="50 mV" />
+                            <ComboBoxItem Content="100 mV" /><ComboBoxItem Content="200 mV" />
+                            <ComboBoxItem Content="500 mV" /><ComboBoxItem Content="1 V" />
+                            <ComboBoxItem Content="2 V" />   <ComboBoxItem Content="5 V" />
+                            <ComboBoxItem Content="10 V" />  <ComboBoxItem Content="20 V" />
+                            <ComboBoxItem Content="50 V" />
+                        </ComboBox>
+                        <TextBlock Text="s/div:" VerticalAlignment="Center" Margin="12,0,4,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="BsDivCombo" MinWidth="86" SelectedIndex="0" SelectionChanged="OnBsDivChanged">
+                            <ComboBoxItem Content="auto" />
+                            <ComboBoxItem Content="100 ns" /> <ComboBoxItem Content="200 ns" />
+                            <ComboBoxItem Content="500 ns" /> <ComboBoxItem Content="1 µs" />
+                            <ComboBoxItem Content="2 µs" />   <ComboBoxItem Content="5 µs" />
+                            <ComboBoxItem Content="10 µs" />  <ComboBoxItem Content="20 µs" />
+                            <ComboBoxItem Content="50 µs" />  <ComboBoxItem Content="100 µs" />
+                            <ComboBoxItem Content="200 µs" /> <ComboBoxItem Content="500 µs" />
+                            <ComboBoxItem Content="1 ms" />   <ComboBoxItem Content="2 ms" />
+                            <ComboBoxItem Content="5 ms" />   <ComboBoxItem Content="10 ms" />
+                            <ComboBoxItem Content="20 ms" />  <ComboBoxItem Content="50 ms" />
+                            <ComboBoxItem Content="100 ms" /> <ComboBoxItem Content="200 ms" />
+                            <ComboBoxItem Content="500 ms" /> <ComboBoxItem Content="1 s" />
+                            <ComboBoxItem Content="2 s" />    <ComboBoxItem Content="5 s" />
+                            <ComboBoxItem Content="10 s" />
+                        </ComboBox>
+                        <TextBlock x:Name="ReadoutBText" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   FontFamily="Consolas" FontSize="11" Text="B: no table yet"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </WrapPanel>
+                    <Grid Grid.Row="3">
+                        <charting:SimpleLineChart x:Name="ChartB" />
+                        <charting:ZoomToolbar x:Name="ZoomB" HorizontalAlignment="Right"
+                                              VerticalAlignment="Top" Margin="0,16,16,0" />
+                    </Grid>
+                </Grid>
+
+                <!-- the SUM view -->
+                <Grid x:Name="ViewSumPanel" Grid.Row="1" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <WrapPanel Grid.Row="0" Margin="0,0,0,4">
+                        <Border Background="#FF5FBF6E" CornerRadius="3" Padding="7,1" VerticalAlignment="Center">
+                            <TextBlock Text="AO1 + AO2 · SUM" Foreground="Black" FontSize="11" FontWeight="Bold" />
+                        </Border>
+                        <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="12,0,4,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="SumVdivCombo" MinWidth="76" SelectedIndex="0" SelectionChanged="OnSumVdivChanged">
+                            <ComboBoxItem Content="auto" />
+                            <ComboBoxItem Content="1 mV" />  <ComboBoxItem Content="2 mV" />
+                            <ComboBoxItem Content="5 mV" />  <ComboBoxItem Content="10 mV" />
+                            <ComboBoxItem Content="20 mV" /> <ComboBoxItem Content="50 mV" />
+                            <ComboBoxItem Content="100 mV" /><ComboBoxItem Content="200 mV" />
+                            <ComboBoxItem Content="500 mV" /><ComboBoxItem Content="1 V" />
+                            <ComboBoxItem Content="2 V" />   <ComboBoxItem Content="5 V" />
+                            <ComboBoxItem Content="10 V" />  <ComboBoxItem Content="20 V" />
+                            <ComboBoxItem Content="50 V" />
+                        </ComboBox>
+                        <TextBlock x:Name="SumReadoutText" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   FontFamily="Consolas" FontSize="11" Text=""
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </WrapPanel>
+                    <Grid Grid.Row="1">
+                        <charting:SimpleLineChart x:Name="ChartSum" />
+                        <charting:ZoomToolbar x:Name="ZoomSum" HorizontalAlignment="Right"
+                                              VerticalAlignment="Top" Margin="0,16,16,0" />
+                    </Grid>
+                </Grid>
+
+                <!-- the XY view -->
+                <Grid x:Name="ViewXyPanel" Grid.Row="1" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <WrapPanel Grid.Row="0" Margin="0,0,0,4">
+                        <Border Background="#FFB48CE0" CornerRadius="3" Padding="7,1" VerticalAlignment="Center">
+                            <TextBlock Text="A (X) vs B (Y) · LISSAJOUS" Foreground="Black" FontSize="11" FontWeight="Bold" />
+                        </Border>
+                        <TextBlock x:Name="XyReadoutText" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   FontFamily="Consolas" FontSize="11" Text=""
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </WrapPanel>
+                    <Grid Grid.Row="1">
+                        <charting:XyTraceChart x:Name="ChartXy" />
+                    </Grid>
+                </Grid>
             </Grid>
         </Grid>
 

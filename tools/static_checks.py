@@ -4313,6 +4313,103 @@ def check_separation_sweep_and_r220():
     return problems
 
 
+def check_r223_arb_dual():
+    """R223 — THE ARB EDITOR GOES DUAL (ENF: "دو تا سیگنال رو ساپورت بکنه ...
+    time division و volt division و سایر optionها"). The three-layer
+    contract, pinned end to end:
+    TABLE — ArbTableOps (reverse / rotate / normalize / resample), pure +
+    mirror-pinned goldens;
+    CHANNEL — the output arithmetic ±scale·v + dc (the offset SURVIVES the
+    invert — the Keysight law), live, never touching the stored table;
+    VIEW — V/div + s/div rungs per chart in BARS ABOVE the charts (the
+    R221 law), the honest SUM at LCM (one clock, honest truncation cap),
+    the XY at the shortest table.
+    Plus the pair workflow: copy/swap/track + Send PAIR -> the lab's
+    Channel A + Channel B through LoadArbitraryPair."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    arb_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                      "ArbWaveEditorWindow.xaml")).decode("utf-8-sig")
+    arb_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    lab_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+    selftest = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                      "SelfTestCases.cs")).decode("utf-8-sig")
+
+    # the engine
+    ops_path = os.path.join(sig, "ArbTableOps.cs")
+    if not os.path.exists(ops_path):
+        return ["R223: ArbTableOps.cs does not exist"]
+    ops = read_text(ops_path).decode("utf-8-sig")
+    for member in ("Reverse", "Rotate", "NormalizeToPeak", "Resample",
+                   "ApplyChannel", "SumLoop", "XyPairs", "DbmInto"):
+        if member not in ops:
+            problems.append("R223: ArbTableOps lacks %s" % member)
+    if "LCM" not in ops and "lcm" not in ops:
+        problems.append("R223: the sum does not compute the LCM beat (the honest loop sum)")
+    if "out bool truncated" not in ops:
+        problems.append("R223: the sum's truncation is not honest (no out flag)")
+    if "the same sample rate" not in ops and "one clock" not in ops.lower():
+        problems.append("R223: the sum does not refuse two clocks (unequal fs)")
+
+    # the goldens
+    for golden in ("reverse is exact", "circular rotate delays and wraps",
+                   "lands the LARGEST |value| on the peak",
+                   "the OFFSET SURVIVES the invert",
+                   "beats at LCM(2,3)=6", "HONESTLY truncated",
+                   "refuses two clocks", "the SHORTEST table",
+                   "the dBm law"):
+        if golden not in selftest:
+            problems.append("R223: the golden '%s' is missing" % golden)
+
+    # the dual UI
+    for name in ("EditChAButton", "EditChBButton", "TrackToggle",
+                 "ChartA", "ChartB", "ChartSum", "ChartXy",
+                 "AvDivCombo", "AsDivCombo", "BvDivCombo", "BsDivCombo",
+                 "ViewAbPanel", "ViewSumPanel", "ViewXyPanel"):
+        if ('x:Name="%s"' % name) not in arb_xaml:
+            problems.append("R223: the arb editor lacks %s" % name)
+    for handler in ("OnCopyToB", "OnSwapChannels", "OnOpReverse", "OnOpRotate",
+                    "OnOpNormalize", "OnOpResample", "OnChannelParameterChanged",
+                    "OnViewAb", "OnViewSum", "OnViewXy", "OnSendPairToSignalLab"):
+        if ("void " + handler + "(") not in arb_cs:
+            problems.append("R223: the arb editor lacks the %s handler" % handler)
+    if "ChannelState" not in arb_cs or "_chB" not in arb_cs:
+        problems.append("R223: the arb editor has no per-channel state (the dual model)")
+    if "ApplyChannel" not in arb_cs or "Effective" not in arb_cs:
+        problems.append("R223: the charts do not render the EFFECTIVE tables (the channel arithmetic)")
+
+    # the view laws: rungs + the R221 placement (bars above, nothing on the charts)
+    if "VdivLadder" not in arb_cs or "SdivLadder" not in arb_cs:
+        problems.append("R223: the V/div and s/div ladders are missing")
+    if "-4.0 * vdiv" not in arb_cs and "-4*vdiv" in arb_cs:
+        problems.append("R223: the V/div pin is not the 8-division zero-centred law")
+    if "10.0 * SdivLadder" not in arb_cs:
+        problems.append("R223: the s/div window is not 10 divisions")
+    # the chart grids carry ONLY chart + zoom toolbar (the R221 law: the
+    # bars are the row-0 WrapPanels ABOVE; a Grid.Row="1" block must hold
+    # nothing interactive)
+    for m in re.finditer(r'<Grid Grid.Row="1">(.*?)</Grid>', arb_xaml, re.DOTALL):
+        block = m.group(1)
+        deep = re.findall(r'<(ComboBox|Button|TextBox|CheckBox|Slider)\b', block)
+        if deep:
+            problems.append("R223: interactive elements sit inside a chart grid (the R221 law: bars above): "
+                            + ",".join(sorted(set(deep))))
+
+    # the pair hand-off
+    if "public void LoadArbitraryPair" not in lab_cs:
+        problems.append("R223: the Signal Lab lacks LoadArbitraryPair (the pair send)")
+    pair_body = lab_cs.split("public void LoadArbitraryPair", 1)[1][:1600]
+    if "ChanBEnable" not in pair_body or "SetEditingChannel(true)" not in pair_body \
+            or "BuildRecipe" not in pair_body:
+        problems.append("R223: LoadArbitraryPair does not land B as the lab's Channel B "
+                        "(the enable-B + edit-B + build path)")
+
+    return problems
+
+
+
 def check_r222_queue_closed():
     """R222 — THE QUEUE CLOSED (SL-5..SL-14 in one round, ENF: "with
     precision and performance"). Pins the whole batch:
@@ -4629,6 +4726,8 @@ CHECKS = [
     ("no control elements on the charts — the transport bar + the collapsible zoom toolbar (R221)", check_no_controls_on_charts),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
+
+    ("R223 — the arb editor goes dual: two channels + per-channel V/div and s/div + table ops + channel arithmetic + SUM/XY + the pair send", check_r223_arb_dual),
 ]
 
 

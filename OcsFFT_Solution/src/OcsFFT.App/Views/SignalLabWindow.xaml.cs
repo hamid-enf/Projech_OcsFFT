@@ -321,6 +321,34 @@ namespace Enf.OcsFFT.App.Views
             UpdateArbCount();
         }
 
+        /// <summary>R223 (the arb editor goes dual): load BOTH channels in
+        /// one call — A as the lab's Channel A, B as its Channel B (the
+        /// coherent dual output). Rides the existing editor machinery:
+        /// edit-A → load → build (stashes A) → enable B → edit-B → load →
+        /// build (stashes B and pairs) → land back on A. Nothing is
+        /// invented; the effective tables are the lab's arb recipes.</summary>
+        public void LoadArbitraryPair(double[] tableA, double fsA, double[] tableB, double fsB)
+        {
+            if (tableA == null || tableA.Length == 0)
+                throw new ArgumentException("Channel A's table needs at least one sample.");
+            if (tableB == null || tableB.Length == 0)
+                throw new ArgumentException("Channel B's table needs at least one sample.");
+            if (fsA <= 0 || fsB <= 0)
+                throw new ArgumentException("Both sample rates must be positive.");
+
+            SetEditingChannel(false);
+            LoadArbitraryTable(tableA, fsA);
+            string error;
+            BuildRecipe(out error);          // stashes _recipeA
+
+            ChanBEnable.IsChecked = true;   // B joins the pair (the default recipe spawns on the next build)
+            SetEditingChannel(true);
+            LoadArbitraryTable(tableB, fsB);
+            BuildRecipe(out error);          // stashes _recipeB + pairs it under A
+
+            SetEditingChannel(false);        // land on A — the pair is loaded
+        }
+
         // ==================================================================
         // Preset library (stage 3.8)
         // ==================================================================

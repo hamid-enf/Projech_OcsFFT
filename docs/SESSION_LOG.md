@@ -3734,6 +3734,16 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 ---
 
+## Session 3.348 — 2026-09-27 — "the arb editor grows its second channel"
+
+**ENF:** تکمیل بخش قبلی تأیید؛ «وارد فاز بعدی می‌شیم، پنجره ARB Waveform Editor ... دو تا سیگنال رو ساپورت بکنه ... همون time division و world division و سایر optionها ... دو تا channel رو ساپورت بکنه و امکانات لازمه ... خلاقیت خودت رو هم به خرج بده» — a comprehensive overhaul, one round.
+
+**R223, the model (three layers, all mirror-pinned):** TABLE = `ArbTableOps` geometry (reverse / rotate / normalize / resample — pure, loud); CHANNEL = the output arithmetic ±scale·v + dc with the offset SURVIVING the invert (the Keysight law); VIEW = V/div + s/div rungs per chart (bars above — the R221 law) + the SUM (the honest LCM beat, one clock, honest 16M cap) + the XY (the shortest table). The channels are fully independent (per-channel anchors/expression/fs/length), the pair tools are Copy/Copy/Swap/Track, and **Send PAIR** rides a new `LoadArbitraryPair` into the lab's Channel A + Channel B.
+
+**The discipline worked twice:** the golden sim caught TWO of my own hand-calculations before any C# existed — the LCM beat value (a[1,0]+b[0,.5,0] at i=4 reads 1.5, not 1) and the invert law (a real AFG negates the WAVE, the offset survives: −1 not −2.1). And the check #72 probes caught two bugs IN THE CHECK ITSELF (a case mismatch on "HONESTLY truncated" and a wrong target — "ChannelB" vs the real ChanBEnable/SetEditingChannel path). Also survived the batch: XML comments may not contain `--` (my decorative `----` broke well-formedness), the R159a heuristic dislikes `Property.field +=` (rewritten as explicit assignment), and InputBox was replaced with inline boxes (no Microsoft.VisualBasic dependency).
+
+**Numbers:** +12 goldens (expected master 2454/0) · static **72/72** · struct 266 · mirror_r223 **17/17** · mirror_r222 19/19. Manual card rows 48-58. The compile/self-test gates run on ENF's machine as usual.
+
 ## Session 3.347 — 2026-09-27 — "the queue closed — all of it, with precision and performance"
 
 **ENF:** «همه رو با هم ببند — با دقت و پرفورمنس؛ بعداً همه رو با هم چک می‌کنم» (R222: the whole remaining Signal-Lab queue, SL-5..SL-14, in ONE round; the test card must cover every feature). One mega-round, engine + UI + goldens per slice, no deferrals except the transport epoch (Phase 7, by the standing split).
