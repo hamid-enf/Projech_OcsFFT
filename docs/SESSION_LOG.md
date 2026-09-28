@@ -3748,6 +3748,27 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.372 — 2026-09-28 — "the template landed — three must-fixes, and the board revealed itself"
+
+**ENF uploaded `projeh_ocs_fft_v0.1.rar`** with the order: read the board PDFs completely first, then cross-check his Cube config against the board, then report every needed change — HAL files never touched. He tested it: "runs OK as far as execution."
+
+**The tools problem solved first:** the sandbox had no unrar and no apt rights — built the standalone `unrar` from the pip sdist's bundled unrarsrc (gcc). Extracted to `firmware/projeh_ocs_fft_v0.1/` (gitignored — only `firmware/enf/` will ever be tracked).
+
+**The board (both PDFs read in full — the schematic is vector text, so the net labels, pin tables and connector lists were all extractable):** EWB-STM32H743-NANO FULL V6.0 (kavirElectronic) — LAN8720A + 25 MHz crystal (REFCLK loopback to PA1), MT48LC16M16A2P-6A 32 MB SDRAM, CP2104 USB-serial on USART1, RS485 on USART6 since board V5 (freeing PA2/PA3), CAN, QSPI/SPI flash. The decisive extraction: the RMII net bundle (`PC1 PA2 PG13 PG14 PB11 PA7 PC4 PC5 PA1 + PB10ETH_RST` ↔ `MDC MDIO TXD0 TXD1 TX_EN CRS_DV RXD0 RXD1 REF_CLK + RST`) — proving **TX_EN is on PB11**, exactly as ENF configured.
+
+**The verdict (docs/HW_TEMPLATE_REVIEW.md):** an unusually good first config — RMII 100% correct, lwIP static/NO_SYS, USART1@1Mbaud with DMA RX already in place, all 32 SDRAM data/address pins correct, ADC CH15 = PA3 (genuinely free on this board), TIM6 trigger, DAC pre-wired. **Three must-fix Cube items:** ① SDNE0/SDCKE0 sit on the BGA-only PC2_C/PC3_C — the board wires PH3/PH2 (as configured the SDRAM is dead — explains why "runs" ≠ "works": the heartbeat lives, the RAM is unreachable); ② ADC kernel 75 MHz over the 36 MHz cap (and PLL2 VCO 150 MHz under its 192 MHz floor) → rebuild PLL2 = M5/N72/P10 → exactly 36.000 MHz; ③ FMC kernel 240 MHz over the 200 MHz cap (SDRAM would run 120 over the 100 cap) → PLL2R=2 → 180 MHz → SDCLK 90 MHz. Two functional: ADC CONT=ENABLE contradicts the TIM6 trigger (free-runs); TIM6 period unset. One doc bug of MY OWN caught in the process: HARDWARE_EPOCH said SDRAM @ 0xD0000000 — SDNE0 is Bank 1 = **0xC0000000** (the linker's 0xC0100000+32M region also overruns the bank). The spec claims (36 MHz ADC cap, 100 MHz SDRAM / 200 MHz kernel caps, PA3=INP15) verified against ST's own community answers before writing them down.
+
+**The exit gate:** ENF's existing USER-CODE SDRAM write/read test must read back its exact pattern after the three fixes — that green readback closes the round and opens **P0** (mirror twin → `firmware/enf/` → C# links → bench loopback).
+
+**Housekeeping:** the archive check flagged the root `.rar` (working as designed) — amended with a narrow root-level template-delivery allowlist, documented; `.gitignore` gained `firmware/*` + `!firmware/enf/`.
+
+**Battery:** static **93/93** (the archive-check amendment proven by the pre-fix FAIL on the exact file) · doc round, no self-test checks touched → expected master unchanged **2590/0**.
+
+**Next session should**
+1. ENF: apply ①②③(+④) in Cube, re-run his SDRAM test, upload v0.2 — or report what he saw.
+2. Then P0 opens: `tools/mirrors/mirror_hw_proto.py` + host C tests for ENF-CTL/ENF-STREAM v1.1 FIRST, then the `firmware/enf/` skeleton with the USER-CODE hook paste, then the C# `Stm32ControlLink`/`Stm32DataLink`, then the loopback card.
+3. Still pending: the machine run 2590/0 + card rows 171-187.
+
 ## Session 3.371 — 2026-09-28 — "one-way planes, six transfer modes, and the config that can never diverge"
 
 **ENF's four v1.1 directives (before the template upload):** min-max was ONE method — design the full family; the planes are strictly one-way (Ethernet delivers to the software and receives NOTHING; the software's serial port only SENDS to the hardware); the project's protocol traffic must never show in the serial console unless he opts in («الگوشون لو نره» — the pattern must not leak); config always comes FIRST and its details must NEVER diverge between hardware and software.

@@ -55,3 +55,10 @@ config.json.bak
 # Python tooling (static_checks cache)
 __pycache__/
 *.pyc
+
+# --- Firmware (R242): the extracted CubeMX template + our library ---
+# ENF's template uploads (root *.rar) are the source record; the
+# EXTRACTED working tree under firmware/ stays local (he re-uploads it),
+# but OUR library firmware/enf/ is tracked.
+firmware/*
+!firmware/enf/

@@ -363,11 +363,21 @@ def check_license():
 def check_no_archives():
     problems = []
     bad = {".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".iso"}
+    # R242c: ENF delivers firmware templates as root-level archives
+    # (projeh_ocs_fft_vX.Y.rar) — his upload mechanism, kept verbatim as
+    # the source-of-truth record. ONLY that exact root-level delivery
+    # pattern is allowed; archives anywhere else still fail (and the
+    # extracted template tree under firmware/ is gitignored, never
+    # committed).
+    delivery = re.compile(r"^projeh_ocs_fft.*\.(rar|zip|7z)$", re.IGNORECASE)
     for base, _dirs, files in os.walk(ROOT):
         if ".git" in base:
             continue
+        at_root = os.path.abspath(base) == os.path.abspath(ROOT)
         for name in files:
             if os.path.splitext(name)[1].lower() in bad:
+                if at_root and delivery.match(name):
+                    continue
                 problems.append("archive file in repo: " + os.path.relpath(os.path.join(base, name), ROOT))
     return problems
 

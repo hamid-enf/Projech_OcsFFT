@@ -212,7 +212,15 @@ degraded mode). This is the same honesty law as the C#
   `ENF_CACHE_VOID()` after device-writes) is the ONLY cache knowledge
   the modules have — portable to a no-cache M4 target unchanged.
 
-## 6. SDRAM LAYOUT (32 MB @ 0xD0000000)
+## 6. SDRAM LAYOUT (32 MB @ 0xC0000000 — FMC SDRAM Bank 1, SDNE0/SDCKE0 on PH3/PH2)
+
+> **Template-round correction (R242c):** this document first said
+> 0xD0000000 — that is Bank 2 (SDNE1). The board wires the RAM to
+> SDNE0/SDCKE0 = **PH3/PH2** → Bank 1 = **0xC0000000**. Caught during
+> the v0.1 template review (docs/HW_TEMPLATE_REVIEW.md) — which also
+> found the template itself assigning SDNE0/SDCKE0 to the BGA-only
+> PC2_C/PC3_C pins: the one change ENF must make in Cube before any
+> SDRAM byte moves.
 
 | Region | Size (default) | Purpose |
 |---|---|---|
@@ -347,7 +355,29 @@ while (1) { ENF_Poll(); }            /* control + lwIP + stats        */
    tolerance beat speed (a 1 KB config burst is ~90 ms, one-time per
    session; 921600 remains a Cube-time option if that ever matters).
 
-## 11. OPEN QUESTIONS FOR ENF (before/at the template upload)
+## 11. OPEN QUESTIONS — ANSWERED BY THE v0.1 TEMPLATE + PDFs (R242c)
+
+1. **PHY:** LAN8720A with its own 25 MHz crystal (REFCLK loopback into
+   PA1 — no MCO needed). PHY address expected 0 (strap), verify at P0.
+2. **Control UART:** USART1 = PA9/PA10 via the **onboard CP2104**
+   (the board's USB-serial port, RX-TX jumpers fitted) — the template
+   configures it @1 Mbaud 8N1 with DMA RX. Only the device's RX (PA10)
+   is used by the protocol; PA9 carries printf during bring-up.
+3. **Debug:** printf → CP2104 for bring-up (the C# link skips it by
+   resync); SWO later if the wire must be fully clean.
+4. **SDRAM:** MT48LC16M16A2P-6A (32 MB, 16M×16, 166 MHz grade) — the
+   template's FMC timings are right; the PIN assignment needed the
+   PH2/PH3 fix (HW_TEMPLATE_REVIEW ①).
+5. **Panel persistence:** decided at the C# panel round.
+
+**The template review (docs/HW_TEMPLATE_REVIEW.md) graded v0.1:** the
+RMII pin set, lwIP static-IP setup, USART1+DMA, all 32 SDRAM
+data/address pins, the ADC channel (PA3/INP15 — genuinely free on this
+board), TIM6 trigger and DAC pre-wiring are all CORRECT. Three
+must-fix items (SDNE0/SDCKE0 pins, the 75 MHz ADC kernel clock, the
+240 MHz FMC kernel clock) plus two functional ones (ADC CONT mode vs
+the TIM6 trigger, TIM6 period) are listed there as exact CubeMX steps
+for ENF.
 
 1. Which **PHY** is on the board (LAN8742A? the template will tell) —
    and is the template the board vendor's or a fresh CubeMX project?
