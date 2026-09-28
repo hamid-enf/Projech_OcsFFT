@@ -1574,10 +1574,10 @@ namespace Enf.OcsFFT.Core
             bool envSeen = false, envHeld = true, envDropped = true;
             for (int acq = 0; acq < 6; acq++)
             {
-                var c = new double[400];
-                for (int i = 0; i < c.Length; i++) c[i] = Math.Sin(2 * Math.PI * 1000 * i / 48000.0);
-                if (acq == 2) c[7] = 5.0;
-                var frame = envAcc.Process(c);
+                var envChunk = new double[400];   // named long: 'c' collides with an enclosing scope (CS0136 — the machine's compiler caught what the dotnet-less battery cannot)
+                for (int i = 0; i < envChunk.Length; i++) envChunk[i] = Math.Sin(2 * Math.PI * 1000 * i / 48000.0);
+                if (acq == 2) envChunk[7] = 5.0;
+                var frame = envAcc.Process(envChunk);
                 if (frame.Length != 400) { envSeen = false; envHeld = false; envDropped = false; break; }
                 double pairMax = Math.Max(frame[6], frame[7]);
                 if (acq == 2) envSeen = pairMax >= 4.99;
