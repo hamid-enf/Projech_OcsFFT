@@ -1,0 +1,304 @@
+﻿# ENF OcsFFT — The Hardware Epoch (STM32H743IIT6)
+
+> **ENF (2026-09-28, the epoch directive):** «خب حالا از اینجا به بعد می‌خام
+> سخت‌افزار رو وارد بازی کنم و دیگه به تست‌هامون جامع عمل بپوشانیم» —
+> board **STM32H743IIT6** + **32 MB SDRAM**; the first instrument is the
+> **OSCILLOPE** (analog acquisition). Ethernet carries the data
+> (device→PC), the serial port carries the control (PC→device). The
+> architecture is library-centric, cache-aware both ways, and portable to
+> the G/F series — and eventually an FPGA.
+
+This document is the architecture record. The byte-exact wire contracts
+live in [`HW_PROTOCOLS.md`](HW_PROTOCOLS.md). The phased plan is §8.
+
+---
+
+## 1. THE HONEST NUMBERS FIRST (the budget every decision hangs on)
+
+**The ADC reality (datasheet + RM0433, not hopes):** the H743 carries
+**three independent 16-bit SAR ADCs**, each rated **up to 3.6 MS/s**
+(fADC 36 MHz in boost mode, ~10 cycles sampling+conversion minimum).
+
+| Configuration | Real aggregate rate | Notes |
+|---|---|---|
+| 1 ADC, single channel | 3.6 MS/s | the P1 path |
+| ADC1+ADC2, HW dual **interleaved** (combined mode) | **7.2 MS/s** | the RM0433 combined mode — hardware-staggered, solid |
+| ADC3 added, hand-phased on a second timer | ~10.8 MS/s (experimental) | the H743 has NO triple-interleave combined mode; ADC3 must be phase-offset by software-tuned timer skew — needs calibration, treat as a stretch goal |
+| ~~"24 MS/s"~~ | — | **does not exist on this chip** — see the correction note below |
+
+**The correction (the honesty law, hardware edition):** ENF's estimate
+«احتمالاً نرخ نمونه‌برداری به حدود 24 مگاسمپل می‌رسه» does not hold —
+3 × 3.6 = 10.8 MS/s is the physical ceiling, and only 7.2 of it is
+hardware-interleaved-clean. The good news: the architecture does not
+care (the rates are a config table), and 7.2 MS/s @ 16-bit is already
+beyond what the link can carry raw (§2) — the decimation system ENF
+asked for is what makes the top rates usable at all.
+
+Per-resolution conversion-cycle differences (8/10/12/14/16-bit) get
+pinned from RM0433's table the day the template lands — the design is
+resolution-agnostic (a config field, not an assumption). The on-chip
+**oversampling engine** (hardware averaging) is how we trade rate for
+bits — it maps 1:1 onto our HiRes/Average acquisition philosophy.
+
+**The Ethernet budget (100BASE-TX):**
+
+| Quantity | Value |
+|---|---|
+| Line rate | 100 Mbit/s |
+| Theoretical max UDP goodput | ~95 Mbit/s |
+| Realistic sustained on H743 + lwIP (raw API, zero-copy) | 75–90 Mbit/s |
+| **Design budget (what we commit to)** | **80 Mbit/s ≈ 10 MB/s** |
+
+| Transfer mode | Payload bytes/sample | Max sustained rate within budget |
+|---|---|---|
+| RAW 16-bit | 2 | **~5 MS/s** |
+| RAW 8-bit | 1 | ~10 MS/s (borderline) |
+| MIN-MAX pairs (i16 min + i16 max per K samples) | 4/K | 7.2 MS/s @ K=2 → 57.6 Mbit/s ✓ |
+| AVERAGE of K (i16) | 2/K | 7.2 MS/s @ K=2 → 28.8 Mbit/s ✓ |
+| RECORD mode (capture to SDRAM, download after STOP) | — | **any rate the ADC makes, zero loss** |
+
+So: 7.2 MS/s @ 16-bit RAW = 115 Mbit/s — **does not fit** the link; the
+min-max/average decimators (ENF's own «مین‌مکس یا سایر روش‌ها») and the
+record mode are not conveniences, they are the only way to see the top
+rates. The min-max law is the same one every bench scope ships (and the
+same philosophy as our R232 PeakDetect acquisition mode — the C# display
+side already knows how to receive it).
+
+**Serial budget:** 2 Mbaud 8N1 ≈ 200 kB/s. A typical control frame is
+< 64 bytes → thousands of request/response cycles per second. Control
+traffic is noise-level; the serial link will never be the bottleneck.
+
+**SDRAM (32 MB) record capacity (18 MB record area, §6):** 9.4 M i16
+samples → 0.87 s @ 10.8 MS/s · 1.9 s @ 5 · 9.4 s @ 1 MS/s · 94 s @
+100 kS/s — and the whole capture lands in the PC as a `.enfcap` the
+existing analysis suite opens instantly (our structural advantage: no
+competitor's bench software can run FFT/mask/sequence analysis on a
+recorded capture like ours can).
+
+## 2. THE TRANSPORT SPLIT (ENF's decision — ENDORSED)
+
+- **Ethernet/UDP, device → PC — the DATA plane.** One-way, high-rate,
+  sequence-numbered, fire-and-forget. Loss is DETECTED (per-session
+  datagram sequence + the gap accounting the C# `WireDevice` already
+  ships and tests) and COUNTED — never retransmitted (a stale oscilloscope
+  sample is worthless; a counted gap is honest).
+- **UART, PC → device — the CONTROL plane.** Request/response with
+  CRC-16, timeouts, retries. Deterministic, congestion-immune, and
+  debuggable with any terminal.
+
+Why the physical split is right (my opinion, asked for): **control
+survives data storms.** If both planes rode the NIC, a wedged lwIP or a
+saturated link would take the STOP command down with it. With the split,
+the serial link is the always-alive recovery path — STOP/STATUS work
+even when UDP is drowning. Second: UART framing is trivially
+deterministic (no stacks in the way), which is exactly what a control
+protocol wants. Third: it matches the physical reality — config is
+tiny, data is huge; give each medium the traffic shape it is good at.
+
+## 3. THE LIBRARY LAW (کتابخانه‌محور — the structure ENF ordered)
+
+The firmware work lives in **`firmware/enf/`** — a self-contained C
+library. The CubeMX/HAL project files are **NEVER EDITED** (ENF's rule:
+«بدون دست زدن به فایل HAL»); integration happens through:
+
+1. **`/* USER CODE BEGIN/END */` blocks** in `main.c` (they survive
+   CubeMX regeneration) — a fixed, tiny hook block (§9).
+2. **Handle passing** (ENF's rule: «من صرفاً اشاره‌گر اون واحد رو بهش
+   پاس می‌دم»): the app calls `ENF_Attach(&hadc1, &huart3, &heth, …)`
+   and the library owns every configuration/reconfiguration through the
+   HAL's public API from then on. Cube enables clocks and pins; OUR
+   library is the configuration engine (rates, resolutions, interleave,
+   trigger — all runtime-settable from the PC, exactly as ENF specified).
+
+```
+main.c (USER CODE hooks only)
+ └── firmware/enf/                     ← everything we own
+      enf_core.{c,h}      init/time/error + CACHE & MPU policy (§5)
+      enf_port.{c,h}      THE ONLY FILE THAT INCLUDES HAL — swap per series
+      enf_board.h         the board table: ADC count, pins, PHY, SDRAM size
+      enf_acq.{c,h}       acquisition engine: N sampling units, interleave,
+                          decimators (RAW / MINMAX / AVG / SKIP)
+      enf_ring.{c,h}      SDRAM stream ring + record buffer (§6)
+      enf_ctl.{c,h}       the serial control protocol server
+      enf_stream.{c,h}    the UDP streamer (lwIP glue) + stats
+      enf_trig.{c,h}      trigger detector (v1.1)
+      enf_dac.{c,h}       AWG playback  (later phase — the design reserves it)
+      enf_dio.{c,h}       digital in/out + PWM (later phase)
+```
+
+**Portability law:** `enf_port` + `enf_board.h` are the only
+series-specific files. The protocol, ring, decimator and trigger code
+are pure C with no HAL dependency — they build **on the PC** as host
+unit tests (the mirror-first law extends to firmware: every protocol
+and ring behavior gets a Python twin and a host C test before it ever
+touches a chip — a bug caught in the sandbox is a bug that never
+reaches a 480 MHz target with no printf). Porting to G/F = a new
+`enf_port`; an FPGA port later replaces the port layer and keeps both
+wire protocols byte-identical.
+
+**Concurrency model (my opinion): bare-metal superloop + interrupts, no
+RTOS in v1.** The data path is DMA→ring (IRQ just advances indices),
+the control path is a poll-loop state machine, lwIP runs NO_SYS=1 with
+the raw API from one context. Determinism is trivial, there is no
+priority inversion to hunt, the port surface shrinks, and nothing
+about the protocol design forecloses an RTOS later (it would hide
+inside `enf_port`). — One process, one heartbeat, one place to measure.
+
+**Memory law:** no dynamic allocation after `ENF_Init()` — static
+pools and the SDRAM arena only. DMA buffers are library-owned, aligned,
+and NEVER on the stack (the classic cache/alignment trap — §5).
+
+## 4. THE FOUR ROLES (ENF's mode map)
+
+The H743 plays four roles, one or several at a time, chosen from the PC:
+
+| Role | Engine | Phase |
+|---|---|---|
+| **Analog acquisition** (scope / FFT) | `enf_acq` + `enf_stream`/record | **P1–P3 (now)** |
+| **Digital input** (logic analyzer) | `enf_dio` (fast GPIO sampling) | P5 |
+| **DAC output** (AWG) | `enf_dac` (SDRAM waveform playback) | P4 |
+| **Digital output** (PWM/patterns) | `enf_dio` | P4 |
+
+The session config selects the active set; the acquisition engine
+budgets DMA/timers/IRQs and REFUSES honestly when a combination
+exceeds the chip (an error code with the reason — never a silent
+degraded mode). This is the same honesty law as the C#
+`AcquisitionRequest.Validate` — the two sides mirror each other.
+
+## 5. CACHE & MEMORY (ENF's both-ways requirement)
+
+«باید از همون ابتدا برنامه طوری طراحی بشه که هم حالت کش و هم حالت
+بدون کش رو ساپورت کنه» — the law from day one:
+
+- **Default: I-cache + D-cache ON** (the 480 MHz performance case), with
+  the library owning the MPU map at `ENF_Init()`:
+  - ETH DMA descriptors → a **non-cacheable** region (the classic lwIP/H7
+    coherency trap, killed by construction);
+  - DMA sample buffers → cacheable with **explicit maintenance**
+    (`SCB_CleanDCache_by_Addr` / `SCB_InvalidateDCache_by_Addr`) wrapped
+    in the coherency API;
+  - SDRAM ring data → cacheable write-back; the ring's index headers
+    live in **internal SRAM** (fast, coherent, cheap to maintain).
+- **`ENF_CACHE=0` build/runtime switch:** every coherency call becomes
+  a no-op and the MPU map stays untouched — the whole stack still runs
+  (slower, correct). Both modes get a performance profile recorded in
+  §1's budget table as measured numbers, once hardware exists.
+- The coherency API (`ENF_CACHE_FILL()` before device-reads,
+  `ENF_CACHE_VOID()` after device-writes) is the ONLY cache knowledge
+  the modules have — portable to a no-cache M4 target unchanged.
+
+## 6. SDRAM LAYOUT (32 MB @ 0xD0000000)
+
+| Region | Size (default) | Purpose |
+|---|---|---|
+| Stream ring | 12 MB | live-stream jitter absorption + trigger pre-history |
+| Record area | 18 MB | one-shot deep capture, downloaded after STOP |
+| Reserved | 2 MB | growth (DAC waveforms in P4, LA capture in P5) |
+
+The split is session-adjustable (a record-heavy session borrows from
+the ring). Ring and record **headers/indexes live in internal SRAM**
+(§5) — SDRAM holds pure sample data. Overflow policy for the stream
+ring: drop the OLDEST, keep the live edge, COUNT the drops (identical
+to the C# `DeviceStreamSource` ring law — the two ends already agree).
+
+## 7. THE C# SIDE (what the 2.x border was BUILT for)
+
+Nothing in the instruments changes. The new pieces sit behind the
+existing device border (2.1–2.5, delivered and green):
+
+- `Stm32ControlLink` — the serial client (ENF-CTL v1).
+- `Stm32DataLink` — the UDP receiver with gap accounting (ENF-STREAM v1).
+- `Stm32H7Backend : IAcquisitionDevice` — the border implementation;
+  raw ADC codes are converted to engineering units AT THE BORDER via
+  `SensorProfile` (the 2.7 seed), because **the hardware supplies
+  samples and the software computes** (ENF's standing R240 verdict).
+- **The STM32 hardware settings panel** — ENF's pre-configuration
+  screen («کلیه تنظیمات و کانفیگوریشن‌ها رو از توی نرم‌افزار تغییر
+  بدیم»): which ADCs, resolution, per-channel rate, interleave mode,
+  transfer mode (RAW/MIN-MAX/AVG/SKIP), record depth, trigger — every
+  knob the firmware exposes, mapped onto `AcquisitionRequest`, saved
+  with the session. Free/Pro gating rides the existing policy seam.
+
+## 8. THE PHASED PLAN (stage by stage, ENF's step law)
+
+| Phase | Deliverable | Exit test |
+|---|---|---|
+| **P0 — protocols** | ENF-CTL + ENF-STREAM implemented both ends; device answers PING/GET_INFO; a test-pattern UDP stream; C# loopback harness + Python twins | the P0 card: IDN round-trip, 10⁶ test samples with exact byte parity, gap-counting on induced loss |
+| **P1 — one channel** | ADC1, single channel, free-run at a moderate rate → RAW i16 stream → the scope window displays live | ENF sees a real signal from his own board on screen |
+| **P2 — the full front end** | rate/resolution ladders, dual interleave (7.2 MS/s), all four transfer modes, multi-channel, the complete settings panel | the P2 card: rate table verified, min-max never misses a 1-sample glitch |
+| **P3 — scope-proper** | on-device trigger (pre/post from the ring), record mode + `.enfcap` export | trigger stable at top rate; a 9 M-sample record opens in the app |
+| **P4 — outputs** | DAC AWG playback + digital out/PWM over the control link | AWG → scope loopback on the same board |
+| **P5 — logic analyzer** | fast digital input | the LA window on real edges |
+
+## 9. THE TEMPLATE CONTRACT (what ENF uploads, what gets enabled)
+
+When the CubeMX template lands in the workspace it goes to
+`firmware/` (extracted; archives never get committed — the static
+suite's rule). Round-1 Cube checklist for ENF (enable ONLY — our
+library does the rest at runtime):
+
+1. **ETH**: RMII, the board's PHY, ETH interrupt on.
+2. **LwIP**: `NO_SYS=1` (bare-metal), **UDP on, TCP off**, static IP,
+   PBUF sizes sized for 1472-byte datagrams.
+3. **USART** (the board's control UART): 8N1 @115200 (the library
+   reconfigures to 2 Mbaud), IRQ + DMA TX + DMA RX circular.
+4. **ADC1** enabled with one channel pin + its DMA stream, circular.
+5. **One general-purpose TIM** clocked (our trigger/rate source).
+6. **FMC/SDRAM** configured for the board's chip.
+7. Caches/MPU: leave to the library. CRC: not needed (software).
+
+And the only edit he ever makes in `main.c` — the hook block in the
+USER CODE sections (pasted verbatim, regeneration-safe):
+
+```c
+/* USER CODE BEGIN 2 */
+ENF_Init();                          /* caches, MPU, SDRAM arena      */
+ENF_Attach(&hadc1, &huart3, &heth);  /* the pointer handoff           */
+/* USER CODE END 2 */
+/* USER CODE BEGIN WHILE */
+while (1) { ENF_Poll(); }            /* control + lwIP + stats        */
+/* USER CODE END WHILE */
+```
+
+## 10. MY OPINIONS, EXPLICITLY (asked for — the agree/adjust list)
+
+1. **Serial=control + UDP=data: agree, adopt.** The storm-survival
+   argument (§2) is decisive; this is the most stable split available.
+2. **24 MS/s: adjust.** The ceiling is 7.2 (HW interleave) to ~10.8
+   (hand-phased third ADC); the protocol and UI are built rate-blind so
+   an FPGA later raises the number without touching either end.
+3. **Raw codes on the wire, not floats:** the v0 rehearsal carried f64
+   (4× fat); the real link carries the ADC's own i16/i8 codes + session
+   metadata over control — bandwidth and ENF's own "hardware supplies
+   samples, software computes" law both demand it.
+4. **No RTOS in v1** (§3) — simpler, deterministic, portable; the
+   option is not burned.
+5. **Trigger moves on-device by P3.** At MS/s rates a PC-side trigger
+   over a lossy stream is a fiction; the commands ship in v1, the
+   implementation lands P3. (P1 free-run is honest about being free-run.)
+6. **Min-max decimation is a first-class mode, not a fallback** — it is
+   how the top rates stay visible, and it matches our own R232
+   peak-detect philosophy end to end.
+7. **Static IPs** (device 192.168.137.2 /24, PC .1) — DHCP on a
+   point-to-point bench link is nondeterminism nobody needs; the PC
+   side documents the one-time NIC setting. (Exact addresses: ENF's
+   call, one config line.)
+8. **Start with one channel** — ENF's plan is exactly right: the whole
+   chain first (chip→DMA→ring→UDP→PC→scope window), then scale. A
+   working 1-channel pipeline at 1 MS/s is worth more than three
+   half-working ADCs.
+
+## 11. OPEN QUESTIONS FOR ENF (before/at the template upload)
+
+1. Which **PHY** is on the board (LAN8742A? the template will tell) —
+   and is the template the board vendor's or a fresh CubeMX project?
+2. Which **UART + pins** are wired to the PC connector (which physical
+   port is the control channel)?
+3. Can the USB-serial adapter on the PC side do **2 Mbaud** (CP2102N /
+   FT232H: yes; older CP2102: 921600 — the link works at either, one
+   config byte)?
+4. **SDRAM part number** if the template does not already carry a
+   working FMC configuration.
+5. Should the STM32 settings panel persist its last configuration into
+   the `.enfsession` (my recommendation: yes — one session file, the
+   whole bench state)?
