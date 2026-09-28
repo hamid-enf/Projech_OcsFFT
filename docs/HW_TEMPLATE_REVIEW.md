@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Hardware Template Review v0.1 (R242c)
+﻿# ENF OcsFFT — Hardware Template Review v0.1 (R242c — item ① retracted in R242d)
 
 **Scope (ENF's order):** ① read the board PDFs completely (`pdf/`), ②
 cross-check the CubeMX configuration against the board, ③ report every
@@ -28,6 +28,7 @@ SD, USB OTG (unused by us).
 | ETH IRQ + hardware checksum offload | on | ✓ (TX-complete IRQ + checksums — the throughput path) |
 | **Control UART** | USART1 = PA9/PA10, 8N1, **1 Mbaud**, TX+RX, **RX with DMA** | ✓ the CP2104 — our command plane; 1 Mbaud is fine (CP2104 does 2 M; the protocol is baud-agnostic, the C# side matches whatever GET_INFO reports) |
 | FMC SDRAM pins | PC0 SDNWE, PD14/PD15/PD0/PD1 (D0-D3), PD8-PD10 (D13-D15), PE7-PE15 (D4-D12), PE0/PE1 NBL, PF0-PF5 (A0-A5), PF11 SDNRAS, PF12-PF15 (A6-A9), PG0-PG2 (A10-A12), PG4/PG5 BA0/BA1, PG8 SDCLK, PG15 SDNCAS | ✓ all 32 data/address/control pins match the board |
+| **SDRAM CS/CKE** | PC2_C = SDNE0, PC3_C = SDCKE0 | ✓ **the schematic nets tie `FMC_SDNE0` to pin 34 (PC2_C) and `FMC_SDCKE0` to pin 35 (PC3_C)** — proven twice: net-label coordinates + ENF's passing read-back (the R242c pin claim was retracted in R242d — see §2①) |
 | SDRAM geometry | 9 column bits, CAS3, burst read, sensible timings | ✓ MT48LC16M16A2 = 13 row × 9 col × 4 banks × 16 = 32 MB |
 | ADC channel | `ADC_CHANNEL_15` = **PA3** (ADC1_INP15) | ✓ a genuinely free pin on this board (RS485 moved to USART6 in board V5; PA3 rides the extension connector) |
 | ADC DMA | DMA1_Stream1, circular, halfword, request ADC1 | ✓ the correct stream for ADC1 |
@@ -37,22 +38,38 @@ SD, USB OTG (unused by us).
 | printf | `__io_putchar` → huart1 (CP2104) | ✓ bring-up friendly; the C# control link skips all non-ENF bytes by resync (the concealment law holds), and the one-way command plane is unaffected |
 | Hook points | all `MX_*` inits in main, USER-CODE blocks intact, `MX_LWIP_Init()` called | ✓ the `ENF_Attach`/`ENF_Poll` hooks drop straight in |
 
-## 2. MUST FIX (in CubeMX — the three critical items)
+## 2. MUST FIX (in CubeMX — two critical items; ① below is RETRACTED)
 
-### ① SDRAM chip-select pins are on pins that do not exist on this package
+### ① ~~SDRAM chip-select pins~~ — RETRACTED (R242d): the template is CORRECT, no pin change
 
-`FMC_SDNE0` → **PC2_C** and `FMC_SDCKE0` → **PC3_C** — the `_C` pins
-exist **only on BGA packages**. On LQFP176 — and wired on this board —
-they are **PH3 (SDNE0)** and **PH2 (SDCKE0)** (schematic pins 44/43).
+**Withdrawn — ENF's pushback was right, and this error is mine.** He
+reported his write/read test passing as configured, so everything was
+re-verified from scratch. The R242c claim rested on two mistakes, both
+now on the record:
 
-**Consequence:** the SDRAM has no chip-select and no clock-enable —
-every SDRAM access goes into the void. The board "runs" (your alive
-heartbeat), but the SDRAM data path is dead: your
-`HAL_SDRAM_Write_DMA`/`ReadSdram` test cannot be reading real data back.
+- **Schematic re-read (net labels by coordinates):** `FMC_SDNE0` sits
+  on MCU pin **34 = PC2_C**, `FMC_SDCKE0` on pin **35 = PC3_C**. What
+  fooled me: the MCU symbol (drawn for a generic STM32F429IG — this
+  board family's reference part) *names* its pins "PH3/FMC_SDNE0 44"
+  and "PH2/FMC_SDCKE0 43" — that is the pin's alternate-function
+  label, **not** its wiring. The actual net on PH3 (pin 44) is
+  **KEY0 — the wakeup button**; PH2 (pin 43) is a free line to the FPC
+  header. Applying the old fix would have moved the RAM's chip-select
+  onto a push-button.
+- **Package fact:** on LQFP176, PC2_C/PC3_C are the **only** bonded
+  versions of PC2/PC3 (there is no separate PC2/PC3 pin on this
+  package) — valid, ordinary pins, and a common home for SDRAM CS/CKE.
+  That is exactly why CubeMX offered them for STM32H743IITx. The
+  "BGA-only" claim was wrong.
 
-**Fix (CubeMX → Pinout):** click **PH3 → FMC_SDNE0** and **PH2 →
-FMC_SDCKE0**; delete the PC2_C/PC3_C assignments. (Bonus: PC2/PC3 stay
-free as future ADC channels.)
+**Empirical proof:** ENF's read-back walks the real bus (invalidate →
+bus reads — the SDRAM sits behind a cacheable MPU region and his
+invalidate is correctly placed) and returns the written pattern —
+impossible unless the DRAM chip, its CS/CKE wiring, the address/data
+path and the refresh are all alive. Two errata-sheet footnotes for
+these exact pins, both harmless here: Pxy_C pin current is limited to
+**1 mA** (they only drive the DRAM's CS/CKE inputs), and Ethernet
+**MII** is unavailable on packages with PC2_C/PC3_C (we use RMII).
 
 ### ② ADC kernel clock is out of specification
 
@@ -60,8 +77,10 @@ The generated `adc.c` carries `ClockPrescaler = ADC_CLOCK_ASYNC_DIV1`
 on a **75 MHz** kernel (PLL2P) → fADC = 75 MHz. The H743 datasheet cap
 is **36 MHz** (Y rev; 50 MHz absolute best-case V rev) — and 16-bit
 3.6 MS/s needs exactly **36.000 MHz**. The same PLL2 is also below its
-own minimum: VCO2 = 12.5 MHz × 12 = **150 MHz** (the VCO range is
-192–960 MHz).
+own minimum: VCO2 = 12.5 MHz × 12 = **150 MHz** (the PLL2 VCO range is
+192–836 MHz). And to pre-answer "but it runs": it runs the way any
+overclock runs — silicon tolerance at room temperature; a measurement
+instrument's accuracy guarantee starts at the spec.
 
 **Fix (CubeMX → Clock Configuration, PLL2):** **M2 = 5 · N2 = 72 ·
 P2 = 10** → VCO2 = 360 MHz (in range) → **ADC kernel = 36.000 MHz
@@ -72,25 +91,30 @@ the honest fix and takes the same minute.)
 
 ### ③ FMC kernel clock is out of specification
 
-`FMCFreq = 240 MHz` (HCLK3) — the FMC kernel cap is **200 MHz** — and
-with `SDClockPeriod = /2` the SDRAM clock would be **120 MHz** (the
-FMC SDRAM cap is **100 MHz**). The -6A RAM grade would tolerate 120,
-but ST does not promise it.
+The kernel source is left at its default = **HCLK → FMCFreq = 240 MHz**
+(the FMC kernel cap is **200 MHz**, RM0433 §8.5.8 Table 51), and with
+`SDClockPeriod = /2` the SDRAM clock is **120 MHz** (the FMC SDRAM cap
+is **100 MHz**, H743 datasheet §3.15). The -6A RAM accepts a 166 MHz
+clock, so the chip is not the limiter — the MCU's FMC is. At 120 MHz
+two of the programmed cycle counts also fall under the -6 grade's own
+ns-minimums (RowCycle 7 cyc = 58.3 ns vs ~60 ns tRC; RP 2 cyc =
+16.7 ns vs 18 ns tRP); at 90 MHz every count is comfortable. The
+passing test is real — it proves tolerance, not spec.
 
 **Fix (same PLL2 screen):** set **PLL2 R = 2 → 180 MHz**, then in the
-kernel-clock muxes choose **FMC kernel clock = PLL2R** → SDCLK = 180/2
-= **90 MHz** — in spec, and still far more SDRAM bandwidth than the
-stream needs. (If you deliberately want the vendor-blessed 120 MHz,
-that is your call — but the 240 MHz kernel exceeds the 200 MHz cap
-regardless, so the kernel source must change either way.)
+kernel-clock muxes choose **FMC kernel clock = PLL2R** (today it is
+HCLK) → SDCLK = 180/2 = **90 MHz**. Both caps satisfied, CAS3 and all
+timing counts stay exactly as written (each cycle simply becomes
+longer/safer), and the bandwidth still dwarfs the stream's worst case.
 
 ## 3. SHOULD FIX (functional, not boot-blocking)
 
 ### ④ ADC `ContinuousConvMode = ENABLE` contradicts the TIM6 trigger
 
-With CONT=1, the first TIM6 edge starts the ADC and it then **free-runs
-at the ADC's maximum rate**, ignoring the timer — the rate ladder would
-be uncontrollable. **Set `ContinuousConvMode = DISABLE`** (keep
+**Applied by ENF (2026-09-28, the R242d exchange) ✓ — lands in the next
+upload.** With CONT=1, the first TIM6 edge starts the ADC and it then
+**free-runs at the ADC's maximum rate**, ignoring the timer — the rate
+ladder would be uncontrollable. `ContinuousConvMode = DISABLE` it is (keep
 `ExternalTrigConv = T6_TRGO`, rising): each TIM6 edge = exactly one
 conversion, and the rate = the TIM6 period our library sets.
 
@@ -132,21 +156,36 @@ addresses the SDRAM at runtime; we never need linker placement.)
 - The root `projeh_ocs_fft_v0.1.rar` stays in the repo verbatim as the
   delivery record (the archive check now whitelists exactly that
   root-level pattern and nothing else).
+- **About the SDRAM test itself (R242d finding — no Cube action
+  needed):** the read-back proves the chip, wiring and refresh are
+  real, but the `HAL_SDRAM_Write_DMA` call is currently a silent
+  no-op: **no DMA channel is linked to `hsdram1`** (no
+  `__HAL_LINKDMA` anywhere in the project; the only DMA is
+  `hdma_adc1`), so `hsdram1.hdma == NULL` — and on H7 the NULL writes
+  land harmlessly in ITCM at 0x00000000 (mapped RAM): nothing crashes,
+  nothing transfers. The pattern the test prints is real DRAM content
+  written by the earlier `HAL_SDRAM_Write_32b` runs (DRAM keeps it
+  across resets; only a power cycle clears it). To watch the write
+  path live, un-comment the `Write_32b` line or vary the pattern per
+  run (mix in `HAL_GetTick()`); our P0 library brings its own DMA
+  setup anyway.
 
-## 5. THE VERIFICATION (after applying ①②③ — your existing test is the proof)
+## 5. THE VERIFICATION (after ②③ — the pin part is already proven)
 
-Your `main.c` USER CODE already contains the perfect smoke test
-(`Generate_number` → `HAL_SDRAM_Write_DMA` → `SCB_InvalidateDCache` →
-`ReadSdram`). After the fixes, re-run it and expect:
+Your test has already closed the hardest gate: the read-back walks the
+real bus and returns the pattern, so chip, wiring (PC2_C/PC3_C) and
+refresh are all alive. After the two clock fixes, re-run the same
+test:
 
-1. `printf("write end_t :%d")` — a sane DMA timing number;
-2. **`ReadSdram` printing back the exact generated pattern** — with the
-   old PC2_C/PC3_C config this could never match (no CS/CKE); with
-   PH2/PH3 it must, every word;
-3. the `alive` heartbeat continuing (it always did — the CPU was fine;
-   it was the SDRAM that was unreachable).
+1. the same clean read-back — now with SDCLK at 90 MHz, every
+   programmed timing comfortably inside spec;
+2. `end_t` stays a no-op number until a DMA is actually linked to
+   hsdram1 (see the R242d note in §4) — not a failure, just don't read
+   it as a transfer time;
+3. optional ADC liveness while in there: TIM6 PSC=23/ARR=9 (1 MS/s),
+   finger on PA3, watch the DMA buffer fill with mains hum.
 
-That green readback is the exit gate for this round — then **P0
+Green read-back after ②③ is the exit gate for this round — then **P0
 opens**: the Python protocol twin + host C tests first, then
 `firmware/enf/` (the library skeleton: `ENF_Init`/`ENF_Attach`/
 `ENF_Poll` hooks into the USER-CODE blocks), then the C# links, then

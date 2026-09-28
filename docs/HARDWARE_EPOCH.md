@@ -3,7 +3,7 @@
 > **ENF (2026-09-28, the epoch directive):** «خب حالا از اینجا به بعد می‌خام
 > سخت‌افزار رو وارد بازی کنم و دیگه به تست‌هامون جامع عمل بپوشانیم» —
 > board **STM32H743IIT6** + **32 MB SDRAM**; the first instrument is the
-> **OSCILLOPE** (analog acquisition). Ethernet carries the data
+> **OSCILLOSCOPE** (analog acquisition). Ethernet carries the data
 > (device→PC), the serial port carries the control (PC→device). The
 > architecture is library-centric, cache-aware both ways, and portable to
 > the G/F series — and eventually an FPGA.
@@ -212,15 +212,22 @@ degraded mode). This is the same honesty law as the C#
   `ENF_CACHE_VOID()` after device-writes) is the ONLY cache knowledge
   the modules have — portable to a no-cache M4 target unchanged.
 
-## 6. SDRAM LAYOUT (32 MB @ 0xC0000000 — FMC SDRAM Bank 1, SDNE0/SDCKE0 on PH3/PH2)
+## 6. SDRAM LAYOUT (32 MB @ 0xC0000000 — FMC SDRAM Bank 1, SDNE0/SDCKE0 on PC2_C/PC3_C)
 
 > **Template-round correction (R242c):** this document first said
-> 0xD0000000 — that is Bank 2 (SDNE1). The board wires the RAM to
-> SDNE0/SDCKE0 = **PH3/PH2** → Bank 1 = **0xC0000000**. Caught during
-> the v0.1 template review (docs/HW_TEMPLATE_REVIEW.md) — which also
-> found the template itself assigning SDNE0/SDCKE0 to the BGA-only
-> PC2_C/PC3_C pins: the one change ENF must make in Cube before any
-> SDRAM byte moves.
+> 0xD0000000 — that is Bank 2 (SDNE1). With the RAM on SDNE0 it lives
+> in Bank 1 = **0xC0000000**.
+>
+> **R242d correction of the correction:** R242c also claimed the board
+> wires SDNE0/SDCKE0 to PH3/PH2 and that PC2_C/PC3_C are BGA-only —
+> both wrong (the schematic's pin *names* — each pin's
+> alternate-function list, drawn on a generic STM32F429IG symbol —
+> were read as wiring). The net labels tie `FMC_SDNE0` to pin 34 =
+> PC2_C and `FMC_SDCKE0` to pin 35 = PC3_C; PH3 is the KEY0 button on
+> this board. On LQFP176, PC2_C/PC3_C are the only bonded PC2/PC3
+> pads — valid pins. ENF's passing SDRAM read-back test was the
+> empirical proof; the template's pin config is correct as-is. No pin
+> change, ever.
 
 | Region | Size (default) | Purpose |
 |---|---|---|
@@ -366,16 +373,18 @@ while (1) { ENF_Poll(); }            /* control + lwIP + stats        */
 3. **Debug:** printf → CP2104 for bring-up (the C# link skips it by
    resync); SWO later if the wire must be fully clean.
 4. **SDRAM:** MT48LC16M16A2P-6A (32 MB, 16M×16, 166 MHz grade) — the
-   template's FMC timings are right; the PIN assignment needed the
-   PH2/PH3 fix (HW_TEMPLATE_REVIEW ①).
+   template's FMC timings and pin assignment are right (the R242c
+   PH2/PH3 claim was retracted in R242d: the board uses PC2_C/PC3_C
+   exactly as configured; PH3 is the KEY0 button).
 5. **Panel persistence:** decided at the C# panel round.
 
 **The template review (docs/HW_TEMPLATE_REVIEW.md) graded v0.1:** the
 RMII pin set, lwIP static-IP setup, USART1+DMA, all 32 SDRAM
 data/address pins, the ADC channel (PA3/INP15 — genuinely free on this
-board), TIM6 trigger and DAC pre-wiring are all CORRECT. Three
-must-fix items (SDNE0/SDCKE0 pins, the 75 MHz ADC kernel clock, the
-240 MHz FMC kernel clock) plus two functional ones (ADC CONT mode vs
+board), TIM6 trigger and DAC pre-wiring are all CORRECT. Two
+must-fix items (the 75 MHz ADC kernel clock, the 240 MHz FMC kernel
+clock; the SDNE0/SDCKE0 pin claim was retracted in R242d — the pins
+are correct as configured) plus two functional ones (ADC CONT mode vs
 the TIM6 trigger, TIM6 period) are listed there as exact CubeMX steps
 for ENF.
 
