@@ -3748,6 +3748,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.364 — 2026-09-28 — "the guard earned its keep"
+
+**The machine ran R237 and the guard fired:** "The lane emit count disagreed with the count pass (2001 vs 2003)" — a REAL bug, not noise (the first-chance Core exceptions in the debug log were all deliberate self-test negatives, caught). Root cause: the COUNT pass counted the leading vertical but never adopted the first sample's level, so the rest of the chunk was compared against the STALE carried level — the first-sample transition was counted twice, +2, exactly the machine's delta. The Python twin had it right; the C# translation had deviated; the runtime parity guard did precisely its designed job. The fix: one line (`previous = firstLevel` in the count's leading-vertical branch).
+
+**ENF's R238 order:** «فضای چارت برای ۱۶ خط جالب نیست — چهار تا از لحاظ ارتفاع بزرگترش کن و اسکرول بخوره، عیبی نداره. این ارور رو هم برطرف کن... جمع‌بندیش کنیم و بریم» — plus THE hardware note, recorded for that round: «تطبیق فرکانس اینجا با سخت‌افزار — وقتی وارد شدیم اونجا فوکوس می‌کنیم».
+
+**The delivery:** the 4x lane geometry (LaneStep 8 / LaneAmp 4 / DefaultViewLanes 4 — a real square wave per lane, 25% of the view per lane vs 6.25%); the full scrollable span **0..128 = sixteen COMPLETE 8-unit slots** with the view opening on D0..D3's complete slots (96..128); the scroll itself (right-drag ZoomPan + wheel Y-zoom + the toolbar's vertical pan arrows). Two honest refinements mid-round, both caught by writing the pin first: the opening cut (fullTop=124) showed D4's high line riding the window's floor and clipped D0's slot — the slot-complete top (128) fixed both; and the DECODER BANDS' own `*2` pitch had escaped the geometry change entirely (a lane-0 band would have drawn on lane ~11's slot, ~89 units from its trace) — AddBandAnnotation now rides the same pitch/amplitude, every band in its OWN lane's slot, D0's band on screen at the top.
+
+**Battery:** mirror_r238 **9/9** (the machine's bug reproduced — buggy 7 / fixed 5 / emit 5; a 2000-trial parity campaign; the geometry, pixel, overview and band-alignment laws) · static **89/89** with check #89 probed THREE times (the count-pass fix removed → FAIL; the band geometry reverted → FAIL; the slot-complete fullTop reverted → FAIL) · struct 273 · all 25 mirrors green → expected master **2559/0** (no golden's law changed). Manual card rows 165-170.
+
+**Next session should**
+1. ENF's machine: pull → Rebuild → **2559/0** + the card rows 147-170, then close the Digital section per ENF's «جمع‌بندیش کنیم و بریم».
+2. The hardware round opens with THE recorded focus: the frequency matching between the Digital Output instrument and the hardware.
+
 ## Session 3.363 — 2026-09-28 — "the name was backwards"
 
 **ENF's three asks for the digital section:** the name is backwards — it should be Digital Output (input belongs to the Logic Analyzer); fix the conceptual deficiencies; a full debug evaluation; complete the chart UI (display units + display controls so every signal is clear — and be creative).

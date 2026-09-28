@@ -59,6 +59,15 @@ namespace Enf.OcsFFT.Charting.Views
     public partial class DigitalLaneChart : UserControl, IZoomableChart
     {
         public const int LaneCount = 16;   // R72: the 16-line bench standard (D0..D15).
+        // R238 (ENF: «چهار تا از لحاظ ارتفاع بزرگترش کن و اسکرول بخوره»):
+        // the lane geometry grew 4x — each lane's waveform is 4 units tall
+        // on an 8-unit pitch (was 1 on 2), so a 4-lane-tall view window makes
+        // every lane 4x the pixels it was, and the Y view SCROLLS (right-drag
+        // pan; the wheel zooms) through the sixteen lanes. The full span is
+        // LaneCount*8 = 128 units; the view opens on the TOP four lanes.
+        public const int LaneStep = 8;
+        public const int LaneAmp = 4;
+        public const int DefaultViewLanes = 4;
 
         private readonly FastLineRenderableSeries[] _lanes;
         private readonly bool[] _hasLastLevel = new bool[LaneCount];
@@ -109,10 +118,17 @@ namespace Enf.OcsFFT.Charting.Views
 
             BuildLaneRail();   // R237: names + colour chips + live levels, ON the chart
 
-            // Fixed lane geometry: one lane unit apart, half a unit of
-            // padding top and bottom. D0 (lane 0) is the top lane.
+            // Fixed lane geometry, 4x taller (R238): the FULL scrollable
+            // span is 0..128 — sixteen COMPLETE 8-unit slots, each lane's
+            // waveform (4 units) plus its band home (the decoder band
+            // rides the slot's upper half, so even D0's band is on screen
+            // at the top). The view OPENS on the top four lanes' complete
+            // slots (D0..D3, y 96..128) and scrolls — right-drag pans,
+            // the wheel zooms, the toolbar's vertical pan is enabled.
+            // D0 (lane 0) is the top lane.
+            double fullTop = LaneCount * LaneStep;
             ((NumericAxis)Chart.YAxis).VisibleRange =
-                new DoubleRange(-0.5, LaneCount * 2 - 0.5);
+                new DoubleRange(fullTop - DefaultViewLanes * LaneStep, fullTop);
 
             // R66: navigation wiring (axis echo detection + overview input)
             // and the 4 Hz overview refresh (region/envelope/minimap).
@@ -265,7 +281,7 @@ namespace Enf.OcsFFT.Charting.Views
                     series = (XyDataSeries<double, double>)_lanes[lane].DataSeries;
                 }
 
-                int baseY = (LaneCount - 1 - lane) * 2;
+                int baseY = (LaneCount - 1 - lane) * LaneStep;   // R238: the 8-unit pitch
                 int firstLevel = LevelOf(words[0], lane);
                 int previous = _hasLastLevel[lane] ? _lastLevel[lane] : firstLevel;
 
@@ -277,7 +293,18 @@ namespace Enf.OcsFFT.Charting.Views
                 // and the steady state allocates NOTHING (the old code
                 // allocated two fresh arrays per lane per tick).
                 int pointCount = 1;                                  // the start anchor
-                if (firstLevel != previous) pointCount += 1;          // the leading vertical
+                if (firstLevel != previous)
+                {
+                    pointCount += 1;                                  // the leading vertical
+                    // R238 (the machine's guard catch): the count pass MUST
+                    // adopt the first sample's level here — without this it
+                    // compared the rest of the chunk against the STALE
+                    // carried level and double-counted the first-sample
+                    // transition (the machine saw 2003 vs 2001; the Python
+                    // twin was right, the C# deviated, and the runtime guard
+                    // did exactly its job).
+                    previous = firstLevel;
+                }
                 for (int i = 1; i < words.Length; i++)
                 {
                     int level = LevelOf(words[i], lane);
@@ -303,10 +330,10 @@ namespace Enf.OcsFFT.Charting.Views
                 // Anchor at the chunk start (connects to the previous
                 // chunk; if the level changed at this sample the vertical
                 // edge lands exactly on it).
-                EmitInto(xs, ys, ref pc, t0, baseY + previous);
+                EmitInto(xs, ys, ref pc, t0, baseY + previous * LaneAmp);
                 if (firstLevel != previous)
                 {
-                    EmitInto(xs, ys, ref pc, t0, baseY + firstLevel);
+                    EmitInto(xs, ys, ref pc, t0, baseY + firstLevel * LaneAmp);
                     previous = firstLevel;
                 }
 
@@ -318,15 +345,15 @@ namespace Enf.OcsFFT.Charting.Views
                     if (level != previous)
                     {
                         double x = t0 + i * dt;
-                        EmitInto(xs, ys, ref pc, x, baseY + previous);
-                        EmitInto(xs, ys, ref pc, x, baseY + level);
+                        EmitInto(xs, ys, ref pc, x, baseY + previous * LaneAmp);
+                        EmitInto(xs, ys, ref pc, x, baseY + level * LaneAmp);
                         previous = level;
                     }
                 }
 
                 // End anchor so the final level segment is visible even
                 // when the stream stops here.
-                EmitInto(xs, ys, ref pc, t0 + (words.Length - 1) * dt, baseY + previous);
+                EmitInto(xs, ys, ref pc, t0 + (words.Length - 1) * dt, baseY + previous * LaneAmp);
 
                 _lastLevel[lane] = previous;
                 _hasLastLevel[lane] = true;
@@ -586,14 +613,18 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void AddBandAnnotation(LaneBand band, double secondsPerPx)
         {
-            double baseY = (LaneCount - 1 - band.Lane) * 2;
+            // R238: the 4x lane geometry — the decoder bands must ride the
+            // SAME pitch/amplitude as the traces, or a band for lane 0 would
+            // land on lane ~11's slot (the old *2 pitch escaped the geometry
+            // change; caught while writing the R238 card).
+            double baseY = (LaneCount - 1 - band.Lane) * LaneStep;
             Color color = band.IsError ? BandErrorColor : band.Color;
             var box = new BoxAnnotation
             {
                 X1 = band.StartSeconds,
                 X2 = band.EndSeconds,
-                Y1 = baseY + 1.1,
-                Y2 = baseY + 1.9,
+                Y1 = baseY + LaneAmp * 1.1,
+                Y2 = baseY + LaneAmp * 1.9,
                 Background = new SolidColorBrush(
                     Color.FromArgb(0x30, color.R, color.G, color.B)),
                 BorderBrush = new SolidColorBrush(
@@ -617,7 +648,7 @@ namespace Enf.OcsFFT.Charting.Views
                 var label = new TextAnnotation
                 {
                     X1 = (band.StartSeconds + band.EndSeconds) / 2.0,
-                    Y1 = baseY + 1.5,
+                    Y1 = baseY + LaneAmp * 1.5,
                     Text = band.Label,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
                     VerticalAnchorPoint = VerticalAnchorPoint.Center,
@@ -1021,7 +1052,7 @@ namespace Enf.OcsFFT.Charting.Views
                 var xs = series.XValues as IList<double>;
                 var ys = series.YValues as IList<double>;
                 if (xs == null || ys == null || xs.Count < 1) continue;
-                int baseY = (LaneCount - 1 - lane) * 2;
+                int baseY = (LaneCount - 1 - lane) * LaneStep;   // R238: the 8-unit pitch
 
                 for (int c = 0; c < columns; c++) high[c] = false;
                 // walk the edge points: segment [xs[k], xs[k+1]) carries
@@ -1032,14 +1063,14 @@ namespace Enf.OcsFFT.Charting.Views
                 for (int k = 0; k + 1 < xs.Count; k += stride)
                 {
                     int level = (int)Math.Round(ys[k] - baseY);
-                    if (level != 1) continue;
+                    if (level != LaneAmp) continue;   // R238: high sits one AMPLITUDE above the base
                     int next = Math.Min(k + stride, xs.Count - 1);
                     int c0 = ColOf(xs[k], columns);
                     int c1 = ColOf(xs[next], columns);
                     for (int c = c0; c <= c1; c++) high[c] = true;
                 }
                 int lastLevel = (int)Math.Round(ys[ys.Count - 1] - baseY);
-                if (lastLevel == 1)
+                if (lastLevel == LaneAmp)   // R238
                 {
                     for (int c = ColOf(xs[xs.Count - 1], columns); c < columns; c++) high[c] = true;
                 }

@@ -178,10 +178,11 @@
             <!-- ======================= Lane chart (always the centre cell) ======================= -->
             <Grid Grid.Row="2" Grid.Column="2">
             <charting:DigitalLaneChart x:Name="LaneChart" />
-            <!-- R66: full navigation (X axis only — lane geometry is fixed). -->
+            <!-- R66: full navigation. R238: the Y view SCROLLS now (the 4x
+                 lane geometry) — the toolbar's pan arrows go vertical too. -->
             <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
                                   VerticalAlignment="Top" Margin="0,8,8,0"
-                                  VerticalPanEnabled="False" />
+                                  VerticalPanEnabled="True" />   <!-- R238: the lanes scroll -->
             </Grid>
         </Grid>
 

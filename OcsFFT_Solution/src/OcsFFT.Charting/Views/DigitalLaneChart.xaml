@@ -62,6 +62,10 @@
                 <s:ModifierGroup>
                     <s:MouseWheelZoomModifier />
                     <s:RubberBandXyZoomModifier />
+                    <!-- R238: the 4x lane geometry SCROLLS — right-drag pans
+                         (the classic SciChart pairing: left-drag zooms a
+                         band, right-drag pans the lanes). -->
+                    <s:ZoomPanModifier ExecuteOn="MouseRightButton" />
                 </s:ModifierGroup>
             </s:SciChartSurface.ChartModifier>
         </s:SciChartSurface>

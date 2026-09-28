@@ -6136,6 +6136,88 @@ def check_r237_digital_output_round():
     return problems
 
 
+def check_r238_guard_verdict_and_4x_lanes():
+    """R238 — THE MACHINE'S GUARD VERDICT + THE 4x LANE GEOMETRY (ENF:
+    «این ارور رو هم برطرف کن... چهار تا از لحاظ ارتفاع بزرگترش کن و
+    اسکرول بخوره، عیبی نداره»). THE GUARD VERDICT: the two-pass runtime
+    guard fired on the machine (2001 vs 2003) — the COUNT pass did not
+    adopt the first sample's level in the leading-vertical branch, so the
+    rest of the chunk was compared against the STALE carried level and
+    the first-sample transition was counted twice (+2). The twin was
+    right, the C# deviated, the guard caught it — the fix is one line,
+    pinned here. THE 4x GEOMETRY: each lane's waveform is 4 units tall
+    on an 8-unit pitch (was 1 on 2); the full scrollable span is 0..128
+    (sixteen COMPLETE 8-unit slots — waveform + band home); the view
+    opens on the top four lanes' complete slots (D0..D3, y 96..128) and
+    SCROLLS (right-drag ZoomPan + the wheel + the toolbar's vertical
+    pan); the overview strip's level detection follows the amplitude.
+    THE DECODER BANDS ride the same geometry (AddBandAnnotation: baseY *
+    LaneStep, the box at LaneAmp * 1.1..1.9 — the old *2 pitch escaped
+    the 4x change and drew lane 0's band on lane ~11's slot; the R238
+    late catch, found while writing the card)."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+    chart_path = os.path.join(sig, "OcsFFT.Charting", "Views", "DigitalLaneChart.xaml.cs")
+    chart = read_text(chart_path).decode("utf-8-sig")
+    chart_xaml = read_text(os.path.join(sig, "OcsFFT.Charting", "Views",
+                                        "DigitalLaneChart.xaml")).decode("utf-8-sig")
+    win_xaml = read_text(os.path.join(sig, "OcsFFT.App", "Views",
+                                      "DigitalScopeWindow.xaml")).decode("utf-8-sig")
+
+    # (1) the count-pass fix — the count block must adopt the first level
+    count_block = chart.split("int pointCount = 1;")[1].split("// the end anchor")[0]
+    if "previous = firstLevel;" not in count_block:
+        problems.append("the count pass MUST adopt the first sample's level in the leading-vertical branch — the machine's guard catch (2003 vs 2001)")
+    if "R238 (the machine's guard catch)" not in count_block:
+        problems.append("the guard's verdict must be told where the fix lives (the R238 comment)")
+
+    # (2) the 4x geometry constants + the opening window + the pitch
+    for token in ("public const int LaneStep = 8;", "public const int LaneAmp = 4;",
+                  "public const int DefaultViewLanes = 4;",
+                  "double fullTop = LaneCount * LaneStep;",
+                  "new DoubleRange(fullTop - DefaultViewLanes * LaneStep, fullTop);"):
+        if token not in chart:
+            problems.append("the 4x geometry must carry '" + token + "'")
+    if chart.count("(LaneCount - 1 - lane) * LaneStep;") != 2:
+        problems.append("BOTH trace baseY sites (AppendStream + the overview) must use the 8-unit pitch")
+    if chart.count("(LaneCount - 1 - band.Lane) * LaneStep;") != 1:
+        problems.append("the decoder bands' baseY must use the 8-unit pitch (the third geometry site)")
+    if chart.count("* LaneAmp") < 5:
+        problems.append("the emit geometry must scale every level by LaneAmp (the anchors + the transitions)")
+    if "if (level != LaneAmp) continue;" not in chart or "if (lastLevel == LaneAmp)" not in chart:
+        problems.append("the overview's level detection must follow the amplitude (ys - baseY == LaneAmp)")
+
+    # (2b) the decoder bands must ride the SAME geometry — the old *2 pitch
+    # escaped the 4x change and a lane-0 band landed on lane ~11's slot
+    # (caught while writing the R238 card; the bands are the Logic
+    # Analyzer's, drawn on this SHARED control in data coordinates).
+    band_block = chart.split("private void AddBandAnnotation")[1].split("private static int LevelOf")[0]
+    if "* LaneStep;" not in band_block:
+        problems.append("AddBandAnnotation's baseY must use LaneStep (the bands ride the traces' pitch)")
+    for token in ("Y1 = baseY + LaneAmp * 1.1,", "Y2 = baseY + LaneAmp * 1.9,",
+                  "Y1 = baseY + LaneAmp * 1.5,"):
+        if token not in band_block:
+            problems.append("the band box/label must scale with LaneAmp (missing '" + token + "')")
+
+    # (3) the scroll laws
+    if '<s:ZoomPanModifier ExecuteOn="MouseRightButton" />' not in chart_xaml:
+        problems.append("right-drag must PAN the lanes (the classic SciChart pairing with the rubber band)")
+    if 'VerticalPanEnabled="True"' not in win_xaml:
+        problems.append("the toolbar's vertical pan must be enabled (the lanes scroll)")
+
+    # (4) the twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r238.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r238.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("fixed=False", "def count_pass", "def emit_pass",
+                      "the machine's bug reproduced", "2000-trial"):
+            if token not in mirror:
+                problems.append("mirror_r238 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -6222,6 +6304,7 @@ CHECKS = [
     ("R236 the completion round (sinc + stats/trend/histogram + AUTO + RefA + deskew + memory + zoom + the compact deck)", check_r236_completion_round),
     ("R236b no local shadowing in the self-test giants (the CS0136 class, caught in the battery now)", check_no_local_shadowing_cs0136),
     ("R237 the digital output round (the rename + the align reframe + the two-pass law + the lane rail + follow live)", check_r237_digital_output_round),
+    ("R238 the machine's guard verdict (the count-pass fix) + the 4x scrollable lane geometry", check_r238_guard_verdict_and_4x_lanes),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 
