@@ -6577,6 +6577,86 @@ def check_r241_fft_full_parity():
     return problems
 
 
+def _array_literal_length(text, name):
+    """Count the top-level elements of a `static readonly ... <name> = { ... }`
+    array initializer (comments and string contents skipped, nesting
+    tracked). Returns None when the initializer is not found."""
+    m = re.search(r"static\s+readonly\s+[\w.\[\]]+\s+" + re.escape(name) + r"\s*=\s*\{",
+                  text)
+    if not m:
+        return None
+    start = text.index("{", m.start())
+    depth = 0
+    elems = 0
+    seen = False
+    j = start
+    in_str = False
+    while j < len(text):
+        c = text[j]
+        if in_str:
+            if c == '"':
+                in_str = False
+            j += 1
+            continue
+        if c == '"':
+            in_str = True
+            seen = True
+            j += 1
+            continue
+        if c == "/" and j + 1 < len(text) and text[j + 1] == "/":
+            nl = text.find("\n", j)
+            j = nl if nl >= 0 else len(text)
+            continue
+        if c == "{":
+            depth += 1
+            j += 1
+            continue
+        if c == "}":
+            depth -= 1
+            if depth == 0:
+                return elems + (1 if seen else 0)
+            j += 1
+            continue
+        if c == "," and depth == 1:
+            elems += 1
+            j += 1
+            continue
+        if not c.isspace():
+            seen = True
+        j += 1
+    return None
+
+
+def check_r241c_chip_array_parity():
+    """R241c — THE CHIP-ARRAY PARITY LAW. The machine's FIRST opening of
+    the FFT window under R240 code crashed in the constructor:
+    WindowKinds had grown to 8 (R240 added Blackman/Kaiser/Gaussian)
+    while WindowChipText/WindowChipTips still held 5 — BuildSelectorChips
+    loops to WindowKinds.Length and indexed the 5-element arrays
+    (IndexOutOfRangeException at i=5, caught by the global handler; the
+    R240 card's chip row had never been run). THE LESSON: a detail array
+    the UI BUILDS from must grow with its master — pin the LENGTHS by
+    parsing the initializers, never just the tokens."""
+    problems = []
+    path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")
+    text = read_text(path).decode("utf-8-sig")
+    lengths = {}
+    for name in ("WindowKinds", "WindowChipText", "WindowChipTips", "BlockSizes"):
+        lengths[name] = _array_literal_length(text, name)
+    if lengths["WindowKinds"] is None or lengths["WindowChipText"] is None \
+            or lengths["WindowChipTips"] is None:
+        problems.append("the selector-chip arrays must stay parseable "
+                        "(WindowKinds/WindowChipText/WindowChipTips initializers)")
+        return problems
+    if not (lengths["WindowKinds"] == lengths["WindowChipText"] == lengths["WindowChipTips"]):
+        problems.append(
+            "the chip arrays must match their master: WindowKinds=%s, WindowChipText=%s, "
+            "WindowChipTips=%s — BuildSelectorChips loops to WindowKinds.Length and indexes "
+            "both detail arrays (the machine's R241 crash)" % (
+                lengths["WindowKinds"], lengths["WindowChipText"], lengths["WindowChipTips"]))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -6667,6 +6747,7 @@ CHECKS = [
     ("R239 the display-reads round (the follow self-release + the window ladder + the real lane scroll + the align centring)", check_r239_display_reads_round),
     ("R240 the FFT/SFFT software parity (the window family + ENBW + the interpolators + the averager + the preprocess + the software-only law)", check_r240_fft_software_parity),
     ("R241 the FFT full-parity closing set (the real-FFT fast path + phase + units + the peak detector + the harmonic extractor + the metrics + the notches + the STFT remainder)", check_r241_fft_full_parity),
+    ("R241c the chip-array parity law (the FFT window ctor crash)", check_r241c_chip_array_parity),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

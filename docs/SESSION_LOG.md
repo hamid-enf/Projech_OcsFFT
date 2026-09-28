@@ -3748,6 +3748,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.369 — 2026-09-28 — "the chip arrays did not grow with their master"
+
+**ENF clicked the FFT window and the global handler fired:** "An unexpected error occurred: Index was outside the bounds of the array." — `System.IndexOutOfRangeException` in **Enf.OcsFFT.App.exe**, landing the moment the window opened (the SciChart assemblies load, then the throw). The debug stream's hundreds of Core first-chance exceptions around it were the self-test's deliberate negatives — noise, not the bug.
+
+**Root cause (a landmine from R240, armed for ten days):** `WindowKinds` grew to **8** in R240 (Blackman, Kaiser, Gaussian joined the five) but `WindowChipText`/`WindowChipTips` — the arrays `BuildSelectorChips()` indexes inside its `for (i < WindowKinds.Length)` loop — were left at **5**. The constructor calls it, so the very first opening of the FFT window under R240 code threw at i=5. Nobody had ever opened this window with R240 code: card row 179 (the chip row) is still unrun on the machine — a UI law nobody has SEEN is an unverified law, the R239 lesson again, now with a constructor to prove it.
+
+**The fix:** the two chip arrays carry all 8 members ("Blackman", "Kaiser", "Gaussian" with honest tooltips). Every other indexing site in the window was desk-checked: the harmonic-gate table and the marker maxima scan are bounds-guarded, the harmonic readout loops over its own Length, HighlightSelectorChips uses the built array — the chip pair was the single landmine.
+
+**The guard (static #93, the chip-array parity law):** a real parser counts the initializer elements of `WindowKinds`/`WindowChipText`/`WindowChipTips` (comments and string commas handled) and requires the lengths to match — pinning BEHAVIOUR (the counts), not tokens; R240's #91 had pinned the XAML boxes but never the chip arrays' lengths. Probed TWICE: a member dropped (8/7/8 → FAIL with the exact diagnostic) and the initializer hidden from the parser (→ FAIL, the parseable branch), both restored.
+
+**Battery:** static **93/93** (+#93, probed 2×) · struct 279 · all 28 mirrors green · no self-test checks touched → the expected master stays **2590/0**. Card row 187 added (open the FFT window — no dialog, 8 chips).
+
+**Next session should**
+1. ENF's machine: pull → Rebuild → open the FFT window (row 187: no crash, 8 chips) → Tools → Run self-test… → **2590/0** → the card rows 171-187.
+2. Then the hardware round (the frequency-matching focus) and — if ENF wants it — the UI surfacing of the R241 knobs.
+
 ## Session 3.368 — 2026-09-28 — "the machine audited the auditor — 2577/6, all six mine"
 
 **ENF ran the master self-test: Passed 2577, Failed 6.** Four failures in the R240 goldens, one in R241, one UNCAUGHT (an ArgumentOutOfRangeException at the aliasing-OFF check). The crash also silenced the seven checks after it (2583 counted vs 2590 planned). Root-cause pass, engine vs golden, code vs FFTA source vs Python twin — **all six were MY golden/test bugs; the engine was FFTA-exact in every single case:**

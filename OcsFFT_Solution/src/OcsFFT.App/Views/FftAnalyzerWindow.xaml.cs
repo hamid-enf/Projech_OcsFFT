@@ -150,14 +150,25 @@ namespace Enf.OcsFFT.App.Views
             // two parametric windows (beta/sigma boxes above the chips).
             WindowKind.Blackman, WindowKind.Kaiser, WindowKind.Gaussian
         };
-        private static readonly string[] WindowChipText = { "Rect", "Hann", "Hamming", "B-H", "FlatTop" };
+        private static readonly string[] WindowChipText =
+        { "Rect", "Hann", "Hamming", "B-H", "FlatTop", "Blackman", "Kaiser", "Gaussian" };
         private static readonly string[] WindowChipTips =
         {
             "Rectangular — no window: best frequency resolution, worst spectral leakage",
             "Hann — low leakage, the general-purpose default",
             "Hamming — lower first sidelobe than Hann, slower rolloff",
             "Blackman-Harris (4-term) — the leakage killer (no native FFTA counterpart)",
-            "Flat-Top — the amplitude-metrology window (flattest main lobe)"
+            "Flat-Top — the amplitude-metrology window (flattest main lobe)",
+            // R241c: these three existed in WindowKinds since R240 but were
+            // missing HERE — the first machine opening of the FFT window
+            // crashed in the ctor (BuildSelectorChips loops to
+            // WindowKinds.Length = 8 and indexed these 5-element arrays;
+            // IndexOutOfRangeException at i=5, caught by the global handler).
+            // The chip arrays must grow with their master — pinned by the
+            // static chip-parity check.
+            "Blackman (3-term) — FFTA's exact 0.42/0.5/0.08 form: lower sidelobes than Hann, between Hann and B-H",
+            "Kaiser (\u03b2) — the parametric window; \u03b2 tunable in the box above (default 8.6)",
+            "Gaussian (\u03c3) — FFTA's \u03c3\u00b7centre form; \u03c3 tunable in the box above (default 0.5)"
         };
         private static readonly int[] BlockSizes = { 4096, 16384, 65536, 262144 };
         private Border[] _windowChips;

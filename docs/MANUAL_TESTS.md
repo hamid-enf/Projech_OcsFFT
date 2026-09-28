@@ -21,6 +21,7 @@ Per the standing directive: the master self-test + one overall pass. ENF's chall
 |---|--------|----------|
 | 185 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… (All sections) | `Failed: 0` → reply "green 2590/0" (2573 + **17** R241 goldens: the phase row · RAW/PEAK/RMS units · the peak detector's four methods · the harmonic extraction with the alias law · the metrics set with the 487-bin noise floor · the Gaussian/multi-notch · RealForward == Forward to 1e-9 · the real round-trip · MagToDb) — rows 178-184 (R240) are still unrun, so this number carries BOTH rounds' goldens |
 | 186 | Open `docs/FFTA_PARITY.md` in the repo and read the table | the direct answer to the challenge: EVERY public FFTA function mapped to its C# twin — EQUIVALENT / EXTRA / DEVICE-ONLY, module by module (windows, analyzer, spectrum, peak, interpolation, harmonics, metrics, noise, averager, masks, editor, STFT, filter, export, math, config; the device-side paths listed with the reason they stay there) |
+| 187 | Instruments → **FFT Analyzer** (just open it) — the R241c crash row | the window opens with **NO error dialog** ("Index was outside the bounds of the array" is GONE): the window-chip row shows **8 chips** — Rect, Hann, Hamming, B-H, FlatTop, **Blackman, Kaiser, Gaussian** (hover: each chip carries its own tooltip; the Kaiser β / Gaussian σ boxes sit above the chips); click a few chips — the highlight moves, no crash |
 
 If every row matches, reply "card R241 OK"; otherwise the row number + what you saw.
 
