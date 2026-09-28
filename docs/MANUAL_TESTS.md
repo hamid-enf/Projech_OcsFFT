@@ -13,7 +13,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R233 (THE RUN'S VERDICT CLOSED + the industrial performance law) — the OVERALL-TEST style
+## Current card — R234 (THE INDUSTRIAL PERFORMANCE LAW, WAVE 2 — the X-Y and persistence hot paths) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. The audited candidates of R233's list, MEASURED before touching anything — three real findings, all fixed (mirror_r234 12/12): **(1) X-Y MODE** evicted its window from the FRONT of a List every tick (RemoveRange — the same disease R232 killed in the deep buffer: at a 100k window and 250 ticks/s, ~0.4 GB/s of pure memmove for the channel pair) AND materialized the full window into two fresh LOH arrays every tick, AND built a brand-new XyDataSeries every tick — together ~**1.2 GB/s** of copying + LOH churn at the typical point; now the carries are rings (O(1)), the frame is built DIRECTLY from the rings (`XyFrame.BuildFromRing` — zero window materialization, exactly Build's equal, pinned by golden), and ONE series per line is reused: **~20 MB/s, ~60× less, ZERO LOH allocation**; **(2) PERSISTENCE** allocated a fresh window array per channel per completed window and shifted its carry — now a true queue (`CopyHead` + `RemoveHead`, O(1)) with ONE reused scratch; **(3) THE CHART** drew the overview rect TWICE per pushed range (every rolling tick) — now exactly once (the serial guard).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 134 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… (All sections) | `Failed: 0` → reply "green 2551/0" (2549 + 2 R234 goldens) |
+| 135 | X-Y mode: two channels (e.g. Ch1 sine 1 kHz + Ch2 sine 1 kHz phase 90°) → Run (Rolling) — let it run minutes; change s/div mid-run | the Lissajous figure (a circle for the 90° pair) draws live and stays crisp; no stutter, no memory creep in Task Manager (the GC pressure of the old per-tick LOH arrays is gone); s/div changes resize the window instantly |
+| 136 | X-Y with different s/div windows on X vs Y history (switch channels mid-run) | the figure stays correct — the frame is tail-aligned on the two rings' common window |
+| 137 | Persistence mode: a slow sine + decay sweep → Run minutes | the phosphor map still decays and paints exactly as before (the drain is a queue now — same order, same windows, zero per-window allocation) |
+| 138 | Rolling Y-T mode: watch the minimap's viewport rect during a long run | the rect tracks the live window exactly as before — it is now drawn once per tick instead of twice (invisible change, half the work) |
+
+If every row match, reply "card R234 OK"; otherwise the row number + what you saw.
+
+## Previous card — R233 (THE RUN'S VERDICT CLOSED + the industrial performance law) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. The FIRST REAL RUN of the R232/R231 work came back **2545/4** — and every failure is now understood, fixed, and pinned (mirror_r233 10/10): **(1) the R231 closed-table golden asserted the wrong pair** — 287 is the cut's last sample (−130.5 mV); the duplicate is [288] == the start == 0 V, played AGAIN at the wrap (the fold numbers 289 / 996.54 Hz / −3,460 ppm stand); **(2+3) THE PAIR LAW — the C# had `(len−1)/2` while the law is COMPLETE PAIRS (`len/2`: 400 in = 200 pairs = 400 out)** — the mirror was right, the C# deviated, the golden caught it: the system worked exactly as designed; **(4) the average golden ASSUMED its noise sigma instead of measuring it** — the engine was exactly right (0.0310 ≈ 0.1155/4 = the uniform generator's true σ/√16); a golden now measures its own input. **THE INDUSTRIAL PERFORMANCE LAW (ENF: «حداکثر دقت، حداکثر سرعت و پرفورمنس و گراف — هیچی صورت‌گیره و واقعی باشه؛ این یه محصول صنعتیه»)** — the first law delivered: the chart's AppendStream refreshed the nav region on EVERY append (up to 1,500 region walks/s) while the 250 ms overview timer already owns the region and its repaint cadence — the per-append walk is gone (4/s, **375× less**), the minimap keeps exactly the update rhythm it always had.
 

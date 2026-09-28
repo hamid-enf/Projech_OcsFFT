@@ -176,5 +176,43 @@ namespace Enf.OcsFFT.Core.Signals
                 outYs[i] = ys[index];
             }
         }
+
+        /// <summary>R234 (the industrial-perf law): the X-Y frame built
+        /// DIRECTLY from the pair of rings — the stride walk reads the
+        /// rings' logical order through the indexer, so the sliding window
+        /// is NEVER materialized (the old path copied the whole window
+        /// into two fresh arrays per tick per channel). Rings with
+        /// different counts are TAIL-ALIGNED (the last min(count)
+        /// samples), matching the array law exactly.</summary>
+        public static void BuildFromRing(ScopeAcquisition.DeepRing xs,
+            ScopeAcquisition.DeepRing ys, int maxPoints,
+            out double[] outXs, out double[] outYs)
+        {
+            if (xs == null) throw new ArgumentNullException("xs");
+            if (ys == null) throw new ArgumentNullException("ys");
+            if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
+
+            int n = Math.Min(xs.Count, ys.Count);
+            if (n == 0)
+            {
+                outXs = new double[0];
+                outYs = new double[0];
+                return;
+            }
+
+            int stride = (int)Math.Ceiling((double)n / maxPoints);
+            if (stride < 1) stride = 1;
+            int drawn = (n + stride - 1) / stride;
+            outXs = new double[drawn];
+            outYs = new double[drawn];
+            int offX = xs.Count - n;   // tail alignment: ring x may hold more
+            int offY = ys.Count - n;   // history than ring y (or vice versa)
+            for (int i = 0; i < drawn; i++)
+            {
+                int index = i * stride;
+                outXs[i] = xs[offX + index];
+                outYs[i] = ys[offY + index];
+            }
+        }
     }
 }

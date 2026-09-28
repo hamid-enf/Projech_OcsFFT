@@ -200,8 +200,19 @@ namespace Enf.OcsFFT.App.Views
         // Stage 4.5: display modes (X-Y · persistence).
         private const int PersistXBins = 256;
         private const int PersistYBins = 200;
-        private readonly List<double>[] _xyBuffers = CreateBuffers();
-        private readonly List<double>[] _persistCarry = CreateBuffers();
+        // R234 (the industrial-perf law): the X-Y and persistence carries
+        // are RINGS now. The old Lists evicted from the FRONT — in X-Y mode
+        // every tick did RemoveRange(0, ...) shifting the whole window (at
+        // a 100k window and 250 ticks/s that is ~0.4 GB/s of pure memmove
+        // for the channel pair) and RenderXy materialized the full window
+        // into TWO fresh LOH arrays every tick. The ring evicts in O(1)
+        // and the frame is built straight from it (XyFrame.BuildFromRing).
+        private ScopeAcquisition.DeepRing[] _xyRings;
+        private int _xyRingCap;
+        private ScopeAcquisition.DeepRing[] _persistRings;
+        private int _persistRingCap;
+        private double[] _persistWindowScratch;
+        private int _persistWindowScratchCap;
         private PersistenceMap _persistenceMap;
         private int _displayWindowSamples = 2000;
 
@@ -2590,7 +2601,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (DisplayMode == 2)
                 {
-                    _persistCarry[ch].AddRange(view);   // all enabled channels paint the phosphor
+                    AppendPersistCarry(ch, view);   // all enabled channels paint the phosphor
                 }
                 _measurements[ch].Add(chunk);
                 _deepBuffer[ch].AddRange(chunk);   // stage 4.6: DeepMeasure input (the R232 ring — O(1))
@@ -3698,7 +3709,10 @@ namespace Enf.OcsFFT.App.Views
                 if (CursorReadoutText != null) CursorReadoutText.Text = "";
             }
 
-            for (int i = 0; i < _xyBuffers.Length; i++) _xyBuffers[i].Clear();
+            if (_xyRings != null)
+            {
+                for (int i = 0; i < _xyRings.Length; i++) _xyRings[i].Clear();
+            }
 
             if (xy)
             {
@@ -3730,8 +3744,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void ResetDisplayBuffers()
         {
-            for (int i = 0; i < _xyBuffers.Length; i++) _xyBuffers[i].Clear();
-            for (int i = 0; i < _persistCarry.Length; i++) _persistCarry[i].Clear();
+            if (_xyRings != null)
+            {
+                for (int i = 0; i < _xyRings.Length; i++) _xyRings[i].Clear();
+            }
+            if (_persistRings != null)
+            {
+                for (int i = 0; i < _persistRings.Length; i++) _persistRings[i].Clear();
+            }
             for (int i = 0; i < _deepBuffer.Length; i++) _deepBuffer[i].Clear();
             for (int i = 0; i < _deepWindow.Length; i++) _deepWindow[i] = null;
             _deepWindowFullRate = false;   // R173
@@ -3747,26 +3767,84 @@ namespace Enf.OcsFFT.App.Views
 
         private void AppendXyBuffer(int ch, double[] view)
         {
-            List<double> buffer = _xyBuffers[ch];
-            buffer.AddRange(view);
-            if (_displayWindowSamples > 0 && buffer.Count > _displayWindowSamples)
+            EnsureXyRings();
+            _xyRings[ch].AddRange(view);   // the ring enforces the window cap in O(1)
+        }
+
+        /// <summary>R234: (re)build the X-Y rings at the current window
+        /// size, carrying the newest history across (the s/div knob). The
+        /// cap is the display window itself — the ring keeps exactly the
+        /// last window of samples, the old semantic, without the shift.</summary>
+        private void EnsureXyRings()
+        {
+            int cap = Math.Max(1, _displayWindowSamples);
+            if (_xyRings != null && _xyRingCap == cap) return;
+            var rings = new ScopeAcquisition.DeepRing[4];
+            for (int i = 0; i < rings.Length; i++)
             {
-                buffer.RemoveRange(0, buffer.Count - _displayWindowSamples);
+                rings[i] = new ScopeAcquisition.DeepRing(cap);
+                if (_xyRings != null && _xyRings[i].Count > 0)
+                {
+                    int keep = Math.Min(_xyRings[i].Count, cap);
+                    var tail = new double[keep];
+                    _xyRings[i].CopyTail(tail);
+                    rings[i].AddRange(tail);
+                }
             }
+            _xyRings = rings;
+            _xyRingCap = cap;
+        }
+
+        /// <summary>R234: the persistence carry's ring. The drain leaves
+        /// less than one window and the next tick adds at most
+        /// _pointsPerTick samples, so a window + pointsPerTick + margin
+        /// ring never tail-drops in practice. (If a pathological tick ever
+        /// exceeded it, AddRange keeps the NEWEST data — one window would
+        /// paint slightly stale content; never a crash, never the old
+        /// RemoveRange shift.)</summary>
+        private void AppendPersistCarry(int ch, double[] view)
+        {
+            EnsurePersistRings();
+            _persistRings[ch].AddRange(view);
+        }
+
+        private void EnsurePersistRings()
+        {
+            if (_persistWindowScratch == null || _persistWindowScratchCap != _displayWindowSamples)
+            {
+                _persistWindowScratch = new double[Math.Max(1, _displayWindowSamples)];
+                _persistWindowScratchCap = _displayWindowSamples;
+            }
+            int cap = Math.Max(4096, _displayWindowSamples + _pointsPerTick + 1024);
+            if (_persistRings != null && _persistRingCap == cap) return;
+            var rings = new ScopeAcquisition.DeepRing[4];
+            for (int i = 0; i < rings.Length; i++)
+            {
+                rings[i] = new ScopeAcquisition.DeepRing(cap);
+                if (_persistRings != null && _persistRings[i].Count > 0)
+                {
+                    int keep = Math.Min(_persistRings[i].Count, cap);
+                    var tail = new double[keep];
+                    _persistRings[i].CopyTail(tail);
+                    rings[i].AddRange(tail);
+                }
+            }
+            _persistRings = rings;
+            _persistRingCap = cap;
         }
 
         private void RenderXy()
         {
-            List<double> bx = _xyBuffers[SelectedXyXChannel()];
-            List<double> by = _xyBuffers[SelectedXyYChannel()];
+            // R234: the frame is built DIRECTLY from the rings — no window
+            // materialization (the old path copied the full window into two
+            // fresh LOH arrays every tick) and no per-tick series (the
+            // chart reuses one XyDataSeries now).
+            EnsureXyRings();
+            var bx = _xyRings[SelectedXyXChannel()];
+            var by = _xyRings[SelectedXyYChannel()];
             if (bx.Count < 2 || by.Count < 2) return;
-            int n = Math.Min(bx.Count, by.Count);
-            double[] xs = new double[n];
-            bx.CopyTo(bx.Count - n, xs, 0, n);
-            double[] ys = new double[n];
-            by.CopyTo(by.Count - n, ys, 0, n);
             double[] px, py;
-            XyFrame.Build(xs, ys, _profile.ScopeMaxPointsPerRender, out px, out py);
+            XyFrame.BuildFromRing(bx, by, _profile.ScopeMaxPointsPerRender, out px, out py);
             ScopeChart.SetParametricData(0, px, py);
         }
 
@@ -3782,13 +3860,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderPersistenceRolling()
         {
+            EnsurePersistRings();
             int firstEnabled = -1;
             long minCarry = long.MaxValue;
-            for (int ch = 0; ch < _persistCarry.Length; ch++)
+            for (int ch = 0; ch < _persistRings.Length; ch++)
             {
                 if (_sources[ch] == null) continue;
                 if (firstEnabled < 0) firstEnabled = ch;
-                if (_persistCarry[ch].Count < minCarry) minCarry = _persistCarry[ch].Count;
+                if (_persistRings[ch].Count < minCarry) minCarry = _persistRings[ch].Count;
             }
             if (firstEnabled < 0 || _displayWindowSamples <= 0) return;
 
@@ -3798,19 +3877,22 @@ namespace Enf.OcsFFT.App.Views
                 // One decay per completed acquisition, then every enabled
                 // channel paints its window into the shared phosphor map.
                 map.Decay(DecayFactorFromCombo());
-                for (int ch = 0; ch < _persistCarry.Length; ch++)
+                for (int ch = 0; ch < _persistRings.Length; ch++)
                 {
                     if (_sources[ch] == null) continue;
-                    double[] window = new double[_displayWindowSamples];
-                    _persistCarry[ch].CopyTo(0, window, 0, _displayWindowSamples);
-                    _persistCarry[ch].RemoveRange(0, _displayWindowSamples);
-                    map.AddWindow(window);
+                    // R234: the drain copies the OLDEST window into the
+                    // REUSED scratch (the old path allocated a fresh window
+                    // array per channel per completed window) and drops it
+                    // from the ring's head in O(1) — no shift, no garbage.
+                    _persistRings[ch].CopyHead(_persistWindowScratch);
+                    _persistRings[ch].RemoveHead(_displayWindowSamples);
+                    map.AddWindow(_persistWindowScratch);
                 }
                 minCarry = long.MaxValue;
-                for (int ch = 0; ch < _persistCarry.Length; ch++)
+                for (int ch = 0; ch < _persistRings.Length; ch++)
                 {
                     if (_sources[ch] == null) continue;
-                    if (_persistCarry[ch].Count < minCarry) minCarry = _persistCarry[ch].Count;
+                    if (_persistRings[ch].Count < minCarry) minCarry = _persistRings[ch].Count;
                 }
             }
             RenderPersistenceHeatmap(0.0, _displayWindowSamples / _activeSampleRate);

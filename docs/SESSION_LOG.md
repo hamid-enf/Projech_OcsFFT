@@ -3748,6 +3748,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.360 — 2026-09-28 — "wave 2: the other two display modes"
+
+**R233 closed green on the real machine: 2549/0, exactly the predicted number.** The industrial-perf continuation took R233's audited candidate list and measured each one in the tree before touching anything.
+
+**The findings:** (1) X-Y mode carried the same List disease R232 killed in the deep buffer — `AppendXyBuffer` did `RemoveRange(0, ...)` every tick (a front-eviction shift of the whole display window; at a 100k window and 250 ticks/s, ~0.4 GB/s for the channel pair) — and `RenderXy` materialized the full window into TWO fresh LOH arrays per tick per channel, and `SetParametricData` built a brand-new XyDataSeries per tick: **~1.2 GB/s** of copying + LOH churn at the typical point; (2) the persistence drain allocated a fresh window array per channel per completed window and shifted its carry; (3) `PushXRange` drew the overview rect twice per push (once directly, once via VisibleRangeChanged) — every rolling tick.
+
+**The fix (mirror_r234 12/12, the arithmetic errors again caught by the simulation before any C# — my first cost claim was a 2× double-count):** the carries are DeepRings; **`XyFrame.BuildFromRing`** builds the frame straight from the rings' logical order (tail-aligned, no materialization, EXACTLY Build's equal — golden-pinned with the ring wrapped); **`DeepRing.RemoveHead`/`CopyHead`** make the persistence drain a true queue into ONE reused scratch; the chart reuses ONE parametric series per line (Clear + Append, reattached when stolen) and draws the overview rect once per push (a serial guard robust to the event's timing). **~20 MB/s, ~60× less, ZERO LOH allocation per tick.** Static check #84, probe-tested (reverting RenderXy to the materializing Build FAILS).
+
+**Battery:** mirror_r234 **12/12** · static **84/84** · struct 271 → expected master **2551/0**. Manual card rows 134-138.
+
+**Next session should**
+1. ENF's machine: rerun → **2551/0** + the card rows 134-138 (the X-Y Lissajous + persistence soak runs).
+2. The remaining audited candidates: the SciChart render path itself (resampling modes, the FPS readout's own cost), `SlideRollingCursors` per tick, and the trigger loop's wake cadence — measured first, then batched only where the number says so. Then the researched scope gap list (Envelope, coupling/BW/invert/probe).
+
+---
+
 ## Session 3.359 — 2026-09-28 — "the run's verdict"
 
 **The first real-machine run of the R232/R231 work: 2545 passed, 4 failed.** ENF's standing order with it: the app is the project's backbone — maximum precision, maximum speed, maximum graphics, nothing cosmetic, an industrial product (performance batching wherever possible, from data arrival to the finished work).

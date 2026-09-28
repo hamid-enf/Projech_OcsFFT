@@ -198,6 +198,39 @@ namespace Enf.OcsFFT.Core.Signals
                 return n;
             }
 
+            /// <summary>R234 (the industrial-perf law): drop the OLDEST count
+            /// retained samples — the queue's drain, O(1). The freed slots
+            /// are reused by the next AddRange (the persistence carry's old
+            /// List did RemoveRange(0, n): a shift of everything left).</summary>
+            public void RemoveHead(int count)
+            {
+                if (count < 0) throw new ArgumentOutOfRangeException("count");
+                if (count >= _count)
+                {
+                    _count = 0;
+                    return;
+                }
+                _count -= count;
+            }
+
+            /// <summary>Copy the OLDEST dest.Length retained samples (the
+            /// queue's front), in order, into dest. Returns the number
+            /// actually copied. Two segment copies — never a shift.</summary>
+            public int CopyHead(double[] dest)
+            {
+                if (dest == null) throw new ArgumentNullException("dest");
+                int n = Math.Min(dest.Length, _count);
+                if (n <= 0) return 0;
+                int start = (_head - _count + _capacity) % _capacity;   // the oldest slot
+                int first = Math.Min(n, _capacity - start);
+                Array.Copy(_buffer, start, dest, 0, first);
+                if (first < n)
+                {
+                    Array.Copy(_buffer, 0, dest, first, n - first);     // the seam
+                }
+                return n;
+            }
+
             public double[] ToArray()
             {
                 var result = new double[_count];

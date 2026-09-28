@@ -1431,6 +1431,63 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(acqTailN == 16 && acqTail[15] == acqStream[2499] && acqTail[0] == acqStream[2484],
                 "the deep ring: the tail copy serves the stats window scan (the last 16, in order)");
 
+            // --- R234 (the industrial-perf law, wave 2): the X-Y frame is
+            //     built DIRECTLY from the rings (no window materialization)
+            //     and is EXACTLY Build's equal on the same logical content;
+            //     the persistence drain is a true queue (CopyHead/RemoveHead).
+            var xyRingX = new ScopeAcquisition.DeepRing(97);
+            var xyRingY = new ScopeAcquisition.DeepRing(97);
+            var xyPlainX = new List<double>();
+            var xyPlainY = new List<double>();
+            int xyFed = 0;
+            int[] xyChunks = { 1, 3, 7, 11, 2, 5, 13, 1, 17, 4, 9, 6, 8, 19 };
+            for (int xyCi = 0; xyFed < 600; xyCi++)
+            {
+                int sz = xyChunks[xyCi % xyChunks.Length];
+                var cx = new double[sz];
+                var cy = new double[sz];
+                for (int j = 0; j < sz; j++)
+                {
+                    cx[j] = Math.Sin(0.01 * (xyFed + j)) + 0.25 * (xyFed + j);
+                    cy[j] = Math.Cos(0.02 * (xyFed + j)) - 0.1 * (xyFed + j);
+                }
+                xyRingX.AddRange(cx);
+                xyRingY.AddRange(cy);
+                for (int j = 0; j < sz; j++) { xyPlainX.Add(cx[j]); xyPlainY.Add(cy[j]); }
+                xyFed += sz;
+            }
+            // the rings wrapped and evicted long ago; the plain lists are the
+            // full history — the comparison window is what BOTH retain
+            int xyKeep = xyRingX.Count;
+            double[] xyWinX = new double[xyKeep];
+            double[] xyWinY = new double[xyKeep];
+            xyRingX.CopyTail(xyWinX);
+            xyRingY.CopyTail(xyWinY);
+            // maxPoints 40 < 97 retained -> stride 3, drawn = ceil(97/3) = 33
+            double[] px1, py1, px2, py2;
+            XyFrame.BuildFromRing(xyRingX, xyRingY, 40, out px1, out py1);
+            XyFrame.Build(xyWinX, xyWinY, 40, out px2, out py2);
+            bool xyEq = px1.Length == px2.Length && py1.Length == py2.Length;
+            for (int i = 0; xyEq && i < px1.Length; i++)
+            {
+                if (px1[i] != px2[i] || py1[i] != py2[i]) xyEq = false;
+            }
+            SelfTest.Check(xyEq && px1.Length == 33,
+                "the xy frame from the ring: BuildFromRing is EXACTLY Build's equal on the same retained window (stride 3 of " + xyKeep.ToString(CultureInfo.InvariantCulture) + " retained, 33 drawn — the wrap never leaks into the frame)");
+
+            var pq = new ScopeAcquisition.DeepRing(10);
+            pq.AddRange(new double[] { 1, 2, 3, 4, 5 });
+            pq.AddRange(new double[] { 6, 7, 8, 9, 10 });
+            pq.AddRange(new double[] { 11, 12 });      // wraps: 3..12 retained
+            double[] pqFront = new double[5];
+            int pqN = pq.CopyHead(pqFront);
+            pq.RemoveHead(5);                           // the drain: 8..12 remain
+            pq.RemoveHead(99);                          // over-drain: clean empty
+            pq.AddRange(new double[] { 13, 14 });       // the freed slots reuse
+            SelfTest.Check(pqN == 5 && pqFront[0] == 3 && pqFront[4] == 7
+                && pq.Count == 2 && pq[0] == 13 && pq[1] == 14,
+                "the persistence queue: CopyHead serves the OLDEST window in order across the wrap, RemoveHead drains in O(1), and the freed slots are reused");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);

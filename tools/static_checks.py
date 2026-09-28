@@ -5605,6 +5605,94 @@ def check_r233_run_verdict_and_perf():
     return problems
 
 
+def check_r234_xy_persist_rings():
+    """R234 — THE INDUSTRIAL PERFORMANCE LAW, WAVE 2: the X-Y and
+    persistence hot paths (ENF: «حداکثر سرعت و پرفورمنس — هیچی صورت‌گیره
+    و واقعی باشه؛ این یه محصول صنعتیه»). THE FINDINGS: X-Y mode evicted
+    its window from the FRONT of a List every tick (RemoveRange: at a
+    100k window, ~0.4 GB/s of memmove for the channel pair) and
+    materialized the full window into TWO fresh LOH arrays per tick per
+    channel, then built a brand-new XyDataSeries per tick; persistence
+    allocated a fresh window array per channel per completed window and
+    shifted its carry; PushXRange drew the overview rect TWICE per push.
+    THE LAW: the carries are DeepRings (O(1) eviction), the frame is
+    built DIRECTLY from the rings (XyFrame.BuildFromRing — zero window
+    materialization, tail-aligned, exactly Build's equal), the drain is
+    a true queue (CopyHead + RemoveHead + ONE reused scratch), ONE
+    XyDataSeries per line, and exactly ONE rect redraw per push (the
+    serial). Cost at the typical point: ~1.2 GB/s -> ~20 MB/s (~60x
+    less, ZERO LOH allocation) — computed, not quoted."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+    core_scope = read_text(os.path.join(sig, "OcsFFT.Core", "Signals",
+                                        "ScopeAcquisition.cs")).decode("utf-8-sig")
+    core_map = read_text(os.path.join(sig, "OcsFFT.Core", "Signals",
+                                      "PersistenceMap.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(sig, "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    scope = read_text(os.path.join(sig, "OcsFFT.App", "Views",
+                                   "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    chart = read_text(os.path.join(sig, "OcsFFT.Charting", "Views",
+                                   "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+
+    # (1) the Core queue law + the ring-built frame
+    for token in ("public void RemoveHead(int count)", "public int CopyHead(double[] dest)"):
+        if token not in core_scope:
+            problems.append("DeepRing must expose '" + token + "' (the queue drain)")
+    if "public static void BuildFromRing(ScopeAcquisition.DeepRing xs," not in core_map:
+        problems.append("XyFrame.BuildFromRing must build the frame directly from the rings (no window materialization)")
+
+    # (2) the scope: the rings own the carries; the old List disease is gone
+    for token in ("private ScopeAcquisition.DeepRing[] _xyRings;",
+                  "private ScopeAcquisition.DeepRing[] _persistRings;",
+                  "private double[] _persistWindowScratch;",
+                  "AppendPersistCarry(ch, view);"):
+        if token not in scope:
+            problems.append("OscilloscopeWindow must carry '" + token + "'")
+    if "_xyBuffers" in scope or "_persistCarry" in scope:
+        problems.append("the front-evicting List carries (_xyBuffers/_persistCarry) must be gone — the rings own them")
+    for block_name, opener in (("AppendXyBuffer", "private void AppendXyBuffer("),
+                               ("RenderXy", "private void RenderXy()"),
+                               ("RenderPersistenceRolling", "private void RenderPersistenceRolling()")):
+        block = scope.split(opener)[1].split("\n        private ")[0]
+        if "RemoveRange" in block:
+            problems.append(block_name + " must not RemoveRange — the ring evicts in O(1)")
+        if "new double[" in block:
+            problems.append(block_name + " must not allocate per tick — the scratch is reused")
+    if "XyFrame.BuildFromRing(bx, by, _profile.ScopeMaxPointsPerRender, out px, out py);" not in scope:
+        problems.append("RenderXy must build the frame from the rings (BuildFromRing)")
+    if "_persistRings[ch].CopyHead(_persistWindowScratch);" not in scope \
+            or "_persistRings[ch].RemoveHead(_displayWindowSamples);" not in scope:
+        problems.append("the persistence drain must be CopyHead + RemoveHead on the reused scratch")
+
+    # (3) the chart: one series per line, one rect redraw per push
+    if "private XyDataSeries<double, double>[] _parametricSeries;" not in chart:
+        problems.append("the chart must cache ONE parametric series per line (the old path built a new series every call)")
+    setp = chart.split("public void SetParametricData(")[1].split("\n        public ")[0]
+    if "series.Clear();" not in setp or "var series = new XyDataSeries<double, double>" in setp.split("if (series == null)")[1].split("}")[0].replace("                var series = new XyDataSeries<double, double>", "X") \
+            or "ReferenceEquals(_lines[line].DataSeries, series)" not in setp:
+        problems.append("SetParametricData must reuse the cached series (Clear + Append, reattach when stolen)")
+    if "if (_rectSerial != _pushSerial) RedrawOverviewRect();" not in chart:
+        problems.append("PushXRange must draw the rect exactly ONCE per push (the serial guard)")
+    if "_rectSerial = _pushSerial;" not in chart:
+        problems.append("the VisibleRangeChanged handler must record the push serial (the guard's other half)")
+
+    # (4) the goldens + the twin
+    for token in ("the xy frame from the ring:", "the persistence queue:"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r234.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r234.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def build_from_ring", "def copy_head", "def remove_head",
+                      "~20 MB/s", "ZERO LOH"):
+            if token not in mirror:
+                problems.append("mirror_r234 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -5686,6 +5774,7 @@ CHECKS = [
     ("R231 point on point (the wrap is drawn; the end-step truth is told)", check_r231_point_on_point),
     ("R232 the scope round (the researched acquisition modes + the hot-path audit)", check_r232_scope_perf_and_acquisition),
     ("R233 the run's verdict closed (the pair law, the measured sigma) + the industrial perf law (the nav batch)", check_r233_run_verdict_and_perf),
+    ("R234 the X-Y and persistence hot paths (the rings, the ring-built frame, the reused series, the rect serial)", check_r234_xy_persist_rings),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

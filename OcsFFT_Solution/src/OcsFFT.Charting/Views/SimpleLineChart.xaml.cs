@@ -182,21 +182,38 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 throw new ArgumentException("X-Y arrays must have equal length.");
             }
-            var series = new XyDataSeries<double, double>
+            // R234 (the industrial-perf law): ONE series per line, REUSED —
+            // Clear + Append refills SciChart's own capacity instead of
+            // building a new series (and garbage-collecting the old one)
+            // on every call.
+            if (_parametricSeries == null)
             {
-                // X-Y (Lissajous) pairs are inherently UNSORTED in X — the
-                // x value oscillates with the X channel. Without this flag
-                // SciChart rejects the append outright (the R48 hands-on
-                // error). Verified API: DataSeries.AcceptsUnsortedData
-                // (shipped v8 XML docs). Point counts here are decimated
-                // (XyFrame), so the unsorted penalty is bounded.
-                AcceptsUnsortedData = true
-            };
+                _parametricSeries = new XyDataSeries<double, double>[LineCount];
+            }
+            var series = _parametricSeries[line];
+            if (series == null)
+            {
+                series = new XyDataSeries<double, double>
+                {
+                    // X-Y (Lissajous) pairs are inherently UNSORTED in X — the
+                    // x value oscillates with the X channel. Without this flag
+                    // SciChart rejects the append outright (the R48 hands-on
+                    // error). Verified API: DataSeries.AcceptsUnsortedData
+                    // (shipped v8 XML docs). Point counts here are decimated
+                    // (XyFrame), so the unsorted penalty is bounded.
+                    AcceptsUnsortedData = true
+                };
+                _parametricSeries[line] = series;
+            }
+            if (!ReferenceEquals(_lines[line].DataSeries, series))
+            {
+                _lines[line].DataSeries = series;   // reattach if another mode stole the line
+            }
+            series.Clear();
             if (xs.Length > 0)
             {
                 series.Append(xs, ys);
             }
-            _lines[line].DataSeries = series;
             _streaming = false;
             InvalidateMirror(line);   // parametric: no uniform grid — cursor lookups read "—"
             _streamPosition[line] = 0;
@@ -295,6 +312,7 @@ namespace Enf.OcsFFT.Charting.Views
         public void ClearLine(int line)
         {
             CheckLine(line);
+            if (_parametricSeries != null) _parametricSeries[line] = null;   // R234
             _lines[line].DataSeries = null;
             InvalidateMirror(line);
             UpdateNavRegion();
@@ -305,6 +323,7 @@ namespace Enf.OcsFFT.Charting.Views
         {
             for (int i = 0; i < LineCount; i++)
             {
+                if (_parametricSeries != null) _parametricSeries[i] = null;  // R234
                 _lines[i].DataSeries = null;
                 _streamPosition[i] = 0;
                 InvalidateMirror(i);
@@ -1048,6 +1067,17 @@ namespace Enf.OcsFFT.Charting.Views
         private double _axisXMin, _axisXMax;               // the live view window (display truth)
         private double _pushedXMin = double.NaN;           // echo suppression: the range WE pushed
         private double _pushedXMax = double.NaN;
+        // R234 (the industrial-perf law): exactly ONE overview-rect redraw
+        // per pushed range. The VisibleRangeChanged handler draws it when
+        // the event fires synchronously; _rectSerial records that; the
+        // trailing call in PushXRange runs only when it did not (the old
+        // code drew the rect TWICE per push — every rolling tick).
+        private int _pushSerial;
+        private int _rectSerial = -1;
+        // R234: ONE parametric series per line, REUSED (the old path built
+        // a fresh XyDataSeries on every SetParametricData call — up to
+        // 250 new series objects per second in X-Y mode).
+        private XyDataSeries<double, double>[] _parametricSeries;
         private bool _navWired;
         private DateTime _lastEnvelopeRedraw;
         // R68 FPS: the overview only redraws when the DATA actually changed
@@ -1194,11 +1224,15 @@ namespace Enf.OcsFFT.Charting.Views
             var axis = (NumericAxis)Chart.XAxis;
             _pushedXMin = min;
             _pushedXMax = max;
+            _pushSerial++;
             axis.AutoRange = AutoRange.Never;
             axis.VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
             _axisXMin = min;
             _axisXMax = max;
-            RedrawOverviewRect();
+            // R234: the VisibleRangeChanged handler already redrew the rect
+            // (it fires on the assignment above) — draw it here only when
+            // it did not, so a push costs exactly ONE rect redraw.
+            if (_rectSerial != _pushSerial) RedrawOverviewRect();
         }
 
         private void RaiseUserViewChanged()
@@ -1226,6 +1260,7 @@ namespace Enf.OcsFFT.Charting.Views
             _axisXMin = a;
             _axisXMax = b;
             RedrawOverviewRect();
+            _rectSerial = _pushSerial;                 // R234: this push's rect is drawn
             if (IsEchoOfPush(a, b)) return;            // our own / a window's programmatic write
             UpdateNavRegion();                          // the region may have grown just now
             if (LooksLikeAutoRange(a, b)) return;       // the auto-range engine, not the user
