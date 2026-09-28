@@ -13,7 +13,24 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R234 (THE INDUSTRIAL PERFORMANCE LAW, WAVE 2 — the X-Y and persistence hot paths) — the OVERALL-TEST style
+## Current card — R235 (THE RESEARCHED GAP LIST, PART 1 — the vertical channel + the envelope acquisition) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. The researched canon delivered — the per-channel front end every real scope carries and we lacked, plus the fifth acquisition mode (mirror_r235 13/13, every number COMPUTED first): **the CHANNEL row** (pick CH1..CH4, then its front end): **Coupling DC/AC/GND** (AC = the input capacitor — the classic 10 Hz corner: the DC component drains away; GND = the front end is grounded, the trace is exactly 0 V) · **BW 20M** (the classic one-pole 20 MHz limiter: DC passes exactly, −3 dB at the corner, HF noise dies) · **Invert** (negates the displayed volts — the LAST stage) · **Probe 1X/10X/100X/1000X** (the readout carries the TIP voltage: 1 V at the BNC on 10X reads 10 V). Everything downstream — the acquisition modes, chart, cursors, DMM, measurements, recorder, deep buffer, X-Y, persistence, math — sees the CONDITIONED volts, exactly like a real scope. **Detect: Envelope** — the min/max of each sample pair across the last N acquisitions (a glitch that appears ONCE stays on screen for the whole cycle; the fresh cycle drops it; the interval rate halves honestly). The changes apply LIVE.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 139 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… (All sections) | `Failed: 0` → reply "green 2556/0" (2551 + 5 R235 goldens) |
+| 140 | Channel row: CH1 + Coupling = **AC**, source = sine 1 kHz + DC offset 2 V → Run | the trace rides at 0 V (the offset drains away within a second — the input capacitor's law); switching back to DC brings the +2 V offset |
+| 141 | Coupling = **GND** (any signal) | the trace is a flat EXACT 0 V line; back to DC the signal returns instantly |
+| 142 | Source = sine 30 MHz at 100 MS/s: toggle **BW 20M** on/off | with BW off the sine is full height; with BW on it drops to ~64% (the one-pole at 30 MHz) and any HF noise visibly quiets — a 10 MHz sine stays ~98% (the passband is honest) |
+| 143 | Toggle **Invert** on a sine | the trace mirrors around 0 — and the cursors/DMM read the negated volts (the measurements follow the front end) |
+| 144 | Probe = **10X** on a 1 V sine | the trace grows ×10 and the cursors/DMM read ~10 V — the TIP voltage; 100X/1000X scale accordingly |
+| 145 | Detect = **Envelope**, N = 4: a sine with a rare narrow glitch (or just noise spikes) → Run | the trace shows the fattened min/max band; a spike that appears in ONE acquisition stays painted for the whole 4-acquisition cycle, then the fresh cycle drops it |
+| 146 | Coupling = AC with a very slow square (≤2 Hz) | the classic AC-coupling SAG: the flat tops droop toward 0 (the 10 Hz corner at work) — the honest analog behavior, not a bug |
+
+If every row matches, reply "card R235 OK"; otherwise the row number + what you saw.
+
+## Previous card — R234 (THE INDUSTRIAL PERFORMANCE LAW, WAVE 2 — the X-Y and persistence hot paths) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. The audited candidates of R233's list, MEASURED before touching anything — three real findings, all fixed (mirror_r234 12/12): **(1) X-Y MODE** evicted its window from the FRONT of a List every tick (RemoveRange — the same disease R232 killed in the deep buffer: at a 100k window and 250 ticks/s, ~0.4 GB/s of pure memmove for the channel pair) AND materialized the full window into two fresh LOH arrays every tick, AND built a brand-new XyDataSeries every tick — together ~**1.2 GB/s** of copying + LOH churn at the typical point; now the carries are rings (O(1)), the frame is built DIRECTLY from the rings (`XyFrame.BuildFromRing` — zero window materialization, exactly Build's equal, pinned by golden), and ONE series per line is reused: **~20 MB/s, ~60× less, ZERO LOH allocation**; **(2) PERSISTENCE** allocated a fresh window array per channel per completed window and shifted its carry — now a true queue (`CopyHead` + `RemoveHead`, O(1)) with ONE reused scratch; **(3) THE CHART** drew the overview rect TWICE per pushed range (every rolling tick) — now exactly once (the serial guard).
 

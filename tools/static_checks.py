@@ -5574,9 +5574,10 @@ def check_r233_run_verdict_and_perf():
     chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
                                    "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
 
-    # (1) the pair law — COMPLETE PAIRS, pinned twice (PeakDetect + HighRes)
-    if core.count("int pairs = chunk.Length / 2;") != 2:
-        problems.append("the pair law is COMPLETE PAIRS (chunk.Length / 2) in BOTH PeakDetect and HighRes — the run's findings 2+3")
+    # (1) the pair law — COMPLETE PAIRS, pinned in PeakDetect + HighRes
+    #     (and since R235 the Envelope carries the same law: 3 sites)
+    if core.count("int pairs = chunk.Length / 2;") != 3:
+        problems.append("the pair law is COMPLETE PAIRS (chunk.Length / 2) in PeakDetect + HighRes + Envelope — the run's findings 2+3")
 
     # (2) the fixed goldens
     for token in ("average N=16 brings uncorrelated noise to exactly 1/sqrt(16) of the MEASURED input sigma",
@@ -5693,6 +5694,97 @@ def check_r234_xy_persist_rings():
     return problems
 
 
+def check_r235_vertical_channel_and_envelope():
+    """R235 — THE RESEARCHED GAP LIST, PART 1: THE VERTICAL CHANNEL (the
+    per-channel front end every real scope carries — probe 1X..1000X ->
+    coupling DC/AC/GND -> the 20 MHz BW limit -> invert, in the canon's
+    analog order) + the ENVELOPE acquisition ("Envelope uses peak detect
+    over multiple acquisitions" — min/max of each pair across the last N
+    acquisitions). Everything downstream (acquisition, chart, cursors,
+    DMM, measurements, recorder, deep buffer, X-Y, persistence, math)
+    sees the CONDITIONED volts. The engine is stateful across chunks and
+    in-place (zero per-tick allocation). The mirror taught the
+    measurement law too: a sampled sine's MAX is not its amplitude (the
+    peak falls between grid points) — sqrt(2) x RMS over integer periods
+    is exact for any phase; and the exact-pole one-pole at fs/10 sits at
+    0.7186 at the corner, NOT 0.7071."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+    chan_path = os.path.join(sig, "OcsFFT.Core", "Signals", "ScopeChannel.cs")
+    if not os.path.exists(chan_path):
+        return ["Core/Signals/ScopeChannel.cs must exist (the front-end engine)"]
+    chan = read_text(chan_path).decode("utf-8-sig")
+    acq = read_text(os.path.join(sig, "OcsFFT.Core", "Signals",
+                                 "ScopeAcquisition.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(sig, "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    scope = read_text(os.path.join(sig, "OcsFFT.App", "Views",
+                                   "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(sig, "OcsFFT.App", "Views",
+                                  "OscilloscopeWindow.xaml")).decode("utf-8-sig")
+
+    # (1) the engine's laws
+    for token in ("public const double AcCornerHz = 10.0;",
+                  "public const double BwLimitHz = 20e6;",
+                  "public enum ChannelCoupling",
+                  "public double[] Process(double[] chunk)",
+                  "public void SetSampleRate(double sampleRateHz)",
+                  "the invert stage is LAST"):
+        if token not in chan:
+            problems.append("ScopeChannel must carry '" + token + "'")
+    proc_block = chan.split("public double[] Process(double[] chunk)")[1].split("\n        public ")[0]
+    if "new double[" in proc_block:
+        problems.append("ScopeChannel.Process must be IN PLACE — no allocation (the industrial law)")
+
+    # (2) the envelope
+    for token in ("Envelope = 4", "public sealed class Envelope",
+                  "if (_count == 0 || _count >= _n)"):
+        if token not in acq:
+            problems.append("ScopeAcquisition must carry '" + token + "' (the N-cycle law)")
+
+    # (3) the scope wiring — the chain runs BEFORE the acquisition modes
+    for token in ("private ScopeChannel[] _chanCfg;",
+                  "_chanCfg[ch] = new ScopeChannel();",
+                  "_chanCfg[ch].SetSampleRate(_activeSampleRate);",
+                  "chunk = _chanCfg[ch].Process(chunk);",
+                  "chunk = _envelopes[ch].Process(chunk);",
+                  "private void OnChannelConfigChanged(object sender, RoutedEventArgs e)"):
+        if token not in scope:
+            problems.append("OscilloscopeWindow must carry '" + token + "'")
+    tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
+    if tick.index("_chanCfg[ch].Process(chunk);") > tick.index("ScopeAcquisition.PeakDetect(chunk);"):
+        problems.append("the channel conditioning must run BEFORE the acquisition modes (the analog front end comes first)")
+    env_block = tick.split("AcquireMode.Envelope")[1][:400]
+    if "rate *= 0.5;" not in env_block:
+        problems.append("the envelope branch must halve the interval rate honestly (the pair law)")
+
+    # (4) the panel
+    for token in ('x:Name="ChanCombo"', 'x:Name="CouplingCombo"', 'x:Name="BwLimitCheck"',
+                  'x:Name="InvertCheck"', 'x:Name="ProbeCombo"', '<ComboBoxItem Content="Envelope" />',
+                  'OnChannelConfigChanged'):
+        if token not in xaml:
+            problems.append("the ACQUISITION panel must carry '" + token + "'")
+
+    # (5) the goldens + the twin
+    for token in ("the vertical channel: AC coupling is the input capacitor",
+                  "the vertical channel: the 20 MHz BW limit is a true one-pole",
+                  "the vertical channel: GND grounds the front end",
+                  "the vertical channel: the 10X probe shows the TIP voltage",
+                  "the envelope: min/max of each pair across N=4 acquisitions"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r235.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r235.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("class ScopeChannel", "class Envelope", "def amp", "0.71864",
+                      "the sampled max"):
+            if token not in mirror:
+                problems.append("mirror_r235 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -5775,6 +5867,7 @@ CHECKS = [
     ("R232 the scope round (the researched acquisition modes + the hot-path audit)", check_r232_scope_perf_and_acquisition),
     ("R233 the run's verdict closed (the pair law, the measured sigma) + the industrial perf law (the nav batch)", check_r233_run_verdict_and_perf),
     ("R234 the X-Y and persistence hot paths (the rings, the ring-built frame, the reused series, the rect serial)", check_r234_xy_persist_rings),
+    ("R235 the vertical channel (probe/coupling/BW/invert) + the envelope acquisition", check_r235_vertical_channel_and_envelope),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

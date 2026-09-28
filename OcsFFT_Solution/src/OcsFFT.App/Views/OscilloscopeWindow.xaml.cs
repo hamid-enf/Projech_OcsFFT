@@ -230,6 +230,14 @@ namespace Enf.OcsFFT.App.Views
         private AcquireMode _acquireMode = AcquireMode.Sample;
         private int _avgCount = 16;
         private ScopeAcquisition.Averager[] _avgers;
+        // R235 (the researched gap list): THE VERTICAL CHANNEL — the
+        // per-channel front end (probe -> coupling -> BW limit -> invert)
+        // and the ENVELOPE acquisition. Everything downstream (chart,
+        // cursors, DMM, measurements, recorder, deep buffer, X-Y,
+        // persistence, math) sees the CONDITIONED volts.
+        private ScopeChannel[] _chanCfg;
+        private ScopeAcquisition.Envelope[] _envelopes;
+        private bool _channelUiLoading;
         private double[][] _transformScratch;
         private readonly Dictionary<string, double[]> _mathChannels = new Dictionary<string, double[]>(8);
         private double[][] _rawTick;
@@ -420,12 +428,16 @@ namespace Enf.OcsFFT.App.Views
             // R232: the acquisition engine's per-channel state
             _deepBuffer = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];
             _avgers = new ScopeAcquisition.Averager[ChannelCatalog.AnalogInputCount];
+            _chanCfg = new ScopeChannel[ChannelCatalog.AnalogInputCount];
+            _envelopes = new ScopeAcquisition.Envelope[ChannelCatalog.AnalogInputCount];
             _transformScratch = new double[ChannelCatalog.AnalogInputCount][];
             for (int ch = 0; ch < _deepBuffer.Length; ch++)
             {
                 _deepBuffer[ch] = new ScopeAcquisition.DeepRing(DeepBufferCap);
                 _avgers[ch] = new ScopeAcquisition.Averager(_avgCount);
                 _mathChannels["CH" + (ch + 1)] = null;   // prebuilt keys — no per-tick strings
+                _chanCfg[ch] = new ScopeChannel();       // R235: the front end (DC, 1X, no limit — the canon defaults)
+                _envelopes[ch] = new ScopeAcquisition.Envelope(_avgCount);
             }
 
             _streamTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -936,6 +948,7 @@ namespace Enf.OcsFFT.App.Views
             _acquireMode = mode == 1 ? AcquireMode.PeakDetect
                 : mode == 2 ? AcquireMode.HighRes
                 : mode == 3 ? AcquireMode.Average
+                : mode == 4 ? AcquireMode.Envelope
                 : AcquireMode.Sample;
             int n;
             if (!int.TryParse((AvgCountBox.Text ?? "").Trim(), NumberStyles.Integer,
@@ -948,6 +961,13 @@ namespace Enf.OcsFFT.App.Views
                     _avgers[ch] = new ScopeAcquisition.Averager(_avgCount);   // fresh state, same law
                 }
             }
+            if (_envelopes != null)
+            {
+                for (int ch = 0; ch < _envelopes.Length; ch++)
+                {
+                    _envelopes[ch] = new ScopeAcquisition.Envelope(_avgCount);   // R235: fresh cycle, same N
+                }
+            }
             if (DisplayHint == null) return;
             DisplayHint.Text = _acquireMode == AcquireMode.Sample
                 ? "Sample: one point per interval — the default acquisition."
@@ -955,8 +975,58 @@ namespace Enf.OcsFFT.App.Views
                     ? "Peak detect: the highest and lowest of each consecutive pair — a glitch narrower than the interval can never hide again (the interval rate halves; the time axis follows honestly)."
                     : _acquireMode == AcquireMode.HighRes
                         ? "Hi-Res: the pairwise average — more vertical resolution, less bandwidth (the boxcar rolls off like a one-pole filter; the interval rate halves)."
-                        : "Average: the running mean over N = " + _avgCount
-                            + " windows — the repetitive signal reinforces, uncorrelated noise cancels (sigma falls exactly 1/sqrt(N)).";
+                        : _acquireMode == AcquireMode.Average
+                            ? "Average: the running mean over N = " + _avgCount
+                                + " windows — the repetitive signal reinforces, uncorrelated noise cancels (sigma falls exactly 1/sqrt(N))."
+                            : "Envelope: the minimum and maximum of each sample pair across the last N = " + _avgCount
+                                + " acquisitions — a glitch that appears ONCE stays on screen for the whole cycle (the interval rate halves; the time axis follows honestly).";
+        }
+
+        /// <summary>R235: the CHANNEL menu — a real scope's channel button:
+        /// pick the channel, then its coupling (DC/AC/GND), the 20 MHz
+        /// bandwidth limiter, the invert stage and the probe attenuation.
+        /// The changes apply LIVE (the next tick conditions with them; the
+        /// filter states survive — the capacitor keeps its charge).</summary>
+        private void OnChannelConfigChanged(object sender, RoutedEventArgs e)
+        {
+            if (_chanCfg == null || ChanCombo == null || CouplingCombo == null
+                || BwLimitCheck == null || InvertCheck == null || ProbeCombo == null) return;
+            int ch = Math.Max(0, Math.Min(3, ChanCombo.SelectedIndex));
+            if (_channelUiLoading) return;
+
+            ScopeChannel cfg = _chanCfg[ch];
+            if (ReferenceEquals(sender, ChanCombo))
+            {
+                // the selector moved: LOAD this channel's state into the row
+                _channelUiLoading = true;
+                CouplingCombo.SelectedIndex = (int)cfg.Coupling;
+                BwLimitCheck.IsChecked = cfg.BwLimit;
+                InvertCheck.IsChecked = cfg.Invert;
+                ProbeCombo.SelectedIndex = cfg.Probe == 10.0 ? 1 : cfg.Probe == 100.0 ? 2 : cfg.Probe == 1000.0 ? 3 : 0;
+                _channelUiLoading = false;
+                if (DisplayHint != null)
+                {
+                    DisplayHint.Text = "CH" + (ch + 1) + ": coupling " + cfg.Coupling
+                        + (cfg.BwLimit ? ", BW 20 MHz" : ", full BW")
+                        + (cfg.Invert ? ", inverted" : "")
+                        + ", probe " + cfg.Probe.ToString("0", CultureInfo.InvariantCulture) + "X";
+                }
+                return;
+            }
+
+            double probe = ProbeCombo.SelectedIndex == 1 ? 10.0
+                : ProbeCombo.SelectedIndex == 2 ? 100.0
+                : ProbeCombo.SelectedIndex == 3 ? 1000.0 : 1.0;
+            var coupling = (ChannelCoupling)Math.Max(0, Math.Min(2, CouplingCombo.SelectedIndex));
+            cfg.Configure(probe, coupling, BwLimitCheck.IsChecked == true, InvertCheck.IsChecked == true);
+            if (DisplayHint != null)
+            {
+                DisplayHint.Text = "CH" + (ch + 1) + ": coupling " + coupling
+                    + (cfg.BwLimit ? ", BW 20 MHz" : ", full BW")
+                    + (cfg.Invert ? ", inverted" : "")
+                    + ", probe " + probe.ToString("0", CultureInfo.InvariantCulture) + "X"
+                    + (coupling == ChannelCoupling.GND ? " — the front end is GROUNDED (0 V)" : "");
+            }
         }
 
         private void OnRunStop(object sender, RoutedEventArgs e)
@@ -1004,6 +1074,14 @@ namespace Enf.OcsFFT.App.Views
             if (_avgers != null)
             {
                 for (int ch = 0; ch < _avgers.Length; ch++) _avgers[ch].Reset();   // R232: a new run is a new experiment
+            }
+            if (_chanCfg != null)
+            {
+                for (int ch = 0; ch < _chanCfg.Length; ch++) _chanCfg[ch].Reset();   // R235: the capacitors discharge
+            }
+            if (_envelopes != null)
+            {
+                for (int ch = 0; ch < _envelopes.Length; ch++) _envelopes[ch].Reset();   // R235: a fresh envelope cycle
             }
             _readoutTickMs = 0;   // R232: the first live tick refreshes the readout immediately
             _pointsPerTick = Math.Max(1000, Math.Min(100000,
@@ -2552,6 +2630,16 @@ namespace Enf.OcsFFT.App.Views
                 if (chunk.Length == 0) continue;
                 int generated = chunk.Length;   // the source's real output (FPS honesty)
 
+                // R235: THE VERTICAL CHANNEL (the researched canon: probe ->
+                // coupling -> BW limit -> invert). The raw BNC volts become
+                // the CONDITIONED channel volts IN PLACE — everything below
+                // (acquisition, chart, cursors, DMM, measurements, recorder,
+                // deep buffer, X-Y, persistence, math) sees exactly what a
+                // real scope shows after its front end. SetSampleRate is a
+                // no-op unless the rate changed (safe per tick).
+                _chanCfg[ch].SetSampleRate(_activeSampleRate);
+                chunk = _chanCfg[ch].Process(chunk);
+
                 // R232: THE ACQUISITION MODE (the researched canon). The
                 // record is what the scope ACQUIRED: peak/hires reshape the
                 // chunk (the interval rate halves — passed to the chart
@@ -2570,6 +2658,13 @@ namespace Enf.OcsFFT.App.Views
                 else if (_acquireMode == AcquireMode.Average)
                 {
                     chunk = _avgers[ch].Process(chunk);   // the accumulator itself — read-only consumers
+                }
+                else if (_acquireMode == AcquireMode.Envelope)
+                {
+                    // R235: min/max of each pair across the last N
+                    // acquisitions — the peak-detect draw law, rate halves
+                    chunk = _envelopes[ch].Process(chunk);
+                    rate *= 0.5;
                 }
                 if (chunk.Length == 0) continue;
                 rawTick[ch] = chunk;
@@ -2625,6 +2720,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels,
                         _acquireMode == AcquireMode.PeakDetect || _acquireMode == AcquireMode.HighRes
+                            || _acquireMode == AcquireMode.Envelope
                             ? _activeSampleRate * 0.5 : _activeSampleRate);
                     double vdiv = VdivOf(0);
                     var mathView = new double[mathRaw.Length];

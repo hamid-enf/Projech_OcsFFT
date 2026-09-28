@@ -39,7 +39,8 @@ namespace Enf.OcsFFT.Core.Signals
         Sample = 0,
         PeakDetect = 1,
         HighRes = 2,
-        Average = 3
+        Average = 3,
+        Envelope = 4
     }
 
     public static class ScopeAcquisition
@@ -81,6 +82,82 @@ namespace Enf.OcsFFT.Core.Signals
                 result[p] = 0.5 * (chunk[2 * p] + chunk[2 * p + 1]);
             }
             return result;
+        }
+
+        /// <summary>R235 (the researched canon): ENVELOPE — the minimum
+        /// and maximum of each consecutive-sample pair across the last N
+        /// acquisitions (the canon: "Envelope uses peak detect over
+        /// multiple acquisitions"). Each Process call is one acquisition;
+        /// the holders reset after N, so a cycle is exactly N
+        /// acquisitions deep. The output is the peak-detect DRAW law:
+        /// two points per pair (the envelope min, then the envelope max)
+        /// — 400 in, 200 pairs, 400 out — and the interval rate halves
+        /// honestly. A chunk-length change restarts the cycle (the honest
+        /// reset, the Averager's law).</summary>
+        public sealed class Envelope
+        {
+            private readonly int _n;
+            private double[] _min;
+            private double[] _max;
+            private double[] _out;
+            private int _count;
+
+            public Envelope(int n)
+            {
+                if (n < 2 || n > 512) throw new ArgumentOutOfRangeException("n", "Envelope depth must be 2..512 (got " + n + ").");
+                _n = n;
+            }
+
+            /// <summary>The acquisitions held in the current cycle.</summary>
+            public int Count { get { return _count; } }
+
+            public double[] Process(double[] chunk)
+            {
+                if (chunk == null || chunk.Length == 0) return chunk;
+                int pairs = chunk.Length / 2;
+                if (_min == null || _min.Length != pairs)
+                {
+                    _min = new double[pairs];
+                    _max = new double[pairs];
+                    _out = new double[2 * pairs];
+                    _count = 0;   // a length change is a new experiment
+                }
+
+                if (_count == 0 || _count >= _n)
+                {
+                    for (int k = 0; k < pairs; k++)
+                    {
+                        double a = chunk[2 * k], b = chunk[2 * k + 1];
+                        _min[k] = a < b ? a : b;
+                        _max[k] = a < b ? b : a;
+                    }
+                    _count = 1;
+                }
+                else
+                {
+                    for (int k = 0; k < pairs; k++)
+                    {
+                        double a = chunk[2 * k], b = chunk[2 * k + 1];
+                        if (a < _min[k]) _min[k] = a;
+                        if (b < _min[k]) _min[k] = b;
+                        if (a > _max[k]) _max[k] = a;
+                        if (b > _max[k]) _max[k] = b;
+                    }
+                    _count++;
+                }
+
+                for (int k = 0; k < pairs; k++)
+                {
+                    _out[2 * k] = _min[k];
+                    _out[2 * k + 1] = _max[k];
+                }
+                return _out;
+            }
+
+            public void Reset()
+            {
+                _count = 0;
+            }
         }
 
         /// <summary>The streaming AVERAGE: an exponential mean with

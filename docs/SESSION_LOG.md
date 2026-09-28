@@ -3748,6 +3748,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.361 — 2026-09-28 — "the gap list closes"
+
+**R234 closed green on the machine (2551/0 pending the rerun). ENF: «همه شو انجام بده».** The researched scope gap list, part 1 delivered in full:
+
+**The vertical channel (`ScopeChannel`, Core):** probe 1X..1000X → coupling DC/AC/GND → the 20 MHz BW limit → invert, in the canon's analog order — stateful (the capacitor keeps its charge across changes), in-place, zero per-tick allocation. The conditioning runs BEFORE the acquisition modes in OnStreamTick; everything downstream sees the conditioned volts. **The envelope (`ScopeAcquisition.Envelope`):** min/max of each pair across the last N acquisitions, reset after N, the peak-detect draw law, the honest rate halving. **The panel:** the CHANNEL row (a real scope's channel menu, LIVE) + the Envelope item.
+
+**The mirror's three catches (why the twin runs first):** (1) my amplitude pins used the sampled MAX — with 10 samples/period the peak falls between grid points (up to −4.9% bias); the honest law is √2 × RMS over integer periods (exact for any phase) — the C# golden carried the same bug and would have failed on the machine; (2) the exact-pole one-pole at fs/10 sits at 0.7186 at the corner, not 0.7071 (the −3 dB point walks 20.69 → 20.03 MHz as fs rises 200 MS/s → 1 GS/s); (3) the Core canon namespace is Enf.OcsFFT.Core.Signals — my new file declared the wrong one and the repo's type-using check caught it. Plus the old checks caught two more of my slips live: an uninitialized-local pattern (R177b) and the R233 pair-law count (now 3 sites — the envelope joined the law).
+
+**The wave-3 perf verdicts (audited, honestly negative):** SlideRollingCursors — guarded writes only, no action; the trigger loop — capture-driven, no polling cadence to tune; SciChart — the default MinMax resampling is already optimal. Nothing was changed without a measurement saying so.
+
+**Battery:** mirror_r235 **13/13** · static **85/85** · struct 272 (+ScopeChannel.cs) → expected master **2556/0**. Manual card rows 139-146.
+
+**Next session should**
+1. ENF's machine: rerun → **2556/0** + the card rows 134-146 (the R234 X-Y/persistence soak + the R235 channel menu).
+2. The gap list, part 2: sin(x)/x display interpolation (the reconstruction engine + the sparse-view path) and measurement statistics over acquisitions — the last two researched items.
+
+---
+
 ## Session 3.360 — 2026-09-28 — "wave 2: the other two display modes"
 
 **R233 closed green on the real machine: 2549/0, exactly the predicted number.** The industrial-perf continuation took R233's audited candidate list and measured each one in the tree before touching anything.

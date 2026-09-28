@@ -89,9 +89,39 @@
                         <ComboBoxItem Content="Peak detect" />
                         <ComboBoxItem Content="Hi-Res" />
                         <ComboBoxItem Content="Average" />
+                        <ComboBoxItem Content="Envelope" />
                     </ComboBox>
                     <TextBox x:Name="AvgCountBox" Width="44" Margin="6,0,0,0" Text="16" TextChanged="OnDetectModeChanged"
                              ToolTip="Average N (2..512): the equivalent boxcar depth — the steady-state noise variance is exactly 1/N." />
+
+                    <!-- R235: THE VERTICAL CHANNEL (the researched canon — the
+                         per-channel front end every real scope carries). -->
+                    <TextBlock Text="Channel:" VerticalAlignment="Center" Margin="14,0,6,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="ChanCombo" MinWidth="56" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
+                              ToolTip="The channel menu: pick a channel, then set its front end below. The changes apply live.">
+                        <ComboBoxItem Content="CH1" />
+                        <ComboBoxItem Content="CH2" />
+                        <ComboBoxItem Content="CH3" />
+                        <ComboBoxItem Content="CH4" />
+                    </ComboBox>
+                    <ComboBox x:Name="CouplingCombo" MinWidth="54" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
+                              ToolTip="The input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
+                        <ComboBoxItem Content="DC" />
+                        <ComboBoxItem Content="AC" />
+                        <ComboBoxItem Content="GND" />
+                    </ComboBox>
+                    <CheckBox x:Name="BwLimitCheck" Content="BW 20M" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                              ToolTip="The 20 MHz bandwidth limiter — a one-pole front-end filter (DC passes exactly; -3 dB at 20 MHz). Kills HF noise and aliasing fodder." VerticalAlignment="Center" />
+                    <CheckBox x:Name="InvertCheck" Content="Invert" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                              ToolTip="Negate the displayed (and measured) volts — the front-end amplifier's invert stage, LAST in the chain." VerticalAlignment="Center" />
+                    <ComboBox x:Name="ProbeCombo" MinWidth="56" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
+                              ToolTip="The probe attenuation (1X/10X/100X/1000X): the probe divides the tip voltage on its way to the BNC — the channel multiplies it back, so every readout carries the TIP voltage (1 V at the BNC on 10X reads 10 V at the tip).">
+                        <ComboBoxItem Content="1X" />
+                        <ComboBoxItem Content="10X" />
+                        <ComboBoxItem Content="100X" />
+                        <ComboBoxItem Content="1000X" />
+                    </ComboBox>
 
 
                     <TextBlock Text="Rate:" VerticalAlignment="Center" Margin="14,0,6,0" />

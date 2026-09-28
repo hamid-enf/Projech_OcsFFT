@@ -1488,6 +1488,105 @@ namespace Enf.OcsFFT.Core
                 && pq.Count == 2 && pq[0] == 13 && pq[1] == 14,
                 "the persistence queue: CopyHead serves the OLDEST window in order across the wrap, RemoveHead drains in O(1), and the freed slots are reused");
 
+            // --- R235 (the researched gap list, part 1): THE VERTICAL
+            //     CHANNEL (probe -> coupling -> BW limit -> invert) and
+            //     the ENVELOPE acquisition. All numbers below were
+            //     COMPUTED in the twin first (the R232 law: never quote).
+            var acChan = new ScopeChannel();
+            acChan.SetSampleRate(48000);
+            acChan.Configure(1.0, ChannelCoupling.AC, false, false);
+            var acStep = new double[48000];
+            for (int i = 0; i < acStep.Length; i++) acStep[i] = 1.0;
+            acChan.Process(acStep);
+            var acSineSrc = new double[48000];
+            for (int i = 0; i < acSineSrc.Length; i++) acSineSrc[i] = Math.Sin(2 * Math.PI * 1000 * i / 48000.0);
+            acChan.Reset();
+            var acSine = acChan.Process((double[])acSineSrc.Clone());
+            // the AMPLITUDE law (the mirror's lesson): a sampled sine's max
+            // is NOT its amplitude (the peak falls between grid points) —
+            // sqrt(2) x the RMS over an integer number of periods is exact
+            // for any phase. 24000 samples = 500 exact periods at 1 kHz.
+            double acSumSq = 0;
+            for (int i = 24000; i < acSine.Length; i++) acSumSq += acSine[i] * acSine[i];
+            double acAmp = Math.Sqrt(2.0 * acSumSq / (acSine.Length - 24000));
+            SelfTest.Check(Math.Abs(acStep[acStep.Length - 1]) < 1e-6
+                && Math.Abs(acAmp - 0.9993) < 0.002,
+                "the vertical channel: AC coupling is the input capacitor — a 1 V step drains to nothing at the classic 10 Hz corner, the 1 kHz band passes at 0.9993");
+
+            var bwChan = new ScopeChannel();
+            bwChan.SetSampleRate(200e6);
+            bwChan.Configure(1.0, ChannelCoupling.DC, true, false);
+            var bwDc = new double[2000];
+            for (int i = 0; i < bwDc.Length; i++) bwDc[i] = 1.0;
+            bwChan.Process(bwDc);
+            bwChan.Reset();
+            var bwSine = new double[20000];
+            for (int i = 0; i < bwSine.Length; i++) bwSine[i] = Math.Sin(2 * Math.PI * 20e6 * i / 200e6);
+            var bwOut = bwChan.Process(bwSine);
+            double bwSumSq = 0;
+            for (int i = 100; i < bwOut.Length; i++) bwSumSq += bwOut[i] * bwOut[i];
+            double bwAmp20 = Math.Sqrt(2.0 * bwSumSq / (bwOut.Length - 100));   // 1990 exact periods
+            for (int i = 0; i < bwSine.Length; i++) bwSine[i] = Math.Sin(2 * Math.PI * 40e6 * i / 200e6);
+            bwChan.Reset();
+            bwOut = bwChan.Process(bwSine);
+            bwSumSq = 0;
+            for (int i = 100; i < bwOut.Length; i++) bwSumSq += bwOut[i] * bwOut[i];
+            double bwAmp40 = Math.Sqrt(2.0 * bwSumSq / (bwOut.Length - 100));   // 3980 exact periods
+            SelfTest.Check(Math.Abs(bwDc[bwDc.Length - 1] - 1.0) < 1e-9
+                && Math.Abs(bwAmp20 - 0.71864) < 0.005 && Math.Abs(bwAmp40 - 0.4774) < 0.005 && bwAmp40 < 0.7 * bwAmp20,
+                "the vertical channel: the 20 MHz BW limit is a true one-pole — DC passes exactly, 20 MHz sits at 0.7186 (the exact-pole corner at fs/10), 40 MHz at 0.4774");
+
+            var gndChan = new ScopeChannel();
+            gndChan.SetSampleRate(48000);
+            gndChan.Configure(1.0, ChannelCoupling.DC, false, false);
+            var gndIn = new double[4096];
+            for (int i = 0; i < gndIn.Length; i++) gndIn[i] = Math.Sin(2 * Math.PI * 1000 * i / 48000.0) + 2.0;
+            gndChan.Process(gndIn);
+            gndChan.Configure(1.0, ChannelCoupling.GND, false, false);
+            var gndOut = gndChan.Process(gndIn);
+            bool gndZero = true;
+            for (int i = 0; i < gndOut.Length; i++) { if (gndOut[i] != 0.0) { gndZero = false; break; } }
+            SelfTest.Check(gndZero,
+                "the vertical channel: GND grounds the front end — the trace is EXACTLY 0 V (and the AC capacitor drains while grounded, so returning to AC has no thump)");
+
+            var probeChan = new ScopeChannel();
+            probeChan.SetSampleRate(48000);
+            probeChan.Configure(10.0, ChannelCoupling.DC, false, false);
+            var probeIn = new double[64];
+            for (int i = 0; i < probeIn.Length; i++) probeIn[i] = 0.1 * Math.Sin(2 * Math.PI * i / 16.0);
+            var probeOut = probeChan.Process((double[])probeIn.Clone());
+            bool probeOk = true;
+            for (int i = 0; i < probeOut.Length; i++) { if (Math.Abs(probeOut[i] - 10.0 * probeIn[i]) > 1e-12) { probeOk = false; break; } }
+            probeChan.Configure(10.0, ChannelCoupling.AC, false, true);
+            var invIn = new double[4096];
+            for (int i = 0; i < invIn.Length; i++) invIn[i] = Math.Sin(2 * Math.PI * 1000 * i / 48000.0) + 0.5;
+            var invOut = probeChan.Process((double[])invIn.Clone());
+            var refChan = new ScopeChannel();
+            refChan.SetSampleRate(48000);
+            refChan.Configure(10.0, ChannelCoupling.AC, false, false);
+            var refOut = refChan.Process((double[])invIn.Clone());
+            bool invOk = true;
+            for (int i = 0; i < invOut.Length; i++) { if (Math.Abs(invOut[i] + refOut[i]) > 1e-12) { invOk = false; break; } }
+            SelfTest.Check(probeOk && invOk,
+                "the vertical channel: the 10X probe shows the TIP voltage (x10, sample-exact) and invert negates the conditioned volts LAST (-(AC(10x)) equals the negated chain, sample-exact)");
+
+            var envAcc = new ScopeAcquisition.Envelope(4);
+            bool envSeen = false, envHeld = true, envDropped = true;
+            for (int acq = 0; acq < 6; acq++)
+            {
+                var c = new double[400];
+                for (int i = 0; i < c.Length; i++) c[i] = Math.Sin(2 * Math.PI * 1000 * i / 48000.0);
+                if (acq == 2) c[7] = 5.0;
+                var frame = envAcc.Process(c);
+                if (frame.Length != 400) { envSeen = false; envHeld = false; envDropped = false; break; }
+                double pairMax = Math.Max(frame[6], frame[7]);
+                if (acq == 2) envSeen = pairMax >= 4.99;
+                if (acq == 3) envHeld = pairMax >= 4.99;
+                if (acq == 4) envDropped = pairMax < 1.0;
+            }
+            SelfTest.Check(envSeen && envHeld && envDropped,
+                "the envelope: min/max of each pair across N=4 acquisitions — a one-acquisition 5 V glitch appears instantly, HOLDS through the cycle, and the fresh cycle drops it (400 in, 200 pairs, 400 out)");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);
