@@ -270,7 +270,13 @@ namespace Enf.OcsFFT.Charting.Views
             series.Append(x, samples);
             _streamPosition[line] += samples.Length;
             MirrorAppend(line, samples, x[0], 1.0 / sampleRateHz);
-            UpdateNavRegion();
+            // R233 (the industrial-performance round): NO per-append nav
+            // refresh — the 250 ms _overviewTimer is the region's owner (it
+            // already throttles the overview repaint to the same cadence, so
+            // an immediate UpdateNavRegion here bought NOTHING but 6 redundant
+            // region walks per tick at 250 ticks/s). One line per tick was
+            // still 1500 walks/s; now it is 4/s, and the minimap's visible
+            // staleness is bounded by the repaint it already had.
         }
 
         /// <summary>Leave stream mode (lines keep their last data until replaced/cleared).</summary>

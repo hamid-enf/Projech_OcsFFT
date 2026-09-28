@@ -51,7 +51,11 @@ namespace Enf.OcsFFT.Core.Signals
         public static double[] PeakDetect(double[] chunk)
         {
             if (chunk == null) throw new ArgumentNullException("chunk");
-            int pairs = (chunk.Length - 1) / 2;   // floor: the odd tail drops
+            // R233 (the run's finding): the pairs are COMPLETE PAIRS ONLY —
+            // length/2, not (length-1)/2 (which silently dropped the last
+            // VALID pair of an even chunk). The mirror is the law: 400 in
+            // = 200 pairs = 400 out; an odd tail sample drops alone.
+            int pairs = chunk.Length / 2;
             var result = new double[2 * pairs];
             for (int p = 0; p < pairs; p++)
             {
@@ -69,7 +73,8 @@ namespace Enf.OcsFFT.Core.Signals
         public static double[] HighRes(double[] chunk)
         {
             if (chunk == null) throw new ArgumentNullException("chunk");
-            int pairs = (chunk.Length - 1) / 2;
+            // R233: complete pairs only — chunk.Length / 2 (see PeakDetect)
+            int pairs = chunk.Length / 2;
             var result = new double[pairs];
             for (int p = 0; p < pairs; p++)
             {

@@ -3748,6 +3748,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.359 — 2026-09-28 — "the run's verdict"
+
+**The first real-machine run of the R232/R231 work: 2545 passed, 4 failed.** ENF's standing order with it: the app is the project's backbone — maximum precision, maximum speed, maximum graphics, nothing cosmetic, an industrial product (performance batching wherever possible, from data arrival to the finished work).
+
+**The four failures, all understood:** (1) my R231 golden asserted `pcClosed[287] == pcClosed[288]` — 287 is the cut's last sample (−130.5 mV) and 288 the appended duplicate (0 V); the honest claim is `[288] == [0] == 0`, played a SECOND time at the wrap while the true next sample is +130.5 mV (the fold numbers stand); (2+3) the pair law — my C# translated "pairs" as `(len−1)/2` (199 pairs for 400 samples) while the mirror's law is COMPLETE PAIRS `len/2` (200; the odd tail drops alone) — the mirror was right, the C# deviated, the golden caught it: the guard-rail system worked exactly as designed; (4) the average golden ASSUMED its input sigma (0.2) while the uniform generator delivers 0.2/√3 = 0.1155 — the measured 0.0310 is exactly 0.1155/√16: the ENGINE was right and the GOLDEN was wrong; it now measures its own sigma on the same seeded stream. Also: the run's true total is 2549 (my 2550 expectation over-counted by one) — the docs carry the run's number now.
+
+**The first industrial-perf law:** the chart's AppendStream called UpdateNavRegion on EVERY append (6 lines × 250 ticks/s = 1,500 region walks/s) while the 250 ms _overviewTimer already owns the region and throttles the overview repaint to the same cadence — the per-append walk bought nothing. Removed (375× less work; the minimap's visible rhythm unchanged). Check #83 pins it STRUCTURALLY (AppendStream's body must not CALL the refresh — the first pin draft tripped on my own comment mentioning the method's name; refined to the call form) and the pair formula in BOTH methods (probe: reverting one FAILS).
+
+**Battery:** mirror_r233 **10/10** · static **83/83** · struct 271 → expected master **2549/0**. Manual card rows 131-133.
+
+**Next session should**
+1. ENF's machine: rerun → **2549/0** + the card rows 131-133.
+2. The industrial-perf continuation (the audited candidates): the rolling X-range set cadence (SetXRange per tick), the SciChart render path (the resampling modes), the persist/XY render loops — each measured, then batched only where the measurement says so.
+
+---
+
 ## Session 3.358 — 2026-09-28 — "the main section"
 
 **ENF:** the Signal Lab and the waveform editor stay parked until he can judge the real hardware output. The main section now: THE OSCILLOSCOPE — comprehensive research first (what useful options exist that we lack — put them to work), a fundamental debug audit from every dimension, maximum performance.

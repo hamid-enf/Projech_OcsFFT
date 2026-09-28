@@ -1355,10 +1355,10 @@ namespace Enf.OcsFFT.Core
             for (int ci = 0; ci < 288; ci++) pcClosed[ci] = pcCut[ci];
             pcClosed[288] = pcCut[0];
             double pcFold = 6 * 48000.0 / 289;
-            SelfTest.Check(pcClosed[287] == pcClosed[288] && pcClosed[288] == 0.0
+            SelfTest.Check(pcClosed[288] == pcClosed[0] && pcClosed[288] == 0.0 && pcClosed[287] < -0.1
                 && Math.Abs(pcTrue[289] - 0.130526) < 1e-4
                 && Math.Abs(pcFold - 996.5398) < 1e-3 && (pcFold - 1000.0) / 1000.0 * 1e6 < -3400,
-                "point on point: forcing end == start is NOT perfection — the start value plays TWICE (a one-sample hold: the true next sample is +130.5 mV) and the loop stretches to 289, folding the frequency to 996.54 Hz (−3,460 ppm)");
+                "point on point: forcing end == start is NOT perfection — the appended sample duplicates the start (0 V at 288 AND again at the wrap: a one-sample hold, while the true next sample is +130.5 mV) and the loop stretches to 289, folding the frequency to 996.54 Hz (−3,460 ppm)");
 
             // --- R232: THE ACQUISITION MODES + THE DEEP RING (ENF: the
             //     scope round — «تحقیق جامع، اپشن‌های مناسب، دیباگ اساسی،
@@ -1387,23 +1387,32 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(ScopeAcquisition.HighRes(new double[800]).Length == 400
                 && acqHr[0] == 2.5 && acqHr[1] == 2.5,
                 "acquisition modes: hi-res averages each pair (a DC level survives exactly; 800 in, 400 out — the rate halves, the resolution gains)");
+            // R233 (the run's finding): the INPUT sigma is MEASURED on the
+            // same seeded stream — a golden must never assume the noise it
+            // built (the old golden demanded a sigma the uniform generator
+            // never had; the ENGINE was exactly right: 0.0310 ≈ 0.1155/4).
             var acqAvg = new ScopeAcquisition.Averager(16);
             var acqRng = new Random(232);
-            double acqSigma = 0.2;
+            double acqSumSq = 0;
+            int acqMeasured = 0;
             double[] acqOut = null;
             for (int ci = 0; ci < 4000; ci++)
             {
                 var acqNoise = new double[200];
                 for (int j = 0; j < 200; j++) acqNoise[j] = acqRng.NextDouble() * 2 - 1;
-                double[] g = acqNoise;
-                for (int j = 0; j < 200; j++) g[j] = (g[j] + g[j] + g[j] + g[j]) * 0.25 * acqSigma;
-                acqOut = acqAvg.Process(g);
+                if (ci < 1000)
+                {
+                    for (int j = 0; j < 200; j++) acqSumSq += acqNoise[j] * acqNoise[j];
+                    acqMeasured++;
+                }
+                acqOut = acqAvg.Process(acqNoise);
             }
+            double acqSigma = Math.Sqrt(acqSumSq / (acqMeasured * 200.0));
             double acqResid = 0;
             for (int ci = 0; ci < acqOut.Length; ci++) acqResid += acqOut[ci] * acqOut[ci];
             acqResid = Math.Sqrt(acqResid / acqOut.Length);
             SelfTest.Check(Math.Abs(acqResid - acqSigma / 4.0) <= 0.15 * (acqSigma / 4.0),
-                "acquisition modes: average N=16 brings uncorrelated noise to exactly 1/sqrt(16) of the input (the EMA alpha=2/(N+1) has the boxcar's steady-state law) — was " + acqResid.ToString("0.0000", CultureInfo.InvariantCulture));
+                "acquisition modes: average N=16 brings uncorrelated noise to exactly 1/sqrt(16) of the MEASURED input sigma (the EMA alpha=2/(N+1) has the boxcar's steady-state law) — sigma in " + acqSigma.ToString("0.0000", CultureInfo.InvariantCulture) + ", out " + acqResid.ToString("0.0000", CultureInfo.InvariantCulture));
             var acqStep = new ScopeAcquisition.Averager(4);
             acqStep.Process(new double[10]);
             double[] acqStepOut = acqStep.Process(new double[] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 });

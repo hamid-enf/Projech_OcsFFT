@@ -5549,6 +5549,62 @@ def check_r232_scope_perf_and_acquisition():
     return problems
 
 
+def check_r233_run_verdict_and_perf():
+    """R233 — THE RUN'S VERDICT CLOSED (the first real-machine run of the
+    R232/R231 work: 2545 passed, 4 failed — every failure understood and
+    fixed) + THE INDUSTRIAL PERFORMANCE LAW (ENF: «این اپلیکیشن ستون
+    فقرات پروژه است — حداکثر دقت، حداکثر سرعت و پرفورمنس و گراف؛
+    هیچی صورت‌گیره و واقعی باشه؛ این یه محصول صنعتیه»). THE FOUR
+    FAILURES: (1) the R231 closed-table golden asserted the wrong pair
+    (287 is the cut's last sample; the duplicate is [288] == [0] == 0,
+    played again at the wrap); (2+3) THE PAIR LAW — the C# used
+    (len-1)/2 while the mirror's law is COMPLETE PAIRS (len/2: 400 in
+    = 200 pairs = 400 out; the odd tail drops alone) — the mirror was
+    right, the C# deviated, the golden caught it; (4) the average
+    golden ASSUMED its noise sigma instead of measuring it (the engine
+    was exactly right: 0.0310 ≈ 0.1155/4). THE PERF LAW: AppendStream
+    refreshed the nav region on every append (1,500 walks/s) while the
+    250 ms overview timer already owns the region — the per-append walk
+    is gone (4/s, 375x less), the minimap keeps its repaint cadence."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals")
+    core = read_text(os.path.join(sig, "ScopeAcquisition.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                   "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+
+    # (1) the pair law — COMPLETE PAIRS, pinned twice (PeakDetect + HighRes)
+    if core.count("int pairs = chunk.Length / 2;") != 2:
+        problems.append("the pair law is COMPLETE PAIRS (chunk.Length / 2) in BOTH PeakDetect and HighRes — the run's findings 2+3")
+
+    # (2) the fixed goldens
+    for token in ("average N=16 brings uncorrelated noise to exactly 1/sqrt(16) of the MEASURED input sigma",
+                  "the appended sample duplicates the start"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+
+    # (3) the nav batch — the STRUCTURAL pin: AppendStream itself must not
+    #     walk the region (other methods legitimately call UpdateNavRegion)
+    append_block = chart.split("public void AppendStream(")[1].split("\n        public ")[0]
+    if "UpdateNavRegion();" in append_block:
+        problems.append("AppendStream must NOT CALL the nav-region refresh per append — the 250 ms overview timer owns it (1,500 walks/s -> 4/s)")
+    if "R233 (the industrial-performance round): NO per-append nav" not in append_block:
+        problems.append("the nav-batch law must be told where it happens (the R233 comment in AppendStream)")
+
+    # (4) the Python twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r233.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r233.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def peak_detect_lengths", "def ema_noise",
+                      "1,500 region walks/s -> 4/s", "375"):
+            if token not in mirror:
+                problems.append("mirror_r233 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -5629,6 +5685,7 @@ CHECKS = [
     ("R230 the H7 clock truth (the integer clock law; the editor tells the pin's whole truth)", check_r230_h7_clock_truth),
     ("R231 point on point (the wrap is drawn; the end-step truth is told)", check_r231_point_on_point),
     ("R232 the scope round (the researched acquisition modes + the hot-path audit)", check_r232_scope_perf_and_acquisition),
+    ("R233 the run's verdict closed (the pair law, the measured sigma) + the industrial perf law (the nav batch)", check_r233_run_verdict_and_perf),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

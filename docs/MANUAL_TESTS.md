@@ -13,13 +13,25 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R232 (THE SCOPE ROUND — the researched acquisition modes + the hot-path audit) — the OVERALL-TEST style
+## Current card — R233 (THE RUN'S VERDICT CLOSED + the industrial performance law) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. The FIRST REAL RUN of the R232/R231 work came back **2545/4** — and every failure is now understood, fixed, and pinned (mirror_r233 10/10): **(1) the R231 closed-table golden asserted the wrong pair** — 287 is the cut's last sample (−130.5 mV); the duplicate is [288] == the start == 0 V, played AGAIN at the wrap (the fold numbers 289 / 996.54 Hz / −3,460 ppm stand); **(2+3) THE PAIR LAW — the C# had `(len−1)/2` while the law is COMPLETE PAIRS (`len/2`: 400 in = 200 pairs = 400 out)** — the mirror was right, the C# deviated, the golden caught it: the system worked exactly as designed; **(4) the average golden ASSUMED its noise sigma instead of measuring it** — the engine was exactly right (0.0310 ≈ 0.1155/4 = the uniform generator's true σ/√16); a golden now measures its own input. **THE INDUSTRIAL PERFORMANCE LAW (ENF: «حداکثر دقت، حداکثر سرعت و پرفورمنس و گراف — هیچی صورت‌گیره و واقعی باشه؛ این یه محصول صنعتیه»)** — the first law delivered: the chart's AppendStream refreshed the nav region on EVERY append (up to 1,500 region walks/s) while the 250 ms overview timer already owns the region and its repaint cadence — the per-append walk is gone (4/s, **375× less**), the minimap keeps exactly the update rhythm it always had.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 131 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… (All sections) | `Failed: 0` → reply "green 2549/0" (2545 + the 4 closed) |
+| 132 | A long Rolling run (4 channels, 100 MS/s, several minutes) — watch the minimap/overview strip and drag the window | the overview strip still tracks the stream at its ~250 ms rhythm (visually unchanged — that cadence is its design); the main trace, the cursors and the UI stay smooth |
+| 133 | Peak detect on a noisy square (row 126's setup) — the pair-law fix changes nothing visible | the trace still "fattens" to the pair extremes; a glitch anywhere — including the LAST pair of a chunk — is shown |
+
+If every row match, reply "card R233 OK"; otherwise the row number + what you saw.
+
+## Previous card — R232 (THE SCOPE ROUND — the researched acquisition modes + the hot-path audit) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. R232 opens the MAIN section (ENF: «بریم سراغ بخش اصلی کارمون، اسیلوسکوپ... ابتدا یک تحقیق جامع... چه اپشنی بدرد بخور هست و ما نداریمش و بذارش توی کار... یک دیباگ اساسی از همه ابعاد... حداکثر پرفورمنس»). **THE RESEARCH (Tek's TDS/MDO acquisition primer, Keysight's guide, Hantek DSO2000):** every real scope carries four acquisition modes — we had ONE (Sample). **NOW DELIVERED:** the ACQUISITION panel's "Detect" row: **Sample** (one point per interval) · **Peak detect** (the highest and lowest of each consecutive pair — a glitch narrower than the interval can never hide again; the interval rate halves, reported honestly in the time axis) · **Hi-Res** (the pairwise average — more vertical resolution, less bandwidth) · **Average N** (the running mean over N = 2..512 windows — the repetitive signal reinforces, uncorrelated noise cancels; sigma falls exactly 1/√N). **THE PERFORMANCE AUDIT (four real findings, all fixed and pinned in mirror_r232 14/14):** (1) the 1M-point deep buffer shifted up to **8 MB per tick** once full (List.RemoveRange — GB/s of pure copying at 250 ticks/s) → **DeepRing** (O(1), never moves more than the chunk — ~200× less copying at the typical tick); (2) the transform allocated a fresh array per channel per tick → reused scratch; (3) the math channel built a Dictionary + strings per tick → one prebuilt; (4) the cursor readout + stats/DMM panels churned WPF text at up to 250 Hz → a 66 ms throttle on the live path only (cursor drags stay immediate).
 
 | # | Action | Expected |
 |---|--------|----------|
-| 124 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… (All sections) | `Failed: 0` → reply "green 2550/0" (2543 + 7 R232 goldens) |
+| 124 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… (All sections) | `Failed: 0` → reply "green 2549/0" (the run's truth — see the R233 card: the first real run found 4 failures, all closed) |
 | 125 | Oscilloscope → HORIZONTAL/ACQUISITION: see the new "Detect" row | "Detect:" combo (Sample / Peak detect / Hi-Res / Average) + the N box (16); the tooltip tells each mode's law |
 | 126 | Ch1: square 1 MHz, Noise 0.05 → Run (Rolling) → switch Detect to **Peak detect** | the trace visibly "fattens" to the pair extremes — every noise spike between the grid points is now SHOWN (Sample mode hides sub-interval glitches); the DisplayHint explains the halved interval rate |
 | 127 | Same signal, Noise 0.2 → Detect = **Hi-Res** | the trace visibly quiets (the pairwise average halves the noise, gains bits — the boxcar roll-off is the honest price) |
