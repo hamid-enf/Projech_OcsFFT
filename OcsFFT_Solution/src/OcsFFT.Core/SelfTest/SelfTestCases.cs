@@ -1600,10 +1600,10 @@ namespace Enf.OcsFFT.Core
             {
                 double t = (double)i / 4.0;
                 double truth = Math.Sin(2 * Math.PI * 2.5 * t / 20.0);
-                double d = sincDense[i] - truth; sincSumSq += d * d;
+                double sincDelta = sincDense[i] - truth; sincSumSq += sincDelta * sincDelta;
                 int k = (int)t; double f = t - k;
                 double lin = (k + 1 < 20) ? sincSrc[k] * (1 - f) + sincSrc[k + 1] * f : sincSrc[k];
-                double dl = lin - truth; linSumSq += dl * dl;
+                double linDelta = lin - truth; linSumSq += linDelta * linDelta;
             }
             double sincRms = Math.Sqrt(sincSumSq / sincDense.Length);
             double linRms = Math.Sqrt(linSumSq / sincDense.Length);

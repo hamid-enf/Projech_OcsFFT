@@ -5889,6 +5889,161 @@ def check_r236_completion_round():
     return problems
 
 
+def check_no_local_shadowing_cs0136():
+    """R236b — THE CS0136 CLASS, CLOSED IN THE BATTERY: twice the machine's
+    compiler caught a local shadowing an enclosing local in the self-test
+    giants ('c', then 'd') — the sandbox battery has no C# compiler, so
+    the class reached the machine twice. This check is a scope-level
+    shadow detector: it strips strings/comments, tracks the brace-scope
+    stack, registers locals (and method parameters) per scope, and FAILS
+    on any declaration that shadows a name in an ENCLOSING scope of the
+    same method — the CS0136 law, caught before the machine."""
+    problems = []
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    text = read_text(path).decode("utf-8-sig")
+
+    # ---- pass 1: strip comments and string/char literals (keep braces) ----
+    out = []
+    i = 0
+    n = len(text)
+    state = "code"          # code | line | block | str | verb | char
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if state == "code":
+            if c == "/" and nxt == "/":
+                state = "line"; i += 2; continue
+            if c == "/" and nxt == "*":
+                state = "block"; i += 2; continue
+            if c == '"':
+                state = "verb" if (i > 0 and text[i - 1] == "$") or nxt == '"' and False else "str"
+                # $"..." and "..." both strip to a space; verbatim @"..." too
+                if i > 0 and text[i - 1] == "@":
+                    state = "verb"
+                i += 1; out.append(" "); continue
+            if c == "'":
+                state = "char"; i += 1; out.append(" "); continue
+            out.append(c); i += 1; continue
+        if state == "line":
+            if c == "\n":
+                state = "code"; out.append("\n")
+            i += 1; continue
+        if state == "block":
+            if c == "\n":
+                out.append("\n")
+            if c == "*" and nxt == "/":
+                state = "code"; i += 2; continue
+            i += 1; continue
+        if state == "str":
+            if c == "\\":
+                i += 2; continue
+            if c == '"':
+                state = "code"
+            i += 1; continue
+        if state == "verb":
+            if c == "\n":
+                out.append("\n")
+            if c == '"' and nxt == '"':
+                i += 2; continue
+            if c == '"':
+                state = "code"
+            i += 1; continue
+        if state == "char":
+            if c == "\\":
+                i += 2; continue
+            if c == "'":
+                state = "code"
+            i += 1; continue
+    code = "".join(out)
+
+    # ---- pass 2: the scope walk ----
+    import re
+    header_keywords = set("if for while switch using foreach catch lock do else return".split())
+    # The registration events cut the seg AT the '=' / ';' — so the
+    # terminator must be a LOOKAHEAD (the third lesson of this check's own
+    # probe: '=[^=]' never matched because the '=' was the seg's last
+    # char — the detector silently registered almost nothing).
+    # primitives (+ array suffixes: 'double[] d' was the machine's second
+    # catch) and explicit generic locals (List<double> x):
+    decl_re = re.compile(r"\b(?:double|float|int|uint|long|ulong|short|ushort|byte|sbyte|char|string|decimal|bool|object|var)\s*(?:\[\s*\]\s*)*\s+([A-Za-z_]\w*)\s*(?==|;|,|\))")
+    generic_decl_re = re.compile(r"\b[A-Za-z_]\w*\s*<[^<>>=]+>\s+([A-Za-z_]\w*)\s*(?==|;|,|\))")
+    multi_decl_re = re.compile(r",\s*([A-Za-z_]\w*)\s*(?==)")   # 'double a = 1, b = 2;'s tail names
+    foreach_re = re.compile(r"\b(?:var|[\w.]+)\s+([A-Za-z_]\w*)\s+in\b")
+    method_re = re.compile(r"\b([A-Za-z_]\w*)\s*\(([^()]*)\)\s*$")
+
+    scopes = []            # each: {"names": set(), "method": bool}
+    pending = ""           # header text since the last ; { }
+    line_no = 1
+    line_start = 0
+    paren_depth = 0        # >0 = inside a header/call — not a statement local
+    for pos, ch in enumerate(code):
+        if ch == "\n":
+            line_no += 1
+            line_start = pos + 1
+            pending += " "
+            continue
+        if ch == "{":
+            header = pending.strip()
+            pending = ""
+            m = method_re.search(header)
+            is_method = False
+            params = set()
+            if m and m.group(1) not in header_keywords:
+                is_method = True
+                for piece in m.group(2).split(","):
+                    piece = piece.split("=")[0].strip()
+                    toks = piece.replace("ref ", " ").replace("out ", " ").replace("params ", " ").replace("this ", " ").split()
+                    if toks:
+                        params.add(toks[-1])
+            scopes.append({"names": params, "method": is_method})
+            continue
+        if ch == "}":
+            if scopes:
+                scopes.pop()
+            pending = ""
+            continue
+        if ch == ";":
+            pending = ""
+            continue
+        if ch == "(":
+            paren_depth += 1
+            pending += ch
+            continue
+        if ch == ")":
+            paren_depth -= 1
+            if paren_depth == 0:
+                line_start = pos + 1   # the header's contents never enter a statement seg (single-line for-vars live in their own header scope)
+            pending += ch
+            continue
+        pending += ch
+        # Statement-level declarations only (paren_depth == 0): the twice-
+        # bitten class ('c', 'd') was statement locals inside nested blocks.
+        # Header/parameter names (inside parens) are NOT locals — registering
+        # them was the false-positive source (anonymous-method params).
+        if ch in "=;" and paren_depth == 0:
+            seg = code[line_start:pos + 1]
+            names = set()
+            for dm in decl_re.finditer(seg):
+                names.add(dm.group(1))
+                for mm in multi_decl_re.finditer(seg[dm.end():]):
+                    names.add(mm.group(1))   # the tail declarators share the type
+            for gm in generic_decl_re.finditer(seg):
+                names.add(gm.group(1))
+            if names and scopes and any(sc["method"] for sc in scopes):
+                # only inside a method body (locals, not class fields)
+                current = scopes[-1]
+                for name in names:
+                    if name in current["names"]:
+                        continue   # same scope redeclare would be CS0128; not ours
+                    for sc in scopes[:-1]:
+                        if name in sc["names"]:
+                            problems.append("SelfTestCases.cs:%d: the local '%s' shadows an enclosing scope's name — the CS0136 class (the machine caught 'c' and 'd' before this check existed)"
+                                            % (line_no, name))
+                current["names"].update(names)
+            line_start = pos + 1
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -5973,6 +6128,7 @@ CHECKS = [
     ("R234 the X-Y and persistence hot paths (the rings, the ring-built frame, the reused series, the rect serial)", check_r234_xy_persist_rings),
     ("R235 the vertical channel (probe/coupling/BW/invert) + the envelope acquisition", check_r235_vertical_channel_and_envelope),
     ("R236 the completion round (sinc + stats/trend/histogram + AUTO + RefA + deskew + memory + zoom + the compact deck)", check_r236_completion_round),
+    ("R236b no local shadowing in the self-test giants (the CS0136 class, caught in the battery now)", check_no_local_shadowing_cs0136),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 
