@@ -28902,4 +28902,230 @@ steps:
         }
     }
 
+    // ==================================================================
+    // R241: THE FULL-PARITY GOLDENS. ENF challenged the R240 claim
+    // («یک بار دیگه کامل بررسی کن ببین واقعا واقعا آیا معادله‌ش رو
+    // درست کردی؟») — the audit of every public FFTA function found nine
+    // gaps; this section pins their closure: the phase array, the
+    // amplitude units, the FFTA peak detector (the full config), the
+    // harmonic extractor (search width + aliasing), the unified metrics
+    // set (SNDR/ENOB/crest + the exclusion bitmap), the mean noise
+    // floor, the Gaussian and multi-notches, the packed REAL-FFT fast
+    // path (and its inverse), and STFT MagToDb. Twinned by
+    // tools/mirrors/mirror_r241.py (15/15 before this file was written).
+    // ==================================================================
+    internal static class FftFullParityTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The FFT full-parity closing set (R241)");
+
+            const int N = 1024;
+            const double Fs = 48000.0;
+            double df = Fs / N;
+
+            // (1) THE PHASE LAW.
+            var phase = SpectrumAnalyzer.ComputePhase(
+                new double[] { 1.0, 0.0, -1.0 }, new double[] { 0.0, -1.0, 0.0 });
+            SelfTest.Check(Math.Abs(phase[0]) < 1e-15
+                && Math.Abs(phase[1] + Math.PI / 2) < 1e-15
+                && Math.Abs(phase[2] - Math.PI) < 1e-15,
+                "the phase law: atan2(im, re) — a cosine reads 0, a negative sine -pi/2, a negative cosine +pi");
+
+            // (2) THE AMPLITUDE UNITS (FFTA's exact scaling, N=8, CG=0.5).
+            var mag8 = new double[] { 1, 1, 1, 1, 1 };
+            var raw = SpectrumAnalyzer.NormalizeOneSidedAmplitude(mag8, 8, 0.5, AmplitudeUnit.Raw);
+            var peak = SpectrumAnalyzer.NormalizeOneSidedAmplitude(mag8, 8, 0.5, AmplitudeUnit.Peak);
+            var rms = SpectrumAnalyzer.NormalizeOneSidedAmplitude(mag8, 8, 0.5, AmplitudeUnit.Rms);
+            SelfTest.Check(raw[0] == 1.0
+                && Math.Abs(peak[0] - 0.25) < 1e-12 && Math.Abs(peak[1] - 0.5) < 1e-12
+                && Math.Abs(peak[4] - 0.25) < 1e-12
+                && Math.Abs(rms[1] - 0.5 * 0.7071067811865475) < 1e-12
+                && Math.Abs(rms[0] - 0.25) < 1e-12,
+                "the amplitude units: RAW keeps 1.000; PEAK gives DC 0.250, mid-bins 0.500, Nyquist 0.250; RMS divides the non-DC by sqrt(2)");
+
+            // (3) THE PEAK DETECTOR — the full FFTA config.
+            int k1 = 85, k2 = 200, k3 = 431;
+            var mag = new double[N / 2 + 1];
+            mag[k1] = 1.0; mag[k2] = 0.6; mag[k3] = 0.3;
+            mag[k1 + 1] = 0.05;      // a shoulder of tone 1 (NOT a local max)
+            mag[0] = 2.0;            // excludable DC
+            var cfg = new PeakConfig { Method = PeakMethod.Threshold, Threshold = 0.01,
+                ThresholdRelativeToMax = 0, AdaptiveMultiplier = 1,
+                MinDistanceBins = 3, ExcludeDc = true, MaxPeaks = 8 };
+            var peaks = FftPeakDetector.Detect(mag, null, N, Fs, cfg, 0);
+            bool peakOk = peaks.Count == 3
+                && peaks[0].BinIndex == k1 && peaks[1].BinIndex == k2 && peaks[2].BinIndex == k3
+                && Math.Abs(peaks[0].Frequency - k1 * df) < 1e-9;
+            SelfTest.Check(peakOk,
+                "the peak detector (threshold + local-max + excludeDc): the three tones, amplitude-sorted, DC excluded, the 0.05 shoulder beside the 1.0 tone is NOT a peak");
+
+            var cfgRel = cfg; cfgRel.ThresholdRelativeToMax = 0.1;
+            var peaksRel = FftPeakDetector.Detect(mag, null, N, Fs, cfgRel, 0);
+            SelfTest.Check(peaksRel.Count == 3 && peaksRel[0].BinIndex == k1,
+                "the relative-to-max floor (0.1): grass below 10%% of the max drops out, the tones stay");
+
+            var magNear = new double[N / 2 + 1];
+            magNear[300] = 1.0; magNear[305] = 0.9;
+            var cfgMin1 = cfg; cfgMin1.MinDistanceBins = 1;
+            var cfgMin10 = cfg; cfgMin10.MinDistanceBins = 10;
+            var both = FftPeakDetector.Detect(magNear, null, N, Fs, cfgMin1, 0);
+            var one = FftPeakDetector.Detect(magNear, null, N, Fs, cfgMin10, 0);
+            SelfTest.Check(both.Count == 2 && one.Count == 1 && one[0].BinIndex == 300,
+                "the minimum-distance rule: two true maxima 5 bins apart — min_distance 1 keeps BOTH, 10 keeps the strongest");
+
+            var magGrass = new double[N / 2 + 1];
+            for (int k = 1; k < magGrass.Length; k++) magGrass[k] = 0.01;
+            magGrass[k1] = 1.0; magGrass[k2] = 0.6; magGrass[k3] = 0.3;
+            var cfgAd = new PeakConfig { Method = PeakMethod.Adaptive, Threshold = 0,
+                AdaptiveMultiplier = 0.5, MinDistanceBins = 3, ExcludeDc = true, MaxPeaks = 8 };
+            var peaksAd = FftPeakDetector.Detect(magGrass, null, N, Fs, cfgAd, 0.05);
+            SelfTest.Check(peaksAd.Count == 3,
+                "the adaptive rule: threshold = noiseFloor 0.05 x 0.5 = 0.025 kills the 0.01 grass, keeps the tones");
+
+            var cfgMax = cfg; cfgMax.Method = PeakMethod.Max;
+            var peaksMax = FftPeakDetector.Detect(mag, null, N, Fs, cfgMax, 0);
+            SelfTest.Check(peaksMax.Count == 1 && peaksMax[0].BinIndex == k1,
+                "the Max method: exactly ONE peak — the largest non-DC bin (excludeDc applies)");
+
+            // (4) THE ALIASING LAW.
+            SelfTest.Check(
+                FftHarmonics.AliasFrequency(0.75 * Fs, Fs) == 0.25 * Fs
+                && Math.Abs(FftHarmonics.AliasFrequency(1.2 * Fs, Fs) - 0.2 * Fs) < 1e-9
+                && Math.Abs(FftHarmonics.AliasFrequency(-0.3 * Fs, Fs) - 0.3 * Fs) < 1e-9,
+                "the aliasing law: 0.75fs -> 0.25fs, 1.2fs -> 0.2fs, -0.3fs -> 0.3fs (folded into 0..fs/2)");
+
+            // (5) THE HARMONIC EXTRACTOR.
+            double f0 = 1000.0;
+            int kF0 = (int)Math.Round(f0 / df);
+            int h2Off = (int)Math.Round(2 * f0 / df) + 1;   // one bin off the ideal
+            int h30Alias = (int)Math.Round(FftHarmonics.AliasFrequency(30 * f0, Fs) / df);
+            var hmag = new double[N / 2 + 1];
+            hmag[kF0] = 1.0; hmag[h2Off] = 0.1; hmag[h30Alias] = 0.05;
+            var hphase = new double[N / 2 + 1];
+            hphase[kF0] = 0.25;
+            var hcfg = new HarmonicConfig { MaxHarmonics = 32, SearchWidthBins = 2, EnableAliasing = true };
+            var hs = FftHarmonics.Extract(hmag, hphase, N, Fs, f0, hcfg);
+            SelfTest.Check(hs.Count == 32
+                && hs[0].Found && Math.Abs(hs[0].Frequency - kF0 * df) < 1e-9
+                && Math.Abs(hs[0].PhaseRad - 0.25) < 1e-12
+                && hs[1].Found && Math.Abs(hs[1].Frequency - h2Off * df) < 1e-9
+                && hs[29].Found && Math.Abs(hs[29].Frequency - h30Alias * df) < 1e-9,
+                "the harmonic extractor: h1 at the fundamental with its phase, h2 found ONE BIN OFF the ideal (the search width), the 30th (beyond Nyquist) found at its 18 kHz ALIAS");
+
+            var hcfgNo = hcfg; hcfgNo.EnableAliasing = false;
+            var hsNo = FftHarmonics.Extract(hmag, hphase, N, Fs, f0, hcfgNo);
+            SelfTest.Check(!hsNo[29].Found && hsNo[29].AmplitudePeak == 0 && hsNo[1].Found,
+                "the aliasing switch OFF: the beyond-Nyquist harmonic is honestly NOT FOUND");
+
+            // (6) THE METRICS SET — the hand-checked synthetic.
+            int k0 = (int)Math.Round(f0 / df);
+            int h2c = (int)Math.Round(2 * f0 / df);
+            var mmag = new double[N / 2 + 1];
+            for (int k = 1; k < mmag.Length; k++) mmag[k] = 0.001;
+            mmag[k0] = 1.0; mmag[h2c] = 0.1; mmag[0] = 0.0;
+            var mhs = FftHarmonics.Extract(mmag, null, N, Fs, f0,
+                new HarmonicConfig { MaxHarmonics = 8, SearchWidthBins = 0, EnableAliasing = false });
+            var timeSamples = new double[N];
+            timeSamples[0] = 1.0;                    // crest = sqrt(1024) = 32
+            var mres = FftMetrics.Compute(timeSamples, mmag, mhs, 1.0, f0, Fs, N,
+                new FftMetricsConfig { HarmonicCount = 8, ExclusionBins = 1 });
+            // the six grass harmonics (orders 3..8) are FOUND at 0.001 each —
+            // FFTA counts them as distortion AND excludes their bins from
+            // the noise scan, and so does the expectation: the one-sided
+            // spectrum holds bins 1..512; the exclusion covers +-1 around
+            // DC (bin 1) and around each of the EIGHT found centres (21,
+            // 43, 64, 85, 107, 128, 149, 171) = 1 + 8*3 = 25 bins.
+            double wantThd = Math.Sqrt(0.1 * 0.1 + 6 * 0.001 * 0.001);
+            double wantDistPower = 0.5 * (0.1 * 0.1 + 6 * 0.001 * 0.001);
+            int excluded = 25;
+            int noiseBins = (N / 2 + 1 - 1) - excluded;   // bins 1..512 minus the excluded
+            double noisePower = 0.5 * 0.001 * 0.001 * noiseBins;
+            double wantSnr = 10.0 * Math.Log10(0.5 / noisePower);
+            double wantSinad = 10.0 * Math.Log10(0.5 / (noisePower + wantDistPower));
+            SelfTest.Check(
+                Math.Abs(mres.Thd - wantThd) < 1e-12
+                && Math.Abs(mres.ThdPercent - 100 * wantThd) < 1e-12
+                && Math.Abs(mres.Snr - wantSnr) < 1e-9
+                && Math.Abs(mres.Sinad - wantSinad) < 1e-9
+                && mres.Sndr == mres.Sinad
+                && Math.Abs(mres.Enob - (wantSinad - 1.76) / 6.02) < 1e-9
+                && Math.Abs(mres.Sfdr - 60.0) < 1e-9
+                && Math.Abs(mres.CrestFactor - 32.0) < 1e-9
+                && Math.Abs(mres.NoiseFloor - 0.001) < 1e-15,
+                "the metrics set: THD, SNR, SINAD (=SNDR), ENOB = (SINAD-1.76)/6.02, SFDR 60 dB, crest 32, the mean floor over the un-excluded bins");
+
+            // (7) THE GAUSSIAN NOTCH — centred ON a bin.
+            double dfBin = Fs / N;
+            double centre = 107 * dfBin;
+            var gmask = SpectrumMask.GaussianNotch(N, Fs, centre, 500.0, 0.8);
+            double z10 = (10 * dfBin) / 500.0;
+            SelfTest.Check(Math.Abs(gmask[107] - 0.2) < 1e-12
+                && Math.Abs(gmask[0] - 1.0) < 1e-12
+                && Math.Abs(gmask[117] - (1.0 - 0.8 * Math.Exp(-0.5 * z10 * z10))) < 1e-12,
+                "the Gaussian notch (sigma 500 Hz, depth 0.8): the centre bin = 0.200, +10 bins on the Gaussian curve, a far bin 1.000");
+
+            // (8) THE MULTI-NOTCH.
+            var mmask = SpectrumMask.MultiNotch(N, Fs, new double[] { 2000, 8000 },
+                new double[] { 200, 200 }, 0, MaskShape.Rectangular);
+            int k2k = (int)Math.Round(2000 / dfBin);
+            int k8k = (int)Math.Round(8000 / dfBin);
+            SelfTest.Check(mmask[k2k] == 0.0 && mmask[k8k] == 0.0
+                && mmask[(k2k + k8k) / 2] == 1.0,
+                "the multi-notch: zero inside BOTH notches, unity between them");
+
+            // (9) THE REAL-FFT FAST PATH — packed == complex, and the round trip.
+            var sig = new double[512];
+            for (int i = 0; i < sig.Length; i++)
+                sig[i] = Math.Sin(2.0 * Math.PI * 13.5 * i / sig.Length)
+                       + 0.25 * Math.Cos(2.0 * Math.PI * 40 * i / sig.Length);
+            var cre = new double[sig.Length];
+            var cim = new double[sig.Length];
+            for (int i = 0; i < sig.Length; i++) cre[i] = sig[i];
+            FftEngine.Forward(cre, cim);
+            var pre = new double[sig.Length / 2 + 1];
+            var pim = new double[sig.Length / 2 + 1];
+            FftEngine.RealForward(sig, pre, pim);
+            bool packedOk = true;
+            for (int k = 0; k <= sig.Length / 2; k++)
+            {
+                if (Math.Abs(pre[k] - cre[k]) > 1e-9 * Math.Max(1.0, Math.Abs(cre[k]))
+                    || Math.Abs(pim[k] - cim[k]) > 1e-9 * Math.Max(1.0, Math.Abs(cim[k])))
+                {
+                    packedOk = false;
+                    break;
+                }
+            }
+            SelfTest.Check(packedOk,
+                "the real-FFT fast path: the packed transform (ONE N/2 complex FFT + the twiddle fixup) equals the full complex FFT on the one-sided bins to 1e-9 — half the butterflies");
+
+            var roundTrip = FftEngine.RealInverse(pre, pim);
+            bool rtOk = true;
+            for (int i = 0; i < sig.Length; i++)
+            {
+                if (Math.Abs(roundTrip[i] - sig[i]) > 1e-9 * Math.Max(1.0, Math.Abs(sig[i])))
+                {
+                    rtOk = false;
+                    break;
+                }
+            }
+            SelfTest.Check(rtOk,
+                "the one-sided real IFFT round trip: RealInverse(RealForward(x)) == x to 1e-9 (the Hermitian mirror enforces the real-output constraints)");
+
+            // (10) MagToDb — FFTA's reference-dB law.
+            var db = StftAnalyzer.MagToDb(new double[] { 1.0, 0.5, 0.0 }, 1.0, -100.0);
+            SelfTest.Check(Math.Abs(db[0]) < 1e-12
+                && Math.Abs(db[1] - 20.0 * Math.Log10(0.5)) < 1e-12
+                && db[2] == -100.0,
+                "MagToDb: 20log10 vs the reference, non-positive magnitudes read as the floor");
+
+            // (11) THE MEAN NOISE FLOOR with the exclusion mask.
+            var nfMag = new double[] { 10.0, 1.0, 2.0, 3.0 };
+            var nfMask = new bool[] { true, false, false, false };
+            double nf = SpectrumAnalyzer.EstimateNoiseFloorMean(nfMag, nfMask);
+            SelfTest.Check(Math.Abs(nf - 2.0) < 1e-12,
+                "the mean noise floor: the excluded bin (10.0) drops, the mean of the rest (1, 2, 3) = 2.0");
+        }
+    }
+
 }

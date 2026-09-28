@@ -36,6 +36,8 @@ namespace Enf.OcsFFT.Core.Fft
         private readonly int _hop;
         private readonly double _cg;
         private readonly bool _removeDc;   // R240: FFTA cfg.removeDc
+        private readonly bool _computePhase;   // R241: FFTA cfg.computePhase
+        private double[] _lastPhase;            // R241: the newest frame's phase
         private readonly double[] _window;
         private readonly double[] _buf;
         private int _bufCount;
@@ -50,6 +52,13 @@ namespace Enf.OcsFFT.Core.Fft
         public int Bins { get { return _n / 2 + 1; } }
         /// <summary>Total frames emitted since construction/Reset.</summary>
         public long FramesEmitted { get; private set; }
+
+        /// <summary>R241: the newest frame's PHASE (rad; null when
+        /// computePhase is off) — FFTA's STFT_GetSpectrum phase half.</summary>
+        public double[] LastPhase
+        {
+            get { return _computePhase ? _lastPhase : null; }
+        }
         /// <summary>Total samples consumed since construction/Reset.</summary>
         public long SamplesConsumed { get; private set; }
 
@@ -66,6 +75,16 @@ namespace Enf.OcsFFT.Core.Fft
         /// per-frame removeDc option (FFTA cfg.removeDc).</summary>
         public StftStreamer(int fftSize, int hop, WindowKind window, double sampleRateHz,
                             WindowParams windowParams, bool removeDcPerFrame)
+            : this(fftSize, hop, window, sampleRateHz, windowParams, removeDcPerFrame, false, null)
+        {
+        }
+
+        /// <summary>R241: the COMPLETE streamer — FFTA's cfg.computePhase
+        /// (the last frame's phase rides LastPhase) and cfg.customWindow
+        /// (a caller-supplied window that overrides the named one).</summary>
+        public StftStreamer(int fftSize, int hop, WindowKind window, double sampleRateHz,
+                            WindowParams windowParams, bool removeDcPerFrame,
+                            bool computePhase, double[] customWindow)
         {
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             if (fftSize < 8 || !FftEngine.IsPowerOfTwo(fftSize))
@@ -78,10 +97,26 @@ namespace Enf.OcsFFT.Core.Fft
             }
             _n = fftSize;
             _hop = hop;
-            _cg = WindowFunctions.CoherentGain(window, fftSize, windowParams);
             _removeDc = removeDcPerFrame;
-            _window = new double[fftSize];
-            for (int i = 0; i < fftSize; i++) _window[i] = WindowFunctions.Value(window, i, fftSize, windowParams);
+            _computePhase = computePhase;
+            if (customWindow != null)
+            {
+                if (customWindow.Length < fftSize)
+                    throw new ArgumentException("The custom window must hold fftSize samples.");
+                _window = new double[fftSize];
+                for (int i = 0; i < fftSize; i++) _window[i] = customWindow[i];
+                // The custom window's coherent gain is its numeric mean
+                // (the calibrated-amplitude law must survive the override).
+                double sum = 0;
+                for (int i = 0; i < fftSize; i++) sum += _window[i];
+                _cg = sum / fftSize;
+            }
+            else
+            {
+                _cg = WindowFunctions.CoherentGain(window, fftSize, windowParams);
+                _window = new double[fftSize];
+                for (int i = 0; i < fftSize; i++) _window[i] = WindowFunctions.Value(window, i, fftSize, windowParams);
+            }
             _buf = new double[fftSize];
             _re = new double[fftSize];
             _im = new double[fftSize];
@@ -134,6 +169,11 @@ namespace Enf.OcsFFT.Core.Fft
 
                 int bins = Bins;
                 var row = new double[bins];
+                if (_computePhase)
+                {
+                    if (_lastPhase == null || _lastPhase.Length != bins) _lastPhase = new double[bins];
+                    for (int k = 0; k < bins; k++) _lastPhase[k] = Math.Atan2(_im[k], _re[k]);
+                }
                 for (int k = 0; k < bins; k++)
                 {
                     double mag = Math.Sqrt(_re[k] * _re[k] + _im[k] * _im[k]);

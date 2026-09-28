@@ -53,6 +53,10 @@ namespace Enf.OcsFFT.Core.Fft
         public double[] FrameStartSeconds;
         /// <summary>Strongest dB value in the spectrogram (color-scale ceiling reference).</summary>
         public double MaxDb;
+        /// <summary>R241: the per-frame PHASE rows (atan2, rad) — null when
+        /// computePhase is off (FFTA cfg.computePhase; the phase costs an
+        /// atan2 per bin per frame, so it is optional).</summary>
+        public double[][] Phase;
     }
 
     public static class StftAnalyzer
@@ -77,6 +81,20 @@ namespace Enf.OcsFFT.Core.Fft
                                          WindowKind window, int fftSize, int hop,
                                          WindowParams windowParams, bool removeDcPerFrame)
         {
+            return Analyze(samples, sampleRateHz, window, fftSize, hop,
+                windowParams, removeDcPerFrame, false, null);
+        }
+
+        /// <summary>R241: the COMPLETE entry — FFTA's cfg.computePhase
+        /// (the per-frame phase rows, off by default: one atan2 per bin
+        /// per frame) and cfg.customWindow (a caller-supplied window of
+        /// fftSize floats that overrides the named window — FFTA's
+        /// customWindow pointer).</summary>
+        public static StftResult Analyze(double[] samples, double sampleRateHz,
+                                         WindowKind window, int fftSize, int hop,
+                                         WindowParams windowParams, bool removeDcPerFrame,
+                                         bool computePhase, double[] customWindow)
+        {
             if (samples == null) throw new ArgumentNullException("samples");
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             if (fftSize < 8 || !FftEngine.IsPowerOfTwo(fftSize))
@@ -100,9 +118,20 @@ namespace Enf.OcsFFT.Core.Fft
             double cg = WindowFunctions.CoherentGain(window, n, windowParams);
 
             // Window table computed once (the periodic cosine family; the
-            // parametric kinds take their parameters — R240).
+            // parametric kinds take their parameters — R240). R241: a
+            // caller-supplied customWindow overrides the named window
+            // (FFTA cfg.customWindow).
             var w = new double[n];
-            for (int i = 0; i < n; i++) w[i] = WindowFunctions.Value(window, i, n, windowParams);
+            if (customWindow != null)
+            {
+                if (customWindow.Length < n)
+                    throw new ArgumentException("The custom window must hold fftSize samples.");
+                for (int i = 0; i < n; i++) w[i] = customWindow[i];
+            }
+            else
+            {
+                for (int i = 0; i < n; i++) w[i] = WindowFunctions.Value(window, i, n, windowParams);
+            }
 
             var result = new StftResult
             {
@@ -117,7 +146,8 @@ namespace Enf.OcsFFT.Core.Fft
                 WindowSeconds = (double)n / sampleRateHz,
                 Db = new double[frames][],
                 FrameStartSeconds = new double[frames],
-                MaxDb = SpectrumAnalyzer.DbFloor
+                MaxDb = SpectrumAnalyzer.DbFloor,
+                Phase = computePhase ? new double[frames][] : null
             };
 
             var re = new double[n];
@@ -150,6 +180,7 @@ namespace Enf.OcsFFT.Core.Fft
                 FftEngine.Forward(re, im);
 
                 var row = new double[bins];
+                double[] phaseRow = computePhase ? new double[bins] : null;
                 for (int k = 0; k < bins; k++)
                 {
                     double mag = Math.Sqrt(re[k] * re[k] + im[k] * im[k]);
@@ -158,12 +189,31 @@ namespace Enf.OcsFFT.Core.Fft
                     double db = amp > 0 ? 20.0 * Math.Log10(amp) : SpectrumAnalyzer.DbFloor;
                     if (db < SpectrumAnalyzer.DbFloor) db = SpectrumAnalyzer.DbFloor;
                     row[k] = db;
+                    if (computePhase) phaseRow[k] = Math.Atan2(im[k], re[k]);
                     if (db > result.MaxDb) result.MaxDb = db;
                 }
                 result.Db[f] = row;
+                if (computePhase) result.Phase[f] = phaseRow;
                 result.FrameStartSeconds[f] = (double)start / sampleRateHz;
             }
             return result;
+        }
+
+        /// <summary>R241: STFT_MagToDb — the FFTA-exact reference dB:
+        /// 20·log10(mag/ref) floored at floorDb (ref &lt;= 0 means 1.0;
+        /// non-positive magnitudes read as the floor).</summary>
+        public static double[] MagToDb(double[] mag, double reference, double floorDb)
+        {
+            if (mag == null) throw new ArgumentNullException("mag");
+            double r = reference > 0 ? reference : 1.0;
+            var db = new double[mag.Length];
+            for (int i = 0; i < mag.Length; i++)
+            {
+                double v = mag[i] > 0 ? 20.0 * Math.Log10(mag[i] / r) : floorDb;
+                if (v < floorDb) v = floorDb;
+                db[i] = v;
+            }
+            return db;
         }
 
         /// <summary>

@@ -165,6 +165,79 @@ namespace Enf.OcsFFT.Core.Fft
             return BandStop(fftSize, sampleRateHz, centerHz - half, centerHz + half, transitionHz, shape);
         }
 
+        /// <summary>R241: Gaussian notch (FFTA_CreateGaussianNotchMaskF32)
+        /// — a smooth depth-dip at centerHz with the Gaussian sigma in Hz:
+        /// mask = 1 - depth·exp(-0.5·((f-center)/sigma)^2), clamped to
+        /// [0,1], depth clamped to [0,1]. The bell-shaped notch the hard
+        /// band-stop cannot express.</summary>
+        public static double[] GaussianNotch(int fftSize, double sampleRateHz,
+                                             double centerHz, double sigmaHz, double depth)
+        {
+            int bins = RequireConfig(fftSize, sampleRateHz);
+            if (sigmaHz <= 0) throw new ArgumentOutOfRangeException("sigmaHz");
+            if (depth < 0) depth = 0;
+            if (depth > 1) depth = 1;
+            var mask = new double[bins];
+            for (int k = 0; k < bins; k++)
+            {
+                double f = (double)k * sampleRateHz / fftSize;
+                double z = (f - centerHz) / sigmaHz;
+                mask[k] = Clamp01(1.0 - depth * Math.Exp(-0.5 * z * z));
+            }
+            return mask;
+        }
+
+        /// <summary>R241: the MULTI-notch (FFTA_CreateMultiNotchMaskF32) —
+        /// the PRODUCT of the per-notch curves: several notches in one
+        /// mask (e.g. 50 + 60 Hz hum with their own bandwidths), each with
+        /// the shared transition width and shape.</summary>
+        public static double[] MultiNotch(int fftSize, double sampleRateHz,
+                                          double[] centersHz, double[] bandwidthsHz,
+                                          double transitionHz, MaskShape shape)
+        {
+            int bins = RequireConfig(fftSize, sampleRateHz);
+            if (centersHz == null || bandwidthsHz == null)
+                throw new ArgumentNullException(centersHz == null ? "centersHz" : "bandwidthsHz");
+            if (centersHz.Length != bandwidthsHz.Length)
+                throw new ArgumentException("centersHz and bandwidthsHz must have equal length.");
+            var mask = new double[bins];
+            for (int k = 0; k < bins; k++)
+            {
+                double f = (double)k * sampleRateHz / fftSize;
+                double m = 1.0;
+                for (int i = 0; i < centersHz.Length; i++)
+                {
+                    double half = 0.5 * bandwidthsHz[i];
+                    double low = centersHz[i] - half;
+                    double high = centersHz[i] + half;
+                    double local;
+                    if (transitionHz <= 0)
+                    {
+                        local = (f >= low && f <= high) ? 0.0 : 1.0;
+                    }
+                    else if (f >= low && f <= high)
+                    {
+                        local = 0.0;
+                    }
+                    else if (f > low - transitionHz && f < low)
+                    {
+                        local = 1.0 - Smooth01((f - (low - transitionHz)) / transitionHz, shape);
+                    }
+                    else if (f > high && f < high + transitionHz)
+                    {
+                        local = Smooth01((f - high) / transitionHz, shape);
+                    }
+                    else
+                    {
+                        local = 1.0;
+                    }
+                    m *= Clamp01(local);
+                }
+                mask[k] = m;
+            }
+            return mask;
+        }
+
         // ------------------------------------------------------------------
         // FFTA-exact helpers
         // ------------------------------------------------------------------

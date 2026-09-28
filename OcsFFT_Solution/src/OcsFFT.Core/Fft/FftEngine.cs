@@ -66,6 +66,90 @@ namespace Enf.OcsFFT.Core.Fft
             }
         }
 
+        // ==================================================================
+        // R241: THE REAL-FFT FAST PATH. A real signal packs into HALF a
+        // complex FFT (z[j] = x[2j] + i·x[2j+1], N/2 points) plus a twiddle
+        // fixup — the classic packing, HALF the butterflies of the full
+        // complex transform, the SAME one-sided bins to ~1e-9 (pinned by
+        // the goldens; the frozen numerics of the existing paths are NOT
+        // touched — the packed path is a new, verified surface).
+        // ==================================================================
+
+        /// <summary>The packed REAL forward transform: fills the one-sided
+        /// spectrum re/im[0..N/2] from N real samples. The equivalent of
+        /// FFTA's forwardReal at half the butterfly count.</summary>
+        public static void RealForward(double[] samples, double[] re, double[] im)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            int n = samples.Length;
+            if (n < 2 || !IsPowerOfTwo(n))
+                throw new ArgumentException("Real FFT length must be a power of two >= 2, got " + n + ".");
+            if (re == null || im == null || re.Length < n / 2 + 1 || im.Length < n / 2 + 1)
+                throw new ArgumentException("The output arrays must hold N/2+1 bins.");
+
+            int half = n / 2;
+            var zr = new double[half];
+            var zi = new double[half];
+            for (int j = 0; j < half; j++)
+            {
+                zr[j] = samples[2 * j];
+                zi[j] = samples[2 * j + 1];
+            }
+            Forward(zr, zi);
+
+            for (int k = 0; k <= half; k++)
+            {
+                int kk = k % half;
+                int km = (half - k) % half;
+                double c = Math.Cos(2.0 * Math.PI * k / n);
+                double s = -Math.Sin(2.0 * Math.PI * k / n);
+                // A = (Z[k] + conj(Z[-k]))/2 — the even part
+                double ar = 0.5 * (zr[kk] + zr[km]);
+                double ai = 0.5 * (zi[kk] - zi[km]);
+                // D = (Z[k] - conj(Z[-k]))/2 — the odd part
+                double dr = 0.5 * (zr[kk] - zr[km]);
+                double di = 0.5 * (zi[kk] + zi[km]);
+                // B = -i·e^(-2πik/N)·D  (with e^(-iθ) = c + i·s, s negative)
+                re[k] = ar + s * dr + c * di;
+                im[k] = ai + s * di - c * dr;
+            }
+        }
+
+        /// <summary>The one-sided REAL inverse: rebuilds the conjugate-
+        /// symmetric full spectrum from re/im[0..N/2], inverse-transforms,
+        /// and returns the real time signal (FFTA's inverseReal with the
+        /// real-output constraints enforced by construction).</summary>
+        public static double[] RealInverse(double[] re, double[] im)
+        {
+            if (re == null || im == null) throw new ArgumentNullException("re");
+            if (re.Length != im.Length)
+                throw new ArgumentException("re/im must have equal length.");
+            int n = 2 * (re.Length - 1);
+            if (n < 2 || !IsPowerOfTwo(n))
+                throw new ArgumentException("The one-sided spectrum must hold N/2+1 bins for a power-of-two N.");
+
+            var fr = new double[n];
+            var fi = new double[n];
+            int half = n / 2;
+            for (int k = 0; k <= half; k++)
+            {
+                fr[k] = re[k];
+                fi[k] = im[k];
+            }
+            // The Hermitian mirror: X[N-k] = conj(X[k]) — the real-output
+            // constraint FFTA enforces before its inverse.
+            for (int k = half + 1; k < n; k++)
+            {
+                fr[k] = re[n - k];
+                fi[k] = -im[n - k];
+            }
+            Inverse(fr, fi);
+
+            var time = new double[n];
+            for (int i = 0; i < n; i++) time[i] = fr[i];
+            return time;
+        }
+
         // ------------------------------------------------------------------
         // Iterative radix-2 Cooley-Tukey (bit-reversal + butterflies).
         // ------------------------------------------------------------------

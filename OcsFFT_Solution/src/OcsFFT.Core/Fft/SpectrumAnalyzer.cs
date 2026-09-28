@@ -77,10 +77,91 @@ namespace Enf.OcsFFT.Core.Fft
         public double EnbwBins;
     }
 
+    /// <summary>R241: the amplitude-unit law (FFTA's AmplitudeUnit) —
+    /// what a spectrum bin's magnitude MEANS after normalization.</summary>
+    public enum AmplitudeUnit
+    {
+        /// <summary>The untouched magnitude (no scaling at all).</summary>
+        Raw = 0,
+        /// <summary>The calibrated peak amplitude: 2/(N·CG), DC and
+        /// Nyquist at half (the app-wide convention).</summary>
+        Peak,
+        /// <summary>Peak / sqrt(2) on every bin except DC.</summary>
+        Rms
+    }
+
     public static class SpectrumAnalyzer
     {
         /// <summary> dB floor for display (amplitude 0 maps here).</summary>
         public const double DbFloor = -240.0;
+
+        // ------------------------------------------------------------------
+        // R241: the FFTA spectrum-helpers parity.
+        // ------------------------------------------------------------------
+
+        /// <summary>FFTA_ComputePhaseF32 — the phase array atan2(im, re)
+        /// over the one-sided bins (rad).</summary>
+        public static double[] ComputePhase(double[] re, double[] im)
+        {
+            if (re == null || im == null) throw new ArgumentNullException();
+            if (re.Length != im.Length) throw new ArgumentException("re/im must have equal length.");
+            var phase = new double[re.Length];
+            for (int k = 0; k < re.Length; k++)
+            {
+                phase[k] = Math.Atan2(im[k], re[k]);
+            }
+            return phase;
+        }
+
+        /// <summary>FFTA_NormalizeOneSidedAmplitudeF32 — the exact unit
+        /// law: RAW untouched; PEAK = 2/(N·CG) with DC and Nyquist at
+        /// half; RMS = PEAK/sqrt(2) except DC. Returns a NEW array.</summary>
+        public static double[] NormalizeOneSidedAmplitude(double[] magnitude,
+                                                          int fftSize, double coherentGain,
+                                                          AmplitudeUnit unit)
+        {
+            if (magnitude == null) throw new ArgumentNullException("magnitude");
+            if (fftSize <= 0) throw new ArgumentOutOfRangeException("fftSize");
+            if (coherentGain == 0) throw new ArgumentOutOfRangeException("coherentGain");
+            if (unit == AmplitudeUnit.Raw) return (double[])magnitude.Clone();
+
+            int bins = fftSize / 2 + 1;
+            if (magnitude.Length < bins)
+                throw new ArgumentException("The magnitude array must hold N/2+1 bins.");
+            var output = new double[bins];
+            double inv = 1.0 / ((double)fftSize * coherentGain);
+            for (int k = 0; k < bins; k++)
+            {
+                double scale = inv;
+                bool isDc = k == 0;
+                bool isNyquist = (fftSize % 2 == 0) && k == fftSize / 2;
+                if (!isDc && !isNyquist) scale *= 2.0;
+                double v = magnitude[k] * scale;
+                if (unit == AmplitudeUnit.Rms && !isDc) v *= 0.7071067811865475;
+                output[k] = v;
+            }
+            return output;
+        }
+
+        /// <summary>FFTA_EstimateNoiseFloorMeanF32 — the MEAN magnitude
+        /// over the non-excluded finite bins (the exclusion mask marks
+        /// signal bins; null = include everything).</summary>
+        public static double EstimateNoiseFloorMean(double[] magnitude, bool[] excludeMask)
+        {
+            if (magnitude == null) throw new ArgumentNullException("magnitude");
+            if (magnitude.Length == 0) throw new ArgumentException("The magnitude array is empty.");
+            double sum = 0.0;
+            int count = 0;
+            for (int k = 0; k < magnitude.Length; k++)
+            {
+                if (excludeMask != null && excludeMask[k]) continue;
+                if (double.IsNaN(magnitude[k]) || double.IsInfinity(magnitude[k])) continue;
+                sum += magnitude[k];
+                count++;
+            }
+            return count > 0 ? sum / count : 0.0;
+        }
+
 
         /// <summary>
         /// Analyze one power-of-two block. Throws ArgumentException for a

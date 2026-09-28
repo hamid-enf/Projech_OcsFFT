@@ -236,6 +236,7 @@ namespace Enf.OcsFFT.Core
             RunCase("STFT", FftStftTests.Run);
             RunCase("STFT streaming", StftStreamerTests.Run);
             RunCase("The FFT/SFFT software parity (R240)", FftParityTests.Run);
+            RunCase("The FFT full-parity closing set (R241)", FftFullParityTests.Run);
             RunCase("FFT export", FftExportTests.Run);
             RunCase("Spectrum markers - prominence, deltas, hold (E4.7)", SpectrumMarkerTests.Run);
             RunCase("The EMC pack - CISPR detectors, limit lines, channel math (E4.7)", EmcPackTests.Run);

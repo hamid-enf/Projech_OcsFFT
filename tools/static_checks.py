@@ -6457,6 +6457,117 @@ def check_r240_fft_software_parity():
     return problems
 
 
+def check_r241_fft_full_parity():
+    """R241 — THE FULL-PARITY CLOSING ROUND (ENF: «یک بار دیگه کامل بررسی
+    کن ببین واقعا واقعا آیا معادله‌ش رو درست کردی؟ ... کامل کتابخانه
+    سخت‌افزاری رو کش دادی به نرم‌افزار؟ با قابلیت‌های FFT، IFFT، SFFT،
+    همه پارامترها با توانایی‌هاش»). The audit of every public FFTA
+    function found NINE gaps left by R240; this check pins their closure:
+    the packed REAL-FFT fast path (RealForward: one N/2 complex FFT + the
+    twiddle fixup, half the butterflies; RealInverse with the Hermitian
+    mirror), the phase array, the amplitude units (RAW/PEAK/RMS), the
+    FFTA peak detector (the FULL config: 4 methods, threshold, the
+    relative-to-max floor, adaptive, min-distance, excludeDc, the
+    amplitude-sorted capacity), the harmonic extractor (search width +
+    the Nyquist aliasing law + per-harmonic phase), the unified metrics
+    set (SNDR/ENOB=(SINAD-1.76)/6.02/SFDR/crest + the exclusion bitmap
+    around DC, the fundamental and every found harmonic), the mean noise
+    floor with the exclusion mask, the Gaussian and multi-notches, and
+    the STFT remainder (computePhase, customWindow, MagToDb)."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+    def rd(*parts):
+        return read_text(os.path.join(sig, *parts)).decode("utf-8-sig")
+
+    engine = rd("OcsFFT.Core", "Fft", "FftEngine.cs")
+    sa = rd("OcsFFT.Core", "Fft", "SpectrumAnalyzer.cs")
+    peakd = rd("OcsFFT.Core", "Fft", "FftPeakDetector.cs")
+    harm = rd("OcsFFT.Core", "Fft", "FftHarmonics.cs")
+    metrics = rd("OcsFFT.Core", "Fft", "FftMetrics.cs")
+    mask = rd("OcsFFT.Core", "Fft", "SpectrumMask.cs")
+    stft = rd("OcsFFT.Core", "Fft", "StftAnalyzer.cs")
+    streamer = rd("OcsFFT.Core", "Fft", "StftStreamer.cs")
+    selftest = rd("OcsFFT.Core", "SelfTest", "SelfTest.cs")
+
+    # (1) the real-FFT fast path
+    for token in ("public static void RealForward(double[] samples, double[] re, double[] im)",
+                  "public static double[] RealInverse(double[] re, double[] im)",
+                  "zr[j] = samples[2 * j];",
+                  "re[k] = ar + s * dr + c * di;",
+                  "im[k] = ai + s * di - c * dr;",
+                  "fi[k] = -im[n - k];"):
+        if token not in engine:
+            problems.append("FftEngine must carry '" + token + "' (the packed real path)")
+
+    # (2) the spectrum helpers
+    for token in ("public enum AmplitudeUnit", "Raw = 0", "Peak,", "Rms",
+                  "public static double[] ComputePhase(double[] re, double[] im)",
+                  "public static double[] NormalizeOneSidedAmplitude(",
+                  "public static double EstimateNoiseFloorMean("):
+        if token not in sa:
+            problems.append("SpectrumAnalyzer must carry '" + token + "'")
+
+    # (3) the peak detector
+    for token in ("public enum PeakMethod", "Adaptive,", "LocalMaximum",
+                  "public struct PeakConfig", "public double ThresholdRelativeToMax;",
+                  "public int MinDistanceBins;", "public bool ExcludeDc;",
+                  "public const int MaxPeaksCapacity = 32;",
+                  "return mag[k] >= mag[k - 1] && mag[k] > mag[k + 1];",
+                  "double adaptive = noiseFloor * cfg.AdaptiveMultiplier;",
+                  "double rel = cfg.ThresholdRelativeToMax * maxMag;"):
+        if token not in peakd:
+            problems.append("FftPeakDetector must carry '" + token + "'")
+
+    # (4) the harmonic extractor
+    for token in ("public static double AliasFrequency(double frequency, double samplingFrequency)",
+                  "public struct HarmonicConfig", "public int SearchWidthBins;",
+                  "public bool EnableAliasing;", "public const int MaxHarmonicsCapacity = 16;",
+                  "if (f > samplingFrequency * 0.5) f = samplingFrequency - f;"):
+        if token not in harm:
+            problems.append("FftHarmonics must carry '" + token + "'")
+
+    # (5) the metrics set
+    for token in ("public struct FftMetricsConfig", "public int ExclusionBins;",
+                  "public static double CrestFactor(double[] samples)",
+                  "(result.Sinad - 1.76) / 6.02",
+                  "result.Sndr = result.Sinad;",
+                  "double largestSpur = 0.0;",
+                  "result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : 0.0;"):
+        if token not in metrics:
+            problems.append("FftMetrics must carry '" + token + "'")
+
+    # (6) the notches
+    for token in ("public static double[] GaussianNotch(", "public static double[] MultiNotch(",
+                  "Clamp01(1.0 - depth * Math.Exp(-0.5 * z * z))"):
+        if token not in mask:
+            problems.append("SpectrumMask must carry '" + token + "'")
+
+    # (7) the STFT remainder
+    for token in ("bool computePhase, double[] customWindow)",
+                  "public static double[] MagToDb(double[] mag, double reference, double floorDb)",
+                  "public double[][] Phase;"):
+        if token not in stft:
+            problems.append("StftAnalyzer must carry '" + token + "'")
+    for token in ("bool computePhase, double[] customWindow)", "public double[] LastPhase"):
+        if token not in streamer:
+            problems.append("StftStreamer must carry '" + token + "'")
+
+    # (8) the goldens + the twin
+    if 'RunCase("The FFT full-parity closing set (R241)", FftFullParityTests.Run);' not in selftest:
+        problems.append("the FftFullParityTests goldens must be registered")
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r241.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r241.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def peak_detect", "def harmonic_extract", "def compute_metrics",
+                      "def gaussian_notch_mask", "def multi_notch_mask", "def real_fft_packed",
+                      "def alias_frequency", "def normalize_one_sided", "def mag_to_db"):
+            if token not in mirror:
+                problems.append("mirror_r241 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -6546,6 +6657,7 @@ CHECKS = [
     ("R238 the machine's guard verdict (the count-pass fix) + the 4x scrollable lane geometry", check_r238_guard_verdict_and_4x_lanes),
     ("R239 the display-reads round (the follow self-release + the window ladder + the real lane scroll + the align centring)", check_r239_display_reads_round),
     ("R240 the FFT/SFFT software parity (the window family + ENBW + the interpolators + the averager + the preprocess + the software-only law)", check_r240_fft_software_parity),
+    ("R241 the FFT full-parity closing set (the real-FFT fast path + phase + units + the peak detector + the harmonic extractor + the metrics + the notches + the STFT remainder)", check_r241_fft_full_parity),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 
