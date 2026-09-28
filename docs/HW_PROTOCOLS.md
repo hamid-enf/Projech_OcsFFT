@@ -131,7 +131,7 @@ device. Canonical tag table:
 | 0x03 | adc_count | u8 | 3 on this chip |
 | 0x04 | hw_caps | u32 bitmask | bit0 dual_interleave, bit1 third_adc, bit2 dac, bit3 fast_gpio |
 | 0x05 | sdram_bytes | u32 | 33554432 |
-| 0x06 | dest_ip / dest_port | u8, u16 | the SET_NET echo |
+| 0x06 | dest_ip / dest_port | u32, u16 (6 B) | the SET_NET echo — same layout as the SET_NET payload |
 | 0x10 | channels_mask | u8 | one bit per enabled sampling unit |
 | 0x11 | resolution_bits | u8 | 8/10/12/14/16 |
 | 0x12 | rate_hz | u32 | requested; the ECHO carries the resolved ACTUAL |
@@ -235,23 +235,32 @@ it); v1 is session-global.
 
 ```
 A data datagram — SID=1, FLAGS=0001h (tstamp, I16), DSEQ=42, t=0,
-CH=1, four samples [+100, −200, +300, −400]:
+CH=0 (channels_mask bit position, R243 ruling), N=8 (DATA byte length,
+R243 ruling), four samples [+100, −200, +300, −400] in the SIGNED i16
+wire domain (R243 ruling):
 45 4E 46 53 01 01 01 00 2A 00 00 00 00 00 00 00 00 00 00 00
-01 04 00 64 00 38 FF 2C 01 70 FE
+00 08 00 64 00 38 FF 2C 01 70 FE
 
 The ACK to the §1.5 SET_ACQ_CONFIG — SID=0 (control carrier, no
-tstamp, chunks at offset 12), control DSEQ=5, CTL_RESPONSE:
-[resp 0x90][seq 01][status 00][rate 1000000]:
-45 4E 46 53 01 00 00 00 05 00 00 00 FD 07 00 90 01 00 40 42 0F 00
+tstamp, chunks at offset 12), control DSEQ=5, CTL_RESPONSE with the FULL
+parity echo: [resp 0x90][seq 01][status 00][u16 cfg_checksum = 0x6773]
+[the 14 canonical echo TLVs, tags ascending] (87 bytes total — computed
+by the twin, verified by the host C tests):
+45 4E 46 53 01 00 00 00 05 00 00 00 FD 48 00 90 01 00 73 67 10 01 01
+11 01 10 12 04 40 42 0F 00 13 01 00 14 01 00 15 02 01 00 16 04 00 00
+00 00 17 04 00 00 00 00 18 04 00 00 00 00 19 02 00 00 1A 01 00 20 04
+A0 5A 32 00 21 02 FF FF 22 08 01 00 00 00 01 00 00 00
 
 The PING response — [resp 0x81][seq 07][status 00][uptime 123456]
 ["enf-hw 0.1.0"]:
 45 4E 46 53 01 00 00 00 04 00 00 00 FD 13 00 81 07 00 40 E2 01 00
 65 6E 66 2D 68 77 20 30 2E 31 2E 30
 
-An EVENT datagram — stream_overflow, produced 1000000 / sent 999000 /
+An EVENT datagram — stream_overflow on the control carrier (SID=0),
+context as stat TLVs (R243 ruling): produced 1000000 / sent 999000 /
 dropped 1000:
-45 4E 46 53 01 00 00 00 06 00 00 00 FC 0D 00 01 40 42 0F 00 58 3E 0F 00 E8 03 00 00
+45 4E 46 53 01 00 00 00 06 00 00 00 FC 13 00 01 30 04 40 42 0F 00 31 04
+58 3E 0F 00 32 04 E8 03 00 00
 ```
 
 ### 2.5 The loss contract (both ends already believe it)
@@ -267,7 +276,55 @@ system, and it rides the command plane, not the data plane.
 
 ---
 
-## 3. Versioning & compatibility law
+## 3. IMPLEMENTATION RULINGS (R243 — pinned by the twin before the C)
+
+The v1.1 text left four details ambiguous and carried three wrong example
+bytes; the twin caught every one of them before the firmware was written.
+These rulings are now THE contract (byte-pinned in
+`tools/mirrors/mirror_hw_proto.py` and `firmware/enf/tests/enf_goldens.h`):
+
+1. **resp_cmd** in CTL_RESPONSE = `CMD | 0x80` (0x81 PING, 0x90 SET, …).
+2. **Data chunk CH** = the channels_mask **bit position** (0-based); the
+   §2.4 example said CH=1 with mask=0x01 — corrected to CH=0.
+3. **Chunk N** = the DATA **byte length** for every chunk type (a skipping
+   parser needs bytes to skip unknown chunks); the §2.4 data example said
+   4 for 8 bytes — corrected. Sample count derives from N and the format.
+4. **The wire sample domain is SIGNED i16/i8** (the format names and the
+   §2.4 negatives say so; round-half-away-from-zero only makes sense
+   signed). The device converts ADC codes → signed at the pack boundary;
+   the C# converts back via the echo's vref/fullscale. MINMAX is the
+   signed min/max (the signal extremes); SUM is i32; RMS clamps at 32767.
+5. **EVENT context** is TLVs (tags 0x30/0x31/0x32), not raw u32s; events
+   ride SID=0. STATS rides the session SID (FLAGS bit4). END_OF_SESSION
+   rides the ENDED session's SID, after the STOP response.
+6. **The rate ladder is the timer truth**: rate = 240 MHz / integer
+   divisor, nearest, backed off under the mode cap. 3.6 MHz is NOT
+   representable (240/3.6 = 66.67) → the single-ADC top is **3 582 090
+   Hz**; 240/33 = 7 272 727 exceeds the 7.2 M cap → **7 058 824 Hz**;
+   tri-phased → **10 434 783 Hz**. A REQUEST above the cap is ERR_PARAM
+   (in any TLV order — (rate, mode) is validated as a pair after all
+   TLVs, including the sticky-rate case); a sticky rate above a NEW
+   mode's cap is ERR_PARAM. Exact top rates need the P1 trigger-timer
+   kernel mux — never a lie in the echo.
+7. **Order gates:** START before any SET → ERR_ORDER; START while
+   streaming → ERR_ORDER; SET/SET_TRIGGER/SET_NET while streaming →
+   ERR_ORDER; STOP is idempotent (reports the last session's finals).
+   `record_samples > 0` → ERR_PARAM until P3. Empty TLV payload = legal
+   no-op re-commit. TAG_FULLSCALE (0x21) is derived — incoming ignored.
+8. **The response cache** is a single slot (one outstanding command per
+   the host law); a re-received (CMD,SEQ) re-emits the identical chunk in
+   a NEW datagram (new control DSEQ) without re-executing.
+9. **GET_CONFIG from power-on** echoes the effective DEFAULT config with
+   its checksum (parity exists before the first SET; START still refuses
+   until one explicit SET — config-first).
+10. **Parser bounds:** LEN>1024 is rejected before waiting for the
+    payload; any bad frame (VER/CRC/LEN) drops ONE byte and re-hunts (a
+    valid frame buried in the garbage is still found); the pending buffer
+    is bounded (2048) — under a garbage flood the oldest bytes go first,
+    counted as garbage. The C library and the twin share the bound
+    (static check #94).
+
+## 4. Versioning & compatibility law
 
 - `VER` gates parsing: an unknown major → the frame/datagram is
   skipped and counted; new FLAGS/TAGS/chunk types are additive within
@@ -279,7 +336,7 @@ system, and it rides the command plane, not the data plane.
   `tools/mirrors/mirror_hw_proto.py` and host C tests before either
   endpoint is written — the twin-polices-its-author law, now in C.
 
-## 4. THE CONCEALMENT LAW (الگو لو نره)
+## 5. THE CONCEALMENT LAW (الگو لو نره)
 
 The project's control frames must not be visible in the software's
 serial environment unless ENF explicitly asks for them:

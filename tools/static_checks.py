@@ -6769,6 +6769,77 @@ CHECKS = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# 94. Hardware golden sync: the twin IS the authority (R243)
+# ---------------------------------------------------------------------------
+def check_hw_golden_sync():
+    problems = []
+    twin = os.path.join(ROOT, "tools", "mirrors", "mirror_hw_proto.py")
+    header = os.path.join(ROOT, "firmware", "enf", "tests", "enf_goldens.h")
+    if not os.path.exists(twin):
+        return ["the twin is missing: " + twin]
+    if not os.path.exists(header):
+        return ["the golden header is missing: " + header]
+    # the twin's selftest must be green (the twin polices its author too)
+    r = subprocess.run([sys.executable, twin, "selftest"],
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        problems.append("twin selftest FAILED — fix the twin before anything else")
+        return problems
+    # vectors --check: the committed golden header must match the twin byte-for-byte
+    r = subprocess.run([sys.executable, twin, "vectors", "--check"],
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode != 0 or "in sync" not in r.stdout:
+        problems.append("enf_goldens.h OUT OF SYNC with the twin — regenerate: "
+                        "python3 tools/mirrors/mirror_hw_proto.py vectors")
+    # shared constants must not diverge (the flood-limit ruling, R243)
+    twin_src = read_text(twin).decode("utf-8", "replace")
+    enf_h = open(os.path.join(ROOT, "firmware", "enf", "enf.h"),
+                 encoding="utf-8", errors="replace").read()
+    m_t = re.search(r"LIMIT = (\d+)", twin_src)
+    m_c = re.search(r"#define ENF_CTL_RX_BUF\s+(\d+)", enf_h)
+    if not m_t or not m_c:
+        problems.append("could not find the parser bound in both files "
+                        "(twin LIMIT / ENF_CTL_RX_BUF)")
+    elif m_t.group(1) != m_c.group(1):
+        problems.append("parser bound diverged: twin LIMIT=%s vs ENF_CTL_RX_BUF=%s"
+                        % (m_t.group(1), m_c.group(1)))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 95. firmware/enf portability: HAL/lwIP live ONLY in enf_stm32_port (R243)
+# ---------------------------------------------------------------------------
+def check_enf_portability():
+    problems = []
+    enf_dir = os.path.join(ROOT, "firmware", "enf")
+    if not os.path.isdir(enf_dir):
+        return ["firmware/enf is missing"]
+    banned = re.compile(r'#\s*include\s*[<"](stm32|lwip|main|usart|gpio|dma)',
+                        re.IGNORECASE)
+    for base, _dirs, files in os.walk(enf_dir):
+        for name in files:
+            if not name.endswith((".c", ".h")):
+                continue
+            path = os.path.join(base, name)
+            if name.startswith("enf_stm32_port"):
+                continue                      # the ONE adapter, by law
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for lineno, line in enumerate(f, 1):
+                    if banned.search(line):
+                        problems.append("%s:%d includes a board header outside "
+                                        "enf_stm32_port: %s"
+                                        % (os.path.relpath(path, ROOT), lineno,
+                                           line.strip()))
+    return problems
+
+
+CHECKS.extend([
+    ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
+    ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

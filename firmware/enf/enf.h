@@ -1,0 +1,241 @@
+/*
+ * enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols).
+ *
+ * The public face of firmware/enf/. ENF passes HANDLES only (ENF_Port); the
+ * library never touches HAL/lwIP itself — every board call lives in
+ * enf_stm32_port.c, so the same sources build on the PC host tests and will
+ * port to the G/F series (and an FPGA) unchanged.
+ *
+ * Wire contract: docs/HW_PROTOCOLS.md v1.1, pinned byte-exact by
+ * tools/mirrors/mirror_hw_proto.py (the golden twin) BEFORE this code.
+ * All multi-byte fields little-endian. CRC-16/MODBUS.
+ *
+ * P0 scope: the full ENF-CTL command plane + the full ENF-STREAM encoder,
+ * driven by a deterministic pattern source (sample_fn — the ADC engine
+ * replaces it in P1). Plane law: serial receives only, UDP sends only.
+ */
+
+#ifndef ENF_H
+#define ENF_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- wire constants (mirrored in the twin; do not diverge) ------------- */
+
+#define ENF_PROTO_VER        0x01
+
+#define ENF_MAX_PAYLOAD      1024
+#define ENF_MAX_FRAME        (8 + ENF_MAX_PAYLOAD + 2)   /* 1034 */
+
+#define ENF_MTU_PAYLOAD      1472                        /* UDP, no frag */
+
+/* commands */
+#define ENF_CMD_PING         0x01
+#define ENF_CMD_GET_INFO     0x02
+#define ENF_CMD_GET_STATUS   0x03
+#define ENF_CMD_GET_CONFIG   0x04
+#define ENF_CMD_SET_ACQ_CONFIG 0x10
+#define ENF_CMD_START        0x11
+#define ENF_CMD_STOP         0x12
+#define ENF_CMD_SET_TRIGGER  0x13
+#define ENF_CMD_SET_NET      0x15
+
+/* status codes */
+#define ENF_ST_OK            0x00
+#define ENF_ST_BAD_CMD       0x01
+#define ENF_ST_BAD_LEN       0x02
+#define ENF_ST_PARAM         0x03
+#define ENF_ST_ORDER         0x04
+#define ENF_ST_BUSY          0x05
+#define ENF_ST_OVERRUN       0x06
+
+/* chunk ids */
+#define ENF_CH_EVENT         0xFC
+#define ENF_CH_CTL_RESPONSE  0xFD
+#define ENF_CH_STATS         0xFE
+#define ENF_CH_END_OF_SESSION 0xFF
+
+/* events */
+#define ENF_EV_OVERFLOW      0x01
+#define ENF_EV_TRIGGER       0x02
+#define ENF_EV_RECORD_COMPLETE 0x03
+#define ENF_EV_THERMAL       0x04
+
+/* transfer modes */
+#define ENF_TM_RAW           0
+#define ENF_TM_MINMAX        1
+#define ENF_TM_AVG           2
+#define ENF_TM_SKIP          3
+#define ENF_TM_RMS           4
+#define ENF_TM_SUM           5
+
+/* sample format codes (FLAGS bits 1..3) */
+#define ENF_FMT_I16          0
+#define ENF_FMT_I8           1
+#define ENF_FMT_MINMAX32     2
+#define ENF_FMT_AVG16        3
+#define ENF_FMT_RMS16        5
+#define ENF_FMT_SUM32        6
+
+/* TLV tags */
+#define ENF_TAG_BOARD_ID     0x01
+#define ENF_TAG_FW_VERSION   0x02
+#define ENF_TAG_ADC_COUNT    0x03
+#define ENF_TAG_HW_CAPS      0x04
+#define ENF_TAG_SDRAM_BYTES  0x05
+#define ENF_TAG_NET_DEST     0x06
+#define ENF_TAG_CHANNELS     0x10
+#define ENF_TAG_RESOLUTION   0x11
+#define ENF_TAG_RATE         0x12
+#define ENF_TAG_MODE         0x13
+#define ENF_TAG_TRANSFER     0x14
+#define ENF_TAG_DECIM_K      0x15
+#define ENF_TAG_RECORD       0x16
+#define ENF_TAG_PRE_TRIG     0x17
+#define ENF_TAG_POST_TRIG    0x18
+#define ENF_TAG_TRIG_LEVEL   0x19
+#define ENF_TAG_TRIG_SLOPE   0x1A
+#define ENF_TAG_VREF_UV      0x20
+#define ENF_TAG_FULLSCALE    0x21
+#define ENF_TAG_GAIN         0x22
+#define ENF_TAG_STAT_PRODUCED 0x30
+#define ENF_TAG_STAT_SENT    0x31
+#define ENF_TAG_STAT_DROPPED 0x32
+#define ENF_TAG_STAT_MBPS    0x33
+
+/* board facts (this build) */
+#define ENF_ADC_COUNT        3
+#define ENF_HW_CAPS          0x0F   /* dual_interleave|third_adc|dac|fast_gpio */
+#define ENF_SDRAM_BYTES      (32u * 1024u * 1024u)
+#define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
+
+#define ENF_STATS_PERIOD_US  100000u     /* STATS chunk cadence */
+
+/* ---- the port: ENF passes handles; the library stays portable ---------- */
+
+typedef struct ENF_Port {
+    void *ctx;
+    /* Send one UDP datagram (the stream plane, device -> PC only).
+     * Returns 0 on success, nonzero on failure (counted as drops). */
+    int  (*stream_send)(void *ctx, const uint8_t *dgram, uint16_t len);
+    /* Optional: redirect the UDP destination (SET_NET). NULL = fixed. */
+    void (*set_dest)(void *ctx, uint32_t ip_be, uint16_t port);
+    /* Read up to cap received UART bytes (the command plane, PC -> device
+     * only; there is NO transmit on this plane). Returns bytes read. */
+    uint16_t (*uart_rx)(void *ctx, uint8_t *buf, uint16_t cap);
+    /* Monotonic microseconds since boot. */
+    uint64_t (*now_us)(void *ctx);
+} ENF_Port;
+
+/* ---- the effective acquisition config (echoed canonically) ------------ */
+
+typedef struct {
+    uint8_t  channels;       /* bits 0..2 = sampling units */
+    uint8_t  resolution;     /* 8/10/12/14/16 */
+    uint32_t rate;           /* RESOLVED actual (timer-ladder truth) */
+    uint8_t  mode;           /* 0 free-run, 1 single, 2 hw-interleaved, 3 tri-phased */
+    uint8_t  transfer;       /* ENF_TM_* */
+    uint16_t k;              /* aggregation window (modes 1..5) */
+    uint32_t record;         /* 0 = stream-only (P3 opens record) */
+    uint32_t pre_trig;       /* P3 */
+    uint32_t post_trig;      /* P3 */
+    int16_t  trig_level;     /* P3 */
+    uint8_t  trig_slope;     /* 0 rising, 1 falling, 2 both */
+    uint32_t vref_uv;
+    int32_t  gain_num, gain_den;
+} ENF_Config;
+
+/* ---- device state (single instance; static allocation, no malloc) ------ */
+
+#define ENF_CTL_RX_BUF   2048   /* parser buffer (max frame 1034 + a feed) */
+#define ENF_CACHE_BUF    512    /* response cache (largest response ~100 B) */
+#define ENF_ECHO_BUF     96     /* canonical config echo (67 B) */
+#define ENF_RESP_BUF     160    /* response body (echo+cksum 69 B max in v1) */
+#define ENF_FW_LEN       24
+
+typedef struct {
+    uint8_t  buf[ENF_CTL_RX_BUF];
+    uint16_t len;
+    uint16_t garbage;                 /* non-frame bytes dropped (saturating) */
+    uint16_t bad_ver, bad_len, bad_crc;
+} ENF_CTLParser;
+
+typedef struct {
+    /* the port (handles in, calls out) */
+    const ENF_Port *port;
+
+    /* identity */
+    char fw_version[ENF_FW_LEN];
+
+    /* effective config (sticky until re-set) */
+    ENF_Config cfg;
+    uint8_t    has_config;
+
+    /* session */
+    uint8_t    streaming;
+    uint8_t    sid;                 /* 0 = none; >=1 after START */
+    uint32_t   ses_dseq, ctl_dseq;
+    uint32_t   produced, sent, dropped, dma_overruns;
+    uint64_t   t0_us, last_stats_us;
+    uint8_t    overflow_evented;
+    uint8_t    eos_pending;
+
+    /* the sample source. Default: enf_p0_sample (bring-up pattern, P0).
+     * P1 swaps in the ADC engine through this same hook. */
+    int16_t  (*sample_fn)(uint8_t ch, uint32_t n, uint8_t resolution);
+
+    /* command plane */
+    ENF_CTLParser parser;
+
+    /* response cache: same (CMD,SEQ) re-sends, never re-executes */
+    uint8_t  cache_valid;
+    uint8_t  cache_cmd, cache_seq;
+    uint16_t cache_len;
+    uint8_t  cache_buf[ENF_CACHE_BUF];
+
+    /* UDP destination (SET_NET; default per HW_PROTOCOLS §2) */
+    uint32_t dest_ip;               /* big-endian (network order) */
+    uint16_t dest_port;
+
+    /* goodput window (GET_STATUS tag 0x33) */
+    uint64_t gp_start_us;
+    uint32_t gp_bytes;
+
+    /* execution counters (host-side test probes; u32 each, 256 entries) */
+    uint32_t exec_count[256];
+
+    /* scratch buffers */
+    uint8_t  echo[ENF_ECHO_BUF];
+    uint16_t echo_len;
+    uint8_t  resp_body[ENF_RESP_BUF];
+    uint16_t resp_body_len;
+    uint8_t  dg[ENF_MTU_PAYLOAD];   /* datagram under construction */
+    uint16_t dg_len;
+} ENF_Device;
+
+/* ---- public API -------------------------------------------------------- */
+
+/* Wire the device to its port. fw_version e.g. "enf-hw 0.1.0-p0". */
+void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version);
+
+/* Call from the main loop (never IRQ context): drains the command plane,
+ * then services the session (pattern source + STATS cadence). */
+void ENF_Poll(ENF_Device *dev);
+
+/* Feed command bytes directly (host tests; the device path is via the
+ * port's uart_rx inside ENF_Poll). */
+void ENF_CtlFeed(ENF_Device *dev, const uint8_t *data, uint16_t len);
+
+/* Deterministic P0 pattern sample (the ADC engine replaces it in P1). */
+int16_t ENF_P0Sample(uint8_t ch, uint32_t n, uint8_t resolution);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ENF_H */

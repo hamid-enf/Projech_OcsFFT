@@ -1,0 +1,384 @@
+/*
+ * enf_stream.c — the ENF-STREAM v1.1 encoder (the UDP plane, device -> PC,
+ * one-way): datagram headers, the four chunk emitters, and the data batch
+ * packer (whole windows, per-channel chunks, MTU-safe).
+ *
+ * Mirrors mirror_hw_proto.py byte-for-byte; the host C tests prove it
+ * against the twin's golden datagrams.
+ */
+
+#include "enf_internal.h"
+
+/* ---- little-endian writers --------------------------------------------- */
+
+static void wr16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)(v >> 8);
+}
+
+static void wr32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu);
+    p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static void wr64(uint8_t *p, uint64_t v)
+{
+    wr32(p, (uint32_t)(v & 0xFFFFFFFFu));
+    wr32(p + 4, (uint32_t)(v >> 32));
+}
+
+/* ---- the central TX path (goodput accounting + the port) --------------- */
+
+static int enf_tx(ENF_Device *dev, const uint8_t *dgram, uint16_t len)
+{
+    uint64_t now = dev->port->now_us(dev->port->ctx);
+    int rc;
+    dev->gp_bytes += len;
+    if ((now - dev->gp_start_us) >= 1000000ull) {   /* close the window */
+        dev->gp_start_us = now;
+        dev->gp_bytes = 0;
+    }
+    rc = dev->port->stream_send(dev->port->ctx, dgram, len);
+    return rc;
+}
+
+/* ---- header ------------------------------------------------------------- */
+
+static uint16_t dgram_header(uint8_t sid, uint16_t flags, uint32_t dseq,
+                             const uint64_t *tstamp, uint8_t *out)
+{
+    out[0] = 'E'; out[1] = 'N'; out[2] = 'F'; out[3] = 'S';
+    out[4] = ENF_PROTO_VER;
+    out[5] = sid;
+    wr16(out + 6, flags);
+    wr32(out + 8, dseq);
+    if (flags & 0x0001u) {
+        wr64(out + 12, *tstamp);
+        return 20;
+    }
+    return 12;
+}
+
+uint8_t ENF_FmtCode(const ENF_Config *cfg)
+{
+    switch (cfg->transfer) {
+    case ENF_TM_RAW:
+        return (cfg->resolution == 8) ? ENF_FMT_I8 : ENF_FMT_I16;
+    case ENF_TM_MINMAX: return ENF_FMT_MINMAX32;
+    case ENF_TM_AVG:    return ENF_FMT_AVG16;
+    case ENF_TM_RMS:    return ENF_FMT_RMS16;
+    case ENF_TM_SUM:    return ENF_FMT_SUM32;
+    default:            return ENF_FMT_I16;       /* SKIP rides I16 */
+    }
+}
+
+/* ---- chunk emitters ----------------------------------------------------- */
+
+int ENF_EmitCtlResponse(ENF_Device *dev, const uint8_t *chunk, uint16_t len)
+{
+    uint16_t h = dgram_header(0, 0x0000u, dev->ctl_dseq, 0, dev->dg);
+    if ((uint32_t)h + 3u + len > ENF_MTU_PAYLOAD) {
+        return -1;
+    }
+    dev->dg[h] = ENF_CH_CTL_RESPONSE;
+    wr16(dev->dg + h + 1, len);
+    memcpy(dev->dg + h + 3, chunk, len);
+    dev->ctl_dseq++;
+    return enf_tx(dev, dev->dg, (uint16_t)(h + 3 + len));
+}
+
+int ENF_EmitStats(ENF_Device *dev)
+{
+    uint16_t h = dgram_header(dev->sid, 0x0010u, dev->ses_dseq, 0, dev->dg);
+    dev->dg[h] = ENF_CH_STATS;
+    wr16(dev->dg + h + 1, 16);
+    wr32(dev->dg + h + 3, dev->produced);
+    wr32(dev->dg + h + 7, dev->sent);
+    wr32(dev->dg + h + 11, dev->dropped);
+    wr32(dev->dg + h + 15, dev->dma_overruns);
+    dev->ses_dseq++;
+    return enf_tx(dev, dev->dg, (uint16_t)(h + 19));
+}
+
+int ENF_EmitEndOfSession(ENF_Device *dev)
+{
+    uint16_t h = dgram_header(dev->sid, 0x0000u, dev->ses_dseq, 0, dev->dg);
+    dev->dg[h] = ENF_CH_END_OF_SESSION;
+    wr16(dev->dg + h + 1, 8);
+    wr32(dev->dg + h + 3, dev->produced);
+    wr32(dev->dg + h + 7, dev->sent);
+    dev->ses_dseq++;
+    return enf_tx(dev, dev->dg, (uint16_t)(h + 11));
+}
+
+int ENF_EmitOverflowEvent(ENF_Device *dev)
+{
+    uint8_t ctx[24];
+    uint16_t o = 0;
+    uint16_t h;
+    /* context TLVs: produced / sent / dropped (doc §2.4, R243 TLV ruling) */
+    {
+        uint8_t v[4];
+        wr32(v, dev->produced);
+        o = (uint16_t)(o + ENF_Tlv(ctx + o, sizeof(ctx) - o, ENF_TAG_STAT_PRODUCED, v, 4));
+        wr32(v, dev->sent);
+        o = (uint16_t)(o + ENF_Tlv(ctx + o, sizeof(ctx) - o, ENF_TAG_STAT_SENT, v, 4));
+        wr32(v, dev->dropped);
+        o = (uint16_t)(o + ENF_Tlv(ctx + o, sizeof(ctx) - o, ENF_TAG_STAT_DROPPED, v, 4));
+    }
+    h = dgram_header(0, 0x0000u, dev->ctl_dseq, 0, dev->dg);
+    dev->dg[h] = ENF_CH_EVENT;
+    wr16(dev->dg + h + 1, (uint16_t)(1 + o));
+    dev->dg[h + 3] = ENF_EV_OVERFLOW;
+    memcpy(dev->dg + h + 4, ctx, o);
+    dev->ctl_dseq++;
+    return enf_tx(dev, dev->dg, (uint16_t)(h + 4 + o));
+}
+
+/* ---- the data batch ------------------------------------------------------ */
+
+/* the sample-source adapter: array-fed (tests) or generator-fed (device) */
+typedef int16_t (*ENF_SampleSrc)(void *ctx, uint8_t ch, uint32_t n,
+                                 uint8_t resolution);
+
+static int16_t src_array(void *ctx, uint8_t ch, uint32_t n, uint8_t resolution)
+{
+    const int16_t *vals = (const int16_t *)ctx;
+    (void)ch;
+    (void)resolution;
+    return vals[n];
+}
+
+static int16_t src_device(void *ctx, uint8_t ch, uint32_t n, uint8_t resolution)
+{
+    ENF_Device *dev = (ENF_Device *)ctx;
+    return dev->sample_fn(ch, n, resolution);
+}
+
+/* integer-exact rounding helpers (shared with enf_pack.c semantics) */
+static int32_t round_half_away(int64_t num, int64_t den)
+{
+    if (num >= 0) {
+        return (int32_t)((2 * num + den) / (2 * den));
+    }
+    return -(int32_t)((-2 * num + den) / (2 * den));
+}
+
+static uint64_t isqrt64(uint64_t x)
+{
+    uint64_t r = x, s;
+    if (x == 0) {
+        return 0;
+    }
+    while (1) {
+        s = (r + x / r) / 2;
+        if (s >= r) {
+            break;
+        }
+        r = s;
+    }
+    return r;
+}
+
+static int32_t rms_round(uint64_t ssum, uint32_t k)
+{
+    uint64_t cand;
+    if (k == 0) {
+        return 0;
+    }
+    cand = isqrt64(ssum / k);
+    cand = (cand >= 2) ? cand - 2 : 0;
+    while (4 * ssum >= (2 * cand + 1) * (2 * cand + 1) * (uint64_t)k) {
+        cand++;
+    }
+    return (int32_t)cand;
+}
+
+static uint16_t wr_i16(uint8_t *out, int16_t v)
+{
+    out[0] = (uint8_t)((uint16_t)v & 0xFFu);
+    out[1] = (uint8_t)(((uint16_t)v >> 8) & 0xFFu);
+    return 2;
+}
+
+static uint16_t wr_i32(uint8_t *out, int32_t v)
+{
+    wr32(out, (uint32_t)v);
+    return 4;
+}
+
+/* One window straight from the source (no materialization: K is unbounded) */
+static uint16_t pack_window_src(uint8_t mode, uint16_t k, uint8_t ch,
+                                uint32_t n0, uint8_t resolution,
+                                ENF_SampleSrc src, void *ctx,
+                                uint8_t *out, uint16_t cap)
+{
+    uint16_t o = 0;
+    uint32_t j;
+
+    switch (mode) {
+    case ENF_TM_RAW:
+        for (j = 0; j < k; j++) {
+            int16_t v = src(ctx, ch, n0 + j, resolution);
+            if (resolution == 8) {
+                if (o + 1 > cap) return 0;
+                out[o++] = (uint8_t)(v & 0xFFu);
+            } else {
+                if (o + 2 > cap) return 0;
+                o = (uint16_t)(o + wr_i16(out + o, v));
+            }
+        }
+        return o;
+
+    case ENF_TM_MINMAX: {
+        int16_t mn, mx, v;
+        if (cap < 4) return 0;
+        mn = mx = src(ctx, ch, n0, resolution);
+        for (j = 1; j < k; j++) {
+            v = src(ctx, ch, n0 + j, resolution);
+            if (v < mn) mn = v;
+            if (v > mx) mx = v;
+        }
+        o = (uint16_t)(o + wr_i16(out + o, mn));
+        o = (uint16_t)(o + wr_i16(out + o, mx));
+        return o;
+    }
+
+    case ENF_TM_AVG: {
+        int64_t s = 0;
+        int32_t m;
+        if (cap < 2) return 0;
+        for (j = 0; j < k; j++) {
+            s += src(ctx, ch, n0 + j, resolution);
+        }
+        m = round_half_away(s, (int64_t)k);
+        if (m > 32767) m = 32767;
+        if (m < -32768) m = -32768;
+        return wr_i16(out, (int16_t)m);
+    }
+
+    case ENF_TM_SKIP:
+        if (cap < 2) return 0;
+        return wr_i16(out, src(ctx, ch, n0, resolution));
+
+    case ENF_TM_RMS: {
+        uint64_t ss = 0;
+        int32_t r;
+        if (cap < 2) return 0;
+        for (j = 0; j < k; j++) {
+            int16_t v = src(ctx, ch, n0 + j, resolution);
+            ss += (int64_t)v * (int64_t)v;
+        }
+        r = rms_round(ss, k);
+        if (r > 32767) r = 32767;
+        return wr_i16(out, (int16_t)r);
+    }
+
+    case ENF_TM_SUM: {
+        int64_t s = 0;
+        if (cap < 4) return 0;
+        for (j = 0; j < k; j++) {
+            s += src(ctx, ch, n0 + j, resolution);
+        }
+        if (s > 0x7FFFFFFFll) s = 0x7FFFFFFFll;
+        if (s < -0x80000000ll) s = -0x80000000ll;
+        return wr_i32(out, (int32_t)s);
+    }
+
+    default:
+        return 0;
+    }
+}
+
+uint16_t ENF_PackWindow(uint8_t mode, uint16_t k, const int16_t *vals,
+                        uint8_t resolution, uint8_t *out, uint16_t cap)
+{
+    return pack_window_src(mode, k, 0, 0, resolution, src_array, (void *)vals,
+                           out, cap);
+}
+
+void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count)
+{
+    const ENF_Config *cfg = &dev->cfg;
+    uint8_t chans[3];
+    uint8_t nch = 0, ci;
+    uint16_t k = (cfg->transfer != ENF_TM_RAW) ? cfg->k : 1;
+    uint16_t wb = ENF_WindowWireBytes(cfg->transfer, k, cfg->resolution);
+    uint32_t n = n_from, end = n_from + n_count;
+    uint8_t fmt = ENF_FmtCode(cfg);
+
+    for (ci = 0; ci < 8; ci++) {
+        if (cfg->channels & (1u << ci)) {
+            if (nch < 3) {
+                chans[nch++] = ci;          /* CH = channels_mask bit position */
+            }
+        }
+    }
+
+    while (n < end) {
+        uint16_t wcount = 0;
+        uint16_t h;
+        uint64_t tstamp;
+        uint32_t w;
+
+        if (cfg->transfer != ENF_TM_RAW && (n + k) > end) {
+            break;                          /* incomplete window: not sent */
+        }
+        while ((uint32_t)nch * (3u + (uint32_t)(wcount + 1) * wb) <=
+                   (ENF_MTU_PAYLOAD - 20u) &&
+               (n + (uint32_t)(wcount + 1) * k) <= end) {
+            wcount++;
+        }
+        if (wcount == 0) {
+            break;
+        }
+        tstamp = dev->t0_us +
+                 (uint64_t)n * 1000000ull / (uint64_t)cfg->rate;
+        h = dgram_header(dev->sid, (uint16_t)(0x0001u | (uint16_t)(fmt << 1)),
+                         dev->ses_dseq, &tstamp, dev->dg);
+        for (ci = 0; ci < nch; ci++) {
+            uint16_t clen = (uint16_t)((uint32_t)wcount * wb);
+            uint16_t o = (uint16_t)(h + 3);
+            dev->dg[h] = chans[ci];
+            wr16(dev->dg + h + 1, clen);
+            for (w = 0; w < wcount; w++) {
+                uint16_t wlen = pack_window_src(cfg->transfer, k, chans[ci],
+                                                n + w * k, cfg->resolution,
+                                                src_device, dev,
+                                                dev->dg + o,
+                                                (uint16_t)(ENF_MTU_PAYLOAD - o));
+                if (wlen != wb) {
+                    return;                 /* internal inconsistency: abort */
+                }
+                o = (uint16_t)(o + wlen);
+            }
+            h = (uint16_t)(h + 3 + clen);
+        }
+        if (h > ENF_MTU_PAYLOAD) {
+            return;
+        }
+        dev->ses_dseq++;
+        if (enf_tx(dev, dev->dg, h) != 0) {
+            dev->dropped += (uint32_t)wcount * k;   /* per-channel samples */
+            if (!dev->overflow_evented) {
+                dev->overflow_evented = 1;
+                (void)ENF_EmitOverflowEvent(dev);
+            }
+        } else {
+            dev->sent++;
+        }
+        n += (uint32_t)wcount * k;
+    }
+    dev->produced += (n - n_from);
+    if (n_count > (n - n_from)) {
+        dev->dropped += (n_count - (n - n_from));
+        if (!dev->overflow_evented) {
+            dev->overflow_evented = 1;
+            (void)ENF_EmitOverflowEvent(dev);
+        }
+    }
+}

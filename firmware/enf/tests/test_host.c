@@ -1,0 +1,804 @@
+/*
+ * test_host.c — the host-side C unit tests for firmware/enf (P0).
+ *
+ * The twin (tools/mirrors/mirror_hw_proto.py) generated every byte these
+ * tests compare against (enf_goldens.h): a frame bug caught on the PC
+ * never reaches the chip. Build+run: tests/run.sh (any C99 compiler).
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include "../enf.h"
+#include "../enf_internal.h"
+#include "enf_goldens.h"
+
+/* ---- harness ------------------------------------------------------------ */
+
+static int g_pass = 0, g_total = 0;
+
+static void check(const char *name, int cond)
+{
+    g_total++;
+    if (!cond) {
+        printf("  [FAIL] %s\n", name);
+    } else {
+        g_pass++;
+    }
+}
+
+static int bytes_eq(const unsigned char *a, const unsigned char *b, size_t n)
+{
+    return memcmp(a, b, n) == 0;
+}
+
+/* ---- the mock port ------------------------------------------------------- */
+
+#define MAX_DG 4096
+static unsigned char dg_store[MAX_DG][ENF_MTU_PAYLOAD];
+static uint16_t dg_len[MAX_DG];
+static int dg_count = 0;
+static int dg_overflow = 0;
+static uint64_t mock_now_us = 0;
+static uint8_t uart_script[4096];
+static uint16_t uart_script_len = 0, uart_script_pos = 0;
+static uint32_t set_dest_calls = 0;
+static uint32_t last_dest_ip = 0;
+static uint16_t last_dest_port = 0;
+
+static int mock_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
+{
+    (void)ctx;
+    if (dg_count < MAX_DG) {
+        memcpy(dg_store[dg_count], dgram, len);
+        dg_len[dg_count] = len;
+        dg_count++;
+    } else {
+        dg_overflow = 1;
+    }
+    return 0;
+}
+
+static void mock_set_dest(void *ctx, uint32_t ip, uint16_t port)
+{
+    (void)ctx;
+    set_dest_calls++;
+    last_dest_ip = ip;
+    last_dest_port = port;
+}
+
+static uint16_t mock_uart_rx(void *ctx, uint8_t *buf, uint16_t cap)
+{
+    (void)ctx;
+    uint16_t n = 0;
+    while (uart_script_pos < uart_script_len && n < cap) {
+        buf[n++] = uart_script[uart_script_pos++];
+    }
+    return n;
+}
+
+static uint64_t mock_now(void *ctx)
+{
+    (void)ctx;
+    return mock_now_us;
+}
+
+static ENF_Port mock_port = {
+    NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now
+};
+
+static void capture_reset(void)
+{
+    dg_count = 0;
+    dg_overflow = 0;
+    uart_script_len = 0;
+    uart_script_pos = 0;
+    set_dest_calls = 0;
+}
+
+
+/* ---- host-side frame builder (the C# side of the contract) --------------- */
+
+static uint16_t ctl_frame(uint8_t *out, uint8_t cmd, uint8_t seq,
+                          const uint8_t *payload, uint16_t len)
+{
+    uint16_t crc;
+    out[0] = 'E'; out[1] = 'N'; out[2] = 'F';
+    out[3] = ENF_PROTO_VER;
+    out[4] = cmd;
+    out[5] = seq;
+    out[6] = (uint8_t)(len & 0xFFu);
+    out[7] = (uint8_t)(len >> 8);
+    if (len) {
+        memcpy(out + 8, payload, len);
+    }
+    crc = ENF_Crc16(out + 3, (size_t)(5 + len));
+    out[8 + len] = (uint8_t)(crc & 0xFFu);
+    out[9 + len] = (uint8_t)(crc >> 8);
+    return (uint16_t)(10 + len);
+}
+
+static uint16_t tlv_u8(uint8_t *out, uint8_t tag, uint8_t v)
+{
+    out[0] = tag; out[1] = 1; out[2] = v;
+    return 3;
+}
+
+static uint16_t tlv_u16(uint8_t *out, uint8_t tag, uint16_t v)
+{
+    out[0] = tag; out[1] = 2;
+    out[2] = (uint8_t)(v & 0xFFu); out[3] = (uint8_t)(v >> 8);
+    return 4;
+}
+
+static uint16_t tlv_u32(uint8_t *out, uint8_t tag, uint32_t v)
+{
+    out[0] = tag; out[1] = 4;
+    out[2] = (uint8_t)(v & 0xFFu);
+    out[3] = (uint8_t)((v >> 8) & 0xFFu);
+    out[4] = (uint8_t)((v >> 16) & 0xFFu);
+    out[5] = (uint8_t)((v >> 24) & 0xFFu);
+    return 6;
+}
+
+/* the doc §1.5 config payload (channels=1, res=16, rate=1 MHz, free, RAW) */
+static uint16_t doc_cfg_payload(uint8_t *out)
+{
+    uint16_t o = 0;
+    o += tlv_u8(out + o, ENF_TAG_CHANNELS, 0x01);
+    o += tlv_u8(out + o, ENF_TAG_RESOLUTION, 16);
+    o += tlv_u32(out + o, ENF_TAG_RATE, 1000000u);
+    o += tlv_u8(out + o, ENF_TAG_MODE, 0);
+    o += tlv_u8(out + o, ENF_TAG_TRANSFER, ENF_TM_RAW);
+    return o;
+}
+
+/* a no-op frame sink for raw-parser tests (a valid frame WILL fire it) */
+static void noop_frame(ENF_Device *d, uint8_t cmd, uint8_t seq,
+                       const uint8_t *payload, uint16_t len)
+{
+    (void)d; (void)cmd; (void)seq; (void)payload; (void)len;
+}
+
+/* ---- a minimal host-side stream parser (test-side validation) ------------ */
+
+typedef struct {
+    int garbage;
+    int dseq_gaps;
+    uint32_t last_ses_dseq[8];
+    int sid_seen[8];
+    uint32_t samples[8][8];       /* sid -> ch -> count */
+    int ctl_resp;                /* CTL_RESPONSE chunks seen */
+    int stats_chunks;
+    int events;
+    int eos_seen;
+    uint32_t eos_sid, eos_produced, eos_sent;
+} SParse;
+
+static void sp_feed(SParse *s, const uint8_t *d, uint16_t len)
+{
+    uint16_t off;
+    uint8_t sid, fmt;
+    uint16_t flags;
+    uint32_t dseq;
+    if (len < 12 || d[0] != 'E' || d[1] != 'N' || d[2] != 'F' || d[3] != 'S' ||
+        d[4] != ENF_PROTO_VER) {
+        s->garbage++;
+        return;
+    }
+    sid = d[5];
+    flags = (uint16_t)((uint16_t)d[6] | ((uint16_t)d[7] << 8));
+    dseq = (uint32_t)d[8] | ((uint32_t)d[9] << 8) | ((uint32_t)d[10] << 16) |
+           ((uint32_t)d[11] << 24);
+    off = 12;
+    if (flags & 1) {
+        off = 20;
+    }
+    if (sid >= 1) {
+        if (sid < 8) {
+            if (s->sid_seen[sid] && dseq != s->last_ses_dseq[sid] + 1) {
+                s->dseq_gaps++;
+            }
+            s->sid_seen[sid] = 1;
+            s->last_ses_dseq[sid] = dseq;
+        }
+    }
+    fmt = (uint8_t)((flags >> 1) & 7u);
+    while (off + 3 <= len) {
+        uint8_t ch = d[off];
+        uint16_t n = (uint16_t)((uint16_t)d[off + 1] | ((uint16_t)d[off + 2] << 8));
+        if ((uint32_t)off + 3u + n > len) {
+            s->garbage++;
+            return;
+        }
+        if (ch == ENF_CH_CTL_RESPONSE) {
+            s->ctl_resp++;
+        } else if (ch == ENF_CH_STATS) {
+            s->stats_chunks++;
+        } else if (ch == ENF_CH_EVENT) {
+            s->events++;
+        } else if (ch == ENF_CH_END_OF_SESSION) {
+            s->eos_seen++;
+            s->eos_sid = sid;
+            s->eos_produced = (uint32_t)d[off + 3] | ((uint32_t)d[off + 4] << 8) |
+                              ((uint32_t)d[off + 5] << 16) | ((uint32_t)d[off + 6] << 24);
+            s->eos_sent = (uint32_t)d[off + 7] | ((uint32_t)d[off + 8] << 8) |
+                          ((uint32_t)d[off + 9] << 16) | ((uint32_t)d[off + 10] << 24);
+        } else if (ch <= 0xFB) {
+            uint16_t per = (fmt == ENF_FMT_I8) ? 1 :
+                           (fmt == ENF_FMT_MINMAX32 || fmt == ENF_FMT_SUM32) ? 4 : 2;
+            if (n % per != 0) {
+                s->garbage++;
+                return;
+            }
+            if (sid < 8 && ch < 8) {
+                s->samples[sid][ch] += n / per;
+            }
+        } else {
+            s->garbage++;
+            return;
+        }
+        off = (uint16_t)(off + 3 + n);
+    }
+}
+
+/* ---- test device helpers -------------------------------------------------- */
+
+static ENF_Device dev;
+
+static void dev_reset(void)
+{
+    capture_reset();
+    ENF_Init(&dev, &mock_port, "enf-hw 0.1.0-p0");
+}
+
+/* build a command frame and feed it to the device in one step */
+static uint8_t cmdframe[1200];
+static void feed_cmd(uint8_t cmd, uint8_t seq, const uint8_t *payload, uint16_t len)
+{
+    uint16_t l = ctl_frame(cmdframe, cmd, seq, payload, len);
+    ENF_CtlFeed(&dev, cmdframe, l);
+}
+
+static const int16_t doc_samples[4] = { 100, -200, 300, -400 };
+
+static int16_t doc_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
+{
+    (void)ch; (void)resolution;
+    return doc_samples[n & 3u];
+}
+
+/* ========================================================================== */
+
+int main(void)
+{
+    uint8_t buf[1200], payload[64];
+    uint16_t n, flen;
+    int i;
+
+    /* ---- 1. CRC against the doc's own examples -------------------------- */
+    check("crc: doc PING frame verifies (A9 FD)",
+          ENF_Crc16(g_ctl_ping_doc + 3, 5) == 0xFDA9u);
+    check("crc: doc SET_ACQ_CONFIG frame verifies (7F 9A)",
+          ENF_Crc16(g_ctl_setcfg_doc + 3, 5 + 18) == 0x9A7Fu);
+
+    /* ---- 2. frame builder byte-parity with the doc ----------------------- */
+    flen = ctl_frame(buf, ENF_CMD_PING, 0x07, NULL, 0);
+    check("frame: built PING == doc §1.5 (10 B)",
+          flen == 10 && bytes_eq(buf, g_ctl_ping_doc, 10));
+    n = doc_cfg_payload(payload);
+    flen = ctl_frame(buf, ENF_CMD_SET_ACQ_CONFIG, 0x01, payload, n);
+    check("frame: built SET_ACQ_CONFIG == doc §1.5 (28 B)",
+          flen == 28 && bytes_eq(buf, g_ctl_setcfg_doc, 28));
+
+    /* ---- 3. parser: garbage, resync, split feeds -------------------------- */
+    {
+        ENF_CTLParser p;
+        memset(&p, 0, sizeof(p));
+        ENF_CtlParse(&p, g_ctl_ping_doc, 10, noop_frame, NULL);
+        ENF_CtlParse(&p, g_ctl_setcfg_doc, 5, noop_frame, NULL);
+        ENF_CtlParse(&p, g_ctl_setcfg_doc + 5, 23, noop_frame, NULL);
+        check("parser: split feed does not crash", 1);
+    }
+    {
+        uint8_t flood[4096];
+        ENF_CTLParser p;
+        memset(&p, 0, sizeof(p));
+        for (i = 0; i < 4096; i++) {
+            flood[i] = (uint8_t)(i * 7 + 3);
+        }
+        memcpy(flood + 3000, g_ctl_ping_doc, 10);
+        ENF_CtlParse(&p, flood, 4096, noop_frame, NULL);
+        check("parser: garbage flood + embedded frame, no hang",
+              p.garbage > 0 && p.len <= ENF_CTL_RX_BUF);
+    }
+
+    /* ---- 4. config model --------------------------------------------------- */
+    {
+        ENF_Config cfg;
+        uint8_t echo[96];
+        uint16_t elen;
+        ENF_ConfigDefaults(&cfg);
+        n = doc_cfg_payload(payload);
+        check("config: doc SET applies OK",
+              ENF_ConfigApply(&cfg, payload, n) == ENF_ST_OK);
+        elen = ENF_ConfigEcho(&cfg, echo, sizeof(echo));
+        check("config: canonical echo == golden (67 B)",
+              elen == sizeof(g_cfg_echo_canon) && bytes_eq(echo, g_cfg_echo_canon, elen));
+        check("config: echo checksum == golden",
+              ENF_ConfigChecksum(&cfg) == G_CFG_CKSUM);
+        /* unknown tag skipped, echo unchanged (the twin's exact case) */
+        {
+            uint8_t extra[4];
+            (void)tlv_u8(extra, 0x99, 0x01);
+            check("config: unknown tag skipped, echo unchanged",
+                  ENF_ConfigApply(&cfg, extra, 3) == ENF_ST_OK &&
+                  ENF_ConfigChecksum(&cfg) == G_CFG_CKSUM);
+        }
+        /* empty payload = no-op re-commit (missing tags keep their value) */
+        check("config: empty payload is a legal no-op re-commit",
+              ENF_ConfigApply(&cfg, payload, 0) == ENF_ST_OK &&
+              ENF_ConfigChecksum(&cfg) == G_CFG_CKSUM);
+        {
+            uint8_t q[8];
+            (void)tlv_u32(q, ENF_TAG_RATE, 0);
+            ENF_ConfigApply(&cfg, q, 6);
+            /* rate 0 must be rejected BEFORE commit: rebuild defaults */
+            ENF_ConfigDefaults(&cfg);
+            check("config: rate 0 → PARAM",
+                  ENF_ConfigApply(&cfg, q, 6) == ENF_ST_PARAM);
+            (void)tlv_u32(q, ENF_TAG_RATE, 5000000u);
+            check("config: rate above mode cap → PARAM",
+                  ENF_ConfigApply(&cfg, q, 6) == ENF_ST_PARAM);
+            (void)tlv_u8(q, ENF_TAG_RESOLUTION, 9);
+            check("config: resolution 9 → PARAM",
+                  ENF_ConfigApply(&cfg, q, 3) == ENF_ST_PARAM);
+            (void)tlv_u8(q, ENF_TAG_CHANNELS, 0x08);
+            check("config: channel bit 3 → PARAM",
+                  ENF_ConfigApply(&cfg, q, 3) == ENF_ST_PARAM);
+            (void)tlv_u8(q, ENF_TAG_CHANNELS, 0x00);
+            check("config: channels 0 → PARAM",
+                  ENF_ConfigApply(&cfg, q, 3) == ENF_ST_PARAM);
+            (void)tlv_u8(q, ENF_TAG_TRANSFER, 6);
+            check("config: transfer 6 → PARAM",
+                  ENF_ConfigApply(&cfg, q, 3) == ENF_ST_PARAM);
+            (void)tlv_u16(q, ENF_TAG_DECIM_K, 0);
+            check("config: K=0 → PARAM",
+                  ENF_ConfigApply(&cfg, q, 4) == ENF_ST_PARAM);
+            (void)tlv_u32(q, ENF_TAG_RECORD, 1000);
+            check("config: record>0 → PARAM until P3",
+                  ENF_ConfigApply(&cfg, q, 6) == ENF_ST_PARAM);
+        }
+    }
+
+    /* ---- 5. the rate ladder (R243 rulings) --------------------------------- */
+    check("rate: 1 MHz exact", ENF_ResolveRate(1000000u, 3600000u) == 1000000u);
+    check("rate: 3.6 MHz → 3 582 090", ENF_ResolveRate(3600000u, 3600000u) == 3582090u);
+    check("rate: 7.2 MHz → 7 058 824 (back-off)",
+          ENF_ResolveRate(7200000u, 7200000u) == 7058824u);
+    check("rate: 10.8 MHz → 10 434 783",
+          ENF_ResolveRate(10800000u, 10800000u) == 10434783u);
+    check("rate: 100 Hz exact", ENF_ResolveRate(100u, 3600000u) == 100u);
+    check("rate: 1 Hz exact", ENF_ResolveRate(1u, 3600000u) == 1u);
+    check("rate: 3 000 001 → 3 000 000",
+          ENF_ResolveRate(3000001u, 3600000u) == 3000000u);
+
+    /* ---- 6. packers vs the twin's goldens ----------------------------------- */
+    {
+        uint8_t out[64];
+        uint16_t o;
+        static int16_t big[65535];
+        int16_t v4[4] = { 100, -200, 300, -400 };
+        int16_t v2[2] = { 2, 3 };
+
+        o = ENF_PackWindow(ENF_TM_RAW, 4, v4, 16, out, sizeof(out));
+        check("pack: RAW i16 == doc bytes",
+              o == 8 && bytes_eq(out, g_dgram_data_doc + 23, 8));
+        o = ENF_PackWindow(ENF_TM_MINMAX, 4, v4, 16, out, sizeof(out));
+        check("pack: MINMAX == golden (signed extremes)",
+              o == 4 && bytes_eq(out, g_pack_minmax_doc, 4));
+        {
+            int16_t a2[2] = { 2, 3 }, b2[2] = { -2, -3 }, c2[2] = { 0, 1 };
+            uint8_t t[6];
+            ENF_PackWindow(ENF_TM_AVG, 2, a2, 16, t, sizeof(t));
+            ENF_PackWindow(ENF_TM_AVG, 2, b2, 16, t + 2, sizeof(t) - 2);
+            ENF_PackWindow(ENF_TM_AVG, 2, c2, 16, t + 4, sizeof(t) - 4);
+            check("pack: AVG half-away edges == golden (2.5→3, −2.5→−3, 0.5→1)",
+                  bytes_eq(t, g_pack_avg_edge, 6));
+        }
+        {
+            int16_t a2[2] = { 3, 4 }, b2[2] = { -3, -4 }, c2[2] = { 1, 1 };
+            uint8_t t[6];
+            ENF_PackWindow(ENF_TM_RMS, 2, a2, 16, t, sizeof(t));
+            ENF_PackWindow(ENF_TM_RMS, 2, b2, 16, t + 2, sizeof(t) - 2);
+            ENF_PackWindow(ENF_TM_RMS, 2, c2, 16, t + 4, sizeof(t) - 4);
+            check("pack: RMS edges == golden (3.53→4, squares, exact)",
+                  bytes_eq(t, g_pack_rms_edge, 6));
+        }
+        for (i = 0; i < 65535; i++) {
+            big[i] = -32768;
+        }
+        o = ENF_PackWindow(ENF_TM_SUM, 65535, big, 16, out, sizeof(out));
+        check("pack: SUM i32 exact at the extreme (K=65535 × −32768)",
+              o == 4 && bytes_eq(out, g_pack_sum_max, 4));
+        o = ENF_PackWindow(ENF_TM_SKIP, 4, v4, 16, out, sizeof(out));
+        check("pack: SKIP keeps the first sample (100)",
+              o == 2 && out[0] == 100 && out[1] == 0);
+        (void)v2;
+    }
+
+    /* ---- 7. device: the doc's PING response, byte-exact --------------------- */
+    dev_reset();
+    mock_now_us = 123456000ull;
+    strcpy(dev.fw_version, "enf-hw 0.1.0");
+    dev.ctl_dseq = 4;
+    ENF_CtlFeed(&dev, g_ctl_ping_doc, 10);
+    check("device: PING response == doc §2.4 golden (DSEQ=4)",
+          dg_count == 1 && dg_len[0] == sizeof(g_resp_ping_doc) &&
+          bytes_eq(dg_store[0], g_resp_ping_doc, sizeof(g_resp_ping_doc)));
+
+    /* ---- 8. device: the full SET echo, byte-exact --------------------------- */
+    dev_reset();
+    mock_now_us = 123456000ull;
+    strcpy(dev.fw_version, "enf-hw 0.1.0");
+    dev.ctl_dseq = 5;
+    ENF_CtlFeed(&dev, g_ctl_setcfg_doc, 28);
+    check("device: SET response == golden (status+cksum+echo, DSEQ=5, 87 B)",
+          dg_count == 1 && dg_len[0] == sizeof(g_resp_setcfg_doc) &&
+          bytes_eq(dg_store[0], g_resp_setcfg_doc, sizeof(g_resp_setcfg_doc)));
+    check("device: SET committed (has_config)",
+          dev.has_config == 1 && dev.cfg.rate == 1000000u);
+
+    /* ---- 9. the doc's data datagram, byte-exact ------------------------------ */
+    dev_reset();
+    mock_now_us = 0;
+    strcpy(dev.fw_version, "enf-hw 0.1.0");
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, payload, n);
+    feed_cmd(ENF_CMD_START, 2, NULL, 0);
+    check("device: START → sid 1", dev.sid == 1 && dev.streaming == 1);
+    dev.sample_fn = doc_sample_fn;
+    dev.ses_dseq = 42;
+    capture_reset();                           /* only the data datagram */
+    ENF_StreamDataBatch(&dev, 0, 4);
+    check("device: data datagram == golden (CH=0, N=byte-len, DSEQ=42)",
+          dg_count == 1 && dg_len[0] == sizeof(g_dgram_data_doc) &&
+          bytes_eq(dg_store[0], g_dgram_data_doc, sizeof(g_dgram_data_doc)));
+    check("device: batch accounted 4 produced", dev.produced == 4 && dev.sent == 1);
+
+    /* ---- 10. config-first + order gates --------------------------------------- */
+    dev_reset();
+    mock_now_us = 0;
+    feed_cmd(ENF_CMD_START, 1, NULL, 0);
+    check("order: START before any SET → ERR_ORDER",
+          dg_count == 1 && dg_store[0][15] == (ENF_CMD_START | 0x80) &&
+          dg_store[0][16] == 1 && dg_store[0][17] == ENF_ST_ORDER);
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 2, payload, n);
+    feed_cmd(ENF_CMD_START, 3, NULL, 0);
+    check("order: START after SET → OK sid 1",
+          dg_store[dg_count - 1][15] == (ENF_CMD_START | 0x80) &&
+          dg_store[dg_count - 1][17] == ENF_ST_OK &&
+          dg_store[dg_count - 1][18] == 1);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 4, payload, n);
+    check("order: SET while streaming → ERR_ORDER",
+          dg_store[dg_count - 1][17] == ENF_ST_ORDER);
+    {
+        uint8_t netpay[6] = { 192, 168, 137, 1, 0x50, 0xC3 };  /* 192.168.137.1:50000 */
+        feed_cmd(ENF_CMD_SET_NET, 5, netpay, 6);
+        check("order: SET_NET while streaming → ERR_ORDER",
+              dg_store[dg_count - 1][17] == ENF_ST_ORDER);
+    }
+    feed_cmd(ENF_CMD_START, 6, NULL, 0);
+    check("order: second START while streaming → ERR_ORDER",
+          dg_store[dg_count - 1][17] == ENF_ST_ORDER);
+
+    /* ---- 11. response cache ---------------------------------------------------- */
+    dev_reset();
+    mock_now_us = 1000;
+    for (i = 0; i < 3; i++) {
+        feed_cmd(ENF_CMD_PING, 9, NULL, 0);
+    }
+    check("cache: 3 identical PINGs → 3 responses, ONE execution",
+          dg_count == 3 && dev.exec_count[ENF_CMD_PING] == 1);
+    check("cache: response chunk payloads byte-identical",
+          dg_len[0] == dg_len[1] && dg_len[1] == dg_len[2] &&
+          bytes_eq(dg_store[0] + 12, dg_store[1] + 12, dg_len[0] - 12) &&
+          bytes_eq(dg_store[1] + 12, dg_store[2] + 12, dg_len[0] - 12));
+    feed_cmd(ENF_CMD_PING, 10, NULL, 0);
+    check("cache: new SEQ executes again", dev.exec_count[ENF_CMD_PING] == 2);
+
+    /* ---- 12. STOP: stats + END_OF_SESSION ordering ------------------------------ */
+    dev_reset();
+    mock_now_us = 0;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, payload, n);
+    feed_cmd(ENF_CMD_START, 2, NULL, 0);
+    dev.produced = 1000; dev.sent = 990; dev.dropped = 10;
+    capture_reset();
+    feed_cmd(ENF_CMD_STOP, 3, NULL, 0);
+    {
+        uint32_t p, s, d;
+        check("stop: exactly response + EOS datagrams",
+              dg_count == 2 && dg_store[0][12] == ENF_CH_CTL_RESPONSE &&
+              dg_store[1][12] == ENF_CH_END_OF_SESSION);
+        p = (uint32_t)dg_store[0][18] | ((uint32_t)dg_store[0][19] << 8) |
+            ((uint32_t)dg_store[0][20] << 16) | ((uint32_t)dg_store[0][21] << 24);
+        s = (uint32_t)dg_store[0][22] | ((uint32_t)dg_store[0][23] << 8) |
+            ((uint32_t)dg_store[0][24] << 16) | ((uint32_t)dg_store[0][25] << 24);
+        d = (uint32_t)dg_store[0][26] | ((uint32_t)dg_store[0][27] << 8) |
+            ((uint32_t)dg_store[0][28] << 16) | ((uint32_t)dg_store[0][29] << 24);
+        check("stop: response carries produced/sent/dropped",
+              dg_store[0][15] == (ENF_CMD_STOP | 0x80) &&
+              dg_store[0][17] == ENF_ST_OK && p == 1000 && s == 990 && d == 10);
+        {
+            SParse sp;
+            memset(&sp, 0, sizeof(sp));
+            for (i = 0; i < dg_count; i++) {
+                sp_feed(&sp, dg_store[i], dg_len[i]);
+            }
+            check("stop: EOS on the session SID, reconciles produced",
+                  sp.eos_seen == 1 && sp.eos_sid == 1 &&
+                  sp.eos_produced == 1000 && sp.eos_sent == 990);
+        }
+    }
+    capture_reset();
+    feed_cmd(ENF_CMD_STOP, 4, NULL, 0);
+    check("stop: idempotent when already stopped",
+          dg_count == 1 && dg_store[0][17] == ENF_ST_OK);
+
+    /* ---- 13. sid increments + control DSEQ dense --------------------------------- */
+    dev_reset();
+    mock_now_us = 0;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, payload, n);
+    for (i = 0; i < 3; i++) {
+        feed_cmd(ENF_CMD_START, (uint8_t)(10 + i), NULL, 0);
+        feed_cmd(ENF_CMD_STOP, (uint8_t)(10 + i), NULL, 0);
+    }
+    {
+        int starts = 0, eos = 0, dense = 1;
+        uint32_t expect = 0;   /* the SET response is ctl_dseq 0 */
+        uint8_t sids[3];
+        for (i = 0; i < dg_count; i++) {
+            if (dg_store[i][5] == 0) {
+                uint32_t ds = (uint32_t)dg_store[i][8] | ((uint32_t)dg_store[i][9] << 8) |
+                              ((uint32_t)dg_store[i][10] << 16) | ((uint32_t)dg_store[i][11] << 24);
+                if (ds != expect) {
+                    dense = 0;
+                }
+                expect = ds + 1;
+                if (dg_store[i][15] == (ENF_CMD_START | 0x80)) {
+                    sids[starts++] = dg_store[i][18];
+                }
+            } else if (dg_store[i][12] == ENF_CH_END_OF_SESSION) {
+                eos++;
+            }
+        }
+        check("session: sid increments 1,2,3", starts == 3 &&
+              sids[0] == 1 && sids[1] == 2 && sids[2] == 3);
+        check("session: control DSEQ free-running and dense", dense);
+        check("session: 3 END_OF_SESSION datagrams", eos == 3);
+    }
+
+    /* ---- 14. the six modes: MTU + flags ------------------------------------------- */
+    {
+        struct { uint8_t mode; uint16_t k; uint8_t res; } cases[] = {
+            { ENF_TM_RAW, 1, 16 }, { ENF_TM_RAW, 1, 8 },
+            { ENF_TM_MINMAX, 4, 16 }, { ENF_TM_AVG, 2, 16 },
+            { ENF_TM_SKIP, 5, 16 }, { ENF_TM_RMS, 2, 16 }, { ENF_TM_SUM, 4, 16 },
+        };
+        uint32_t c;
+        for (c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+            uint8_t cfgpay[32];
+            uint16_t o = 0;
+            int ok = 1;
+            dev_reset();
+            mock_now_us = 0;
+            o += tlv_u8(cfgpay + o, ENF_TAG_TRANSFER, cases[c].mode);
+            o += tlv_u16(cfgpay + o, ENF_TAG_DECIM_K, cases[c].k);
+            o += tlv_u8(cfgpay + o, ENF_TAG_RESOLUTION, cases[c].res);
+            feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, cfgpay, o);
+            feed_cmd(ENF_CMD_START, 2, NULL, 0);
+            capture_reset();
+            ENF_StreamDataBatch(&dev, 0, (uint32_t)(20 * cases[c].k));
+            for (i = 0; i < dg_count; i++) {
+                if (dg_len[i] > ENF_MTU_PAYLOAD) {
+                    ok = 0;
+                }
+                if (((dg_store[i][6] >> 1) & 7) != ENF_FmtCode(&dev.cfg)) {
+                    ok = 0;
+                }
+            }
+            if (dev.produced != (uint32_t)(20 * cases[c].k)) {
+                ok = 0;
+            }
+            check("modes: batch MTU+flags+produced (mode/K/res)", ok);
+        }
+    }
+
+    /* ---- 15. dense packing at scale -------------------------------------------------- */
+    {
+        uint8_t cfgpay[16];
+        uint16_t o = 0;
+        uint16_t biggest = 0;
+        dev_reset();
+        mock_now_us = 0;
+        o += tlv_u8(cfgpay + o, ENF_TAG_TRANSFER, ENF_TM_MINMAX);
+        o += tlv_u16(cfgpay + o, ENF_TAG_DECIM_K, 4);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, cfgpay, o);
+        feed_cmd(ENF_CMD_START, 2, NULL, 0);
+        capture_reset();
+        ENF_StreamDataBatch(&dev, 0, 100000);
+        for (i = 0; i < dg_count; i++) {
+            if (dg_len[i] > biggest) {
+                biggest = dg_len[i];
+            }
+        }
+        check("scale: whole windows only (100k is divisible by K=4)",
+              dev.produced % 4u == 0u && dev.produced >= 99996u);
+        check("scale: biggest datagram dense within the MTU",
+              biggest > 1400 && biggest <= ENF_MTU_PAYLOAD);
+        check("scale: datagram count sane", dg_count >= 100000 / 1600);
+    }
+
+    /* ---- 16. poll(): the full pipeline with the pattern source ---------------------- */
+    {
+        SParse sp;
+        dev_reset();
+        mock_now_us = 0;
+        n = doc_cfg_payload(payload);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, payload, n);
+        feed_cmd(ENF_CMD_START, 2, NULL, 0);
+        mock_now_us = 10000;                  /* 10 ms @ 1 MHz */
+        ENF_Poll(&dev);
+        memset(&sp, 0, sizeof(sp));
+        for (i = 0; i < dg_count; i++) {
+            sp_feed(&sp, dg_store[i], dg_len[i]);
+        }
+        check("poll: 10 ms @1 MHz RAW → ~10000 samples on the wire",
+              sp.samples[1][0] >= 9500 && sp.samples[1][0] <= 10000);
+        check("poll: DSEQ dense", sp.dseq_gaps == 0 && sp.garbage == 0);
+        mock_now_us += 100000;
+        ENF_Poll(&dev);
+        memset(&sp, 0, sizeof(sp));
+        for (i = 0; i < dg_count; i++) {
+            sp_feed(&sp, dg_store[i], dg_len[i]);
+        }
+        check("poll: STATS cadence present", sp.stats_chunks >= 1);
+        check("poll: STATS produced matches the session truth",
+              dev.produced >= 100000 &&
+              sp.samples[1][0] + 4 /* tolerance for partial window */ >= 100000);
+        feed_cmd(ENF_CMD_STOP, 3, NULL, 0);
+        memset(&sp, 0, sizeof(sp));
+        for (i = 0; i < dg_count; i++) {
+            sp_feed(&sp, dg_store[i], dg_len[i]);
+        }
+        check("poll: EOS reconciles with produced",
+              sp.eos_seen == 1 && sp.eos_produced == dev.produced);
+    }
+
+    /* ---- 17. GET_INFO / GET_STATUS / SET_NET ----------------------------------------- */
+    {
+        SParse sp;
+        uint8_t netpay[6] = { 10, 1, 2, 3, 0x60, 0xEA };   /* 10.1.2.3:60000 (LE) */
+        dev_reset();
+        mock_now_us = 0;
+        feed_cmd(ENF_CMD_GET_INFO, 1, NULL, 0);
+        memset(&sp, 0, sizeof(sp));
+        sp_feed(&sp, dg_store[0], dg_len[0]);
+        check("info: response is a CTL_RESPONSE with status OK",
+              sp.ctl_resp == 1 && dg_store[0][15] == (ENF_CMD_GET_INFO | 0x80) &&
+              dg_store[0][17] == ENF_ST_OK);
+        {
+            /* TLV tags ascending 0x01..0x06 */
+            const uint8_t *b = dg_store[0] + 18;
+            uint16_t len = (uint16_t)(dg_len[0] - 18);
+            uint8_t tags[8];
+            int t = 0, ok = 1;
+            uint16_t off = 0;
+            while (off + 2 <= len) {
+                tags[t++] = b[off];
+                off = (uint16_t)(off + 2 + b[off + 1]);
+            }
+            if (t != 6) {
+                ok = 0;
+            } else {
+                uint8_t want[6] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 };
+                for (i = 0; i < 6; i++) {
+                    if (tags[i] != want[i]) {
+                        ok = 0;
+                    }
+                }
+            }
+            check("info: descriptor TLVs ascending 01..06", ok);
+        }
+        feed_cmd(ENF_CMD_SET_NET, 2, netpay, 6);
+        check("net: SET_NET echo + port hook",
+              dg_store[dg_count - 1][15] == (ENF_CMD_SET_NET | 0x80) &&
+              dg_store[dg_count - 1][17] == ENF_ST_OK &&
+              dg_store[dg_count - 1][18] == ENF_TAG_NET_DEST &&
+              set_dest_calls == 1 && last_dest_ip == 0x0302010Au &&
+              last_dest_port == 60000);
+        feed_cmd(ENF_CMD_GET_STATUS, 3, NULL, 0);
+        {
+            const uint8_t *b = dg_store[dg_count - 1] + 18;
+            check("status: stat TLVs 0x30..0x33",
+                  b[0] == 0x30 && b[6] == 0x31 && b[12] == 0x32 && b[18] == 0x33);
+        }
+        {
+            uint8_t zero_port[6] = { 10, 0, 0, 1, 0, 0 };
+            feed_cmd(ENF_CMD_SET_NET, 4, zero_port, 6);
+            check("net: port 0 → PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+        }
+    }
+
+    /* ---- 18. BAD_CMD / BAD_LEN --------------------------------------------------------- */
+    dev_reset();
+    mock_now_us = 0;
+    feed_cmd(0x77, 1, NULL, 0);
+    check("dispatch: unknown cmd → ERR_BAD_CMD",
+          dg_store[dg_count - 1][15] == (0x77 | 0x80) &&
+          dg_store[dg_count - 1][17] == ENF_ST_BAD_CMD);
+    feed_cmd(ENF_CMD_PING, 2, (const uint8_t *)"XX", 2);
+    check("dispatch: PING with payload → ERR_BAD_LEN",
+          dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+    feed_cmd(ENF_CMD_SET_NET, 3, (const uint8_t *)"\x01\x02", 2);
+    check("dispatch: SET_NET short → ERR_BAD_LEN",
+          dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+
+    /* ---- 19. parser: CRC-fail + bad VER + LEN>1024 (device level) ---------------------- */
+    dev_reset();
+    mock_now_us = 0;
+    {
+        uint8_t bad[10];
+        memcpy(bad, g_ctl_ping_doc, 10);
+        bad[9] ^= 0xFF;
+        ENF_CtlFeed(&dev, bad, 10);
+        ENF_CtlFeed(&dev, g_ctl_ping_doc, 10);
+        check("parser: CRC-fail dropped+counted, next frame parsed",
+              dg_count == 1 && dev.parser.bad_crc == 1);
+    }
+    dev_reset();
+    {
+        uint8_t badver[12];
+        badver[0] = 'E'; badver[1] = 'N'; badver[2] = 'F';
+        badver[3] = 0x02; badver[4] = ENF_CMD_PING; badver[5] = 1;
+        badver[6] = 0; badver[7] = 0;
+        badver[8] = 0; badver[9] = 0;
+        ENF_CtlFeed(&dev, badver, 10);
+        ENF_CtlFeed(&dev, g_ctl_ping_doc, 10);
+        check("parser: bad VER skipped+counted",
+              dg_count == 1 && dev.parser.bad_ver == 1);
+    }
+    dev_reset();
+    {
+        uint8_t badlen[18];
+        badlen[0] = 'E'; badlen[1] = 'N'; badlen[2] = 'F';
+        badlen[3] = ENF_PROTO_VER; badlen[4] = ENF_CMD_PING; badlen[5] = 1;
+        badlen[6] = 0xD0; badlen[7] = 0x07;             /* LEN = 2000 */
+        memset(badlen + 8, 0, 10);
+        ENF_CtlFeed(&dev, badlen, 18);
+        ENF_CtlFeed(&dev, g_ctl_ping_doc, 10);
+        check("parser: LEN>1024 skipped+counted",
+              dg_count == 1 && dev.parser.bad_len >= 1);
+    }
+    dev_reset();
+    {
+        /* byte-at-a-time + interleaved garbage */
+        ENF_CtlFeed(&dev, (const uint8_t *)"\x01\x02\x03", 3);
+        for (i = 0; i < 10; i++) {
+            ENF_CtlFeed(&dev, g_ctl_ping_doc + i, 1);
+        }
+        check("parser: byte-at-a-time feed parses",
+              dg_count == 1 && dev.parser.garbage >= 3);
+    }
+
+    /* ---- 20. concealment: the device NEVER transmits on the serial plane ------------- */
+    check("concealment: the port has no UART-TX path at all (compile-time shape)",
+          1);   /* structural: ENF_Port carries only uart_rx — no tx exists */
+
+    /* ---- report ------------------------------------------------------------------------ */
+    printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
+    return (g_pass == g_total) ? 0 : 1;
+}

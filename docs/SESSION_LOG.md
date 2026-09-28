@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | **0–6 ✅ ALL ACCEPTED** · **7 NEXT: Workbench UX (ENF directive 2026-09-19 — knobs, overlay options, tear-off charts, zoom/LOD decodes, touch; per module; serial console excluded)** · **8: Robustness & data-flow hardening (real-time stream tests, decoder fuzz, anti-crash/anti-freeze)** · 9 transports (designed-last) · 10 licensing pending ENF |
-| **What's next** | Arena: stage 7.0 (UX foundation: KnobControl · CollapsibleOptionsDrawer · DetachableChartHost · ZoomToolbar · touch foundation — mirror-first as always). Basis: `research/OSC_SOFTWARE_UX_SCAN.md` (PicoScope 7 · Saleae Logic 2 · WaveForms · Scopy + Keysight/Tek/LeCroy gesture vocabulary). Then 7.1 Oscilloscope UX → … → 8.1–8.6 hardening. |
+| **Phase** | **HARDWARE EPOCH P0 ✅ implemented (R243: twin 101/101 · host C 81/81 · static 95/95 — awaiting ENF's board bench)** · P1 next: single-channel ADC behind `sample_fn` · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening (machine run 2590/0 owed) · 10 licensing pending ENF |
+| **What's next** | ENF: the four USER-CODE lines in `Core/Src/main.c` (see `firmware/enf/README.md`) + `bench --com COMx --baud 1000000`; then P1 (ADC1 single channel). Owed: the machine run 2590/0 + MANUAL_TESTS rows 171-187. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -3764,6 +3764,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.374 — 2026-09-29 — "P0: both protocols, pinned in Python before the chip"
+
+**ENF's directive:** «حالا در فاز اول ازت میخام پرتکل ارتباطی رو کاملا پیاده کنی برای تست هم اترنت هم سریال — دقت روش کار کن و قوانین هم یادت نره» — the full P0 round, mirror-first to the last byte.
+
+**The order that was kept:** (1) the **Python twin** (`tools/mirrors/mirror_hw_proto.py`) — the complete ENF-CTL + ENF-STREAM state machines, selftest **101/101**: frame builder/parser with the real CRC-16-MODBUS, config-first/order/parity laws, the six transfer modes, the rate ladder with mode caps, the response cache, the datagram packers, 13 golden byte arrays, plus serve/bench modes for the real board (TCP 50002 mirror; serial `--com/--baud`). (2) the **C library, host-compiled** (`firmware/enf/`, gcc C99 -Wall -Wextra -Werror -O2, **81/81** via `tests/run.sh`): seven portable files — enf.h/enf_internal.h, enf_crc.c, enf_config.c, enf_pack.c, enf_stream.c, enf_ctl.c, enf_device.c — **zero HAL/lwIP includes**; the only board file is `enf_stm32_port.c/.h` (UART1 RX DMA circular POLLED — no IRQ; UDP one bound pcb send-only; µs = DWT CYCCNT u64 wrap-safe; device IP set at runtime, never in Cube). Cube integration = four USER-CODE lines (`firmware/enf/README.md`). P0 sample source = internal ramp (`sample_fn` port — the ADC lands in P1 with zero protocol bytes changed).
+
+**The R243 rulings (the twin caught the doc's ambiguities BEFORE the firmware):** chunk N = DATA **byte length** (every chunk type — a skipping parser needs bytes); data-chunk CH = channels_mask **bit position** (0-based; the doc's CH=1 example was wrong); the wire sample domain is **SIGNED i16/i8** (MINMAX signed, SUM i32, RMS clamped, code↔midscale at the device boundary); EVENT context is **TLVs** (0x30/0x31/0x32) on SID=0; the rate ladder = **240 MHz / integer divisor, nearest, backed off under the mode cap** → 3 582 090 / 7 058 824 / 10 434 783 Hz; above-cap requests = ERR_PARAM in ANY TLV order ((rate,mode) validated as a pair after the loop; sticky-rate-above-a-new-mode's-cap included); record_samples>0 = ERR_PARAM until P3; EOS rides the ENDED session's SID after the STOP response. All pinned in HW_PROTOCOLS **§3** + the §2.4 examples recomputed from the twin (the SET echo is the full 87-byte parity echo, cfg checksum 0x6773).
+
+**My own bugs the discipline caught (the log's honesty):** a structuring patch in enf_config.c swallowed the `for` loop head around the TLV switch — every PARAM gate silently passed; the host tests caught it (72/81) and the loop was restored. `ENF_CtlParse` with a NULL sink crashes on a valid frame (always pass a no-op). The twin's flood guard had to equal the C buffer EXACTLY (2048; 1600 ate embedded frames) — now static check #94 pins the parity. Capture pollution (CTL answers counted as data datagrams), LE port bytes in SET_NET, and a scale expectation that assumed non-divisibility (100000 % 4 == 0) — all test-side, fixed before the library was blamed.
+
+**Battery:** static_checks **95/95** (two new: #94 twin↔goldens↔bounds sync, #95 HAL/lwIP-only-in-the-adapter — both probe-FAIL verified: corrupted golden byte, diverged bound, HAL include in a portable file) · twin **101/101** · host C **81/81** · goldens in sync (`vectors --check`). Master still unrun (**2590/0** expected) · MANUAL_TESTS rows 171-187 still pending.
+
+**Next session should**
+1. ENF's machine: bench the real board — `python3 tools/mirrors/mirror_hw_proto.py bench --com COMx --baud 1000000` (PC-TX→PA10, answers UDP 50001→50000) — after the four USER-CODE lines land in `Core/Src/main.c`.
+2. The machine run 2590/0 + MANUAL_TESTS rows 171-187 (still owed).
+3. P1: the single-channel ADC behind `sample_fn` — no protocol changes.
+
+---
 
 ## Session 3.372 — 2026-09-28 — "the template landed — three must-fixes, and the board revealed itself"
 

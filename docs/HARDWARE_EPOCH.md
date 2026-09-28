@@ -24,6 +24,13 @@ live in [`HW_PROTOCOLS.md`](HW_PROTOCOLS.md). The phased plan is §8.
 | 1 ADC, single channel | 3.6 MS/s | the P1 path |
 | ADC1+ADC2, HW dual **interleaved** (combined mode) | **7.2 MS/s** | the RM0433 combined mode — hardware-staggered, solid |
 | ADC3 added, hand-phased on a second timer | ~10.8 MS/s (experimental) | the H743 has NO triple-interleave combined mode; ADC3 must be phase-offset by software-tuned timer skew — needs calibration, treat as a stretch goal |
+
+**The exact rates (R243 ruling — the timer ladder):** rate =
+240 MHz / integer divisor, nearest, backed off under the mode cap:
+**3 582 090 Hz** (240/67) single, **7 058 824 Hz** (240/34) dual,
+**10 434 783 Hz** (240/23) tri-phased. 3 600 000 is NOT representable
+(240/3.6 = 66.67); the echo always reports the representable truth
+(HW_PROTOCOLS §3.6).
 | ~~"24 MS/s"~~ | — | **does not exist on this chip** — see the correction note below |
 
 **The correction (the honesty law, hardware edition):** ENF's estimate
@@ -283,12 +290,24 @@ existing device border (2.1–2.5, delivered and green):
 
 | Phase | Deliverable | Exit test |
 |---|---|---|
-| **P0 — protocols** | ENF-CTL + ENF-STREAM implemented both ends; device answers PING/GET_INFO; a test-pattern UDP stream; C# loopback harness + Python twins | the P0 card: IDN round-trip, 10⁶ test samples with exact byte parity, gap-counting on induced loss |
+| **P0 — protocols** ✅ **DONE (R243)** | ENF-CTL + ENF-STREAM implemented both ends; device answers PING/GET_INFO; a test-pattern UDP stream; C# loopback harness + Python twins | the P0 card: IDN round-trip, 10⁶ test samples with exact byte parity, gap-counting on induced loss — **twin 101/101, host C 81/81, static 95/95** |
 | **P1 — one channel** | ADC1, single channel, free-run at a moderate rate → RAW i16 stream → the scope window displays live | ENF sees a real signal from his own board on screen |
 | **P2 — the full front end** | rate/resolution ladders, dual interleave (7.2 MS/s), all four transfer modes, multi-channel, the complete settings panel | the P2 card: rate table verified, min-max never misses a 1-sample glitch |
 | **P3 — scope-proper** | on-device trigger (pre/post from the ring), record mode + `.enfcap` export | trigger stable at top rate; a 9 M-sample record opens in the app |
 | **P4 — outputs** | DAC AWG playback + digital out/PWM over the control link | AWG → scope loopback on the same board |
 | **P5 — logic analyzer** | fast digital input | the LA window on real edges |
+
+**P0 as-built (R243):** the library lives in `firmware/enf/` — fully
+portable C99 (zero HAL includes outside `enf_stm32_port.c`, enforced by
+static check #95); the HAL/lwIP adapter is exactly one file; Cube
+integration is four USER-CODE lines (`firmware/enf/README.md`). The P0
+sample source is an internal ramp generator (`fw_id "enf-hw 0.1.0-p0"`);
+the ADC lands in P1 behind the same `sample_fn` port — no protocol byte
+changes. The order is the law: the Python twin pinned every byte
+(101/101), then the host-compiled C library matched the goldens
+byte-for-byte (81/81) BEFORE the chip — mirror-first, real hardware
+next (`tools/mirrors/mirror_hw_proto.py bench --com COMx --baud 1000000`,
+PC-TX→PA10).
 
 ## 9. THE TEMPLATE CONTRACT (what ENF uploads, what gets enabled)
 

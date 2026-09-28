@@ -1,0 +1,410 @@
+/*
+ * enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and
+ * the dispatcher (response cache, execution, statuses, the config-first
+ * and order gates). The serial plane is RECEIVE-ONLY on the device: every
+ * answer rides ENF-STREAM (ENF_EmitCtlResponse).
+ *
+ * Same algorithm as the twin's CTLParser/Device — the host C tests prove
+ * frame-level byte parity.
+ */
+
+#include "enf_internal.h"
+
+/* ---- the parser --------------------------------------------------------- */
+
+static int find_sync(const uint8_t *buf, uint16_t len)
+{
+    uint16_t i;
+    for (i = 0; (uint16_t)(i + 3u) <= len; i++) {
+        if (buf[i] == 'E' && buf[i + 1] == 'N' && buf[i + 2] == 'F') {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Bounded append. The pending state of a HONEST stream never exceeds one
+ * incomplete frame (1034) plus one feed, so overflow only happens under a
+ * garbage flood — then the oldest bytes go first (saturating garbage
+ * counter); the hunt continues. */
+static void parser_append(ENF_CTLParser *p, const uint8_t *data, uint16_t len)
+{
+    uint32_t need = (uint32_t)p->len + len;
+    if (need > ENF_CTL_RX_BUF) {
+        uint32_t drop = need - ENF_CTL_RX_BUF;
+        if (drop > p->len) {
+            uint32_t skip = drop - p->len;
+            data += skip;
+            len = (uint16_t)(len - skip);
+            drop = p->len;
+        }
+        memmove(p->buf, p->buf + drop, (uint16_t)(p->len - drop));
+        p->len = (uint16_t)(p->len - drop);
+        p->garbage = (uint16_t)(p->garbage + drop);
+    }
+    memcpy(p->buf + p->len, data, len);
+    p->len = (uint16_t)(p->len + len);
+}
+
+void ENF_CtlParse(ENF_CTLParser *p, const uint8_t *data, uint16_t len,
+                  void (*on_frame)(ENF_Device *, uint8_t, uint8_t,
+                                   const uint8_t *, uint16_t),
+                  ENF_Device *ctx)
+{
+    parser_append(p, data, len);
+
+    while (1) {
+        int sync = find_sync(p->buf, p->len);
+        uint16_t ln, want, got;
+
+        if (sync < 0) {
+            /* keep the last 2 bytes (a possible partial sync) + count */
+            if (p->len > 2) {
+                p->garbage = (uint16_t)(p->garbage + (p->len - 2));
+                memmove(p->buf, p->buf + (p->len - 2), 2);
+                p->len = 2;
+            }
+            return;
+        }
+        if (sync > 0) {
+            p->garbage = (uint16_t)(p->garbage + sync);
+            memmove(p->buf, p->buf + sync, (uint16_t)(p->len - sync));
+            p->len = (uint16_t)(p->len - sync);
+        }
+        if (p->len < 8) {
+            return;                                          /* need VER..LEN */
+        }
+        ln = (uint16_t)((uint16_t)p->buf[6] | ((uint16_t)p->buf[7] << 8));
+        if (ln > ENF_MAX_PAYLOAD) {
+            p->bad_len++;
+            memmove(p->buf, p->buf + 1, (uint16_t)(p->len - 1));
+            p->len--;
+            continue;                       /* hunt from the next byte */
+        }
+        if (p->len < (uint16_t)(10 + ln)) {
+            return;                                          /* need the frame */
+        }
+        if (p->buf[3] != ENF_PROTO_VER) {
+            p->bad_ver++;
+            memmove(p->buf, p->buf + 1, (uint16_t)(p->len - 1));
+            p->len--;
+            continue;
+        }
+        got = ENF_Crc16(p->buf + 3, (size_t)(5 + ln));
+        want = (uint16_t)((uint16_t)p->buf[8 + ln] | ((uint16_t)p->buf[9 + ln] << 8));
+        if (got != want) {
+            p->bad_crc++;
+            memmove(p->buf, p->buf + 1, (uint16_t)(p->len - 1));
+            p->len--;
+            continue;
+        }
+        on_frame(ctx, p->buf[4], p->buf[5], p->buf + 8, ln);
+        memmove(p->buf, p->buf + (uint16_t)(10 + ln),
+                (uint16_t)(p->len - (10 + ln)));
+        p->len = (uint16_t)(p->len - (10 + ln));
+    }
+}
+
+/* ---- helpers ------------------------------------------------------------- */
+
+static uint16_t wr16b(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)(v >> 8);
+    return 2;
+}
+
+static uint16_t wr32b(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu);
+    p[3] = (uint8_t)((v >> 24) & 0xFFu);
+    return 4;
+}
+
+static uint16_t stats_body(ENF_Device *dev, uint8_t *out)
+{
+    uint16_t o = 0;
+    o = (uint16_t)(o + wr32b(out + o, dev->produced));
+    o = (uint16_t)(o + wr32b(out + o, dev->sent));
+    o = (uint16_t)(o + wr32b(out + o, dev->dropped));
+    return o;
+}
+
+/* ---- execution (mirrors the twin's _execute) ---------------------------- */
+
+static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
+                           const uint8_t *payload, uint16_t len)
+{
+    uint8_t *b = dev->resp_body;
+    uint16_t o = 0;
+    uint8_t st = ENF_ST_OK;
+
+    (void)seq;
+    dev->exec_count[cmd]++;
+
+    switch (cmd) {
+    case ENF_CMD_PING: {
+        uint16_t i;
+        if (len != 0) {
+            return ENF_ST_BAD_LEN;
+        }
+        o = (uint16_t)(o + wr32b(b + o,
+                (uint32_t)(dev->port->now_us(dev->port->ctx) / 1000ull)));
+        for (i = 0; dev->fw_version[i] && i < ENF_FW_LEN && o < ENF_RESP_BUF;
+             i++) {
+            b[o++] = (uint8_t)dev->fw_version[i];
+        }
+        break;
+    }
+
+    case ENF_CMD_GET_INFO: {
+        uint8_t v[16];
+        const char *board = "STM32H743IIT6";
+        uint16_t i;
+        if (len != 0) {
+            return ENF_ST_BAD_LEN;
+        }
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_BOARD_ID,
+                                   (const uint8_t *)board, 13));
+        for (i = 0; dev->fw_version[i] && i < ENF_FW_LEN; i++) {
+            v[i] = (uint8_t)dev->fw_version[i];
+        }
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_FW_VERSION,
+                                   v, (uint8_t)i));
+        v[0] = ENF_ADC_COUNT;
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_ADC_COUNT, v, 1));
+        wr32b(v, ENF_HW_CAPS);
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_HW_CAPS, v, 4));
+        wr32b(v, ENF_SDRAM_BYTES);
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_SDRAM_BYTES, v, 4));
+        v[0] = (uint8_t)(dev->dest_ip & 0xFFu);
+        v[1] = (uint8_t)((dev->dest_ip >> 8) & 0xFFu);
+        v[2] = (uint8_t)((dev->dest_ip >> 16) & 0xFFu);
+        v[3] = (uint8_t)((dev->dest_ip >> 24) & 0xFFu);
+        wr16b(v + 4, dev->dest_port);
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_NET_DEST, v, 6));
+        break;
+    }
+
+    case ENF_CMD_GET_STATUS: {
+        uint8_t v[4];
+        uint32_t mbps_x10 = dev->gp_bytes / 12500u;   /* window bytes ×10/125000 */
+        if (len != 0) {
+            return ENF_ST_BAD_LEN;
+        }
+        if (mbps_x10 > 255u) {
+            mbps_x10 = 255u;
+        }
+        wr32b(v, dev->produced);
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_PRODUCED, v, 4));
+        wr32b(v, dev->sent);
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_SENT, v, 4));
+        wr32b(v, dev->dropped);
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_DROPPED, v, 4));
+        v[0] = (uint8_t)mbps_x10;
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_MBPS, v, 1));
+        break;
+    }
+
+    case ENF_CMD_GET_CONFIG: {
+        uint16_t ck;
+        if (len != 0) {
+            return ENF_ST_BAD_LEN;
+        }
+        ck = ENF_ConfigChecksum(&dev->cfg);
+        dev->echo_len = ENF_ConfigEcho(&dev->cfg, dev->echo, ENF_ECHO_BUF);
+        if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + wr16b(b + o, ck));
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_SET_ACQ_CONFIG: {
+        uint8_t apply_st;
+        uint16_t ck;
+        if (dev->streaming) {
+            return ENF_ST_ORDER;
+        }
+        apply_st = ENF_ConfigApply(&dev->cfg, payload, len);
+        if (apply_st != ENF_ST_OK) {
+            return apply_st;
+        }
+        dev->has_config = 1;
+        ck = ENF_ConfigChecksum(&dev->cfg);
+        dev->echo_len = ENF_ConfigEcho(&dev->cfg, dev->echo, ENF_ECHO_BUF);
+        if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + wr16b(b + o, ck));
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_START: {
+        if (len != 0) {
+            return ENF_ST_BAD_LEN;
+        }
+        if (!dev->has_config) {
+            return ENF_ST_ORDER;                 /* the config-first law */
+        }
+        if (dev->streaming) {
+            return ENF_ST_ORDER;
+        }
+        dev->streaming = 1;
+        dev->sid = (dev->sid < 255) ? (uint8_t)(dev->sid + 1) : 1;
+        dev->ses_dseq = 0;
+        dev->produced = dev->sent = dev->dropped = 0;
+        dev->dma_overruns = 0;
+        dev->overflow_evented = 0;
+        dev->t0_us = dev->port->now_us(dev->port->ctx);
+        dev->last_stats_us = dev->t0_us;
+        b[o++] = dev->sid;
+        break;
+    }
+
+    case ENF_CMD_STOP: {
+        if (len != 0) {
+            return ENF_ST_BAD_LEN;
+        }
+        if (dev->streaming) {
+            dev->streaming = 0;
+            dev->eos_pending = 1;                /* emitted after the response */
+        }
+        /* idempotent: already-stopped reports the last session's finals */
+        o = stats_body(dev, b);
+        break;
+    }
+
+    case ENF_CMD_SET_TRIGGER: {
+        ENF_TlvEntry e[8];
+        int n, i;
+        if (dev->streaming) {
+            return ENF_ST_ORDER;
+        }
+        n = len ? ENF_TlvParse(payload, len, e, 8) : 0;
+        if (len && n == 0) {
+            return ENF_ST_BAD_LEN;
+        }
+        for (i = 0; i < n; i++) {
+            switch (e[i].tag) {
+            case ENF_TAG_PRE_TRIG:
+                if (e[i].len != 4) return ENF_ST_PARAM;
+                dev->cfg.pre_trig = (uint32_t)e[i].val[0] |
+                    ((uint32_t)e[i].val[1] << 8) | ((uint32_t)e[i].val[2] << 16) |
+                    ((uint32_t)e[i].val[3] << 24);
+                break;
+            case ENF_TAG_POST_TRIG:
+                if (e[i].len != 4) return ENF_ST_PARAM;
+                dev->cfg.post_trig = (uint32_t)e[i].val[0] |
+                    ((uint32_t)e[i].val[1] << 8) | ((uint32_t)e[i].val[2] << 16) |
+                    ((uint32_t)e[i].val[3] << 24);
+                break;
+            case ENF_TAG_TRIG_LEVEL:
+                if (e[i].len != 2) return ENF_ST_PARAM;
+                dev->cfg.trig_level = (int16_t)((uint16_t)e[i].val[0] |
+                                                ((uint16_t)e[i].val[1] << 8));
+                break;
+            case ENF_TAG_TRIG_SLOPE:
+                if (e[i].len != 1) return ENF_ST_PARAM;
+                dev->cfg.trig_slope = e[i].val[0];
+                if (dev->cfg.trig_slope > 2) return ENF_ST_PARAM;
+                break;
+            default:
+                break;                            /* unknown tags skipped */
+            }
+        }
+        {
+            uint8_t v[4];
+            wr32b(v, dev->cfg.pre_trig);
+            o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_PRE_TRIG, v, 4));
+            wr32b(v, dev->cfg.post_trig);
+            o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_POST_TRIG, v, 4));
+            wr16b(v, (uint16_t)dev->cfg.trig_level);
+            o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_TRIG_LEVEL, v, 2));
+            v[0] = dev->cfg.trig_slope;
+            o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_TRIG_SLOPE, v, 1));
+        }
+        break;
+    }
+
+    case ENF_CMD_SET_NET: {
+        uint32_t ip;
+        uint16_t port;
+        if (dev->streaming) {
+            return ENF_ST_ORDER;
+        }
+        if (len != 6) {
+            return ENF_ST_BAD_LEN;
+        }
+        ip = (uint32_t)payload[0] | ((uint32_t)payload[1] << 8) |
+             ((uint32_t)payload[2] << 16) | ((uint32_t)payload[3] << 24);
+        port = (uint16_t)((uint16_t)payload[4] | ((uint16_t)payload[5] << 8));
+        if (port == 0) {
+            return ENF_ST_PARAM;
+        }
+        dev->dest_ip = ip;
+        dev->dest_port = port;
+        if (dev->port->set_dest) {
+            dev->port->set_dest(dev->port->ctx, ip, port);
+        }
+        {
+            uint8_t v[6];
+            v[0] = payload[0]; v[1] = payload[1]; v[2] = payload[2];
+            v[3] = payload[3];
+            wr16b(v + 4, port);
+            o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_NET_DEST, v, 6));
+        }
+        break;
+    }
+
+    default:
+        st = ENF_ST_BAD_CMD;
+        break;
+    }
+
+    dev->resp_body_len = o;
+    return st;
+}
+
+/* ---- dispatch: cache + emit + post-response ordering -------------------- */
+
+void ENF_CtlDispatch(ENF_Device *dev, uint8_t cmd, uint8_t seq,
+                     const uint8_t *payload, uint16_t len)
+{
+    uint8_t status;
+
+    if (dev->cache_valid && dev->cache_cmd == cmd && dev->cache_seq == seq) {
+        /* same (CMD,SEQ): re-send the cached answer, NEVER re-execute */
+        (void)ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
+        return;
+    }
+
+    status = enf_execute(dev, cmd, seq, payload, len);
+
+    if ((uint32_t)3 + dev->resp_body_len > ENF_CACHE_BUF) {
+        return;                                   /* cannot happen in v1 */
+    }
+    dev->cache_buf[0] = (uint8_t)(cmd | 0x80u);   /* resp_cmd ruling */
+    dev->cache_buf[1] = seq;
+    dev->cache_buf[2] = status;
+    memcpy(dev->cache_buf + 3, dev->resp_body, dev->resp_body_len);
+    dev->cache_len = (uint16_t)(3 + dev->resp_body_len);
+    dev->cache_valid = 1;
+    dev->cache_cmd = cmd;
+    dev->cache_seq = seq;
+
+    (void)ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
+
+    /* post-response ordering: the STOP response reaches the host first,
+     * then the END_OF_SESSION housekeeping on the ended session's SID */
+    if (cmd == ENF_CMD_STOP && dev->eos_pending) {
+        dev->eos_pending = 0;
+        (void)ENF_EmitEndOfSession(dev);
+    }
+}

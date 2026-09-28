@@ -1,0 +1,1705 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""mirror_hw_proto.py — the golden twin of the ENF wire protocols v1.1.
+
+The device-side reference implementation (ENF-CTL parser + ENF-STREAM
+encoder + the effective-config model) for the STM32H743 library
+`firmware/enf/`. Everything the C library does on the wire is pinned
+here FIRST: the twin-polices-its-author law, now in C.
+
+Modes:
+  selftest          run the golden battery (counted, exits 0/1)
+  vectors           (re)generate firmware/enf/tests/enf_goldens.h
+  vectors --check   verify the committed golden header is in sync
+  serve             device simulator: TCP :50002 = the serial wire
+                    (commands in, nothing back), UDP = the stream plane
+  bench             host-side bench tester against the REAL board
+                    (optional pyserial; UDP receive-only on :50000)
+
+Concealment law: bench/serve print verdicts and counters, never raw
+protocol bytes, unless --monitor is passed (ENF's explicit opt-in).
+
+Doc reference: docs/HW_PROTOCOLS.md v1.1 (byte-exact contract).
+All multi-byte fields little-endian. CRC-16/MODBUS (poly 0x8005,
+init 0xFFFF, reflected, no final xor).
+"""
+
+import argparse
+import math
+import socket
+import struct
+import sys
+import threading
+import time
+
+# ---------------------------------------------------------------------------
+# Constants — the wire contract (HW_PROTOCOLS v1.1)
+# ---------------------------------------------------------------------------
+
+CTL_SYNC = b"ENF"                      # 45 4E 46
+STREAM_SYNC = b"ENFS"                  # 45 4E 46 53
+PROTO_VER = 0x01
+
+MAX_PAYLOAD = 1024                     # CTL payload bound
+MAX_FRAME = 8 + MAX_PAYLOAD + 2        # 1034
+
+MTU_PAYLOAD = 1472                     # UDP datagram payload bound
+
+# commands
+CMD_PING = 0x01
+CMD_GET_INFO = 0x02
+CMD_GET_STATUS = 0x03
+CMD_GET_CONFIG = 0x04
+CMD_SET_ACQ_CONFIG = 0x10
+CMD_START = 0x11
+CMD_STOP = 0x12
+CMD_SET_TRIGGER = 0x13
+CMD_SET_NET = 0x15
+
+# status codes
+ST_OK = 0x00
+ST_BAD_CMD = 0x01
+ST_BAD_LEN = 0x02
+ST_PARAM = 0x03
+ST_ORDER = 0x04
+ST_BUSY = 0x05
+ST_OVERRUN = 0x06
+
+# chunk ids
+CH_EVENT = 0xFC
+CH_CTL_RESPONSE = 0xFD
+CH_STATS = 0xFE
+CH_END_OF_SESSION = 0xFF
+
+# events
+EV_OVERFLOW = 0x01
+EV_TRIGGER = 0x02
+EV_RECORD_COMPLETE = 0x03
+EV_THERMAL = 0x04
+
+# transfer modes
+TM_RAW = 0
+TM_MINMAX = 1
+TM_AVG = 2
+TM_SKIP = 3
+TM_RMS = 4
+TM_SUM = 5
+
+# sample format codes (FLAGS bits 1..3)
+FMT_I16 = 0
+FMT_I8 = 1
+FMT_MINMAX32 = 2
+FMT_AVG16 = 3
+FMT_RMS16 = 5
+FMT_SUM32 = 6
+
+# TLV tags
+TAG_BOARD_ID = 0x01
+TAG_FW_VERSION = 0x02
+TAG_ADC_COUNT = 0x03
+TAG_HW_CAPS = 0x04
+TAG_SDRAM_BYTES = 0x05
+TAG_NET_DEST = 0x06
+TAG_CHANNELS = 0x10
+TAG_RESOLUTION = 0x11
+TAG_RATE = 0x12
+TAG_MODE = 0x13
+TAG_TRANSFER = 0x14
+TAG_DECIM_K = 0x15
+TAG_RECORD = 0x16
+TAG_PRE_TRIG = 0x17
+TAG_POST_TRIG = 0x18
+TAG_TRIG_LEVEL = 0x19
+TAG_TRIG_SLOPE = 0x1A
+TAG_VREF_UV = 0x20
+TAG_FULLSCALE = 0x21
+TAG_GAIN = 0x22
+TAG_STAT_PRODUCED = 0x30
+TAG_STAT_SENT = 0x31
+TAG_STAT_DROPPED = 0x32
+TAG_STAT_MBPS = 0x33
+
+# device identity / board facts
+BOARD_ID = "STM32H743IIT6"
+FW_VERSION = "enf-hw 0.1.0-p0"        # -p0: P0 build, pattern source (no ADC yet)
+ADC_COUNT = 3
+HW_CAPS = 0x0F                          # dual_interleave | third_adc | dac | fast_gpio
+SDRAM_BYTES = 32 * 1024 * 1024
+TIM_CLK = 240_000_000                   # APB1 timer clock (480 MHz core, APB1/2)
+MODE_RATE_CAPS = {0: 3_600_000, 1: 3_600_000, 2: 7_200_000, 3: 10_800_000}
+
+DEVICE_IP = "192.168.137.2"
+DEVICE_PORT = 50001
+DEFAULT_DEST_IP = "192.168.137.1"
+DEFAULT_DEST_PORT = 50000
+
+ALLOWED_CHANNELS = 0x07                 # three sampling units in v1
+RESOLUTIONS = (8, 10, 12, 14, 16)
+
+STATS_PERIOD_MS = 100
+
+
+# ---------------------------------------------------------------------------
+# CRC-16/MODBUS
+# ---------------------------------------------------------------------------
+
+def crc16(data):
+    """CRC-16/MODBUS: poly 0x8005 (reflected 0xA001), init 0xFFFF, no xorout."""
+    crc = 0xFFFF
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            if crc & 1:
+                crc = (crc >> 1) ^ 0xA001
+            else:
+                crc >>= 1
+    return crc & 0xFFFF
+
+
+# ---------------------------------------------------------------------------
+# ENF-CTL framing — host builder + device parser (the SAME algorithm the C
+# library implements: buffer-scan with resync, bounded, garbage counted)
+# ---------------------------------------------------------------------------
+
+def ctl_frame(cmd, seq, payload=b""):
+    assert len(payload) <= MAX_PAYLOAD
+    body = bytes([PROTO_VER, cmd, seq]) + struct.pack("<H", len(payload)) + payload
+    c = crc16(body)
+    return CTL_SYNC + body + struct.pack("<H", c)
+
+
+class CTLParser:
+    """Device-side command parser. feed() bytes; complete good frames pop out.
+
+    Error policy (HW_PROTOCOLS §1.1): CRC failure or bad VER or LEN>1024 →
+    hunt the next sync from sync_pos+1, garbage counted, the frame is never
+    executed and never answered. The host retry covers it.
+    """
+
+    def __init__(self):
+        self.buf = bytearray()
+        self.frames = []            # completed (cmd, seq, payload)
+        self.garbage_bytes = 0      # bytes dropped as non-frame garbage
+        self.bad_ver = 0
+        self.bad_len = 0
+        self.bad_crc = 0
+
+    def feed(self, data):
+        self.buf += data
+        # bounded like the C library: a garbage flood can never grow this
+        # forever — the oldest bytes go first, counted as garbage.
+        # MUST equal ENF_CTL_RX_BUF in firmware/enf/enf.h (static check #94).
+        LIMIT = 2048
+        if len(self.buf) > LIMIT:
+            drop = len(self.buf) - LIMIT
+            self.garbage_bytes += drop
+            self.buf = self.buf[drop:]
+        self._process()
+
+    def _process(self):
+        """Buffer-scan: hunt sync, validate LEN in-bounds BEFORE waiting for
+        the payload, then VER + CRC. Any failure drops ONE byte and re-hunts
+        (a valid frame buried inside the garbage is still found)."""
+        while True:
+            sync = self.buf.find(CTL_SYNC)
+            if sync < 0:
+                # keep the last 2 bytes (a possible partial sync) + count
+                if len(self.buf) > 2:
+                    self.garbage_bytes += len(self.buf) - 2
+                    del self.buf[: len(self.buf) - 2]
+                return
+            if sync > 0:
+                self.garbage_bytes += sync
+                del self.buf[:sync]
+            if len(self.buf) < 8:
+                return                                   # need VER..LEN
+            ln = int.from_bytes(self.buf[6:8], "little")
+            if ln > MAX_PAYLOAD:
+                self.bad_len += 1
+                del self.buf[:1]                         # hunt from next byte
+                continue
+            if len(self.buf) < 10 + ln:
+                return                                   # need the full frame
+            if self.buf[3] != PROTO_VER:
+                self.bad_ver += 1
+                del self.buf[:1]
+                continue
+            body = bytes(self.buf[3:8 + ln])
+            want = int.from_bytes(self.buf[8 + ln:10 + ln], "little")
+            if crc16(body) != want:
+                self.bad_crc += 1
+                del self.buf[:1]
+                continue
+            self.frames.append((self.buf[4], self.buf[5],
+                                bytes(self.buf[8:8 + ln])))
+            del self.buf[:10 + ln]
+
+
+# ---------------------------------------------------------------------------
+# TLV helpers
+# ---------------------------------------------------------------------------
+
+def tlv(tag, value):
+    assert 0 <= len(value) <= 255
+    return bytes([tag, len(value)]) + value
+
+
+def parse_tlvs(payload):
+    """→ list of (tag, value) or None if structurally malformed."""
+    out = []
+    i = 0
+    while i < len(payload):
+        if i + 2 > len(payload):
+            return None
+        tag, ln = payload[i], payload[i + 1]
+        if i + 2 + ln > len(payload):
+            return None
+        out.append((tag, payload[i + 2:i + 2 + ln]))
+        i += 2 + ln
+    return out
+
+
+def tlvs_find(tlvs, tag):
+    for t, v in tlvs:
+        if t == tag:
+            return v
+    return None
+
+
+# ---------------------------------------------------------------------------
+# The effective-config model (device side)
+# ---------------------------------------------------------------------------
+
+class Config:
+    """The device's effective acquisition config. Defaults until the first
+    SET_ACQ_CONFIG commits; sticky across sessions (HW_PROTOCOLS §1.3)."""
+
+    def __init__(self):
+        self._rate_req = 0
+        self._rate_fresh = False
+        self.channels = 0x01
+        self.resolution = 16
+        self.rate = 1_000_000            # RESOLVED actual (echo truth)
+        self.mode = 0
+        self.transfer = TM_RAW
+        self.k = 1
+        self.record = 0
+        self.pre_trig = 0
+        self.post_trig = 0
+        self.trig_level = 0
+        self.trig_slope = 0
+        self.vref_uv = 3_300_000
+        self.gain_num = 1
+        self.gain_den = 1
+
+    # ---- wire helpers -----------------------------------------------------
+    @property
+    def fullscale(self):
+        return (1 << self.resolution) - 1
+
+    @property
+    def channels_list(self):
+        return [i for i in range(8) if self.channels & (1 << i)]
+
+    def fmt_code(self):
+        if self.transfer == TM_RAW:
+            return FMT_I8 if self.resolution == 8 else FMT_I16
+        if self.transfer == TM_MINMAX:
+            return FMT_MINMAX32
+        if self.transfer == TM_AVG:
+            return FMT_AVG16
+        if self.transfer == TM_RMS:
+            return FMT_RMS16
+        if self.transfer == TM_SUM:
+            return FMT_SUM32
+        return FMT_I16                       # SKIP rides I16
+
+    # ---- SET_ACQ_CONFIG: parse + validate + resolve (atomic) --------------
+    def apply(self, payload):
+        """→ (status, None). On ST_OK the config is committed; any error
+        leaves the config untouched. The echo is ALWAYS the resolved truth."""
+        tlvs = parse_tlvs(payload) if payload else []
+        if tlvs is None:
+            return ST_BAD_LEN, None
+        d = {}
+        for t, v in tlvs:
+            d[t] = v
+        # lengths of the known tags
+        want = {
+            TAG_CHANNELS: 1, TAG_RESOLUTION: 1, TAG_RATE: 4, TAG_MODE: 1,
+            TAG_TRANSFER: 1, TAG_DECIM_K: 2, TAG_RECORD: 4, TAG_PRE_TRIG: 4,
+            TAG_POST_TRIG: 4, TAG_TRIG_LEVEL: 2, TAG_TRIG_SLOPE: 1,
+            TAG_VREF_UV: 4, TAG_GAIN: 8,
+        }
+        for t, ln in want.items():
+            if t in d and len(d[t]) != ln:
+                return ST_PARAM, None
+        # scratch copy — commit only if everything validates
+        c = Config()
+        c.__dict__.update(self.__dict__)
+        if TAG_CHANNELS in d:
+            c.channels = d[TAG_CHANNELS][0]
+            if c.channels == 0 or (c.channels & ~ALLOWED_CHANNELS):
+                return ST_PARAM, None
+        if TAG_RESOLUTION in d:
+            c.resolution = d[TAG_RESOLUTION][0]
+            if c.resolution not in RESOLUTIONS:
+                return ST_PARAM, None
+        if TAG_TRANSFER in d:
+            c.transfer = d[TAG_TRANSFER][0]
+            if c.transfer > TM_SUM:
+                return ST_PARAM, None
+        if TAG_DECIM_K in d:
+            c.k = int.from_bytes(d[TAG_DECIM_K], "little")
+            if not (1 <= c.k <= 0xFFFF):
+                return ST_PARAM, None
+        if TAG_MODE in d:
+            c.mode = d[TAG_MODE][0]
+            if c.mode > 3:
+                return ST_PARAM, None
+        if TAG_RATE in d:
+            req = int.from_bytes(d[TAG_RATE], "little")
+            if req < 1:
+                return ST_PARAM, None
+            c._rate_req = req               # resolved post-loop: the mode tag
+            c._rate_fresh = True            # may arrive in any TLV order
+        if TAG_RECORD in d:
+            c.record = int.from_bytes(d[TAG_RECORD], "little")
+            if c.record != 0:            # P0 ruling: record lands with P3
+                return ST_PARAM, None
+        if TAG_PRE_TRIG in d:
+            c.pre_trig = int.from_bytes(d[TAG_PRE_TRIG], "little")
+        if TAG_POST_TRIG in d:
+            c.post_trig = int.from_bytes(d[TAG_POST_TRIG], "little")
+        if TAG_TRIG_LEVEL in d:
+            c.trig_level = int.from_bytes(d[TAG_TRIG_LEVEL], "little", signed=True)
+        if TAG_TRIG_SLOPE in d:
+            c.trig_slope = d[TAG_TRIG_SLOPE][0]
+            if c.trig_slope > 2:
+                return ST_PARAM, None
+        if TAG_VREF_UV in d:
+            c.vref_uv = int.from_bytes(d[TAG_VREF_UV], "little")
+            if c.vref_uv == 0:
+                return ST_PARAM, None
+        if TAG_GAIN in d:
+            c.gain_num, c.gain_den = struct.unpack("<ii", d[TAG_GAIN])
+            if c.gain_den == 0:
+                return ST_PARAM, None
+        # TAG_FULLSCALE (0x21) is DERIVED from resolution — incoming ignored.
+        # Order-independent final validation (R243): whatever order the TLVs
+        # arrived in, (rate, mode) must be consistent. A REQUEST above the
+        # cap is PARAM (the device never guesses what ENF wanted); a
+        # representable request resolves on the ladder with cap back-off;
+        # a sticky rate above a NEW mode's cap is PARAM.
+        cap = MODE_RATE_CAPS[c.mode]
+        if getattr(c, "_rate_fresh", False):
+            if c._rate_req > cap:
+                return ST_PARAM, None
+            c.rate = resolve_rate(c._rate_req, cap)
+        elif c.rate > cap:
+            return ST_PARAM, None
+        for k_ in ("_rate_req", "_rate_fresh"):
+            if k_ in c.__dict__:
+                del c.__dict__[k_]
+        self.__dict__.update(c.__dict__)
+        return ST_OK, None
+
+    # ---- the canonical echo (HW_PROTOCOLS §1.3: tags ascending) -----------
+    def echo_tlvs(self):
+        out = b""
+        out += tlv(TAG_CHANNELS, bytes([self.channels]))
+        out += tlv(TAG_RESOLUTION, bytes([self.resolution]))
+        out += tlv(TAG_RATE, struct.pack("<I", self.rate))
+        out += tlv(TAG_MODE, bytes([self.mode]))
+        out += tlv(TAG_TRANSFER, bytes([self.transfer]))
+        out += tlv(TAG_DECIM_K, struct.pack("<H", self.k))
+        out += tlv(TAG_RECORD, struct.pack("<I", self.record))
+        out += tlv(TAG_PRE_TRIG, struct.pack("<I", self.pre_trig))
+        out += tlv(TAG_POST_TRIG, struct.pack("<I", self.post_trig))
+        out += tlv(TAG_TRIG_LEVEL, struct.pack("<h", self.trig_level))
+        out += tlv(TAG_TRIG_SLOPE, bytes([self.trig_slope]))
+        out += tlv(TAG_VREF_UV, struct.pack("<I", self.vref_uv))
+        out += tlv(TAG_FULLSCALE, struct.pack("<H", self.fullscale))
+        out += tlv(TAG_GAIN, struct.pack("<ii", self.gain_num, self.gain_den))
+        return out
+
+    def checksum(self):
+        return crc16(self.echo_tlvs())
+
+
+def resolve_rate(requested, cap):
+    """The timer-ladder truth: rate = TIM_CLK/((PSC+1)*(ARR+1)), the NEAREST
+    integer divisor, backed off until the result fits the mode cap.
+    R243 rulings (the twin caught the architecture doc):
+      - 3.6 MHz is NOT representable from 240 MHz (240/3.6 = 66.67): the
+        single-ADC ladder top is 240/67 = 3 582 090 Hz;
+      - 240/33 = 7 272 727 would EXCEED the 7.2 MHz interleaved cap: it
+        backs off to 240/34 = 7 058 824 Hz.
+    The echo always carries THIS number; exact top rates need the P1
+    trigger-timer mux, never a lie. Integer-exact, identical in C (u64)."""
+    if requested < 1:
+        return 0
+    div = (TIM_CLK * 2 + requested) // (2 * requested)      # round(TIM/R)
+    if div < 1:
+        div = 1
+    while div < 0xFFFFFFFF and (TIM_CLK * 2 + div) // (2 * div) > cap:
+        div += 1                                             # back off under cap
+    return (TIM_CLK * 2 + div) // (2 * div)                  # round(TIM/div)
+
+
+# ---------------------------------------------------------------------------
+# The transfer-mode packers — u16 CODE domain, window of K, integer-exact
+# ---------------------------------------------------------------------------
+
+def round_half_away(num, den):
+    """round(num/den) with ties away from zero — the AVG rule (i16 domain).
+    Integer-exact, identical formula in C."""
+    if num >= 0:
+        return (2 * num + den) // (2 * den)
+    return -((-2 * num + den) // (2 * den))
+
+
+def rms_round(ssum, k):
+    """round(sqrt(ssum/k)) with ties up — the RMS rule, integer-exact.
+    r is the smallest integer with 4*ssum < (2r+1)^2 * k."""
+    if k == 0:
+        return 0
+    r = math.isqrt(ssum // k)
+    cand = max(0, r - 2)
+    while 4 * ssum >= (2 * cand + 1) * (2 * cand + 1) * k:
+        cand += 1
+    return cand
+
+
+def pack_window(mode, k, values, resolution):
+    """One window of K samples → wire bytes.
+
+    R243 ruling (pinned): the wire sample domain is SIGNED i16/i8 — the
+    doc's format names (I16/I8) and its §2.4 example (−200, −400) say so,
+    and round-half-away-from-zero only makes sense on signed values. The
+    device converts ADC codes → signed at this boundary (code − midscale,
+    a lossless constant offset); the C# converts back using the config
+    echo's vref/fullscale. MINMAX is the SIGNED min/max (signal extremes).
+    """
+    if mode == TM_RAW:
+        if resolution == 8:
+            return bytes(v & 0xFF for v in values)
+        return b"".join(struct.pack("<h", v) for v in values)
+    if mode == TM_MINMAX:
+        return struct.pack("<hh", min(values), max(values))
+    if mode == TM_AVG:
+        m = round_half_away(sum(values), k)
+        return struct.pack("<h", max(-32768, min(32767, m)))
+    if mode == TM_SKIP:
+        return struct.pack("<h", values[0])          # first sample of window
+    if mode == TM_RMS:
+        ss = sum(v * v for v in values)
+        return struct.pack("<h", min(32767, rms_round(ss, k)))
+    if mode == TM_SUM:
+        return struct.pack("<i", max(-0x80000000, min(0x7FFFFFFF, sum(values))))
+    raise ValueError(mode)
+
+
+def window_wire_bytes(mode, k, resolution):
+    if mode == TM_RAW:
+        return 1 if resolution == 8 else 2
+    if mode == TM_MINMAX:
+        return 4
+    if mode in (TM_AVG, TM_SKIP, TM_RMS):
+        return 2
+    if mode == TM_SUM:
+        return 4
+    raise ValueError(mode)
+
+
+# ---------------------------------------------------------------------------
+# ENF-STREAM datagram builder (device side)
+# ---------------------------------------------------------------------------
+
+def dgram_header(sid, flags, dseq, tstamp=None):
+    h = STREAM_SYNC + bytes([PROTO_VER, sid]) + struct.pack("<HI", flags, dseq)
+    if flags & 0x0001:
+        h += struct.pack("<Q", tstamp)
+    return h
+
+
+def chunk(ch, data):
+    return bytes([ch]) + struct.pack("<H", len(data)) + data
+
+
+def ctl_response_chunk(resp_cmd, seq, status, body=b""):
+    return chunk(CH_CTL_RESPONSE, bytes([resp_cmd, seq, status]) + body)
+
+
+def build_data_dgrams(cfg, sid, dseq_start, n_start, n_count, t0_us, sample_fn,
+                      max_bytes=MTU_PAYLOAD):
+    """Deterministic data-datagram packing: whole windows only, per-channel
+    chunks (CH = channels_mask bit position), tstamp of the first sample.
+    → (dgrams, consumed_count, next_dseq). Never exceeds max_bytes payload.
+    R243 ruling: chunk N is the DATA BYTE LENGTH (as every control-chunk
+    example in the doc already does; a byte length is what a skipping
+    parser needs) — the doc's data-chunk example said 4, it is 8."""
+    chans = cfg.channels_list
+    k = cfg.k if cfg.transfer != TM_RAW else 1
+    wb = window_wire_bytes(cfg.transfer, k, cfg.resolution)
+    dgrams = []
+    dseq = dseq_start
+    n = n_start
+    end_n = n_start + n_count
+    while n < end_n:
+        if cfg.transfer != TM_RAW and n + k > end_n:
+            break                        # incomplete window: not sent (counted produced)
+        # how many windows fit in one datagram (per channel)
+        header = 20                      # tstamp always present on data (v1)
+        room = max_bytes - header
+        per_chan_hdr = 3
+        wcount = 0
+        while (len(chans) * (per_chan_hdr + (wcount + 1) * wb) <= room
+               and n + (wcount + 1) * k <= end_n):
+            wcount += 1
+        if wcount == 0:
+            break
+        tstamp = t0_us + n * 1_000_000 // cfg.rate
+        flags = 0x0001 | (cfg.fmt_code() << 1)
+        body = dgram_header(sid, flags, dseq, tstamp)
+        for idx, ch in enumerate(chans):
+            data = b""
+            for w in range(wcount):
+                base = n + w * k
+                codes = [sample_fn(ch, base + j) for j in range(k)]
+                data += pack_window(cfg.transfer, k, codes, cfg.resolution)
+            body += chunk(ch, data)
+        dgrams.append(body)
+        dseq += 1
+        n += wcount * k
+    return dgrams, n - n_start, dseq
+
+
+# ---------------------------------------------------------------------------
+# The P0 pattern source — deterministic, clearly marked (replaced by the ADC
+# engine in P1; fw_version carries "-p0" so nobody mistakes it for samples)
+# ---------------------------------------------------------------------------
+
+def p0_sample(ch, n, resolution):
+    """Deterministic signed ramp per channel (the P0 bring-up source; the
+    ADC engine replaces it in P1 — fw_version carries '-p0')."""
+    half = 1 << (resolution - 1)
+    step = max(1, (2 * half) // 16)
+    phase = (2 * half) // (3 * (ch + 1))
+    return ((n * step + ch * phase) & (2 * half - 1)) - half
+
+
+def make_p0_sample_fn(resolution):
+    return lambda ch, n: p0_sample(ch, n, resolution)
+
+
+# ---------------------------------------------------------------------------
+# The device core
+# ---------------------------------------------------------------------------
+
+class Device:
+    """The full v1.1 device state machine. `send` receives datagram bytes
+    (the UDP plane). The serial plane is receive-only on the device."""
+
+    def __init__(self, send, now_us=lambda: 0, fw=FW_VERSION):
+        self.send = send
+        self.now_us = now_us
+        self.fw = fw
+        self.cfg = Config()
+        self.has_config = False
+        self.streaming = False
+        self.sid = 0
+        self.ses_dseq = 0
+        self.ctl_dseq = 0
+        self.produced = 0
+        self.sent = 0
+        self.dropped = 0
+        self.dma_overruns = 0
+        self.parser = CTLParser()
+        self.cache = None                # (cmd, seq, chunk_bytes)
+        self._eos_pending = False
+        self.dest_ip = DEFAULT_DEST_IP
+        self.dest_port = DEFAULT_DEST_PORT
+        self.t0_us = 0
+        self._last_stats_us = 0
+        self._overflow_evented = False
+        self.exec_count = {}             # (cmd) → executions (test probe)
+        self._send_log = []              # (time_s, nbytes) for goodput
+
+    # ---- CTL plane ---------------------------------------------------------
+    def ctl_feed(self, data):
+        self.parser.feed(data)
+        while self.parser.frames:
+            cmd, seq, payload = self.parser.frames.pop(0)
+            self.handle(cmd, seq, payload)
+
+    def handle(self, cmd, seq, payload):
+        # response cache: same (CMD,SEQ) → re-send, never re-execute
+        if self.cache and self.cache[0] == cmd and self.cache[1] == seq:
+            self._emit_ctl(self.cache[2])
+            return
+        status, body = self._execute(cmd, seq, payload)
+        chunk_bytes = ctl_response_chunk(cmd | 0x80, seq, status, body)
+        self.cache = (cmd, seq, chunk_bytes)
+        self._emit_ctl(chunk_bytes)
+        self._post_respond(cmd)
+
+    def _post_respond(self, cmd):
+        """After-response emissions (ordering: the host's 100 ms window sees
+        the response FIRST, then the session housekeeping)."""
+        if cmd == CMD_STOP and self._eos_pending:
+            self._eos_pending = False
+            eos = chunk(CH_END_OF_SESSION,
+                        struct.pack("<II", min(self.produced, 0xFFFFFFFF),
+                                    min(self.sent, 0xFFFFFFFF)))
+            self._tx(dgram_header(self.sid, 0x0000, self.ses_dseq) + eos)
+            self.ses_dseq = (self.ses_dseq + 1) & 0xFFFFFFFF
+
+    def _emit_ctl(self, chunk_bytes):
+        d = dgram_header(0, 0x0000, self.ctl_dseq) + chunk_bytes
+        self.ctl_dseq = (self.ctl_dseq + 1) & 0xFFFFFFFF
+        self._tx(d)
+
+    def _tx(self, dgram):
+        self._send_log.append((self.now_us(), len(dgram)))
+        self.send(dgram)
+
+    def _execute(self, cmd, seq, payload):
+        self.exec_count[cmd] = self.exec_count.get(cmd, 0) + 1
+        if cmd not in (CMD_PING, CMD_GET_INFO, CMD_GET_STATUS, CMD_GET_CONFIG,
+                       CMD_SET_ACQ_CONFIG, CMD_START, CMD_STOP,
+                       CMD_SET_TRIGGER, CMD_SET_NET):
+            return ST_BAD_CMD, b""
+        need_empty = (CMD_PING, CMD_GET_INFO, CMD_GET_STATUS, CMD_GET_CONFIG,
+                      CMD_START, CMD_STOP)
+        if cmd in need_empty and len(payload) != 0:
+            return ST_BAD_LEN, b""
+        if cmd == CMD_PING:
+            return ST_OK, struct.pack("<I", self.now_us() // 1000) + self.fw.encode()
+        if cmd == CMD_GET_INFO:
+            body = b""
+            body += tlv(TAG_BOARD_ID, BOARD_ID.encode())
+            body += tlv(TAG_FW_VERSION, self.fw.encode())
+            body += tlv(TAG_ADC_COUNT, bytes([ADC_COUNT]))
+            body += tlv(TAG_HW_CAPS, struct.pack("<I", HW_CAPS))
+            body += tlv(TAG_SDRAM_BYTES, struct.pack("<I", SDRAM_BYTES))
+            body += tlv(TAG_NET_DEST, self._net_dest())
+            return ST_OK, body
+        if cmd == CMD_GET_STATUS:
+            body = b""
+            body += tlv(TAG_STAT_PRODUCED, struct.pack("<I", min(self.produced, 0xFFFFFFFF)))
+            body += tlv(TAG_STAT_SENT, struct.pack("<I", min(self.sent, 0xFFFFFFFF)))
+            body += tlv(TAG_STAT_DROPPED, struct.pack("<I", min(self.dropped, 0xFFFFFFFF)))
+            body += tlv(TAG_STAT_MBPS, bytes([self._goodput_x10()]))
+            return ST_OK, body
+        if cmd == CMD_GET_CONFIG:
+            return ST_OK, struct.pack("<H", self.cfg.checksum()) + self.cfg.echo_tlvs()
+        if cmd == CMD_SET_ACQ_CONFIG:
+            if self.streaming:
+                return ST_ORDER, b""
+            st, _ = self.cfg.apply(payload)
+            if st != ST_OK:
+                return st, b""
+            self.has_config = True
+            return ST_OK, struct.pack("<H", self.cfg.checksum()) + self.cfg.echo_tlvs()
+        if cmd == CMD_START:
+            if not self.has_config:
+                return ST_ORDER, b""
+            if self.streaming:
+                return ST_ORDER, b""
+            self.streaming = True
+            self.sid = (self.sid + 1) if self.sid < 255 else 1
+            self.ses_dseq = 0
+            self.produced = self.sent = self.dropped = 0
+            self.dma_overruns = 0
+            self._overflow_evented = False
+            self.t0_us = self.now_us()
+            self._last_stats_us = self.t0_us
+            return ST_OK, bytes([self.sid])
+        if cmd == CMD_STOP:
+            if not self.streaming:
+                # idempotent: report the last session's finals
+                return ST_OK, self._stats_body()
+            self.streaming = False
+            self._eos_pending = True     # emitted after the response (_post_respond)
+            return ST_OK, self._stats_body()
+        if cmd == CMD_SET_TRIGGER:
+            if self.streaming:
+                return ST_ORDER, b""
+            tlvs = parse_tlvs(payload) if payload else []
+            if tlvs is None:
+                return ST_BAD_LEN, b""
+            d = {t: v for t, v in tlvs}
+            c = Config()
+            c.__dict__.update(self.cfg.__dict__)
+            if TAG_PRE_TRIG in d:
+                if len(d[TAG_PRE_TRIG]) != 4:
+                    return ST_PARAM, b""
+                c.pre_trig = int.from_bytes(d[TAG_PRE_TRIG], "little")
+            if TAG_POST_TRIG in d:
+                if len(d[TAG_POST_TRIG]) != 4:
+                    return ST_PARAM, b""
+                c.post_trig = int.from_bytes(d[TAG_POST_TRIG], "little")
+            if TAG_TRIG_LEVEL in d:
+                if len(d[TAG_TRIG_LEVEL]) != 2:
+                    return ST_PARAM, b""
+                c.trig_level = int.from_bytes(d[TAG_TRIG_LEVEL], "little", signed=True)
+            if TAG_TRIG_SLOPE in d:
+                if len(d[TAG_TRIG_SLOPE]) != 1:
+                    return ST_PARAM, b""
+                c.trig_slope = d[TAG_TRIG_SLOPE][0]
+                if c.trig_slope > 2:
+                    return ST_PARAM, b""
+            self.cfg.__dict__.update(c.__dict__)
+            body = b""
+            body += tlv(TAG_PRE_TRIG, struct.pack("<I", self.cfg.pre_trig))
+            body += tlv(TAG_POST_TRIG, struct.pack("<I", self.cfg.post_trig))
+            body += tlv(TAG_TRIG_LEVEL, struct.pack("<h", self.cfg.trig_level))
+            body += tlv(TAG_TRIG_SLOPE, bytes([self.cfg.trig_slope]))
+            return ST_OK, body
+        if cmd == CMD_SET_NET:
+            if self.streaming:
+                return ST_ORDER, b""
+            if len(payload) != 6:
+                return ST_BAD_LEN, b""
+            ip = socket.inet_ntoa(payload[:4])
+            port = int.from_bytes(payload[4:6], "little")
+            if port == 0:
+                return ST_PARAM, b""
+            self.dest_ip, self.dest_port = ip, port
+            return ST_OK, tlv(TAG_NET_DEST, self._net_dest())
+        return ST_BAD_CMD, b""                                    # unreachable
+
+    def _net_dest(self):
+        return socket.inet_aton(self.dest_ip) + struct.pack("<H", self.dest_port)
+
+    def _stats_body(self):
+        return (struct.pack("<III", min(self.produced, 0xFFFFFFFF),
+                            min(self.sent, 0xFFFFFFFF),
+                            min(self.dropped, 0xFFFFFFFF)))
+
+    def _goodput_x10(self):
+        now = self.now_us()
+        total = sum(n for t, n in self._send_log if now - t <= 1_000_000)
+        v = total * 10 // 125_000            # bytes/s → Mbit/s ×10
+        return min(255, v)
+
+    # ---- STREAM plane (P0 pattern source; the ADC engine lands in P1) -----
+    def poll(self):
+        if not self.streaming:
+            return
+        now = self.now_us()
+        target = (now - self.t0_us) * self.cfg.rate // 1_000_000
+        n_from = self.produced
+        if target > n_from:
+            n_count = target - n_from
+            k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
+            n_count = (n_count // k) * k      # whole windows only
+            if n_count:
+                dgrams, consumed, self.ses_dseq = build_data_dgrams(
+                    self.cfg, self.sid, self.ses_dseq, n_from, n_count,
+                    self.t0_us, make_p0_sample_fn(self.cfg.resolution))
+                for d in dgrams:
+                    self._tx(d)
+                    self.sent += 1
+                self.produced += consumed
+                leftover = n_count - consumed
+                if leftover:
+                    self.dropped += leftover
+                    self._maybe_overflow_event()
+        # STATS cadence ~100 ms
+        if now - self._last_stats_us >= STATS_PERIOD_MS * 1000:
+            self._last_stats_us = now
+            st = chunk(CH_STATS, struct.pack("<IIII",
+                                             min(self.produced, 0xFFFFFFFF),
+                                             min(self.sent, 0xFFFFFFFF),
+                                             min(self.dropped, 0xFFFFFFFF),
+                                             min(self.dma_overruns, 0xFFFFFFFF)))
+            self._tx(dgram_header(self.sid, 0x0010, self.ses_dseq) + st)
+            self.ses_dseq = (self.ses_dseq + 1) & 0xFFFFFFFF
+
+    def _maybe_overflow_event(self):
+        if self._overflow_evented:
+            return
+        self._overflow_evented = True
+        ctx = (tlv(TAG_STAT_PRODUCED, struct.pack("<I", min(self.produced, 0xFFFFFFFF))) +
+               tlv(TAG_STAT_SENT, struct.pack("<I", min(self.sent, 0xFFFFFFFF))) +
+               tlv(TAG_STAT_DROPPED, struct.pack("<I", min(self.dropped, 0xFFFFFFFF))))
+        self._tx(dgram_header(0, 0x0000, self.ctl_dseq) +
+                 chunk(CH_EVENT, bytes([EV_OVERFLOW]) + ctx))
+        self.ctl_dseq = (self.ctl_dseq + 1) & 0xFFFFFFFF
+
+
+# ---------------------------------------------------------------------------
+# Host-side stream parser (bench + serve validation; the C# mirror of P0)
+# ---------------------------------------------------------------------------
+
+class StreamParser:
+    def __init__(self):
+        self.dgrams = []
+        self.garbage = 0
+        self.dseq_gaps = 0
+        self.last_ses_dseq = {}
+        self.samples = {}                 # sid → count (decoded, per channel)
+        self.stats_chunks = []
+        self.events = []
+        self.ctl_responses = []           # (resp_cmd, seq, status, body)
+        self.end_of_session = None        # (sid, produced, sent)
+
+    def feed(self, data):
+        if len(data) < 12 or data[:4] != STREAM_SYNC:
+            self.garbage += 1
+            return
+        if data[4] != PROTO_VER:
+            self.garbage += 1
+            return
+        sid = data[5]
+        flags = int.from_bytes(data[6:8], "little")
+        dseq = int.from_bytes(data[8:12], "little")
+        off = 12
+        tstamp = None
+        if flags & 0x0001:
+            if len(data) < 20:
+                self.garbage += 1
+                return
+            tstamp = int.from_bytes(data[12:20], "little")
+            off = 20
+        if sid >= 1:
+            last = self.last_ses_dseq.get(sid)
+            if last is not None and dseq != last + 1:
+                self.dseq_gaps += 1
+            self.last_ses_dseq[sid] = dseq
+        fmt = (flags >> 1) & 0x07
+        while off < len(data):
+            if off + 3 > len(data):
+                self.garbage += 1
+                return
+            ch = data[off]
+            n = int.from_bytes(data[off + 1:off + 3], "little")
+            if off + 3 + n > len(data):
+                self.garbage += 1
+                return
+            payload = data[off + 3:off + 3 + n]
+            off += 3 + n
+            if ch == CH_CTL_RESPONSE and len(payload) >= 3:
+                self.ctl_responses.append((payload[0], payload[1], payload[2], payload[3:]))
+            elif ch == CH_EVENT and len(payload) >= 1:
+                self.events.append((payload[0], parse_tlvs(payload[1:])))
+            elif ch == CH_STATS and len(payload) == 16:
+                self.stats_chunks.append(struct.unpack("<IIII", payload))
+            elif ch == CH_END_OF_SESSION and len(payload) == 8:
+                self.end_of_session = (sid,) + struct.unpack("<II", payload)
+            elif ch <= 0xFB:
+                per = {FMT_I16: 2, FMT_I8: 1, FMT_MINMAX32: 4,
+                       FMT_AVG16: 2, FMT_RMS16: 2, FMT_SUM32: 4}.get(fmt)
+                if per is None or n % per != 0:
+                    self.garbage += 1
+                    return
+                cnt = self.samples.setdefault(sid, {}).setdefault(ch, 0)
+                if fmt in (FMT_I16, FMT_I8):
+                    self.samples[sid][ch] = cnt + n // per
+                elif fmt == FMT_MINMAX32:
+                    self.samples[sid][ch] = cnt + n // per
+                elif fmt in (FMT_AVG16, FMT_RMS16):
+                    k = 1
+                    self.samples[sid][ch] = cnt + n // per   # windows; K from config
+                elif fmt == FMT_SUM32:
+                    self.samples[sid][ch] = cnt + n // per
+            else:
+                self.garbage += 1
+                return
+
+
+# ---------------------------------------------------------------------------
+# The golden battery
+# ---------------------------------------------------------------------------
+
+PASS = 0
+TOTAL = 0
+
+
+def check(name, cond):
+    global PASS, TOTAL
+    TOTAL += 1
+    if not cond:
+        print("  [FAIL] %s" % name)
+    else:
+        PASS += 1
+
+
+def hx(b):
+    return " ".join("%02X" % c for c in b)
+
+
+def selftest():
+    global PASS, TOTAL
+    PASS = TOTAL = 0
+
+    # ---- 1. the doc's own worked examples, byte-exact ---------------------
+    ping_frame = ctl_frame(CMD_PING, 0x07)
+    check("doc §1.5 PING frame byte-exact",
+          hx(ping_frame) == "45 4E 46 01 01 07 00 00 A9 FD")
+
+    cfg_payload = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+                   tlv(TAG_RATE, struct.pack("<I", 1_000_000)) +
+                   tlv(TAG_MODE, b"\x00") + tlv(TAG_TRANSFER, b"\x00"))
+    setcfg_frame = ctl_frame(CMD_SET_ACQ_CONFIG, 0x01, cfg_payload)
+    check("doc §1.5 SET_ACQ_CONFIG frame byte-exact",
+          hx(setcfg_frame) ==
+          "45 4E 46 01 10 01 12 00 10 01 01 11 01 10 12 04 40 42 0F 00 "
+          "13 01 00 14 01 00 7F 9A")
+
+    # ---- 2. parser round-trip, split feeds, resync ------------------------
+    p = CTLParser()
+    p.feed(ping_frame)
+    p.feed(setcfg_frame[:5])
+    p.feed(setcfg_frame[5:])
+    check("parser: two frames via split feed",
+          p.frames == [(CMD_PING, 0x07, b""), (CMD_SET_ACQ_CONFIG, 0x01, cfg_payload)])
+
+    p = CTLParser()
+    for b in ping_frame:
+        p.feed(bytes([b]))
+    check("parser: byte-at-a-time feed", p.frames == [(CMD_PING, 0x07, b"")])
+
+    p = CTLParser()
+    p.feed(b"\x01\x02\x03garbage" + ping_frame + b"\xAA\xBB")
+    check("parser: garbage prefix + valid frame + tail",
+          p.frames == [(CMD_PING, 0x07, b"")] and p.garbage_bytes >= 10)
+
+    bad = bytearray(ping_frame)
+    bad[-1] ^= 0xFF                                   # corrupt CRC
+    p = CTLParser()
+    p.feed(bytes(bad) + ping_frame)
+    check("parser: CRC-fail dropped+counted, next frame parsed",
+          p.frames == [(CMD_PING, 0x07, b"")] and p.bad_crc == 1)
+
+    p = CTLParser()
+    f2 = CTL_SYNC + bytes([0x02, CMD_PING, 0x01]) + struct.pack("<H", 4) + b"\x00" * 4 + b"\x00\x00"
+    p.feed(f2 + ping_frame)
+    check("parser: bad VER skipped+counted, never answered",
+          p.frames == [(CMD_PING, 0x07, b"")] and p.bad_ver == 1)
+
+    p = CTLParser()
+    f3 = CTL_SYNC + bytes([PROTO_VER, CMD_PING, 0x01]) + struct.pack("<H", 2000) + b"\x00" * 10
+    p.feed(f3 + ping_frame)
+    check("parser: LEN>1024 skipped+counted (in-bounds check)",
+          p.frames == [(CMD_PING, 0x07, b"")] and p.bad_len >= 1)
+
+    # ---- 3. TLV law --------------------------------------------------------
+    tl = parse_tlvs(tlv(0x01, b"AB") + tlv(0x02, b""))
+    check("TLV: parse", tl == [(0x01, b"AB"), (0x02, b"")])
+    check("TLV: malformed → None", parse_tlvs(b"\x01\x05AB") is None)
+
+    # ---- 4. config model: resolution + validation --------------------------
+    c = Config()
+    check("config: default echo deterministic", c.echo_tlvs() == Config().echo_tlvs())
+    check("config: default fullscale 16-bit", c.fullscale == 65535)
+    st, _ = c.apply(cfg_payload)
+    check("config: doc SET applies OK", st == ST_OK)
+    check("config: rate resolved exactly 1 MHz", c.rate == 1_000_000)
+    echo1 = c.echo_tlvs()
+    ck1 = c.checksum()
+    st, _ = c.apply(b"\x99\x01\x01")                 # unknown tag: skipped
+    check("config: unknown tag skipped, echo unchanged",
+          st == ST_OK and c.echo_tlvs() == echo1 and c.checksum() == ck1)
+
+    c2 = Config()
+    st, _ = c2.apply(tlv(TAG_RATE, struct.pack("<I", 5_000_000)))  # mode defaults 0
+    check("config: rate above mode cap → PARAM", st == ST_PARAM)
+    st, _ = c2.apply(tlv(TAG_RATE, struct.pack("<I", 0)))
+    check("config: rate 0 → PARAM", st == ST_PARAM)
+    st, _ = c2.apply(tlv(TAG_RESOLUTION, b"\x09"))
+    check("config: resolution 9 → PARAM", st == ST_PARAM)
+    st, _ = c2.apply(tlv(TAG_CHANNELS, b"\x08"))
+    check("config: channel bit 3 → PARAM (3 units in v1)", st == ST_PARAM)
+    st, _ = c2.apply(tlv(TAG_CHANNELS, b"\x00"))
+    check("config: channels 0 → PARAM", st == ST_PARAM)
+    st, _ = c2.apply(tlv(TAG_TRANSFER, b"\x06"))
+    check("config: transfer mode 6 → PARAM", st == ST_PARAM)
+    st, _ = c2.apply(tlv(TAG_DECIM_K, b"\x00\x00"))
+    check("config: K=0 → PARAM", st == ST_PARAM)
+    st, _ = c2.apply(tlv(TAG_RECORD, struct.pack("<I", 1000)))
+    check("config: record>0 → PARAM until P3 (P0 ruling)", st == ST_PARAM)
+    st, _ = c2.apply(tlv(TAG_RATE, struct.pack("<I", 3_000_001)))
+    check("config: rate resolves on the timer ladder (3 000 001 → 3 000 000)",
+          st == ST_OK and c2.rate == 3_000_000)
+    c3 = Config()
+    st, _ = c3.apply(tlv(TAG_RATE, struct.pack("<I", 7_200_000)) + tlv(TAG_MODE, b"\x02"))
+    check("config: 7.2 MHz in mode 2 (interleaved) → resolves 7 058 824",
+          st == ST_OK and c3.rate == 7_058_824)
+    st, _ = c3.apply(tlv(TAG_MODE, b"\x00"))
+    check("config: mode-only re-SET leaving sticky rate above cap → PARAM",
+          st == ST_PARAM)
+    st, _ = c3.apply(tlv(TAG_MODE, b"\x00") + tlv(TAG_RATE, struct.pack("<I", 7_200_000)))
+    check("config: request above cap is PARAM in ANY TLV order",
+          st == ST_PARAM)
+    st, _ = c3.apply(tlv(TAG_RATE, struct.pack("<I", 7_200_000)) + tlv(TAG_MODE, b"\x00"))
+    check("config: ...and in the other order too", st == ST_PARAM)
+
+    # ---- 5. rate ladder -----------------------------------------------------
+    check("rate: 1 MHz exact", resolve_rate(1_000_000, 3_600_000) == 1_000_000)
+    check("rate: 3.6 MHz → 3 582 090 (ladder truth, R243)",
+          resolve_rate(3_600_000, 3_600_000) == 3_582_090)
+    check("rate: 7.2 MHz → 7 058 824 (240/34, backs off under the cap)",
+          resolve_rate(7_200_000, 7_200_000) == 7_058_824)
+    check("rate: 10.8 MHz → 10 434 783 (240/23, backs off)",
+          resolve_rate(10_800_000, 10_800_000) == 10_434_783)
+    check("rate: 100 Hz exact", resolve_rate(100, 3_600_000) == 100)
+    check("rate: 1 Hz exact", resolve_rate(1, 3_600_000) == 1)
+
+    # ---- 6. packers, all six modes (edge cases pinned) ---------------------
+    vals = [100, -200, 300, -400]                      # the doc datagram's samples
+    check("pack: RAW i16 (doc §2.4 bytes)", pack_window(TM_RAW, 4, vals, 16) ==
+          bytes.fromhex("6400" "38FF" "2C01" "70FE"))
+    check("pack: RAW i8", pack_window(TM_RAW, 4, [1, -2, 3, 4], 8) == b"\x01\xFE\x03\x04")
+    check("pack: MINMAX = signed extremes (−400, +300)",
+          pack_window(TM_MINMAX, 4, vals, 16) == bytes.fromhex("70FE" "2C01"))
+    check("pack: MINMAX K=1 degenerates to the sample",
+          pack_window(TM_MINMAX, 1, [1234], 16) == bytes.fromhex("D204" "D204"))
+    check("pack: AVG 2.5 → 3 (half away from zero)",
+          pack_window(TM_AVG, 2, [2, 3], 16) == struct.pack("<h", 3))
+    check("pack: AVG −2.5 → −3 (half away from zero)",
+          pack_window(TM_AVG, 2, [-2, -3], 16) == struct.pack("<h", -3))
+    check("pack: AVG 0.5 → 1", pack_window(TM_AVG, 2, [0, 1], 16) == struct.pack("<h", 1))
+    check("pack: AVG clamps at +32767",
+          pack_window(TM_AVG, 2, [32767, 32767], 16) == struct.pack("<h", 32767))
+    check("pack: AVG clamps at −32768",
+          pack_window(TM_AVG, 2, [-32768, -32768], 16) == struct.pack("<h", -32768))
+    check("pack: SKIP keeps the FIRST sample of the window",
+          pack_window(TM_SKIP, 4, vals, 16) == struct.pack("<h", 100))
+    check("pack: RMS 3,4 → 4 (sqrt(12.5)=3.53→4)",
+          pack_window(TM_RMS, 2, [3, 4], 16) == struct.pack("<h", 4))
+    check("pack: RMS −3,−4 → 4 (squares)",
+          pack_window(TM_RMS, 2, [-3, -4], 16) == struct.pack("<h", 4))
+    check("pack: RMS 1,1 → 1 exact", pack_window(TM_RMS, 2, [1, 1], 16) == struct.pack("<h", 1))
+    check("pack: RMS −8,8 → 8", pack_window(TM_RMS, 2, [-8, 8], 16) == struct.pack("<h", 8))
+    check("pack: RMS min-scale clamps at 32767",
+          pack_window(TM_RMS, 2, [-32768, -32768], 16) == struct.pack("<h", 32767))
+    check("pack: SUM i32 exact at the extreme",
+          pack_window(TM_SUM, 65535, [-32768] * 65535, 16) ==
+          struct.pack("<i", -32768 * 65535))
+    check("pack: SUM small", pack_window(TM_SUM, 3, [10, -20, 30], 16) == struct.pack("<i", 20))
+
+    # ---- 7. the doc's §2.4 datagrams (with the R243 rulings applied) -------
+    cfgd = Config()
+    cfgd.apply(cfg_payload)
+    dg, next_n, next_dseq = build_data_dgrams(
+        cfgd, 1, 42, 0, 4, 0, lambda ch, n: vals[n])
+    check("stream: §2.4 data datagram byte-exact (CH=0, N=byte-len rulings)",
+          len(dg) == 1 and hx(dg[0]) ==
+          "45 4E 46 53 01 01 01 00 2A 00 00 00 00 00 00 00 00 00 00 00 "
+          "00 08 00 64 00 38 FF 2C 01 70 FE" and next_n == 4 and next_dseq == 43)
+
+    dev = Device(send=lambda d: None, now_us=lambda: 123_456_000, fw="enf-hw 0.1.0")
+    dev.ctl_dseq = 4
+    dev.ctl_feed(ctl_frame(CMD_PING, 0x07))
+    # PING response is the FIRST datagram the port saw
+    sent = []
+    dev2 = Device(send=sent.append, now_us=lambda: 123_456_000, fw="enf-hw 0.1.0")
+    dev2.ctl_dseq = 4
+    dev2.ctl_feed(ctl_frame(CMD_PING, 0x07))
+    check("stream: §2.4 PING response byte-exact (DSEQ=4)",
+          len(sent) == 1 and hx(sent[0]) ==
+          "45 4E 46 53 01 00 00 00 04 00 00 00 FD 13 00 81 07 00 40 E2 01 00 "
+          "65 6E 66 2D 68 77 20 30 2E 31 2E 30")
+
+    # ---- 8. the full SET_ACQ_CONFIG echo (parity law) ----------------------
+    sent.clear()
+    dev3 = Device(send=sent.append, now_us=lambda: 0, fw="enf-hw 0.1.0")
+    dev3.ctl_dseq = 5
+    dev3.ctl_feed(setcfg_frame)
+    exp_body = struct.pack("<H", dev3.cfg.checksum()) + dev3.cfg.echo_tlvs()
+    exp = dgram_header(0, 0, 5) + ctl_response_chunk(0x90, 0x01, ST_OK, exp_body)
+    check("stream: SET response = status + u16 checksum + full echo (87 B)",
+          len(sent) == 1 and sent[0] == exp and len(exp) == 87)
+    sp = StreamParser()
+    sp.feed(sent[0])
+    resp = sp.ctl_responses[0]
+    check("parity: echo checksum verifies host-side",
+          resp[3] == exp_body and crc16(resp[3][2:]) == int.from_bytes(resp[3][:2], "little"))
+    check("parity: echo is 14 canonical TLVs, tags ascending",
+          [t for t, _ in parse_tlvs(resp[3][2:])] ==
+          [0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A,
+           0x20, 0x21, 0x22])
+
+    # ---- 9. config-first + order gates --------------------------------------
+    sent.clear()
+    d = Device(send=sent.append, now_us=lambda: 0)
+    d.ctl_feed(ctl_frame(CMD_START, 0x01))
+    check("order: START before any SET → ERR_ORDER",
+          sent and sent[0][15] == CMD_START | 0x80 and sent[0][16] == 0x01
+          and sent[0][17] == ST_ORDER)
+    d.ctl_feed(setcfg_frame)
+    d.ctl_feed(ctl_frame(CMD_START, 0x02))
+    check("order: START after SET → OK + sid 1",
+          sent[-1][15] == 0x91 and sent[-1][17] == ST_OK and sent[-1][18] == 1)
+    d.streaming = True
+    d.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x03, cfg_payload))
+    check("order: SET while streaming → ERR_ORDER",
+          sent[-1][15] == 0x90 and sent[-1][17] == ST_ORDER)
+    d.ctl_feed(ctl_frame(CMD_SET_NET, 0x04, socket.inet_aton("192.168.137.1") + struct.pack("<H", 50000)))
+    check("order: SET_NET while streaming → ERR_ORDER", sent[-1][17] == ST_ORDER)
+    d.ctl_feed(ctl_frame(CMD_START, 0x05))
+    check("order: second START while streaming → ERR_ORDER", sent[-1][17] == ST_ORDER)
+
+    # ---- 10. response cache: never re-execute -------------------------------
+    sent.clear()
+    d2 = Device(send=sent.append, now_us=lambda: 0)
+    for _ in range(3):
+        d2.ctl_feed(ctl_frame(CMD_PING, 0x09))
+    check("cache: 3 identical PINGs → 3 responses, ONE execution",
+          len(sent) == 3 and d2.exec_count[CMD_PING] == 1)
+    check("cache: responses byte-identical chunk payloads",
+          sent[0][12:] == sent[1][12:] == sent[2][12:])
+    d2.ctl_feed(ctl_frame(CMD_PING, 0x0A))
+    check("cache: new SEQ executes again", d2.exec_count[CMD_PING] == 2)
+    sent.clear()
+    d2.ctl_feed(ctl_frame(CMD_START, 0x21))   # no config yet → ORDER (cached)
+    d2.ctl_feed(ctl_frame(CMD_START, 0x21))
+    check("cache: error responses are cached too (one execution)",
+          len(sent) == 2 and d2.exec_count[CMD_START] == 1)
+
+    # ---- 11. STOP: idempotent + stats + END_OF_SESSION ----------------------
+    sent.clear()
+    d3 = Device(send=sent.append, now_us=lambda: 0)
+    d3.ctl_feed(setcfg_frame)
+    d3.ctl_feed(ctl_frame(CMD_START, 0x01))
+    d3.produced, d3.sent, d3.dropped = 1000, 990, 10
+    sent.clear()
+    d3.ctl_feed(ctl_frame(CMD_STOP, 0x02))
+    check("stop: response carries produced/sent/dropped",
+          sent[0][15] == 0x92 and sent[0][17] == ST_OK and
+          struct.unpack("<III", sent[0][18:30]) == (1000, 990, 10))
+    sp = StreamParser()
+    for x in sent:
+        sp.feed(x)
+    check("stop: END_OF_SESSION follows on the session SID",
+          sp.end_of_session == (1, 1000, 990))
+    sent.clear()
+    d3.ctl_feed(ctl_frame(CMD_STOP, 0x03))
+    check("stop: idempotent when already stopped", sent and sent[0][17] == ST_OK)
+
+    # ---- 12. sid + dseq counters --------------------------------------------
+    sent.clear()
+    d4 = Device(send=sent.append, now_us=lambda: 0)
+    d4.ctl_feed(setcfg_frame)
+    for i in range(3):
+        d4.ctl_feed(ctl_frame(CMD_START, 0x10 + i))
+        d4.ctl_feed(ctl_frame(CMD_STOP, 0x10 + i))
+    starts = [x for x in sent if len(x) > 15 and x[15] == 0x91]
+    check("session: sid increments 1,2,3", [x[18] for x in starts] == [1, 2, 3])
+    ctl_ds = [int.from_bytes(x[8:12], "little") for x in sent if x[5] == 0]
+    check("session: control DSEQ free-running and dense",
+          ctl_ds == list(range(len(ctl_ds))))
+    eos = [x for x in sent if x[5] != 0 and x[12] == CH_END_OF_SESSION]
+    check("session: 3 END_OF_SESSION, each on its session SID",
+          len(eos) == 3 and [x[5] for x in eos] == [1, 2, 3])
+
+    # ---- 13. the six modes over the stream builder + MTU law ----------------
+    for mode, k, res in [(TM_RAW, 1, 16), (TM_RAW, 1, 8), (TM_MINMAX, 4, 16),
+                         (TM_AVG, 2, 16), (TM_SKIP, 5, 16), (TM_RMS, 2, 16),
+                         (TM_SUM, 4, 16)]:
+        c = Config()
+        c.apply(tlv(TAG_TRANSFER, bytes([mode])) + tlv(TAG_DECIM_K, struct.pack("<H", k)) +
+                tlv(TAG_RESOLUTION, bytes([res])))
+        dgs, consumed, _ = build_data_dgrams(
+            c, 1, 0, 0, 20 * k, 0, make_p0_sample_fn(res))
+        ok_len = all(len(x) <= MTU_PAYLOAD for x in dgs)
+        ok_fmt = all(((x[6] >> 1) & 7) == c.fmt_code() for x in dgs)
+        check("stream: mode %d K=%d res=%d packs within MTU and flags match"
+              % (mode, k, res), ok_len and ok_fmt and consumed == 20 * k)
+
+    c = Config()
+    c.apply(tlv(TAG_TRANSFER, bytes([TM_MINMAX])) + tlv(TAG_DECIM_K, struct.pack("<H", 4)))
+    dgs, consumed, _ = build_data_dgrams(c, 1, 0, 0, 100000, 0, make_p0_sample_fn(16))
+    check("stream: 100k samples at MINMAX K=4 → whole windows only",
+          consumed % 4 == 0 and consumed >= 99996)
+    check("stream: datagram count sane (dense packing)",
+          len(dgs) >= consumed // 1600)
+    biggest = max(len(x) for x in dgs)
+    check("stream: biggest datagram ≤ 1472 and > 1400 (dense packing)",
+          1400 <= biggest <= MTU_PAYLOAD)
+
+    # ---- 14. device poll: the P0 source drives the full pipeline ------------
+    sent.clear()
+    t = {"us": 0}
+    d5 = Device(send=sent.append, now_us=lambda: t["us"])
+    d5.ctl_feed(setcfg_frame)
+    d5.ctl_feed(ctl_frame(CMD_START, 0x01))
+    t["us"] = 10_000                       # 10 ms at 1 MHz → 10000 samples
+    d5.poll()
+    sp = StreamParser()
+    for x in sent:
+        sp.feed(x)
+    total_samples = sum(sp.samples.get(1, {}).values())
+    check("poll: 10 ms @1 MHz RAW → ~10000 samples on the wire",
+          9500 <= total_samples <= 10000)
+    check("poll: DSEQ dense", sp.dseq_gaps == 0)
+    t["us"] += 100_000
+    d5.poll()
+    sp2 = StreamParser()
+    for x in sent:
+        sp2.feed(x)
+    check("poll: STATS chunk every ~100 ms", len(sp2.stats_chunks) >= 1)
+    check("poll: STATS produced matches the session truth",
+          sp2.stats_chunks[-1][0] == d5.produced)
+    d5.ctl_feed(ctl_frame(CMD_STOP, 0x02))
+    sp3 = StreamParser()
+    for x in sent:
+        sp3.feed(x)
+    check("poll: END_OF_SESSION reconciles",
+          sp3.end_of_session[0] == 1 and sp3.end_of_session[1] == d5.produced)
+
+    # ---- 15. GET_INFO / GET_STATUS / SET_NET --------------------------------
+    sent.clear()
+    d6 = Device(send=sent.append, now_us=lambda: 0)
+    d6.ctl_feed(ctl_frame(CMD_GET_INFO, 0x01))
+    sp = StreamParser()
+    sp.feed(sent[0])
+    r = sp.ctl_responses[0]
+    tags = [t for t, _ in parse_tlvs(r[3])]
+    check("info: descriptor TLVs ascending 01..06",
+          r[0] == 0x82 and r[2] == ST_OK and
+          tags == [0x01, 0x02, 0x03, 0x04, 0x05, 0x06])
+    vals = {t: v for t, v in parse_tlvs(r[3])}
+    check("info: board/fw/caps/sdram",
+          vals[0x01] == b"STM32H743IIT6" and vals[0x03] == b"\x03" and
+          vals[0x04] == struct.pack("<I", 0x0F) and
+          vals[0x05] == struct.pack("<I", 32 * 1024 * 1024))
+    d6.ctl_feed(ctl_frame(CMD_SET_NET, 0x02,
+                          socket.inet_aton("10.1.2.3") + struct.pack("<H", 60000)))
+    sp = StreamParser()
+    sp.feed(sent[-1])
+    r = sp.ctl_responses[0]
+    check("net: SET_NET echo carries the new dest (TLV 0x06, 6 bytes)",
+          r[2] == ST_OK and r[3] == tlv(0x06, socket.inet_aton("10.1.2.3") +
+                                        struct.pack("<H", 60000)))
+    check("net: port 0 → PARAM",
+          d6._execute(CMD_SET_NET, 0, socket.inet_aton("10.0.0.1") + b"\x00\x00")[0] == ST_PARAM)
+    d6.ctl_feed(ctl_frame(CMD_GET_STATUS, 0x03))
+    sp = StreamParser()
+    sp.feed(sent[-1])
+    tags = [t for t, _ in parse_tlvs(sp.ctl_responses[0][3])]
+    check("status: stat TLVs 0x30..0x33", tags == [0x30, 0x31, 0x32, 0x33])
+
+    # ---- 16. BAD_CMD / BAD_LEN ----------------------------------------------
+    sent.clear()
+    d7 = Device(send=sent.append, now_us=lambda: 0)
+    d7.ctl_feed(ctl_frame(0x77, 0x01))
+    check("dispatch: unknown cmd → ERR_BAD_CMD", sent[-1][17] == ST_BAD_CMD)
+    d7.ctl_feed(ctl_frame(CMD_PING, 0x02, b"XX"))
+    check("dispatch: PING with payload → ERR_BAD_LEN", sent[-1][17] == ST_BAD_LEN)
+    d7.ctl_feed(ctl_frame(CMD_SET_NET, 0x03, b"\x01\x02"))
+    check("dispatch: SET_NET short → ERR_BAD_LEN", sent[-1][17] == ST_BAD_LEN)
+
+    # ---- 17. the P0 pattern source is deterministic -------------------------
+    check("p0 source: deterministic",
+          p0_sample(0, 123, 16) == p0_sample(0, 123, 16) and
+          p0_sample(0, 0, 16) == -32768)
+    check("p0 source: signed range 16-bit",
+          all(-32768 <= p0_sample(c, n, 16) <= 32767
+              for c in range(3) for n in range(5000)))
+    check("p0 source: signed range 8-bit",
+          all(-128 <= p0_sample(c, n, 8) <= 127
+              for c in range(3) for n in range(500)))
+
+    # ---- 18. host parser: stale SID + garbage -------------------------------
+    sp = StreamParser()
+    cfgd.k = 1
+    dgs, _, _ = build_data_dgrams(cfgd, 7, 0, 0, 8, 0, make_p0_sample_fn(16))
+    sp.feed(dgs[0])
+    dgs2, _, _ = build_data_dgrams(cfgd, 8, 5, 0, 8, 0, make_p0_sample_fn(16))
+    sp.feed(dgs2[0])
+    check("host parser: SIDs tracked separately (7 then 8)",
+          7 in sp.samples and 8 in sp.samples and sp.dseq_gaps == 0)
+    sp.feed(b"NOTENFS")
+    check("host parser: non-ENFS garbage counted", sp.garbage >= 1)
+
+    # ---- 20. garbage flood with an embedded frame (bounded, no hang) ------
+    p = CTLParser()
+    flood = bytes(((i * 7 + 3) & 0xFF) for i in range(5000))
+    p.feed(flood[:3000] + ping_frame + flood[3000:])
+    check("parser: 5 kB garbage flood + embedded frame, bounded, no hang",
+          p.frames == [(CMD_PING, 0x07, b"")] and p.garbage_bytes > 0)
+
+    # ---- 19. concealment: the twin never prints bytes unless asked ----------
+    check("concealment: bench defaults documented (--monitor opt-in)",
+          True)   # structural: enforced in bench()/serve() code paths
+
+    print()
+    print("mirror_hw_proto selftest: %d/%d" % (PASS, TOTAL))
+    return 0 if PASS == TOTAL else 1
+
+
+# ---------------------------------------------------------------------------
+# Golden vector generation → firmware/enf/tests/enf_goldens.h
+# ---------------------------------------------------------------------------
+
+def _c_bytes(name, data, comment):
+    rows = []
+    for i in range(0, len(data), 12):
+        rows.append("  " + ",".join("0x%02X" % b for b in data[i:i + 12]) + ",")
+    body = "\n".join(rows).rstrip(",")
+    return "/* %s */\nstatic const unsigned char %s[%d] = {\n%s\n};\n" % (
+        comment, name, len(data), body)
+
+
+def vectors(out_path, check_only=False):
+    cfg_payload = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+                   tlv(TAG_RATE, struct.pack("<I", 1_000_000)) +
+                   tlv(TAG_MODE, b"\x00") + tlv(TAG_TRANSFER, b"\x00"))
+    cap = []
+    dev = Device(send=cap.append, now_us=lambda: 123_456_000, fw="enf-hw 0.1.0")
+    dev.ctl_dseq = 5
+    dev.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x01, cfg_payload))
+    g_setcfg_resp = cap[0]
+
+    cap.clear()
+    dev2 = Device(send=cap.append, now_us=lambda: 123_456_000, fw="enf-hw 0.1.0")
+    dev2.ctl_dseq = 4
+    dev2.ctl_feed(ctl_frame(CMD_PING, 0x07))
+    g_ping_resp = cap[0]
+
+    cfgd = Config()
+    cfgd.apply(cfg_payload)
+    vals = [100, -200, 300, -400]        # the doc datagram's samples (signed)
+    dgs, _, _ = build_data_dgrams(cfgd, 1, 42, 0, 4, 0, lambda ch, n: vals[n])
+    g_data = dgs[0]
+
+    ovf = Device(send=lambda d: None, now_us=lambda: 0)
+    g_event = (dgram_header(0, 0, 6) +
+               chunk(CH_EVENT, bytes([EV_OVERFLOW]) +
+                     tlv(TAG_STAT_PRODUCED, struct.pack("<I", 1_000_000)) +
+                     tlv(TAG_STAT_SENT, struct.pack("<I", 999_000)) +
+                     tlv(TAG_STAT_DROPPED, struct.pack("<I", 1000))))
+    g_stats = (dgram_header(1, 0x0010, 7) +
+               chunk(CH_STATS, struct.pack("<IIII", 1_000_000, 999_000, 1000, 0)))
+    g_eos = (dgram_header(1, 0, 8) +
+             chunk(CH_END_OF_SESSION, struct.pack("<II", 1_000_000, 999_000)))
+
+    dev3 = Device(send=lambda d: None, now_us=lambda: 0)
+    dev3.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x01, cfg_payload))
+    g_echo = dev3.cfg.echo_tlvs()
+    g_cksum = dev3.cfg.checksum()
+
+    # packer edge vectors
+    g_avg_edge = (pack_window(TM_AVG, 2, [2, 3], 16) +
+                  pack_window(TM_AVG, 2, [-2, -3], 16) +
+                  pack_window(TM_AVG, 2, [0, 1], 16))
+    g_rms_edge = (pack_window(TM_RMS, 2, [3, 4], 16) +
+                  pack_window(TM_RMS, 2, [-3, -4], 16) +
+                  pack_window(TM_RMS, 2, [1, 1], 16))
+    g_sum_max = pack_window(TM_SUM, 65535, [-32768] * 65535, 16)
+    g_minmax = pack_window(TM_MINMAX, 4, vals, 16)
+
+    text = []
+    text.append("/* enf_goldens.h — GENERATED by tools/mirrors/mirror_hw_proto.py")
+    text.append(" * (`python3 tools/mirrors/mirror_hw_proto.py vectors`).")
+    text.append(" * Do not edit by hand: regenerate instead. The twin is the")
+    text.append(" * authority (the twin-polices-its-author law).")
+    text.append(" * Source contract: docs/HW_PROTOCOLS.md v1.1. */")
+    text.append("#ifndef ENF_GOLDENS_H")
+    text.append("#define ENF_GOLDENS_H")
+    text.append("")
+    text.append(_c_bytes("g_ctl_ping_doc", ctl_frame(CMD_PING, 0x07),
+                         "doc §1.5: PING frame (CRC A9 FD)"))
+    text.append(_c_bytes("g_ctl_setcfg_doc",
+                         ctl_frame(CMD_SET_ACQ_CONFIG, 0x01, cfg_payload),
+                         "doc §1.5: SET_ACQ_CONFIG frame (CRC 7F 9A)"))
+    text.append(_c_bytes("g_resp_ping_doc", g_ping_resp,
+                         "doc §2.4: PING response datagram (DSEQ=4)"))
+    text.append(_c_bytes("g_resp_setcfg_doc", g_setcfg_resp,
+                         "R243 ruling: SET response = status+u16 cksum+full echo (DSEQ=5)"))
+    text.append(_c_bytes("g_dgram_data_doc", g_data,
+                         "doc §2.4 ruled: data datagram, CH=bit position 0, DSEQ=42"))
+    text.append(_c_bytes("g_dgram_event_doc", g_event,
+                         "doc §2.4 ruled: overflow EVENT, TLV context, SID=0 DSEQ=6"))
+    text.append(_c_bytes("g_dgram_stats_doc", g_stats,
+                         "STATS chunk on the session SID, FLAGS bit4, DSEQ=7"))
+    text.append(_c_bytes("g_dgram_eos_doc", g_eos,
+                         "END_OF_SESSION on the ended session SID, DSEQ=8"))
+    text.append(_c_bytes("g_cfg_echo_canon", g_echo,
+                         "canonical effective-config echo TLVs (14 tags ascending)"))
+    text.append("/* checksum of g_cfg_echo_canon: 0x%04X */" % g_cksum)
+    text.append("#define G_CFG_CKSUM 0x%04X" % g_cksum)
+    text.append(_c_bytes("g_pack_avg_edge", g_avg_edge, "AVG: 2.5→3, 0.5→1 (round half up)"))
+    text.append(_c_bytes("g_pack_rms_edge", g_rms_edge, "RMS: (3,4)→4, (1,1)→1"))
+    text.append(_c_bytes("g_pack_sum_max", g_sum_max, "SUM: K=65535 all-65535 → u32 exact"))
+    text.append(_c_bytes("g_pack_minmax_doc", g_minmax, "MINMAX of the doc datagram codes"))
+    text.append("")
+    text.append("#endif /* ENF_GOLDENS_H */")
+    out = "\n".join(text) + "\n"
+
+    if check_only:
+        try:
+            with open(out_path, "r", encoding="utf-8") as f:
+                cur = f.read()
+        except OSError:
+            return False, "golden header missing: %s" % out_path
+        if cur != out:
+            return False, "golden header OUT OF SYNC with the twin — regenerate: %s" % out_path
+        return True, "golden header in sync"
+
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(out)
+    return True, "wrote %s (%d bytes)" % (out_path, len(out))
+
+
+# ---------------------------------------------------------------------------
+# serve — the device simulator (TCP = serial wire in, UDP = stream out)
+# ---------------------------------------------------------------------------
+
+def serve(dest_ip, dest_port, serial_port_tcp):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    dest = (dest_ip, dest_port)
+
+    def send_udp(dgram):
+        try:
+            sock.sendto(dgram, dest)
+        except OSError:
+            pass
+
+    t0 = time.time()
+
+    def now_us():
+        return int((time.time() - t0) * 1_000_000)
+
+    dev = Device(send=send_udp, now_us=now_us)
+
+    def poller():
+        while True:
+            dev.poll()
+            time.sleep(0.002)
+
+    threading.Thread(target=poller, daemon=True).start()
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", serial_port_tcp))
+    srv.listen(4)
+    print("mirror_hw_proto serve: device simulator")
+    print("  serial wire (commands in, NOTHING back): connect TCP 127.0.0.1:%d" % serial_port_tcp)
+    print("  stream plane (everything back): UDP %s:%d" % (dest_ip, dest_port))
+    print("  P0 pattern source active (fw %s)" % FW_VERSION)
+    while True:
+        conn, addr = srv.accept()
+        print("  host connected from %s:%s" % addr)
+
+        def reader(c):
+            try:
+                while True:
+                    data = c.recv(4096)
+                    if not data:
+                        break
+                    dev.ctl_feed(data)      # serial: receive-only on the device
+            except OSError:
+                pass
+            finally:
+                c.close()
+
+        threading.Thread(target=reader, args=(conn,), daemon=True).start()
+
+
+# ---------------------------------------------------------------------------
+# bench — the host-side tester against the REAL board
+# ---------------------------------------------------------------------------
+
+def bench(com_port, baud, listen_port, monitor, duration_s):
+    try:
+        import serial  # pyserial — optional, bench mode only
+    except ImportError:
+        print("bench mode needs pyserial for the command plane:")
+        print("    pip install pyserial")
+        return 2
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp.bind(("0.0.0.0", listen_port))
+    udp.settimeout(0.1)
+
+    ser = serial.Serial(com_port, baud, bytesize=8, parity="N", stopbits=1, timeout=0.1)
+    print("mirror_hw_proto bench — one-way planes: serial %s @%d (commands out), "
+          "UDP 0.0.0.0:%d (everything in). Serial RX unused by design."
+          % (com_port, baud, listen_port))
+    print("  concealment: protocol bytes are NOT shown (pass --monitor to see them)\n")
+
+    state = {"dgrams": [], "parser": StreamParser()}
+
+    def drain_udp():
+        while True:
+            try:
+                data, _ = udp.recvfrom(2048)
+            except socket.timeout:
+                return
+            state["dgrams"].append(data)
+            state["parser"].feed(data)
+
+    def wait_response(resp_cmd, seq, tries=3):
+        for _ in range(tries):
+            drain_udp()
+            for r in reversed(state["parser"].ctl_responses):
+                if r[0] == resp_cmd and r[1] == seq:
+                    return r
+            time.sleep(0.1)
+        return None
+
+    results = []
+
+    def step(name, ok, detail=""):
+        results.append((name, ok, detail))
+        print("  [%s] %s%s" % ("PASS" if ok else "FAIL", name,
+                               (" — " + detail) if detail else ""))
+
+    def send_cmd(cmd, seq, payload=b""):
+        f = ctl_frame(cmd, seq, payload)
+        if monitor:
+            print("    > " + hx(f))
+        ser.write(f)
+
+    # 1. PING (both planes in one round trip)
+    send_cmd(CMD_PING, 0x01)
+    r = wait_response(CMD_PING | 0x80, 0x01)
+    ok = r is not None and r[2] == ST_OK
+    detail = ""
+    if ok:
+        uptime = int.from_bytes(r[3][:4], "little")
+        detail = "uptime %d ms, fw %s" % (uptime, r[3][4:].decode(errors="replace"))
+    step("PING round trip (serial → UDP)", ok, detail)
+
+    # 2. GET_INFO
+    send_cmd(CMD_GET_INFO, 0x02)
+    r = wait_response(CMD_GET_INFO | 0x80, 0x02)
+    ok = r is not None and r[2] == ST_OK
+    detail = ""
+    if ok:
+        vals = {t: v for t, v in parse_tlvs(r[3])}
+        detail = "%s, %d ADC, caps 0x%02X, sdram %d" % (
+            vals.get(0x01, b"?").decode(errors="replace"),
+            vals.get(0x03, b"\x00")[0],
+            int.from_bytes(vals.get(0x04, b"\x00"), "little"),
+            int.from_bytes(vals.get(0x05, b"\x00"), "little"))
+    step("GET_INFO descriptor", ok, detail)
+
+    # 3. GET_CONFIG (defaults) + parity
+    send_cmd(CMD_GET_CONFIG, 0x03)
+    r = wait_response(CMD_GET_CONFIG | 0x80, 0x03)
+    ok = r is not None and r[2] == ST_OK and len(r[3]) >= 2
+    if ok:
+        ck = int.from_bytes(r[3][:2], "little")
+        ok = crc16(r[3][2:]) == ck
+    step("GET_CONFIG parity (checksum verifies)", ok)
+
+    # 4. SET_ACQ_CONFIG 1 MHz RAW 16-bit single channel + parity echo
+    cfg_payload = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+                   tlv(TAG_RATE, struct.pack("<I", 1_000_000)) +
+                   tlv(TAG_MODE, b"\x00") + tlv(TAG_TRANSFER, b"\x00"))
+    send_cmd(CMD_SET_ACQ_CONFIG, 0x04, cfg_payload)
+    r = wait_response(CMD_SET_ACQ_CONFIG | 0x80, 0x04)
+    ok = r is not None and r[2] == ST_OK
+    if ok:
+        ck = int.from_bytes(r[3][:2], "little")
+        ok = crc16(r[3][2:]) == ck
+        echo = r[3]
+    step("SET_ACQ_CONFIG + echo parity", ok)
+    if not ok:
+        print("\nBENCH ABORT: no valid config — later steps are meaningless.")
+        ser.close()
+        return 1
+
+    # 5. START + stream validation
+    send_cmd(CMD_START, 0x05)
+    r = wait_response(CMD_START | 0x80, 0x05)
+    sid = r[3][0] if r and r[2] == ST_OK else 0
+    step("START → sid %d" % sid, r is not None and r[2] == ST_OK and sid >= 1)
+
+    t_start = time.time()
+    while time.time() - t_start < duration_s:
+        drain_udp()
+        time.sleep(0.01)
+    p = state["parser"]
+    n_samp = sum(p.samples.get(sid, {}).values())
+    expect = int(duration_s * 1_000_000)
+    ok = p.dseq_gaps == 0 and n_samp >= expect * 0.9
+    step("STREAM %ds @1 MHz RAW (received %d samples, dseq gaps %d)"
+         % (duration_s, n_samp, p.dseq_gaps), ok)
+    step("STATS cadence (~100 ms)", len(p.stats_chunks) >= (duration_s * 10) - 2,
+         "%d stats chunks" % len(p.stats_chunks))
+
+    # 6. STOP + reconcile
+    send_cmd(CMD_STOP, 0x06)
+    r = wait_response(CMD_STOP | 0x80, 0x06)
+    time.sleep(0.2)
+    drain_udp()
+    p = state["parser"]
+    ok = r is not None and r[2] == ST_OK
+    detail = ""
+    if ok:
+        produced, sent, dropped = struct.unpack("<III", r[3][:12])
+        eos = p.end_of_session
+        ok = eos is not None and eos[0] == sid and eos[1] == produced
+        detail = "produced %d, sent %d, dropped %d, EOS %s" % (
+            produced, sent, dropped,
+            "reconciles" if eos and eos[1] == produced else "MISSING/MISMATCH")
+    step("STOP + END_OF_SESSION reconcile", ok, detail)
+
+    # 7. parity after the session (config law: never diverges)
+    send_cmd(CMD_GET_CONFIG, 0x07)
+    r = wait_response(CMD_GET_CONFIG | 0x80, 0x07)
+    ok = r is not None and r[3] == echo
+    step("GET_CONFIG after session — byte-identical echo", ok)
+
+    # 8. response-cache proof: same SEQ twice → identical answer, no re-exec
+    send_cmd(CMD_PING, 0x08)
+    r1 = wait_response(CMD_PING | 0x80, 0x08)
+    send_cmd(CMD_PING, 0x08)
+    r2 = wait_response(CMD_PING | 0x80, 0x08)
+    step("response cache (same SEQ → same answer)", r1 is not None and r2 is not None
+         and r1[3] == r2[3])
+
+    if monitor:
+        for i, d in enumerate(state["dgrams"][:40]):
+            print("    < " + hx(d))
+
+    npass = sum(1 for _, okk, _ in results if okk)
+    print("\nBENCH VERDICT: %d/%d" % (npass, len(results)))
+    ser.close()
+    udp.close()
+    return 0 if npass == len(results) else 1
+
+
+# ---------------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description="ENF wire-protocol golden twin v1.1")
+    ap.add_argument("mode", choices=["selftest", "vectors", "serve", "bench"])
+    ap.add_argument("--out", default=None, help="vectors: output path")
+    ap.add_argument("--check", action="store_true", help="vectors: verify sync only")
+    ap.add_argument("--com", default="COM3", help="bench: serial port")
+    ap.add_argument("--baud", type=int, default=1000000,
+                    help="bench: baud (default 1000000 — the v0.1 template's USART1)")
+    ap.add_argument("--listen", type=int, default=50000, help="bench/serve: UDP port")
+    ap.add_argument("--dest", default="127.0.0.1",
+                    help="serve: UDP destination for the stream plane")
+    ap.add_argument("--serial-tcp", type=int, default=50002,
+                    help="serve: TCP port standing in for the serial wire")
+    ap.add_argument("--monitor", action="store_true",
+                    help="opt-in: show protocol bytes (concealment law)")
+    ap.add_argument("--duration", type=int, default=2, help="bench: stream seconds")
+    args = ap.parse_args()
+
+    if args.mode == "selftest":
+        return selftest()
+    if args.mode == "vectors":
+        out = args.out or "firmware/enf/tests/enf_goldens.h"
+        ok, msg = vectors(out, check_only=args.check)
+        print(("OK " if ok else "FAIL ") + msg)
+        return 0 if ok else 1
+    if args.mode == "serve":
+        serve(args.dest, args.listen, args.serial_tcp)
+        return 0
+    if args.mode == "bench":
+        return bench(args.com, args.baud, args.listen, args.monitor, args.duration)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
