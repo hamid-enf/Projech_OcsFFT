@@ -13,7 +13,26 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R235 (THE RESEARCHED GAP LIST, PART 1 — the vertical channel + the envelope acquisition) — the OVERALL-TEST style
+## Current card — R236 (THE COMPLETION ROUND — everything that remained, in one round) — the OVERALL-TEST style
+
+Per the standing directive: the master self-test + one overall pass. ENF: «باقی‌مانده‌ها رو کامل تکمیل کن، تو همین یه پیام همه‌اش» — the last two researched canon items AND the audited canon-gap list AND the compact deck, all delivered (mirror_r236 13/13): **(1) Sinc ×2/×4/×8** — sin(x)/x display reconstruction between the sample points (Blackman-windowed, 12 taps), DISPLAY-ONLY by law: the chart's time span is unchanged (the rate scales by the same factor) and the measurements/cursors/recorder stay on the RAW samples; **(2) the always-on stats strip** — per channel Vpp over acquisitions: mean ± sigma [min..max] n=… (Welford) + the Vpp histogram (Unicode bars), riding the 66 ms throttle; **(3) Trend Vpp** — the last 512 acquisitions' Vpp drawn on line 6; **(4) Ref A** — store the frozen window → show it → live-minus-reference (the sample-aligned drift); **(5) Triggered (auto)** — trigger priority with the classic free-run fallback: no edge for the whole budget (max(150 ms, 4 windows)) → one AUTO sweep through the SAME honest pipeline → re-arm; **(6) Skew ns** — the per-channel deskew riding its own time grid; **(7) Memory** — 100 k / 1 M / 5 M deep-buffer depth (the tail carries across); **(8) Zoom A–B** — the magnified cursor span at FULL sample rate from the deep buffer; **(9) THE COMPACT DECK** — two tight rows + a collapsed "Files & info" expander + the stats strip at the bottom edge: half the height, no ragged empty space.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 147 | Close the exe → Rebuild (clean bin/obj) → Tools → Run self-test… (All sections) | `Failed: 0` → reply "green 2559/0" (2556 + 3 R236 goldens) |
+| 148 | The deck itself: open the scope | a compact two-row deck — Run/Single/Clear/Auto-set + Mode/Detect/Sinc/Rate on row 1, the channel front-end + Memory/Display/Trend/RefA/Zoom/Rec on row 2; the file buttons hidden behind "Files & info ▾"; the stats strip lives at the deck's bottom edge |
+| 149 | A 1 kHz sine at 2.5 MS/s (2.5 samples/period — spiky) → Sinc = ×4 | the trace becomes a smooth continuous sine between the sample points; the time span and the cursor readings do NOT change (display-only); Off returns the spikes |
+| 150 | Any running signal — watch the stats strip at the deck's bottom | per channel: `CH1 Vpp 2.000±0.003 [1.99..2.01] n=…` growing + the `hist ▁▂▄█▆▂▁` bars (real counts over the last 512 acquisitions) |
+| 151 | Trend Vpp with a slowly drifting amplitude | line 6 shows the Vpp trend over the last 512 acquisitions — the drift becomes a visible curve |
+| 152 | Ref A on a stable sine: click once (store+show), twice (live−ref), three times (off) | the frozen window overlays; then the difference trace (near-zero noise for a stable signal — the DUT's drift against its own past); then clean |
+| 153 | Mode = **Triggered (auto)**, trigger level set where the signal never crosses | after ~4 window-times the scope shows a free-run window anyway (status "AUTO (free-run)") and keeps doing so; the moment the signal crosses, real triggering resumes |
+| 154 | Skew ns = 1000 on CH2 (two identical channels) | CH2's trace shifts 1 µs against CH1 — its own time grid moved, the others untouched |
+| 155 | Memory = 100 k after a long run → Measure → Deep measure | the deep measurement covers the last 100 k samples (the ring's newest tail carried across the change); 5 M gives the long view |
+| 156 | Cursors A/B on a sparse region → Zoom A–B | the floating ZOOM panel shows the A–B span at FULL sample rate — sub-interval detail the main view's decimation hides; ✕ closes it |
+
+If every row matches, reply "card R236 OK"; otherwise the row number + what you saw.
+
+## Previous card — R235 (THE RESEARCHED GAP LIST, PART 1 — the vertical channel + the envelope acquisition) — the OVERALL-TEST style
 
 Per the standing directive: the master self-test + one overall pass. The researched canon delivered — the per-channel front end every real scope carries and we lacked, plus the fifth acquisition mode (mirror_r235 13/13, every number COMPUTED first): **the CHANNEL row** (pick CH1..CH4, then its front end): **Coupling DC/AC/GND** (AC = the input capacitor — the classic 10 Hz corner: the DC component drains away; GND = the front end is grounded, the trace is exactly 0 V) · **BW 20M** (the classic one-pole 20 MHz limiter: DC passes exactly, −3 dB at the corner, HF noise dies) · **Invert** (negates the displayed volts — the LAST stage) · **Probe 1X/10X/100X/1000X** (the readout carries the TIP voltage: 1 V at the BNC on 10X reads 10 V). Everything downstream — the acquisition modes, chart, cursors, DMM, measurements, recorder, deep buffer, X-Y, persistence, math — sees the CONDITIONED volts, exactly like a real scope. **Detect: Envelope** — the min/max of each sample pair across the last N acquisitions (a glitch that appears ONCE stays on screen for the whole cycle; the fresh cycle drops it; the interval rate halves honestly). The changes apply LIVE.
 

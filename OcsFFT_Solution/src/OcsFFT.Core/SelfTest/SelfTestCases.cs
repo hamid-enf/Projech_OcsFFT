@@ -1587,6 +1587,44 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(envSeen && envHeld && envDropped,
                 "the envelope: min/max of each pair across N=4 acquisitions — a one-acquisition 5 V glitch appears instantly, HOLDS through the cycle, and the fresh cycle drops it (400 in, 200 pairs, 400 out)");
 
+            // --- R236 (the completion set): sin(x)/x display
+            //     reconstruction, the acquisition statistics (Welford)
+            //     and the measurement histogram. Numbers COMPUTED in the
+            //     twin first (the law).
+            var sincSrc = new double[20];
+            for (int i = 0; i < sincSrc.Length; i++) sincSrc[i] = Math.Sin(2 * Math.PI * 2.5 * i / 20.0);
+            var sincScratch = new double[1][];
+            double[] sincDense = SincReconstruct.Resample(sincSrc, 4, ref sincScratch[0]);
+            double sincSumSq = 0, linSumSq = 0;
+            for (int i = 0; i < sincDense.Length; i++)
+            {
+                double t = (double)i / 4.0;
+                double truth = Math.Sin(2 * Math.PI * 2.5 * t / 20.0);
+                double d = sincDense[i] - truth; sincSumSq += d * d;
+                int k = (int)t; double f = t - k;
+                double lin = (k + 1 < 20) ? sincSrc[k] * (1 - f) + sincSrc[k + 1] * f : sincSrc[k];
+                double dl = lin - truth; linSumSq += dl * dl;
+            }
+            double sincRms = Math.Sqrt(sincSumSq / sincDense.Length);
+            double linRms = Math.Sqrt(linSumSq / sincDense.Length);
+            SelfTest.Check(sincDense.Length == 77 && sincRms < 0.020 && sincRms < 0.55 * linRms,
+                "sin(x)/x: the Blackman-windowed reconstruction beats linear interpolation on a band-limited sine (RMS " + sincRms.ToString("0.0000", CultureInfo.InvariantCulture) + " vs " + linRms.ToString("0.0000", CultureInfo.InvariantCulture) + "; 77 dense points from 20 samples — display-only, the measurements stay raw)");
+
+            var welford = new AcquisitionStats();
+            for (int v = 1; v <= 5; v++) welford.Add(v);
+            SelfTest.Check(welford.Count == 5 && Math.Abs(welford.Mean - 3.0) < 1e-12
+                && Math.Abs(welford.Sigma() - Math.Sqrt(2.0)) < 1e-12
+                && welford.Min == 1.0 && welford.Max == 5.0,
+                "the acquisition statistics: Welford over 1..5 is exact (mean 3, population sigma sqrt(2), min 1, max 5)");
+
+            var histoVals = new double[9];
+            for (int i = 0; i < 9; i++) histoVals[i] = 1.0 + 0.5 * i;
+            int[] histoBins = Histogram1D.Build(histoVals, 32);
+            string histoBars = Histogram1D.BarsText(histoBins);
+            SelfTest.Check(histoBins != null && histoBins.Length == 32 && histoBins[0] == 1 && histoBins[31] == 1
+                && histoBins.Sum() == 9 && histoBars.Length == 32 && histoBars.EndsWith("█"),
+                "the histogram: 9 evenly-spaced values over [1..5] land one per stride bin (the top clamps into the last) and the bars render one glyph per bin");
+
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).
             var seqA = new SignalGenerator(10000, new[] { new Tone(1000, 1, 0, WaveShape.Sine, 0.5) }, 0, 0, 1);

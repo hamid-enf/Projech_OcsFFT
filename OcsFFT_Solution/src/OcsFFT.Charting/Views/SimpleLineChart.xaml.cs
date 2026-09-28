@@ -252,6 +252,15 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Append streaming samples to one line (time axis = absolute sample time).</summary>
         public void AppendStream(int line, double[] samples, double sampleRateHz)
         {
+            AppendStream(line, samples, sampleRateHz, 0.0);
+        }
+
+        /// <summary>R236 (deskew): append with a per-channel time skew —
+        /// the channel's calibration offset shifts ITS time grid only (the
+        /// trace and the cursor readouts move; the other channels stay).
+        /// This is the classic channel-deskew calibration.</summary>
+        public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)
+        {
             CheckLine(line);
             if (samples == null || samples.Length == 0) return;
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
@@ -272,7 +281,7 @@ namespace Enf.OcsFFT.Charting.Views
                 _gridFifoCap[line] = capacity;
             }
 
-            double t0 = _streamPosition[line] / sampleRateHz;
+            double t0 = _streamPosition[line] / sampleRateHz + tSkewSeconds;   // R236: the deskew offset rides the time grid
             double dt = 1.0 / sampleRateHz;
             double[] x = _streamScratchX[line];
             if (x == null || x.Length != samples.Length)

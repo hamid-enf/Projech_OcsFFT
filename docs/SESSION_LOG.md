@@ -3748,6 +3748,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.362 — 2026-09-28 — "everything that remained, in one round"
+
+**ENF's three asks:** complete ALL the remaining items in one message; explain honestly which speed/rendering techniques are in use; the top panel wastes space — redesign it compact.
+
+**The delivery (R236, all nine):** sin(x)/x (display-only, the honest-span law: (dense−1)/(rate·f) == (n−1)/rate exactly — the golden computes the Blackman-windowed RMS 0.0179 vs linear's 0.0397) · the Welford acquisition statistics + the always-on stats strip with the Vpp histogram · the Trend Vpp trace (DeepRing.Add, O(1)) · Ref A (store/show/live−ref) · Triggered (auto) with the free-run fallback through the same honest pipeline · deskew per channel (the 4-arg AppendStream, t0 = pos/rate + skew) · the memory-depth option (the tail carries across) · the Zoom A–B panel at full sample rate · the compact deck (two rows + a collapsed files expander + the stats strip at the bottom edge).
+
+**The honest speed/rendering answer (asked directly):** the hot path is now — O(1) DeepRings everywhere (deep buffer, X-Y, persistence, trend; zero shifting), zero per-tick allocation (reused transform/sinc/window scratches, prebuilt math dictionary, jagged raw-tick, the R234 reused XyDataSeries), batching (the nav region belongs to its 250 ms timer; one rect redraw per push), throttling (66 ms readout/stats/overlays; the 250 ms overview repaint; the capture-driven trigger loop), and SciChart's own MinMax resampling (the optimal default — we force nothing off it). What we deliberately did NOT do: speculative tweaks without a measurement (the wave-3 verdicts were honestly negative), and SciChart's advanced render options stay untouched because no measurement has demanded them.
+
+**The check's own three bugs this round (caught by the failing battery, fixed honestly):** an inverted scratch-reuse pin (the condition appended on the GOOD case), the deck's WrapPanel count forgetting the expander's inner row, and R233's append pin pointed at the new overload instead of the implementation body. Plus the XAML double-close — caught by the repo's own well-formedness check.
+
+**Battery:** mirror_r236 **13/13** (first try — the numbers were computed before the C#) · static **86/86** · struct 273 → expected master **2559/0**. Manual card rows 147-156.
+
+**Next session should**
+1. ENF's machine: pull → Rebuild → **2559/0** + the card rows 134-156 (the R234 soak, the R235 channel menu, the R236 completion set + the compact deck).
+2. The scope section is now COMPLETE against the researched canon. The next rounds return to ENF's call: the Signal Lab/waveform editor unpark (he wanted to see the real hardware output first), or the hardware bring-up itself.
+
+---
+
 ## Session 3.361 — 2026-09-28 — "the gap list closes"
 
 **R234 closed green on the machine (2551/0 pending the rerun). ENF: «همه شو انجام بده».** The researched scope gap list, part 1 delivered in full:

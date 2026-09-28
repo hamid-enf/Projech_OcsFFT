@@ -69,178 +69,187 @@
                                 Margin="0,6,0,0" />
                     </StackPanel>
                 </Border>
-                <StackPanel>
-                <WrapPanel>
-                    <TextBlock Text="Mode:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox x:Name="ModeCombo" MinWidth="150" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
-                        <ComboBoxItem Content="Rolling (free run)" />
-                        <ComboBoxItem Content="Triggered" />
-                    </ComboBox>
+                <!-- R236 (the compact deck, ENF: «فضای زیادی بالا گرفته»):
+                     ONE essential row + ONE channel/display row + a collapsed
+                     files expander + the always-on readout strip — half the
+                     height, no ragged empty space. -->
+                <StackPanel Margin="4,0,0,0">
+                    <WrapPanel Margin="0,2,0,0">
+                        <Button x:Name="RunButton" Content="Run" MinWidth="86" Click="OnRunStop"
+                                ToolTip="Run / Stop — shortcut: Space" />
+                        <Button x:Name="SingleButton" Content="Single" MinWidth="66" Margin="6,0,0,0" Click="OnSingle"
+                                ToolTip="Single acquisition — shortcut: S" />
+                        <Button Content="Clear" MinWidth="62" Margin="6,0,0,0" Click="OnClear" />
+                        <Button x:Name="AutoSetButton" Content="Auto-set" MinWidth="74" Margin="6,0,0,0"
+                                VerticalAlignment="Center" Click="OnAutoSet"
+                                ToolTip="Fit V/div + position of every enabled channel to its live values. Shortcut: A" />
+                        <TextBlock Text="Mode:" VerticalAlignment="Center" Margin="12,0,6,0" />
+                        <ComboBox x:Name="ModeCombo" MinWidth="150" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                            <ComboBoxItem Content="Rolling (free run)" />
+                            <ComboBoxItem Content="Triggered" />
+                            <ComboBoxItem Content="Triggered (auto)" />
+                        </ComboBox>
+                        <TextBlock Text="Detect:" VerticalAlignment="Center" Margin="10,0,6,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="DetectCombo" MinWidth="100" SelectedIndex="0" SelectionChanged="OnDetectModeChanged"
+                              ToolTip="The acquisition mode. Sample: one point per interval (the default). Peak Detect: the highest and lowest of each consecutive pair — a glitch narrower than the interval can never hide again (the interval rate halves, honestly reported). Hi-Res: the pairwise average — more vertical resolution, less bandwidth (the boxcar rolls off like a one-pole filter). Average: the running mean over N windows — the repetitive signal reinforces, uncorrelated noise cancels (sigma falls exactly 1/sqrt(N)). Envelope: the min/max of each pair across the last N acquisitions — a glitch that appears ONCE stays painted for the whole cycle.">
+                            <ComboBoxItem Content="Sample" />
+                            <ComboBoxItem Content="Peak detect" />
+                            <ComboBoxItem Content="Hi-Res" />
+                            <ComboBoxItem Content="Average" />
+                            <ComboBoxItem Content="Envelope" />
+                        </ComboBox>
+                        <TextBox x:Name="AvgCountBox" Width="44" Margin="6,0,0,0" Text="16" TextChanged="OnDetectModeChanged"
+                             ToolTip="Average/Envelope N (2..512): the equivalent boxcar depth — the steady-state noise variance is exactly 1/N." />
+                        <TextBlock Text="Sinc:" VerticalAlignment="Center" Margin="10,0,6,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="SincCombo" MinWidth="52" SelectedIndex="0" SelectionChanged="OnSincChanged"
+                                  ToolTip="sin(x)/x display reconstruction: the ideal-bandlimited curve between the sample points (Blackman-windowed, 12 taps). DISPLAY-ONLY — the measurements, cursors and the recorder stay on the RAW samples; the chart's time span is unchanged (the rate scales by the same factor).">
+                            <ComboBoxItem Content="Off" />
+                            <ComboBoxItem Content="×2" />
+                            <ComboBoxItem Content="×4" />
+                            <ComboBoxItem Content="×8" />
+                        </ComboBox>
+                        <TextBlock Text="Rate:" VerticalAlignment="Center" Margin="10,0,6,0" />
+                        <ComboBox x:Name="RateCombo" MinWidth="96" SelectedIndex="1" SelectionChanged="OnSourceSelectionChanged"
+                                  ToolTip="The full bench ladder 1 MHz..10 GS/s. The simulator keeps its fixed budget per tick; the rate scales the time axis (and the capture path stays honest about what was actually generated).">
+                            <ComboBoxItem Content="1 MS/s" />
+                            <ComboBoxItem Content="2.5 MS/s" />
+                            <ComboBoxItem Content="5 MS/s" />
+                            <ComboBoxItem Content="10 MS/s" />
+                            <ComboBoxItem Content="25 MS/s" />
+                            <ComboBoxItem Content="50 MS/s" />
+                            <ComboBoxItem Content="100 MS/s" />
+                            <ComboBoxItem Content="250 MS/s" />
+                            <ComboBoxItem Content="500 MS/s" />
+                            <ComboBoxItem Content="1 GS/s" />
+                            <ComboBoxItem Content="2.5 GS/s" />
+                            <ComboBoxItem Content="5 GS/s" />
+                            <ComboBoxItem Content="10 GS/s" />
+                        </ComboBox>
+                        <CheckBox x:Name="AutoScaleCheck" Content="Auto-scale Y" IsChecked="False"
+                                  Margin="10,0,0,0" VerticalAlignment="Center"
+                                  Checked="OnAutoScaleChanged" Unchecked="OnAutoScaleChanged"
+                                  ToolTip="DSO AutoScale — fit V/div + position to the live values." />
+                    </WrapPanel>
 
-                    <!-- R232: THE ACQUISITION MODES (the researched canon —
-                         Sample / Peak Detect / Hi-Res / Average; Tek's TDS/MDO
-                         primer, Keysight's guide, Hantek's DSO2000 all carry
-                         these; we had only Sample). -->
-                    <TextBlock Text="Detect:" VerticalAlignment="Center" Margin="12,0,6,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="DetectCombo" MinWidth="100" SelectedIndex="0" SelectionChanged="OnDetectModeChanged"
-                              ToolTip="The acquisition mode. Sample: one point per interval (the default). Peak Detect: the highest and lowest of each consecutive pair — a glitch narrower than the interval can never hide again (the interval rate halves, honestly reported). Hi-Res: the pairwise average — more vertical resolution, less bandwidth (the boxcar rolls off like a one-pole filter). Average: the running mean over N windows — the repetitive signal reinforces, uncorrelated noise cancels (sigma falls exactly 1/sqrt(N)).">
-                        <ComboBoxItem Content="Sample" />
-                        <ComboBoxItem Content="Peak detect" />
-                        <ComboBoxItem Content="Hi-Res" />
-                        <ComboBoxItem Content="Average" />
-                        <ComboBoxItem Content="Envelope" />
-                    </ComboBox>
-                    <TextBox x:Name="AvgCountBox" Width="44" Margin="6,0,0,0" Text="16" TextChanged="OnDetectModeChanged"
-                             ToolTip="Average N (2..512): the equivalent boxcar depth — the steady-state noise variance is exactly 1/N." />
-
-                    <!-- R235: THE VERTICAL CHANNEL (the researched canon — the
-                         per-channel front end every real scope carries). -->
-                    <TextBlock Text="Channel:" VerticalAlignment="Center" Margin="14,0,6,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="ChanCombo" MinWidth="56" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
+                    <WrapPanel Margin="0,6,0,0">
+                        <TextBlock Text="Channel:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="ChanCombo" MinWidth="56" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
                               ToolTip="The channel menu: pick a channel, then set its front end below. The changes apply live.">
-                        <ComboBoxItem Content="CH1" />
-                        <ComboBoxItem Content="CH2" />
-                        <ComboBoxItem Content="CH3" />
-                        <ComboBoxItem Content="CH4" />
-                    </ComboBox>
-                    <ComboBox x:Name="CouplingCombo" MinWidth="54" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
+                            <ComboBoxItem Content="CH1" />
+                            <ComboBoxItem Content="CH2" />
+                            <ComboBoxItem Content="CH3" />
+                            <ComboBoxItem Content="CH4" />
+                        </ComboBox>
+                        <ComboBox x:Name="CouplingCombo" MinWidth="54" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
                               ToolTip="The input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
-                        <ComboBoxItem Content="DC" />
-                        <ComboBoxItem Content="AC" />
-                        <ComboBoxItem Content="GND" />
-                    </ComboBox>
-                    <CheckBox x:Name="BwLimitCheck" Content="BW 20M" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                            <ComboBoxItem Content="DC" />
+                            <ComboBoxItem Content="AC" />
+                            <ComboBoxItem Content="GND" />
+                        </ComboBox>
+                        <CheckBox x:Name="BwLimitCheck" Content="BW 20M" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
                               ToolTip="The 20 MHz bandwidth limiter — a one-pole front-end filter (DC passes exactly; -3 dB at 20 MHz). Kills HF noise and aliasing fodder." VerticalAlignment="Center" />
-                    <CheckBox x:Name="InvertCheck" Content="Invert" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                        <CheckBox x:Name="InvertCheck" Content="Invert" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
                               ToolTip="Negate the displayed (and measured) volts — the front-end amplifier's invert stage, LAST in the chain." VerticalAlignment="Center" />
-                    <ComboBox x:Name="ProbeCombo" MinWidth="56" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
+                        <ComboBox x:Name="ProbeCombo" MinWidth="56" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
                               ToolTip="The probe attenuation (1X/10X/100X/1000X): the probe divides the tip voltage on its way to the BNC — the channel multiplies it back, so every readout carries the TIP voltage (1 V at the BNC on 10X reads 10 V at the tip).">
-                        <ComboBoxItem Content="1X" />
-                        <ComboBoxItem Content="10X" />
-                        <ComboBoxItem Content="100X" />
-                        <ComboBoxItem Content="1000X" />
-                    </ComboBox>
+                            <ComboBoxItem Content="1X" />
+                            <ComboBoxItem Content="10X" />
+                            <ComboBoxItem Content="100X" />
+                            <ComboBoxItem Content="1000X" />
+                        </ComboBox>
+                        <TextBlock Text="Skew ns:" VerticalAlignment="Center" Margin="8,0,4,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="SkewBox" Width="56" Text="0" TextChanged="OnChannelConfigChanged"
+                                 ToolTip="The channel deskew (ns): the calibration offset shifts THIS channel's time grid only — the classic channel-to-channel skew calibration." />
+                        <TextBlock Text="Memory:" VerticalAlignment="Center" Margin="10,0,6,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="MemoryCombo" MinWidth="70" SelectedIndex="1" SelectionChanged="OnMemoryChanged"
+                                  ToolTip="The memory depth: how many samples per channel the deep buffer keeps (DeepMeasure's input; the ring's tail carries across a change).">
+                            <ComboBoxItem Content="100 k" />
+                            <ComboBoxItem Content="1 M" />
+                            <ComboBoxItem Content="5 M" />
+                        </ComboBox>
+                        <TextBlock Text="Display:" VerticalAlignment="Center" Margin="10,0,6,0" FontWeight="SemiBold" />
+                        <ComboBox x:Name="DisplayCombo" MinWidth="112" SelectedIndex="0" SelectionChanged="OnDisplayModeChanged">
+                            <ComboBoxItem Content="Y-T (normal)" />
+                            <ComboBoxItem Content="X-Y" />
+                            <ComboBoxItem Content="Persistence" />
+                        </ComboBox>
+                        <ComboBox x:Name="XyXCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
+                            <ComboBoxItem Content="CH1 →" /><ComboBoxItem Content="CH2 →" /><ComboBoxItem Content="CH3 →" /><ComboBoxItem Content="CH4 →" />
+                        </ComboBox>
+                        <ComboBox x:Name="XyYCombo" MinWidth="60" Margin="4,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
+                            <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" /><ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
+                        </ComboBox>
+                        <ComboBox x:Name="PersistDecayCombo" MinWidth="110" Margin="8,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
+                            <ComboBoxItem Content="Decay: short" />
+                            <ComboBoxItem Content="Decay: long" />
+                            <ComboBoxItem Content="Infinite" />
+                        </ComboBox>
+                        <Button x:Name="TrendButton" Content="Trend Vpp" MinWidth="76" Margin="10,0,0,0" Click="OnTrendToggle"
+                                ToolTip="The Vpp trend over the last 512 acquisitions, drawn on line 6 (the first enabled channel)." />
+                        <Button x:Name="RefAButton" Content="Ref A" MinWidth="60" Margin="6,0,0,0" Click="OnRefACycle"
+                                ToolTip="Cycle: off -> store+show the frozen window -> live minus reference (the sample-aligned difference). Line 6." />
+                        <Button x:Name="ZoomButton" Content="Zoom A–B" MinWidth="74" Margin="6,0,0,0" Click="OnZoomToggle"
+                                ToolTip="The magnified A-B cursor span (or the window's centre quarter) at FULL sample rate from the deep buffer." />
+                        <TextBlock Text="Rec:" VerticalAlignment="Center" Margin="10,0,6,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="RecChannelCombo" MinWidth="60" SelectedIndex="0">
+                            <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
+                            <ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
+                        </ComboBox>
+                        <Button x:Name="RecordButton" Content="Record…" MinWidth="84" Margin="6,0,0,0" Click="OnRecordDisk" />
+                    </WrapPanel>
 
-
-                    <TextBlock Text="Rate:" VerticalAlignment="Center" Margin="14,0,6,0" />
-                    <!-- R70: the full bench ladder 1 MHz..10 GS/s (1-2.5-5 per
-                         decade, 13 rungs). The simulator keeps its fixed budget
-                         per tick; the rate scales the time axis (and the capture
-                         path stays honest about what was actually generated). -->
-                    <ComboBox x:Name="RateCombo" MinWidth="96" SelectedIndex="1" SelectionChanged="OnSourceSelectionChanged">
-                        <ComboBoxItem Content="1 MS/s" />
-                        <ComboBoxItem Content="2.5 MS/s" />
-                        <ComboBoxItem Content="5 MS/s" />
-                        <ComboBoxItem Content="10 MS/s" />
-                        <ComboBoxItem Content="25 MS/s" />
-                        <ComboBoxItem Content="50 MS/s" />
-                        <ComboBoxItem Content="100 MS/s" />
-                        <ComboBoxItem Content="250 MS/s" />
-                        <ComboBoxItem Content="500 MS/s" />
-                        <ComboBoxItem Content="1 GS/s" />
-                        <ComboBoxItem Content="2.5 GS/s" />
-                        <ComboBoxItem Content="5 GS/s" />
-                        <ComboBoxItem Content="10 GS/s" />
-                    </ComboBox>
-
-                    <CheckBox x:Name="AutoScaleCheck" Content="Auto-scale Y" IsChecked="False"
-                              Margin="14,0,0,0" VerticalAlignment="Center"
-                              Checked="OnAutoScaleChanged" Unchecked="OnAutoScaleChanged" />
-
-                    <!-- R56: DSO AutoScale — fit V/div + position to the live
-                         values (raw-value sources like the serial-tap hex
-                         stream are otherwise thousands of divisions off the
-                         graticule). -->
-                    <Button x:Name="AutoSetButton" Content="Auto-set" MinWidth="78" Margin="8,0,0,0"
-                            VerticalAlignment="Center" Click="OnAutoSet"
-                            ToolTip="Fit V/div + position of every enabled channel to its live values. Shortcut: A" />
-
-                    <Button x:Name="RunButton" Content="Run" MinWidth="88" Margin="14,0,0,0" Click="OnRunStop"
-                            ToolTip="Run / Stop — shortcut: Space" />
-                    <Button x:Name="SingleButton" Content="Single" MinWidth="70" Margin="8,0,0,0" Click="OnSingle"
-                            ToolTip="Single acquisition — shortcut: S" />
-                    <Button Content="Clear" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
-
-                    <!-- Stage 4.7: deep memory — streaming disk recording of
-                         one raw channel while Rolling runs. -->
-                    <TextBlock Text="Rec:" VerticalAlignment="Center" Margin="14,0,6,0"
+                    <Expander Header="Files &amp; info ▾" IsExpanded="False" Margin="0,6,0,0" FontSize="11">
+                        <StackPanel>
+                            <WrapPanel Margin="20,4,0,0">
+                                <Button Content="Open .enfcap…" MinWidth="104" Click="OnOpenCapture" />
+                                <Button x:Name="ExportButton" Content="Export…" MinWidth="78" Margin="12,0,0,0" Click="OnExportData"
+                                        ToolTip="Export the current data (rolling buffers / last triggered window / opened capture) as CSV or JSON." />
+                                <Button x:Name="RefButton" Content="Ref…" MinWidth="60" Margin="6,0,0,0" Click="OnReferenceFile"
+                                        ToolTip="Overlay a saved .enfcap as the gray dashed reference trace. Click again to remove it." />
+                                <Button Content="{DynamicResource Str.SessionSave}" MinWidth="104" Margin="12,0,0,0" Click="OnSaveSession"
+                                        ToolTip="Save the workbench session (.enfsession): scope config, the whole capture history with provenance, and the measurement snapshot." />
+                                <Button Content="{DynamicResource Str.SessionOpen}" MinWidth="104" Margin="6,0,0,0" Click="OnOpenSession"
+                                        ToolTip="Open a session (.enfsession): restores the scope config, refills the capture history and shows the newest capture." />
+                                <TextBlock x:Name="GoSampleLabel" Text="Go to sample:" VerticalAlignment="Center"
+                                           Margin="12,0,6,0" Visibility="Collapsed" />
+                                <TextBox x:Name="GoSampleBox" Width="96" Visibility="Collapsed" Text="0" />
+                                <Button x:Name="GoSampleButton" Content="Go" MinWidth="48" Margin="6,0,0,0"
+                                        Visibility="Collapsed" Click="OnGoSample" />
+                            </WrapPanel>
+                            <TextBlock Text="Window = 10 × timebase; grid = 8 × 10 divisions; trigger centred."
+                               TextWrapping="Wrap" Margin="20,4,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="RecChannelCombo" MinWidth="60" SelectedIndex="0">
-                        <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
-                        <ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
-                    </ComboBox>
-                    <Button x:Name="RecordButton" Content="Record…" MinWidth="84" Margin="6,0,0,0" Click="OnRecordDisk" />
-                </WrapPanel>
+                        </StackPanel>
+                    </Expander>
 
-                    <!-- R67: file actions (moved out of the trigger row) -->
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                    <Button Content="Open .enfcap…" MinWidth="104" Margin="20,0,0,0" Click="OnOpenCapture" />
-
-                    <!-- Stage 4.9: data export (CSV/JSON) + reference-waveform
-                         overlay (a .enfcap drawn as the gray dashed line 4). -->
-                    <Button x:Name="ExportButton" Content="Export…" MinWidth="78" Margin="12,0,0,0" Click="OnExportData"
-                            ToolTip="Export the current data (rolling buffers / last triggered window / opened capture) as CSV or JSON." />
-                    <Button x:Name="RefButton" Content="Ref…" MinWidth="60" Margin="6,0,0,0" Click="OnReferenceFile"
-                            ToolTip="Overlay a saved .enfcap as the gray dashed reference trace. Click again to remove it." />
-                    <!-- R109 (E1.6): the whole workbench in one portable file. -->
-                    <Button Content="{DynamicResource Str.SessionSave}" MinWidth="104" Margin="12,0,0,0" Click="OnSaveSession"
-                            ToolTip="Save the workbench session (.enfsession): scope config, the whole capture history with provenance, and the measurement snapshot." />
-                    <Button Content="{DynamicResource Str.SessionOpen}" MinWidth="104" Margin="6,0,0,0" Click="OnOpenSession"
-                            ToolTip="Open a session (.enfsession): restores the scope config, refills the capture history and shows the newest capture." />
-
-                    <!-- Stage 4.7: big-capture navigation — jump to a sample
-                         index and load just that window from disk. -->
-                    <TextBlock x:Name="GoSampleLabel" Text="Go to sample:" VerticalAlignment="Center"
-                               Margin="12,0,6,0" Visibility="Collapsed" />
-                    <TextBox x:Name="GoSampleBox" Width="96" Visibility="Collapsed" Text="0" />
-                    <Button x:Name="GoSampleButton" Content="Go" MinWidth="48" Margin="6,0,0,0"
-                            Visibility="Collapsed" Click="OnGoSample" />
-
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <CheckBox x:Name="CursorsVerticalCheck" Content="Cursors A/B (time)"
+                                  Checked="OnCursorsChanged" Unchecked="OnCursorsChanged" />
+                        <CheckBox x:Name="CursorsHorizontalCheck" Content="Cursors C/D (voltage)" Margin="14,0,0,0"
+                                  Checked="OnCursorsChanged" Unchecked="OnCursorsChanged" />
+                        <TextBlock Text="Drag the dashed lines directly in the chart."
+                                   VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
-                    <!-- R208 (the small-window polish): the hint moved OUT of the row - a long text inside a horizontal stack never wraps. -->
-                    <TextBlock Text="Window = 10 × timebase; grid = 8 × 10 divisions; trigger centred."
-                       TextWrapping="Wrap" Margin="0,4,0,0" FontSize="11"
+                    <TextBlock x:Name="CursorReadoutText" Margin="0,4,0,0" FontFamily="Consolas" FontSize="11.5"
+                               TextWrapping="Wrap" />
+                    <!-- R236: the always-on acquisition-statistics strip (mean ± sigma
+                         [min..max] n=… + the Vpp histogram) — the deck's lower edge
+                         earns its space now. -->
+                    <TextBlock x:Name="StatsReadoutText" Margin="0,2,0,0" FontFamily="Consolas" FontSize="11.5"
+                               TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                               Text="Vpp over acquisitions: mean ± sigma [min..max] n=… + histogram" />
+                    <TextBlock x:Name="DisplayHint" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="11"
+                       Text="X-Y plots the Y channel against the X channel (Lissajous). Persistence paints hit counts, phosphor-style."
                        Foreground="{DynamicResource Brush.TextDim}" />
-                <!-- Stage 4.4: cursors (A/B time · C/D voltage) -->
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <CheckBox x:Name="CursorsVerticalCheck" Content="Cursors A/B (time)"
-                              Checked="OnCursorsChanged" Unchecked="OnCursorsChanged" />
-                    <CheckBox x:Name="CursorsHorizontalCheck" Content="Cursors C/D (voltage)" Margin="14,0,0,0"
-                              Checked="OnCursorsChanged" Unchecked="OnCursorsChanged" />
-                    <TextBlock Text="Drag the dashed lines directly in the chart."
-                               VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
+                    <TextBlock x:Name="ConfigHint" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
-                <TextBlock x:Name="CursorReadoutText" Margin="0,4,0,0" FontFamily="Consolas" FontSize="11.5"
-                           TextWrapping="Wrap" />
-                <!-- Stage 4.5: display mode (Y-T · X-Y · Persistence) -->
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <TextBlock Text="Display:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
-                    <ComboBox x:Name="DisplayCombo" MinWidth="112" SelectedIndex="0" SelectionChanged="OnDisplayModeChanged">
-                        <ComboBoxItem Content="Y-T (normal)" />
-                        <ComboBoxItem Content="X-Y" />
-                        <ComboBoxItem Content="Persistence" />
-                    </ComboBox>
-                    <ComboBox x:Name="XyXCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
-                        <ComboBoxItem Content="CH1 →" /><ComboBoxItem Content="CH2 →" /><ComboBoxItem Content="CH3 →" /><ComboBoxItem Content="CH4 →" />
-                    </ComboBox>
-                    <ComboBox x:Name="XyYCombo" MinWidth="60" Margin="4,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
-                        <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" /><ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
-                    </ComboBox>
-                    <ComboBox x:Name="PersistDecayCombo" MinWidth="110" Margin="8,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
-                        <ComboBoxItem Content="Decay: short" />
-                        <ComboBoxItem Content="Decay: long" />
-                        <ComboBoxItem Content="Infinite" />
-                    </ComboBox>
-                </StackPanel>
-                <!-- R208: pulled out of the row (the same wrap trap). -->
-                <TextBlock x:Name="DisplayHint" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="11"
-                   Text="X-Y plots the Y channel against the X channel (Lissajous). Persistence paints hit counts, phosphor-style."
-                   Foreground="{DynamicResource Brush.TextDim}" />
-                <TextBlock x:Name="ConfigHint" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
             </DockPanel>
         </GroupBox>
@@ -1232,6 +1241,22 @@
             <!-- R66: full navigation toolbar, overlaid top-right. -->
             <charting:ZoomToolbar x:Name="ScopeZoomBar" HorizontalAlignment="Right"
                                   VerticalAlignment="Top" Margin="0,8,8,0" />
+            <!-- R236: the A-B ZOOM window — the magnified cursor span at FULL
+                 sample rate from the deep buffer (sub-interval detail the
+                 main view's decimation hides). -->
+            <Border x:Name="ZoomPanel" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Margin="8,0,8,10" Background="#CC232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="4" Padding="4">
+                <StackPanel>
+                    <Grid>
+                        <TextBlock Text="ZOOM A–B — full-rate samples from the deep buffer" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" Margin="4,2,4,3" />
+                        <Button Content="✕" Width="20" Height="18" HorizontalAlignment="Right"
+                                Click="OnZoomToggle" ToolTip="Close the zoom window" />
+                    </Grid>
+                    <charting:SimpleLineChart x:Name="ScopeZoomChart" Width="380" Height="140" />
+                </StackPanel>
+            </Border>
             <!-- R75: quick-measure chips (stage 7.1) — live Vpp + frequency
                  per channel, one glance from the waveform; click a chip to
                  open the full MEASURE tab. -->

@@ -5587,7 +5587,9 @@ def check_r233_run_verdict_and_perf():
 
     # (3) the nav batch — the STRUCTURAL pin: AppendStream itself must not
     #     walk the region (other methods legitimately call UpdateNavRegion)
-    append_block = chart.split("public void AppendStream(")[1].split("\n        public ")[0]
+    # R236: the deskew overload split the methods — pin the IMPLEMENTATION
+    # (the 4-arg body carries the streaming law)
+    append_block = chart.split("public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)")[1].split("\n        public ")[0]
     if "UpdateNavRegion();" in append_block:
         problems.append("AppendStream must NOT CALL the nav-region refresh per append — the 250 ms overview timer owns it (1,500 walks/s -> 4/s)")
     if "R233 (the industrial-performance round): NO per-append nav" not in append_block:
@@ -5785,6 +5787,108 @@ def check_r235_vertical_channel_and_envelope():
     return problems
 
 
+def check_r236_completion_round():
+    """R236 — THE COMPLETION ROUND (ENF: «باقی‌مانده‌ها رو کامل تکمیل کن، تو
+    همین یه پیام همه‌اش» + «کلاً جالب نیست و فضای زیادی بالا گرفته»):
+    the last two researched canon items (sin(x)/x display reconstruction —
+    display-ONLY, the honest-span law (dense-1)/(rate*f) == (n-1)/rate —
+    and measurement statistics over acquisitions: Welford + the Vpp trend
+    ring + the histogram) AND the canon-gap closure (AUTO trigger with the
+    free-run fallback through the SAME honest pipeline, Ref A store/show/
+    live-minus-ref, channel deskew riding the time grid, memory depth with
+    the tail carried across, the A-B zoom window at FULL sample rate from
+    the deep buffer) AND the compact deck (2 rows + a collapsed files
+    expander + the always-on stats strip — half the height)."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+    core_an = read_text(os.path.join(sig, "OcsFFT.Core", "Signals",
+                                     "ScopeAnalysis.cs")).decode("utf-8-sig")
+    core_acq = read_text(os.path.join(sig, "OcsFFT.Core", "Signals",
+                                      "ScopeAcquisition.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(sig, "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    scope = read_text(os.path.join(sig, "OcsFFT.App", "Views",
+                                   "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(sig, "OcsFFT.App", "Views",
+                                  "OscilloscopeWindow.xaml")).decode("utf-8-sig")
+    chart = read_text(os.path.join(sig, "OcsFFT.Charting", "Views",
+                                   "SimpleLineChart.xaml.cs")).decode("utf-8-sig")
+
+    # (1) the Core engines
+    for token in ("public static class SincReconstruct", "public const int Taps = 12;",
+                  "public static double[] Resample(double[] src, int factor, ref double[] scratch)",
+                  "public sealed class AcquisitionStats", "public static class Histogram1D",
+                  "public static int[] Build(double[] values, int bins)",
+                  "public static string BarsText(int[] counts)"):
+        if token not in core_an:
+            problems.append("ScopeAnalysis must carry '" + token + "'")
+    resample_block = core_an.split("public static double[] Resample(")[1].split("\n        }")[0]
+    # allocation is allowed ONLY at the size change: the text BEFORE the
+    # scratch line must carry no other allocation
+    if "new double[" in resample_block.split("scratch = new double[dense];")[0]:
+        problems.append("the sinc scratch must be REUSED (allocation only on a size change — the industrial law)")
+    if "public void Add(double value)" not in core_acq:
+        problems.append("DeepRing.Add(double) must exist (the trend ring's O(1) append, zero allocation)")
+
+    # (2) the scope wiring — the sinc law and the per-acquisition stats
+    for token in ("private int _sincFactor;", "private AcquisitionStats[] _acqStats;",
+                  "private ScopeAcquisition.DeepRing[] _trendRing;", "private double[] _chanSkew;",
+                  "private int _deepBufferCap = 1000000;", "private bool _autoMode;",
+                  "draw = SincReconstruct.Resample(view, _sincFactor, ref _sincScratch[ch]);",
+                  "drawRate = rate * _sincFactor;",
+                  "ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);",
+                  "_acqStats[ch].Add(tickVpp);", "_trendRing[ch].Add(tickVpp);",
+                  "UpdateAnalysisOverlays();", "private void AutoSweep()",
+                  "private void OnAutoSweepTimer(object sender, EventArgs e)",
+                  "_lastWindowAt = Environment.TickCount;"):
+        if token not in scope:
+            problems.append("OscilloscopeWindow must carry '" + token + "'")
+    tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
+    sinc_block = tick.split("if (_sincFactor > 1)")[1][:300]
+    if "rate * _sincFactor" not in sinc_block:
+        problems.append("the sinc branch must scale the rate by the factor — the honest-span law")
+    if "_measurements[ch].Add(chunk);" in tick and "_tickMeas[ch].Add(chunk);" not in tick:
+        problems.append("the per-acquisition statistics must ride the tick (the _tickMeas scratch)")
+    if scope.count("_lastWindowAt = Environment.TickCount;") < 2:
+        problems.append("the AUTO watchdog must be armed at StartTriggered AND fed in DisplayTriggered")
+
+    # (3) the chart deskew overload
+    if "public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)" not in chart:
+        problems.append("the chart must expose the deskew AppendStream overload")
+    if "_streamPosition[line] / sampleRateHz + tSkewSeconds" not in chart:
+        problems.append("the deskew offset must ride the time grid (t0 += skew)")
+
+    # (4) the compact deck + the new controls
+    deck = xaml.split('x:Name="AcqPanel"')[1].split("</GroupBox>")[0]
+    if deck.count("<WrapPanel") != 3:
+        problems.append("the compact deck must be TWO top-level WrapPanel rows + ONE inside the collapsed files expander (3 total — was one ragged stack) — ENF: too much space")
+    if 'Header="Files &amp; info' not in deck or 'IsExpanded="False"' not in deck:
+        problems.append("the file actions must live in a COLLAPSED expander (the compact deck)")
+    for token in ('x:Name="SincCombo"', 'x:Name="SkewBox"', 'x:Name="MemoryCombo"',
+                  'x:Name="TrendButton"', 'x:Name="RefAButton"', 'x:Name="ZoomButton"',
+                  'x:Name="StatsReadoutText"', 'x:Name="ZoomPanel"', 'x:Name="ScopeZoomChart"',
+                  '<ComboBoxItem Content="Triggered (auto)" />'):
+        if token not in xaml:
+            problems.append("the XAML must carry '" + token + "'")
+
+    # (5) the goldens + the twin
+    for token in ("sin(x)/x: the Blackman-windowed reconstruction beats linear interpolation",
+                  "the acquisition statistics: Welford over 1..5 is exact",
+                  "the histogram: 9 evenly-spaced values over [1..5]"):
+        if token not in tests:
+            problems.append("SelfTestCases must pin '" + token + "'")
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r236.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r236.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def sinc_resample", "class AcquisitionStats", "def histogram_build",
+                      "the honest-span law", "budget_ms", "deskew"):
+            if token not in mirror:
+                problems.append("mirror_r236 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -5868,6 +5972,7 @@ CHECKS = [
     ("R233 the run's verdict closed (the pair law, the measured sigma) + the industrial perf law (the nav batch)", check_r233_run_verdict_and_perf),
     ("R234 the X-Y and persistence hot paths (the rings, the ring-built frame, the reused series, the rect serial)", check_r234_xy_persist_rings),
     ("R235 the vertical channel (probe/coupling/BW/invert) + the envelope acquisition", check_r235_vertical_channel_and_envelope),
+    ("R236 the completion round (sinc + stats/trend/histogram + AUTO + RefA + deskew + memory + zoom + the compact deck)", check_r236_completion_round),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

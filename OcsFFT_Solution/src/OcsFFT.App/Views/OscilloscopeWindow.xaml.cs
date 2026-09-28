@@ -238,6 +238,26 @@ namespace Enf.OcsFFT.App.Views
         private ScopeChannel[] _chanCfg;
         private ScopeAcquisition.Envelope[] _envelopes;
         private bool _channelUiLoading;
+
+        // R236 — THE COMPLETION SET: sin(x)/x display reconstruction, the
+        // acquisition statistics (+trend/histogram), Ref A, deskew, the
+        // memory depth, the A-B zoom window and AUTO trigger.
+        private int _sincFactor;                        // 0 off, else 2/4/8 (DISPLAY-ONLY law)
+        private double[][] _sincScratch;                // per-channel, reused (zero per-tick alloc)
+        private AcquisitionStats[] _acqStats;           // Vpp over acquisitions (Welford)
+        private RunningMeasurements[] _tickMeas;        // this acquisition's own numbers
+        private ScopeAcquisition.DeepRing[] _trendRing; // the last 512 acquisitions' Vpp
+        private double[] _refA;                         // the stored reference (raw volts)
+        private int _refACh;
+        private int _refAState;                         // 0 off · 1 show · 2 live - ref
+        private bool _trendOn;
+        private double[] _chanSkew;                     // per-channel deskew (seconds)
+        private int _deepBufferCap = 1000000;           // the memory-depth option
+        private double[] _zoomScratch;
+        private bool _zoomOn;
+        private bool _autoMode;                         // Triggered (auto): the free-run fallback
+        private int _lastWindowAt;                      // AUTO's watchdog clock
+        private DispatcherTimer _autoTimer;
         private double[][] _transformScratch;
         private readonly Dictionary<string, double[]> _mathChannels = new Dictionary<string, double[]>(8);
         private double[][] _rawTick;
@@ -430,6 +450,12 @@ namespace Enf.OcsFFT.App.Views
             _avgers = new ScopeAcquisition.Averager[ChannelCatalog.AnalogInputCount];
             _chanCfg = new ScopeChannel[ChannelCatalog.AnalogInputCount];
             _envelopes = new ScopeAcquisition.Envelope[ChannelCatalog.AnalogInputCount];
+            _acqStats = new AcquisitionStats[ChannelCatalog.AnalogInputCount];
+            _tickMeas = new RunningMeasurements[ChannelCatalog.AnalogInputCount];
+            _trendRing = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];
+            _sincScratch = new double[ChannelCatalog.AnalogInputCount][];
+            _chanSkew = new double[ChannelCatalog.AnalogInputCount];
+            for (int ch = 0; ch < _acqStats.Length; ch++) _acqStats[ch] = new AcquisitionStats();
             _transformScratch = new double[ChannelCatalog.AnalogInputCount][];
             for (int ch = 0; ch < _deepBuffer.Length; ch++)
             {
@@ -438,6 +464,8 @@ namespace Enf.OcsFFT.App.Views
                 _mathChannels["CH" + (ch + 1)] = null;   // prebuilt keys — no per-tick strings
                 _chanCfg[ch] = new ScopeChannel();       // R235: the front end (DC, 1X, no limit — the canon defaults)
                 _envelopes[ch] = new ScopeAcquisition.Envelope(_avgCount);
+                _tickMeas[ch] = new RunningMeasurements();   // R236: this acquisition's own numbers
+                _trendRing[ch] = new ScopeAcquisition.DeepRing(512);   // R236: the Vpp trend
             }
 
             _streamTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -990,7 +1018,8 @@ namespace Enf.OcsFFT.App.Views
         private void OnChannelConfigChanged(object sender, RoutedEventArgs e)
         {
             if (_chanCfg == null || ChanCombo == null || CouplingCombo == null
-                || BwLimitCheck == null || InvertCheck == null || ProbeCombo == null) return;
+                || BwLimitCheck == null || InvertCheck == null || ProbeCombo == null
+                || SkewBox == null) return;
             int ch = Math.Max(0, Math.Min(3, ChanCombo.SelectedIndex));
             if (_channelUiLoading) return;
 
@@ -1003,6 +1032,7 @@ namespace Enf.OcsFFT.App.Views
                 BwLimitCheck.IsChecked = cfg.BwLimit;
                 InvertCheck.IsChecked = cfg.Invert;
                 ProbeCombo.SelectedIndex = cfg.Probe == 10.0 ? 1 : cfg.Probe == 100.0 ? 2 : cfg.Probe == 1000.0 ? 3 : 0;
+                SkewBox.Text = (_chanSkew[ch] * 1e9).ToString("0.###", CultureInfo.InvariantCulture);
                 _channelUiLoading = false;
                 if (DisplayHint != null)
                 {
@@ -1010,6 +1040,21 @@ namespace Enf.OcsFFT.App.Views
                         + (cfg.BwLimit ? ", BW 20 MHz" : ", full BW")
                         + (cfg.Invert ? ", inverted" : "")
                         + ", probe " + cfg.Probe.ToString("0", CultureInfo.InvariantCulture) + "X";
+                }
+                return;
+            }
+
+            if (ReferenceEquals(sender, SkewBox))
+            {
+                double skewNs;
+                if (!double.TryParse((SkewBox.Text ?? "").Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out skewNs)) skewNs = 0;
+                if (skewNs < -1e6 || skewNs > 1e6) skewNs = 0;
+                _chanSkew[ch] = skewNs * 1e-9;
+                if (DisplayHint != null)
+                {
+                    DisplayHint.Text = "CH" + (ch + 1) + " deskew: " + skewNs.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " ns — the channel's own time grid shifts (the calibration offset rides every append).";
                 }
                 return;
             }
@@ -1029,6 +1074,308 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // ==================================================================
+        // R236 — THE COMPLETION SET: sinc display reconstruction, the
+        // acquisition statistics (+trend/histogram), Ref A, the memory
+        // depth, the A-B zoom window and AUTO trigger.
+        // ==================================================================
+        private int FirstEnabledChannel()
+        {
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] != null) return ch;
+            }
+            return -1;
+        }
+
+        private void OnSincChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (SincCombo == null) return;
+            _sincFactor = SincCombo.SelectedIndex == 1 ? 2
+                : SincCombo.SelectedIndex == 2 ? 4
+                : SincCombo.SelectedIndex == 3 ? 8 : 0;
+            if (DisplayHint == null) return;
+            DisplayHint.Text = _sincFactor == 0
+                ? "Sinc off: the samples are drawn as they are."
+                : "Sinc x" + _sincFactor + ": sin(x)/x display reconstruction — the ideal-bandlimited curve between the sample points (Blackman-windowed, 12 taps). DISPLAY-ONLY by law: the measurements, cursors and the recorder stay on the RAW samples, and the chart's time span is unchanged (the rate scales by the same factor).";
+        }
+
+        private void OnMemoryChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (MemoryCombo == null || _deepBuffer == null) return;
+            int cap = MemoryCombo.SelectedIndex == 0 ? 100000
+                : MemoryCombo.SelectedIndex == 2 ? 5000000 : 1000000;
+            if (cap == _deepBufferCap) return;
+            _deepBufferCap = cap;
+            for (int ch = 0; ch < _deepBuffer.Length; ch++)
+            {
+                var fresh = new ScopeAcquisition.DeepRing(cap);
+                int keep = Math.Min(_deepBuffer[ch].Count, cap);
+                if (keep > 0)
+                {
+                    var tail = new double[keep];
+                    _deepBuffer[ch].CopyTail(tail);
+                    fresh.AddRange(tail);
+                }
+                _deepBuffer[ch] = fresh;
+            }
+            if (DisplayHint != null)
+            {
+                DisplayHint.Text = "Memory depth: the deep buffer keeps the last "
+                    + (cap >= 1000000 ? (cap / 1000000).ToString(CultureInfo.InvariantCulture) + " M"
+                                      : (cap / 1000).ToString(CultureInfo.InvariantCulture) + " k")
+                    + " samples per channel (DeepMeasure's input; the ring's tail carried across).";
+            }
+        }
+
+        private void OnTrendToggle(object sender, RoutedEventArgs e)
+        {
+            _trendOn = !_trendOn;
+            if (_trendOn && _refAState != 0)
+            {
+                _refAState = 0;   // line 6 is shared — the trend owns it now
+                if (RefAButton != null) RefAButton.Content = "Ref A";
+            }
+            if (TrendButton != null) TrendButton.Content = _trendOn ? "Trend Vpp ✓" : "Trend Vpp";
+            if (!_trendOn) ScopeChart.ClearLine(6);
+            if (DisplayHint != null)
+            {
+                DisplayHint.Text = _trendOn
+                    ? "Trend: the first enabled channel's Vpp over the last 512 acquisitions, drawn on line 6 — the stats strip below carries mean ± sigma and the histogram."
+                    : "Trend off.";
+            }
+        }
+
+        private void OnRefACycle(object sender, RoutedEventArgs e)
+        {
+            int ch = FirstEnabledChannel();
+            if (ch < 0 || _deepBuffer == null) return;
+            _refAState = (_refAState + 1) % 3;
+            if (_refAState == 1)
+            {
+                int n = Math.Min(_deepBuffer[ch].Count, Math.Max(16, _displayWindowSamples));
+                if (n < 2)
+                {
+                    _refAState = 0;
+                    return;
+                }
+                _refA = new double[n];
+                _deepBuffer[ch].CopyTail(_refA);
+                _refACh = ch;
+                if (_trendOn)
+                {
+                    _trendOn = false;   // line 6 is shared
+                    if (TrendButton != null) TrendButton.Content = "Trend Vpp";
+                }
+            }
+            if (RefAButton != null)
+            {
+                RefAButton.Content = _refAState == 0 ? "Ref A"
+                    : _refAState == 1 ? "Ref A ✓"
+                    : "Ref A − live ✓";
+            }
+            if (_refAState == 0) ScopeChart.ClearLine(6);
+            if (DisplayHint != null)
+            {
+                DisplayHint.Text = _refAState == 0 ? "Ref A off."
+                    : _refAState == 1
+                        ? "Ref A stored: the frozen window (CH" + (_refACh + 1) + ", the last display window in raw volts) is drawn on line 6."
+                        : "Ref A − live: the sample-aligned difference (live tail − the reference) is drawn on line 6 — the DUT's drift against its own past.";
+            }
+        }
+
+        private void OnZoomToggle(object sender, RoutedEventArgs e)
+        {
+            _zoomOn = !_zoomOn;
+            if (ZoomButton != null) ZoomButton.Content = _zoomOn ? "Zoom A–B ✓" : "Zoom A–B";
+            if (ZoomPanel != null) ZoomPanel.Visibility = _zoomOn ? Visibility.Visible : Visibility.Collapsed;
+            if (DisplayHint != null)
+            {
+                DisplayHint.Text = _zoomOn
+                    ? "Zoom A-B: the cursor span (or the live window's centre quarter when the cursors are off), magnified at FULL sample rate from the deep buffer — sub-interval detail the main view's decimation hides."
+                    : "Zoom off.";
+            }
+        }
+
+        /// <summary>The always-on acquisition-statistics strip + the trend/
+        /// RefA/zoom overlays — riding the 66 ms readout throttle.</summary>
+        private void UpdateAnalysisOverlays()
+        {
+            if (!_running || _triggerMode) return;   // the live path only
+            var sb = new StringBuilder(200);
+            int histoCh = -1;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                if (histoCh < 0) histoCh = ch;
+                var st = _acqStats[ch];
+                if (st.Count < 2) continue;
+                if (sb.Length > 0) sb.Append("   ");
+                sb.Append("CH").Append(ch + 1).Append(" Vpp ")
+                  .Append(st.Mean.ToString("0.###", CultureInfo.InvariantCulture))
+                  .Append("±").Append(st.Sigma().ToString("0.###", CultureInfo.InvariantCulture))
+                  .Append(" [").Append(st.Min.ToString("0.###", CultureInfo.InvariantCulture))
+                  .Append("..").Append(st.Max.ToString("0.###", CultureInfo.InvariantCulture))
+                  .Append("] n=").Append(st.Count.ToString(CultureInfo.InvariantCulture));
+            }
+            if (histoCh >= 0 && _trendRing[histoCh].Count >= 8)
+            {
+                var vals = _trendRing[histoCh].ToArray();
+                int[] bins = Histogram1D.Build(vals, 32);
+                if (bins != null)
+                {
+                    if (sb.Length > 0) sb.Append("   ");
+                    sb.Append("hist ").Append(Histogram1D.BarsText(bins));
+                }
+            }
+            if (StatsReadoutText != null && sb.Length > 0) StatsReadoutText.Text = sb.ToString();
+            if (_trendOn) DrawTrend();
+            else if (_refAState != 0) DrawRefA();
+            if (_zoomOn) DrawZoom();
+        }
+
+        private void DrawTrend()
+        {
+            int ch = FirstEnabledChannel();
+            if (ch < 0 || _trendRing == null) return;
+            var vals = _trendRing[ch].ToArray();
+            if (vals.Length < 2) return;
+            var xs = new double[vals.Length];
+            for (int i = 0; i < vals.Length; i++) xs[i] = i;
+            ScopeChart.SetParametricData(6, xs, vals);   // R234's reused series — no per-tick build
+        }
+
+        private void DrawRefA()
+        {
+            if (_refA == null || _refA.Length < 2) return;
+            if (_refAState == 1)
+            {
+                var xs = new double[_refA.Length];
+                for (int i = 0; i < xs.Length; i++) xs[i] = i;
+                ScopeChart.SetParametricData(6, xs, _refA);
+                return;
+            }
+            // state 2: the sample-aligned difference (live tail - the reference)
+            int ch = _refACh;
+            if (_deepBuffer == null || _deepBuffer[ch].Count < _refA.Length) return;
+            var live = new double[_refA.Length];
+            _deepBuffer[ch].CopyTail(live);
+            var xs2 = new double[_refA.Length];
+            var diff = new double[_refA.Length];
+            for (int i = 0; i < _refA.Length; i++)
+            {
+                xs2[i] = i;
+                diff[i] = live[i] - _refA[i];
+            }
+            ScopeChart.SetParametricData(6, xs2, diff);
+        }
+
+        private void DrawZoom()
+        {
+            int ch = FirstEnabledChannel();
+            if (ch < 0 || _deepBuffer == null || _activeSampleRate <= 0) return;
+            var ring = _deepBuffer[ch];
+            if (ring.Count < 32) return;
+            int span;
+            int fromEnd;
+            if (CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true && _cursorOffsetsValid)
+            {
+                double older = Math.Max(_cursorOffsetA, _cursorOffsetB);
+                double newer = Math.Min(_cursorOffsetA, _cursorOffsetB);
+                span = (int)Math.Round((older - newer) * _activeSampleRate);
+                fromEnd = (int)Math.Round(older * _activeSampleRate);
+            }
+            else
+            {
+                span = Math.Max(32, ring.Count / 8);
+                fromEnd = ring.Count / 2 + span / 2;
+            }
+            if (span < 2) return;
+            if (fromEnd > ring.Count) fromEnd = ring.Count;
+            if (fromEnd < span) span = fromEnd;
+            if (span < 2) return;
+            if (_zoomScratch == null || _zoomScratch.Length != span) _zoomScratch = new double[span];
+            int start = ring.Count - fromEnd;
+            for (int i = 0; i < span; i++) _zoomScratch[i] = ring[start + i];
+            double[] view = Transform(ch, _zoomScratch);
+            ScopeZoomChart.SetLineData(0, view, _activeSampleRate, 0, 250000);   // FULL rate — no decimation
+        }
+
+        // ---------------- AUTO: the free-run fallback ----------------
+
+        private void EnsureAutoTimer()
+        {
+            if (_autoTimer != null) return;
+            _autoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            _autoTimer.Tick += OnAutoSweepTimer;
+        }
+
+        private int AutoSweepBudgetMs()
+        {
+            // The classic AUTO budget: a few windows' worth of patience.
+            double windowSeconds = _displayWindowSamples / Math.Max(1.0, _activeSampleRate);
+            return Math.Max(150, (int)(windowSeconds * 4000.0));
+        }
+
+        private void OnAutoSweepTimer(object sender, EventArgs e)
+        {
+            if (!_running || !_triggerMode || !_autoMode)
+            {
+                if (_autoTimer != null) _autoTimer.Stop();
+                return;
+            }
+            if (_stopTriggered) return;
+            if (Environment.TickCount - _lastWindowAt < AutoSweepBudgetMs()) return;
+            // The AUTO law: no edge for the whole budget -> the scope shows
+            // life anyway (one free-run window), then re-arms the trigger.
+            _stopTriggered = true;
+            Task task = _triggerTask;
+            if (task != null)
+            {
+                try { task.Wait(250); }
+                catch (Exception) { }
+            }
+            if (!_running || !_autoMode) return;
+            AutoSweep();
+            if (!_running || !_autoMode) return;
+            int generation = ++_triggerGeneration;
+            _stopTriggered = false;
+            _triggerTask = Task.Run(delegate { TriggerLoop(generation); });
+            _lastWindowAt = Environment.TickCount;
+        }
+
+        /// <summary>One free-run window through the SAME honest pipeline
+        /// (front end -> acquisition mode -> measurements -> transform ->
+        /// display) — AUTO is not a blank screen.</summary>
+        private void AutoSweep()
+        {
+            int n = Math.Max(64, _preSamples + _postSamples);
+            int display = DisplayMode;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                double[] chunk = _sources[ch].Generate(n);
+                if (chunk == null || chunk.Length == 0) continue;
+                _chanCfg[ch].SetSampleRate(_activeSampleRate);
+                chunk = _chanCfg[ch].Process(chunk);
+                if (_acquireMode == AcquireMode.PeakDetect) chunk = ScopeAcquisition.PeakDetect(chunk);
+                else if (_acquireMode == AcquireMode.HighRes) chunk = ScopeAcquisition.HighRes(chunk);
+                else if (_acquireMode == AcquireMode.Average) chunk = _avgers[ch].Process(chunk);
+                else if (_acquireMode == AcquireMode.Envelope) chunk = _envelopes[ch].Process(chunk);
+                if (chunk == null || chunk.Length == 0) continue;
+                _measurements[ch].Reset();
+                _measurements[ch].Add(chunk);
+                _deepBuffer[ch].AddRange(chunk);
+                double[] view = Transform(ch, chunk);
+                if (display == 0)
+                {
+                    ScopeChart.SetLineData(ch, view, _activeSampleRate, 0, _profile.ScopeMaxPointsPerRender);
+                }
+            }
+            _lastTriggerStatus = "AUTO (free-run)";
+            UpdateStatus();
+        }
+
         private void OnRunStop(object sender, RoutedEventArgs e)
         {
             if (_running)
@@ -1036,9 +1383,10 @@ namespace Enf.OcsFFT.App.Views
                 Stop("Stopped.");
                 return;
             }
-            if (ModeCombo.SelectedIndex == 1)
+            int modeSel = Math.Max(0, ModeCombo.SelectedIndex);
+            if (modeSel == 1 || modeSel == 2)
             {
-                StartTriggered(false);
+                StartTriggered(false);   // R236: 2 = Triggered (auto) — the free-run fallback
             }
             else
             {
@@ -1116,6 +1464,8 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = error;
                 return;
             }
+
+            _autoMode = ModeCombo.SelectedIndex == 2 && !single;   // R236: AUTO = trigger priority, free-run fallback
 
             PrepareDisplayForRun();   // stage 4.5: fresh X-Y buffers / phosphor map
 
@@ -1328,6 +1678,12 @@ namespace Enf.OcsFFT.App.Views
             ConfigHint.Text = "";
             int generation = ++_triggerGeneration;
             _triggerTask = Task.Run(delegate { TriggerLoop(generation); });
+            _lastWindowAt = Environment.TickCount;   // R236: AUTO's watchdog starts armed
+            if (_autoMode)
+            {
+                EnsureAutoTimer();
+                _autoTimer.Start();
+            }
             UpdateStatus();
             ReportWorkbenchBusy();
         }
@@ -1440,6 +1796,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning)
         {
+            _lastWindowAt = Environment.TickCount;   // R236: AUTO's watchdog — a real window arrived
             // requireRunning=false is the R106 history-load path: the same
             // pipeline (transform, ranges, cursors, math, stats) over a
             // stored window while the scope is idle.
@@ -2582,6 +2939,7 @@ namespace Enf.OcsFFT.App.Views
         private void Stop(string reason)
         {
             _streamTimer.Stop();
+            if (_autoTimer != null) _autoTimer.Stop();   // R236: AUTO's watchdog dies with the run
             _stopTriggered = true;
             _triggerGeneration++; // invalidate any queued callbacks from the task
             if (_triggerTask != null)
@@ -2685,7 +3043,18 @@ namespace Enf.OcsFFT.App.Views
                 double[] view = Transform(ch, chunk);
                 if (DisplayMode == 0)
                 {
-                    ScopeChart.AppendStream(ch, view, rate);
+                    // R236: the sin(x)/x DISPLAY reconstruction (display-only
+                    // by law — the measurements, cursors and the recorder
+                    // stay on the RAW samples) and the channel's deskew
+                    // offset ride the same append.
+                    double[] draw = view;
+                    double drawRate = rate;
+                    if (_sincFactor > 1)
+                    {
+                        draw = SincReconstruct.Resample(view, _sincFactor, ref _sincScratch[ch]);
+                        drawRate = rate * _sincFactor;   // the SAME time span, denser points
+                    }
+                    ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
                 }
                 else if (DisplayMode == 1)
                 {
@@ -2700,6 +3069,15 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _measurements[ch].Add(chunk);
                 _deepBuffer[ch].AddRange(chunk);   // stage 4.6: DeepMeasure input (the R232 ring — O(1))
+                // R236: the per-acquisition statistics + the trend ring (one
+                // Vpp per acquisition — the stats strip's source; the ring's
+                // Add is allocation-free)
+                _tickMeas[ch].Reset();
+                _tickMeas[ch].Add(chunk);
+                double tickVpp = _tickMeas[ch].Vpp;
+                _acqStats[ch].Add(tickVpp);
+                _trendRing[ch].Add(tickVpp);
+
                 _fps.AddPoints(generated);
             }
 
@@ -2767,6 +3145,7 @@ namespace Enf.OcsFFT.App.Views
             if (Environment.TickCount - _readoutTickMs >= 66)
             {
                 UpdateCursorReadout();   // stage 4.4: values track the live stream
+                UpdateAnalysisOverlays();   // R236: stats/trend/RefA/zoom ride the same throttle
                 _readoutTickMs = Environment.TickCount;
             }
 

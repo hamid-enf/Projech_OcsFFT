@@ -275,6 +275,15 @@ namespace Enf.OcsFFT.Core.Signals
                 return n;
             }
 
+            /// <summary>R236: append ONE sample in O(1) — zero allocation
+            /// (the trend ring's one value per acquisition).</summary>
+            public void Add(double value)
+            {
+                _buffer[_head] = value;
+                _head = (_head + 1) % _capacity;
+                if (_count < _capacity) _count++;
+            }
+
             /// <summary>R234 (the industrial-perf law): drop the OLDEST count
             /// retained samples — the queue's drain, O(1). The freed slots
             /// are reused by the next AddRange (the persistence carry's old
