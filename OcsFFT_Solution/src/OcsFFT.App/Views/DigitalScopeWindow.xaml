@@ -2,21 +2,23 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
-        Title="Digital inputs — D0..D15 (logic lanes)"
+        Title="Digital Output — pattern generator D0..D15"
         Width="1120" Height="720" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Style="{DynamicResource WindowStyle}">
-    <!-- Phase 4 digital instrument, stage 1: ten logic lanes over one bus
-         stream in rolling mode. The source is a declared synthetic bus
-         (per-line PWM with own frequency/duty per line, or counter /
-         walking-one / seeded-random test patterns) until the hardware
-         protocol exists (Phase 7, designed last). Lane rows, level
-         indicators and the live bus word are built/updated in code. -->
+    <!-- R237 (ENF: the conceptual fix): this is the DIGITAL OUTPUT — the
+         pattern generator instrument. It DRIVES the D0..D15 bus (per-line
+         PWM with own frequency/duty per line, or counter / walking-one /
+         seeded-random test patterns) and shows what it drives. Input-side
+         acquisition (capturing an external bus, protocol decode) lives in
+         the LOGIC ANALYZER; the "align" row below only aligns THIS view's
+         window onto the generated stream. Lane rows, level indicators and
+         the live bus word are built/updated in code. -->
     <DockPanel Margin="10">
 
         <!-- ======================= Bus source ======================= -->
-        <GroupBox DockPanel.Dock="Top" Header="BUS SOURCE &amp; TRIGGER">
+        <GroupBox DockPanel.Dock="Top" Header="PATTERN SOURCE &amp; VIEW ALIGN">
           <!-- GroupBox is a ContentControl: exactly ONE child -> a vertical
                panel that stacks the source row and the trigger row. -->
           <StackPanel>
@@ -59,7 +61,8 @@
             <!-- Stage 4.3b: digital trigger (None = rolling, Lane edge / Bus
                  pattern = triggered window around the fire) -->
             <WrapPanel Margin="0,6,0,0">
-                <TextBlock Text="Trigger:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
+                <TextBlock Text="Align view:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold"
+                           ToolTip="Aligns THIS view's window onto the generated stream (the input-side trigger lives in the Logic Analyzer)." />
                 <ComboBox x:Name="TrigModeCombo" MinWidth="104" SelectedIndex="0" SelectionChanged="OnTriggerConfigChanged">
                     <ComboBoxItem Content="None (rolling)" />
                     <ComboBoxItem Content="Lane edge" />
@@ -84,7 +87,7 @@
                     <ComboBoxItem Content="=" />
                     <ComboBoxItem Content="!=" />
                 </ComboBox>
-                <TextBlock Text="hex (16-bit bus); triggered mode shows the window around the fire"
+                <TextBlock Text="hex (16-bit bus); an aligned view shows the window around the match"
                            VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </WrapPanel>
@@ -109,9 +112,32 @@
         </StackPanel>
 
         <!-- ======================= Status ======================= -->
-        <GroupBox DockPanel.Dock="Bottom" Header="STATUS" Margin="0,10,0,0">
+        <GroupBox DockPanel.Dock="Bottom" Header="STATUS &amp; VIEW" Margin="0,10,0,0">
             <StackPanel>
                 <TextBlock x:Name="StatusText" FontFamily="Consolas" FontSize="11.5" />
+                <!-- R237 (the display-control law): FOLLOW LIVE + the window
+                     span — the newest sample rides the window's right edge
+                     at the chosen span; a user zoom releases the view (the
+                     rail, the units and the levels keep every signal
+                     identified). -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <CheckBox x:Name="FollowCheck" Content="Follow live" IsChecked="True"
+                              Checked="OnFollowToggled" Unchecked="OnFollowToggled" VerticalAlignment="Center"
+                              ToolTip="Pin the newest sample to the window's right edge. A manual zoom releases the view (zoom/pan stays yours); re-check to resume." />
+                    <TextBlock Text="Window:" VerticalAlignment="Center" Margin="14,0,6,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="SpanCombo" MinWidth="90" SelectedIndex="0" SelectionChanged="OnSpanChanged"
+                              ToolTip="The follow-live window span (Full = the whole retained capture).">
+                        <ComboBoxItem Content="Full capture" />
+                        <ComboBoxItem Content="100 ms" />
+                        <ComboBoxItem Content="200 ms" />
+                        <ComboBoxItem Content="500 ms" />
+                        <ComboBoxItem Content="1 s" />
+                        <ComboBoxItem Content="2 s" />
+                        <ComboBoxItem Content="5 s" />
+                        <ComboBoxItem Content="10 s" />
+                    </ComboBox>
+                </StackPanel>
                 <TextBlock Text="Every lane edge on screen is a real transition sample of the generated bus (edges are never interpolated). Pattern changes while running restart acquisition."
                            TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
                            Foreground="{DynamicResource Brush.TextDim}" />

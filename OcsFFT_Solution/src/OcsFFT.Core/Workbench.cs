@@ -82,7 +82,12 @@ namespace Enf.OcsFFT.Core
             new Instrument(SignalLab, "Signal Lab"),
             new Instrument(ArbEditor, "Arb Waveform Editor"),
             new Instrument(Oscilloscope, "Oscilloscope CH1..CH4"),
-            new Instrument(DigitalScope, "Digital Inputs D0..D9"),
+            // R237 (ENF: the name was BACKWARDS): this instrument GENERATES
+            // the D-bus patterns (per-line PWM / counter / walking-one /
+            // random) — it is the OUTPUT side. The inputs live in the Logic
+            // Analyzer. The stale "D0..D9" (the pre-R72 ten-lane era) is
+            // corrected to the sixteen-line bench standard too.
+            new Instrument(DigitalScope, "Digital Output D0..D15"),
             new Instrument(MixedSignal, "Mixed Signal MSO"),
             new Instrument(MeasurementSuite, "Measurement Suite"),
             new Instrument(PatternOut, "Pattern Out 16-lane"),

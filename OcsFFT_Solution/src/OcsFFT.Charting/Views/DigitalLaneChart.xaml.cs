@@ -63,10 +63,16 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly FastLineRenderableSeries[] _lanes;
         private readonly bool[] _hasLastLevel = new bool[LaneCount];
         private readonly int[] _lastLevel = new int[LaneCount];
-        // Scratch point buffers per lane (reused, grow-only) so streaming
-        // does not churn the garbage collector.
-        private readonly double[][] _scratchX = new double[LaneCount][];
-        private readonly double[][] _scratchY = new double[LaneCount][];
+        // R237 (the industrial law): EXACT-SIZE emit buffers per lane,
+        // reused whenever the point count repeats. The periodic patterns
+        // (PWM, counter, walking-one) repeat their edge count every tick,
+        // so the steady state allocates NOTHING; the random pattern's
+        // count varies and reallocates — bounded by its real transitions.
+        private readonly double[][] _emitX = new double[LaneCount][];
+        private readonly double[][] _emitY = new double[LaneCount][];
+        // R237: the lane rail's live level badges (row 0 = D0, the top lane).
+        private readonly TextBlock[] _railLevel = new TextBlock[LaneCount];
+        private readonly Border[] _railRow = new Border[LaneCount];
         private long _position;
         // Stage 7.0: total captured span (seconds) — the zoom clamp bound.
         private double _maxTimeSeconds;
@@ -101,6 +107,8 @@ namespace Enf.OcsFFT.Charting.Views
             _lanes = new[] { Lane0, Lane1, Lane2, Lane3, Lane4, Lane5, Lane6, Lane7, Lane8, Lane9,
                 Lane10, Lane11, Lane12, Lane13, Lane14, Lane15 };
 
+            BuildLaneRail();   // R237: names + colour chips + live levels, ON the chart
+
             // Fixed lane geometry: one lane unit apart, half a unit of
             // padding top and bottom. D0 (lane 0) is the top lane.
             ((NumericAxis)Chart.YAxis).VisibleRange =
@@ -129,6 +137,90 @@ namespace Enf.OcsFFT.Charting.Views
             _bandLodTimer.Interval = TimeSpan.FromMilliseconds(120);
             _bandLodTimer.Tick += OnBandLodTick;
             Loaded += delegate { RedrawOverview(); };
+        }
+
+        /// <summary>R237: build the lane rail — sixteen star-sized rows
+        /// (row 0 = D0, the top lane), each a colour chip (the series
+        /// colour, the overview table's canon), the lane name and the live
+        /// level badge. The rail overlays the chart's left edge and never
+        /// takes input.</summary>
+        private void BuildLaneRail()
+        {
+            for (int row = 0; row < LaneCount; row++)
+            {
+                LaneRailGrid.RowDefinitions.Add(new RowDefinition());
+            }
+            for (int lane = 0; lane < LaneCount; lane++)
+            {
+                var chipBrush = new SolidColorBrush(OverviewLaneColors[lane]);
+                chipBrush.Freeze();
+                var chip = new System.Windows.Shapes.Ellipse
+                {
+                    Width = 7,
+                    Height = 7,
+                    Fill = chipBrush,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var name = new TextBlock
+                {
+                    Text = "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xDC)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(5, 0, 0, 0)
+                };
+                var level = new TextBlock
+                {
+                    Text = "\u2014",
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 10.5,
+                    Width = 14,
+                    TextAlignment = TextAlignment.Right,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xA5)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(3, 0, 2, 0)
+                };
+                _railLevel[lane] = level;
+                var rowContent = new StackPanel { Orientation = Orientation.Horizontal };
+                rowContent.Children.Add(chip);
+                rowContent.Children.Add(name);
+                rowContent.Children.Add(level);
+                var row = new Border
+                {
+                    Child = rowContent,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Padding = new Thickness(4, 0, 0, 0)
+                };
+                Grid.SetRow(row, lane);   // lane 0 (D0) is the TOP lane
+                _railRow[lane] = row;
+                LaneRailGrid.Children.Add(row);
+            }
+        }
+
+        /// <summary>R237: update the rail's live level badges from the
+        /// newest bus word (the host's status cadence calls this).</summary>
+        public void SetLaneRailLevels(uint word)
+        {
+            for (int lane = 0; lane < LaneCount; lane++)
+            {
+                int bit = (int)((word >> lane) & 1u);
+                var badge = _railLevel[lane];
+                badge.Text = bit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var highBrush = new SolidColorBrush(OverviewLaneColors[lane]);
+                highBrush.Freeze();
+                badge.Foreground = bit != 0
+                    ? highBrush
+                    : new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xA5));
+            }
+        }
+
+        /// <summary>R237: the newest sample's time (the follow-live
+        /// window's right edge).</summary>
+        public double LatestSeconds
+        {
+            get { return _maxTimeSeconds; }
         }
 
         /// <summary>
@@ -176,15 +268,45 @@ namespace Enf.OcsFFT.Charting.Views
                 int baseY = (LaneCount - 1 - lane) * 2;
                 int firstLevel = LevelOf(words[0], lane);
                 int previous = _hasLastLevel[lane] ? _lastLevel[lane] : firstLevel;
-                int pointCount = 0;
 
+                // R237 (the industrial law): PASS 1 — COUNT the real points
+                // first (one anchor at the chunk start, two per real
+                // transition, one end anchor; the exact geometry PASS 2
+                // emits). The periodic patterns repeat their edge count
+                // every tick, so the EXACT-SIZE buffers below are reused
+                // and the steady state allocates NOTHING (the old code
+                // allocated two fresh arrays per lane per tick).
+                int pointCount = 1;                                  // the start anchor
+                if (firstLevel != previous) pointCount += 1;          // the leading vertical
+                for (int i = 1; i < words.Length; i++)
+                {
+                    int level = LevelOf(words[i], lane);
+                    if (level != previous)
+                    {
+                        pointCount += 2;                              // horizontal to the edge + vertical at it
+                        previous = level;
+                    }
+                }
+                pointCount += 1;                                      // the end anchor
+                previous = _hasLastLevel[lane] ? _lastLevel[lane] : firstLevel;
+
+                if (_emitX[lane] == null || _emitX[lane].Length != pointCount)
+                {
+                    _emitX[lane] = new double[pointCount];
+                    _emitY[lane] = new double[pointCount];
+                }
+                double[] xs = _emitX[lane];
+                double[] ys = _emitY[lane];
+                int pc = 0;
+
+                // PASS 2 — emit the SAME geometry into the exact buffers.
                 // Anchor at the chunk start (connects to the previous
                 // chunk; if the level changed at this sample the vertical
                 // edge lands exactly on it).
-                Emit(lane, ref pointCount, t0, baseY + previous);
+                EmitInto(xs, ys, ref pc, t0, baseY + previous);
                 if (firstLevel != previous)
                 {
-                    Emit(lane, ref pointCount, t0, baseY + firstLevel);
+                    EmitInto(xs, ys, ref pc, t0, baseY + firstLevel);
                     previous = firstLevel;
                 }
 
@@ -196,26 +318,26 @@ namespace Enf.OcsFFT.Charting.Views
                     if (level != previous)
                     {
                         double x = t0 + i * dt;
-                        Emit(lane, ref pointCount, x, baseY + previous);
-                        Emit(lane, ref pointCount, x, baseY + level);
+                        EmitInto(xs, ys, ref pc, x, baseY + previous);
+                        EmitInto(xs, ys, ref pc, x, baseY + level);
                         previous = level;
                     }
                 }
 
                 // End anchor so the final level segment is visible even
                 // when the stream stops here.
-                Emit(lane, ref pointCount, t0 + (words.Length - 1) * dt, baseY + previous);
+                EmitInto(xs, ys, ref pc, t0 + (words.Length - 1) * dt, baseY + previous);
 
                 _lastLevel[lane] = previous;
                 _hasLastLevel[lane] = true;
 
+                if (pc != pointCount)
+                {
+                    throw new InvalidOperationException("The lane emit count disagreed with the count pass (" + pc + " vs " + pointCount + ") — the two-pass law is broken.");
+                }
                 if (pointCount > 0)
                 {
-                    var xs = new double[pointCount];
-                    var ys = new double[pointCount];
-                    Array.Copy(_scratchX[lane], xs, pointCount);
-                    Array.Copy(_scratchY[lane], ys, pointCount);
-                    series.Append(xs, ys);
+                    series.Append(xs, ys);   // SciChart copies into its FIFO — the buffers are ours to reuse
                 }
             }
 
@@ -317,6 +439,10 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 bool visible = map == null || i >= map.Length || map[i];
                 _lanes[i].Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                if (_railRow[i] != null)
+                {
+                    _railRow[i].Opacity = visible ? 1.0 : 0.3;   // R237: the rail dims with its lane
+                }
             }
         }
 
@@ -1061,24 +1187,13 @@ namespace Enf.OcsFFT.Charting.Views
             e.Handled = true;
         }
 
-        private void Emit(int lane, ref int pointCount, double x, double y)
+        /// <summary>R237: emit one point into the lane's EXACT-SIZE buffer
+        /// (the count pass pre-sized it — no grow, no copy, no
+        /// allocation).</summary>
+        private static void EmitInto(double[] xs, double[] ys, ref int pointCount, double x, double y)
         {
-            if (_scratchX[lane] == null || _scratchX[lane].Length <= pointCount)
-            {
-                int newSize = _scratchX[lane] == null ? 256 : _scratchX[lane].Length * 2;
-                while (newSize <= pointCount) newSize *= 2;
-                var newX = new double[newSize];
-                var newY = new double[newSize];
-                if (_scratchX[lane] != null)
-                {
-                    Array.Copy(_scratchX[lane], newX, _scratchX[lane].Length);
-                    Array.Copy(_scratchY[lane], newY, _scratchY[lane].Length);
-                }
-                _scratchX[lane] = newX;
-                _scratchY[lane] = newY;
-            }
-            _scratchX[lane][pointCount] = x;
-            _scratchY[lane][pointCount] = y;
+            xs[pointCount] = x;
+            ys[pointCount] = y;
             pointCount++;
         }
     }

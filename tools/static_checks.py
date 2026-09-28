@@ -6044,6 +6044,98 @@ def check_no_local_shadowing_cs0136():
     return problems
 
 
+def check_r237_digital_output_round():
+    """R237 — THE DIGITAL OUTPUT ROUND (ENF: «اسمش کاملاً بر عکسه و باید
+    Digital Output باشه... این نواقص مفهومی رو برطرف کن... کاملاً ارزیابی
+    Debug کن... از لحاظ UI بخش Chartش رو تکمیل کن... سیگنال‌ها واضح و شفاف
+    باشن هر سیگنالی»). THE CONCEPTUAL FIX: the instrument GENERATES the
+    D0..D15 bus — it is the OUTPUT side (the inputs live in the Logic
+    Analyzer, which owns per-lane capture triggering); the window's
+    "trigger" is reframed as VIEW ALIGN onto the generated stream; the
+    stale "D0..D9" workbench label is corrected. THE DEBUG FINDINGS: the
+    align loop rebuilt all 16 series on every fire (~400/s) -> ONE
+    BeginStream; the time axis had no units here -> Time (s) + SI; the
+    per-lane per-tick array pairs -> the TWO-PASS exact-reuse law (a
+    runtime guard enforces the parity). THE DISPLAY LAW: the LANE RAIL
+    (name + colour chip + live level, survives panel docking, dims with
+    hidden lanes, never eats input) + FOLLOW LIVE with the span ladder +
+    the view readout in SI + the per-lane INVERT (duty' = 1 - duty)."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+    workbench = read_text(os.path.join(sig, "OcsFFT.Core", "Workbench.cs")).decode("utf-8-sig")
+    main_xaml = read_text(os.path.join(sig, "OcsFFT.App", "MainWindow.xaml")).decode("utf-8-sig")
+    win_xaml = read_text(os.path.join(sig, "OcsFFT.App", "Views",
+                                      "DigitalScopeWindow.xaml")).decode("utf-8-sig")
+    win = read_text(os.path.join(sig, "OcsFFT.App", "Views",
+                                 "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    chart_xaml = read_text(os.path.join(sig, "OcsFFT.Charting", "Views",
+                                        "DigitalLaneChart.xaml")).decode("utf-8-sig")
+    chart = read_text(os.path.join(sig, "OcsFFT.Charting", "Views",
+                                   "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+
+    # (1) the conceptual rename — the OUTPUT truth everywhere it is named
+    if '"Digital Output D0..D15"' not in workbench:
+        problems.append("the workbench rail must say 'Digital Output D0..D15' (was the backwards 'Digital Inputs D0..D9' — the stale ten-lane era)")
+    if "_Digital Output — pattern generator D0..D15…" not in main_xaml:
+        problems.append("the View menu must say 'Digital Output — pattern generator D0..D15…'")
+    if 'Title="Digital Output — pattern generator D0..D15"' not in win_xaml:
+        problems.append("the window title must say 'Digital Output — pattern generator D0..D15'")
+    if 'Header="PATTERN SOURCE &amp; VIEW ALIGN"' not in win_xaml or 'Text="Align view:"' not in win_xaml:
+        problems.append("the row is a VIEW ALIGN onto the generated stream (the input trigger stays in the Logic Analyzer)")
+    for bad in ("Digital inputs", "Digital Inputs"):
+        if bad in workbench or bad in main_xaml or bad in win_xaml:
+            problems.append("the backwards name '" + bad + "' must be gone from the live UI")
+
+    # (2) the debug findings
+    if 'LaneChart.SetTimeAxisTitle("Time (s)")' not in win:
+        problems.append("this window must title its time axis (seconds, SI) — it never did")
+    # TWO legitimate sites (rolling's Run + the align's arm), but the
+    # ALIGN LOOP itself must not rebuild the series per fire.
+    trig_block = win.split("private void StartTriggered()")[1].split("\n        private ")[0]
+    if "LaneChart.BeginStream(4096);" not in trig_block:
+        problems.append("StartTriggered must arm the stream ONCE before the loop (was 16 fresh series per fire)")
+    loop_block = win.split("private void TriggerLoop(")[1].split("\n        private ")[0]
+    if "BeginStream" in loop_block:
+        problems.append("the align loop itself must NOT rebuild the series per fire — the arm happens once, before the loop")
+    if "private static void EmitInto" not in chart or "_scratchX" in chart:
+        problems.append("the two-pass emit must write into exact-size reused buffers (EmitInto; the grow-scratch is dead)")
+    if "The lane emit count disagreed with the count pass" not in chart:
+        problems.append("the two-pass parity must be GUARDED at runtime (the count and emit passes can never disagree silently)")
+    if "_emitX[lane].Length != pointCount" not in chart:
+        problems.append("the exact-size buffers must be REUSED when the point count repeats (the steady state allocates nothing)")
+
+    # (3) the display law
+    for token in ("private void BuildLaneRail()", "public void SetLaneRailLevels(uint word)",
+                  "public double LatestSeconds", 'x:Name="LaneRail"', 'x:Name="LaneRailGrid"'):
+        if token not in chart and token not in chart_xaml:
+            problems.append("the lane rail must carry '" + token + "'")
+    if "IsHitTestVisible=\"False\"" not in chart_xaml:
+        problems.append("the rail must never eat a zoom or a pan (hit-testing off)")
+    if "_railRow[i].Opacity = visible ? 1.0 : 0.3;" not in chart:
+        problems.append("the rail row must DIM with its hidden lane")
+    for token in ('x:Name="FollowCheck"', 'x:Name="SpanCombo"', "OnFollowToggled", "OnSpanChanged",
+                  "LaneChart.SetViewWindow(Math.Max(0.0, latest - _followSpanSeconds), latest)",
+                  "LaneChart.UserViewChanged +=", "duty = 1.0 - duty;",
+                  "LaneChart.SetVisibleLanes(visible);",
+                  "LaneChart.SetLaneRailLevels(_lastWord);"):
+        if token not in win and token not in win_xaml:
+            problems.append("the display law must carry '" + token + "'")
+    if "private static string FormatSeconds" not in win or "µs" not in win:
+        problems.append("the view-span readout must format seconds in SI steps (s/ms/µs/ns)")
+
+    # (4) the twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r237.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r237.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("def two_pass_count", "def emit_pass", "def pwm_words",
+                      "the two-pass parity", "duty' = 1 - duty", "400 fresh XyDataSeries"):
+            if token not in mirror:
+                problems.append("mirror_r237 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -6129,6 +6221,7 @@ CHECKS = [
     ("R235 the vertical channel (probe/coupling/BW/invert) + the envelope acquisition", check_r235_vertical_channel_and_envelope),
     ("R236 the completion round (sinc + stats/trend/histogram + AUTO + RefA + deskew + memory + zoom + the compact deck)", check_r236_completion_round),
     ("R236b no local shadowing in the self-test giants (the CS0136 class, caught in the battery now)", check_no_local_shadowing_cs0136),
+    ("R237 the digital output round (the rename + the align reframe + the two-pass law + the lane rail + follow live)", check_r237_digital_output_round),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

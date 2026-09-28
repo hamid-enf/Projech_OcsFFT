@@ -3748,6 +3748,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.363 — 2026-09-28 — "the name was backwards"
+
+**ENF's three asks for the digital section:** the name is backwards — it should be Digital Output (input belongs to the Logic Analyzer); fix the conceptual deficiencies; a full debug evaluation; complete the chart UI (display units + display controls so every signal is clear — and be creative).
+
+**The verdict on the concept (read from the code first):** the "Digital inputs D0..D15" window GENERATES the bus (DigitalBusGenerator: per-line PWM with per-line frequency/duty, binary counter, walking-one, seeded random) — it is the OUTPUT instrument, exactly ENF's own Phase-3 direction ("digital outputs — 0/1 with various PWMs and frequencies"); the Logic Analyzer already owns the input side with richer per-lane X/0/1/↑/↓ capture triggering. The workbench label was doubly stale: "Inputs" AND "D0..D9" (the pre-R72 ten-lane era).
+
+**The delivery (R237):** the rename everywhere the instrument is named + the "trigger" honestly reframed as **Align view** (a view window onto the generated stream, not an input trigger). The debug findings: the align loop rebuilt all 16 series per fire (~400 XyDataSeries/s — one arm now); the window never titled its time axis (Time (s) + SI now); the per-lane per-tick array pairs replaced by the TWO-PASS exact-reuse law (count, then emit into reused exact-size buffers — the periodic patterns allocate NOTHING in steady state; a runtime guard enforces the parity; the mirror pinned five geometries first). The display law: the LANE RAIL on the chart (colour chip + name + live 0/1 badge per lane, survives panel docking, dims with hidden lanes, hit-test off), Follow live + the window ladder with zoom-release, the SI view-span readout, and the per-lane Inv (duty → 1 − duty — the polarity the output DRIVES).
+
+**Battery:** mirror_r237 **12/12** (first try) · static **88/88** (two probes: the per-fire BeginStream and the parity guard) · struct 273 → expected master **2559/0**. Manual card rows 157-164.
+
+**Next session should**
+1. ENF's machine: pull → Rebuild → **2559/0** + the card rows 147-164 (R236's completion set + this round's digital output pass).
+2. The pattern-OUTPUT continuation if ENF wants more: the generator's sequence/scheduler side (Pattern Out already covers serial playback), or back to the parked Signal Lab / the hardware bring-up.
+
+---
+
 ## Session 3.362 — 2026-09-28 — "everything that remained, in one round"
 
 **ENF's three asks:** complete ALL the remaining items in one message; explain honestly which speed/rendering techniques are in use; the top panel wastes space — redesign it compact.

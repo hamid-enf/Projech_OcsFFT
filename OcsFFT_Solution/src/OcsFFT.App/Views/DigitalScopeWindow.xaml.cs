@@ -1,16 +1,17 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Views / DigitalScopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
-// Phase 4 digital instrument, stage 1: sixteen logic lanes (D0..D15) fed by a
-// synthetic bus source (DigitalBusGenerator). Per-line PWM gives every
-// line its own frequency + duty (the 10-digital-line model ENF fixed);
-// counter / walking-one / seeded-random patterns exercise dense-edge
-// rendering. The lane level indicators and the live bus word are real
-// samples of the generated stream; edge rate is measured, not assumed.
-//
-// Stage 2 (next): edge/pattern trigger, per-line naming, protocol-decode
-// hooks. The chart is the DigitalLaneChart façade -- this file never
-// touches SciChart.
+// R237 (the conceptual fix, ENF: the name was backwards): this is the
+// DIGITAL OUTPUT — the pattern generator instrument. It DRIVES the
+// sixteen-line bus D0..D15 (DigitalBusGenerator: per-line PWM with own
+// frequency/duty/invert per line, or counter / walking-one /
+// seeded-random patterns) and shows exactly what it drives. Input-side
+// capture and protocol decode live in the LOGIC ANALYZER; the "align"
+// row below only aligns THIS view's window onto the generated stream.
+// The lane rail on the chart (names + colour chips + live levels), the
+// follow-live window control and the per-lane invert are the display
+// law: every signal stays clear and identified. The chart is the
+// DigitalLaneChart façade -- this file never touches SciChart.
 // =====================================================================
 
 using System;
@@ -36,7 +37,12 @@ namespace Enf.OcsFFT.App.Views
         private readonly CheckBox[] _laneEnable = new CheckBox[ChannelCatalog.DigitalInputCount];
         private readonly TextBox[] _laneFreq = new TextBox[ChannelCatalog.DigitalInputCount];
         private readonly TextBox[] _laneDuty = new TextBox[ChannelCatalog.DigitalInputCount];
+        private readonly CheckBox[] _laneInvert = new CheckBox[ChannelCatalog.DigitalInputCount];
         private readonly TextBlock[] _laneLevel = new TextBlock[ChannelCatalog.DigitalInputCount];
+
+        // R237: the follow-live window (display law). _followSpanSeconds ==
+        // 0 means the full capture (auto-follow).
+        private double _followSpanSeconds;
 
         private DigitalBusGenerator _generator;
         // Stage 4.3b: triggered mode. UI values are parsed ONCE on the UI
@@ -64,6 +70,21 @@ namespace Enf.OcsFFT.App.Views
 
             // R66: navigation toolbar over the lanes (X axis only).
             LaneZoomBar.Target = LaneChart;
+
+            // R237 (the display-units law): the time axis carries SECONDS
+            // with SI ticks (the R198/R219 pattern — this window never
+            // titled its axis) and a user zoom releases the follow-live
+            // window (the view is theirs; the badge in the status row
+            // tells them how to come back).
+            LaneChart.SetTimeAxisTitle("Time (s)");
+            LaneChart.UserViewChanged += delegate
+            {
+                if (FollowCheck != null && FollowCheck.IsChecked == true)
+                {
+                    FollowCheck.IsChecked = false;   // the user took the view
+                    HintText.Text = "View released — check Follow live to resume the live window.";
+                }
+            };
 
             // R69: the lanes panel docks LEFT by default (the scope's options
             // panel pattern); toggle + four dock buttons in the command strip.
@@ -106,6 +127,7 @@ namespace Enf.OcsFFT.App.Views
             header.Children.Add(MakeLabel("Line", 40, true));
             header.Children.Add(MakeLabel("Frequency (Hz)", 96, true));
             header.Children.Add(MakeLabel("Duty", 50, true));
+            header.Children.Add(MakeLabel("Inv", 30, true));
             header.Children.Add(MakeLabel("Lvl", 30, true));
             LanePanel.Children.Add(header);
 
@@ -138,6 +160,15 @@ namespace Enf.OcsFFT.App.Views
                 duty.TextChanged += OnLaneTextChanged;
                 _laneDuty[lane] = duty;
                 row.Children.Add(duty);
+
+                // R237: the lane's POLARITY control — an output instrument
+                // inverts the pattern it drives (duty' = 1 - duty).
+                var invert = new CheckBox { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = "Invert this lane's polarity in the driven pattern (duty -> 1 - duty)." };
+                invert.Checked += OnLaneToggled;
+                invert.Unchecked += OnLaneToggled;
+                _laneInvert[lane] = invert;
+                row.Children.Add(invert);
 
                 var level = new TextBlock
                 {
@@ -292,7 +323,11 @@ namespace Enf.OcsFFT.App.Views
             _stopTriggered = false;
             _running = true;
             RunButton.Content = "Stop";
-            HintText.Text = "triggered mode — waiting for the first fire…";
+            HintText.Text = "aligned view — waiting for the first match…";
+            // R237 (the industrial law): ONE BeginStream before the loop —
+            // the old code rebuilt all SIXTEEN series on EVERY fire (up to
+            // ~400 fresh XyDataSeries per second in the align loop).
+            LaneChart.BeginStream(4096);
             UpdateStatus();
             ReportWorkbenchBusy();
             int generation = ++_triggerGeneration;
@@ -328,16 +363,15 @@ namespace Enf.OcsFFT.App.Views
                     if (generation != _triggerGeneration || !_running) return;
                     if (result.Window != null && result.Window.Length > 0)
                     {
-                        LaneChart.BeginStream(Math.Max(result.Window.Length, 1024));
                         LaneChart.AppendStream(result.Window, _activeSampleRate);
                         _fps.AddPoints(result.Window.Length);
                         _lastWord = result.Window[result.Window.Length - 1];
                         _lastWordValid = true;
                     }
                     HintText.Text = result.Triggered
-                        ? "TRIGGERED at word " + ToBinary16(result.Window[Math.Max(0, Math.Min(result.Window.Length - 1, result.TriggerIndexInWindow))])
-                          + " (window " + result.Window.Length + " words, fire at +" + result.TriggerIndexInWindow + ")"
-                        : "no trigger — honest tail shown (last " + (result.Window == null ? 0 : result.Window.Length) + " words)";
+                        ? "VIEW ALIGNED at word " + ToBinary16(result.Window[Math.Max(0, Math.Min(result.Window.Length - 1, result.TriggerIndexInWindow))])
+                          + " (window " + result.Window.Length + " words, match at +" + result.TriggerIndexInWindow + ")"
+                        : "no match — honest tail shown (last " + (result.Window == null ? 0 : result.Window.Length) + " words)";
                     UpdateStatus();
                 }));
 
@@ -371,6 +405,13 @@ namespace Enf.OcsFFT.App.Views
                     double duty = Parse(_laneDuty[lane].Text, 0, ref error, name + " duty");
                     if (error != null) return false;
 
+                    // R237: the invert control is the OUTPUT's polarity —
+                    // the driven pattern carries duty' = 1 - duty.
+                    if (_laneInvert[lane] != null && _laneInvert[lane].IsChecked == true)
+                    {
+                        duty = 1.0 - duty;
+                    }
+
                     try
                     {
                         _generator.SetLine(lane, true, freq, duty);
@@ -382,6 +423,17 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
+
+            // R237 (the every-signal-clear law): the disabled lanes leave
+            // the view (the chart's lane rail dims with them); the bus
+            // patterns drive all sixteen lines.
+            var visible = new bool[ChannelCatalog.DigitalInputCount];
+            for (int lane = 0; lane < visible.Length; lane++)
+            {
+                visible[lane] = pattern != DigitalBusPattern.PerLinePwm
+                    || _laneEnable[lane].IsChecked == true;
+            }
+            LaneChart.SetVisibleLanes(visible);
 
             _activeSampleRate = fs;
             return true;
@@ -460,6 +512,19 @@ namespace Enf.OcsFFT.App.Views
 
             _lastWord = words[words.Length - 1];
             _lastWordValid = true;
+            LaneChart.SetLaneRailLevels(_lastWord);   // R237: the rail's live badges
+
+            // R237: FOLLOW LIVE — the newest sample stays at the window's
+            // right edge at the chosen span (a released view stays where
+            // the user put it; Full = the whole capture).
+            if (FollowCheck != null && FollowCheck.IsChecked == true && _followSpanSeconds > 0)
+            {
+                double latest = LaneChart.LatestSeconds;
+                if (latest > 0)
+                {
+                    LaneChart.SetViewWindow(Math.Max(0.0, latest - _followSpanSeconds), latest);
+                }
+            }
         }
 
         private void OnCompositionFrame(object sender, EventArgs e)
@@ -481,12 +546,19 @@ namespace Enf.OcsFFT.App.Views
             string bus = _lastWordValid
                 ? "  |  bus D15..D0 " + ToBinary16(_lastWord)
                 : "";
+            string view = "";
+            double viewMin, viewMax;
+            if (LaneChart != null && LaneChart.TryGetViewWindow(out viewMin, out viewMax) && viewMax > viewMin)
+            {
+                view = "  |  view " + FormatSeconds(viewMax - viewMin);
+            }
             StatusText.Text =
                 "profile " + tier +
                 "  |  fs " + FormatRate(_activeSampleRate) + "S/s" +
                 "  |  achieved " + FormatRate(_fps.PointsPerSecond) + "S/s" +
                 "  |  " + FormatRate(_edgeRate.RatePerSecond()) + " edges/s" +
                 "  |  " + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture) + " FPS" +
+                view +
                 bus;
 
             if (_lastWordValid)
@@ -502,6 +574,14 @@ namespace Enf.OcsFFT.App.Views
         private static string ToBinary16(uint word)
         {
             return Convert.ToString(word & ChannelCatalog.DigitalInputMask, 2).PadLeft(16, '0');
+        }
+
+        private static string FormatSeconds(double seconds)
+        {
+            if (seconds >= 1.0) return seconds.ToString("0.###", CultureInfo.InvariantCulture) + " s";
+            if (seconds >= 1e-3) return (seconds * 1e3).ToString("0.##", CultureInfo.InvariantCulture) + " ms";
+            if (seconds >= 1e-6) return (seconds * 1e6).ToString("0.#", CultureInfo.InvariantCulture) + " µs";
+            return (seconds * 1e9).ToString("0", CultureInfo.InvariantCulture) + " ns";
         }
 
         private static string FormatRate(double value)
@@ -558,6 +638,40 @@ namespace Enf.OcsFFT.App.Views
             }
             HintText.Text = "";
             UpdateStatus();
+        }
+
+        // ==================================================================
+        // R237: the follow-live window controls
+        // ==================================================================
+        private void OnFollowToggled(object sender, RoutedEventArgs e)
+        {
+            if (FollowCheck == null || SpanCombo == null) return;
+            if (FollowCheck.IsChecked == true)
+            {
+                HintText.Text = "Follow live: the newest sample rides the window's right edge"
+                    + (_followSpanSeconds > 0 ? " (" + FormatSeconds(_followSpanSeconds) + " span)." : " (full capture).");
+            }
+        }
+
+        private void OnSpanChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (SpanCombo == null) return;
+            // the 1-2-5 ladder, view-sized (100 ms..10 s) + Full
+            _followSpanSeconds = SpanCombo.SelectedIndex == 0 ? 0.0
+                : SpanCombo.SelectedIndex == 1 ? 0.1
+                : SpanCombo.SelectedIndex == 2 ? 0.2
+                : SpanCombo.SelectedIndex == 3 ? 0.5
+                : SpanCombo.SelectedIndex == 4 ? 1.0
+                : SpanCombo.SelectedIndex == 5 ? 2.0
+                : SpanCombo.SelectedIndex == 6 ? 5.0
+                : SpanCombo.SelectedIndex == 7 ? 10.0
+                : 0.0;
+            if (FollowCheck != null && FollowCheck.IsChecked == true && HintText != null)
+            {
+                HintText.Text = _followSpanSeconds > 0
+                    ? "Follow live: " + FormatSeconds(_followSpanSeconds) + " window."
+                    : "Follow live: the full capture.";
+            }
         }
 
         private void OnWindowClosed(object sender, EventArgs e)
