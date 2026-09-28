@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Hardware Wire Protocols v1 (ENF-CTL · ENF-STREAM)
+﻿# ENF OcsFFT — Hardware Wire Protocols v1.1 (ENF-CTL · ENF-STREAM)
 
 > The byte-exact contract between the STM32H743IIT6 library
 > (`firmware/enf/`) and the C# `Stm32ControlLink`/`Stm32DataLink`.
@@ -6,9 +6,21 @@
 > computation happens in the C# double engine — the data plane carries
 > raw ADC codes and nothing else; scale/units travel as session
 > metadata on the control plane. All multi-byte fields are
-> **little-endian**. The v0 rehearsal (`FrameCodec`/`WireProtocol`,
-> f64 chunks) stays in Core as the simulated-wire test harness; these
-> two protocols supersede it for the real device.
+> **little-endian**.
+>
+> **v1.1 (ENF's directives, 2026-09-28):** **(1) STRICT ONE-WAY PLANES**
+> — the serial link carries ONLY commands, PC → device (the software's
+> serial port transmits, period); the Ethernet link carries ONLY
+> device → PC traffic: sample data AND every control response and event
+> (the device's UDP socket never receives — there is no back-channel on
+> either medium). **(2) THE FULL TRANSFER-MODE FAMILY** — min-max was
+> one method, not the method: RAW / MIN-MAX / AVERAGE / RMS / SUM /
+> SKIP, each a first-class configuration. **(3) CONFIG-FIRST +
+> CONFIG-PARITY** — every session starts with SET_ACQ_CONFIG; the
+> device's EFFECTIVE config is echoed back and becomes the single
+> truth both sides keep; divergence is impossible by construction.
+> **(4) CONCEALMENT** — protocol traffic is never shown in the serial
+> console unless ENF explicitly opts in (§4).
 >
 > Both protocols ship with twins BEFORE the firmware: a Python golden
 > twin (`tools/mirrors/mirror_hw_proto.py`) and host-build C unit tests
@@ -17,64 +29,100 @@
 
 ---
 
-## 1. ENF-CTL v1 — the serial control plane (PC → device, request/response)
+## 1. ENF-CTL v1.1 — the serial COMMAND plane (PC → device, one-way)
 
-- Physical: UART, 8N1. Default **2,000,000 baud** (config-tunable;
-  921600 fallback for older USB adapters). The control plane NEVER
-  carries sample data — it stays light, deterministic, and storm-proof.
-- Model: the HOST asks, the DEVICE answers. One outstanding request at
-  a time; host timeout **100 ms**, **3 retries**; `SEQ` deduplicates
-  retries on the device side. The device may send unsolicited `EVENT`
-  frames (§1.4) — never otherwise.
+- Physical: UART, 8N1, default **115200 baud** (command frames are
+  tiny and rare — reliability over speed; a full 1 KB config burst is
+  ~90 ms, one-time; 921600 is a Cube-time option if that ever annoys).
+  The wiring is **two wires: PC-TX → device-RX + GND** — the device's
+  UART TX is unused by the protocol (§2 carries everything back).
+- Model: the HOST sends commands; the DEVICE answers with
+  **CTL_RESPONSE datagrams on UDP** (§2.2) — never on the serial line.
+  One outstanding command at a time; host timeout **100 ms**, **3
+  retries**; both loss directions are covered by the device's
+  **response cache**: a re-received command with a matching
+  `(CMD, SEQ)` re-sends the cached response WITHOUT re-executing
+  (a retried START can never start twice).
+- **STOP is blind-capable:** if all retries time out (data plane
+  wedged), the host still sends STOP once more and treats the device
+  as stopped-pending — the device stops on receipt; it needs no
+  confirmation to act.
 - Commands are processed in the `ENF_Poll()` loop, never in IRQ
-  context; a command is idempotent where marked. **STOP is always
-  honored**, even mid-stream.
+  context. **STOP is always honored**, even mid-stream.
 
-### 1.1 Frame layout (max 1034 bytes on the wire)
+### 1.1 Frame layout (the UART frame, max 1034 bytes)
 
 | Off | Size | Field | Value |
 |---|---|---|---|
 | 0 | 3 | SYNC | `'E' 'N' 'F'` = `45 4E 46` |
 | 3 | 1 | VER | `0x01` |
-| 4 | 1 | CMD | command code (§1.2); responses = code \| `0x80` |
-| 5 | 1 | SEQ | host-chosen 0..255, echoed verbatim; `0` = device-initiated |
+| 4 | 1 | CMD | command code (§1.2) |
+| 5 | 1 | SEQ | host-chosen 0..255, echoed in the UDP response |
 | 6 | 2 | LEN | payload length, 0..1024 |
-| 8 | LEN | PAYLOAD | command-specific (TLV, §1.3) |
+| 8 | LEN | PAYLOAD | command-specific (TLV, §1.4) |
 | 8+LEN | 2 | CRC16 | **CRC-16/MODBUS** (poly 0x8005, init 0xFFFF, reflected, no final xor) over bytes `3 .. 8+LEN-1` (VER..PAYLOAD), stored LE |
 
 Receiver resync: on CRC failure or bad VER, hunt the next `45 4E 46`
 (in-bounds check: LEN ≤ 1024 before reading) and drop the garbage,
-counted. The device never answers a CRC-failed frame (it cannot know
-its SEQ) — the host retry covers it.
+counted. A CRC-failed command is never executed and never answered —
+the host retry covers it.
 
-### 1.2 Command set v1
+### 1.2 Command set v1.1
 
-| Code | Host→Device | Payload (request) | Payload (response, after STATUS) | Idempotent |
+| Code | Command | Payload (request) | Response (over UDP, §2.2) | Idempotent |
 |---|---|---|---|---|
 | 0x01 | **PING** | — | `u32 uptime_ms` + `char[] fw_version` | yes |
-| 0x02 | **GET_INFO** | — | device descriptor TLVs (§1.3 table) | yes |
+| 0x02 | **GET_INFO** | — | device descriptor TLVs (§1.4) | yes |
 | 0x03 | **GET_STATUS** | — | live stats TLVs | yes |
-| 0x10 | **SET_ACQ_CONFIG** | config TLVs | `u32 actual_rate_hz` + echoed TLVs | yes |
-| 0x11 | **START** | — | `u8 sid` (the new session id) | no |
-| 0x12 | **STOP** | — | `u32 total_produced` `u32 total_sent` `u32 total_dropped` | yes |
+| 0x04 | **GET_CONFIG** | — | the full EFFECTIVE config echo (§1.4) — the parity probe | yes |
+| 0x10 | **SET_ACQ_CONFIG** | config TLVs | `u16 cfg_checksum` + the full effective config echo (§1.3) | yes |
+| 0x11 | **START** | — | `u8 sid` (the new session id) | no (cache-deduped) |
+| 0x12 | **STOP** | — | `u32 produced` `u32 sent` `u32 dropped` | yes |
 | 0x13 | **SET_TRIGGER** | trigger TLVs | echo | yes (executed from P3) |
-| 0x60 | — | *device-initiated EVENT, SEQ=0* | `u8 event_code` + context TLVs | — |
+| 0x15 | **SET_NET** | `u32 dest_ip` `u16 dest_port` | echo — where UDP flows | yes |
 
 **STATUS byte** (first payload byte of every response): `0x00` OK ·
 `0x01` ERR_BAD_CMD · `0x02` ERR_BAD_LEN · `0x03` ERR_PARAM · `0x04`
-ERR_ORDER (e.g. START without a config) · `0x05` ERR_BUSY · `0x06`
-ERR_OVERRUN (DMA/ring overflowed during streaming; the stream
-CONTINUES, the event is also raised as EVENT).
+ERR_ORDER · `0x05` ERR_BUSY · `0x06` ERR_OVERRUN.
 
-**Event codes:** `0x01` stream_overflow (with counts) · `0x02`
-trigger_hit (P3) · `0x03` record_complete · `0x04` thermal/lockup
-warning.
+### 1.3 THE CONFIG-FIRST LAW + THE CONFIG-PARITY LAW
 
-### 1.3 TLV encoding (both directions)
+**«همیشه ابتدا باید کانفیک ست بشه»** — the session cycle is fixed:
+
+```
+SET_ACQ_CONFIG  →  START  →  (stream)  →  STOP  →  SET_ACQ_CONFIG …
+```
+
+- START without a config since power-on → **ERR_ORDER** (refused,
+  never defaulted — the device never guesses what ENF wanted).
+- SET_ACQ_CONFIG / SET_TRIGGER / SET_NET while streaming →
+  **ERR_ORDER** (reconfiguration only while stopped).
+- The config is **sticky** across sessions until re-set or reboot —
+  and always queryable (GET_CONFIG).
+
+**«جزییات کانفیگ بین سخت‌افزار و نرم‌افزار همواره همسان بماند»** —
+parity by construction, not by hope:
+
+1. The SET_ACQ_CONFIG response echoes the **FULL EFFECTIVE config** —
+   not what was requested, what the device RESOLVED (actual rate from
+   the timer ladder, actual resolution, mode, K, record depth, …) as
+   TLVs, plus a **`u16 cfg_checksum`** = CRC-16/MODBUS over that
+   canonical TLV byte string (tags ascending, exactly as echoed).
+2. The C# side stores the effective echo as **THE truth**: the run,
+   the live scope, the saved `.enfcap` (the effective config is
+   embedded in the capture metadata) and the `.enfsession` all carry
+   it — replay and analysis can never diverge from what the hardware
+   actually did.
+3. On connect (and on demand) the C# issues **GET_CONFIG** and
+   verifies the checksum; a mismatch is a HARD error in the UI
+   («config diverged — re-configure»), never a silent display of
+   assumptions.
+
+### 1.4 TLV encoding
 
 `[tag u8][len u8][value len bytes]`; unknown tags are SKIPPED
-(forward-compatible — the PC can talk to a newer firmware), missing
-tags keep their current value on the device. Canonical tag table:
+(forward-compatible), missing tags keep their current value on the
+device. Canonical tag table:
 
 | Tag | Field | Type | Notes |
 |---|---|---|---|
@@ -83,56 +131,52 @@ tags keep their current value on the device. Canonical tag table:
 | 0x03 | adc_count | u8 | 3 on this chip |
 | 0x04 | hw_caps | u32 bitmask | bit0 dual_interleave, bit1 third_adc, bit2 dac, bit3 fast_gpio |
 | 0x05 | sdram_bytes | u32 | 33554432 |
-| 0x10 | channels_mask | u8 | bit0=ADC1-chA … one bit per enabled sampling unit |
+| 0x06 | dest_ip / dest_port | u8, u16 | the SET_NET echo |
+| 0x10 | channels_mask | u8 | one bit per enabled sampling unit |
 | 0x11 | resolution_bits | u8 | 8/10/12/14/16 |
-| 0x12 | rate_hz | u32 | per-unit target; response carries ACTUAL |
+| 0x12 | rate_hz | u32 | requested; the ECHO carries the resolved ACTUAL |
 | 0x13 | acq_mode | u8 | 0=free-run, 1=single, 2=hw-interleaved(ADC1+2), 3=tri-phased |
-| 0x14 | transfer_mode | u8 | 0=RAW, 1=MINMAX, 2=AVG, 3=SKIP |
-| 0x15 | decim_k | u16 | the K of modes 1..3 |
+| 0x14 | transfer_mode | u8 | **0=RAW, 1=MINMAX, 2=AVG, 3=SKIP, 4=RMS, 5=SUM** (§2.3) |
+| 0x15 | decim_k | u16 | the aggregation window K of modes 1..5 |
 | 0x16 | record_samples | u32 | 0 = stream-only |
 | 0x17 | pre_trigger | u32 | samples (P3) |
 | 0x18 | post_trigger | u32 | samples (P3) |
 | 0x19 | trig_level_code | i16 | (P3) |
 | 0x1A | trig_slope | u8 | 0=rising, 1=falling, 2=both |
-| 0x20 | vref_uv | u32 | e.g. 3300000 — the C# scales codes→volts AT THE BORDER |
-| 0x21 | fullscale_code | u16 | 2048/4096/… per resolution |
+| 0x20 | vref_uv | u32 | e.g. 3300000 — the C# scales codes→volts AT the border |
+| 0x21 | fullscale_code | u16 | per resolution |
 | 0x22 | ch_gain_num/den | i32,i32 | future analog front-end scaling |
 | 0x30 | stat_produced | u32 | GET_STATUS |
 | 0x31 | stat_sent | u32 | datagrams handed to lwIP |
 | 0x32 | stat_dropped | u32 | ring-overflow drops |
 | 0x33 | stat_link_mbps | u8 | measured goodput ×10 |
 
-### 1.4 Worked examples (real CRCs, computed — never invented)
+### 1.5 Worked examples — the UART commands (real CRCs, computed)
 
 ```
-PING request (SEQ=07):
+PING (SEQ=07):
 45 4E 46 01 01 07 00 00 A9 FD
-
-PING response (uptime 123456 ms, "enf-hw 0.1.0"):
-45 4E 46 01 81 07 11 00 00 40 E2 01 00 65 6E 66 2D 68 77 20 30 2E 31 2E 30 7D 05
 
 SET_ACQ_CONFIG (SEQ=01): channels=1 · resolution=16 · rate=1000000 ·
 mode=free-run · transfer=RAW:
 45 4E 46 01 10 01 12 00 10 01 01 11 01 10 12 04 40 42 0F 00 13 01 00 14 01 00 7F 9A
-
-its ACK (STATUS=00, actual rate 1000000):
-45 4E 46 01 90 01 05 00 00 40 42 0F 00 A9 2C
 ```
+
+The RESPONSES to these commands are UDP datagrams — §2.4.
 
 ---
 
-## 2. ENF-STREAM v1 — the Ethernet data plane (device → PC, one-way)
+## 2. ENF-STREAM v1.1 — the UDP plane (device → PC, one-way, carries EVERYTHING back)
 
-- Transport: **UDP**, device→PC. Default ports: device `50001` → PC
-  `50000` (both CTL-configurable). Payload ≤ **1472 bytes** (MTU 1500 −
-  IP 20 − UDP 8) — **no IP fragmentation, ever**.
-- **Fire-and-forget**: no ACKs, no retransmit. Loss is DETECTED via the
-  per-session datagram sequence (`DSEQ`) and COUNTED — the C# side's
-  gap-accounting law (already shipped in `WireDevice`): the stream
-  continues at the right index, a gap is reported, never fabricated.
-- The PC sends nothing on this plane in v1. (v2 option, only if
-  measured need: a low-rate consume-report datagram for adaptive
-  pacing — the frame format reserves FLAGS bit 7 for it.)
+- Transport: **UDP**, device→PC only. Default: device `192.168.137.2:50001`
+  → PC `192.168.137.1:50000` (SET_NET changes the destination). Payload
+  ≤ **1472 bytes** (MTU-safe, **no IP fragmentation, ever**). The
+  device's UDP socket **never receives** — there is no data-plane
+  back-channel, no RX processing stealing cycles from streaming.
+- **Fire-and-forget for data; cache-and-retry for control responses**
+  (§1). Loss of DATA is detected via `DSEQ` and counted — never
+  retransmitted; loss of a RESPONSE is covered by the host's command
+  retry + the device's response cache.
 
 ### 2.1 Datagram layout
 
@@ -140,63 +184,113 @@ its ACK (STATUS=00, actual rate 1000000):
 |---|---|---|---|
 | 0 | 4 | SYNC | `'E' 'N' 'F' 'S'` = `45 4E 46 53` |
 | 4 | 1 | VER | `0x01` |
-| 5 | 1 | SID | session id — **increments on every START**; a datagram with a stale SID is dropped silently by the PC (a STOP/START race can never mix sessions) |
-| 6 | 2 | FLAGS | bit0: timestamp present · bits1..3: sample format (§2.2) · bit4: stats chunk present · bits5..6: reserved · bit7: reserved (v2 pacing) |
-| 8 | 4 | DSEQ | datagram sequence, `u32`, per session, starts 0 |
-| 12 | 8 | TSTAMP | `u64` device tick (µs since boot) of the FIRST sample — present iff FLAGS bit0 (every datagram in v1; ~µs-class end-to-end timing for free) |
-| 20 | … | CHUNKS | one or more chunks, back to back |
+| 5 | 1 | SID | **0 = the control carrier** (responses/events outside any session); ≥1 = streaming session id, increments on every START — a stale SID is dropped silently by the PC (a STOP/START race can never mix sessions) |
+| 6 | 2 | FLAGS | bit0: timestamp present · bits1..3: sample format (§2.3) · bit4: stats chunk present · bits5..7: reserved |
+| 8 | 4 | DSEQ | datagram sequence, `u32` — per session when SID≥1; a free-running control counter when SID=0 (diagnostics) |
+| 12 | 8 | TSTAMP | `u64` device tick (µs since boot) of the FIRST sample — present iff FLAGS bit0 (set on every data datagram in v1) |
+| 12 or 20 | … | CHUNKS | one or more chunks, back to back |
 
-**Chunk** = `[CH u8][N u16][DATA N × fmt]`. `CH` = 0-based sampling
-unit (matches `channels_mask` bit position). Two reserved channel ids:
-`CH=0x00` … is a REAL channel (unit 0) — the reserved ids are `0xFE` =
-**stats chunk** (`[u32 produced][u32 sent][u32 dropped][u32
-dma_overruns]`, emitted every ~100 ms so the PC UI shows honest live
-loss) and `0xFF` = **end-of-session** (after STOP: `[u32
-total_produced][u32 total_sent]` — the PC reconciles its gap counter
-against the device's own count and reports the true loss).
+### 2.2 Chunk types
 
-### 2.2 Sample formats (FLAGS bits 1..3)
+**Chunk** = `[CH u8][N u16][DATA N bytes]`. `CH` 0..N-1 = sampling
+unit (matches `channels_mask` bit position). Reserved ids:
 
-| Code | Format | Bytes/sample | Produced by transfer_mode |
+| CH | Type | Payload |
+|---|---|---|
+| 0xFC | **EVENT** | `u8 event_code` + context TLVs — 0x01 stream_overflow, 0x02 trigger_hit (P3), 0x03 record_complete, 0x04 thermal/lockup warning |
+| 0xFD | **CTL_RESPONSE** | `[resp_cmd u8][seq u8][status u8][response TLVs…]` — the answer to a §1 command |
+| 0xFE | **STATS** | `[u32 produced][u32 sent][u32 dropped][u32 dma_overruns]` — every ~100 ms so the PC UI shows honest live loss |
+| 0xFF | **END_OF_SESSION** | after STOP: `[u32 produced][u32 sent]` — the PC reconciles its gap counter against the device's own count and reports the true loss |
+
+### 2.3 Sample formats + THE TRANSFER-MODE FAMILY (FLAGS bits 1..3)
+
+ENF: min-max was one method — the family is a first-class config
+(`transfer_mode` + `decim_k`, §1.4 tag 0x14/0x15). All aggregation is
+**on-device, per window of K samples**, per channel:
+
+| Mode | Wire format (FLAGS code) | Bytes per sample | Preserves | Loses | Made for |
+|---|---|---|---|---|---|
+| **RAW** | I16 (0) / I8 (1) | 2 / 1 | everything | nothing (within the link budget) | full fidelity ≤ ~5 MS/s; record mode at any rate |
+| **MINMAX** | MINMAX32 (2): `[i16 min][i16 max]` per window | 4/K | **every extreme — a 1-sample glitch is never hidden** | the shape between extremes | the top rates, glitch hunting, the display feed (our R232 PeakDetect philosophy) |
+| **AVG** | AVG16 (3): `i16` mean of K (round-half-away-from-zero) | 2/K | the trend; noise averaging (HiRes) | peaks | noise floor work, slow signals |
+| **SKIP** | I16 (0) of every Kth sample | 2/K | periodic shape when band-limited | everything between kept samples | the cheapest quick view |
+| **RMS** | RMS16 (5): `i16` sqrt(mean x²) of K (rounded) | 2/K | the power envelope | waveform, phase | power / audio / vibration monitoring |
+| **SUM** | SUM32 (6): `i32` Σ of K | 4/K | energy per window (charge!) | everything else | coulomb counting, energy — feeds the C# PowerProfiler |
+
+**The honest bandwidth table @ 7.2 MS/s (i16, ~80 Mbit/s budget):**
+
+| Mode | K | Mbit/s | Fits? |
 |---|---|---|---|
-| 0 | **I16** — signed raw ADC code, right-justified | 2 | RAW @ 16-bit |
-| 1 | **I8** — signed, right-justified | 1 | RAW @ 8-bit |
-| 2 | **MINMAX32** — `[i16 min][i16 max]` per aggregation window | 4/K | MINMAX |
-| 3 | **AVG16** — `i16` mean of K | 2/K | AVG |
-| 4 | SKIP = I16 of every Kth sample | 2/K | SKIP |
+| RAW | — | 115.2 | ✗ (fits to ~5 MS/s) |
+| MINMAX | 2 | 115.2 | ✗ (K=2 min-max IS both samples) |
+| MINMAX | 4 | 57.6 | ✓ |
+| AVG / SKIP / RMS | 2 | 57.6 | ✓ |
+| SUM | 4 | 57.6 | ✓ |
+| RECORD mode | — | (download after STOP) | ✓ any ADC rate |
 
-Max samples per datagram: I16 → 724; I8 → 1448; MINMAX32 @K=2 → 362
-windows. Recommended fill: ~512 samples (leaves header headroom, keeps
-per-datagram cost tiny). At 5 MS/s RAW that is ~9.8 k datagrams/s —
-comfortable for lwIP raw-API on a 480 MHz M7.
+Per-channel transfer modes are a v2 extension (the TLV space allows
+it); v1 is session-global.
 
-### 2.3 Worked example (real bytes)
+### 2.4 Worked examples (real bytes, computed)
 
 ```
-SID=1, FLAGS=0001h (tstamp, fmt=I16), DSEQ=42, t=0, CH=1, four
-samples [+100, −200, +300, −400]:
+A data datagram — SID=1, FLAGS=0001h (tstamp, I16), DSEQ=42, t=0,
+CH=1, four samples [+100, −200, +300, −400]:
 45 4E 46 53 01 01 01 00 2A 00 00 00 00 00 00 00 00 00 00 00
 01 04 00 64 00 38 FF 2C 01 70 FE
+
+The ACK to the §1.5 SET_ACQ_CONFIG — SID=0 (control carrier, no
+tstamp, chunks at offset 12), control DSEQ=5, CTL_RESPONSE:
+[resp 0x90][seq 01][status 00][rate 1000000]:
+45 4E 46 53 01 00 00 00 05 00 00 00 FD 07 00 90 01 00 40 42 0F 00
+
+The PING response — [resp 0x81][seq 07][status 00][uptime 123456]
+["enf-hw 0.1.0"]:
+45 4E 46 53 01 00 00 00 04 00 00 00 FD 13 00 81 07 00 40 E2 01 00
+65 6E 66 2D 68 77 20 30 2E 31 2E 30
+
+An EVENT datagram — stream_overflow, produced 1000000 / sent 999000 /
+dropped 1000:
+45 4E 46 53 01 00 00 00 06 00 00 00 FC 0D 00 01 40 42 0F 00 58 3E 0F 00 E8 03 00 00
 ```
 
-### 2.4 The loss/gap contract (both ends already believe it)
+### 2.5 The loss contract (both ends already believe it)
 
-The device counts `produced` (ADC) vs `sent` (handed to lwIP) vs
-`dropped` (ring overflow); the PC counts received datagrams and
-reconstructed samples. After STOP, the end-of-session chunk lets the PC
-state the session truth: `received/produced`, the gap list, and the
-honest verdict. **A lost datagram is a counted gap in the record —
-never interpolated, never hidden.**
+The device counts `produced` vs `sent` vs `dropped`; the PC counts
+received datagrams and reconstructed samples; after STOP the
+END_OF_SESSION chunk lets the PC state the session truth:
+`received/produced`, the gap list, the honest verdict. **A lost
+datagram is a counted gap in the record — never interpolated, never
+hidden.** A lost CONTROL RESPONSE is recovered by the host retry + the
+device response cache (§1) — the only retransmission in the whole
+system, and it rides the command plane, not the data plane.
 
 ---
 
 ## 3. Versioning & compatibility law
 
-- `VER` gates parsing: an unknown major → the frame is skipped and
-  counted; new FLAGS/TAGS are additive within a version.
+- `VER` gates parsing: an unknown major → the frame/datagram is
+  skipped and counted; new FLAGS/TAGS/chunk types are additive within
+  a version.
 - The C# side keys every behavior off GET_INFO's `hw_caps`/descriptor —
-  the same PC build talks to a 1-ADC G-series port or an FPGA later
-  (capability-driven, never model-driven).
-- The protocol numbers (frames, CRCs, TLVs) are pinned by
+  capability-driven, never model-driven (the same PC build talks to a
+  1-ADC G-series port or an FPGA later).
+- The protocol numbers (frames, CRCs, TLVs, datagrams) are pinned by
   `tools/mirrors/mirror_hw_proto.py` and host C tests before either
   endpoint is written — the twin-polices-its-author law, now in C.
+
+## 4. THE CONCEALMENT LAW (الگو لو نره)
+
+The project's control frames must not be visible in the software's
+serial environment unless ENF explicitly asks for them:
+
+1. The STM32 control link owns its **own port instance** — separate
+   from the user-facing Serial Console instrument (which keeps serving
+   ENF's other devices untouched).
+2. Control traffic (commands, and any protocol diagnostics) is
+   **never rendered in the Serial Console** and **never written to
+   logs or session files by default**.
+3. The only place protocol bytes can be seen is a separate,
+   **opt-in Protocol Monitor** window (a checkbox in the STM32 panel,
+   default OFF) — for ENF's own debugging, session-scoped, off by
+   default at every launch.
