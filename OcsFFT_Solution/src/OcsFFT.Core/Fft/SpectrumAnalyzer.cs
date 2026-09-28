@@ -63,6 +63,18 @@ namespace Enf.OcsFFT.Core.Fft
         public double NoiseFloorDb;
         /// <summary>Bin resolution fs/N.</summary>
         public double BinWidthHz;
+
+        /// <summary>R240: the fundamental after SUB-BIN interpolation
+        /// (equals FundamentalHz when the method is None).</summary>
+        public double InterpolatedFundamentalHz;
+        /// <summary>R240: the interpolated delta in bins (the estimator's
+        /// sub-bin offset at the fundamental).</summary>
+        public double FundamentalDeltaBins;
+        /// <summary>R240: the interpolation method that produced the above.</summary>
+        public InterpolationMethod Interpolation;
+        /// <summary>R240: the window's equivalent noise bandwidth in bins
+        /// (N*sum(w^2)/sum(w)^2 — FFTA's definition).</summary>
+        public double EnbwBins;
     }
 
     public static class SpectrumAnalyzer
@@ -77,6 +89,24 @@ namespace Enf.OcsFFT.Core.Fft
         public static SpectrumResult Analyze(double[] samples, double sampleRateHz,
                                              WindowKind window, int harmonicCount)
         {
+            // R240: the classic entry point keeps its exact behaviour
+            // (no preprocess, no interpolation, default windows).
+            return Analyze(samples, sampleRateHz, window, harmonicCount,
+                null, InterpolationMethod.None, true, false, false);
+        }
+
+        /// <summary>R240: the COMPLETE analysis entry — the software
+        /// equivalent of FFTA's config-driven pipeline. The preprocess
+        /// options (removeDc, detrend) are EXPLICIT and default-off (the
+        /// R95 honest-metrology law: DC is reported, never silently
+        /// removed); the interpolation method refines the fundamental to
+        /// sub-bin resolution (FFTA's four estimators).</summary>
+        public static SpectrumResult Analyze(double[] samples, double sampleRateHz,
+                                             WindowKind window, int harmonicCount,
+                                             WindowParams windowParams,
+                                             InterpolationMethod interpolation, bool clampDelta,
+                                             bool removeDc, bool detrend)
+        {
             if (samples == null) throw new ArgumentNullException("samples");
             if (!FftEngine.IsPowerOfTwo(samples.Length))
                 throw new ArgumentException("Analysis block length must be a power of two, got " + samples.Length + ".");
@@ -85,8 +115,26 @@ namespace Enf.OcsFFT.Core.Fft
 
             int n = samples.Length;
 
-            // Window + FFT.
-            double[] windowed = WindowFunctions.Apply(window, samples);
+            // R240: the preprocess pair, in FFTA's spirit — the trend is
+            // removed BEFORE the window (the window would otherwise smear
+            // the trend into every bin); DC first, then the linear trend
+            // (a detrend already removes the mean; applying both is the
+            // user's explicit call, and both removed values are measured
+            // on the raw block, never invented).
+            double[] block = samples;
+            if (detrend)
+            {
+                double slope, intercept;
+                block = SpectrumPreprocess.DetrendLinear(block, out slope, out intercept);
+            }
+            if (removeDc)
+            {
+                double removedMean;
+                block = SpectrumPreprocess.RemoveDc(block, out removedMean);
+            }
+
+            // Window + FFT (the parametric windows take their parameters).
+            double[] windowed = WindowFunctions.Apply(window, block, windowParams);
             double[] re = (double[])windowed.Clone();
             double[] im = new double[n];
             FftEngine.Forward(re, im);
@@ -95,7 +143,8 @@ namespace Enf.OcsFFT.Core.Fft
             // (the waveform parameter IS the raw block here; the metrology
             // reference is the signal itself, never the windowed frame).
             // The result keeps the FULL transform for the editor.
-            return MeasureFromSpectrum(re, im, samples, sampleRateHz, window, harmonicCount);
+            return MeasureFromSpectrum(re, im, samples, sampleRateHz, window, harmonicCount,
+                windowParams, interpolation, clampDelta);
         }
 
         /// <summary>
@@ -111,6 +160,20 @@ namespace Enf.OcsFFT.Core.Fft
                                                          double[] waveform,
                                                          double sampleRateHz,
                                                          WindowKind window, int harmonicCount)
+        {
+            return MeasureFromSpectrum(re, im, waveform, sampleRateHz, window, harmonicCount,
+                null, InterpolationMethod.None, true);
+        }
+
+        /// <summary>R240: the measuring entry with the window parameters
+        /// and the sub-bin interpolation (the editor re-measures an edited
+        /// spectrum through here too).</summary>
+        public static SpectrumResult MeasureFromSpectrum(double[] re, double[] im,
+                                                         double[] waveform,
+                                                         double sampleRateHz,
+                                                         WindowKind window, int harmonicCount,
+                                                         WindowParams windowParams,
+                                                         InterpolationMethod interpolation, bool clampDelta)
         {
             if (re == null) throw new ArgumentNullException("re");
             if (im == null) throw new ArgumentNullException("im");
@@ -153,18 +216,22 @@ namespace Enf.OcsFFT.Core.Fft
                 rms = Math.Sqrt(sumSquares / n);
             }
 
-            return MeasureCore(re, im, n, dc, rms, sampleRateHz, window, harmonicCount);
+            return MeasureCore(re, im, n, dc, rms, sampleRateHz, window, harmonicCount,
+                windowParams, interpolation, clampDelta);
         }
 
         private static SpectrumResult MeasureCore(double[] re, double[] im, int n,
                                                   double dc, double rms,
                                                   double sampleRateHz,
-                                                  WindowKind window, int harmonicCount)
+                                                  WindowKind window, int harmonicCount,
+                                                  WindowParams windowParams,
+                                                  InterpolationMethod interpolation, bool clampDelta)
         {
             int half = n / 2;
 
-            // Single-sided CG-compensated amplitude spectrum.
-            double cg = WindowFunctions.CoherentGain(window);
+            // Single-sided CG-compensated amplitude spectrum (the parametric
+            // windows' gain is N-aware — R240).
+            double cg = WindowFunctions.CoherentGain(window, n, windowParams);
             var result = new SpectrumResult
             {
                 Length = n,
@@ -207,11 +274,27 @@ namespace Enf.OcsFFT.Core.Fft
                 }
             }
 
+            result.Interpolation = interpolation;
+            result.EnbwBins = WindowFunctions.EnbwBins(window, n, windowParams);
             result.HarmonicAmplitudes = new double[Math.Max(0, harmonicCount - 1)];
             if (peakBin > 0 && peak > 0)
             {
                 result.FundamentalHz = peakBin * result.BinWidthHz;
                 result.FundamentalAmplitude = peak;
+
+                // R240: the sub-bin refinement (FFTA's estimators). The
+                // parabolic method also corrects the amplitude; the complex
+                // estimators refine the frequency only.
+                double delta = PeakInterpolation.EstimateDelta(
+                    re, im, result.Amplitudes, peakBin, interpolation, clampDelta);
+                result.FundamentalDeltaBins = delta;
+                result.InterpolatedFundamentalHz = (peakBin + delta) * result.BinWidthHz;
+                if (interpolation == InterpolationMethod.Parabolic)
+                {
+                    result.FundamentalAmplitude = PeakInterpolation.ParabolicAmplitude(
+                        result.Amplitudes[peakBin - 1], result.Amplitudes[peakBin],
+                        result.Amplitudes[peakBin + 1], delta);
+                }
 
                 double harmonicSquareSum = 0;
                 for (int h = 2; h <= harmonicCount; h++)
@@ -232,6 +315,8 @@ namespace Enf.OcsFFT.Core.Fft
                 result.FundamentalHz = 0;
                 result.FundamentalAmplitude = 0;
                 result.ThdPercent = 0;
+                result.FundamentalDeltaBins = 0;
+                result.InterpolatedFundamentalHz = 0;
             }
 
             // Noise floor: median of the dB spectrum over bins 1..half-1.

@@ -88,7 +88,23 @@
                                         <ComboBoxItem Content="Hamming" />
                                         <ComboBoxItem Content="Blackman-Harris" />
                                         <ComboBoxItem Content="Flat-Top" />
+                                        <ComboBoxItem Content="Blackman (3-term)" />
+                                        <ComboBoxItem Content="Kaiser (β)" />
+                                        <ComboBoxItem Content="Gaussian (σ)" />
                                     </ComboBox>
+                                    <!-- R240: the parametric windows + FFTA's per-frame
+                                         removeDc + the N/8 hop (87.5% overlap). -->
+                                    <StackPanel Orientation="Horizontal" Grid.Column="1" Margin="0,6,0,0">
+                                        <TextBlock Text="β:" VerticalAlignment="Center" />
+                                        <TextBox x:Name="KaiserBetaBox" Width="44" Margin="4,0,0,0" Text="8.6"
+                                                 ToolTip="The Kaiser window's beta (FFTA's common range 5..14)." />
+                                        <TextBlock Text="σ:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                                        <TextBox x:Name="GaussianSigmaBox" Width="44" Text="0.5"
+                                                 ToolTip="The Gaussian window's sigma (FFTA's typical range 0.3..0.5)." />
+                                    </StackPanel>
+                                    <CheckBox x:Name="RemoveDcCheck" Content="Remove DC per frame" Grid.Column="1"
+                                              Margin="0,6,0,0"
+                                              ToolTip="FFTA's cfg.removeDc: subtract each frame's mean BEFORE the window (default OFF — DC is displayed, never silently removed)." />
                                 </Grid>
                                 <Grid Margin="0,6,0,0">
                                     <Grid.ColumnDefinitions>
@@ -109,6 +125,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Hop:" VerticalAlignment="Center" />
                                     <ComboBox Grid.Column="1" x:Name="HopCombo" SelectedIndex="0">
+                                        <ComboBoxItem Content="N/8" />
                                         <ComboBoxItem Content="N/4" />
                                         <ComboBoxItem Content="N/2" />
                                         <ComboBoxItem Content="N" />

@@ -6316,6 +6316,147 @@ def check_r239_display_reads_round():
     return problems
 
 
+def check_r240_fft_software_parity():
+    """R240 — THE FFT/SFFT SOFTWARE-PARITY ROUND (ENF: «من قبلاً نظرم این
+    بود که محاسبه FFT رو روی سخت‌افزار انجام بدیم، ولی می‌بینم چه کاریه.
+    تو همین نرم‌افزار FFT رو سریع‌تر می‌تونیم حسابش کنیم و با دقت بالاتری
+    هم می‌تونیم حسابش کنیم») — the hardware supplies SAMPLES from now on;
+    every spectral computation happens in the C# double engine. This round
+    completes the Optional set against the FFTA library (libs/FFT_lib):
+    THE WINDOW FAMILY (the 3-term Blackman + the parametric Kaiser(beta,
+    FFTA's symmetric I0 form) and Gaussian(sigma, the sigma*centre form),
+    plus ENBW for every window — N*sum(w^2)/sum(w)^2, FFTA's definition);
+    SUB-BIN INTERPOLATION (FFTA's four estimators: None/Parabolic with
+    the amplitude correction/Jacobsen/Quinn-2 with the tau constants, and
+    the clamp); SPECTRUM AVERAGING (FFTA's five modes with its exact
+    recurrences); THE PREPROCESS PAIR (removeDc + the least-squares
+    detrend, explicit options — the R95 honest-DC law kept: default off,
+    the offset always reported); THE STFT parity (the full family, the
+    per-frame removeDc, the N/8 hop). AND THE SOFTWARE-ONLY LAW: the
+    float32 native-DLL detour is GONE from the analyzer UI — the Core
+    verification harness stays (self-test SKIPPED, never faked)."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+    def rd(*parts):
+        return read_text(os.path.join(sig, *parts)).decode("utf-8-sig")
+
+    wf = rd("OcsFFT.Core", "Fft", "WindowFunctions.cs")
+    interp = rd("OcsFFT.Core", "Fft", "PeakInterpolation.cs")
+    avg = rd("OcsFFT.Core", "Fft", "SpectrumAverager.cs")
+    prep = rd("OcsFFT.Core", "Fft", "SpectrumPreprocess.cs")
+    sa = rd("OcsFFT.Core", "Fft", "SpectrumAnalyzer.cs")
+    stft = rd("OcsFFT.Core", "Fft", "StftAnalyzer.cs")
+    streamer = rd("OcsFFT.Core", "Fft", "StftStreamer.cs")
+    fft_win = rd("OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")
+    fft_win_xaml = rd("OcsFFT.App", "Views", "FftAnalyzerWindow.xaml")
+    spec_win = rd("OcsFFT.App", "Views", "SpectrogramWindow.xaml.cs")
+    spec_xaml = rd("OcsFFT.App", "Views", "SpectrogramWindow.xaml")
+    selftest = rd("OcsFFT.Core", "SelfTest", "SelfTest.cs")
+
+    # (1) the complete window family
+    for token in ("Blackman,", "Kaiser,", "Gaussian"):
+        if token not in wf:
+            problems.append("WindowKind must carry '" + token + "' (the FFTA family completes)")
+    for token in ("public sealed class WindowParams", "public double KaiserBeta = 8.6;",
+                  "public double GaussianSigma = 0.5;", "public void Clamp()",
+                  "public static double BesselI0(double x)", "public static double EnbwBins(",
+                  "public static double CoherentGain(WindowKind kind, int blockLength, WindowParams wp)",
+                  "public static double[] Generate(WindowKind kind, int blockLength, WindowParams wp)"):
+        if token not in wf:
+            problems.append("WindowFunctions must carry '" + token + "'")
+    if "return (blockLength * sumSq) / (sum * sum);" not in wf:
+        problems.append("ENBW must be N*sum(w^2)/sum(w)^2 — FFTA's exact definition (a gutted formula is a silent lie)")
+    if "The " + kind_marker + " window has no cosine coefficients" if False else "has no cosine coefficients" not in wf:
+        problems.append("Coefficients must REFUSE the parametric kinds (a wrong constant silently miscalibrates every amplitude)")
+
+    # (2) the interpolators
+    for token in ("enum InterpolationMethod", "None = 0", "Parabolic", "Jacobsen", "QuinnSecond",
+                  "public static double TauQuinn(double x)", "0.8164965809277260",
+                  "0.10206207261596575", "public static double ParabolicAmplitude("):
+        if token not in interp:
+            problems.append("PeakInterpolation must carry '" + token + "' (FFTA formula-exact)")
+
+    # (3) the averager
+    for token in ("enum AveragingMethod", "PeakHold", "public sealed class SpectrumAverager",
+                  "Math.Sqrt(((m - 1.0) * _state[i] * _state[i] + input[i] * input[i]) / m)"):
+        if token not in avg:
+            problems.append("SpectrumAverager must carry '" + token + "' (FFTA's exact recurrence)")
+
+    # (4) the preprocess pair
+    for token in ("public static double[] RemoveDc(double[] samples, out double removedMean)",
+                  "public static double[] DetrendLinear(double[] samples, out double slope, out double intercept)",
+                  "double denom = n * sumN2 - sumN * sumN;"):
+        if token not in prep:
+            problems.append("SpectrumPreprocess must carry '" + token + "'")
+
+    # (5) the analyzer's full entry + the enriched result
+    for token in ("public static SpectrumResult Analyze(double[] samples, double sampleRateHz,",
+                  "WindowParams windowParams,", "InterpolationMethod interpolation, bool clampDelta,",
+                  "bool removeDc, bool detrend)", "public double InterpolatedFundamentalHz;",
+                  "public double EnbwBins;", "SpectrumPreprocess.DetrendLinear(block, out slope, out intercept)",
+                  "SpectrumPreprocess.RemoveDc(block, out removedMean)",
+                  "PeakInterpolation.EstimateDelta(", "WindowFunctions.EnbwBins(window, n, windowParams)"):
+        if token not in sa:
+            problems.append("SpectrumAnalyzer must carry '" + token + "'")
+    if "Analyze(samples, sampleRateHz, window, harmonicCount, null, InterpolationMethod.None, true, false, false)" not in sa.replace("\n", " "):
+        if "null, InterpolationMethod.None, true, false, false)" not in sa:
+            problems.append("the classic Analyze entry must delegate with NO preprocess and NO interpolation (the goldens' behaviour is frozen)")
+
+    # (6) the STFT parity
+    for token in ("bool removeDcPerFrame)", "return Analyze(samples, sampleRateHz, window, fftSize, hop, null, false);",
+                  "double frameMean = 0;"):
+        if token not in stft:
+            problems.append("StftAnalyzer must carry '" + token + "'")
+    if "public StftStreamer(int fftSize, int hop, WindowKind window, double sampleRateHz," not in streamer:
+        problems.append("StftStreamer needs the parametric ctor (windowParams + removeDc)")
+
+    # (7) the software-only law + the analyzer UI
+    for bad in ("NativeCheck", "FftaNative", "AnalyzeNative", "engineNote", "useNative"):
+        if bad in fft_win or bad in fft_win_xaml:
+            problems.append("the analyzer UI must NOT reference '" + bad + "' — the C# double engine is THE engine (ENF's verdict)")
+    for token in ("WindowKind.Blackman, WindowKind.Kaiser, WindowKind.Gaussian",
+                  "KaiserBetaBox", "GaussianSigmaBox", "InterpCombo",
+                  "RemoveDcCheck", "DetrendCheck",
+                  "RMS power hold (FFTA)", "Exponential hold \u03b1 (FFTA)",
+                  "BuildWindowParams()", "SelectedInterpolation()"):
+        if token not in fft_win and token.replace("\u03b1", "\u03b1") not in fft_win_xaml and token not in fft_win:
+            problems.append("the analyzer UI must carry '" + token + "'")
+    if 'Content="RMS power hold (FFTA)"' not in fft_win_xaml or 'x:Name="ExpAlphaBox"' not in fft_win_xaml:
+        problems.append("the hold combo must carry the two FFTA averaging modes + the alpha box")
+    for token in ('x:Name="RemoveDcCheck"', 'x:Name="DetrendCheck"', 'x:Name="InterpCombo"',
+                  'x:Name="KaiserBetaBox"', 'x:Name="GaussianSigmaBox"'):
+        if token not in fft_win_xaml:
+            problems.append("the analyzer XAML must carry '" + token + "' (an option that is not on screen is not an option)")
+
+    # (8) the spectrogram parity
+    for token in ('Content="Blackman (3-term)"', 'Content="Kaiser (\u03b2)"', 'Content="Gaussian (\u03c3)"',
+                  'x:Name="RemoveDcCheck"', 'Content="N/8"'):
+        if token not in spec_xaml:
+            problems.append("the spectrogram must carry '" + token + "'")
+    for token in ("case 5: return WindowKind.Blackman;", "case 6: return WindowKind.Kaiser;",
+                  "case 7: return WindowKind.Gaussian;", "case 0: return Math.Max(1, n / 8);",
+                  "BuildWindowParams()"):
+        if token not in spec_win:
+            problems.append("the spectrogram code must carry '" + token + "'")
+
+    # (9) the goldens
+    if 'RunCase("The FFT/SFFT software parity (R240)", FftParityTests.Run);' not in selftest:
+        problems.append("the FftParityTests goldens must be registered in the runner")
+
+    # (10) the twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r240.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r240.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("THE COMPLETE WINDOW FAMILY", "def bessel_i0", "def enbw_bins",
+                      "def interp_delta", "def tau_quinn", "def averager_run",
+                      "def detrend_linear", "the STFT DC law", "the sub-bin law"):
+            if token not in mirror:
+                problems.append("mirror_r240 must twin '" + token + "'")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -6404,6 +6545,7 @@ CHECKS = [
     ("R237 the digital output round (the rename + the align reframe + the two-pass law + the lane rail + follow live)", check_r237_digital_output_round),
     ("R238 the machine's guard verdict (the count-pass fix) + the 4x scrollable lane geometry", check_r238_guard_verdict_and_4x_lanes),
     ("R239 the display-reads round (the follow self-release + the window ladder + the real lane scroll + the align centring)", check_r239_display_reads_round),
+    ("R240 the FFT/SFFT software parity (the window family + ENBW + the interpolators + the averager + the preprocess + the software-only law)", check_r240_fft_software_parity),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 

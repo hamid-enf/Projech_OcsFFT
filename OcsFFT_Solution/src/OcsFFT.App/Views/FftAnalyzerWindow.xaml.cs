@@ -66,6 +66,48 @@ namespace Enf.OcsFFT.App.Views
         private string[] _maskRegionLabels;
         private string _lastMaskSummary;
         private WindowKind _analysisWindow;
+        private WindowParams _analysisWindowParams;   // R240
+        private SpectrumAverager _rmsPowerAverager;  // R240: FFTA RMS hold
+        private SpectrumAverager _expHoldAverager;   // R240: FFTA exponential hold
+        private double[] _rmsPowerHoldDb;             // R240: the hold trace in dB
+
+        /// <summary>R240: feed one analysis through an FFTA averager on
+        /// the POWER domain (dB -> power -> average -> dB). Returns false
+        /// when the averager had to restart (the block length changed).</summary>
+        private bool FeedFftaPowerHold(ref SpectrumAverager averager, SpectrumResult m,
+            AveragingMethod method, double alpha)
+        {
+            int bins = m.Db.Length;
+            bool live = averager != null && averager.Count >= 0
+                && _rmsPowerHoldDb != null && _rmsPowerHoldDb.Length == bins;
+            if (averager == null || _rmsPowerHoldDb == null || _rmsPowerHoldDb.Length != bins)
+            {
+                averager = new SpectrumAverager(
+                    new AveragingConfig { Method = method, Alpha = alpha }, bins);
+                _rmsPowerHoldDb = new double[bins];
+                live = false;
+            }
+            if (method == AveragingMethod.Exponential && alpha > 0)
+            {
+                averager = new SpectrumAverager(
+                    new AveragingConfig { Method = method, Alpha = alpha }, bins);
+            }
+            var power = new double[bins];
+            var averaged = new double[bins];
+            for (int k = 0; k < bins; k++)
+            {
+                double db = Math.Max(m.Db[k], -240.0);
+                power[k] = Math.Pow(10.0, db / 10.0);
+            }
+            averager.Process(power, averaged);
+            for (int k = 0; k < bins; k++)
+            {
+                double db = averaged[k] > 0 ? 10.0 * Math.Log10(averaged[k]) : -240.0;
+                if (db < -240.0) db = -240.0;
+                _rmsPowerHoldDb[k] = db;
+            }
+            return live;
+        }
         private double[] _rawBlock;
         private SpectrumResult _lastMeasure;
         // R197 (the scan's B3): the spectrum-mask verdict counters (one
@@ -103,7 +145,10 @@ namespace Enf.OcsFFT.App.Views
         private static readonly WindowKind[] WindowKinds =
         {
             WindowKind.Rect, WindowKind.Hann, WindowKind.Hamming,
-            WindowKind.BlackmanHarris, WindowKind.FlatTop
+            WindowKind.BlackmanHarris, WindowKind.FlatTop,
+            // R240: the completed FFTA family — the 3-term Blackman and the
+            // two parametric windows (beta/sigma boxes above the chips).
+            WindowKind.Blackman, WindowKind.Kaiser, WindowKind.Gaussian
         };
         private static readonly string[] WindowChipText = { "Rect", "Hann", "Hamming", "B-H", "FlatTop" };
         private static readonly string[] WindowChipTips =
@@ -168,20 +213,6 @@ namespace Enf.OcsFFT.App.Views
             HintText.Text = "build " + BuildInfo.Tag
                 + " — pick a source: Demo signal or Open .enfcap…, then Analyze.";
 
-            // Stage 5.6: the native toggle needs the DLL. Blackman-Harris
-            // has no FFTA counterpart (4-term vs 3-term) — switch the window
-            // selection back to a supported one while the native engine is on.
-            NativeCheck.IsEnabled = FftaNative.IsAvailable;
-            if (!FftaNative.IsAvailable)
-            {
-                NativeCheck.ToolTip = "Enf.Ffta.dll not loadable: "
-                    + (FftaNative.UnavailableReason.Length > 0 ? FftaNative.UnavailableReason : "unknown reason")
-                    + " — build it with libs/FFT_lib/build-ffta-dll-cmsis.bat (x64 prompt for a 64-bit app, x86 prompt for a 32-bit app) and make sure the app you run is the one it was copied next to.";
-            }
-            else
-            {
-                NativeCheck.ToolTip = "Native engine: " + FftaNative.BuildInfo;
-            }
         }
 
         // ==================================================================
@@ -288,15 +319,14 @@ namespace Enf.OcsFFT.App.Views
 
             if (_analyzing) return;   // R71: one analysis at a time
             WindowKind window = SelectedWindow();
-            bool useNative = NativeCheck.IsChecked == true;
-            if (useNative && window == WindowKind.BlackmanHarris)
-            {
-                // FFTA exposes a 3-term Blackman; the C# engine's 4-term
-                // Blackman-Harris has no native counterpart. Honest refusal
-                // beats a silently different window shape.
-                HintText.Text = "Blackman-Harris has no FFTA counterpart — pick Rect/Hann/Hamming/FlatTop, or untick the native engine.";
-                return;
-            }
+            // R240: the completed analysis call — the parametric window,
+            // FFTA's sub-bin interpolation and the explicit preprocess
+            // pair, all in the C# double engine (the f32 DLL detour is
+            // gone; ENF's verdict: the hardware supplies samples only).
+            WindowParams windowParams = BuildWindowParams();
+            InterpolationMethod interpolation = SelectedInterpolation();
+            bool removeDc = RemoveDcCheck != null && RemoveDcCheck.IsChecked == true;
+            bool detrend = DetrendCheck != null && DetrendCheck.IsChecked == true;
 
             // R71: the FFT/IFFT/editor snapshot run on a WORKER THREAD — a
             // 262144-point block froze the UI for the whole compute (the
@@ -312,21 +342,10 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.Tasks.Task.Run(delegate
             {
                 SpectrumResult result;
-                string engineNote = "";
                 try
                 {
-                    if (useNative)
-                    {
-                        // Stage 5.6 native path: the FFTA DLL computes windowed
-                        // FFT + magnitude (float32); every measurement downstream
-                        // (peaks/THD/floor/display/editor/export) re-measures the
-                        // native spectrum through the shared MeasureFromSpectrum.
-                        result = AnalyzeNative(samples, fs, window, out engineNote);
-                    }
-                    else
-                    {
-                        result = SpectrumAnalyzer.Analyze(samples, fs, window, 8);
-                    }
+                    result = SpectrumAnalyzer.Analyze(samples, fs, window, 8,
+                        windowParams, interpolation, true, removeDc, detrend);
                 }
                 catch (Exception ex)
                 {
@@ -346,10 +365,6 @@ namespace Enf.OcsFFT.App.Views
                     hint = "Capture shorter than the selected block — analyzed the first "
                         + result.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
                 }
-                if (engineNote.Length > 0)
-                {
-                    hint = (hint.Length > 0 ? hint + " " : "") + engineNote;
-                }
 
                 double rawMin = 0, rawMax = 0;
                 for (int i = 0; i < samples.Length; i++)
@@ -368,6 +383,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _analysisFs = fs;
                     _analysisWindow = window;
+                    _analysisWindowParams = windowParams;
                     _rawBlock = samples;
                     _lastSourceKind = lastSourceKind;
                     _lastSourceName = lastSourceName;
@@ -388,69 +404,6 @@ namespace Enf.OcsFFT.App.Views
             });
         }
 
-        /// <summary>
-        /// Stage 5.6: the native FFTA path. A session over the exact block
-        /// (SelectBlock guarantees a power of two), the CMSIS-DSP backend
-        /// when the DLL has it (falling back to the DLL's portable
-        /// reference), then the shared measurement over the native
-        /// spectrum — the analyzer's numbers stay one code path.
-        /// </summary>
-        // arm_rfft_fast_f32 supports N = 32..4096 (CMSIS-DSP documentation);
-        // above that SetBackend refuses and the session would silently run the
-        // DLL's portable-reference FFT — an EDUCATIONAL O(N^2) kernel
-        // (N=4096 ≈ 155 ms, N=65536 ≈ 40+ s = the R58d UI freeze).
-        private const int NativeCmsisMaxFft = 4096;
-        private const int NativeReferenceMaxFft = 8192;   // ≈ 0.6 s worst case
-
-        private SpectrumResult AnalyzeNative(double[] samples, double fs,
-            WindowKind window, out string engineNote)
-        {
-            engineNote = "";
-            int n = samples.Length;
-            var input = new float[n];
-            for (int i = 0; i < n; i++) input[i] = (float)samples[i];
-
-            using (var session = new FftaSession(n, fs, window))
-            {
-                bool cmsis = FftaNative.HasCmsisBackend && n >= 32 && n <= NativeCmsisMaxFft
-                    ? session.SetBackend(FftaBackendKind.NativeFast)
-                    : false;
-                if (!cmsis && n > NativeReferenceMaxFft)
-                {
-                    // Honest refusal: never let the analyzer fall through to
-                    // the O(N^2) reference kernel at large N (minutes of UI
-                    // freeze). The managed C# engine handles any size.
-                    throw new InvalidOperationException(
-                        "Native FFTA at N=" + n.ToString("N0", CultureInfo.InvariantCulture)
-                        + " would run the DLL's portable-reference FFT (O(N^2)) — the CMSIS-DSP backend supports N = 32..4096. "
-                        + "Pick a block of 4096 or smaller, or untick the native engine.");
-                }
-                session.Process(input);
-                float[] re = session.GetSpectrumRe();
-                float[] im = session.GetSpectrumIm();
-
-                var dRe = new double[re.Length];
-                var dIm = new double[im.Length];
-                for (int k = 0; k < re.Length; k++)
-                {
-                    dRe[k] = re[k];
-                    dIm[k] = im[k];
-                }
-                SpectrumResult result = SpectrumAnalyzer.MeasureFromSpectrum(
-                    dRe, dIm, samples, fs, window, 8);
-
-                engineNote = "engine: FFTA native (" + (cmsis ? "CMSIS-DSP" : "portable reference") + ")";
-                double[] profile = session.GetStageProfileMicros();
-                if (profile != null)
-                {
-                    engineNote += " — window " + profile[3].ToString("F1", CultureInfo.InvariantCulture)
-                        + " µs · FFT " + profile[4].ToString("F1", CultureInfo.InvariantCulture)
-                        + " µs · total " + profile[13].ToString("F1", CultureInfo.InvariantCulture) + " µs";
-                }
-                return result;
-            }
-        }
-
         private double[] SelectBlock(double[] available)
         {
             int wanted = SelectedBlock();
@@ -467,6 +420,46 @@ namespace Enf.OcsFFT.App.Views
             var block = new double[n];
             Array.Copy(available, block, n);
             return block;
+        }
+
+
+        /// <summary>R240: read the parametric window boxes (clamped to the
+        /// honest ranges; the cosine windows ignore them).</summary>
+        private WindowParams BuildWindowParams()
+        {
+            var wp = new WindowParams();
+            if (KaiserBetaBox != null)
+            {
+                double beta;
+                if (double.TryParse((KaiserBetaBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out beta))
+                {
+                    wp.KaiserBeta = beta;
+                }
+            }
+            if (GaussianSigmaBox != null)
+            {
+                double sigma;
+                if (double.TryParse((GaussianSigmaBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out sigma))
+                {
+                    wp.GaussianSigma = sigma;
+                }
+            }
+            wp.Clamp();
+            return wp;
+        }
+
+        /// <summary>R240: the interpolation selector (FFTA's four).</summary>
+        private InterpolationMethod SelectedInterpolation()
+        {
+            switch (InterpCombo != null ? InterpCombo.SelectedIndex : 2)
+            {
+                case 0: return InterpolationMethod.None;
+                case 1: return InterpolationMethod.Parabolic;
+                case 3: return InterpolationMethod.QuinnSecond;
+                default: return InterpolationMethod.Jacobsen;
+            }
         }
 
         private WindowKind SelectedWindow()
@@ -589,6 +582,43 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "Average detector restarted - the block length changed (bins changed meaning).";
                 }
             }
+            else if (HoldCombo != null && HoldCombo.SelectedIndex == 6)
+            {
+                // R240: FFTA's AVERAGING_RMS as a hold trace — the average
+                // runs on POWER (dB -> power -> the exact FFTA recurrence ->
+                // dB), so the noise floor converges while coherent tones
+                // stay: THE spectrum analyzer's average.
+                bool holdLive = FeedFftaPowerHold(ref _rmsPowerAverager, m,
+                    AveragingMethod.Rms, 0.0);
+                SpectrumChart.SetLineData(3, _rmsPowerHoldDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                if (!holdLive)
+                {
+                    HintText.Text = "RMS power hold restarted - the block length changed (bins changed meaning).";
+                }
+            }
+            else if (HoldCombo != null && HoldCombo.SelectedIndex == 7)
+            {
+                // R240: FFTA's AVERAGING_EXPONENTIAL — the EMA on power with
+                // the alpha from the box (an eternal average with a tunable
+                // memory; the trace never "finishes").
+                double alpha = 0.25;
+                if (ExpAlphaBox != null)
+                {
+                    double parsed;
+                    if (double.TryParse((ExpAlphaBox.Text ?? "").Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out parsed) && parsed > 0 && parsed <= 1)
+                    {
+                        alpha = parsed;
+                    }
+                }
+                bool holdLive2 = FeedFftaPowerHold(ref _expHoldAverager, m,
+                    AveragingMethod.Exponential, alpha);
+                SpectrumChart.SetLineData(3, _rmsPowerHoldDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                if (!holdLive2)
+                {
+                    HintText.Text = "Exponential hold restarted - the block length changed (bins changed meaning).";
+                }
+            }
             else
             {
                 SpectrumChart.ClearLine(3);
@@ -631,7 +661,7 @@ namespace Enf.OcsFFT.App.Views
             if (_editor.IsModified)
             {
                 double[] reconstructed = WindowFunctions.Compensate(
-                    _analysisWindow, _editedFrame, DisplayWindowGuard);
+                    _analysisWindow, _editedFrame, DisplayWindowGuard, _analysisWindowParams);
                 WaveformChart.SetLineData(0, reconstructed, _analysisFs, AnalyzerPointBudget);
             }
             else
@@ -1145,7 +1175,14 @@ namespace Enf.OcsFFT.App.Views
             sb.Append("block ").Append(r.Length.ToString("N0", CultureInfo.InvariantCulture));
             sb.Append("  |  window ").Append(r.Window);
             sb.Append("  |  bin ").Append(r.BinWidthHz.ToString("F3", CultureInfo.InvariantCulture)).Append(" Hz");
-            sb.Append("  |  f0 ").Append(r.FundamentalHz.ToString("F2", CultureInfo.InvariantCulture)).Append(" Hz");
+            double f0Shown = r.InterpolatedFundamentalHz > 0 ? r.InterpolatedFundamentalHz : r.FundamentalHz;
+            sb.Append("  |  f0 ").Append(f0Shown.ToString("F2", CultureInfo.InvariantCulture)).Append(" Hz");
+            if (r.Interpolation != InterpolationMethod.None && r.InterpolatedFundamentalHz > 0)
+            {
+                sb.Append(" (").Append(r.Interpolation).Append(" +")
+                  .Append(r.FundamentalDeltaBins.ToString("F3", CultureInfo.InvariantCulture)).Append(" bins)");
+            }
+            sb.Append("  |  ENBW ").Append(r.EnbwBins.ToString("F3", CultureInfo.InvariantCulture)).Append(" bins");
             sb.Append("  |  A1 ").Append(r.FundamentalAmplitude.ToString("F4", CultureInfo.InvariantCulture));
             sb.Append(" (").Append(ToDb(r.FundamentalAmplitude)).Append(" dB)");
             sb.Append("  |  THD ").Append(r.ThdPercent.ToString("F3", CultureInfo.InvariantCulture)).Append(" %");
@@ -1505,6 +1542,32 @@ namespace Enf.OcsFFT.App.Views
                 SpectrumChart.SetLineData(3, _minHold.TraceDb,
                     _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
             }
+            else if (HoldCombo.SelectedIndex == 6)
+            {
+                // R240: the FFTA RMS power hold starts from the current trace.
+                _rmsPowerAverager = null;
+                FeedFftaPowerHold(ref _rmsPowerAverager, _lastMeasure, AveragingMethod.Rms, 0.0);
+                SpectrumChart.SetLineData(3, _rmsPowerHoldDb,
+                    _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+            }
+            else if (HoldCombo.SelectedIndex == 7)
+            {
+                // R240: the FFTA exponential hold (alpha from the box).
+                double alpha = 0.25;
+                if (ExpAlphaBox != null)
+                {
+                    double parsed;
+                    if (double.TryParse((ExpAlphaBox.Text ?? "").Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out parsed) && parsed > 0 && parsed <= 1)
+                    {
+                        alpha = parsed;
+                    }
+                }
+                _expHoldAverager = null;
+                FeedFftaPowerHold(ref _expHoldAverager, _lastMeasure, AveragingMethod.Exponential, alpha);
+                SpectrumChart.SetLineData(3, _rmsPowerHoldDb,
+                    _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+            }
             else if (HoldCombo.SelectedIndex == 3)
             {
                 _avgTraceHold = new SpectrumHold(SpectrumHoldKind.Average);   // R174
@@ -1742,7 +1805,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            double cg = WindowFunctions.CoherentGain(_analysisWindow);
+            double cg = WindowFunctions.CoherentGain(_analysisWindow,
+                _editedFrame != null ? _editedFrame.Length : 1024, _analysisWindowParams);
             double currentAmp = CompensatedAmplitude(bin, cg);
             double currentPhase = Math.Atan2(_editedIm[bin], _editedRe[bin]);
 

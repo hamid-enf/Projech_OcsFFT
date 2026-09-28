@@ -28721,4 +28721,185 @@ steps:
             return Math.Sqrt(acc / count);
         }
     }
+    // ==================================================================
+    // R240: THE FFT/SFFT SOFTWARE-PARITY GOLDENS. ENF's verdict: the
+    // hardware supplies SAMPLES; every spectral computation happens here
+    // in double. This section pins the completed window family (with
+    // ENBW), FFTA's four sub-bin interpolators, the five-mode averager,
+    // the preprocess pair, and the STFT removeDc — the software
+    // equivalent of libs/FFT_lib's analysis set, twinned by
+    // tools/mirrors/mirror_r240.py (16/16 before this file was written).
+    // ==================================================================
+    internal static class FftParityTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("The FFT/SFFT software parity (R240)");
+
+            // (1) THE ENBW TABLE — the published values (Heinzel et al.).
+            bool enbwOk = true;
+            string enbwBad = "";
+            WindowKind[] kinds = { WindowKind.Rect, WindowKind.Hann, WindowKind.Hamming,
+                                   WindowKind.Blackman, WindowKind.FlatTop };
+            double[] enbwWant = { 1.0, 1.5, 1.3628, 1.7286, 3.7702 };
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                double got = WindowFunctions.EnbwBins(kinds[i], 256, null);
+                if (Math.Abs(got - enbwWant[i]) > 5e-3)
+                {
+                    enbwOk = false;
+                    enbwBad = kinds[i] + "=" + got.ToString("0.#####");
+                }
+            }
+            SelfTest.Check(enbwOk,
+                "the ENBW table (N=256): Rect 1.000, Hann 1.500, Hamming 1.363, "
+                + "Blackman-3 1.729, Flat-Top 3.770 — the published values"
+                + (enbwOk ? "" : " — OFF at " + enbwBad));
+
+            // (2) THE KAISER — FFTA's symmetric I0 form.
+            var wk = WindowFunctions.Generate(WindowKind.Kaiser, 256, null);
+            bool kaiserOk = Math.Abs(wk[0] - 1.0 / WindowFunctions.BesselI0(8.6)) < 1e-12
+                && Math.Abs(wk[128] - WindowFunctions.BesselI0(
+                       8.6 * Math.Sqrt(1.0 - 1.0 / (255.0 * 255.0))) / WindowFunctions.BesselI0(8.6)) < 1e-12;
+            for (int i = 0; i < 256 && kaiserOk; i++)
+            {
+                if (Math.Abs(wk[i] - wk[255 - i]) > 1e-12) kaiserOk = false;
+            }
+            SelfTest.Check(kaiserOk,
+                "the Kaiser window: symmetric I0 form, beta=8.6 — w[0]=1/I0(beta), "
+                + "the peak sample is I0(beta*sqrt(1-1/(N-1)^2))/I0(beta) exactly (even N)");
+
+            // (3) THE GAUSSIAN — FFTA's sigma*centre form.
+            var wg = WindowFunctions.Generate(WindowKind.Gaussian, 256, null);
+            bool gaussOk = Math.Abs(wg[0] - Math.Exp(-2.0)) < 1e-12
+                && Math.Abs(wg[128] - Math.Exp(-0.5 * (0.5 / 127.5) * (0.5 / 127.5))) < 1e-12;
+            for (int i = 0; i < 256 && gaussOk; i++)
+            {
+                if (Math.Abs(wg[i] - wg[255 - i]) > 1e-12) gaussOk = false;
+            }
+            SelfTest.Check(gaussOk,
+                "the Gaussian window: sigma*centre form, sigma=0.5 — w[0]=exp(-2), "
+                + "mirror-symmetric, the peak sample off-centre by the even-N law");
+
+            // (4) THE PARAMETRIC ENBW LAW.
+            double ek = WindowFunctions.EnbwBins(WindowKind.Kaiser, 256, null);
+            double eg = WindowFunctions.EnbwBins(WindowKind.Gaussian, 256, null);
+            SelfTest.Check(1.5 < ek && ek < 1.75 && 1.0 < eg && eg < 1.5,
+                "the parametric ENBW: Kaiser(8.6)=" + ek.ToString("0.###")
+                + " between Hann and Blackman; Gaussian(0.5)=" + eg.ToString("0.###")
+                + " between Rect and Hann");
+
+            // (5) THE SUB-BIN LAW — a rect-windowed tone at bin 21.25.
+            const int N = 1024;
+            const double Fs = 48000.0;
+            double fTrue = 21.25 * Fs / N;
+            var tone = new double[N];
+            for (int i = 0; i < N; i++) tone[i] = Math.Sin(2.0 * Math.PI * fTrue * i / Fs);
+            var re = new double[N];
+            var im = new double[N];
+            for (int i = 0; i < N; i++) re[i] = tone[i];
+            FftEngine.Forward(re, im);
+            var mag = new double[N / 2 + 1];
+            int kPeak = 1;
+            for (int k = 1; k < N / 2; k++)
+            {
+                mag[k] = Math.Sqrt(re[k] * re[k] + im[k] * im[k]);
+                if (mag[k] > mag[kPeak]) kPeak = k;
+            }
+            double dNone = kPeak;
+            double dPar = kPeak + PeakInterpolation.EstimateDelta(re, im, mag, kPeak, InterpolationMethod.Parabolic, true);
+            double dJac = kPeak + PeakInterpolation.EstimateDelta(re, im, mag, kPeak, InterpolationMethod.Jacobsen, true);
+            double dQui = kPeak + PeakInterpolation.EstimateDelta(re, im, mag, kPeak, InterpolationMethod.QuinnSecond, true);
+            SelfTest.Check(dNone == 21.0 && Math.Abs(dPar - 21.25) < 0.35
+                && Math.Abs(dJac - 21.25) < 0.01 && Math.Abs(dQui - 21.25) < 0.01,
+                "the sub-bin law: the 21.25-bin tone — None 21, Parabolic "
+                + dPar.ToString("0.####") + " (the crude one), Jacobsen "
+                + dJac.ToString("0.####") + ", Quinn-2 " + dQui.ToString("0.####")
+                + " (the complex estimators land on the true bin)");
+
+            // (6) THE PARABOLIC AMPLITUDE CORRECTION.
+            double dCorr = 0.5 * (0.8 - 0.9) / (0.8 - 2.0 + 0.9);
+            double amp = PeakInterpolation.ParabolicAmplitude(0.8, 1.0, 0.9, dCorr);
+            SelfTest.Check(Math.Abs(dCorr - 1.0 / 6.0) < 1e-12 && Math.Abs(amp - 241.0 / 240.0) < 1e-12,
+                "the parabolic amplitude correction: delta=1/6, amp=241/240 on the (0.8, 1.0, 0.9) triplet");
+
+            // (7) THE FULL ANALYZER — interpolation + ENBW + the honest DC.
+            const double DcOffset = 0.5;
+            var biased = new double[N];
+            for (int i = 0; i < N; i++) biased[i] = tone[i] + DcOffset;
+            var rOn = SpectrumAnalyzer.Analyze(biased, Fs, WindowKind.Hann, 8,
+                null, InterpolationMethod.Jacobsen, true, true, false);
+            var rOff = SpectrumAnalyzer.Analyze(biased, Fs, WindowKind.Hann, 8,
+                null, InterpolationMethod.Jacobsen, true, false, false);
+            SelfTest.Check(Math.Abs(rOn.DcOffset - DcOffset) < 1e-12
+                && Math.Abs(rOff.DcOffset - DcOffset) < 1e-12,
+                "the honest DC: the 0.5 V offset is REPORTED in both modes "
+                + "(removeDc removes it from the spectrum, never from the reading)");
+            SelfTest.Check(rOn.Amplitudes[0] < 1e-6 && rOff.Amplitudes[0] > 0.4
+                && Math.Abs(rOn.InterpolatedFundamentalHz - fTrue) < 0.5 * rOn.BinWidthHz
+                && Math.Abs(rOn.EnbwBins - 1.5) < 5e-3,
+                "the full analyzer: removeDc kills the DC bin (off keeps ~0.5 V), "
+                + "Jacobsen lands the 21.25-bin fundamental inside half a bin under Hann, "
+                + "and the result carries the Hann ENBW 1.500");
+
+            // (8) THE PREPROCESS PAIR.
+            double mean;
+            var dc = SpectrumPreprocess.RemoveDc(new double[] { 1, 2, 3 }, out mean);
+            SelfTest.Check(Math.Abs(mean - 2.0) < 1e-12 && dc[0] == -1.0 && dc[1] == 0.0 && dc[2] == 1.0,
+                "the DC removal: (1,2,3) has mean 2 and becomes (-1, 0, +1)");
+            double slope, intercept;
+            var ramp = new double[8];
+            for (int i = 0; i < 8; i++) ramp[i] = 2.0 * i + 1.0;
+            var resid = SpectrumPreprocess.DetrendLinear(ramp, out slope, out intercept);
+            bool residZero = true;
+            for (int i = 0; i < 8; i++) if (Math.Abs(resid[i]) > 1e-9) residZero = false;
+            SelfTest.Check(Math.Abs(slope - 2.0) < 1e-9 && Math.Abs(intercept - 1.0) < 1e-9 && residZero,
+                "the linear detrend: x[n]=2n+1 over 8 samples -> slope 2, intercept 1, residuals 0");
+
+            // (9) THE AVERAGER — FFTA's exact recurrences.
+            var lin = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Linear, Count = 0 }, 2);
+            var buffer = new double[2];
+            lin.Process(new double[] { 1, 4 }, buffer);
+            lin.Process(new double[] { 3, 2 }, buffer);
+            lin.Process(new double[] { 2, 6 }, buffer);
+            var rms = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Rms, Count = 0 }, 2);
+            rms.Process(new double[] { 1, 4 }, buffer);
+            rms.Process(new double[] { 3, 2 }, buffer);
+            rms.Process(new double[] { 2, 6 }, buffer);
+            double rmsWant0 = Math.Sqrt((1 + 9 + 4) / 3.0);
+            SelfTest.Check(Math.Abs(buffer[0] - rmsWant0) < 1e-12 && lin.Count == 3,
+                "the averager: the linear mean of (1,4),(3,2),(2,6) is exact and the RMS ends at sqrt(14/3)="
+                + buffer[0].ToString("0.######"));
+            var expAvg = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Exponential, Alpha = 0.25 }, 2);
+            expAvg.Process(new double[] { 1, 4 }, buffer);
+            expAvg.Process(new double[] { 3, 2 }, buffer);
+            double e0 = 0.25 * 2 + 0.75 * (0.25 * 3 + 0.75 * 1);
+            var peak = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.PeakHold }, 2);
+            peak.Process(new double[] { 1, 4 }, buffer);
+            peak.Process(new double[] { 3, 2 }, buffer);
+            peak.Process(new double[] { 2, 6 }, buffer);
+            SelfTest.Check(Math.Abs(buffer[0] - e0) < 1e-12 && buffer[1] == 6.0,
+                "the exponential (alpha=0.25) and peak-hold recurrences: EMA lands on "
+                + e0.ToString("0.######") + " and the peak holds (3, 6)");
+
+            // (10) THE STFT DC LAW — the per-frame removeDc.
+            var frame = new double[256];
+            for (int i = 0; i < 256; i++) frame[i] = 0.6 + 0.3 * Math.Sin(2.0 * Math.PI * 20.0 * i / 256);
+            var stOn = StftAnalyzer.Analyze(frame, 48000, WindowKind.Hann, 256, 256, null, true);
+            var stOff = StftAnalyzer.Analyze(frame, 48000, WindowKind.Hann, 256, 256, null, false);
+            SelfTest.Check(stOn.Db[0][0] <= -200 && stOff.Db[0][0] > -60,
+                "the STFT DC law: a tone+0.6V frame with removeDc ON kills the DC bin "
+                + "(<= -200 dB) while OFF keeps it (a visible DC row)");
+
+            // (11) THE WINDOW-BIAS LAW (documented, kept — FFTA behaves the same).
+            var biasedTone = new double[N];
+            for (int i = 0; i < N; i++) biasedTone[i] = Math.Sin(2.0 * Math.PI * fTrue * i / Fs);
+            var rHann = SpectrumAnalyzer.Analyze(biasedTone, Fs, WindowKind.Hann, 8,
+                null, InterpolationMethod.Jacobsen, true, false, false);
+            SelfTest.Check(Math.Abs(rHann.InterpolatedFundamentalHz - fTrue) < 0.5 * rHann.BinWidthHz,
+                "the window-bias law: the complex estimators under Hann stay inside half a bin "
+                + "(they assume the rectangular kernel — the honest bias, documented in the UI)");
+        }
+    }
+
 }

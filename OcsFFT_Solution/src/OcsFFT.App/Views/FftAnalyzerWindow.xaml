@@ -86,13 +86,37 @@
                             IsEnabled="False" Click="OnExport" />
                 </StackPanel>
 
-                <!-- Stage 5.6: run the FFT core through the native FFTA
-                     DLL instead of the C# mirror (CMSIS-DSP backend when
-                     the DLL has it). Disabled with an explanation when
-                     Enf.Ffta.dll is absent. -->
-                <CheckBox x:Name="NativeCheck" Content="Native FFTA engine" VerticalAlignment="Center"
-                          Margin="0,8,0,0" ToolTip="Compute the spectrum with the native FFTA DLL (CMSIS-DSP backend when available) instead of the C# mirror engine."
-                          ToolTipService.ShowOnDisabled="True" />
+                <!-- R240: the completed window family — the parametric
+                     windows (Kaiser beta / Gaussian sigma, FFTA's forms),
+                     FFTA's four sub-bin interpolators, and the explicit
+                     preprocess pair. The float32 native-DLL detour is GONE:
+                     ENF's verdict — the hardware supplies SAMPLES, the C#
+                     double engine computes everything (faster AND more
+                     precise than the f32 library path). -->
+                <TextBlock Text="Kaiser β / Gaussian σ:" Margin="0,6,0,2"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <StackPanel Orientation="Horizontal">
+                    <TextBox x:Name="KaiserBetaBox" Width="52" Text="8.6"
+                             ToolTip="The Kaiser window's beta (sidelobe control, FFTA's common range 5..14). Applies when the Kaiser window chip is selected." />
+                    <TextBox x:Name="GaussianSigmaBox" Width="52" Margin="6,0,0,0" Text="0.5"
+                             ToolTip="The Gaussian window's sigma, in units of the half-window (FFTA's typical range 0.3..0.5). Applies when the Gaussian window chip is selected." />
+                </StackPanel>
+                <TextBlock Text="Peak interpolation:" Margin="0,6,0,2"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <ComboBox x:Name="InterpCombo" MinWidth="150" SelectedIndex="2"
+                          ToolTip="Sub-bin fundamental refinement (FFTA's estimators). Jacobsen/Quinn-2 assume the rectangular kernel — under a window they carry a small honest bias, still far better than the raw bin.">
+                    <ComboBoxItem Content="None (raw bin)" />
+                    <ComboBoxItem Content="Parabolic (linear mag)" />
+                    <ComboBoxItem Content="Jacobsen (complex)" />
+                    <ComboBoxItem Content="Quinn-2 (complex)" />
+                </ComboBox>
+                
+                <CheckBox x:Name="RemoveDcCheck" Content="Remove DC before analysis" VerticalAlignment="Center"
+                          Margin="0,8,0,0"
+                          ToolTip="Subtract the block mean BEFORE the window (FFTA's preprocess). Default OFF — the R95 law: DC is reported, never silently removed. The reading keeps the measured offset either way." />
+                <CheckBox x:Name="DetrendCheck" Content="Detrend linear before analysis" VerticalAlignment="Center"
+                          Margin="0,4,0,0"
+                          ToolTip="Subtract the least-squares linear trend BEFORE the window (FFTA's preprocess — the window would otherwise smear a trend into every bin)." />
                 <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
@@ -136,7 +160,15 @@
                     <ComboBoxItem Content="Average hold (dB trace)" />
                     <ComboBoxItem Content="CISPR quasi-peak detector" />
                     <ComboBoxItem Content="CISPR average detector" />
+                    <ComboBoxItem Content="RMS power hold (FFTA)" />
+                    <ComboBoxItem Content="Exponential hold α (FFTA)" />
                 </ComboBox>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="α (exp):" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBox x:Name="ExpAlphaBox" Width="44" Margin="6,0,0,0" Text="0.25"
+                             ToolTip="The exponential hold's alpha (FFTA's AVERAGING_EXPONENTIAL): the new block's weight, 0..1." />
+                </StackPanel>
                 <TextBlock x:Name="MarkerReadout" Margin="0,8,0,0" FontSize="11"
                            FontFamily="Consolas" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}" />

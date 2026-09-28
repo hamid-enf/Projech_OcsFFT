@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core.Fft
         private readonly int _n;
         private readonly int _hop;
         private readonly double _cg;
+        private readonly bool _removeDc;   // R240: FFTA cfg.removeDc
         private readonly double[] _window;
         private readonly double[] _buf;
         private int _bufCount;
@@ -57,6 +58,14 @@ namespace Enf.OcsFFT.Core.Fft
         /// StftAnalyzer.Analyze for an invalid window/hop.
         /// </summary>
         public StftStreamer(int fftSize, int hop, WindowKind window, double sampleRateHz)
+            : this(fftSize, hop, window, sampleRateHz, null, false)
+        {
+        }
+
+        /// <summary>R240: the full streamer — parametric windows + the
+        /// per-frame removeDc option (FFTA cfg.removeDc).</summary>
+        public StftStreamer(int fftSize, int hop, WindowKind window, double sampleRateHz,
+                            WindowParams windowParams, bool removeDcPerFrame)
         {
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             if (fftSize < 8 || !FftEngine.IsPowerOfTwo(fftSize))
@@ -69,9 +78,10 @@ namespace Enf.OcsFFT.Core.Fft
             }
             _n = fftSize;
             _hop = hop;
-            _cg = WindowFunctions.CoherentGain(window);
+            _cg = WindowFunctions.CoherentGain(window, fftSize, windowParams);
+            _removeDc = removeDcPerFrame;
             _window = new double[fftSize];
-            for (int i = 0; i < fftSize; i++) _window[i] = WindowFunctions.Value(window, i, fftSize);
+            for (int i = 0; i < fftSize; i++) _window[i] = WindowFunctions.Value(window, i, fftSize, windowParams);
             _buf = new double[fftSize];
             _re = new double[fftSize];
             _im = new double[fftSize];
@@ -106,9 +116,18 @@ namespace Enf.OcsFFT.Core.Fft
                 if (_bufCount < _n) break;   // honest pause: not enough for a frame
 
                 // One frame — the exact batch numerics (bit-identical rows).
+                // R240: the per-frame DC removal happens BEFORE the window,
+                // exactly like the block analyzer (the mean is computed ONCE
+                // per frame, never inside the multiply loop).
+                double frameMean = 0;
+                if (_removeDc)
+                {
+                    for (int q = 0; q < _n; q++) frameMean += _buf[q];
+                    frameMean /= _n;
+                }
                 for (int i = 0; i < _n; i++)
                 {
-                    _re[i] = _buf[i] * _window[i];
+                    _re[i] = (_buf[i] - frameMean) * _window[i];
                     _im[i] = 0;
                 }
                 FftEngine.Forward(_re, _im);

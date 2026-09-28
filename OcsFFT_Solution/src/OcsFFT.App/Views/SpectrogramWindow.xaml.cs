@@ -209,11 +209,13 @@ namespace Enf.OcsFFT.App.Views
             int n = SelectedSize();
             int hop = SelectedHop(n);
             WindowKind window = SelectedWindow();
+            WindowParams windowParams = BuildWindowParams();   // R240
+            bool removeDc = RemoveDcCheck != null && RemoveDcCheck.IsChecked == true;
 
             StftResult result;
             try
             {
-                result = StftAnalyzer.Analyze(samples, fs, window, n, hop);
+                result = StftAnalyzer.Analyze(samples, fs, window, n, hop, windowParams, removeDc);
             }
             catch (Exception ex)
             {
@@ -295,7 +297,8 @@ namespace Enf.OcsFFT.App.Views
             _liveFs = 48000;
             int n = SelectedSize();
             int hop = SelectedHop(n);
-            _liveStreamer = new StftStreamer(n, hop, SelectedWindow(), _liveFs);
+            _liveStreamer = new StftStreamer(n, hop, SelectedWindow(), _liveFs,
+                BuildWindowParams(), RemoveDcCheck != null && RemoveDcCheck.IsChecked == true);
             _liveRows.Clear();
             _liveFirstFrame = 0;
             _livePhase = 0;
@@ -653,8 +656,37 @@ namespace Enf.OcsFFT.App.Views
                 case 2: return WindowKind.Hamming;
                 case 3: return WindowKind.BlackmanHarris;
                 case 4: return WindowKind.FlatTop;
+                case 5: return WindowKind.Blackman;      // R240: the family completes
+                case 6: return WindowKind.Kaiser;
+                case 7: return WindowKind.Gaussian;
                 default: return WindowKind.Hann;
             }
+        }
+
+        /// <summary>R240: the parametric window boxes (clamped).</summary>
+        private WindowParams BuildWindowParams()
+        {
+            var wp = new WindowParams();
+            if (KaiserBetaBox != null)
+            {
+                double beta;
+                if (double.TryParse((KaiserBetaBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out beta))
+                {
+                    wp.KaiserBeta = beta;
+                }
+            }
+            if (GaussianSigmaBox != null)
+            {
+                double sigma;
+                if (double.TryParse((GaussianSigmaBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out sigma))
+                {
+                    wp.GaussianSigma = sigma;
+                }
+            }
+            wp.Clamp();
+            return wp;
         }
 
         private int SelectedSize()
@@ -671,8 +703,9 @@ namespace Enf.OcsFFT.App.Views
         {
             switch (HopCombo.SelectedIndex)
             {
-                case 1: return n / 2;
-                case 2: return n;
+                case 0: return Math.Max(1, n / 8);   // R240: 87.5% overlap
+                case 2: return n / 2;
+                case 3: return n;
                 default: return n / 4;
             }
         }

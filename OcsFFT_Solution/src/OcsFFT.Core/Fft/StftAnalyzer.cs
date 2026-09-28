@@ -65,6 +65,18 @@ namespace Enf.OcsFFT.Core.Fft
         public static StftResult Analyze(double[] samples, double sampleRateHz,
                                          WindowKind window, int fftSize, int hop)
         {
+            // R240: the classic entry keeps its exact behaviour.
+            return Analyze(samples, sampleRateHz, window, fftSize, hop, null, false);
+        }
+
+        /// <summary>R240: the full STFT entry — the parametric windows
+        /// (Kaiser beta / Gaussian sigma) and FFTA's per-frame removeDc
+        /// option (cfg.removeDc; default OFF — the honest-metrology law:
+        /// DC is displayed, never silently removed).</summary>
+        public static StftResult Analyze(double[] samples, double sampleRateHz,
+                                         WindowKind window, int fftSize, int hop,
+                                         WindowParams windowParams, bool removeDcPerFrame)
+        {
             if (samples == null) throw new ArgumentNullException("samples");
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             if (fftSize < 8 || !FftEngine.IsPowerOfTwo(fftSize))
@@ -85,11 +97,12 @@ namespace Enf.OcsFFT.Core.Fft
             int length = samples.Length;
             int frames = 1 + (length - n) / hop;
             int bins = n / 2 + 1;
-            double cg = WindowFunctions.CoherentGain(window);
+            double cg = WindowFunctions.CoherentGain(window, n, windowParams);
 
-            // Window table computed once (periodic, signed coefficients).
+            // Window table computed once (the periodic cosine family; the
+            // parametric kinds take their parameters — R240).
             var w = new double[n];
-            for (int i = 0; i < n; i++) w[i] = WindowFunctions.Value(window, i, n);
+            for (int i = 0; i < n; i++) w[i] = WindowFunctions.Value(window, i, n, windowParams);
 
             var result = new StftResult
             {
@@ -112,10 +125,27 @@ namespace Enf.OcsFFT.Core.Fft
             for (int f = 0; f < frames; f++)
             {
                 int start = f * hop;
-                for (int i = 0; i < n; i++)
+                if (removeDcPerFrame)
                 {
-                    re[i] = samples[start + i] * w[i];
-                    im[i] = 0;
+                    // FFTA cfg.removeDc: the frame's mean is subtracted
+                    // BEFORE the window (the window would smear a DC offset
+                    // into every bin of the row).
+                    double frameMean = 0;
+                    for (int i = 0; i < n; i++) frameMean += samples[start + i];
+                    frameMean /= n;
+                    for (int i = 0; i < n; i++)
+                    {
+                        re[i] = (samples[start + i] - frameMean) * w[i];
+                        im[i] = 0;
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        re[i] = samples[start + i] * w[i];
+                        im[i] = 0;
+                    }
                 }
                 FftEngine.Forward(re, im);
 

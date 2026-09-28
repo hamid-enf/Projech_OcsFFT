@@ -28,14 +28,54 @@ using System;
 
 namespace Enf.OcsFFT.Core.Fft
 {
-    /// <summary>Analysis window kinds (FFTA family).</summary>
+    /// <summary>Analysis window kinds — the COMPLETE FFTA family (R240):
+    /// Rect / Hann / Hamming / 3-term Blackman / Flat-Top / Kaiser(beta) /
+    /// Gaussian(sigma), plus the C# EXTRA Blackman-Harris-4 (FFTA has no
+    /// counterpart — the documented divergence, kept: it is a classic).
+    /// The first five keep their order (index stability: UI chips and
+    /// serialized state address them positionally).</summary>
     public enum WindowKind
     {
         Rect,
         Hann,
         Hamming,
         BlackmanHarris,
-        FlatTop
+        FlatTop,
+        /// <summary>R240: FFTA's 3-term Blackman (0.42/0.5/0.08).</summary>
+        Blackman,
+        /// <summary>R240: FFTA's parametric Kaiser (symmetric I0 form).</summary>
+        Kaiser,
+        /// <summary>R240: FFTA's parametric Gaussian (sigma*centre form).</summary>
+        Gaussian
+    }
+
+    /// <summary>R240: the parameters of the parametric windows (FFTA's
+    /// FFTA_WindowConfig). null means the defaults (beta 8.6, sigma 0.5 —
+    /// FFTA documents beta "common values: 5..14", sigma "typical:
+    /// 0.3..0.5"; the defaults sit mid-range).</summary>
+    public sealed class WindowParams
+    {
+        /// <summary>Kaiser's beta (sidelobe control). Default 8.6.</summary>
+        public double KaiserBeta = 8.6;
+        /// <summary>Gaussian's sigma, in units of the half-window. Default 0.5.</summary>
+        public double GaussianSigma = 0.5;
+
+        /// <summary>The defaults (beta 8.6, sigma 0.5).</summary>
+        public static WindowParams Default
+        {
+            get { return new WindowParams(); }
+        }
+
+        /// <summary>Validate + clamp into the honest ranges (beta 0..30,
+        /// sigma 0.01..1; outside -> clamped, never thrown: a window the
+        /// user can dial is a window we can draw).</summary>
+        public void Clamp()
+        {
+            if (double.IsNaN(KaiserBeta) || KaiserBeta < 0) KaiserBeta = 0;
+            if (KaiserBeta > 30) KaiserBeta = 30;
+            if (double.IsNaN(GaussianSigma) || GaussianSigma < 0.01) GaussianSigma = 0.01;
+            if (GaussianSigma > 1) GaussianSigma = 1;
+        }
     }
 
     public static class WindowFunctions
@@ -63,15 +103,140 @@ namespace Enf.OcsFFT.Core.Fft
                     // Five-term flat-top: < 0.01 dB scalloping. NOTE the
                     // negative 5th term (verified — see the file header).
                     return new[] { 0.21557895, -0.41663158, 0.277263158, -0.083578947, -0.006947368 };
+                case WindowKind.Blackman:
+                    // R240: FFTA's 3-term Blackman (0.42 / 0.5 / 0.08).
+                    return new[] { 0.42, -0.5, 0.08 };
+                case WindowKind.Kaiser:
+                case WindowKind.Gaussian:
+                    // The parametric windows are NOT cosine series — their
+                    // coherent gain depends on N and beta/sigma. Use the
+                    // N-aware overloads; a wrong constant here would
+                    // silently miscalibrate every amplitude reading.
+                    throw new ArgumentException(
+                        "The " + kind + " window has no cosine coefficients — use CoherentGain(kind, N, params).");
                 default:
                     return new[] { 1.0 };
             }
         }
 
-        /// <summary>Coherent gain (mean window value over one period) = c0.</summary>
+        /// <summary>Coherent gain (mean window value over one period) = c0.
+        /// Cosine kinds only — the parametric windows depend on N.</summary>
         public static double CoherentGain(WindowKind kind)
         {
             return Coefficients(kind)[0];
+        }
+
+        // ==================================================================
+        // R240: THE PARAMETRIC HALF OF THE FAMILY (FFTA formula-exact).
+        //
+        // NOTE the honest divergence inside the family: the cosine windows
+        // are PERIODIC (the N-point DFT-adjusted form, w[N]=w[0] extended)
+        // while FFTA's Kaiser and Gaussian are SYMMETRIC over N-1 (the
+        // classic filter-design forms, w[0]=w[N-1] at the taper ends). The
+        // C# engine keeps FFTA's exact formulas — equivalence first.
+        // ==================================================================
+
+        /// <summary>The Numerical-Recipes I0 approximation FFTA uses, in
+        /// double (relative error ~1e-7 — a window shape does not need
+        /// more, and it matches the library bit-for-bit in spirit).</summary>
+        public static double BesselI0(double x)
+        {
+            double ax = Math.Abs(x);
+            if (ax < 3.75)
+            {
+                double y = x / 3.75;
+                y *= y;
+                return 1.0 + y * (3.5156229 + y * (3.0899424 + y * (1.2067492 +
+                       y * (0.2659732 + y * (0.0360768 + y * 0.0045813)))));
+            }
+            double t = 3.75 / ax;
+            return (Math.Exp(ax) / Math.Sqrt(ax)) *
+                   (0.39894228 + t * (0.01328592 + t * (0.00225319 +
+                   t * (-0.00157565 + t * (0.00916281 + t * (-0.02057706 +
+                   t * (0.02635537 + t * (-0.01647633 + t * 0.00392377))))))));
+        }
+
+        private static double ParametricValue(WindowKind kind, int index, int blockLength, WindowParams wp)
+        {
+            double beta = wp != null ? wp.KaiserBeta : 8.6;
+            double sigma = wp != null ? wp.GaussianSigma : 0.5;
+            if (kind == WindowKind.Kaiser)
+            {
+                // FFTA's exact form: r = 2n/(N-1) - 1, I0(beta*sqrt(1-r^2))/I0(beta).
+                double r = blockLength > 1 ? 2.0 * index / (blockLength - 1.0) - 1.0 : 0.0;
+                double arg = beta * Math.Sqrt(Math.Max(0.0, 1.0 - r * r));
+                return BesselI0(arg) / BesselI0(beta);
+            }
+            if (kind == WindowKind.Gaussian)
+            {
+                // FFTA's exact form: sigma*centre denominator, centre = (N-1)/2.
+                double centre = (blockLength - 1) * 0.5;
+                double denom = sigma * centre;
+                if (denom <= 0.0) return 1.0;
+                double z = (index - centre) / denom;
+                return Math.Exp(-0.5 * z * z);
+            }
+            return 1.0;
+        }
+
+        /// <summary>One window value (any kind; the parametric kinds take
+        /// their parameters, null = defaults).</summary>
+        public static double Value(WindowKind kind, int index, int blockLength, WindowParams wp)
+        {
+            if (kind == WindowKind.Kaiser || kind == WindowKind.Gaussian)
+            {
+                return ParametricValue(kind, index, blockLength, wp);
+            }
+            return Value(kind, index, blockLength);
+        }
+
+        /// <summary>The window series as an array (any kind).</summary>
+        public static double[] Generate(WindowKind kind, int blockLength, WindowParams wp)
+        {
+            if (blockLength < 1) throw new ArgumentOutOfRangeException("blockLength");
+            double[] w = new double[blockLength];
+            for (int i = 0; i < blockLength; i++)
+            {
+                w[i] = Value(kind, i, blockLength, wp);
+            }
+            return w;
+        }
+
+        /// <summary>Coherent gain of ANY window at block length N: the exact
+        /// c0 for the cosine family (bit-stable with the goldens), the
+        /// numeric mean for the parametric kinds (FFTA computes the mean
+        /// numerically for every kind — here c0 IS the mean, in exact
+        /// arithmetic, for the periodic cosine forms).</summary>
+        public static double CoherentGain(WindowKind kind, int blockLength, WindowParams wp)
+        {
+            if (kind != WindowKind.Kaiser && kind != WindowKind.Gaussian)
+            {
+                return Coefficients(kind)[0];
+            }
+            double sum = 0.0;
+            for (int i = 0; i < blockLength; i++)
+            {
+                sum += ParametricValue(kind, i, blockLength, wp);
+            }
+            return sum / blockLength;
+        }
+
+        /// <summary>The EQUIVALENT NOISE BANDWIDTH in bins (FFTA's exact
+        /// definition): N*sum(w^2)/sum(w)^2. Hann is exactly 1.5, Rect
+        /// exactly 1.0 — the published table values (Heinzel et al.),
+        /// which the mirror pins for the whole fixed family.</summary>
+        public static double EnbwBins(WindowKind kind, int blockLength, WindowParams wp)
+        {
+            if (blockLength < 1) throw new ArgumentOutOfRangeException("blockLength");
+            double sum = 0.0, sumSq = 0.0;
+            for (int i = 0; i < blockLength; i++)
+            {
+                double w = Value(kind, i, blockLength, wp);
+                sum += w;
+                sumSq += w * w;
+            }
+            if (sum == 0.0) throw new InvalidOperationException("The window integrates to zero — ENBW is undefined.");
+            return (blockLength * sumSq) / (sum * sum);
         }
 
         /// <summary>
@@ -96,11 +261,18 @@ namespace Enf.OcsFFT.Core.Fft
         /// </summary>
         public static double[] Apply(WindowKind kind, double[] samples)
         {
+            return Apply(kind, samples, null);
+        }
+
+        /// <summary>R240: apply ANY window (the parametric kinds take their
+        /// parameters; null = defaults).</summary>
+        public static double[] Apply(WindowKind kind, double[] samples, WindowParams wp)
+        {
             if (samples == null) throw new ArgumentNullException("samples");
             double[] output = new double[samples.Length];
             for (int n = 0; n < samples.Length; n++)
             {
-                output[n] = samples[n] * Value(kind, n, samples.Length);
+                output[n] = samples[n] * Value(kind, n, samples.Length, wp);
             }
             return output;
         }
@@ -115,12 +287,18 @@ namespace Enf.OcsFFT.Core.Fft
         /// </summary>
         public static double[] Compensate(WindowKind kind, double[] frame, double guard)
         {
+            return Compensate(kind, frame, guard, null);
+        }
+
+        /// <summary>R240: undo ANY window for display reconstruction.</summary>
+        public static double[] Compensate(WindowKind kind, double[] frame, double guard, WindowParams wp)
+        {
             if (frame == null) throw new ArgumentNullException("frame");
             if (guard <= 0 || guard > 1) throw new ArgumentOutOfRangeException("guard");
             double[] output = new double[frame.Length];
             for (int n = 0; n < frame.Length; n++)
             {
-                double w = Value(kind, n, frame.Length);
+                double w = Value(kind, n, frame.Length, wp);
                 output[n] = w >= guard ? frame[n] / w : 0.0;
             }
             return output;

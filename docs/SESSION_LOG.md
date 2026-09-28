@@ -3748,6 +3748,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.366 — 2026-09-28 — "the hardware just supplies samples"
+
+**ENF's architectural verdict on the FFT:** the computation moves fully into the software — «تو همین نرم‌افزار FFT رو سریع‌تر می‌تونیم حسابش کنیم و با دقت بالاتری هم می‌تونیم حسابش کنیم» — the hardware supplies SAMPLES from now on, and our own FFTA C library gets a complete software equivalent in the C# double engine (its analysis set; the Q15/Q31/CMSIS/UDP/UART device-side features stay in the C library — the device's only job is samples).
+
+**The audit found the gaps:** the C# engine had 5 windows and they were not even FFTA's five (no 3-term Blackman, no Kaiser, no Gaussian; no ENBW anywhere); the sub-bin interpolation was an explicit deferral ("arrives with the native integration" — which is now dead, so it had to be built HERE); the averaging had max/min/dB/CISPR holds but not FFTA's RMS-power or exponential-α; the preprocess (DC removal, linear detrend) existed nowhere; the STFT lacked the parametric windows, the per-frame removeDc and the N/8 hop; and the UI still carried the float32 native-DLL checkbox that ENF's verdict had just made pointless.
+
+**The delivery (R240):** the complete window family with ENBW (the published Heinzel table pinned by the mirror), FFTA's four interpolators formula-exact (Jacobsen, Quinn-2 with the τ constants, the parabolic with its amplitude correction), the five-mode averager with FFTA's exact recurrences wired as RMS-power and exponential-α hold traces, the preprocess pair as honest default-OFF options, the STFT parity, and the software-only law (the native path removed from the analyzer; the Core verification harness kept — SKIPPED, never faked).
+
+**Battery:** mirror_r240 **16/16** written FIRST — its first run caught five bad pins of mine (the even-N symmetric-window tolerances, the Gaussian ENBW range, the estimators' Hann bias, a 61/60-vs-241/240 hand-math slip) · static **91/91** with check #91 probed FIVE times — two probes honestly STRENGTHENED the check (the ENBW formula and the Remove-DC XAML element were only pinned by presence; both now pinned exactly and re-probed to FAIL) · struct 276 · all 27 mirrors green · **+14 goldens** (FftParityTests) → expected master **2573/0**. Manual card rows 178-184.
+
+**The lesson:** a pin on PRESENCE is not a pin on BEHAVIOUR — the ENBW probe gutted the formula and passed until the formula itself was pinned. And the mirror-first law caught five of MY errors before a line of C# existed: the twin polices its own author.
+
+**Next session should**
+1. ENF's machine: pull → Rebuild → **2573/0** + the card rows 171-184 (the R239 digital display set + this FFT parity set).
+2. The equivalence continues per ENF's directive: the remaining FFTA surface (peak-detection config, two-sided spectra, amplitude units, mask/export parity) in the next rounds.
+
 ## Session 3.365 — 2026-09-28 — "the wall of edges"
 
 **The machine ran R238 and the verdict came back:** the rail looks good, but the signals in the chart are an unreadable mess and there is no scrolling. Four real bugs, all mine, all in the R237/R238 display layer — a layer nobody had ever SEEN, because the R237 run died in the guard exception before the first readable frame.
