@@ -146,6 +146,11 @@ def alias_frequency(f, fs):
 def harmonic_extract(mag, phase, fft_size, fs, fundamental, cfg):
     """FFTA_HarmonicExtractF32 — the twin."""
     capacity = cfg.get("max_harmonics", 16)
+    if capacity > 16:
+        # FFTA_MAX_HARMONICS (ffta_types.h:31 / ffta_harmonic.c:29) — the
+        # hard capacity clamp. The machine's R241 run caught this twin
+        # WITHOUT the clamp green-lighting a golden that asked for 32.
+        capacity = 16
     if fundamental <= 0 or capacity == 0:
         return []
     nyquist = fs * 0.5
@@ -459,29 +464,32 @@ def pins():
         and abs(alias_frequency(1.2 * fs, fs) - 0.2 * fs) < 1e-9
         and abs(alias_frequency(-0.3 * fs, fs) - 0.3 * fs) < 1e-9)
 
-    f0 = 1000.0
-    k_f0 = int(round(f0 / df))       # bin 21 (1000 Hz at 46.875 Hz/bin -> 21.33 -> 21)
+    f0 = 1700.0
+    k_f0 = int(round(f0 / df))       # bin 36 (1700 Hz at 46.875 Hz/bin -> 36.27 -> 36)
     mag = [0.0] * (n // 2 + 1)
     mag[k_f0] = 1.0
-    h2_bin = int(round(2 * f0 / df)) + 1   # the true harmonic sits 1 bin off the ideal
+    h2_bin = int(round(2 * f0 / df)) + 1   # the true harmonic sits 1 bin off the ideal (73 -> 74)
     mag[h2_bin] = 0.1
-    # a 30th harmonic at 30 kHz: above Nyquist (24 kHz) -> aliases to 18 kHz
-    h30_alias_bin = int(round(alias_frequency(30 * f0, fs) / df))
-    mag[h30_alias_bin] = 0.05
+    # the 15th harmonic at 25.5 kHz: above Nyquist (24 kHz) -> aliases to
+    # 22.5 kHz = bin 480 EXACTLY (FFTA's own capacity is 16, so the alias
+    # law is tested INSIDE it — order 15, not order 30)
+    h15_alias_bin = int(round(alias_frequency(15 * f0, fs) / df))
+    mag[h15_alias_bin] = 0.05
     phase = [0.0] * len(mag)
     phase[k_f0] = 0.25
     cfg = {"max_harmonics": 32, "search_width_bins": 2, "enable_aliasing": True}
     hs = harmonic_extract(mag, phase, n, fs, f0, cfg)
-    h1, h2, h30 = hs[0], hs[1], hs[29]
-    pin("the harmonic extractor: h1 found at the fundamental with its phase; h2 found ONE BIN OFF the ideal centre (the search width); the 30th (30 kHz > Nyquist) found at its 18 kHz ALIAS",
-        h1["found"] and abs(h1["freq"] - k_f0 * df) < 1e-9 and abs(h1["phase"] - 0.25) < 1e-12
+    h1, h2, h15 = hs[0], hs[1], hs[14]
+    pin("the harmonic extractor: FFTA's capacity clamp (32 asked -> 16 entries), h1 found at the fundamental with its phase; h2 found ONE BIN OFF the ideal centre (the search width); the 15th (25.5 kHz > Nyquist) found at its 22.5 kHz ALIAS",
+        len(hs) == 16
+        and h1["found"] and abs(h1["freq"] - k_f0 * df) < 1e-9 and abs(h1["phase"] - 0.25) < 1e-12
         and h2["found"] and abs(h2["freq"] - h2_bin * df) < 1e-9
-        and h30["found"] and abs(h30["freq"] - h30_alias_bin * df) < 1e-9)
+        and h15["found"] and abs(h15["freq"] - h15_alias_bin * df) < 1e-9)
 
     cfg_no = dict(cfg, enable_aliasing=False)
     hs_no = harmonic_extract(mag, phase, n, fs, f0, cfg_no)
     pin("the aliasing switch OFF: the beyond-Nyquist harmonic is honestly NOT FOUND (found=false, amp 0)",
-        not hs_no[29]["found"] and hs_no[29]["amp"] == 0.0 and hs_no[1]["found"])
+        not hs_no[14]["found"] and hs_no[14]["amp"] == 0.0 and hs_no[1]["found"])
 
     # (5) THE METRICS SET — a hand-checked synthetic.
     n = 1024

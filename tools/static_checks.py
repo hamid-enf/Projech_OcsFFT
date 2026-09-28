@@ -6555,6 +6555,14 @@ def check_r241_fft_full_parity():
     # (8) the goldens + the twin
     if 'RunCase("The FFT full-parity closing set (R241)", FftFullParityTests.Run);' not in selftest:
         problems.append("the FftFullParityTests goldens must be registered")
+    cases = rd("OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    # The machine's R241 run (2577/6) caught the golden asking for
+    # MaxHarmonics=32 and indexing hs[29] while FFTA_MAX_HARMONICS is 16
+    # (an ArgumentOutOfRangeException killed the case) — the capacity law
+    # is pinned on BOTH sides now: the golden asserts the clamp, the twin
+    # carries it.
+    if "hs.Count == FftHarmonics.MaxHarmonicsCapacity" not in cases:
+        problems.append("the harmonic golden must pin FFTA's 16-harmonic capacity clamp")
     mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r241.py")
     if not os.path.exists(mirror_path):
         problems.append("tools/mirrors/mirror_r241.py must exist (the R220a law)")
@@ -6562,7 +6570,8 @@ def check_r241_fft_full_parity():
         mirror = read_text(mirror_path).decode("utf-8-sig")
         for token in ("def peak_detect", "def harmonic_extract", "def compute_metrics",
                       "def gaussian_notch_mask", "def multi_notch_mask", "def real_fft_packed",
-                      "def alias_frequency", "def normalize_one_sided", "def mag_to_db"):
+                      "def alias_frequency", "def normalize_one_sided", "def mag_to_db",
+                      "if capacity > 16:"):
             if token not in mirror:
                 problems.append("mirror_r241 must twin '" + token + "'")
     return problems

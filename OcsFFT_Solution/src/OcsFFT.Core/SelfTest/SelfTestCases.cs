@@ -28771,8 +28771,12 @@ steps:
 
             // (3) THE GAUSSIAN — FFTA's sigma*centre form.
             var wg = WindowFunctions.Generate(WindowKind.Gaussian, 256, null);
+            // w[128]: z = (128 - 127.5)/(0.5*127.5) = 0.5/63.75 = 1/127.5
+            // (the machine's R241 run caught the first draft of this
+            // expectation using 0.5/127.5 — the sigma dropped from the
+            // denominator; the engine was FFTA-exact all along).
             bool gaussOk = Math.Abs(wg[0] - Math.Exp(-2.0)) < 1e-12
-                && Math.Abs(wg[128] - Math.Exp(-0.5 * (0.5 / 127.5) * (0.5 / 127.5))) < 1e-12;
+                && Math.Abs(wg[128] - Math.Exp(-0.5 * (0.5 / 63.75) * (0.5 / 63.75))) < 1e-12;
             for (int i = 0; i < 256 && gaussOk; i++)
             {
                 if (Math.Abs(wg[i] - wg[255 - i]) > 1e-12) gaussOk = false;
@@ -28831,14 +28835,22 @@ steps:
                 null, InterpolationMethod.Jacobsen, true, true, false);
             var rOff = SpectrumAnalyzer.Analyze(biased, Fs, WindowKind.Hann, 8,
                 null, InterpolationMethod.Jacobsen, true, false, false);
-            SelfTest.Check(Math.Abs(rOn.DcOffset - DcOffset) < 1e-12
-                && Math.Abs(rOff.DcOffset - DcOffset) < 1e-12,
-                "the honest DC: the 0.5 V offset is REPORTED in both modes "
+            // The block's TRUE mean: 0.5 V PLUS the 21.25-bin tone's
+            // incomplete-period residual (~+0.00699 V — 21.25 cycles do
+            // not close an integer period over the block, so the tone's
+            // own mean is not zero). The machine's R241 run caught the
+            // first draft pinning a bare 0.5 at 1e-12.
+            double blockMean = 0;
+            for (int i = 0; i < N; i++) blockMean += biased[i];
+            blockMean /= N;
+            SelfTest.Check(Math.Abs(rOn.DcOffset - blockMean) < 1e-12
+                && Math.Abs(rOff.DcOffset - blockMean) < 1e-12,
+                "the honest DC: the block's true mean (0.5 V + the 21.25-bin tone's ~0.007 V incomplete-period residual) is REPORTED identically in both modes "
                 + "(removeDc removes it from the spectrum, never from the reading)");
-            SelfTest.Check(rOn.Amplitudes[0] < 1e-6 && rOff.Amplitudes[0] > 0.4
+            SelfTest.Check(rOn.Amplitudes[0] < 0.01 && rOff.Amplitudes[0] > 0.45
                 && Math.Abs(rOn.InterpolatedFundamentalHz - fTrue) < 0.5 * rOn.BinWidthHz
                 && Math.Abs(rOn.EnbwBins - 1.5) < 5e-3,
-                "the full analyzer: removeDc kills the DC bin (off keeps ~0.5 V), "
+                "the full analyzer: removeDc kills the DC bin from ~0.5 V down to the off-bin tone's own Hann leakage (~0.007 V; OFF keeps ~0.5 V), "
                 + "Jacobsen lands the 21.25-bin fundamental inside half a bin under Hann, "
                 + "and the result carries the Hann ENBW 1.500");
 
@@ -28856,31 +28868,43 @@ steps:
             SelfTest.Check(Math.Abs(slope - 2.0) < 1e-9 && Math.Abs(intercept - 1.0) < 1e-9 && residZero,
                 "the linear detrend: x[n]=2n+1 over 8 samples -> slope 2, intercept 1, residuals 0");
 
-            // (9) THE AVERAGER — FFTA's exact recurrences.
+            // (9) THE AVERAGER — FFTA's exact recurrences (each mode gets
+            // its OWN buffer: the machine's R241 run caught the first
+            // draft reusing one buffer, so the EMA's result was OVERWRITTEN
+            // by the peak-hold runs before the Check read it — the same
+            // out-variable lesson as the gated check #74).
+            var linBuffer = new double[2];
             var lin = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Linear, Count = 0 }, 2);
-            var buffer = new double[2];
-            lin.Process(new double[] { 1, 4 }, buffer);
-            lin.Process(new double[] { 3, 2 }, buffer);
-            lin.Process(new double[] { 2, 6 }, buffer);
+            lin.Process(new double[] { 1, 4 }, linBuffer);
+            lin.Process(new double[] { 3, 2 }, linBuffer);
+            lin.Process(new double[] { 2, 6 }, linBuffer);
+            var rmsBuffer = new double[2];
             var rms = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Rms, Count = 0 }, 2);
-            rms.Process(new double[] { 1, 4 }, buffer);
-            rms.Process(new double[] { 3, 2 }, buffer);
-            rms.Process(new double[] { 2, 6 }, buffer);
+            rms.Process(new double[] { 1, 4 }, rmsBuffer);
+            rms.Process(new double[] { 3, 2 }, rmsBuffer);
+            rms.Process(new double[] { 2, 6 }, rmsBuffer);
             double rmsWant0 = Math.Sqrt((1 + 9 + 4) / 3.0);
-            SelfTest.Check(Math.Abs(buffer[0] - rmsWant0) < 1e-12 && lin.Count == 3,
-                "the averager: the linear mean of (1,4),(3,2),(2,6) is exact and the RMS ends at sqrt(14/3)="
-                + buffer[0].ToString("0.######"));
+            SelfTest.Check(Math.Abs(linBuffer[0] - 2.0) < 1e-12 && Math.Abs(linBuffer[1] - 4.0) < 1e-12
+                && Math.Abs(rmsBuffer[0] - rmsWant0) < 1e-12 && lin.Count == 3,
+                "the averager: the linear mean of (1,4),(3,2),(2,6) is (2, 4) exactly and the RMS ends at sqrt(14/3)="
+                + rmsBuffer[0].ToString("0.######"));
+            var emaBuffer = new double[2];
             var expAvg = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.Exponential, Alpha = 0.25 }, 2);
-            expAvg.Process(new double[] { 1, 4 }, buffer);
-            expAvg.Process(new double[] { 3, 2 }, buffer);
+            expAvg.Process(new double[] { 1, 4 }, emaBuffer);
+            expAvg.Process(new double[] { 3, 2 }, emaBuffer);
+            expAvg.Process(new double[] { 2, 6 }, emaBuffer);
             double e0 = 0.25 * 2 + 0.75 * (0.25 * 3 + 0.75 * 1);
+            double e1 = 0.25 * 6 + 0.75 * (0.25 * 2 + 0.75 * 4);
+            var peakBuffer = new double[2];
             var peak = new SpectrumAverager(new AveragingConfig { Method = AveragingMethod.PeakHold }, 2);
-            peak.Process(new double[] { 1, 4 }, buffer);
-            peak.Process(new double[] { 3, 2 }, buffer);
-            peak.Process(new double[] { 2, 6 }, buffer);
-            SelfTest.Check(Math.Abs(buffer[0] - e0) < 1e-12 && buffer[1] == 6.0,
-                "the exponential (alpha=0.25) and peak-hold recurrences: EMA lands on "
-                + e0.ToString("0.######") + " and the peak holds (3, 6)");
+            peak.Process(new double[] { 1, 4 }, peakBuffer);
+            peak.Process(new double[] { 3, 2 }, peakBuffer);
+            peak.Process(new double[] { 2, 6 }, peakBuffer);
+            SelfTest.Check(Math.Abs(emaBuffer[0] - e0) < 1e-12 && Math.Abs(emaBuffer[1] - e1) < 1e-12
+                && peakBuffer[0] == 3.0 && peakBuffer[1] == 6.0,
+                "the exponential (alpha=0.25) and peak-hold recurrences: the EMA lands on "
+                + e0.ToString("0.######") + " and " + e1.ToString("0.######")
+                + " and the peak holds (3, 6)");
 
             // (10) THE STFT DC LAW — the per-frame removeDc.
             var frame = new double[256];
@@ -28995,30 +29019,38 @@ steps:
                 && Math.Abs(FftHarmonics.AliasFrequency(-0.3 * Fs, Fs) - 0.3 * Fs) < 1e-9,
                 "the aliasing law: 0.75fs -> 0.25fs, 1.2fs -> 0.2fs, -0.3fs -> 0.3fs (folded into 0..fs/2)");
 
-            // (5) THE HARMONIC EXTRACTOR.
-            double f0 = 1000.0;
-            int kF0 = (int)Math.Round(f0 / df);
-            int h2Off = (int)Math.Round(2 * f0 / df) + 1;   // one bin off the ideal
-            int h30Alias = (int)Math.Round(FftHarmonics.AliasFrequency(30 * f0, Fs) / df);
+            // (5) THE HARMONIC EXTRACTOR — inside FFTA's OWN capacity.
+            // The machine's R241 run caught the first draft asking for
+            // MaxHarmonics=32 and reading hs[29]: FFTA_MAX_HARMONICS is 16
+            // (ffta_types.h:31, clamped in ffta_harmonic.c:29) — the C#
+            // port was faithful; the golden (and the mirror's twin, since
+            // fixed) were not. The alias law is now tested INSIDE the
+            // capacity: f0 = 1700 Hz, so order 15 (25.5 kHz) is already
+            // beyond Nyquist and aliases to 22.5 kHz = bin 480 EXACTLY.
+            double f0H = 1700.0;
+            int kF0 = (int)Math.Round(f0H / df);
+            int h2Off = (int)Math.Round(2 * f0H / df) + 1;   // one bin off the ideal (73 -> 74)
+            int h15Alias = (int)Math.Round(FftHarmonics.AliasFrequency(15 * f0H, Fs) / df);
             var hmag = new double[N / 2 + 1];
-            hmag[kF0] = 1.0; hmag[h2Off] = 0.1; hmag[h30Alias] = 0.05;
+            hmag[kF0] = 1.0; hmag[h2Off] = 0.1; hmag[h15Alias] = 0.05;
             var hphase = new double[N / 2 + 1];
             hphase[kF0] = 0.25;
             var hcfg = new HarmonicConfig { MaxHarmonics = 32, SearchWidthBins = 2, EnableAliasing = true };
-            var hs = FftHarmonics.Extract(hmag, hphase, N, Fs, f0, hcfg);
-            SelfTest.Check(hs.Count == 32
+            var hs = FftHarmonics.Extract(hmag, hphase, N, Fs, f0H, hcfg);
+            SelfTest.Check(hs.Count == FftHarmonics.MaxHarmonicsCapacity
                 && hs[0].Found && Math.Abs(hs[0].Frequency - kF0 * df) < 1e-9
                 && Math.Abs(hs[0].PhaseRad - 0.25) < 1e-12
                 && hs[1].Found && Math.Abs(hs[1].Frequency - h2Off * df) < 1e-9
-                && hs[29].Found && Math.Abs(hs[29].Frequency - h30Alias * df) < 1e-9,
-                "the harmonic extractor: h1 at the fundamental with its phase, h2 found ONE BIN OFF the ideal (the search width), the 30th (beyond Nyquist) found at its 18 kHz ALIAS");
+                && hs[14].Found && Math.Abs(hs[14].Frequency - h15Alias * df) < 1e-9,
+                "the harmonic extractor: FFTA's capacity clamp (32 asked -> 16 entries), h1 at the fundamental with its phase, h2 found ONE BIN OFF the ideal (the search width), the 15th (25.5 kHz, beyond Nyquist) found at its 22.5 kHz ALIAS");
 
             var hcfgNo = hcfg; hcfgNo.EnableAliasing = false;
-            var hsNo = FftHarmonics.Extract(hmag, hphase, N, Fs, f0, hcfgNo);
-            SelfTest.Check(!hsNo[29].Found && hsNo[29].AmplitudePeak == 0 && hsNo[1].Found,
+            var hsNo = FftHarmonics.Extract(hmag, hphase, N, Fs, f0H, hcfgNo);
+            SelfTest.Check(!hsNo[14].Found && hsNo[14].AmplitudePeak == 0 && hsNo[1].Found,
                 "the aliasing switch OFF: the beyond-Nyquist harmonic is honestly NOT FOUND");
 
             // (6) THE METRICS SET — the hand-checked synthetic.
+            double f0 = 1000.0;
             int k0 = (int)Math.Round(f0 / df);
             int h2c = (int)Math.Round(2 * f0 / df);
             var mmag = new double[N / 2 + 1];

@@ -3748,6 +3748,26 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 
 **The compile gate (ENF's build, 3 real errors + 2 warnings):** the FromWavMulti rebuild left the ORIGINAL body's `bool isFloat;` local standing while the new signature already carries `out bool isFloat` — C# scope rules made the later local's scope swallow the top out-assignment (CS0841 at the top, CS0136 at the declaration, CS0177 because the parameter never got definitively assigned on the compiler's reading). Fixed by deleting the stale local (the parameter is assigned at the method top). The two warnings were my test block: a lambda declaring `t2/l2` that collided with method-level `l1..l4` declared later in the same method (the same scope law) — renamed to refusedTrunc/refusedLcm — and an unused `emptyA/emptyB` pair in the ToCapture refusal test — removed. The MC3074/CS0006 flood was the familiar cascade (Core failing -> no DLL -> Charting/App tags unresolvable). Battery re-green: static 73/73 · struct 268 · mirror 17/17.
 
+## Session 3.368 — 2026-09-28 — "the machine audited the auditor — 2577/6, all six mine"
+
+**ENF ran the master self-test: Passed 2577, Failed 6.** Four failures in the R240 goldens, one in R241, one UNCAUGHT (an ArgumentOutOfRangeException at the aliasing-OFF check). The crash also silenced the seven checks after it (2583 counted vs 2590 planned). Root-cause pass, engine vs golden, code vs FFTA source vs Python twin — **all six were MY golden/test bugs; the engine was FFTA-exact in every single case:**
+
+1. **The Gaussian w[128]** — hand-math dropped σ from the denominator: wrote (0.5/127.5)² where the σ·centre form gives (0.5/63.75)² = (1/127.5)². The C# matched ffta_window.c line for line.
+2. **The honest DC** — the golden pinned 0.5 V at 1e-12, but the 21.25-bin tone does not close an integer period over the block: its own mean is +0.00699 V, and the analyzer honestly reports the TRUE block mean (0.50699) in both modes. The golden now computes the block mean with the same loop (bit-identical) and pins THAT.
+3. **The full analyzer** — `removeDc kills the DC bin to < 1e-6` was wrong: after the mean is removed, the off-bin tone's own HANN LEAKAGE remains in the DC bin (~0.007 V — real physics, FFTA identical). Honest bound now `< 0.01` (a ~70× kill, OFF keeps 0.49998 > 0.45).
+4. **The averager** — TWO bugs in the test: ONE shared out-buffer between the EMA and the peak-hold runs (the EMA's result was overwritten before the Check read it — the check-#74 lesson recurring in a form its textual gate cannot see), and the golden value 1.625 assumed THREE EMA steps while only two Process calls were made. Every mode now gets its own buffer, the EMA runs the full triple → (1.625, 4.125), and the linear mean is genuinely pinned (2, 4) — the old message claimed it without ever checking it.
+5+6. **The harmonic golden + the crash** — the golden asked for MaxHarmonics=32 and indexed hs[29]; FFTA_MAX_HARMONICS is 16 (ffta_types.h:31, clamped at ffta_harmonic.c:29 — the C# port faithful). The count check short-circuited to FAIL; the unguarded follow-up threw on hsNo[29] and killed the case.
+
+**THE TWIN INFIDELITY (the round's real lesson):** mirror_r241's harmonic twin did NOT clamp at 16 — a pin on an unfaithful twin had green-lit the golden. The twin now clamps, and the pin is restructured INSIDE FFTA's capacity: f0 = 1700 Hz so order 15 (25.5 kHz) is already beyond Nyquist and aliases to 22.5 kHz = bin 480 EXACTLY; the capacity clamp itself is now a pinned sub-law (`hs.Count == FftHarmonics.MaxHarmonicsCapacity`) on BOTH sides — static #92 strengthened with two tokens (the golden's clamp pin + the twin's `if capacity > 16:`), each probed to FAIL and restored.
+
+**The seven silenced checks were desk-verified before re-delivery** (they had never run anywhere): the metrics' FP accumulation is 6.5e-19 safe at the 1e-15 tolerance, the RealInverse round-trip is 7.9e-15 on a 512-point twin, the noise-floor mean is exact 2.0, the notches/MagToDb match the twins token-for-token.
+
+**Battery:** static **92/92** (2 new tokens, both probed) · struct 279 · mirror_r241 **15/15** · mirror_r240 16/16 · all 28 mirrors green. Check counts unchanged (14 + 17) → expected master **2590/0**.
+
+**Next session should**
+1. ENF's machine: pull → Rebuild → **2590/0** + the card rows 171-186 (R239/R240/R241 — the display set, the FFT parity set, this closing set).
+2. Then the hardware round (the frequency-matching focus) and — if ENF wants it — the UI surfacing of the R241 knobs.
+
 ## Session 3.367 — 2026-09-28 — "really, really complete — proven by the audit"
 
 **ENF's challenge:** «یک بار دیگه کامل بررسی کن ببین واقعا واقعا آیا معادله‌ش رو درست کردی؟ با حداکثر پرفورمنس و حداکثر توانایی‌هاش؟ کامل کتابخانه سخت‌افزاری رو کش دیدی به نرم‌افزار؟ با قابلیت‌های FFT، IFFT، SFFT، همه پارامترها با توانایی‌هاش» — the word "complete" demanded an AUDIT, not another feature round.
