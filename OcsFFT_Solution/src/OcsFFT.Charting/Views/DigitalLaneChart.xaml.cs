@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.Charting.Views
         }
     }
 
-    public partial class DigitalLaneChart : UserControl, IZoomableChart
+    public partial class DigitalLaneChart : UserControl, IZoomableChart, IVerticalPanChart
     {
         public const int LaneCount = 16;   // R72: the 16-line bench standard (D0..D15).
         // R238 (ENF: «چهار تا از لحاظ ارتفاع بزرگترش کن و اسکرول بخوره»):
@@ -129,6 +129,22 @@ namespace Enf.OcsFFT.Charting.Views
             double fullTop = LaneCount * LaneStep;
             ((NumericAxis)Chart.YAxis).VisibleRange =
                 new DoubleRange(fullTop - DefaultViewLanes * LaneStep, fullTop);
+            // R239: THE SCROLL RAIL — every Y move (wheel, rubber band,
+            // drag, toolbar) clamps to the sixteen-slot field. The R238
+            // build felt DEAD: the ZoomPanModifier clamped against the
+            // DATA extents (0..124) while the opening window maxed at 128,
+            // one fraction beyond, and its X panning was instantly undone
+            // by the time axis's auto-range. The clamp is GEOMETRIC now,
+            // and the pan is ours (below).
+            ((NumericAxis)Chart.YAxis).VisibleRangeLimit =
+                new DoubleRange(0, fullTop);
+
+            // R239: right-drag = LANE PAN (the content follows the mouse,
+            // clamped to the rail). The ZoomPanModifier is GONE.
+            Chart.PreviewMouseRightButtonDown += OnLanePanDown;
+            Chart.PreviewMouseMove += OnLanePanMove;
+            Chart.PreviewMouseRightButtonUp += OnLanePanUp;
+            Chart.LostMouseCapture += delegate { _lanePanActive = false; };
 
             // R66: navigation wiring (axis echo detection + overview input)
             // and the 4 Hz overview refresh (region/envelope/minimap).
@@ -762,10 +778,21 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>R80: show [min, max] seconds — the decode-table sync zoom.</summary>
         public void SetViewWindow(double minSeconds, double maxSeconds)
         {
+            SetViewWindow(minSeconds, maxSeconds, true);
+        }
+
+        /// <summary>R239: the follow-live push is PROGRAMMATIC and must
+        /// NOT announce itself — the R237 wiring released the follow on
+        /// UserViewChanged, so the follow's own first push unchecked
+        /// FollowCheck and the view snapped back to the whole-capture
+        /// auto-range (the wall of edges). External callers keep the
+        /// announcing overload.</summary>
+        public void SetViewWindow(double minSeconds, double maxSeconds, bool announceViewChange)
+        {
             if (!(maxSeconds > minSeconds)) return;
             _navX.ViewFromAxis(minSeconds, maxSeconds);
             PushXRange(minSeconds, maxSeconds);
-            RaiseUserViewChanged();
+            if (announceViewChange) RaiseUserViewChanged();
         }
 
         /// <summary>Zoom one step in around the viewport centre.</summary>
@@ -789,6 +816,83 @@ namespace Enf.OcsFFT.Charting.Views
             _navX.Pan(fractionOfWidth);
             PushXRange(_navX.Offset, _navX.WindowMax);
             RaiseUserViewChanged();
+        }
+
+        // ==================================================================
+        // R239: THE LANE SCROLL, actually wired. The Y view is a WINDOW
+        // onto FIXED geometry (0..LaneCount*LaneStep), never a data range,
+        // so the clamp is geometric: the span is preserved and the window
+        // rides the rail. A lane pan is NOT a time-view change — it must
+        // NOT release Follow live, so it never raises UserViewChanged.
+        // ==================================================================
+        private bool _lanePanActive;
+        private double _lanePanGrabY;                 // screen px
+        private double _lanePanGrabMin, _lanePanGrabMax;
+
+        private void OnLanePanDown(object sender, MouseButtonEventArgs e)
+        {
+            var axis = (NumericAxis)Chart.YAxis;
+            if (axis == null || axis.VisibleRange == null) return;
+            _lanePanActive = true;
+            _lanePanGrabY = e.GetPosition(Chart).Y;
+            _lanePanGrabMin = Convert.ToDouble(axis.VisibleRange.Min);
+            _lanePanGrabMax = Convert.ToDouble(axis.VisibleRange.Max);
+            Chart.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnLanePanMove(object sender, MouseEventArgs e)
+        {
+            if (!_lanePanActive) return;
+            // Content follows the mouse: an UP drag pulls the lanes up and
+            // the LOWER lanes slide in from the bottom edge. Screen +Y is
+            // down, so up-drag is a negative dy moving the view toward 0.
+            double dy = e.GetPosition(Chart).Y - _lanePanGrabY;
+            double delta = Chart.ActualHeight > 0
+                ? dy / Chart.ActualHeight * (_lanePanGrabMax - _lanePanGrabMin)
+                : 0.0;
+            ApplyLaneRange(_lanePanGrabMin + delta, _lanePanGrabMax + delta);
+            e.Handled = true;
+        }
+
+        private void OnLanePanUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_lanePanActive) return;
+            _lanePanActive = false;
+            if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        /// <summary>Toolbar: shift the lane view by a fraction of its
+        /// height (+ = up, toward D0).</summary>
+        public void PanY(double fractionOfHeight)
+        {
+            var axis = (NumericAxis)Chart.YAxis;
+            if (axis == null || axis.VisibleRange == null) return;
+            double min = Convert.ToDouble(axis.VisibleRange.Min);
+            double max = Convert.ToDouble(axis.VisibleRange.Max);
+            ApplyLaneRange(min + fractionOfHeight * (max - min),
+                           max + fractionOfHeight * (max - min));
+        }
+
+        /// <summary>Clamp the lane window onto the rail (span preserved;
+        /// a span wider than the whole field shows the whole field).</summary>
+        private void ApplyLaneRange(double min, double max)
+        {
+            double rail = LaneCount * LaneStep;
+            double span = max - min;
+            var axis = (NumericAxis)Chart.YAxis;
+            if (axis == null || !(span > 0)) return;
+            if (span >= rail)
+            {
+                axis.AutoRange = AutoRange.Never;
+                axis.VisibleRange = new DoubleRange(0, rail);
+                return;
+            }
+            if (min < 0) { max -= min; min = 0; }
+            if (max > rail) { min -= max - rail; max = rail; }
+            axis.AutoRange = AutoRange.Never;
+            axis.VisibleRange = new DoubleRange(min, max);
         }
 
         /// <summary>Jump the window to the start of the retained capture.</summary>

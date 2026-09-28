@@ -126,16 +126,18 @@
                               ToolTip="Pin the newest sample to the window's right edge. A manual zoom releases the view (zoom/pan stays yours); re-check to resume." />
                     <TextBlock Text="Window:" VerticalAlignment="Center" Margin="14,0,6,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="SpanCombo" MinWidth="90" SelectedIndex="0" SelectionChanged="OnSpanChanged"
-                              ToolTip="The follow-live window span (Full = the whole retained capture).">
+                    <ComboBox x:Name="SpanCombo" MinWidth="90" SelectedIndex="3" SelectionChanged="OnSpanChanged"
+                              ToolTip="The follow-live window span. The default 1 ms draws real waveforms at the kHz-scale patterns; Full = the whole retained capture.">
                         <ComboBoxItem Content="Full capture" />
+                        <ComboBoxItem Content="100 µs" />
+                        <ComboBoxItem Content="500 µs" />
+                        <ComboBoxItem Content="1 ms" />
+                        <ComboBoxItem Content="5 ms" />
+                        <ComboBoxItem Content="10 ms" />
+                        <ComboBoxItem Content="50 ms" />
                         <ComboBoxItem Content="100 ms" />
-                        <ComboBoxItem Content="200 ms" />
                         <ComboBoxItem Content="500 ms" />
                         <ComboBoxItem Content="1 s" />
-                        <ComboBoxItem Content="2 s" />
-                        <ComboBoxItem Content="5 s" />
-                        <ComboBoxItem Content="10 s" />
                     </ComboBox>
                 </StackPanel>
                 <TextBlock Text="Every lane edge on screen is a real transition sample of the generated bus (edges are never interpolated). Pattern changes while running restart acquisition."

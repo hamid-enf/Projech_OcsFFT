@@ -85,6 +85,10 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "View released — check Follow live to resume the live window.";
                 }
             };
+            // R239: re-sync the follow span explicitly — the XAML early-fire
+            // (SelectedIndex during InitializeComponent) races the field
+            // wiring, and the 1 ms default must not silently stay 0.
+            OnSpanChanged(null, null);
 
             // R69: the lanes panel docks LEFT by default (the scope's options
             // panel pattern); toggle + four dock buttons in the command strip.
@@ -372,6 +376,31 @@ namespace Enf.OcsFFT.App.Views
                         ? "VIEW ALIGNED at word " + ToBinary16(result.Window[Math.Max(0, Math.Min(result.Window.Length - 1, result.TriggerIndexInWindow))])
                           + " (window " + result.Window.Length + " words, match at +" + result.TriggerIndexInWindow + ")"
                         : "no match — honest tail shown (last " + (result.Window == null ? 0 : result.Window.Length) + " words)";
+                    // R239: the align view CENTRES the window on the match —
+                    // the R237 card promised it, but nobody ever called
+                    // SetViewWindow, so the auto-range showed the whole
+                    // capture instead. No match: the honest tail is the
+                    // newest data; the live window keeps it readable. The
+                    // push is SILENT (it must not release Follow live).
+                    if (FollowCheck != null && FollowCheck.IsChecked == true && _followSpanSeconds > 0)
+                    {
+                        double latest = LaneChart.LatestSeconds;
+                        if (latest > 0 && result.Window != null && result.Window.Length > 0)
+                        {
+                            if (result.Triggered)
+                            {
+                                double matchT = latest
+                                    - (result.Window.Length - 1 - Math.Max(0, Math.Min(result.Window.Length - 1, result.TriggerIndexInWindow)))
+                                      / _activeSampleRate;
+                                double lo = Math.Max(0.0, matchT - _followSpanSeconds * 0.5);
+                                LaneChart.SetViewWindow(lo, lo + _followSpanSeconds, false);
+                            }
+                            else
+                            {
+                                LaneChart.SetViewWindow(Math.Max(0.0, latest - _followSpanSeconds), latest, false);
+                            }
+                        }
+                    }
                     UpdateStatus();
                 }));
 
@@ -522,7 +551,11 @@ namespace Enf.OcsFFT.App.Views
                 double latest = LaneChart.LatestSeconds;
                 if (latest > 0)
                 {
-                    LaneChart.SetViewWindow(Math.Max(0.0, latest - _followSpanSeconds), latest);
+                    // R239: announceViewChange: FALSE — the announcing form
+                    // unchecked FollowCheck on its own first push (the
+                    // release handler heard UserViewChanged) and the view
+                    // snapped back to the whole-capture wall.
+                    LaneChart.SetViewWindow(Math.Max(0.0, latest - _followSpanSeconds), latest, false);
                 }
             }
         }
@@ -656,16 +689,22 @@ namespace Enf.OcsFFT.App.Views
         private void OnSpanChanged(object sender, SelectionChangedEventArgs e)
         {
             if (SpanCombo == null) return;
-            // the 1-2-5 ladder, view-sized (100 ms..10 s) + Full
+            // R239: the ladder follows the instrument's real time scales —
+            // the generator runs kHz-scale PWM at MS/s sample rates, so the
+            // readable windows are microseconds and milliseconds, not the
+            // old 100 ms..10 s set (100 ms at 1 MS/s was a WALL of edges:
+            // the 10 kHz lane alone packed a thousand periods into the
+            // view). Default: 1 ms.
             _followSpanSeconds = SpanCombo.SelectedIndex == 0 ? 0.0
-                : SpanCombo.SelectedIndex == 1 ? 0.1
-                : SpanCombo.SelectedIndex == 2 ? 0.2
-                : SpanCombo.SelectedIndex == 3 ? 0.5
-                : SpanCombo.SelectedIndex == 4 ? 1.0
-                : SpanCombo.SelectedIndex == 5 ? 2.0
-                : SpanCombo.SelectedIndex == 6 ? 5.0
-                : SpanCombo.SelectedIndex == 7 ? 10.0
-                : 0.0;
+                : SpanCombo.SelectedIndex == 1 ? 1e-4
+                : SpanCombo.SelectedIndex == 2 ? 5e-4
+                : SpanCombo.SelectedIndex == 3 ? 1e-3
+                : SpanCombo.SelectedIndex == 4 ? 5e-3
+                : SpanCombo.SelectedIndex == 5 ? 1e-2
+                : SpanCombo.SelectedIndex == 6 ? 5e-2
+                : SpanCombo.SelectedIndex == 7 ? 0.1
+                : SpanCombo.SelectedIndex == 8 ? 0.5
+                : 1.0;
             if (FollowCheck != null && FollowCheck.IsChecked == true && HintText != null)
             {
                 HintText.Text = _followSpanSeconds > 0

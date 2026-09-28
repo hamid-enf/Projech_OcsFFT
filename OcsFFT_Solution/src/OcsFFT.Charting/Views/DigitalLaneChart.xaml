@@ -4,14 +4,18 @@
              xmlns:s="http://schemas.abtsoftware.co.uk/scichart">
     <!-- Logic-lane chart for the digital output view (D0..D15).
 
-         Ten fixed lane series declared in XAML on purpose (same rules as
-         SimpleLineChart: colours go through the XAML type converter, and
-         code-behind never sets a SciChart visual property). Lane k draws
-         its low level at y = (9-k)*2 and high at +1, so D0 is the TOP
-         lane and lanes never overlap. The Y axis is pinned to a fixed
-         range (set from code via the verified DoubleRange type) so lane
-         positions stay stable no matter which lanes stream; it draws no
-         labels because the lane names live in the hosting view.
+         Sixteen fixed lane series declared in XAML on purpose (same rules
+         as SimpleLineChart: colours go through the XAML type converter,
+         and code-behind never sets a SciChart visual property). Lane k
+         draws its low level at y = (15-k)*8 and high at +4 (the R238 4x
+         geometry), so D0 is the TOP lane and lanes never overlap. The Y
+         axis is pinned to the fixed sixteen-slot field (set from code via
+         the verified DoubleRange type, clamped by VisibleRangeLimit) so
+         lane positions stay stable no matter which lanes stream; it draws
+         no labels because the lane names live in the LANE RAIL.
+         R239: right-drag pans the lanes — the drag is handled in
+         code-behind (OnLanePanDown/Move/Up) because the stock pan
+         modifier clamped against DATA extents and pinned the view dead.
 
          Data conversion is edge-preserving by construction: only level
          transitions plus one anchor per chunk end become points, so a
@@ -62,10 +66,11 @@
                 <s:ModifierGroup>
                     <s:MouseWheelZoomModifier />
                     <s:RubberBandXyZoomModifier />
-                    <!-- R238: the 4x lane geometry SCROLLS — right-drag pans
-                         (the classic SciChart pairing: left-drag zooms a
-                         band, right-drag pans the lanes). -->
-                    <s:ZoomPanModifier ExecuteOn="MouseRightButton" />
+                    <!-- R239: the right-drag LANE PAN lives in code-behind
+                         (OnLanePanDown/Move/Up) — the stock pan modifier
+                         clamped against the data extents and pinned the
+                         view dead; see the class header. Left-drag stays
+                         the rubber-band zoom, the wheel zooms. -->
                 </s:ModifierGroup>
             </s:SciChartSurface.ChartModifier>
         </s:SciChartSurface>

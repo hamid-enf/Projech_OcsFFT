@@ -6114,7 +6114,7 @@ def check_r237_digital_output_round():
     if "_railRow[i].Opacity = visible ? 1.0 : 0.3;" not in chart:
         problems.append("the rail row must DIM with its hidden lane")
     for token in ('x:Name="FollowCheck"', 'x:Name="SpanCombo"', "OnFollowToggled", "OnSpanChanged",
-                  "LaneChart.SetViewWindow(Math.Max(0.0, latest - _followSpanSeconds), latest)",
+                  "LaneChart.SetViewWindow(Math.Max(0.0, latest - _followSpanSeconds), latest, false)",
                   "LaneChart.UserViewChanged +=", "duty = 1.0 - duty;",
                   "LaneChart.SetVisibleLanes(visible);",
                   "LaneChart.SetLaneRailLevels(_lastWord);"):
@@ -6199,9 +6199,11 @@ def check_r238_guard_verdict_and_4x_lanes():
         if token not in band_block:
             problems.append("the band box/label must scale with LaneAmp (missing '" + token + "')")
 
-    # (3) the scroll laws
-    if '<s:ZoomPanModifier ExecuteOn="MouseRightButton" />' not in chart_xaml:
-        problems.append("right-drag must PAN the lanes (the classic SciChart pairing with the rubber band)")
+    # (3) the scroll laws (R239 superseded the ZoomPanModifier with the
+    # code-behind pan — the modifier clamped against the data extents and
+    # pinned the view dead; its X panning fought the auto-range)
+    if 'ZoomPanModifier' in chart_xaml:
+        problems.append("the ZoomPanModifier is GONE (R239: the right-drag lane pan is code-behind, OnLanePanDown/Move/Up)")
     if 'VerticalPanEnabled="True"' not in win_xaml:
         problems.append("the toolbar's vertical pan must be enabled (the lanes scroll)")
 
@@ -6215,6 +6217,102 @@ def check_r238_guard_verdict_and_4x_lanes():
                       "the machine's bug reproduced", "2000-trial"):
             if token not in mirror:
                 problems.append("mirror_r238 must twin '" + token + "'")
+    return problems
+
+
+def check_r239_display_reads_round():
+    """R239 — THE DISPLAY-READS ROUND (the machine's verdict on R238:
+    the rail looks good, but the signals are an unreadable mess and
+    there is no scrolling). FOUR real bugs in the R237/R238 display
+    layer, which the guard crash had kept anyone from ever seeing:
+    (1) THE FOLLOW KILLED ITSELF — SetViewWindow raised UserViewChanged
+    and the window's release handler unchecked FollowCheck on that
+    event, so the follow's own first push switched it off (with the
+    lying hint) and the view snapped back to the whole-capture
+    auto-range wall. The programmatic push is SILENT now (the 3-arg
+    overload; external callers keep the announcing 2-arg form).
+    (2) THE LADDER WAS SCALED FOR THE WRONG INSTRUMENT — the rungs were
+    100 ms..10 s while the generator runs kHz-scale PWM at MS/s rates:
+    the smallest rung packed the 10 kHz lane a thousand periods into
+    one viewport. The rungs run 100 us..1 s now and the DEFAULT is
+    1 ms (index 3), with the ctor re-syncing the span in case the XAML
+    early-fire raced the field wiring.
+    (3) THE SCROLL WAS NEVER WIRED — VerticalPanEnabled was cosmetic
+    (IVerticalPanChart was not implemented, so the ZoomToolbar HID its
+    arrows), the ZoomPanModifier clamped against the data extents
+    (0..124) while the opening window maxed at 128 (dead pan), and its
+    X panning fought the auto-range. The modifier is GONE: right-drag
+    is the code-behind pan (content follows the mouse, clamped to the
+    geometric rail), the Y axis carries VisibleRangeLimit 0..128, and
+    PanY drives the toolbar arrows.
+    (4) THE ALIGN NEVER CENTRED ANYTHING — the R237 card promised it;
+    TriggerLoop only appended and set a hint. The match centres the
+    window now (span/2 either side); the no-match honest tail rides
+    the live edge; both pushes silent."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+    chart_path = os.path.join(sig, "OcsFFT.Charting", "Views", "DigitalLaneChart.xaml.cs")
+    chart = read_text(chart_path).decode("utf-8-sig")
+    chart_xaml = read_text(os.path.join(sig, "OcsFFT.Charting", "Views",
+                                        "DigitalLaneChart.xaml")).decode("utf-8-sig")
+    win_path = os.path.join(sig, "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")
+    win = read_text(win_path).decode("utf-8-sig")
+    win_xaml = read_text(os.path.join(sig, "OcsFFT.App", "Views",
+                                      "DigitalScopeWindow.xaml")).decode("utf-8-sig")
+
+    # (1) the silent programmatic push
+    if "public void SetViewWindow(double minSeconds, double maxSeconds, bool announceViewChange)" not in chart:
+        problems.append("SetViewWindow needs the announceViewChange overload (the programmatic follow push must be silent)")
+    if "if (announceViewChange) RaiseUserViewChanged();" not in chart:
+        problems.append("the overload must raise UserViewChanged ONLY when announced")
+    if win.count(", false);") != 3:
+        problems.append("ALL THREE window pushes (the rolling follow + the align match + the honest tail) must be silent")
+
+    # (2) the ladder + the default + the ctor re-sync
+    for token in ('SelectedIndex="3"', '"100 \u00b5s"', '"1 ms"', '"1 s"'):
+        if token not in win_xaml:
+            problems.append("the span ladder must carry '" + token + "'")
+    for token in ("? 1e-4", "? 5e-4", "? 1e-3", "? 5e-3", "? 1e-2",
+                  "? 5e-2", "? 0.1", "? 0.5", ": 1.0;"):
+        if token not in win:
+            problems.append("OnSpanChanged must map the new ladder ('" + token + "')")
+    if "OnSpanChanged(null, null);" not in win:
+        problems.append("the ctor must re-sync the span (the XAML early-fire races the field wiring)")
+
+    # (3) the real scroll
+    if "IVerticalPanChart" not in chart.split("public partial class DigitalLaneChart")[1].split("\n")[0]:
+        problems.append("DigitalLaneChart must implement IVerticalPanChart (the toolbar's arrows were HIDDEN without it)")
+    if "public void PanY(double fractionOfHeight)" not in chart:
+        problems.append("PanY must exist (the toolbar's vertical arrows drive it)")
+    if "VisibleRangeLimit" not in chart:
+        problems.append("the Y axis needs VisibleRangeLimit (the geometric rail 0..128)")
+    for token in ("Chart.PreviewMouseRightButtonDown += OnLanePanDown;",
+                  "Chart.PreviewMouseMove += OnLanePanMove;",
+                  "Chart.PreviewMouseRightButtonUp += OnLanePanUp;"):
+        if token not in chart:
+            problems.append("the right-drag lane pan must be wired ('" + token + "')")
+    if "private void ApplyLaneRange" not in chart:
+        problems.append("the geometric clamp ApplyLaneRange must exist (span preserved, 0..128)")
+    if "ZoomPanModifier" in chart_xaml:
+        problems.append("the ZoomPanModifier must be GONE from the chart XAML (it pinned the view dead)")
+
+    # (4) the align centring
+    align_block = win.split("R239: the align view CENTRES the window on the match")[1].split("UpdateStatus();")[0]
+    if "matchT - _followSpanSeconds * 0.5" not in align_block:
+        problems.append("the align match must centre the window (span/2 either side)")
+    if "latest - _followSpanSeconds" not in align_block:
+        problems.append("the no-match honest tail must ride the live edge")
+
+    # (5) the twin
+    mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r239.py")
+    if not os.path.exists(mirror_path):
+        problems.append("tools/mirrors/mirror_r239.py must exist (the R220a law)")
+    else:
+        mirror = read_text(mirror_path).decode("utf-8-sig")
+        for token in ("THE FOLLOW KILLED ITSELF", "def follow_twin", "def apply_lane_range",
+                      "the readability law", "the rail clamp", "2000 random windows"):
+            if token not in mirror:
+                problems.append("mirror_r239 must twin '" + token + "'")
     return problems
 
 
@@ -6305,6 +6403,7 @@ CHECKS = [
     ("R236b no local shadowing in the self-test giants (the CS0136 class, caught in the battery now)", check_no_local_shadowing_cs0136),
     ("R237 the digital output round (the rename + the align reframe + the two-pass law + the lane rail + follow live)", check_r237_digital_output_round),
     ("R238 the machine's guard verdict (the count-pass fix) + the 4x scrollable lane geometry", check_r238_guard_verdict_and_4x_lanes),
+    ("R239 the display-reads round (the follow self-release + the window ladder + the real lane scroll + the align centring)", check_r239_display_reads_round),
 
     ("R222 — the queue closed: DSB-SC/Multi-FSK/QPSK/IQ + trigger sequences + spectrum shaper + SNR + load + state + live knobs", check_r222_queue_closed),
 
