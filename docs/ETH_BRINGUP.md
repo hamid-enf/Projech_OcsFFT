@@ -138,10 +138,11 @@ is alive. THEN run the real tool.
 | 5 | **Silent hang seconds after boot, console frozen, no error** | **D2 MPU region Strongly-Ordered (TEX0/not-shareable) → first frame's unaligned header read = HardFault → print-free `while(1)` handler, SysTick dead** | Step 1 — TEX Level 1 + Shareable |
 | 6 | Silent hang / corruption on first traffic | lwIP heap inside the ETH RX pool (`0x30004000` default) | Step 2a |
 | 7 | Works, then breaks after a Cube regen | Heap-pointer line is Cube-generated (no USER-CODE protection, no CubeMX setting) | Re-apply Step 2a after every regen |
+| 8 | Everything green (ping!), but the app never sees commands/data a DMA writes into its buffer — silent, forever | **D-cache coherence**: the buffer sits in cacheable memory (e.g. `.bss` in AXI SRAM 0x24000000); the DMA writes main memory, the CPU keeps reading its STALE cache line | Invalidate before every CPU read (`SCB_InvalidateDCache_by_Addr`, buffer 32-byte aligned, size a multiple of 32) — or put the buffer in a non-cacheable MPU region (that's exactly why the lwIP heap + ETH descriptors live at 0x30000000). Applies to UART RX rings, ADC DMA buffers, SPI — ANY DMA-written buffer |
 
-Traps 5 and 6 are the cruel ones: **both are completely silent** — no
-fault print, no HardFault output, console just stops. That's what the
-toolkit below is for.
+Traps 5, 6 and 8 are the cruel ones: **all three are completely
+silent** — no fault print, no error, things just quietly don't work
+(trap 8 even leaves ping green!). That's what the toolkit below is for.
 
 ---
 

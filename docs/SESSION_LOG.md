@@ -3765,6 +3765,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.385 — 2026-09-29 — "R243h: MY bug — the UART ring under D-cache; network green, bench dead"
+
+**The bench saga continues:** with the Windows firewall fully OFF the bench still failed at the PING round trip → the packets were never sent → the device never processed the command. The bench's own receive logic was proven locally first (the twin Device + the bench's parser: the response IS recognized — a simulation reproduced the full round trip).
+
+**The bug is MINE (the adapter):** `uart_rx_buf` lives in ordinary `.bss` (AXI SRAM 0x24000000) — CACHEABLE with D-cache on. The UART DMA writes incoming bytes to main memory; the CPU kept reading its stale (zero-filled) cache lines → the ENF-CTL parser saw nothing → no command ever executed → no UDP ever sent. Ping stayed green because ICMP/ARP ride the lwIP heap at non-cacheable 0x30006000 — exactly the coherence pattern ENF's working project had already used for ETH; I applied it to the heap (via his lwipopts) but missed the UART ring. Host stubs can never catch this class (no cache on a PC) — the honest boundary is recorded.
+
+**Fix (committed):** `uart_rx_buf` now 32-byte aligned + `SCB_InvalidateDCache_by_Addr(ring, 512)` before every read pass (size a multiple of the line size; CPU never writes the ring, so invalidate is safe). The stub harness grew the CMSIS invalidate shape + 4 coherence checks (idle read still invalidates; full 512 coverage; 32-alignment) — port stubs 36/36. ETH_BRINGUP.md gained trap #8 (the general law: ANY DMA-written buffer needs invalidate-before-read or a non-cacheable home) and now names 5/6/8 the silent trio.
+
+**Next session should**
+1. ENF: `git pull`, re-copy the `enf/` folder into the Cube project, rebuild, flash, re-run the bench (firewall may stay ON — it was never the blocker).
+2. If STILL failing: the LED-on-valid-frame diagnostic is the next rung (ready).
+3. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.384 — 2026-09-29 — "THE LINK IS ALIVE — ping green on real hardware"
 
 **ENF's bench, 15:39:** after the TEX1+Shareable MPU change — NO fault print, `alive` every second, and **`ping 192.168.137.2` answers: 4/4, TTL=255, <1 ms.** The whole chain is proven on the board: PHY (reset + pins) → MAC (started) → DMA (descriptors) → MPU (Normal memory) → heap (clean) → lwIP (ARP + ICMP). The five-fault saga is CLOSED: pin map (his catch), PHY reset + MAC start (R243b), MX_LWIP_Process (R243a), heap collision (R243c), Strongly-Ordered MPU (R243g).

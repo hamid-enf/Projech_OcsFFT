@@ -67,6 +67,10 @@ void     HAL_GPIO_WritePin(GPIO_TypeDef *port, uint16_t pin, GPIO_PinState state
 void     HAL_Delay(uint32_t Delay);
 uint32_t HAL_GetTick(void);
 
+/* CMSIS cache maintenance (the R243h coherence law: invalidate before the
+ * CPU reads anything a DMA wrote) */
+void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize);
+
 /* CMSIS debug shapes (DWT cycle counter + CoreDebug enable) */
 typedef struct { volatile uint32_t DEMCR; } CoreDebug_Type;
 typedef struct {

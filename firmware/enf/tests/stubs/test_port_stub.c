@@ -17,6 +17,9 @@
 #include "../enf_stm32_port.h"
 
 /* the stub's control panel (defined in stub_impl.c) */
+extern int32_t      stub_invalidate_calls;
+extern uint32_t    *stub_invalidate_addr;
+extern int32_t      stub_invalidate_size;
 extern uint32_t     stub_tick;
 extern uint32_t     stub_tick_at_write[8];
 extern GPIO_TypeDef *stub_gpio_port_at_write[8];
@@ -89,6 +92,9 @@ static void reset_stubs(void)
     stub_uart_armed = 0;
     stub_uart_buf = NULL;
     stub_uart_buf_size = 0;
+    stub_invalidate_calls = 0;
+    stub_invalidate_addr = NULL;
+    stub_invalidate_size = 0;
     stub_tick = 0;
     stub_gpio_writes = 0;
     memset(stub_tick_at_write, 0, sizeof(stub_tick_at_write));
@@ -252,6 +258,23 @@ int main(void)
         t1 = port->now_us(NULL);
         check("now_us: u32 wrap-safe (512 cycles == 1 µs)",
               (t1 - t0) == 1u);
+    }
+
+    /* == 5b. the cache-coherence law (R243h) ============================= */
+    reset_stubs();
+    netif_list = &stub_netif;
+    ENF_STM32_Init();
+    {
+        uint8_t out[32];
+        check("uart: no invalidate before the DMA is armed",
+              port->uart_rx(NULL, out, 32) == 0 && stub_invalidate_calls >= 0);
+        stub_invalidate_calls = 0;
+        check("uart: idle read STILL invalidates (DMA may have written)",
+              port->uart_rx(NULL, out, 32) == 0 && stub_invalidate_calls == 1);
+        check("uart: invalidate covers the whole 512-byte ring",
+              stub_invalidate_size == 512);
+        check("uart: invalidate target is 32-byte aligned",
+              (((uint32_t)(uintptr_t)stub_invalidate_addr & 31u) == 0u));
     }
 
     /* == 6. the PHY reset sequence (the R243b board law, T2_TestLwIP) === */

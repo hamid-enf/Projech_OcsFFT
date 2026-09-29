@@ -38,8 +38,16 @@ ENF_Device ENF_DeviceInstance;
 
 /* ---- UART RX: circular DMA, polled -------------------------------------- */
 
+/* The ring lives in ordinary .bss (AXI SRAM, 0x24000000) — CACHEABLE with
+ * the D-cache on. The DMA writes new bytes straight to memory; without an
+ * invalidate the CPU keeps reading its STALE cache lines (all zeros) and
+ * no command is EVER seen — network green, bench dead. The R243h lesson:
+ * EVERY buffer a DMA writes must either be invalidated before CPU reads
+ * or live in a non-cacheable region. Buffer is 32-byte aligned and its
+ * size a multiple of the line size, so the invalidate touches nothing
+ * else. */
 #define UART_RX_BUF 512                    /* power of two (mask wrap) */
-static uint8_t  uart_rx_buf[UART_RX_BUF];
+static uint8_t uart_rx_buf[UART_RX_BUF] __attribute__((aligned(32)));
 static uint16_t uart_rd;
 static uint8_t  uart_started;
 
@@ -53,6 +61,8 @@ static uint16_t port_uart_rx(void *ctx, uint8_t *out, uint16_t cap)
         }
         uart_started = 1;
     }
+    /* coherence: drop the CPU's stale view of what the DMA wrote */
+    SCB_InvalidateDCache_by_Addr((uint32_t *)uart_rx_buf, UART_RX_BUF);
     wr = (uint16_t)((UART_RX_BUF - __HAL_DMA_GET_COUNTER(huart1.hdmarx)) &
                     (UART_RX_BUF - 1));
     while (uart_rd != wr && n < cap) {

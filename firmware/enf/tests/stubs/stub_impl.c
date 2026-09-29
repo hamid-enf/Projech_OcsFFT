@@ -41,6 +41,19 @@ HAL_StatusTypeDef HAL_UART_Receive_DMA(UART_HandleTypeDef *huart,
     return HAL_OK;
 }
 
+/* ---- cache maintenance: observe the invalidates --------------------------- */
+
+int32_t   stub_invalidate_calls;
+uint32_t *stub_invalidate_addr;
+int32_t   stub_invalidate_size;
+
+void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize)
+{
+    stub_invalidate_calls++;
+    stub_invalidate_addr = addr;
+    stub_invalidate_size = dsize;
+}
+
 /* ---- GPIO + tick: observe the PHY reset sequence -------------------------- */
 
 GPIO_TypeDef stub_gpioa, stub_gpiob, stub_gpioc;
