@@ -3765,6 +3765,16 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.380 — 2026-09-29 — "R243d: the bring-up ladder — no more guessing"
+
+**ENF's bench:** identical freeze after the heap fix — SDRAM prints, then silence, not one `alive`. Full re-audit of the remaining template-vs-working diffs (NMI/CSS handler, `ethernet_link_check_state` (empty — non-blocking), `MX_LWIP_Process` internals, MPU region 2): NO blocking loop exists on the path; the freeze must be data-driven (a corrupted-memory walk, e.g. lwIP's `mem_malloc` freelist) or the lwipopts.h edit never reached the flashed binary (CubeIDE incremental build missing a header change / a duplicate project folder — his include paths hint at `D:/STM32/STM32_HAL_Zero_To_Hero/projeh_ocs_fft`).
+
+**The move:** a TEMP bring-up ladder (R243d) — printf rungs before every init call + the first three loop iterations, plus the decisive runtime print of `LWIP_RAM_HEAP_POINTER` vs the actual RX-pool span (`memp_memory_RX_POOL_base`..+12×1552). One boot answers everything: heap=30004000 → the edit is not in the binary (wrong file/not rebuilt); heap OK + a missing rung → the exact call that hangs; L0-in without L0-out → inside the first MX_LWIP_Process. Hygiene: verify the file in CubeIDE, Clean Project, Build, re-flash.
+
+**Next session should**
+1. ENF: run the ladder, send the last printed lines verbatim.
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.379 — 2026-09-29 — "R243c: the silent hang — the lwIP heap sits inside the ETH RX pool"
 
 **ENF's bench:** LEDs ON, but with `MX_LWIP_Process()` added the program froze right after the SDRAM prints — not one `alive`. A silent hang somewhere between `ENF_STM32_PhyReset` and the loop's first tick.
