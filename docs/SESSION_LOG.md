@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | **HARDWARE EPOCH P0 🔶 bench on the board: 10/10×2 then 9/10 — the 9/10 fully decoded: the device was innocent (steady 200 kS/s, probes 1.00×); MY bench starved its own command loop (R244e time-unbounded drains — fixed + `benchsim` regression harness) and the fw was never reflashed (still -p0b; `SystemCoreClock` nondeterministic across boots → the R244b register divisor is the cure, awaiting flash)** · P1 next: single-channel ADC behind `sample_fn` · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening (machine run 2590/0 owed) · 10 licensing pending ENF |
-| **What's next** | ENF: pull → replace `firmware/enf/` → main.c version `enf-hw 0.1.0-p0d` + DELETE the DBG prints (P0 = serial silence) → `bench --com COM5 --baud 1000000 --rate 200000` **twice** (expect 10/10, `response in ~0.1 s`, probes ≈1.00×, session ≈ span ≈ 2.2 s, `[idle]` blind stop) + report ncpa.cpl Speed + CubeMX SYSCLK/D1CPRE/HPRE. Then P1. Owed: the machine run 2590/0 + MANUAL_TESTS rows 171-187. |
+| **Phase** | **HARDWARE EPOCH P0 🔶 first HONEST bench 10/10 on the board (fw still -p0b): R244 validated on hardware — START 0.05 s, no early burst, steady 200 kS/s, exact accounting, clock 1.00× this boot (2.00× two runs ago on the SAME fw → SystemCoreClock nondeterministic across boots; the R244b register divisor awaits the flash)** · P1 next: single-channel ADC behind `sample_fn` · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening (machine run 2590/0 owed) · 10 licensing pending ENF |
+| **What's next** | ENF — THE single remaining P0 step, the `-p0d` build: pull → replace `firmware/enf/` → main.c version `enf-hw 0.1.0-p0d` + DELETE the DBG prints (P0 = serial silence) → `bench --com COM5 --baud 1000000 --rate 200000` **twice** (expect 10/10, `fw …-p0d`, probes ≈1.00× every boot) + report ncpa.cpl Speed + CubeMX SYSCLK/D1CPRE/HPRE. Then P1. Owed: the machine run 2590/0 + MANUAL_TESTS rows 171-187. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -3764,6 +3764,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.393 — 2026-09-29 — "the first HONEST 10/10 on the board — and the proof the bench was the bug"
+
+**ENF's fourth run: 10/10 measured with the fixed bench (`abcfab2` pulled) — the first fully honest verdict, and it validated both R244 rulings on real hardware.** (a) `START → response in 0.05 s` — was 1.6-3.0 s: the command-plane starvation was MY drain loop, on the board exactly as on the twin. (b) The early-burst artifact is GONE — the first progress print already reads ~194 kS/s and the steady rate is 194/201/200/201 k against the configured 200 k. (c) The accounting is exact end-to-end: pre-window 10,147 + window 406,134 + post-window 2,061 = session 418,342 = device's produced = sent, dropped 0, EOS reconciles; the last STATS snapshot showed produced=400,008 = exactly 200 k × 2.0 device-s. (d) The clock booted healthy: PING probe 1.00×, session 2.09 device-s vs 2.20 s span, STATS cadence exactly 20 chunks.
+
+**But the firmware is STILL `-p0b`** — the bench's own stale-firmware warning fired, and the serial console ENF pasted (alive · SDRAM test block · heap line · R5 ladder) proves no rebuild happened. Three bench pulls, zero firmware flashes. And the decisive detail: the SAME firmware booted **2.00×** two runs ago and **1.00×** now — `SystemCoreClock` is nondeterministic across boots, so today's healthy numbers are luck, not a fix. The R244b register divisor (in the library since `b8459f8`) is the cure — awaiting the `-p0d` flash, which is now THE single remaining step of P0 bring-up.
+
+**One more bench bug found & fixed (the flaky-edit class claims another):** the STATS-arrival probe never printed — its `stats_times.append(...)` line was silently lost back in the R243k edit storm (the init and the read survived, so every marker check passed while the list stayed empty forever). Restored; `benchsim` now shows it live (healthy 0.99×, fast-clock 1.86×). Lesson recorded: marker-verify EVERY edit pair, including the append lines whose init survives.
+
+**Battery:** static **95/95** · twin **114/114** · host C **90/90** · stubs **38/38** · **benchsim OK** · goldens in sync.
+
+**Next session should**
+1. ENF — the `-p0d` build, verbatim: `git pull` → delete the `enf` folder inside the Cube project → copy the WHOLE `firmware/enf/` in → in `Core/Src/main.c` set the version to **`enf-hw 0.1.0-p0d`** and DELETE the bring-up DBG prints (R5 ladder, `alive`, the SDRAM self-test block, the heap line — P0 = absolute serial silence) → build → flash → close the serial terminal → `bench --com COM5 --baud 1000000 --rate 200000` **twice**. Expect: `fw enf-hw 0.1.0-p0d`, 10/10 both times, `response in ~0.1 s`, first print ~200 k S/s, probes ≈1.00× **every boot**, silent serial.
+2. ENF to report: the ncpa.cpl link Speed + the CubeMX SYSCLK/D1CPRE/HPRE numbers (expect 480/÷1/÷2).
+3. After -p0d is green: promote the µs-clock probes to hard bench checks; then P1 (ADC1 single channel behind `sample_fn`). Owed: the machine run 2590/0 + card rows 171-187.
 
 ## Session 3.392 — 2026-09-29 — "R244d/e: the 9/10 decoded — the device was innocent, MY bench was the mystery"
 

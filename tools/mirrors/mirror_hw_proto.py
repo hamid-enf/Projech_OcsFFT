@@ -971,6 +971,7 @@ class StreamParser:
                 self.events.append((payload[0], parse_tlvs(payload[1:])))
             elif ch == CH_STATS and len(payload) == 16:
                 self.stats_chunks.append(struct.unpack("<IIII", payload))
+                self.stats_times.append(time.time())
             elif ch == CH_END_OF_SESSION and len(payload) == 8:
                 self.end_of_session = (sid,) + struct.unpack("<II", payload)
             elif ch <= 0xFB:
