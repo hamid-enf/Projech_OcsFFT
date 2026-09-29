@@ -1554,7 +1554,7 @@ def serve(dest_ip, dest_port, serial_port_tcp):
 # bench — the host-side tester against the REAL board
 # ---------------------------------------------------------------------------
 
-def bench(com_port, baud, listen_port, monitor, duration_s):
+def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     try:
         import serial  # pyserial — optional, bench mode only
     except ImportError:
@@ -1688,9 +1688,9 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
         ok = crc16(r[3][2:]) == ck
     step("GET_CONFIG parity (checksum verifies)", ok)
 
-    # 4. SET_ACQ_CONFIG 1 MHz RAW 16-bit single channel + parity echo
+    # 4. SET_ACQ_CONFIG RAW 16-bit single channel + parity echo
     cfg_payload = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
-                   tlv(TAG_RATE, struct.pack("<I", 1_000_000)) +
+                   tlv(TAG_RATE, struct.pack("<I", rate)) +
                    tlv(TAG_MODE, b"\x00") + tlv(TAG_TRANSFER, b"\x00"))
     send_cmd(CMD_SET_ACQ_CONFIG, 0x04, cfg_payload)
     r = wait_response(CMD_SET_ACQ_CONFIG | 0x80, 0x04)
@@ -1722,7 +1722,7 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
             next_prog += 0.5
     p = state["parser"]
     n_samp = sum(p.samples.get(sid, {}).values())
-    expect = int(duration_s * 1_000_000)
+    expect = int(duration_s * rate)
     ok = p.dseq_gaps == 0 and n_samp >= expect * 0.9
     detail = ""
     if not ok:
@@ -1730,14 +1730,31 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
         detail = ("got %.1f%% of expected; ~%d datagrams received"
                   % (100.0 * n_samp / max(expect, 1), dg_rx))
         if n_samp < expect * 0.6:
-            detail += (" — THROUGHPUT-limited: ~%.0f datagram/s ceiling"
-                       " smells like a 10 Mbps link (a 1518 B frame is"
-                       " ~1.2 ms at 10M vs ~0.12 ms at 100M). Check the"
-                       " NIC speed in ncpa.cpl; force 100 Mbps Full Duplex"
-                       " / try another cable."
-                       % (dg_rx / max(duration_s, 1)))
-    step("STREAM %ds @1 MHz RAW (received %d samples, dseq gaps %d)"
-         % (duration_s, n_samp, p.dseq_gaps), ok, detail)
+            eff_mbps = dg_rx * 1518 * 8 / max(duration_s, 1) / 1e6
+            detail += (" — THROUGHPUT-limited: ~%.0f datagram/s = ~%.1f Mbps"
+                       " effective: this is a 10 Mbps link (100 Mbps would"
+                       " carry ~10x more). Fix the link (ncpa.cpl speed /"
+                       " cable), or bench the rate the link fits:"
+                       "  --rate 200000"
+                       % (dg_rx / max(duration_s, 1), eff_mbps))
+    step("STREAM %ds @%d Hz RAW (received %d samples, dseq gaps %d)"
+         % (duration_s, rate, n_samp, p.dseq_gaps), ok, detail)
+
+    # the device's own accounting, straight from its STATS datagrams —
+    # the stale-flash detector: PRE-R243j firmware tracks produced to the
+    # wire (produced ~= sent, dropped ~= 0); R243j tracks full generation
+    # (produced ~= elapsed*rate, the excess dropped).
+    if p.stats_chunks:
+        pr, st, dr, _ov = p.stats_chunks[-1]
+        print("    device stats: produced=%d sent=%d dropped=%d" % (pr, st, dr))
+        if not ok and pr < expect * 0.8:
+            print("    !! PRE-R243j FIRMWARE STILL FLASHED (produced tracks the"
+                  " wire; the send budget is not in this build) —")
+            print("    !! re-copy firmware/enf/ into the Cube project, rebuild,"
+                  " re-flash, re-run.")
+        elif not ok:
+            print("    (R243j accounting present: the budget law is running;"
+                  " the wire itself is the ceiling)")
     step("STATS cadence (~100 ms)", len(p.stats_chunks) >= (duration_s * 10) - 2,
          "%d stats chunks" % len(p.stats_chunks))
 
@@ -1762,15 +1779,18 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
 
     # 7. parity after the session (config law: never diverges)
     send_cmd(CMD_GET_CONFIG, 0x07)
-    r = wait_response(CMD_GET_CONFIG | 0x80, 0x07)
+    r = wait_response(CMD_GET_CONFIG | 0x80, 0x07, tries=5, delay=0.3,
+                      resend_cmd=CMD_GET_CONFIG)
     ok = r is not None and r[3] == echo
     step("GET_CONFIG after session — byte-identical echo", ok)
 
     # 8. response-cache proof: same SEQ twice → identical answer, no re-exec
     send_cmd(CMD_PING, 0x08)
-    r1 = wait_response(CMD_PING | 0x80, 0x08)
+    r1 = wait_response(CMD_PING | 0x80, 0x08, tries=5, delay=0.3,
+                       resend_cmd=CMD_PING)
     send_cmd(CMD_PING, 0x08)
-    r2 = wait_response(CMD_PING | 0x80, 0x08)
+    r2 = wait_response(CMD_PING | 0x80, 0x08, tries=5, delay=0.3,
+                       resend_cmd=CMD_PING)
     step("response cache (same SEQ → same answer)", r1 is not None and r2 is not None
          and r1[3] == r2[3])
 
@@ -1803,6 +1823,10 @@ def main():
     ap.add_argument("--monitor", action="store_true",
                     help="opt-in: show protocol bytes (concealment law)")
     ap.add_argument("--duration", type=int, default=2, help="bench: stream seconds")
+    ap.add_argument("--rate", type=int, default=1000000,
+                    help="bench: sample rate (default 1000000; on a 10 Mbps "
+                         "link use 200000 — the wire carries ~5.6 Mbps "
+                         "effective, ~345 kS/s at RAW I16)")
     args = ap.parse_args()
 
     if args.mode == "selftest":
@@ -1818,7 +1842,7 @@ def main():
     if args.mode == "bench":
         try:
             return bench(args.com, args.baud, args.listen, args.monitor,
-                         args.duration)
+                         args.duration, args.rate)
         except KeyboardInterrupt:
             print("\nbench interrupted — the device may still be streaming; "
                   "just re-run (the blind STOP at start idles it).")

@@ -3765,6 +3765,16 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.388 — 2026-09-29 — "the stale-flash detector: the bench now reads the device's own accounting"
+
+**ENF's two bench runs:** identical 5/10, ~472 datagram/s, gaps=0 — and run 2 started with a PASSING PING (uptime 13.4 s), proving the post-stream death is not permanent: the next run's blind STOP revives the device. That pattern matches PRE-R243j firmware (runaway session shredding STOPs) — the strong suspicion: the bench was updated but the new library was never re-flashed. The version string is identical between builds, so the output could not tell.
+
+**Bench (committed):** the stale-flash DETECTOR — after the stream window the bench decodes the device's own STATS datagrams and prints `device stats: produced/sent/dropped`; under saturation, PRE-R243j shows produced≈sent, dropped≈0 (produced tracks the wire), R243j shows produced≈elapsed×rate with the excess dropped — and the bench says which one it sees, explicitly. Plus: `--rate` (200000 fits a 10 Mbps link → a full 10/10 verdict TODAY without fixing the link), effective-Mbps in the throughput detail, and cache-safe resends on the post-stream GET_CONFIG/PING (a saturated wire eats responses; our own retry law finally used by its own tool).
+
+**Next session should**
+1. ENF: re-copy `firmware/enf/` into the Cube project, rebuild, re-flash — and change the version string in main.c USER CODE 2 to `enf-hw 0.1.0-p0b` so the PING line proves the new build. Then: `bench --com COM5 --baud 1000000 --rate 200000` → expect 10/10 on the 10 Mbps link; `--rate 1000000` stays the full-rate test for when the link is 100 Mbps.
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.387 — 2026-09-29 — "R243j: the send budget — MY library starved the command plane; the bench 5/10 decoded"
 
 **ENF's bench:** 5/10 — but with `dseq gaps = 0` (the received datagrams perfectly consecutive) and the same ~464 datagram/s ceiling. And the new telling symptom: after the stream, even GET_CONFIG and PING got no answers — the device had gone command-deaf.
