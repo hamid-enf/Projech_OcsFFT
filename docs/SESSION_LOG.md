@@ -3765,6 +3765,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.382 — 2026-09-29 — "R243f: the HAL sources read; my own ladder bug confessed; ladder v3 = fault printers"
+
+**Ladder v2's verdict:** heap 30006000 OK, pool clean, MEM_SIZE=16384 applied, all init instant — and the freeze now sits before even ONE counted frame. **And I found a bug in MY OWN LADDER (v2):** `void *p;` was uninitialized, and the now-read HAL source shows `HAL_ETH_ReadData` does NOT touch `*pAppBuff` when no packet is ready — so with zero frames the ladder fed a garbage pointer to `netif->input`. The v2 freeze may be entirely mine. (The stock `ethernetif_input` is safe: its `p = NULL` is initialized.)
+
+**The HAL driver was read in full (stm32h7xx-hal-driver, ST GitHub):** `HAL_ETH_ReadData`'s scan loop is bounded (desccnt < desccntmax ≤ ETH_RX_DESC_CNT=4) and `ETH_UpdateDescriptor`'s alloc loop is bounded too — the RX read path cannot hang. `low_level_output` (template == helper, byte-identical) uses the BLOCKING `HAL_ETH_Transmit(..., 20 ms)` whose wait loop is bounded by `HAL_GetTick()` — it hangs forever ONLY if SysTick dies. The remaining silent-freeze mechanism on the stock path: **a HardFault/BusFault → the handlers' `while(1)` with no print** (SysTick dies with everything else — exactly the observed symptom). Timeline note: the only CLEAN stock run was the pre-heap-fix one (collision active — fully explained); runs 2/3 carried ladder contamination (v1: MEM_SIZE state unverified; v2: my uninit-p).
+
+**Ladder v3 (issued): stock `MX_LWIP_Process()` restored (my DBG split removed), heartbeat `alive` kept, and the fault handlers instrumented via their own USER CODE blocks in `stm32h7xx_it.c` (NMI/HardFault/MemManage/BusFault/UsageFault print CFSR/HFSR/BFAR/MMFAR + the stacked PC/LR/XPSR, then halt).** Three outcomes, three exact meanings: FAULT print → the faulting instruction; green `alive` → the heap+MEM_SIZE fixes already solved it (ladder 2/3 froze on my bug) → straight to bench; silent freeze with `alive` stopped → SysTick starvation (IRQ storm) → next instrument the ETH IRQ handler.
+
+**Next session should**
+1. ENF: ladder v3 (5 small USER-CODE insertions in stm32h7xx_it.c + stock loop) → send the terminal verbatim (a FAULT block if printed, or the alive count).
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.381 — 2026-09-29 — "R243e: the ladder's verdict — the do-while, and ladder v2"
 
 **The ladder's one-boot verdict:** heap 0x30006000 OK (the fix IS in the binary), pool 0x300000C0..0x30004980 (descriptors cleanly below it — linker-sequential, no overlap possible), R1..R5 all instant (PHY reset 2.4 s, MX_LWIP_Init + HAL_ETH_Start_IT + ENF init all fine), and the freeze is EXACTLY inside the FIRST `MX_LWIP_Process()` — `DBG L0 before-Process` printed, `after-Process` never. ENF_Poll never ran (so the UART DMA theory is dead too).
