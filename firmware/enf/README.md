@@ -31,8 +31,11 @@ stats). The sample source is the deterministic **P0 pattern** (fw version
 
 ## Integrating into the Cube project (ENF's machine — HAL files untouched)
 
-**The Ethernet bring-up law (R243b, learned from ENF's own working
-T2_TestLwIP project — same board, same PHY):** the LAN8720A needs a
+**The Ethernet bring-up law:** the complete, board-agnostic recipe
+(all seven traps of the 2026-09-29 bench saga + the debugging toolkit)
+now lives in [`docs/ETH_BRINGUP.md`](../docs/ETH_BRINGUP.md) — keep it
+beside any new board project. The short form (R243b–R243g, same board,
+same PHY): the LAN8720A needs a
 hardware reset sequence BEFORE lwIP comes up, and the MAC must be
 started explicitly. `MX_LWIP_Init()` must therefore run from USER CODE 2
 (not from Cube's generated call list, which fires before any user code):

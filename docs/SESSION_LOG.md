@@ -3765,6 +3765,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.384 — 2026-09-29 — "THE LINK IS ALIVE — ping green on real hardware"
+
+**ENF's bench, 15:39:** after the TEX1+Shareable MPU change — NO fault print, `alive` every second, and **`ping 192.168.137.2` answers: 4/4, TTL=255, <1 ms.** The whole chain is proven on the board: PHY (reset + pins) → MAC (started) → DMA (descriptors) → MPU (Normal memory) → heap (clean) → lwIP (ARP + ICMP). The five-fault saga is CLOSED: pin map (his catch), PHY reset + MAC start (R243b), MX_LWIP_Process (R243a), heap collision (R243c), Strongly-Ordered MPU (R243g).
+
+**His order + deliverable:** «این دستور العمل های اترنت رو داشته باش واضح و شفاف برای پروژه های دیگه» — `docs/ETH_BRINGUP.md` is written: the seven-step checklist (Cube generation check → MPU → lwipopts → init order → loop → PC side → smoke test), the seven-trap symptom table, and the debugging toolkit (fault printers + CFSR/HFSR decoding, the runtime layout self-print, the ladder rules, LEDs→ping→tool order). Board-agnostic, for every future project.
+
+**Battery:** static 95/95 · twin 101/101 · host C 81/81 · port stubs 32/32 (docs round).
+
+**Next session should**
+1. ENF: **the bench** — close the serial monitor, then `python tools/mirrors/mirror_hw_proto.py bench --com COM5 --baud 1000000` → expect the counted verdict (~10 steps). Card R243 rows 1a/1b/1c are already PASS.
+2. After a green verdict: strip the DBG ladder + the old SDRAM test + `alive` (the final P0 firmware is SILENT on serial — the concealment law), re-flash, re-run the bench → card R243 complete.
+3. Then P1 opens: the single-channel ADC behind `sample_fn` — zero protocol bytes change. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.383 — 2026-09-29 — "R243g: CAUGHT IT — Strongly-Ordered D2 MPU region; every freeze explained"
 
 **The fault printers' first catch:** `!!! HARDFAULT !!! CFSR=01000000 HFSR=40000000` seconds after loop entry. Decode: HFSR FORCED + UFSR bit 8 (CFSR bit 24) = **UNALIGNED usage fault**.

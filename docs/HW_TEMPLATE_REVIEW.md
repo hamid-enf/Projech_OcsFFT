@@ -263,7 +263,11 @@ working project does:
    Level 1, Is Shareable = Yes; keep non-cacheable/non-bufferable).
    This closes the whole bench saga: run-1's "alive forever" was simply
    no frame ever being parsed; every freeze after `MX_LWIP_Process` was
-   added was this fault. (My own adapter-README checklist already named
+   added was this fault. **VERIFIED ON THE BENCH (15:39, 2026-09-29):
+   after the TEX1+Shareable change — no fault print, `alive` every
+   second, `ping 192.168.137.2` green (TTL=255, <1 ms).** The full
+   reusable recipe (all seven traps + the debugging toolkit) is now
+   [`ETH_BRINGUP.md`](ETH_BRINGUP.md), written to ENF's order. (My own adapter-README checklist already named
    "TEX level 1" from the working-project study — the verify step was
    skipped; the lesson is recorded.)
 
