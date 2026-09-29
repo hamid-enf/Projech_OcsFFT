@@ -1513,6 +1513,7 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
         print("    pip install pyserial")
         return 2
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
     udp.bind(("0.0.0.0", listen_port))
     udp.settimeout(0.1)
 
@@ -1546,13 +1547,22 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
             state["parser"].feed(data)
             n += 1
 
-    def wait_response(resp_cmd, seq, tries=3):
-        for _ in range(tries):
-            drain_udp()
+    def wait_response(resp_cmd, seq, tries=3, resend_cmd=None, payload=b"",
+                      delay=0.1):
+        # resend_cmd: re-send the command between tries — SAFE by the response
+        # cache law (a re-received (CMD,SEQ) re-emits the identical answer
+        # without re-executing). Under a flood the first answer is often lost.
+        for i in range(tries):
+            if i > 0 and resend_cmd is not None:
+                f = ctl_frame(resend_cmd, seq, payload)
+                if monitor:
+                    print("    > (retry) " + hx(f))
+                ser.write(f)
+            drain_udp(1000)
             for r in reversed(state["parser"].ctl_responses):
                 if r[0] == resp_cmd and r[1] == seq:
                     return r
-            time.sleep(0.1)
+            time.sleep(delay)
         return None
 
     results = []
@@ -1665,14 +1675,28 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
     n_samp = sum(p.samples.get(sid, {}).values())
     expect = int(duration_s * 1_000_000)
     ok = p.dseq_gaps == 0 and n_samp >= expect * 0.9
+    detail = ""
+    if not ok:
+        dg_rx = (n_samp + 735) // 736
+        detail = ("got %.1f%% of expected; ~%d datagrams received"
+                  % (100.0 * n_samp / max(expect, 1), dg_rx))
+        if n_samp < expect * 0.6:
+            detail += (" — THROUGHPUT-limited: ~%.0f datagram/s ceiling"
+                       " smells like a 10 Mbps link (a 1518 B frame is"
+                       " ~1.2 ms at 10M vs ~0.12 ms at 100M). Check the"
+                       " NIC speed in ncpa.cpl; force 100 Mbps Full Duplex"
+                       " / try another cable."
+                       % (dg_rx / max(duration_s, 1)))
     step("STREAM %ds @1 MHz RAW (received %d samples, dseq gaps %d)"
-         % (duration_s, n_samp, p.dseq_gaps), ok)
+         % (duration_s, n_samp, p.dseq_gaps), ok, detail)
     step("STATS cadence (~100 ms)", len(p.stats_chunks) >= (duration_s * 10) - 2,
          "%d stats chunks" % len(p.stats_chunks))
 
-    # 6. STOP + reconcile
+    # 6. STOP + reconcile (retry the STOP: cache-safe; the device may still
+    #    be draining its send backlog when the first response is lost)
     send_cmd(CMD_STOP, 0x06)
-    r = wait_response(CMD_STOP | 0x80, 0x06)
+    r = wait_response(CMD_STOP | 0x80, 0x06, tries=8, delay=0.5,
+                      resend_cmd=CMD_STOP)
     time.sleep(0.2)
     drain_udp()
     p = state["parser"]

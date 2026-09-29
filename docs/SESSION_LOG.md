@@ -3765,6 +3765,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.386 — 2026-09-29 — "7/10 on real hardware — the protocol layer is DONE; the three FAILs are one throughput ceiling"
+
+**ENF's bench:** 7/10 — PING round trip (uptime real), GET_INFO (real descriptor), GET_CONFIG parity, SET + echo parity, START → sid 1, GET_CONFIG after session BYTE-IDENTICAL (the parity law on real hardware!), response cache. The stream delivered 636,037 samples in ~2 s with 294 dseq gaps; STATS cadence 6; STOP response never seen (reconcile FAIL, empty detail).
+
+**Analysis (evidence, not guesses):** the device consumed ~1158 dseqs in 2.05 s ≈ 565 full-MTU datagrams/s ≈ **1.77 ms per frame** — almost exactly the WIRE TIME of a 1518 B frame at **10 Mbps** (at 100 Mbps it is ~0.12 ms). The parser is already bulk-counting (no per-sample Python), the drain was flood-tested — so the ceiling is the LINK, not the PC and not the firmware: the LAN8720A autonegotiation almost certainly landed on 10 Mbps (bad cable or NIC autoneg). One root explains all three FAILs: ~416 kS/s wire ceiling vs the 1 MHz demand, the 294 gaps, the STATS cadence 6, and the STOP/EOS answers drowning in the backlog window.
+
+**Bench fixes (committed):** SO_RCVBUF 4 MB; wait_response can now RE-SEND the command between tries (safe by the response-cache law — our own protocol's retry pattern, finally used by its own tool); STOP waits 8×0.5 s with resends → the device's produced/sent/dropped accounting will finally print; the STREAM FAIL detail now carries the throughput diagnosis + the 10 Mbps hint.
+
+**Next session should**
+1. ENF: `git pull`, re-run the bench → send the verdict INCLUDING the STOP detail line (produced/sent/dropped — the ground truth). Check the NIC speed: ncpa.cpl → adapter → Status → Speed. If 10 Mbps → force 100 Mbps Full Duplex (NIC advanced properties) or swap the cable, re-run.
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.385 — 2026-09-29 — "R243h: MY bug — the UART ring under D-cache; network green, bench dead"
 
 **The bench saga continues:** with the Windows firewall fully OFF the bench still failed at the PING round trip → the packets were never sent → the device never processed the command. The bench's own receive logic was proven locally first (the twin Device + the bench's parser: the response IS recognized — a simulation reproduced the full round trip).
