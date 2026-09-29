@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Hardware Wire Protocols v1.1 (ENF-CTL · ENF-STREAM)
+# ENF OcsFFT — Hardware Wire Protocols v1.1 (ENF-CTL · ENF-STREAM)
 
 > The byte-exact contract between the STM32H743IIT6 library
 > (`firmware/enf/`) and the C# `Stm32ControlLink`/`Stm32DataLink`.
@@ -42,6 +42,12 @@
   retries**; both loss directions are covered by the device's
   **response cache**: a re-received command with a matching
   `(CMD, SEQ)` re-sends the cached response WITHOUT re-executing
+  (retry-safety: a lost answer plus a resend must not double-execute).
+  R244a: the cache is **epoch-scoped** — a START or STOP that actually
+  *executes* clears it first (the boundary command's own response is
+  cached after the clear, so its retries stay idempotent). A run that
+  dies mid-session can never poison the next run through a stale
+  cached answer.
   (a retried START can never start twice).
 - **STOP is blind-capable:** if all retries time out (data plane
   wedged), the host still sends STOP once more and treats the device
@@ -349,6 +355,55 @@ These rulings are now THE contract (byte-pinned in
     1 Mbaud) — the send path may legitimately block a few ms per
     datagram on a slow wire, and the command plane must survive it.
     Pinned in the twin + `ENF_DG_EMIT_MIN` (static check #94).
+
+13. **The session epoch clears the response cache (R244a):** a START
+    or STOP that actually *executes* clears the cache first; the
+    dispatcher then caches that boundary command's own response, so
+    retries of the START/STOP stay idempotent and everything older is
+    gone. WHY: cached answers are only valid within the session epoch
+    they were produced in — the 2026-09-29 forensic (a bench re-run
+    after a crashed attempt) showed the hazard class: a stale cached
+    answer can neuter a safety command or validate a step without the
+    device doing anything. With today's single-slot cache the law is
+    mostly forward-compatibility, but its OBSERVABLE contract is pinned
+    in the twin + host C tests: a blind STOP after a START always
+    executes (kills any leftover session), and a START after a boundary
+    always re-executes (sid advances).
+
+14. **The µs-clock divisor is c_k, decoded from the registers (R244b):**
+    DWT CYCCNT counts **c_k** — the CM7 CPU clock = `SYSCLK >> D1CPRE`.
+    On the H7, `SystemCoreClock` and `HAL_RCC_GetHCLKFreq()` carry the
+    **BUS clock** (c_k >> HPRE — 240 MHz in the standard 480 MHz
+    CubeMX config; the H7 HAL's GetHCLKFreq literally returns
+    `SystemD2Clock` while side-effecting `SystemCoreClock = c_k`, and
+    older HAL/CMSIS pairs can leave the variable at the bus value
+    too). Dividing CYCCNT by the bus value ran the µs clock at
+    **exactly 2.00× wall** — bench-measured 2026-09-29: PING probe
+    Δuptime 8.24 s vs Δwall 4.12 s, steady delivery 405 kS/s at a
+    configured 200 kS/s. The port therefore computes the divisor ONCE
+    at init as `HAL_RCC_GetSysClockFreq() >> D1CPRE` (register decode,
+    no variables) and caches it. Pinned in the port stub tests with
+    the real board topology (SYSCLK 480 / D1CPRE /1 / bus 240).
+
+15. **The bench verifies, never trusts (R244c):** every safety
+    assumption the bench makes about the device is CHECKED, never
+    assumed. (a) The opening blind STOP uses a **fresh random SEQ
+    every run** (a fixed SEQ can collide with a cached answer on an
+    older firmware) and the bench **verifies the device actually went
+    idle** — a quiet window with zero data datagrams — retrying with
+    new seqs and aborting loudly if a leftover session survives; it
+    also REPORTS what the stop found (idle vs killed-a-live-leftover,
+    with the finals). (b) The STREAM window is **two-sided**
+    (0.80×–1.15× of expected): over-delivery fails just like
+    under-delivery — the 2026-09-29 run delivered **2.93×** expected
+    and the old one-sided ≥90% check PASSED it. (c) The SET_ACQ echo
+    is checked by **VALUE** (rate + resolution), not just checksum
+    parity — a stale cached echo passes any checksum while the device
+    silently runs a different config. (d) PING uptime must be
+    monotonic across distinct-SEQ PINGs (a stale cached answer is
+    flagged). (e) Progress prints carry the live implied rate vs the
+    configured rate — a fast µs clock is visible in real time, not
+    only in the post-mortem probes.
 
 ## 4. Versioning & compatibility law
 

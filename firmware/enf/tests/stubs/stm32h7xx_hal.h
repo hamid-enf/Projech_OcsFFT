@@ -88,9 +88,26 @@ extern DWT_Type       stub_dwt;
 
 extern uint32_t SystemCoreClock;   /* the test sets this (e.g. 480 MHz) */
 
-/* RCC register truth — the µs-clock divisor source (see enf_stm32_port.c).
- * The port must follow THIS, not a stale SystemCoreClock. */
-extern uint32_t stub_hclk_freq;
+/* RCC — the real device header (stm32h743xx.h) declares the full RCC
+ * block; the port only touches D1CFGR's D1CPRE field (the CPU prescaler).
+ * Positions mirror the real CMSIS defines. */
+typedef struct { volatile uint32_t D1CFGR; } RCC_TypeDef;
+extern RCC_TypeDef stub_rcc;
+#define RCC                        (&stub_rcc)
+#define RCC_D1CFGR_D1CPRE          0x0000000Fu
+#define RCC_D1CFGR_D1CPRE_Pos      0u
+
+/* The two clock truths, kept APART the way the real H7 HAL keeps them:
+ *   - HAL_RCC_GetSysClockFreq(): decodes SYSCLK from the RCC registers —
+ *     the c_k basis (c_k = SYSCLK >> D1CPRE) that DWT CYCCNT counts.
+ *   - HAL_RCC_GetHCLKFreq(): on the H7 this RETURNS THE BUS CLOCK
+ *     (SystemD2Clock = c_k >> HPRE — 240 MHz in the standard 480 MHz
+ *     config) even though the real implementation side-effects
+ *     SystemCoreClock = c_k. NEVER use it as the CYCCNT divisor — that
+ *     exact mistake ran the µs clock at 2.00x wall (2026-09-29 bench). */
+extern uint32_t stub_sysclk_freq;   /* the decoded SYSCLK (e.g. 480 MHz) */
+extern uint32_t stub_hclk_freq;     /* the bus HCLK the HAL returns */
+uint32_t HAL_RCC_GetSysClockFreq(void);
 uint32_t HAL_RCC_GetHCLKFreq(void);
 
 #endif /* STUB_STM32H7XX_HAL_H */

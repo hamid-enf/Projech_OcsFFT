@@ -264,6 +264,10 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         dev->overflow_evented = 0;
         dev->t0_us = dev->port->now_us(dev->port->ctx);
         dev->last_stats_us = dev->t0_us;
+        /* R244a: a session START clears the response cache — a new epoch.
+         * (The dispatcher caches THIS response afterwards, so START retries
+         * stay idempotent; everything older is gone.) */
+        dev->cache_valid = 0;
         b[o++] = dev->sid;
         break;
     }
@@ -280,6 +284,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             }
             dev->streaming = 0;
             dev->eos_pending = 1;                /* emitted after the response */
+            /* R244a: a session STOP clears the cache too (same epoch law) */
+            dev->cache_valid = 0;
         }
         /* idempotent: already-stopped reports the last session's finals */
         o = stats_body(dev, b);

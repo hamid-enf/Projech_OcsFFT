@@ -582,6 +582,58 @@ int main(void)
         check("session: 3 END_OF_SESSION datagrams", eos == 3);
     }
 
+    /* ---- 13b. R244a: session boundaries clear the response cache ------------- */
+    dev_reset();
+    mock_now_us = 0;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, payload, n);
+    feed_cmd(ENF_CMD_PING, 0x77, NULL, 0);       /* primes (PING,0x77) */
+    feed_cmd(ENF_CMD_STOP, 0x00, NULL, 0);       /* primes the idle-STOP answer */
+    {
+        uint32_t n_ping = dev.exec_count[ENF_CMD_PING];
+        uint32_t n_stop = dev.exec_count[ENF_CMD_STOP];
+        feed_cmd(ENF_CMD_START, 5, NULL, 0);     /* sid 1 — a new epoch */
+        check("epoch: START executed (sid 1, streaming)",
+              dev.streaming == 1 && dev.sid == 1);
+        dev.produced = 1000; dev.sent = 1000; dev.dropped = 0;
+        dev.pack_pos = 1000;                     /* nothing held */
+        capture_reset();
+        /* the next run's blind STOP (the SAME seq as the primed idle
+         * answer) must EXECUTE and kill the live session — never replay
+         * a stale cached answer across the session boundary */
+        feed_cmd(ENF_CMD_STOP, 0x00, NULL, 0);
+        {
+            SParse sp;
+            memset(&sp, 0, sizeof(sp));
+            for (i = 0; i < dg_count; i++) {
+                sp_feed(&sp, dg_store[i], dg_len[i]);
+            }
+            check("epoch: the blind STOP after a START executes (kills a leftover)",
+                  dev.streaming == 0 && sp.eos_seen == 1 && sp.eos_sid == 1 &&
+                  sp.eos_produced == 1000 &&
+                  dev.exec_count[ENF_CMD_STOP] == n_stop + 1);
+        }
+        /* a pre-epoch answer must be gone: (PING,0x77) re-executes */
+        feed_cmd(ENF_CMD_PING, 0x77, NULL, 0);
+        check("epoch: a pre-epoch (PING,0x77) re-executes after the boundary",
+              dev.exec_count[ENF_CMD_PING] == n_ping + 1);
+        /* the next START (the SAME seq as before!) must EXECUTE — sid
+         * advances rather than replaying the cached sid-1 answer */
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 5, NULL, 0);
+        check("epoch: START re-executes after the boundary — sid advances",
+              dev.streaming == 1 && dev.sid == 2 && dg_count >= 1 &&
+              dg_store[0][15] == (ENF_CMD_START | 0x80) &&
+              dg_store[0][18] == 2);
+        /* retry-safety INSIDE the epoch is untouched: same STOP twice */
+        feed_cmd(ENF_CMD_STOP, 6, NULL, 0);
+        n_stop = dev.exec_count[ENF_CMD_STOP];
+        capture_reset();
+        feed_cmd(ENF_CMD_STOP, 6, NULL, 0);
+        check("epoch: retries within the epoch still hit the cache (no re-exec)",
+              dev.exec_count[ENF_CMD_STOP] == n_stop && dg_count == 1);
+    }
+
     /* ---- 14. the six modes: MTU + flags ------------------------------------------- */
     {
         struct { uint8_t mode; uint16_t k; uint8_t res; } cases[] = {

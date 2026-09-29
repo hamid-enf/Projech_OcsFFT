@@ -15,10 +15,22 @@
 
 CoreDebug_Type stub_coredebug;
 DWT_Type       stub_dwt;
-uint32_t       SystemCoreClock = 480000000u;
-uint32_t       stub_hclk_freq = 480000000u;   /* the "RCC register" truth */
+RCC_TypeDef    stub_rcc;                   /* D1CFGR: the CPU prescaler */
+uint32_t       SystemCoreClock = 240000000u;  /* the BUS value — as measured */
+uint32_t       stub_hclk_freq = 240000000u;   /* what the H7 HAL's GetHCLK returns */
+uint32_t       stub_sysclk_freq = 480000000u; /* SYSCLK: the standard 480 MHz config */
 
-/* HAL derives this from the RCC registers — the fake reads the panel */
+/* The real one decodes SYSCLK from the RCC registers (PLL1 M/N/P) — the
+ * c_k basis. The fake reads the panel. */
+uint32_t HAL_RCC_GetSysClockFreq(void)
+{
+    return stub_sysclk_freq;
+}
+
+/* The real H7 implementation computes common = SYSCLK >> D1CPRE (that IS
+ * c_k, written into SystemCoreClock as a side effect) but RETURNS
+ * SystemD2Clock = c_k >> HPRE — the BUS clock. The fake is faithful to
+ * the RETURN (the trap), not the side effect. */
 uint32_t HAL_RCC_GetHCLKFreq(void)
 {
     return stub_hclk_freq;

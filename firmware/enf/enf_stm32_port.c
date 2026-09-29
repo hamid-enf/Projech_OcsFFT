@@ -10,7 +10,11 @@
  *   - UDP: the stream plane, device → PC only. One bound socket
  *     (0.0.0.0:50001), udp_sendto to the configured destination. The
  *     socket NEVER receives — there is no back-channel (HW_PROTOCOLS §2).
- *   - µs clock: DWT cycle counter (wrap-safe, polled every ENF_Poll).
+ *   - µs clock: DWT cycle counter (wrap-safe, polled every ENF_Poll). The
+ *     divisor is c_k = SYSCLK >> D1CPRE, decoded once from the RCC
+ *     registers — NEVER SystemCoreClock / HAL_RCC_GetHCLKFreq(), which on
+ *     the H7 carry the BUS clock (c_k >> HPRE): using the bus value ran
+ *     the µs clock at exactly 2.00x wall (bench-measured 2026-09-29).
  *
  * Runtime config law: the device's own IP is set HERE at runtime (never a
  * Cube edit). Default bench: device 192.168.137.2 → PC 192.168.137.1.
@@ -182,20 +186,37 @@ static void port_set_dest(void *ctx, uint32_t ip_be, uint16_t port)
 
 /* ---- µs clock: DWT, wrap-safe --------------------------------------------
  *
- * The CYCCNT divisor is cached ONCE from HAL_RCC_GetHCLKFreq() — the value
- * HAL derives from the RCC registers, i.e. the hardware truth — NOT from
- * the CMSIS variable SystemCoreClock, which can go stale after a
- * clock-tree change and then runs the µs clock (and with it the P0 sample
- * production, which paces itself on now_us) fast/slow by the ratio of the
- * two. The 2026-09-29 -p0b bench caught exactly that: produced = 760,737
- * samples at a configured 200 kHz inside a 2.0 s PC window -> the µs clock
- * ran ~1.9x wall. Wrap window: 2^32 / HCLK (17.9 s at 240 MHz, 8.9 s at
- * 480 MHz) — ENF_Poll polls far more often than that.
+ * DWT CYCCNT counts c_ck — the CM7 CPU clock. On the H7 that is
+ * SYSCLK >> D1CPRE, and the AHB bus clock (HCLK) is c_ck >> HPRE — a
+ * DIFFERENT, slower thing (240 MHz in the standard 480 MHz CubeMX config).
+ * Neither SystemCoreClock nor HAL_RCC_GetHCLKFreq() may be used as the
+ * divisor: the H7 HAL's GetHCLKFreq() RETURNS THE BUS CLOCK (SystemD2Clock
+ * = c_ck >> HPRE) even though it side-effects SystemCoreClock = c_ck, and
+ * older HAL/CMSIS pairs can equally leave the SystemCoreClock VARIABLE at
+ * the bus value. The 2026-09-29 bench measured the consequences: now_us
+ * ran at EXACTLY 2.00x wall (PING probe: Δuptime 8.24 s vs Δwall 4.12 s;
+ * steady delivery 405 kS/s at a configured 200 kHz) — the signature of a
+ * 480 MHz core divided by a 240 MHz bus value. The divisor is therefore
+ * computed ONCE from the registers themselves — the SYSCLK decode
+ * (HAL_RCC_GetSysClockFreq, register-based in every HAL generation) >> the
+ * D1CPRE field — and cached; nothing any later code does to a variable can
+ * distort it. Wrap window: 2^32 / c_ck (8.9 s at 480 MHz) — ENF_Poll polls
+ * far more often than that.
  */
 
 static uint32_t cyc_last;
 static uint64_t cyc_base;
 static uint32_t cyc_per_us;               /* cached at ENF_STM32_Init */
+
+/* RM0433 D1CPRE encoding (the CMSIS D1CorePrescTable, copied so the port
+ * never depends on the project's CMSIS generation):
+ * 0..3 = /1, 4..7 = /2../16, 8..11 = /2../16, 12..15 = /64../512 */
+static uint32_t d1cpre_shift(void)
+{
+    static const uint8_t tbl[16] = {0, 0, 0, 0, 1, 2, 3, 4,
+                                    1, 2, 3, 4, 6, 7, 8, 9};
+    return tbl[(RCC->D1CFGR & RCC_D1CFGR_D1CPRE) >> RCC_D1CFGR_D1CPRE_Pos];
+}
 
 static void dwt_start(void)
 {
@@ -235,12 +256,13 @@ int ENF_STM32_Init(void)
 {
     dwt_start();
 
-    /* the CYCCNT divisor: the RCC register truth (HCLK), cached once —
-     * clocks do not change at runtime in this project. The CMSIS variable
-     * is only a last-resort fallback (HCLK is never 0 after clock init). */
-    cyc_per_us = HAL_RCC_GetHCLKFreq() / 1000000u;
+    /* the CYCCNT divisor: c_k (SYSCLK >> D1CPRE) straight from the
+     * registers, cached once — clocks do not change at runtime here, and
+     * no HAL/CMSIS variable can poison it afterwards (see the block
+     * comment above for the 2.00x-wall story). */
+    cyc_per_us = (HAL_RCC_GetSysClockFreq() >> d1cpre_shift()) / 1000000u;
     if (cyc_per_us == 0u) {
-        cyc_per_us = SystemCoreClock / 1000000u;
+        cyc_per_us = 1u;                   /* degenerate decode: never /0 */
     }
 
     /* the answer destination BEFORE any SET_NET (the bench default) */

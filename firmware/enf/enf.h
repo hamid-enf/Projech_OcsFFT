@@ -211,7 +211,10 @@ typedef struct {
     /* command plane */
     ENF_CTLParser parser;
 
-    /* response cache: same (CMD,SEQ) re-sends, never re-executes */
+    /* response cache: same (CMD,SEQ) re-sends, never re-executes.
+     * R244a: the cache lives for ONE session epoch — a START or STOP that
+     * actually executes CLEARS it (the boundary command's own response is
+     * cached after the clear, so its retries stay idempotent). */
     uint8_t  cache_valid;
     uint8_t  cache_cmd, cache_seq;
     uint16_t cache_len;

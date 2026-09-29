@@ -778,6 +778,10 @@ class Device:
             self._overflow_evented = False
             self.t0_us = self.now_us()
             self._last_stats_us = self.t0_us
+            # R244a: a session START clears the response cache — a NEW
+            # epoch begins. (The caller then caches THIS response, so
+            # START retries stay idempotent; everything older is gone.)
+            self.cache = None
             return ST_OK, bytes([self.sid])
         if cmd == CMD_STOP:
             if not self.streaming:
@@ -786,6 +790,8 @@ class Device:
             self._flush_tail()           # R243k: exact finals (held → wire)
             self.streaming = False
             self._eos_pending = True     # emitted after the response (_post_respond)
+            # R244a: a session STOP clears the cache too (same epoch law)
+            self.cache = None
             return ST_OK, self._stats_body()
         if cmd == CMD_SET_TRIGGER:
             if self.streaming:
@@ -1277,6 +1283,48 @@ def selftest():
     check("session: 3 END_OF_SESSION, each on its session SID",
           len(eos) == 3 and [x[5] for x in eos] == [1, 2, 3])
 
+    # ---- 12b. R244a: session boundaries clear the response cache ----------
+    # The bench-rerun hazard, pinned as behaviour: a run that dies mid-
+    # session must never poison the next run through a stale cached answer.
+    sent.clear()
+    d9 = Device(send=sent.append, now_us=lambda: 0)
+    d9.ctl_feed(setcfg_frame)
+    d9.ctl_feed(ctl_frame(CMD_PING, 0x77))      # primes (PING,0x77)
+    d9.ctl_feed(ctl_frame(CMD_STOP, 0x00))      # primes the idle-STOP answer
+    n_ping = d9.exec_count[CMD_PING]
+    n_stop = d9.exec_count[CMD_STOP]
+    d9.ctl_feed(ctl_frame(CMD_START, 0x05))     # sid 1 — a new epoch
+    check("epoch: START executed (sid 1, streaming)",
+          d9.streaming and d9.sid == 1)
+    d9.produced, d9.sent, d9.dropped, d9.pack_pos = 1000, 1000, 0, 1000
+    sent.clear()
+    # the next run's blind STOP (the SAME seq as the primed idle answer!)
+    # must EXECUTE and kill the live session — never replay the cache
+    d9.ctl_feed(ctl_frame(CMD_STOP, 0x00))
+    sp9 = StreamParser()
+    for x in sent:
+        sp9.feed(x)
+    check("epoch: the blind STOP after a START executes (kills a leftover)",
+          (not d9.streaming) and sp9.end_of_session == (1, 1000, 1000) and
+          d9.exec_count[CMD_STOP] == n_stop + 1)
+    # a pre-epoch answer must be gone: (PING,0x77) re-executes
+    d9.ctl_feed(ctl_frame(CMD_PING, 0x77))
+    check("epoch: a pre-epoch (PING,0x77) re-executes after the boundary",
+          d9.exec_count[CMD_PING] == n_ping + 1)
+    # and the next START (the SAME seq as before!) must EXECUTE — sid advances
+    sent.clear()
+    d9.ctl_feed(ctl_frame(CMD_START, 0x05))
+    starts = [x for x in sent if len(x) > 15 and x[15] == 0x91]
+    check("epoch: START re-executes after the boundary — sid advances",
+          d9.streaming and bool(starts) and starts[0][18] == 2)
+    # retry-safety INSIDE the epoch is untouched: same STOP twice → one exec
+    d9.ctl_feed(ctl_frame(CMD_STOP, 0x06))
+    n_stop = d9.exec_count[CMD_STOP]
+    sent.clear()
+    d9.ctl_feed(ctl_frame(CMD_STOP, 0x06))
+    check("epoch: retries within the epoch still hit the cache (no re-exec)",
+          d9.exec_count[CMD_STOP] == n_stop and len(sent) == 1)
+
     # ---- 13. the six modes over the stream builder + MTU law ----------------
     for mode, k, res in [(TM_RAW, 1, 16), (TM_RAW, 1, 8), (TM_MINMAX, 4, 16),
                          (TM_AVG, 2, 16), (TM_SKIP, 5, 16), (TM_RMS, 2, 16),
@@ -1658,6 +1706,7 @@ def serve(dest_ip, dest_port, serial_port_tcp):
 def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     try:
         import serial  # pyserial — optional, bench mode only
+        import random  # per-run command SEQs (cache-collision safety)
     except ImportError:
         print("bench mode needs pyserial for the command plane:")
         print("    pip install pyserial")
@@ -1730,17 +1779,58 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
 
     # A previous bench run may have died mid-session (Ctrl-C never sent
     # STOP) and left the device streaming. STOP is blind-capable by law
-    # (HW_PROTOCOLS §1): send it unconditionally so every bench starts
-    # from an idle device, then start with a clean parser.
-    ser.write(ctl_frame(CMD_STOP, 0x00))
-    time.sleep(0.3)
-    drain_udp()
+    # (HW_PROTOCOLS §1) — but the 2026-09-29 run taught us not to TRUST a
+    # blind stop: a stale cached answer (or anything else) could neuter it,
+    # and a leftover session silently invalidates every later number (that
+    # run received 550,798 samples 0.53 s after a START that could not
+    # have produced them). So: a FRESH random seq every run, and we VERIFY
+    # the device actually went idle before trusting anything.
+    base = random.randrange(256)
+
+    def sq(i):
+        return (base + i) & 0xFF
+
+    leftover_killed = False
+    blind_r = None
+    for blind_try in range(3):
+        blind_seq = (base + 0x40 + 0x17 * blind_try) & 0xFF
+        send_cmd(CMD_STOP, blind_seq)
+        blind_r = wait_response(CMD_STOP | 0x80, blind_seq, tries=3,
+                                delay=0.1, resend_cmd=CMD_STOP)
+        time.sleep(0.35)      # the held-tail flush may land here
+        drain_udp()
+        if state["parser"].data_dgrams > 0:
+            leftover_killed = True      # the data plane was ALIVE at stop time
+        # idle verification: a further quiet window must stay data-free
+        n0 = state["parser"].data_dgrams
+        time.sleep(0.35)
+        drain_udp()
+        if state["parser"].data_dgrams == n0:
+            break                       # idle — the bench may proceed
+        print("    !! the device is STILL streaming after the blind STOP"
+              " (try %d) — retrying with a fresh seq" % (blind_try + 1))
+    else:
+        print("\nBENCH ABORT: the blind STOP cannot idle the device — a"
+              " leftover session survived three stops. Power-cycle the"
+              " board, then re-run.")
+        ser.close()
+        return 1
+    if blind_r is not None and blind_r[2] == ST_OK:
+        pr, st, dr = struct.unpack("<III", blind_r[3][:12])
+        if leftover_killed:
+            print("    [leftover] the blind STOP killed a LIVE session —"
+                  " produced=%d sent=%d dropped=%d. A previous run died"
+                  " without STOP; its stream was live until now."
+                  % (pr, st, dr))
+        else:
+            print("    [idle] device was idle (last session finals:"
+                  " produced=%d sent=%d dropped=%d)" % (pr, st, dr))
     state["dgrams"].clear()
     state["parser"] = StreamParser()
 
     # 1. PING (both planes in one round trip)
-    send_cmd(CMD_PING, 0x01)
-    r = wait_response(CMD_PING | 0x80, 0x01)
+    send_cmd(CMD_PING, sq(1))
+    r = wait_response(CMD_PING | 0x80, sq(1))
     ok = r is not None and r[2] == ST_OK
     detail = ""
     uptime1 = None
@@ -1770,8 +1860,8 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
         return 1
 
     # 2. GET_INFO
-    send_cmd(CMD_GET_INFO, 0x02)
-    r = wait_response(CMD_GET_INFO | 0x80, 0x02)
+    send_cmd(CMD_GET_INFO, sq(2))
+    r = wait_response(CMD_GET_INFO | 0x80, sq(2))
     ok = r is not None and r[2] == ST_OK
     detail = ""
     if ok:
@@ -1784,8 +1874,8 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     step("GET_INFO descriptor", ok, detail)
 
     # 3. GET_CONFIG (defaults) + parity
-    send_cmd(CMD_GET_CONFIG, 0x03)
-    r = wait_response(CMD_GET_CONFIG | 0x80, 0x03)
+    send_cmd(CMD_GET_CONFIG, sq(3))
+    r = wait_response(CMD_GET_CONFIG | 0x80, sq(3))
     ok = r is not None and r[2] == ST_OK and len(r[3]) >= 2
     if ok:
         ck = int.from_bytes(r[3][:2], "little")
@@ -1796,56 +1886,88 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     cfg_payload = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
                    tlv(TAG_RATE, struct.pack("<I", rate)) +
                    tlv(TAG_MODE, b"\x00") + tlv(TAG_TRANSFER, b"\x00"))
-    send_cmd(CMD_SET_ACQ_CONFIG, 0x04, cfg_payload)
-    r = wait_response(CMD_SET_ACQ_CONFIG | 0x80, 0x04)
+    send_cmd(CMD_SET_ACQ_CONFIG, sq(4), cfg_payload)
+    r = wait_response(CMD_SET_ACQ_CONFIG | 0x80, sq(4))
     ok = r is not None and r[2] == ST_OK
     if ok:
         ck = int.from_bytes(r[3][:2], "little")
         ok = crc16(r[3][2:]) == ck
         echo = r[3]
-    step("SET_ACQ_CONFIG + echo parity", ok)
+        # VALUE check, not just parity: a stale cached echo (same SEQ from a
+        # previous run) passes any checksum while the device silently keeps
+        # a DIFFERENT config — the rate is the over-production vector, the
+        # resolution breaks the sample counting. Verify both.
+        vals = dict(parse_tlvs(r[3][2:]))
+        got_rate = (int.from_bytes(vals[TAG_RATE], "little")
+                    if TAG_RATE in vals else None)
+        got_res = vals.get(TAG_RESOLUTION, b"\x00")[0]
+        if got_rate != rate:
+            ok = False
+            print("    !! the echo reports rate=%s, not the requested %d —"
+                  " a STALE cached answer is suspected" % (got_rate, rate))
+        elif got_res != 0x10:
+            ok = False
+            print("    !! the echo reports resolution=%d bits, not 16 —"
+                  " a STALE cached answer is suspected" % got_res)
+    step("SET_ACQ_CONFIG + echo parity + echo VALUES", ok)
     if not ok:
         print("\nBENCH ABORT: no valid config — later steps are meaningless.")
         ser.close()
         return 1
 
     # 5. START + stream validation
-    send_cmd(CMD_START, 0x05)
-    r = wait_response(CMD_START | 0x80, 0x05)
+    send_cmd(CMD_START, sq(5))
+    r = wait_response(CMD_START | 0x80, sq(5))
     sid = r[3][0] if r and r[2] == ST_OK else 0
     step("START → sid %d" % sid, r is not None and r[2] == ST_OK and sid >= 1)
 
     t_start = time.time()
     next_prog = t_start + 0.5
     last_live = 0
+    last_prog_t = t_start
     while time.time() - t_start < duration_s:
         drain_udp()
         time.sleep(0.01)
         if time.time() >= next_prog:
             live = sum(state["parser"].samples.get(sid, {}).values())
-            print("    ... t=%.2fs: %d samples so far (+%d)"
-                  % (time.time() - t_start, live, live - last_live))
+            dt = max(time.time() - last_prog_t, 1e-6)
+            print("    ... t=%.2fs: %d samples (+%d, ~%.0fk S/s vs %dk configured)"
+                  % (time.time() - t_start, live, live - last_live,
+                     (live - last_live) / dt / 1000.0, rate // 1000))
             last_live = live
+            last_prog_t = time.time()
             next_prog += 0.5
     p = state["parser"]
     n_samp = sum(p.samples.get(sid, {}).values())
     expect = int(duration_s * rate)
-    ok = p.dseq_gaps == 0 and n_samp >= expect * 0.9
+    # TWO-SIDED window (R244): under-delivery fails (wire/budget), but
+    # OVER-delivery fails too — a session producing ~2x the configured rate
+    # is a fast µs clock, and a window counting a leftover stream is a
+    # poisoned bench. The 2026-09-29 run received 2.93x expected and the
+    # old one-sided >=90% check PASSED it.
+    ok = (p.dseq_gaps == 0 and n_samp >= expect * 0.80
+          and n_samp <= expect * 1.15)
     detail = ""
     if not ok:
         dg_rx = p.data_dgrams
-        detail = ("got %.1f%% of expected; %d data datagrams received"
-                  % (100.0 * n_samp / max(expect, 1), dg_rx))
-        if n_samp < expect * 0.6:
-            eff_mbps = dg_rx * 1518 * 8 / max(duration_s, 1) / 1e6
-            detail += (" — THROUGHPUT-limited: ~%.0f datagram/s = ~%.1f Mbps"
-                       " effective: this is a 10 Mbps link (100 Mbps would"
-                       " carry ~10x more). Fix the link (ncpa.cpl speed /"
-                       " cable), or bench the rate the link fits:"
-                       "  --rate 200000"
-                       % (dg_rx / max(duration_s, 1), eff_mbps))
-    step("STREAM %ds @%d Hz RAW (received %d samples, dseq gaps %d)"
-         % (duration_s, rate, n_samp, p.dseq_gaps), ok, detail)
+        if n_samp > expect * 1.15:
+            detail = ("got %.2fx of expected — OVER-delivery: a fast µs"
+                      " clock (see the probes below; expect ~1.00x) or a"
+                      " leftover session (see the blind-stop report above)"
+                      % (n_samp / max(expect, 1)))
+        else:
+            detail = ("got %.1f%% of expected; %d data datagrams received"
+                      % (100.0 * n_samp / max(expect, 1), dg_rx))
+            if n_samp < expect * 0.6:
+                eff_mbps = dg_rx * 1518 * 8 / max(duration_s, 1) / 1e6
+                detail += (" — THROUGHPUT-limited: ~%.0f datagram/s = ~%.1f Mbps"
+                           " effective: this is a 10 Mbps link (100 Mbps would"
+                           " carry ~10x more). Fix the link (ncpa.cpl speed /"
+                           " cable), or bench the rate the link fits:"
+                           "  --rate 200000"
+                           % (dg_rx / max(duration_s, 1), eff_mbps))
+    step("STREAM %ds @%d Hz RAW (received %d of expected %d, dseq gaps %d)"
+         % (duration_s, rate, n_samp, expect, p.dseq_gaps), ok, detail)
     if p.data_dgrams:
         print("    delivery shape: %d data datagrams, ~%d samples each"
               % (p.data_dgrams, n_samp // max(p.data_dgrams, 1)))
@@ -1880,8 +2002,8 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
 
     # 6. STOP + reconcile (retry the STOP: cache-safe; the device may still
     #    be draining its send backlog when the first response is lost)
-    send_cmd(CMD_STOP, 0x06)
-    r = wait_response(CMD_STOP | 0x80, 0x06, tries=8, delay=0.5,
+    send_cmd(CMD_STOP, sq(6))
+    r = wait_response(CMD_STOP | 0x80, sq(6), tries=8, delay=0.5,
                       resend_cmd=CMD_STOP)
     t_stop = time.time()
     time.sleep(0.2)
@@ -1901,18 +2023,18 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     step("STOP + END_OF_SESSION reconcile", ok, detail)
 
     # 7. parity after the session (config law: never diverges)
-    send_cmd(CMD_GET_CONFIG, 0x07)
-    r = wait_response(CMD_GET_CONFIG | 0x80, 0x07, tries=5, delay=0.3,
+    send_cmd(CMD_GET_CONFIG, sq(7))
+    r = wait_response(CMD_GET_CONFIG | 0x80, sq(7), tries=5, delay=0.3,
                       resend_cmd=CMD_GET_CONFIG)
     ok = r is not None and r[3] == echo
     step("GET_CONFIG after session — byte-identical echo", ok)
 
     # 8. response-cache proof: same SEQ twice → identical answer, no re-exec
-    send_cmd(CMD_PING, 0x08)
-    r1 = wait_response(CMD_PING | 0x80, 0x08, tries=5, delay=0.3,
+    send_cmd(CMD_PING, sq(8))
+    r1 = wait_response(CMD_PING | 0x80, sq(8), tries=5, delay=0.3,
                        resend_cmd=CMD_PING)
-    send_cmd(CMD_PING, 0x08)
-    r2 = wait_response(CMD_PING | 0x80, 0x08, tries=5, delay=0.3,
+    send_cmd(CMD_PING, sq(8))
+    r2 = wait_response(CMD_PING | 0x80, sq(8), tries=5, delay=0.3,
                        resend_cmd=CMD_PING)
     step("response cache (same SEQ → same answer)", r1 is not None and r2 is not None
          and r1[3] == r2[3])
@@ -1924,8 +2046,8 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     #    clock (the -p0b bench finding — promoted to a hard check once it
     #    reads 1.00 on a fixed build).
     if uptime1 is not None:
-        send_cmd(CMD_PING, 0x09)
-        r = wait_response(CMD_PING | 0x80, 0x09, tries=5, delay=0.3,
+        send_cmd(CMD_PING, sq(9))
+        r = wait_response(CMD_PING | 0x80, sq(9), tries=5, delay=0.3,
                           resend_cmd=CMD_PING)
         if r is not None and r[2] == ST_OK:
             uptime2 = int.from_bytes(r[3][:4], "little")
@@ -1933,6 +2055,9 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
             d_wall = time.time() - t_ping1
             line = ("    µs-clock probe (PING): device Δ %.2f s vs wall Δ"
                     " %.2f s -> %.2fx wall" % (d_dev, d_wall, d_dev / d_wall))
+            if d_dev <= 0:
+                line += ("  !! non-monotonic uptime — a STALE cached answer"
+                         " mixed in; the ratio is unreliable")
             if eos_produced is not None and rate:
                 line += (" | session: %.2f s device vs %.2f s wall"
                          % (eos_produced / float(rate), t_stop - t_start))

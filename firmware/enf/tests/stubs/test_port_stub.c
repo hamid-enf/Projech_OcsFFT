@@ -98,6 +98,12 @@ static void reset_stubs(void)
     stub_tick = 0;
     stub_gpio_writes = 0;
     memset(stub_tick_at_write, 0, sizeof(stub_tick_at_write));
+    /* the measured board topology: c_k 480 (SYSCLK 480, D1CPRE /1),
+     * bus HCLK 240 — the variable carries the BUS value */
+    stub_rcc.D1CFGR = 0x0u;
+    stub_sysclk_freq = 480000000u;
+    stub_hclk_freq = 240000000u;
+    SystemCoreClock = 240000000u;
 }
 
 /* simulate DMA writes into the circular buffer and advance the counter */
@@ -246,20 +252,50 @@ int main(void)
         }
     }
 
-    /* == 5. the µs clock ================================================== */
+    /* == 5. the µs clock ==================================================
+     * The 2026-09-29 bench finding, pinned: DWT CYCCNT counts c_k
+     * (SYSCLK >> D1CPRE), while SystemCoreClock / HAL_RCC_GetHCLKFreq()
+     * carried the BUS clock (c_k >> HPRE) — dividing by the bus value ran
+     * the µs clock at EXACTLY 2.00x wall. The defaults model the real
+     * board: SYSCLK 480, D1CPRE /1 (c_k = 480), bus/variable 240. */
     reset_stubs();
     netif_list = &stub_netif;
     ENF_STM32_Init();
-    SystemCoreClock = 480000000u;              /* 480 cycles per µs */
     {
         uint64_t t0, t1, t2;
         t0 = port->now_us(NULL);
-        stub_dwt.CYCCNT += 480u;               /* +1 µs */
+        stub_dwt.CYCCNT += 480u;               /* +1 µs of c_k */
         t1 = port->now_us(NULL);
-        stub_dwt.CYCCNT += 960u;               /* +2 µs */
+        stub_dwt.CYCCNT += 960u;               /* +2 µs of c_k */
         t2 = port->now_us(NULL);
-        check("now_us: 480 cycles == 1 µs at 480 MHz",
+        check("now_us: 480 cycles == 1 µs at c_k 480 (bus 240 must not halve it)",
               (t1 - t0) == 1u && (t2 - t1) == 2u);
+    }
+    {
+        /* the divisor ignores the variables entirely — poison them */
+        uint64_t t0, t1;
+        SystemCoreClock = 123456789u;          /* garbage */
+        stub_hclk_freq = 987654321u;           /* garbage */
+        t0 = port->now_us(NULL);
+        stub_dwt.CYCCNT += 480u;
+        t1 = port->now_us(NULL);
+        check("now_us: immune to SystemCoreClock/HCLK variable poisoning",
+              (t1 - t0) == 1u);
+    }
+    {
+        /* D1CPRE actually dividing: D1CPRE=4 → /2 → c_k = 240 */
+        uint64_t t0, t1;
+        stub_rcc.D1CFGR = 0x4u;
+        stub_sysclk_freq = 480000000u;
+        netif_list = &stub_netif;
+        ENF_STM32_Init();                      /* re-cache the divisor */
+        t0 = port->now_us(NULL);
+        stub_dwt.CYCCNT += 240u;               /* +1 µs at c_k 240 */
+        t1 = port->now_us(NULL);
+        check("now_us: D1CPRE /2 honoured (240 cycles == 1 µs)",
+              (t1 - t0) == 1u);
+        stub_rcc.D1CFGR = 0x0u;
+        ENF_STM32_Init();                      /* restore the 480 divisor */
     }
     {
         uint64_t t0, t1;
@@ -269,26 +305,6 @@ int main(void)
         t1 = port->now_us(NULL);
         check("now_us: u32 wrap-safe (512 cycles == 1 µs)",
               (t1 - t0) == 1u);
-    }
-    {
-        /* the 2026-09-29 -p0b bench finding: a STALE SystemCoreClock
-         * (HCLK truth 240 MHz, the CMSIS variable still 480 MHz) must
-         * not distort the µs clock — the divisor follows the RCC truth. */
-        uint64_t t0, t1;
-        stub_hclk_freq = 240000000u;           /* HCLK truth: 240 MHz */
-        SystemCoreClock = 480000000u;          /* stale on purpose */
-        netif_list = &stub_netif;
-        ENF_STM32_Init();                      /* re-cache the divisor */
-        t0 = port->now_us(NULL);
-        stub_dwt.CYCCNT += 240u;               /* +1 µs at 240 MHz */
-        t1 = port->now_us(NULL);
-        check("now_us: divisor follows HCLK, not a stale SystemCoreClock",
-              (t1 - t0) == 1u);
-        stub_dwt.CYCCNT += 480u;               /* stale would read this as 1 µs */
-        t0 = t1;
-        t1 = port->now_us(NULL);
-        check("now_us: 480 cycles == 2 µs at a 240 MHz HCLK",
-              (t1 - t0) == 2u);
     }
 
     /* == 6. the PHY reset sequence (the R243b board law, T2_TestLwIP) === */

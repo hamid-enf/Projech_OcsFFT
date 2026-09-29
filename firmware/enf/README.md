@@ -109,10 +109,12 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 
 ## Testing
 
-- Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **85/85**.
+- Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **90/90**.
   (R243j/k pin the per-poll send budget 2048 + the 700-byte datagram emit
   threshold with hold/flush — the accounting invariant
-  produced = sent + dropped + held holds at every step.)
+  produced = sent + dropped + held holds at every step. R244a pins the
+  cache-epoch contract: a blind STOP after a START executes; a START
+  after a boundary re-executes.)
 - Adapter stub tests (same run.sh): `enf_stm32_port.c` is compiled AND
   behaviour-tested on the host against the fake HAL/lwIP headers in
   `tests/stubs/` — **38/38**. This is the R243a lesson made law: the
@@ -121,11 +123,17 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   the UDP send path (incl. the dual-stack-safe IP_ADDR4 build and the
   default destination BEFORE any SET_NET), the DMA-counter ring wrap and
   the DWT µs clock are all pinned on the PC — probe-FAIL verified by
-  reintroducing the very bug. The 2026-09-29 bench added two more: the
-  CYCCNT divisor must follow `HAL_RCC_GetHCLKFreq()` (the RCC register
-  truth), NOT a stale `SystemCoreClock` variable — a stale one ran the
-  µs clock ~1.9× wall and with it the P0 sample production.
-- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **109/109**.
+  reintroducing the very bug. The 2026-09-29 bench added the clock trap
+  of the epoch: **CYCCNT counts c_k (SYSCLK >> D1CPRE)**, while
+  `SystemCoreClock` / `HAL_RCC_GetHCLKFreq()` on the H7 carry the BUS
+  clock (c_k >> HPRE — 240 MHz in the standard 480 MHz config; the H7
+  HAL's GetHCLKFreq literally returns SystemD2Clock). Dividing by the
+  bus value ran the µs clock at exactly 2.00× wall — the divisor is now
+  decoded once from the registers (`HAL_RCC_GetSysClockFreq() >> D1CPRE`)
+  and the stub tests model the real board topology (SYSCLK 480 / D1CPRE
+  /1 / bus 240), so both the original bug and the first wrong fix fail
+  them.
+- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **114/114**.
   (R243j pins the per-poll send budget — 2048 samples/poll, excess
   generated-and-dropped — in both the twin and `ENF_POLL_BATCH_MAX`.)
 - Golden sync: `python3 tools/mirrors/mirror_hw_proto.py vectors --check`
