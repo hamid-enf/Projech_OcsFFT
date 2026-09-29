@@ -365,11 +365,14 @@ def check_no_archives():
     bad = {".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".iso"}
     # R242c: ENF delivers firmware templates as root-level archives
     # (projeh_ocs_fft_vX.Y.rar) — his upload mechanism, kept verbatim as
-    # the source-of-truth record. ONLY that exact root-level delivery
-    # pattern is allowed; archives anywhere else still fail (and the
-    # extracted template tree under firmware/ is gitignored, never
-    # committed).
-    delivery = re.compile(r"^projeh_ocs_fft.*\.(rar|zip|7z)$", re.IGNORECASE)
+    # the source-of-truth record. R243b: helper.rar is the same
+    # mechanism — his WORKING T2_TestLwIP Ethernet exercise, the
+    # bring-up reference for the whole R243b PHY round. ONLY these exact
+    # root-level delivery patterns are allowed; archives anywhere else
+    # still fail (and the extracted template tree under firmware/ is
+    # gitignored, never committed).
+    delivery = re.compile(r"^(projeh_ocs_fft.*|helper)\.(rar|zip|7z)$",
+                          re.IGNORECASE)
     for base, _dirs, files in os.walk(ROOT):
         if ".git" in base:
             continue
