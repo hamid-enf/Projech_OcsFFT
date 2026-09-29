@@ -245,6 +245,27 @@ working project does:
    USER CODE block, and no CubeMX setting exposes it) — if Cube ever
    regenerates `lwipopts.h`, re-apply the value; the sizes block rides
    in `USER CODE 1` and survives regen.
+7. **THE D2 MPU REGION IS STRONGLY-ORDERED — THE ROOT CAUSE OF THE
+   HANG (R243g, caught by the fault printers).** The template's
+   generated `MPU_Config` region 2 (D2 SRAM 0x30000000, 512 KB) is
+   **TEX Level 0 + Not-Shareable + Not-Cacheable + Not-Bufferable =
+   Strongly-Ordered memory** — device-class memory where EVERY
+   unaligned access is architecturally forbidden. lwIP parses headers
+   with naturally unaligned word reads (e.g. the IP source address at
+   payload+14+12 ≡ 2 mod 4) → the FIRST frame processed by
+   `MX_LWIP_Process()` raises **UFSR.UNALIGNED → HardFault (FORCED)**,
+   silently (the stock handlers are `while(1)` with no print, SysTick
+   dies with everything). Instrumented evidence on the bench:
+   `CFSR=01000000 HFSR=40000000` seconds after loop entry. The working
+   project's region (same address range) is **TEX Level 1 + Shareable =
+   Normal non-cacheable** — unaligned allowed, never faults. **The fix
+   is one CubeMX setting** (CORTEX_M7 → Region 2: Type Ext Field =
+   Level 1, Is Shareable = Yes; keep non-cacheable/non-bufferable).
+   This closes the whole bench saga: run-1's "alive forever" was simply
+   no frame ever being parsed; every freeze after `MX_LWIP_Process` was
+   added was this fault. (My own adapter-README checklist already named
+   "TEX level 1" from the working-project study — the verify step was
+   skipped; the lesson is recorded.)
 
 Also verified matching (no action): RMII pin set identical to §1,
 PHY address **0** (the working project reads it at 0), ETH IRQ on,

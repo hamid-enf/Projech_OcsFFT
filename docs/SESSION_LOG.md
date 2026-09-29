@@ -3765,6 +3765,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.383 — 2026-09-29 — "R243g: CAUGHT IT — Strongly-Ordered D2 MPU region; every freeze explained"
+
+**The fault printers' first catch:** `!!! HARDFAULT !!! CFSR=01000000 HFSR=40000000` seconds after loop entry. Decode: HFSR FORCED + UFSR bit 8 (CFSR bit 24) = **UNALIGNED usage fault**.
+
+**The root cause (proven from both .ioc files + both generated MPU_Configs):** the template's D2 SRAM MPU region (0x30000000, 512 KB) is TEX Level 0 + Not-Shareable + C0 + B0 = **Strongly-Ordered** — device-class memory where unaligned accesses are architecturally forbidden. lwIP's header parsing is full of natural unaligned word reads (IP src at payload+14+12 ≡ 2 mod 4) → the FIRST frame through `MX_LWIP_Process()` faults, silently (stock handlers are print-free `while(1)`). The working T2_TestLwIP's same-address region is **TEX Level 1 + Shareable = Normal non-cacheable** — unaligned allowed, never faults. The .ioc diff explains it: the template's Region-2 parameter list simply omits TypeExtField/IsShareable (CubeMX defaults: Level 0 / off); the working project sets them explicitly.
+
+**This closes the whole saga consistently:** run-1's endless `alive` = no frame ever parsed (no MX_LWIP_Process); every freeze after adding it = this fault; the heap collision (R243c) was real but secondary (it would have corrupted memory later). My own adapter-README checklist had named "TEX level 1" from the working-project study — the verify-against-template step was skipped; lesson recorded (a checklist item marked "verify" is not done until compared).
+
+**The fix (issued): one CubeMX setting** — CORTEX_M7 → Region 2: Type Ext Field Level 0 → **Level 1**, Is Shareable → **Yes** (non-cacheable/non-bufferable stay). Regenerate (USER CODE survives), Clean, Build, flash. Expected: no fault, `alive` forever, ping 192.168.137.2 green, then the bench card.
+
+**Next session should**
+1. ENF: the MPU setting → verify no-fault + alive + ping → then the R243 bench card ( MANUAL_TESTS).
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.382 — 2026-09-29 — "R243f: the HAL sources read; my own ladder bug confessed; ladder v3 = fault printers"
 
 **Ladder v2's verdict:** heap 30006000 OK, pool clean, MEM_SIZE=16384 applied, all init instant — and the freeze now sits before even ONE counted frame. **And I found a bug in MY OWN LADDER (v2):** `void *p;` was uninitialized, and the now-read HAL source shows `HAL_ETH_ReadData` does NOT touch `*pAppBuff` when no packet is ready — so with zero frames the ladder fed a garbage pointer to `netif->input`. The v2 freeze may be entirely mine. (The stock `ethernetif_input` is safe: its `p = NULL` is initialized.)

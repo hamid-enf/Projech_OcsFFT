@@ -81,11 +81,16 @@ the constants live in the adapter, proven values, do not shorten them.
 
 **Memory/coherence checklist** (the working project's recipe; verify
 once in Cube/`*.ld` — no action if the template already has it):
-- MPU: one region covering D2 SRAM `0x30000000`, 512 KB, TEX level 1,
-  **non-cacheable, shareable** — the ETH DMA descriptors
+- MPU: one region covering D2 SRAM `0x30000000`, 512 KB, **TEX level
+  1** + shareable + non-cacheable — the ETH DMA descriptors
   (`.RxDecripSection`/`.TxDecripSection`), the RX pool
   (`.Rx_PoolSection`) and the lwIP heap all live there, so D-cache can
-  stay ON safely.
+  stay ON safely. **CRITICAL (R243g): TEX level 0 + not-shareable =
+  Strongly-Ordered — unaligned accesses fault, and lwIP's header
+  parsing is full of them; the first frame raises UNALIGNED →
+  HardFault, silently. The template shipped exactly that. Verify in
+  CubeMX: CORTEX_M7 → the D2 region → Type Ext Field = Level 1,
+  Is Shareable = Yes.**
 - `lwipopts.h`: `LWIP_RAM_HEAP_POINTER` inside that region — **the
   template's default `0x30004000` COLLIDES with the RX pool** (12 ×
   ~1552 B ending ~`0x300049C0`): silent hang in `MX_LWIP_Process()` on
