@@ -6,8 +6,15 @@
  * his handles in here; the library never sees them.
  *
  * Bring-up (all called from main.c USER CODE blocks — see README.md):
- *   ENF_STM32_Init(&gnetif);          after MX_LWIP_Init()
+ *   ENF_STM32_Init();                 after MX_LWIP_Init()
  *   port = ENF_STM32_Port();          the ENF_Port for ENF_Init
+ *
+ * The adapter never references Cube-generated globals (no gnetif — that
+ * symbol is not declared in any header): the netif is found through lwIP's
+ * own registry (netif_default / netif_list). The whole file is ALSO
+ * type-checked on the host against the fake headers in tests/stubs/
+ * (tests/run.sh, test_port_stub) — the R243a lesson: a board-only file
+ * still gets compiled before it reaches the board.
  */
 
 #ifndef ENF_STM32_PORT_H

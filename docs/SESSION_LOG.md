@@ -3765,6 +3765,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.375 — 2026-09-29 — "R243a: the ARM build caught what the host didn't"
+
+**ENF's build (the first board integration):** `error: 'gnetif' undeclared` in `enf_stm32_port.c:142` — my adapter had referenced Cube's `gnetif` global, which lives inside Cube's `.c` files and is declared in NO header. Exactly the class of error the host battery could not see: the adapter was never compiled before the board.
+
+**The fix (no Cube symbol referenced at all):** the netif is found through lwIP's OWN registry — `netif_default`, else the first on `netif_list` — with a lazy retry on the first stream send if lwIP wasn't up yet when `ENF_STM32_Init` ran (order-independent now). The UDP destination is built with `IP_ADDR4()` and the netif address with `ip4_addr_t` locals — portable across IPv4-only AND dual-stack lwIP builds (the stub headers model the stricter dual-stack shapes).
+
+**The harness (the round's real deliverable):** `tests/stubs/` — fake HAL/CMSIS/lwIP 2.1 headers with real signatures — and `tests/stubs/test_port_stub.c` (**26/26**), wired into `tests/run.sh`: the adapter is now compiled AND behaviour-tested on the host before it reaches the board (netif discovery, lazy address, the send path incl. failure modes, the DMA-counter ring wrap across the 512-byte boundary, the DWT µs clock incl. the u32 wrap). Static check #95 amended: `tests/stubs/` is exempt (fake headers by construction); the portable library is still scanned in full.
+
+**The harness paid for itself immediately:** it caught a REAL adapter bug — `cur_dest_ip` was never initialized (0.0.0.0): every datagram BEFORE the first SET_NET (PING/GET_INFO answers, the config echo) would have gone nowhere. Now `192.168.137.1:50000` is the armed default at init. It also pinned the lazy UART arming (first poll arms the DMA) as INTENDED behaviour.
+
+**Probe-FAIL:** the `gnetif` bug was reintroduced on purpose — the host build fails at the exact spot; restored, 26/26 again.
+
+**Battery:** static **95/95** · twin **101/101** · host C **81/81** · port stubs **26/26** · goldens in sync.
+
+**Next session should**
+1. ENF: `git pull`, re-copy the `enf/` folder into the Cube project (only `enf_stm32_port.c/.h` changed), rebuild → then the R243 bench card.
+2. The machine run 2590/0 + MANUAL_TESTS rows 171-187 (still owed).
+
 ## Session 3.374 — 2026-09-29 — "P0: both protocols, pinned in Python before the chip"
 
 **ENF's directive:** «حالا در فاز اول ازت میخام پرتکل ارتباطی رو کاملا پیاده کنی برای تست هم اترنت هم سریال — دقت روش کار کن و قوانین هم یادت نره» — the full P0 round, mirror-first to the last byte.

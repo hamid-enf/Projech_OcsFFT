@@ -6824,6 +6824,11 @@ def check_enf_portability():
             path = os.path.join(base, name)
             if name.startswith("enf_stm32_port"):
                 continue                      # the ONE adapter, by law
+            if (os.sep + "stubs" + os.sep) in path:
+                continue   # tests/stubs/: FAKE headers the host adapter
+                           # test compiles against — no real HAL can hide
+                           # here because the portable library is still
+                           # scanned in full
             with open(path, encoding="utf-8", errors="replace") as f:
                 for lineno, line in enumerate(f, 1):
                     if banned.search(line):

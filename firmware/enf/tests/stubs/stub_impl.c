@@ -1,0 +1,147 @@
+/*
+ * stub_impl.c — the fake HAL/lwIP behaviours for the host adapter test.
+ * The globals below are the test's control panel: the test pokes them,
+ * calls the adapter through its port vtable, and asserts what the stubs
+ * observed. No real hardware — LAW-T.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "stm32h7xx_hal.h"
+#include "usart.h"
+#include "lwip.h"
+
+/* ---- CMSIS / HAL globals ------------------------------------------------- */
+
+CoreDebug_Type stub_coredebug;
+DWT_Type       stub_dwt;
+uint32_t       SystemCoreClock = 480000000u;
+
+/* ---- UART: record what HAL_UART_Receive_DMA armed ------------------------ */
+
+UART_HandleTypeDef huart1;
+static DMA_Stream_TypeDef dma_stream;
+static DMA_HandleTypeDef  dma_handle = { &dma_stream };
+
+uint8_t  *stub_uart_buf;          /* the DMA destination buffer */
+uint16_t  stub_uart_buf_size;
+int       stub_uart_armed;        /* HAL_UART_Receive_DMA call count */
+
+HAL_StatusTypeDef HAL_UART_Receive_DMA(UART_HandleTypeDef *huart,
+                                       uint8_t *pData, uint16_t Size)
+{
+    if (huart == NULL || pData == NULL || Size == 0) {
+        return HAL_ERROR;
+    }
+    huart->hdmarx = &dma_handle;
+    stub_uart_buf = pData;
+    stub_uart_buf_size = Size;
+    stub_uart_armed++;
+    dma_stream.NDTR = Size;       /* the counter starts full */
+    return HAL_OK;
+}
+
+/* ---- lwIP: capture what the adapter sent ---------------------------------- */
+
+const ip_addr_t ip_addr_any;
+
+struct netif *netif_list;
+struct netif *netif_default;
+struct netif  stub_netif;
+
+int        stub_netif_set_addr_calls;
+ip4_addr_t stub_netif_ip, stub_netif_nm, stub_netif_gw;
+
+int        stub_alloc_fail;       /* test: make pbuf_alloc fail */
+int        stub_send_result = ERR_OK;   /* test: make udp_sendto fail */
+
+uint16_t   stub_bind_port;
+int        stub_bind_calls;
+
+uint8_t    stub_sent_bytes[2048];
+uint16_t   stub_sent_len;
+ip4_addr_t stub_sent_ip;
+u8_t       stub_sent_ip_type;     /* must be IPADDR_TYPE_V4 (dual-stack law) */
+uint16_t   stub_sent_port;
+int        stub_send_calls;
+
+int ip4addr_aton(const char *cp, ip4_addr_t *addr)
+{
+    unsigned a, b, c, d;
+    if (cp == NULL || addr == NULL) {
+        return 0;
+    }
+    if (sscanf(cp, "%u.%u.%u.%u", &a, &b, &c, &d) != 4) {
+        return 0;
+    }
+    if (a > 255u || b > 255u || c > 255u || d > 255u) {
+        return 0;
+    }
+    IP4_ADDR(addr, a, b, c, d);   /* network order, like the real one */
+    return 1;
+}
+
+void netif_set_addr(struct netif *netif, const ip4_addr_t *ipaddr,
+                    const ip4_addr_t *netmask, const ip4_addr_t *gw)
+{
+    (void)netif;
+    stub_netif_set_addr_calls++;
+    stub_netif_ip = *ipaddr;
+    stub_netif_nm = *netmask;
+    stub_netif_gw = *gw;
+}
+
+struct pbuf *pbuf_alloc(pbuf_layer layer, u16_t length, pbuf_type type)
+{
+    struct pbuf *p;
+    (void)layer; (void)type;
+    if (stub_alloc_fail) {
+        return NULL;
+    }
+    p = (struct pbuf *)malloc(sizeof(struct pbuf) + length);
+    if (p == NULL) {
+        return NULL;
+    }
+    p->next = NULL;
+    p->payload = (uint8_t *)p + sizeof(struct pbuf);
+    p->len = length;
+    p->tot_len = length;
+    return p;
+}
+
+u8_t pbuf_free(struct pbuf *p)
+{
+    free(p);
+    return 1;
+}
+
+struct udp_pcb *udp_new(void)
+{
+    static struct udp_pcb pcb;    /* one socket — enough for the adapter */
+    return &pcb;
+}
+
+err_t udp_bind(struct udp_pcb *pcb, const ip_addr_t *ipaddr, u16_t port)
+{
+    (void)ipaddr;
+    pcb->local_port = port;
+    stub_bind_calls++;
+    stub_bind_port = port;
+    return ERR_OK;
+}
+
+err_t udp_sendto(struct udp_pcb *pcb, struct pbuf *p,
+                 const ip_addr_t *dst_ip, u16_t dst_port)
+{
+    (void)pcb;
+    stub_send_calls++;
+    if (p->len <= sizeof(stub_sent_bytes)) {
+        memcpy(stub_sent_bytes, p->payload, p->len);
+        stub_sent_len = p->len;
+    }
+    /* dual-stack strictness: the adapter MUST have built a V4 address */
+    stub_sent_ip_type = dst_ip->type;
+    stub_sent_ip = dst_ip->u_addr.ip4;
+    stub_sent_port = dst_port;
+    return (err_t)stub_send_result;
+}

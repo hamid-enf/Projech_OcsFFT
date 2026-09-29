@@ -20,14 +20,19 @@
 #include "enf_internal.h"
 #include "stm32h7xx_hal.h"
 #include "usart.h"               /* huart1 (Cube-generated) */
-#include "lwip.h"                /* gnetif (Cube-generated) */
+#include "lwip.h"                /* the Cube lwIP app header */
+#include "lwip/netif.h"          /* netif_default / netif_list / netif_set_addr */
 #include "lwip/udp.h"
 #include "lwip/pbuf.h"
 
-/* The bench default. Change here if the PC side lives on another subnet;
- * everything else (destination) is runtime via SET_NET. */
-#define ENF_STM32_DEVICE_IP   "192.168.137.2"
-#define ENF_STM32_DEVICE_MASK "255.255.255.0"
+/* The bench defaults. Change here if the PC side lives on another subnet;
+ * the destination is runtime via SET_NET but must have a sane default so
+ * PING/GET_INFO answers reach the PC BEFORE any SET_NET (the stub tests
+ * caught this: it used to be 0.0.0.0). */
+#define ENF_STM32_DEVICE_IP        "192.168.137.2"
+#define ENF_STM32_DEVICE_MASK      "255.255.255.0"
+#define ENF_STM32_DEFAULT_DEST_IP  "192.168.137.1"
+#define ENF_STM32_DEFAULT_DEST_PORT 50000u
 
 ENF_Device ENF_DeviceInstance;
 
@@ -57,11 +62,35 @@ static uint16_t port_uart_rx(void *ctx, uint8_t *out, uint16_t cap)
     return n;
 }
 
+/* ---- the device address: runtime, never a Cube edit --------------------- */
+
+/* The netif is found through lwIP's OWN registry (netif_default, else the
+ * first on netif_list) — never through a Cube-generated symbol such as
+ * gnetif (that global lives inside Cube's .c files and is not declared in
+ * any header; referencing it was the R243a build break). If lwIP is not up
+ * yet when ENF_STM32_Init runs, the address is applied lazily on the first
+ * stream send. */
+static int addr_pending;
+
+static void apply_device_addr(void)
+{
+    struct netif *nf = (netif_default != NULL) ? netif_default : netif_list;
+    if (nf != NULL) {
+        ip4_addr_t ip, nm, gw;
+        if (ip4addr_aton(ENF_STM32_DEVICE_IP, &ip) &&
+            ip4addr_aton(ENF_STM32_DEVICE_MASK, &nm)) {
+            ip4_addr_set_zero(&gw);
+            netif_set_addr(nf, &ip, &nm, &gw);
+        }
+        addr_pending = 0;
+    }
+}
+
 /* ---- UDP: send-only socket ---------------------------------------------- */
 
 static struct udp_pcb *tx_pcb;
-static uint32_t cur_dest_ip = 0;           /* big-endian */
-static uint16_t cur_dest_port = 50000;
+static uint32_t cur_dest_ip;               /* network order (ip4 .addr) */
+static uint16_t cur_dest_port;             /* set in ENF_STM32_Init */
 
 static int port_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
 {
@@ -72,12 +101,19 @@ static int port_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
     if (!tx_pcb) {
         return -1;
     }
+    if (addr_pending) {
+        apply_device_addr();             /* lwIP came up after ENF_STM32_Init */
+    }
     p = pbuf_alloc(PBUF_TRANSPORT, len, PBUF_RAM);
     if (!p) {
         return -1;
     }
     memcpy(p->payload, dgram, len);
-    dst.addr = cur_dest_ip;                /* lwIP v1.x ip4 address word */
+    /* ip_be is the network-order word (the SET_NET payload verbatim); IP_ADDR4
+     * builds the address portably for IPv4-only AND dual-stack lwIP. */
+    IP_ADDR4(&dst,
+             (cur_dest_ip) & 0xFFu, ((cur_dest_ip) >> 8) & 0xFFu,
+             ((cur_dest_ip) >> 16) & 0xFFu, ((cur_dest_ip) >> 24) & 0xFFu);
     rc = udp_sendto(tx_pcb, p, &dst, cur_dest_port);
     pbuf_free(p);
     return (rc == ERR_OK) ? 0 : -1;
@@ -131,15 +167,20 @@ const ENF_Port *ENF_STM32_Port(void)
 
 int ENF_STM32_Init(void)
 {
-    ip_addr_t ip, nm, gw;
-
     dwt_start();
 
+    /* the answer destination BEFORE any SET_NET (the bench default) */
+    {
+        ip4_addr_t d;
+        if (ip4addr_aton(ENF_STM32_DEFAULT_DEST_IP, &d)) {
+            cur_dest_ip = d.addr;
+        }
+        cur_dest_port = ENF_STM32_DEFAULT_DEST_PORT;
+    }
+
     /* the device's own address — runtime, never a Cube edit */
-    ip4addr_aton(ENF_STM32_DEVICE_IP, &ip);
-    ip4addr_aton(ENF_STM32_DEVICE_MASK, &nm);
-    ip_addr_set_zero(&gw);
-    netif_set_addr(&gnetif, &ip, &nm, &gw);
+    addr_pending = 1;
+    apply_device_addr();
 
     /* the stream plane socket: bound, send-only, never receives */
     tx_pcb = udp_new();

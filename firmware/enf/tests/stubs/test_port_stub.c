@@ -1,0 +1,250 @@
+/*
+ * test_port_stub.c — the HOST smoke tests for the STM32 adapter
+ * (enf_stm32_port.c) against the fake HAL/lwIP in this directory.
+ *
+ * Why this exists (the R243a lesson): the adapter referenced gnetif — a
+ * Cube-generated global no header declares — and nothing caught it until
+ * ENF's ARM build. From now on the adapter is compiled AND behaviourally
+ * tested on the host before it reaches the board: the netif discovery,
+ * the UDP send path, the DMA-counter wrap math and the DWT µs clock are
+ * all pinned here. Build+run: tests/run.sh.
+ */
+#include <stdio.h>
+#include <string.h>
+#include "stm32h7xx_hal.h"      /* the stubs, incl. DWT/CoreDebug shapes */
+#include "usart.h"
+#include "lwip.h"
+#include "../enf_stm32_port.h"
+
+/* the stub's control panel (defined in stub_impl.c) */
+extern uint8_t  *stub_uart_buf;
+extern uint16_t  stub_uart_buf_size;
+extern int       stub_uart_armed;
+
+/* reach the DMA counter the way the adapter does: through huart1.hdmarx */
+#define STUB_NDTR (huart1.hdmarx->Instance->NDTR)
+
+extern struct netif *netif_list, *netif_default;
+extern struct netif  stub_netif;
+extern int        stub_netif_set_addr_calls;
+extern ip4_addr_t stub_netif_ip, stub_netif_nm, stub_netif_gw;
+extern int        stub_alloc_fail, stub_send_result;
+extern uint16_t   stub_bind_port;
+extern int        stub_bind_calls;
+extern uint8_t    stub_sent_bytes[2048];
+extern uint16_t   stub_sent_len;
+extern ip4_addr_t stub_sent_ip;
+extern unsigned char stub_sent_ip_type;
+extern uint16_t   stub_sent_port;
+extern int        stub_send_calls;
+
+/* ---- harness (same style as test_host.c) --------------------------------- */
+
+static int g_pass = 0, g_total = 0;
+
+static void check(const char *name, int cond)
+{
+    g_total++;
+    if (!cond) {
+        printf("  [FAIL] %s\n", name);
+    } else {
+        g_pass++;
+    }
+}
+
+static ip4_addr_t octets(unsigned a, unsigned b, unsigned c, unsigned d)
+{
+    ip4_addr_t ip;
+    IP4_ADDR(&ip, a, b, c, d);
+    return ip;
+}
+
+static void reset_stubs(void)
+{
+    memset(&stub_coredebug, 0, sizeof(stub_coredebug));
+    memset(&stub_dwt, 0, sizeof(stub_dwt));
+    memset(&stub_netif, 0, sizeof(stub_netif));
+    netif_list = NULL;
+    netif_default = NULL;
+    stub_netif_set_addr_calls = 0;
+    memset(&stub_netif_ip, 0, sizeof(stub_netif_ip));
+    memset(&stub_netif_nm, 0, sizeof(stub_netif_nm));
+    memset(&stub_netif_gw, 0, sizeof(stub_netif_gw));
+    stub_alloc_fail = 0;
+    stub_send_result = ERR_OK;
+    stub_bind_calls = 0;
+    stub_bind_port = 0;
+    stub_send_calls = 0;
+    stub_sent_len = 0;
+    memset(stub_sent_bytes, 0, sizeof(stub_sent_bytes));
+    memset(&stub_sent_ip, 0, sizeof(stub_sent_ip));
+    stub_sent_ip_type = 0xFF;
+    stub_sent_port = 0;
+    stub_uart_armed = 0;
+    stub_uart_buf = NULL;
+    stub_uart_buf_size = 0;
+}
+
+/* simulate DMA writes into the circular buffer and advance the counter */
+static void dma_write(const uint8_t *bytes, uint16_t n)
+{
+    uint16_t wr = (uint16_t)((stub_uart_buf_size - STUB_NDTR) &
+                             (stub_uart_buf_size - 1));
+    uint16_t i;
+    for (i = 0; i < n; i++) {
+        stub_uart_buf[wr] = bytes[i];
+        wr = (uint16_t)((wr + 1) & (stub_uart_buf_size - 1));
+    }
+    STUB_NDTR = (uint32_t)((STUB_NDTR - n) & (stub_uart_buf_size - 1));
+}
+
+int main(void)
+{
+    const ENF_Port *port;
+
+    /* == 1. init with lwIP already up (the README order) ================= */
+    reset_stubs();
+    netif_list = &stub_netif;                 /* MX_LWIP_Init already ran */
+    check("init returns 0", ENF_STM32_Init() == 0);
+    check("device IP applied at init: 192.168.137.2",
+          stub_netif_set_addr_calls == 1 &&
+          stub_netif_ip.addr == octets(192, 168, 137, 2).addr);
+    check("device netmask applied: 255.255.255.0",
+          stub_netif_nm.addr == octets(255, 255, 255, 0).addr);
+    check("gateway zeroed", stub_netif_gw.addr == 0u);
+    check("UDP socket bound to port 50001",
+          stub_bind_calls == 1 && stub_bind_port == 50001);
+    check("UART DMA not armed at init (lazy, on first poll)",
+          stub_uart_armed == 0);
+    check("DWT cycle counter enabled",
+          (stub_dwt.CTRL & DWT_CTRL_CYCCNTENA_Msk) != 0 &&
+          (stub_coredebug.DEMCR & CoreDebug_DEMCR_TRCENA_Msk) != 0);
+
+    /* == 2. the UDP send path ============================================ */
+    port = ENF_STM32_Port();
+    check("port vtable fully populated",
+          port != NULL && port->stream_send != NULL && port->set_dest != NULL &&
+          port->uart_rx != NULL && port->now_us != NULL);
+
+    {
+        const uint8_t dg[7] = { 0x45, 0x4E, 0x46, 0x53, 0x01, 0x00, 0x42 };
+        check("send: datagram bytes reach udp_sendto verbatim",
+              port->stream_send(NULL, dg, 7) == 0 &&
+              stub_send_calls == 1 && stub_sent_len == 7 &&
+              memcmp(stub_sent_bytes, dg, 7) == 0);
+        check("send: default dest is 192.168.137.1:50000",
+              stub_sent_ip_type == IPADDR_TYPE_V4 &&
+              stub_sent_ip.addr == octets(192, 168, 137, 1).addr &&
+              stub_sent_port == 50000);
+    }
+    {
+        /* SET_NET("10.0.0.5", 12345): payload octets in network order;
+         * the library parses them into a network-order u32 (ip_be). */
+        ip4_addr_t want = octets(10, 0, 0, 5);
+        port->set_dest(NULL, want.addr, 12345);
+        check("set_dest: next send goes to the new dest",
+              port->stream_send(NULL, (const uint8_t *)"x", 1) == 0 &&
+              stub_sent_ip.addr == octets(10, 0, 0, 5).addr &&
+              stub_sent_port == 12345);
+    }
+    {
+        stub_send_result = ERR_MEM;
+        check("send: udp_sendto failure returns nonzero",
+              port->stream_send(NULL, (const uint8_t *)"y", 1) != 0);
+        stub_send_result = ERR_OK;
+        stub_alloc_fail = 1;
+        check("send: pbuf_alloc failure returns nonzero",
+              port->stream_send(NULL, (const uint8_t *)"z", 1) != 0);
+        stub_alloc_fail = 0;
+    }
+
+    /* == 3. lazy address (ENF_STM32_Init called BEFORE MX_LWIP_Init) ==== */
+    reset_stubs();
+    check("init before lwIP still returns 0", ENF_STM32_Init() == 0);
+    check("no netif yet: address not applied, no crash",
+          stub_netif_set_addr_calls == 0);
+    netif_list = &stub_netif;                 /* lwIP comes up later */
+    check("first stream send applies the pending address",
+          port->stream_send(NULL, (const uint8_t *)"p", 1) == 0 &&
+          stub_netif_set_addr_calls == 1 &&
+          stub_netif_ip.addr == octets(192, 168, 137, 2).addr);
+    check("address applied only once (not per send)",
+          port->stream_send(NULL, (const uint8_t *)"q", 1) == 0 &&
+          stub_netif_set_addr_calls == 1);
+
+    /* == 4. UART RX: the DMA-counter ring ================================ */
+    reset_stubs();
+    netif_list = &stub_netif;
+    ENF_STM32_Init();
+    {
+        uint8_t out[32];
+        const uint8_t five[5] = { 1, 2, 3, 4, 5 };
+        /* the DMA is armed LAZILY on the first poll (adapter design) */
+        check("uart: first poll arms the DMA",
+              port->uart_rx(NULL, out, 32) == 0 && stub_uart_armed == 1 &&
+              stub_uart_buf != NULL && stub_uart_buf_size == 512);
+        const uint8_t four[4] = { 9, 8, 7, 6 };
+        dma_write(five, 5);
+        check("uart: 5 DMA bytes read in order",
+              port->uart_rx(NULL, out, 32) == 5 &&
+              memcmp(out, five, 5) == 0);
+        dma_write(four, 4);
+        check("uart: cap respected (2 of 4)",
+              port->uart_rx(NULL, out, 2) == 2 && out[0] == 9 && out[1] == 8);
+        check("uart: the remainder follows (no loss)",
+              port->uart_rx(NULL, out, 32) == 2 && out[0] == 7 && out[1] == 6);
+        check("uart: idle read returns 0",
+              port->uart_rx(NULL, out, 32) == 0);
+    }
+
+    /* the ring wrap: the test counts its own bytes (9 consumed above), so
+     * it can drive the ring position to 510 and then cross the edge */
+    {
+        uint8_t out[512];
+        uint8_t big[512];
+        uint16_t i, pos = 9, align, got;
+        for (i = 0; i < 512; i++) {
+            big[i] = (uint8_t)(i & 0xFF);
+        }
+        align = (uint16_t)((510u + 512u - pos) & 511u);
+        dma_write(big, align);
+        got = port->uart_rx(NULL, out, align);   /* rd = wr = 510 */
+        check("uart: bulk read to the ring edge", got == align);
+        {
+            const uint8_t wrap[4] = { 0xAA, 0xBB, 0xCC, 0xDD };
+            dma_write(wrap, 4);                  /* crosses 511 -> 0 */
+            check("uart: ring wrap preserves order (510,511,0,1)",
+                  port->uart_rx(NULL, out, 32) == 4 &&
+                  out[0] == 0xAA && out[1] == 0xBB &&
+                  out[2] == 0xCC && out[3] == 0xDD);
+        }
+    }
+
+    /* == 5. the µs clock ================================================== */
+    reset_stubs();
+    netif_list = &stub_netif;
+    ENF_STM32_Init();
+    SystemCoreClock = 480000000u;              /* 480 cycles per µs */
+    {
+        uint64_t t0, t1, t2;
+        t0 = port->now_us(NULL);
+        stub_dwt.CYCCNT += 480u;               /* +1 µs */
+        t1 = port->now_us(NULL);
+        stub_dwt.CYCCNT += 960u;               /* +2 µs */
+        t2 = port->now_us(NULL);
+        check("now_us: 480 cycles == 1 µs at 480 MHz",
+              (t1 - t0) == 1u && (t2 - t1) == 2u);
+    }
+    {
+        uint64_t t0, t1;
+        stub_dwt.CYCCNT = 0xFFFFFF00u;         /* 256 cycles to the wrap */
+        t0 = port->now_us(NULL);               /* absorbs the 256 */
+        stub_dwt.CYCCNT = 0x00000100u;         /* wrapped +512 cycles */
+        t1 = port->now_us(NULL);
+        check("now_us: u32 wrap-safe (512 cycles == 1 µs)",
+              (t1 - t0) == 1u);
+    }
+
+    printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
+    return (g_pass == g_total) ? 0 : 1;
+}

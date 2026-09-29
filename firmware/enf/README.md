@@ -63,6 +63,15 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 ## Testing
 
 - Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **81/81**.
+- Adapter stub tests (same run.sh): `enf_stm32_port.c` is compiled AND
+  behaviour-tested on the host against the fake HAL/lwIP headers in
+  `tests/stubs/` — **26/26**. This is the R243a lesson made law: the
+  adapter once referenced `gnetif` (a Cube-generated global no header
+  declares) and only ENF's ARM build caught it. Now the netif discovery,
+  the UDP send path (incl. the dual-stack-safe IP_ADDR4 build and the
+  default destination BEFORE any SET_NET), the DMA-counter ring wrap and
+  the DWT µs clock are all pinned on the PC — probe-FAIL verified by
+  reintroducing the very bug.
 - The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **101/101**.
 - Golden sync: `python3 tools/mirrors/mirror_hw_proto.py vectors --check`
   (static check #94 verifies the committed header matches the twin).

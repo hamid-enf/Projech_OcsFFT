@@ -20,3 +20,14 @@ echo "== building with $CC =="
 
 echo "== running =="
 ./build/test_host
+
+# The adapter itself: type-checked + behaviour-tested on the host against
+# the fake HAL/lwIP headers in stubs/ (the R243a lesson — gnetif was an
+# undeclared Cube global that only ENF's ARM build caught).
+echo "== building the port stub tests =="
+"$CC" -std=c99 -Wall -Wextra -Werror -O2 -I. -I.. -Istubs \
+    ../enf_stm32_port.c stubs/stub_impl.c stubs/test_port_stub.c \
+    -o build/test_port_stub
+
+echo "== running =="
+./build/test_port_stub
