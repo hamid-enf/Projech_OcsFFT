@@ -31,28 +31,63 @@ stats). The sample source is the deterministic **P0 pattern** (fw version
 
 ## Integrating into the Cube project (ENF's machine — HAL files untouched)
 
+**The Ethernet bring-up law (R243b, learned from ENF's own working
+T2_TestLwIP project — same board, same PHY):** the LAN8720A needs a
+hardware reset sequence BEFORE lwIP comes up, and the MAC must be
+started explicitly. `MX_LWIP_Init()` must therefore run from USER CODE 2
+(not from Cube's generated call list, which fires before any user code):
+
 1. **STM32CubeIDE**: copy the whole `enf/` folder next to `Core/` in the
    project, then *Project Properties → C/C++ Build → Settings → MCU GCC
    Compiler → Includes* add `enf` (and `enf` is already found for the
    adapter's includes of `usart.h`/`lwip.h` via the project's own paths).
    Add the `.c` files to the build (drag the folder into the project
    explorer → "copy files" or link it; exclude nothing).
-2. **`Core/Src/main.c`, USER CODE BEGIN Includes**:
+2. **CubeMX once** (a checkbox, not a file edit): *Project Manager →
+   Advanced Settings → LWIP → MX_LWIP_Init* → **uncheck "Generate Call
+   Initialization"** — the call moves into USER CODE 2 (exactly what the
+   working project does). PB10 stays the GPIO output `ETH_RST` (already
+   in the v0.1 template) — the adapter drives it, Cube only configures it.
+3. **`Core/Src/main.c`, USER CODE BEGIN Includes**:
    ```c
    #include "enf_stm32_port.h"
    ```
-3. **USER CODE BEGIN 2** (after all MX inits, including `MX_LWIP_Init()`):
+4. **USER CODE BEGIN 2** (after all other MX inits — the exact proven
+   order):
    ```c
+   ENF_STM32_PhyReset();      /* PB10: LOW 500 ms -> HIGH -> 2 s PHY boot */
+   MX_LWIP_Init();            /* moved here — MDIO/REF_CLK need the PHY alive */
+   if (HAL_ETH_Start_IT(&heth) != HAL_OK) { Error_Handler(); } /* MX_LWIP_Init does NOT start the MAC */
    ENF_STM32_Init();
    ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p0");
    ```
-4. **USER CODE BEGIN WHILE** (inside `while (1)`):
+5. **USER CODE BEGIN WHILE** (inside `while (1)`, next to Cube's own
+   `MX_LWIP_Process()` line, which STAYS):
    ```c
    ENF_Poll(&ENF_DeviceInstance);
    ```
-That is the entire integration — four lines in USER-CODE blocks, zero
-edits to any Cube-generated file. (Keil/IAR: add the same sources; the
-adapter needs `usart.h`, `lwip.h` and the lwIP headers on the path.)
+Zero edits to any Cube-generated file. (Keil/IAR: add the same sources;
+the adapter needs `usart.h`, `lwip.h` and the lwIP headers on the path.)
+
+**Why the order matters** (all three facts proven by the working
+project, R243b): (a) while nRST is asserted the PHY outputs no REF_CLK
+and ignores MDIO — every ETH/PHY register access before the reset
+sequence is dead; the RJ45 link LEDs stay dark, exactly the first
+bench's symptom. (b) `MX_LWIP_Init()` configures the MAC but never
+starts it — `HAL_ETH_Start_IT(&heth)` is the app's job in the
+bare-metal Cube layout (heth is declared in `lwip.h`). (c) the PHY needs
+~2 s after release for its 25 MHz oscillator/PLL and auto-negotiation —
+the constants live in the adapter, proven values, do not shorten them.
+
+**Memory/coherence checklist** (the working project's recipe; verify
+once in Cube/`*.ld` — no action if the template already has it):
+- MPU: one region covering D2 SRAM `0x30000000`, 512 KB, TEX level 1,
+  **non-cacheable, shareable** — the ETH DMA descriptors
+  (`.RxDecripSection`/`.TxDecripSection`), the RX pool
+  (`.Rx_PoolSection`) and the lwIP heap all live there, so D-cache can
+  stay ON safely.
+- `lwipopts.h`: `LWIP_RAM_HEAP_POINTER` inside that region (the working
+  value: `0x30006000`) — TX pbufs must be DMA-coherent too.
 
 **Bench network defaults** (runtime, no Cube edits): the adapter sets the
 device to `192.168.137.2/24` at init; datagrams flow to

@@ -190,3 +190,42 @@ opens**: the Python protocol twin + host C tests first, then
 `firmware/enf/` (the library skeleton: `ENF_Init`/`ENF_Attach`/
 `ENF_Poll` hooks into the USER-CODE blocks), then the C# links, then
 the loopback card on your bench.
+
+
+## 7. R243b — THE MISSING BRING-UP (why the link LEDs stayed dark)
+
+ENF uploaded his own working Ethernet exercise (**T2_TestLwIP**, same
+board, same PHY, same lwIP v2.1.2/CubeFW H7 V1.12.1 — `helper.rar`) and
+it was read line-by-line against this template. The template's ETH
+*configuration* was verified correct in §1 — but configuration is not
+bring-up. Three things the template never does, all three of which the
+working project does:
+
+1. **The PHY hardware reset sequence.** PB10 (`ETH_RST`, LAN8720A nRST)
+   is configured as a GPIO output — and then nothing ever drives it.
+   The working project's proven sequence, in USER CODE 2, BEFORE
+   `MX_LWIP_Init()`: nRST **LOW → 500 ms → HIGH → 2000 ms** (PHY boots
+   its 25 MHz oscillator/PLL and finishes auto-negotiation). While nRST
+   is asserted the PHY generates no REF_CLK and ignores MDIO — so every
+   ETH access before the sequence is dead and the RJ45 link LEDs stay
+   dark. **This was the root cause of the dead bench.**
+2. **`MX_LWIP_Init()` must run AFTER the reset sequence** — the working
+   project un-checks Cube's auto call (Project Manager → Advanced
+   Settings → LWIP → Generate Call = off) and calls it from USER CODE 2.
+3. **`HAL_ETH_Start_IT(&heth)`** right after `MX_LWIP_Init()` — the
+   bare-metal Cube layout configures the MAC but never starts it; the
+   start is the application's job (heth is declared in `lwip.h`).
+
+Also verified matching (no action): RMII pin set identical to §1,
+PHY address **0** (the working project reads it at 0), ETH IRQ on,
+static IP without DHCP, HSE 25 MHz, SYSCLK 480/HCLK 240, D-cache+I-cache
+ON with the **non-cacheable shareable MPU region over D2 SRAM
+(0x30000000, 512 KB, TEX 1)** carrying the descriptors, the RX pool and
+the lwIP heap (`LWIP_RAM_HEAP_POINTER = 0x30006000`) — the template's
+memory layout must satisfy the same checklist (see
+`firmware/enf/README.md`).
+
+**Adapter support (committed in R243b):** the proven sequence now lives
+in the ENF adapter as `ENF_STM32_PhyReset()` (32/32 host stub tests) so
+the timing cannot be mistyped; the integration order is in
+`firmware/enf/README.md`.

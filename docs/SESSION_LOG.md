@@ -3765,6 +3765,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.377 — 2026-09-29 — "R243b: the working exercise revealed the missing bring-up"
+
+**ENF's report:** no Ethernet LEDs at all (not even link) — and he uploaded `helper.rar`: his own COMPLETE WORKING Ethernet exercise (T2_TestLwIP) for the same board/chip/PHY, with the order to study it fully.
+
+**The full read (line-by-line, .ioc → main.c → gpio.c → lwip.c → ethernetif.c → lwipopts.h → .ld):** the template's ETH *configuration* was right all along (§1 of the review) — the missing piece is BRING-UP. (1) **The PHY reset sequence:** PB10 (LAN8720A nRST) is configured but never driven; the working project holds nRST LOW 500 ms, releases, waits 2000 ms for the PHY's 25 MHz osc/PLL + auto-neg — BEFORE any MDIO/ETH access (while nRST is asserted there is no REF_CLK and no MDIO: link LEDs dark, everything dead — the exact bench symptom). (2) **MX_LWIP_Init must run after that** — the working project un-checks Cube's auto call and invokes it from USER CODE 2. (3) **HAL_ETH_Start_IT(&heth)** is the app's job — MX_LWIP_Init configures but never starts the MAC. Also confirmed matching: PHY address 0, ETH IRQ, static IP, HSE 25 MHz, 480/240 clocks, D-cache ON with the non-cacheable shareable MPU region over D2 SRAM carrying descriptors + RX pool + lwIP heap (LWIP_RAM_HEAP_POINTER 0x30006000).
+
+**Adapter (committed):** the proven sequence is now `ENF_STM32_PhyReset()` in `enf_stm32_port.c` (LOW 500 ms → HIGH → 2 s boot, constants documented as proven-do-not-shorten); the stub harness grew GPIO/tick shapes and 6 new checks (order LOW→HIGH, both writes PB10, the 500/2000 ms timing) — **32/32**. README integration section rewritten around the exact proven order + the memory/coherence checklist. HW_TEMPLATE_REVIEW gained §7 (R243b); the MANUAL_TESTS R243 card gained rows 1b (LINK LED) and 1c (ping).
+
+**Battery:** static 95/95 · twin 101/101 · host C 81/81 · port stubs 32/32.
+
+**Next session should**
+1. ENF: the new USER CODE 2 order (ENF_STM32_PhyReset → MX_LWIP_Init → HAL_ETH_Start_IT → ENF_STM32_Init → ENF_Init) → LINK LED → ping → bench card.
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.376 — 2026-09-29 — "the first board bench attempt: old test code on the wire, wrong IP, no link"
 
 **ENF's first bring-up log:** his serial monitor shows `alive` once a second + `start` / `write end_t` / `p[0..9]` — that is his OWN old SDRAM test still living in the USER CODE blocks (the ENF firmware transmits NOTHING on UART, ever — the one-way law). Serial itself is proven alive at 1 Mbaud. He pinged 192.168.1.10 (the OLD Cube static IP — dead by design now) and Windows doesn't "recognize" the Ethernet.

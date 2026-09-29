@@ -86,6 +86,40 @@ static void apply_device_addr(void)
     }
 }
 
+/* ---- PHY hardware reset: the board's LAN8720A nRST = PB10 ---------------- */
+
+/*
+ * THE proven bring-up (T2_TestLwIP — ENF's own working Ethernet exercise on
+ * this exact board, read line-by-line in R243b): the PHY needs a clean
+ * hardware reset BEFORE MX_LWIP_Init() (MDIO/REF_CLK are dead while nRST is
+ * asserted), then ~2 s to boot its 25 MHz oscillator/PLL and finish
+ * auto-negotiation. The template configures PB10 as an output but never
+ * drives the sequence — the PHY never left reset, which is why the RJ45
+ * link LEDs stayed dark and nothing answered.
+ *
+ * Timing constants are the proven ones — do not "optimize" them:
+ *   500 ms reset hold, 2000 ms boot/auto-neg wait after release.
+ *
+ * Requires (template v0.1 has both, no Cube edit): PB10 = GPIO output
+ * "ETH_RST". Call BEFORE MX_LWIP_Init() — see README.md for the exact
+ * bring-up order (the MX_LWIP_Init call moves into USER CODE 2, the way
+ * the working project does it).
+ */
+#define ENF_PHY_RST_GPIO     GPIOB
+#define ENF_PHY_RST_PIN      GPIO_PIN_10
+#define ENF_PHY_RST_HOLD_MS  500u
+#define ENF_PHY_RST_BOOT_MS  2000u
+
+int ENF_STM32_PhyReset(void)
+{
+    HAL_GPIO_WritePin(ENF_PHY_RST_GPIO, ENF_PHY_RST_PIN, GPIO_PIN_RESET);
+    HAL_Delay(ENF_PHY_RST_HOLD_MS);
+    HAL_GPIO_WritePin(ENF_PHY_RST_GPIO, ENF_PHY_RST_PIN, GPIO_PIN_SET);
+    HAL_Delay(ENF_PHY_RST_BOOT_MS);
+    return 0;
+}
+
+
 /* ---- UDP: send-only socket ---------------------------------------------- */
 
 static struct udp_pcb *tx_pcb;

@@ -41,6 +41,38 @@ HAL_StatusTypeDef HAL_UART_Receive_DMA(UART_HandleTypeDef *huart,
     return HAL_OK;
 }
 
+/* ---- GPIO + tick: observe the PHY reset sequence -------------------------- */
+
+GPIO_TypeDef stub_gpioa, stub_gpiob, stub_gpioc;
+
+uint32_t     stub_tick;
+uint32_t     stub_tick_at_write[8];      /* HAL_GetTick() at each write */
+GPIO_TypeDef *stub_gpio_port_at_write[8];
+uint16_t     stub_gpio_pin_at_write[8];
+GPIO_PinState stub_gpio_state_at_write[8];
+int          stub_gpio_writes;
+
+void HAL_GPIO_WritePin(GPIO_TypeDef *port, uint16_t pin, GPIO_PinState state)
+{
+    if (stub_gpio_writes < 8) {
+        stub_tick_at_write[stub_gpio_writes] = stub_tick;
+        stub_gpio_port_at_write[stub_gpio_writes] = port;
+        stub_gpio_pin_at_write[stub_gpio_writes] = pin;
+        stub_gpio_state_at_write[stub_gpio_writes] = state;
+    }
+    stub_gpio_writes++;
+}
+
+void HAL_Delay(uint32_t Delay)
+{
+    stub_tick += Delay;               /* fake time, no real sleep */
+}
+
+uint32_t HAL_GetTick(void)
+{
+    return stub_tick;
+}
+
 /* ---- lwIP: capture what the adapter sent ---------------------------------- */
 
 const ip_addr_t ip_addr_any;

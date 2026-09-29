@@ -17,6 +17,12 @@
 #include "../enf_stm32_port.h"
 
 /* the stub's control panel (defined in stub_impl.c) */
+extern uint32_t     stub_tick;
+extern uint32_t     stub_tick_at_write[8];
+extern GPIO_TypeDef *stub_gpio_port_at_write[8];
+extern uint16_t     stub_gpio_pin_at_write[8];
+extern GPIO_PinState stub_gpio_state_at_write[8];
+extern int          stub_gpio_writes;
 extern uint8_t  *stub_uart_buf;
 extern uint16_t  stub_uart_buf_size;
 extern int       stub_uart_armed;
@@ -83,6 +89,9 @@ static void reset_stubs(void)
     stub_uart_armed = 0;
     stub_uart_buf = NULL;
     stub_uart_buf_size = 0;
+    stub_tick = 0;
+    stub_gpio_writes = 0;
+    memset(stub_tick_at_write, 0, sizeof(stub_tick_at_write));
 }
 
 /* simulate DMA writes into the circular buffer and advance the counter */
@@ -244,6 +253,28 @@ int main(void)
         check("now_us: u32 wrap-safe (512 cycles == 1 µs)",
               (t1 - t0) == 1u);
     }
+
+    /* == 6. the PHY reset sequence (the R243b board law, T2_TestLwIP) === */
+    reset_stubs();
+    check("phy reset: returns 0", ENF_STM32_PhyReset() == 0);
+    check("phy reset: exactly two pin writes",
+          stub_gpio_writes == 2);
+    check("phy reset: both writes are PB10 (GPIOB, pin 10)",
+          stub_gpio_writes == 2 &&
+          stub_gpio_port_at_write[0] == GPIOB &&
+          stub_gpio_port_at_write[1] == GPIOB &&
+          stub_gpio_pin_at_write[0] == GPIO_PIN_10 &&
+          stub_gpio_pin_at_write[1] == GPIO_PIN_10);
+    check("phy reset: LOW first, then HIGH (nRST active low)",
+          stub_gpio_writes == 2 &&
+          stub_gpio_state_at_write[0] == GPIO_PIN_RESET &&
+          stub_gpio_state_at_write[1] == GPIO_PIN_SET);
+    check("phy reset: LOW held >= 500 ms before release",
+          stub_gpio_writes == 2 &&
+          stub_tick_at_write[0] == 0 &&
+          stub_tick_at_write[1] >= 500);
+    check("phy reset: >= 2000 ms boot wait after release (proven timing)",
+          stub_gpio_writes == 2 && stub_tick >= stub_tick_at_write[1] + 2000);
 
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

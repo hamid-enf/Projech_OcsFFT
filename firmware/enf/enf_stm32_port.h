@@ -30,6 +30,11 @@ extern "C" {
  * Call once after MX_LWIP_Init() + MX_USART1_UART_Init(). */
 int ENF_STM32_Init(void);
 
+/* PHY hardware reset (LAN8720A nRST on PB10): LOW 500 ms -> HIGH -> 2 s
+ * boot wait. Call BEFORE MX_LWIP_Init() — the proven bring-up order (the
+ * T2_TestLwIP recipe, R243b). Returns 0. */
+int ENF_STM32_PhyReset(void);
+
 /* The port the library is wired to (valid after ENF_STM32_Init). */
 const ENF_Port *ENF_STM32_Port(void);
 
