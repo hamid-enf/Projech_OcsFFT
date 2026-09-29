@@ -3765,6 +3765,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.381 — 2026-09-29 — "R243e: the ladder's verdict — the do-while, and ladder v2"
+
+**The ladder's one-boot verdict:** heap 0x30006000 OK (the fix IS in the binary), pool 0x300000C0..0x30004980 (descriptors cleanly below it — linker-sequential, no overlap possible), R1..R5 all instant (PHY reset 2.4 s, MX_LWIP_Init + HAL_ETH_Start_IT + ENF init all fine), and the freeze is EXACTLY inside the FIRST `MX_LWIP_Process()` — `DBG L0 before-Process` printed, `after-Process` never. ENF_Poll never ran (so the UART DMA theory is dead too).
+
+**Code audit (every function on the path, read in full):** the ONLY unbounded loop in the whole path is `ethernetif_input`'s `do { p = low_level_input(); netif->input(p); } while (p != NULL)` — fed by `HAL_ETH_ReadData`. `sys_check_timeouts` and `Ethernet_Link_Periodic_Handle` (100 ms-gated, and `ethernet_link_check_state` is EMPTY in the template) have none. The RX callbacks (RxAllocate/RxLink) match the working project byte-for-byte; descriptor counts equal (4/4); the .ld equals. So the hang is either an endless RX frame feed inside the do-while or a stuck single call — and the code being identical to the working project means the difference must be RUNTIME state (the un-verified MEM_SIZE block is one candidate — his DBG didn't show it).
+
+**Ladder v2 (issued):** splits MX_LWIP_Process for the first three loop iterations with a per-frame counter, a 5000-frame flood-stop, part-by-part prints (`in-start` / `input-done frames=N` / `timeouts-ok`) and a `MEM_SIZE` runtime print. One boot answers: block applied? flood vs single-stuck? which part? Plus the IRQ-storm theory is implicitly covered (frames would freeze mid-count while CPU spins).
+
+**Next session should**
+1. ENF: run ladder v2, send the terminal verbatim.
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.380 — 2026-09-29 — "R243d: the bring-up ladder — no more guessing"
 
 **ENF's bench:** identical freeze after the heap fix — SDRAM prints, then silence, not one `alive`. Full re-audit of the remaining template-vs-working diffs (NMI/CSS handler, `ethernet_link_check_state` (empty — non-blocking), `MX_LWIP_Process` internals, MPU region 2): NO blocking loop exists on the path; the freeze must be data-driven (a corrupted-memory walk, e.g. lwIP's `mem_malloc` freelist) or the lwipopts.h edit never reached the flashed binary (CubeIDE incremental build missing a header change / a duplicate project folder — his include paths hint at `D:/STM32/STM32_HAL_Zero_To_Hero/projeh_ocs_fft`).
