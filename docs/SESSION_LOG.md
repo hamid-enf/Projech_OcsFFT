@@ -3765,6 +3765,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.376 — 2026-09-29 — "the first board bench attempt: old test code on the wire, wrong IP, no link"
+
+**ENF's first bring-up log:** his serial monitor shows `alive` once a second + `start` / `write end_t` / `p[0..9]` — that is his OWN old SDRAM test still living in the USER CODE blocks (the ENF firmware transmits NOTHING on UART, ever — the one-way law). Serial itself is proven alive at 1 Mbaud. He pinged 192.168.1.10 (the OLD Cube static IP — dead by design now) and Windows doesn't "recognize" the Ethernet.
+
+**The three findings, in order of lethality:** (1) an `alive` loop paced by HAL_Delay starves ENF_Poll — the 512-byte UART ring overflows in ~5 ms at 1 Mbaud — and equally starves MX_LWIP_Process (ARP/ICMP/UDP all die). The old test code must leave the USER CODE blocks; only the four ENF lines stay (Cube's own `MX_LWIP_Process()` line between USER CODE END WHILE / BEGIN 3 must STAY). The silence of the serial console after re-flash is the success sign. (2) The device answers at **192.168.137.2** (runtime, set by the adapter) — `ping 192.168.137.2` with the PC at static **192.168.137.1/24** is the link smoke test (lwIP answers ICMP). (3) "Ethernet not recognized" needs the decision tree: adapter present in ncpa.cpl → static IP → link LEDs → ping → firewall.
+
+**Tooling (committed):** bench now catches a COM port held by a serial monitor (friendly message instead of a traceback) and, on a failed PING round-trip, aborts immediately with the five-point pre-flight checklist instead of failing every later step silently. Twin selftest still 101/101.
+
+**Battery:** static 95/95 · twin 101/101 · host C 81/81 · port stubs 26/26 (unchanged — bench-only change).
+
+**Next session should**
+1. ENF: clean USER CODE blocks (old test out, four ENF lines only) → rebuild → flash → expect a SILENT serial console → static PC IP → ping 192.168.137.2 → bench.
+2. If ping still fails with a clean firmware + LEDs up: the ETH bring-up round (template ETH config audit).
+
 ## Session 3.375 — 2026-09-29 — "R243a: the ARM build caught what the host didn't"
 
 **ENF's build (the first board integration):** `error: 'gnetif' undeclared` in `enf_stm32_port.c:142` — my adapter had referenced Cube's `gnetif` global, which lives inside Cube's `.c` files and is declared in NO header. Exactly the class of error the host battery could not see: the adapter was never compiled before the board.

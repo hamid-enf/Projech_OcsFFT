@@ -1516,10 +1516,17 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
     udp.bind(("0.0.0.0", listen_port))
     udp.settimeout(0.1)
 
-    ser = serial.Serial(com_port, baud, bytesize=8, parity="N", stopbits=1, timeout=0.1)
+    try:
+        ser = serial.Serial(com_port, baud, bytesize=8, parity="N",
+                            stopbits=1, timeout=0.1)
+    except serial.SerialException as e:
+        print("cannot open %s (%s)" % (com_port, e))
+        print("  close any serial monitor/terminal still holding the port, then retry")
+        return 2
     print("mirror_hw_proto bench — one-way planes: serial %s @%d (commands out), "
           "UDP 0.0.0.0:%d (everything in). Serial RX unused by design."
           % (com_port, baud, listen_port))
+    print("  expectations: PC adapter static 192.168.137.1/24 - device 192.168.137.2")
     print("  concealment: protocol bytes are NOT shown (pass --monitor to see them)\n")
 
     state = {"dgrams": [], "parser": StreamParser()}
@@ -1564,6 +1571,21 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
         uptime = int.from_bytes(r[3][:4], "little")
         detail = "uptime %d ms, fw %s" % (uptime, r[3][4:].decode(errors="replace"))
     step("PING round trip (serial → UDP)", ok, detail)
+
+    if not ok:
+        print("\nBENCH ABORT: the device's UDP answers are not arriving. Check in order:")
+        print("  1. FIRMWARE: the serial console must show NOTHING from the device (no")
+        print("     'alive' prints). Old test code in the USER CODE blocks — especially a")
+        print("     HAL_Delay loop — starves ENF_Poll (the 512-byte UART ring overflows in")
+        print("     ~5 ms at 1 Mbaud) AND lwIP. Keep ONLY the four ENF lines.")
+        print("  2. PC NIC: static 192.168.137.1 / 255.255.255.0 (ncpa.cpl).")
+        print("  3. LINK: LEDs on both ends (board RJ45 + PC port). No LED = no link.")
+        print("  4. SMOKE TEST: ping 192.168.137.2 — the device answers ICMP (lwIP).")
+        print("     If ping works but the bench fails: firewall blocking UDP %d inbound."
+          % listen_port)
+        print("  5. Re-run the bench only after the checklist is green.")
+        ser.close()
+        return 1
 
     # 2. GET_INFO
     send_cmd(CMD_GET_INFO, 0x02)
