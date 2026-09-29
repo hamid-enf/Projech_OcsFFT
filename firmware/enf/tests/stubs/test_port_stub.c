@@ -270,6 +270,26 @@ int main(void)
         check("now_us: u32 wrap-safe (512 cycles == 1 µs)",
               (t1 - t0) == 1u);
     }
+    {
+        /* the 2026-09-29 -p0b bench finding: a STALE SystemCoreClock
+         * (HCLK truth 240 MHz, the CMSIS variable still 480 MHz) must
+         * not distort the µs clock — the divisor follows the RCC truth. */
+        uint64_t t0, t1;
+        stub_hclk_freq = 240000000u;           /* HCLK truth: 240 MHz */
+        SystemCoreClock = 480000000u;          /* stale on purpose */
+        netif_list = &stub_netif;
+        ENF_STM32_Init();                      /* re-cache the divisor */
+        t0 = port->now_us(NULL);
+        stub_dwt.CYCCNT += 240u;               /* +1 µs at 240 MHz */
+        t1 = port->now_us(NULL);
+        check("now_us: divisor follows HCLK, not a stale SystemCoreClock",
+              (t1 - t0) == 1u);
+        stub_dwt.CYCCNT += 480u;               /* stale would read this as 1 µs */
+        t0 = t1;
+        t1 = port->now_us(NULL);
+        check("now_us: 480 cycles == 2 µs at a 240 MHz HCLK",
+              (t1 - t0) == 2u);
+    }
 
     /* == 6. the PHY reset sequence (the R243b board law, T2_TestLwIP) === */
     reset_stubs();

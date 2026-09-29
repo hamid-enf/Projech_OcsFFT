@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Session Log (continuity file)
+# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3764,6 +3764,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.390 — 2026-09-29 — "10/10 on real hardware — and the µs clock it exposed"
+
+**ENF's bench (fw reporting `-p0b` = R243k — the version bump was missed): VERDICT 10/10 at `--rate 200000`.** The four-layer R243 saga closes on hardware: D-cache ring → bench drain → send budget → tiny datagrams, all four verified. Three fingerprints prove R243k was on the chip despite the stale label: (1) mid-stream `produced=740062 sent=739962` — the exact 100-sample gap is the HELD tail (200 B < the 700 B emit threshold); (2) EOS `produced 760737 = sent 760737, dropped 0` — STOP flush + sample-unit counters (the old library counted datagrams; that equality is unreachable there); (3) zero dseq gaps at ~full delivery — the tiny-datagram death spiral is gone. No re-flash needed for proof; the next build carries the corrected label.
+
+**The new finding — the device's µs clock runs ~1.9× wall:** produced 760,737 samples at a configured 200 kHz inside the bench's hard 2.0 s wall window; 37 STATS chunks at the 100 ms device cadence ≈ 3.7–3.8 device-s; produced = 200,000 × 3.80 device-s EXACTLY — the rate math and the accounting are correct IN DEVICE TIME, but `now_us` advances ~1.9× PC wall. Prime suspect: the CYCCNT divisor — `port_now_us` divided by the CMSIS `SystemCoreClock` VARIABLE, which can go stale after a clock-tree change (e.g. core at 480 MHz, variable still 240). One oddity stays open honestly: the first progress print (480,999 samples by t≈0.5 s) is wire-inconsistent on any steady model — the new per-print wall timestamps will explain it next run.
+
+**Fixes (mirror-first):** the port now caches `cyc_per_us = HAL_RCC_GetHCLKFreq()/1e6` ONCE at `ENF_STM32_Init` (the RCC register truth; `SystemCoreClock` only a zero-fallback) — stubs **38/38** (+2: the divisor follows HCLK even with a deliberately stale `SystemCoreClock`; 480 cycles == 2 µs at a 240 MHz HCLK). The bench now MEASURES the clock instead of me speculating: PING Δuptime vs Δwall (PING's uptime IS `now_us`), STATS-arrival wall cadence vs the 100 ms design, per-print wall-elapsed + deltas, delivery shape (datagram count), device-session vs wall-session — all informational this round; promoted to a hard check once it reads 1.00× on a fixed build.
+
+**Battery:** static **95/95** · twin **109/109** · host C **85/85** · stubs **38/38** · goldens in sync.
+
+**Next session should**
+1. ENF: `git pull`, replace the WHOLE `firmware/enf/` folder in the Cube project, in `Core/Src/main.c` set the version string to **`enf-hw 0.1.0-p0d`** (`-p0c` was never flashed — never reuse a label), AND delete the bring-up DBG prints (the R5 ladder, `alive`, the SDRAM self-test block, the heap line) — **P0 = absolute serial silence**. Build → flash → close the serial terminal → `bench --com COM5 --baud 1000000 --rate 200000`. Expect: 10/10, `fw enf-hw 0.1.0-p0d`, both µs-clock probes ≈ **1.00×**, produced ≈ 400,000, silent serial.
+2. ENF to report: the **link Speed** (ncpa.cpl — still unknown; today's ~6.6 Mbps fits both 10M and 100M) and, if handy, CubeMX's HCLK value (a cross-check of the divisor).
+3. After -p0d is green: promote the µs-clock probe to a hard bench check; then P1 (ADC1 single channel behind `sample_fn`); the 1 MHz bench = the 100 Mbps criterion. Owed: the machine run 2590/0 + card rows 171-187.
 
 ## Session 3.389 — 2026-09-29 — "R243k: tiny datagrams, the emit threshold, and the corrected detector"
 

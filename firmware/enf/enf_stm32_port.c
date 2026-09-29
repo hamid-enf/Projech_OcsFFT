@@ -180,10 +180,22 @@ static void port_set_dest(void *ctx, uint32_t ip_be, uint16_t port)
     cur_dest_port = port;
 }
 
-/* ---- µs clock: DWT, wrap-safe (ENF_Poll runs at most ~8.9 s apart) ------ */
+/* ---- µs clock: DWT, wrap-safe --------------------------------------------
+ *
+ * The CYCCNT divisor is cached ONCE from HAL_RCC_GetHCLKFreq() — the value
+ * HAL derives from the RCC registers, i.e. the hardware truth — NOT from
+ * the CMSIS variable SystemCoreClock, which can go stale after a
+ * clock-tree change and then runs the µs clock (and with it the P0 sample
+ * production, which paces itself on now_us) fast/slow by the ratio of the
+ * two. The 2026-09-29 -p0b bench caught exactly that: produced = 760,737
+ * samples at a configured 200 kHz inside a 2.0 s PC window -> the µs clock
+ * ran ~1.9x wall. Wrap window: 2^32 / HCLK (17.9 s at 240 MHz, 8.9 s at
+ * 480 MHz) — ENF_Poll polls far more often than that.
+ */
 
 static uint32_t cyc_last;
 static uint64_t cyc_base;
+static uint32_t cyc_per_us;               /* cached at ENF_STM32_Init */
 
 static void dwt_start(void)
 {
@@ -201,7 +213,7 @@ static uint64_t port_now_us(void *ctx)
     (void)ctx;
     cyc_base += delta;
     cyc_last = c;
-    return cyc_base / (SystemCoreClock / 1000000u);
+    return cyc_base / cyc_per_us;
 }
 
 /* ---- the port ------------------------------------------------------------ */
@@ -222,6 +234,14 @@ const ENF_Port *ENF_STM32_Port(void)
 int ENF_STM32_Init(void)
 {
     dwt_start();
+
+    /* the CYCCNT divisor: the RCC register truth (HCLK), cached once —
+     * clocks do not change at runtime in this project. The CMSIS variable
+     * is only a last-resort fallback (HCLK is never 0 after clock init). */
+    cyc_per_us = HAL_RCC_GetHCLKFreq() / 1000000u;
+    if (cyc_per_us == 0u) {
+        cyc_per_us = SystemCoreClock / 1000000u;
+    }
 
     /* the answer destination BEFORE any SET_NET (the bench default) */
     {

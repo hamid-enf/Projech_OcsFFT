@@ -913,6 +913,11 @@ class StreamParser:
         self.samples = {}                 # sid → count (decoded, per channel)
         self.data_dgrams = 0              # datagrams carrying sample chunks
         self.stats_chunks = []
+        self.stats_times = []             # wall-clock arrival of each STATS
+                                           # chunk — the µs-clock probe: the
+                                           # device emits one per 100 ms of
+                                           # ITS OWN clock, so the wall
+                                           # cadence measures the ratio.
         self.events = []
         self.ctl_responses = []           # (resp_cmd, seq, status, body)
         self.end_of_session = None        # (sid, produced, sent)
@@ -1738,9 +1743,12 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     r = wait_response(CMD_PING | 0x80, 0x01)
     ok = r is not None and r[2] == ST_OK
     detail = ""
+    uptime1 = None
     if ok:
         uptime = int.from_bytes(r[3][:4], "little")
         detail = "uptime %d ms, fw %s" % (uptime, r[3][4:].decode(errors="replace"))
+        uptime1 = uptime              # µs-clock probe baseline
+    t_ping1 = time.time()
     step("PING round trip (serial → UDP)", ok, detail)
 
     if not ok:
@@ -1809,12 +1817,15 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
 
     t_start = time.time()
     next_prog = t_start + 0.5
+    last_live = 0
     while time.time() - t_start < duration_s:
         drain_udp()
         time.sleep(0.01)
         if time.time() >= next_prog:
             live = sum(state["parser"].samples.get(sid, {}).values())
-            print("    ... streaming: %d samples so far" % live)
+            print("    ... t=%.2fs: %d samples so far (+%d)"
+                  % (time.time() - t_start, live, live - last_live))
+            last_live = live
             next_prog += 0.5
     p = state["parser"]
     n_samp = sum(p.samples.get(sid, {}).values())
@@ -1835,6 +1846,17 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
                        % (dg_rx / max(duration_s, 1), eff_mbps))
     step("STREAM %ds @%d Hz RAW (received %d samples, dseq gaps %d)"
          % (duration_s, rate, n_samp, p.dseq_gaps), ok, detail)
+    if p.data_dgrams:
+        print("    delivery shape: %d data datagrams, ~%d samples each"
+              % (p.data_dgrams, n_samp // max(p.data_dgrams, 1)))
+    # µs-clock probe #1 (informational): the device emits a STATS chunk
+    # every 100 ms of ITS OWN now_us clock, so the wall cadence of the
+    # arrivals measures device-µs per wall-second. Expect ~1.00x.
+    if len(p.stats_times) >= 3:
+        cad = (p.stats_times[-1] - p.stats_times[0]) / (len(p.stats_times) - 1)
+        print("    µs-clock probe (STATS): %d chunks, %.0f ms wall cadence"
+              " vs 100 ms device -> %.2fx wall"
+              % (len(p.stats_times), cad * 1000.0, 0.1 / cad))
 
     # the device's own accounting, straight from its STATS datagrams.
     # NOTE (the R243k correction): 'sent' counts what lwIP ACCEPTED — the
@@ -1861,13 +1883,16 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     send_cmd(CMD_STOP, 0x06)
     r = wait_response(CMD_STOP | 0x80, 0x06, tries=8, delay=0.5,
                       resend_cmd=CMD_STOP)
+    t_stop = time.time()
     time.sleep(0.2)
     drain_udp()
     p = state["parser"]
     ok = r is not None and r[2] == ST_OK
     detail = ""
+    eos_produced = None
     if ok:
         produced, sent, dropped = struct.unpack("<III", r[3][:12])
+        eos_produced = produced
         eos = p.end_of_session
         ok = eos is not None and eos[0] == sid and eos[1] == produced
         detail = "produced %d, sent %d, dropped %d, EOS %s" % (
@@ -1891,6 +1916,27 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
                        resend_cmd=CMD_PING)
     step("response cache (same SEQ → same answer)", r1 is not None and r2 is not None
          and r1[3] == r2[3])
+
+    # 9. µs-clock probe #2 (informational, not a verdict step yet): PING's
+    #    uptime IS the device's now_us clock — the one the P0 source paces
+    #    itself on. Δuptime vs Δwall measures it directly. Expect ~1.00x;
+    #    ~1.9x means the CYCCNT divisor is wrong for the running core
+    #    clock (the -p0b bench finding — promoted to a hard check once it
+    #    reads 1.00 on a fixed build).
+    if uptime1 is not None:
+        send_cmd(CMD_PING, 0x09)
+        r = wait_response(CMD_PING | 0x80, 0x09, tries=5, delay=0.3,
+                          resend_cmd=CMD_PING)
+        if r is not None and r[2] == ST_OK:
+            uptime2 = int.from_bytes(r[3][:4], "little")
+            d_dev = (uptime2 - uptime1) / 1000.0
+            d_wall = time.time() - t_ping1
+            line = ("    µs-clock probe (PING): device Δ %.2f s vs wall Δ"
+                    " %.2f s -> %.2fx wall" % (d_dev, d_wall, d_dev / d_wall))
+            if eos_produced is not None and rate:
+                line += (" | session: %.2f s device vs %.2f s wall"
+                         % (eos_produced / float(rate), t_stop - t_start))
+            print(line)
 
     if monitor:
         for i, d in enumerate(state["dgrams"][:40]):

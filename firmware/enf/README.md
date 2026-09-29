@@ -115,13 +115,16 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   produced = sent + dropped + held holds at every step.)
 - Adapter stub tests (same run.sh): `enf_stm32_port.c` is compiled AND
   behaviour-tested on the host against the fake HAL/lwIP headers in
-  `tests/stubs/` — **26/26**. This is the R243a lesson made law: the
+  `tests/stubs/` — **38/38**. This is the R243a lesson made law: the
   adapter once referenced `gnetif` (a Cube-generated global no header
   declares) and only ENF's ARM build caught it. Now the netif discovery,
   the UDP send path (incl. the dual-stack-safe IP_ADDR4 build and the
   default destination BEFORE any SET_NET), the DMA-counter ring wrap and
   the DWT µs clock are all pinned on the PC — probe-FAIL verified by
-  reintroducing the very bug.
+  reintroducing the very bug. The 2026-09-29 bench added two more: the
+  CYCCNT divisor must follow `HAL_RCC_GetHCLKFreq()` (the RCC register
+  truth), NOT a stale `SystemCoreClock` variable — a stale one ran the
+  µs clock ~1.9× wall and with it the P0 sample production.
 - The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **109/109**.
   (R243j pins the per-poll send budget — 2048 samples/poll, excess
   generated-and-dropped — in both the twin and `ENF_POLL_BATCH_MAX`.)

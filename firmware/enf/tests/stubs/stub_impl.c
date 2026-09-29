@@ -16,6 +16,13 @@
 CoreDebug_Type stub_coredebug;
 DWT_Type       stub_dwt;
 uint32_t       SystemCoreClock = 480000000u;
+uint32_t       stub_hclk_freq = 480000000u;   /* the "RCC register" truth */
+
+/* HAL derives this from the RCC registers — the fake reads the panel */
+uint32_t HAL_RCC_GetHCLKFreq(void)
+{
+    return stub_hclk_freq;
+}
 
 /* ---- UART: record what HAL_UART_Receive_DMA armed ------------------------ */
 

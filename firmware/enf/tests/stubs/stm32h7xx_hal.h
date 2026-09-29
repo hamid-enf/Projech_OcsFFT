@@ -88,4 +88,9 @@ extern DWT_Type       stub_dwt;
 
 extern uint32_t SystemCoreClock;   /* the test sets this (e.g. 480 MHz) */
 
+/* RCC register truth — the µs-clock divisor source (see enf_stm32_port.c).
+ * The port must follow THIS, not a stale SystemCoreClock. */
+extern uint32_t stub_hclk_freq;
+uint32_t HAL_RCC_GetHCLKFreq(void);
+
 #endif /* STUB_STM32H7XX_HAL_H */
