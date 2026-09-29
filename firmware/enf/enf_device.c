@@ -63,21 +63,24 @@ void ENF_Poll(ENF_Device *dev)
                                       (uint64_t)dev->cfg.rate) / 1000000ull);
         if (target > dev->produced) {
             uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
-            uint32_t deficit = ((target - dev->produced) / k) * k;
-            uint32_t n_count = deficit;
-            if (n_count > ENF_POLL_BATCH_MAX) {  /* R243j: the send budget */
-                n_count = ENF_POLL_BATCH_MAX;
-            }
-            n_count = (n_count / k) * k;
-            if (n_count) {
-                ENF_StreamDataBatch(dev, dev->produced, n_count);
-            }
-            if (deficit > n_count) {   /* the cut: generated and dropped */
-                dev->produced += (deficit - n_count);
-                dev->dropped += (deficit - n_count);
+            /* R243j/R243k: bound the BACKLOG (held tail + fresh deficit);
+             * the excess is generated-and-dropped, the cursor skips it. */
+            uint32_t backlog = ((target - dev->pack_pos) / k) * k;
+            if (backlog > ENF_POLL_BATCH_MAX) {
+                uint32_t cut = ((backlog - ENF_POLL_BATCH_MAX) / k) * k;
+                dev->dropped += cut;
+                dev->pack_pos += cut;
                 if (!dev->overflow_evented) {
                     dev->overflow_evented = 1;
                     (void)ENF_EmitOverflowEvent(dev);
+                }
+            }
+            dev->produced = target;         /* full generation (R243j) */
+            {
+                uint32_t attempt = dev->produced - dev->pack_pos;
+                attempt = (attempt / k) * k;
+                if (attempt) {
+                    ENF_StreamDataBatch(dev, dev->pack_pos, attempt, 0);
                 }
             }
         }

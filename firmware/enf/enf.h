@@ -161,6 +161,16 @@ typedef struct {
  * deficit is generated-and-dropped, honestly counted. MUST equal
  * POLL_BATCH_MAX in tools/mirrors/mirror_hw_proto.py (static check #94). */
 #define ENF_POLL_BATCH_MAX 2048
+
+/* R243k - the datagram emit threshold (chunk payload bytes, per datagram):
+ * a data datagram is only sent when it carries at least this much payload
+ * (or on flush/STOP). At low rates with a fast main loop, tiny datagrams
+ * drown a slow link in per-frame ethernet overhead (observed on the R243
+ * bench: 200 kS/s delivered at 22% because ~13k tiny frames/s saturated a
+ * 10 Mbps link with preamble+header+IFG). The un-sent tail is HELD
+ * (in-flight, not dropped) and flushed on STOP so the finals stay exact.
+ * MUST equal DG_EMIT_MIN in tools/mirrors/mirror_hw_proto.py (check #94). */
+#define ENF_DG_EMIT_MIN 700
 #define ENF_CACHE_BUF    512    /* response cache (largest response ~100 B) */
 #define ENF_ECHO_BUF     96     /* canonical config echo (67 B) */
 #define ENF_RESP_BUF     160    /* response body (echo+cksum 69 B max in v1) */
@@ -189,6 +199,7 @@ typedef struct {
     uint8_t    sid;                 /* 0 = none; >=1 after START */
     uint32_t   ses_dseq, ctl_dseq;
     uint32_t   produced, sent, dropped, dma_overruns;
+    uint32_t   pack_pos;               /* R243k: packing cursor (held tail) */
     uint64_t   t0_us, last_stats_us;
     uint8_t    overflow_evented;
     uint8_t    eos_pending;

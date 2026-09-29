@@ -194,15 +194,26 @@ int main(void)
     {
         uint8_t out[32];
         const uint8_t five[5] = { 1, 2, 3, 4, 5 };
-        /* the DMA is armed LAZILY on the first poll (adapter design) */
-        check("uart: first poll arms the DMA",
+        /* the DMA is armed LAZILY on the first poll (adapter design);
+         * R243k: 4096-byte ring (41 ms at 1 Mbaud) and the invalidate is
+         * gated on the DMA counter having MOVED (idle polls pay nothing) */
+        check("uart: first poll arms the DMA (4096-byte ring)",
               port->uart_rx(NULL, out, 32) == 0 && stub_uart_armed == 1 &&
-              stub_uart_buf != NULL && stub_uart_buf_size == 512);
+              stub_uart_buf != NULL && stub_uart_buf_size == 4096 &&
+              stub_invalidate_calls == 0);
+        check("uart: idle read does NOT invalidate (fast path)",
+              port->uart_rx(NULL, out, 32) == 0 && stub_invalidate_calls == 0);
         const uint8_t four[4] = { 9, 8, 7, 6 };
         dma_write(five, 5);
-        check("uart: 5 DMA bytes read in order",
+        check("uart: new DMA bytes trigger exactly one invalidate",
               port->uart_rx(NULL, out, 32) == 5 &&
-              memcmp(out, five, 5) == 0);
+              memcmp(out, five, 5) == 0 && stub_invalidate_calls == 1);
+        check("uart: invalidate covers the whole 4096-byte ring",
+              stub_invalidate_size == 4096);
+        check("uart: invalidate target is 32-byte aligned",
+              (((uint32_t)(uintptr_t)stub_invalidate_addr & 31u) == 0u));
+        check("uart: no further invalidate while the DMA is idle",
+              port->uart_rx(NULL, out, 32) == 0 && stub_invalidate_calls == 1);
         dma_write(four, 4);
         check("uart: cap respected (2 of 4)",
               port->uart_rx(NULL, out, 2) == 2 && out[0] == 9 && out[1] == 8);
@@ -215,20 +226,20 @@ int main(void)
     /* the ring wrap: the test counts its own bytes (9 consumed above), so
      * it can drive the ring position to 510 and then cross the edge */
     {
-        uint8_t out[512];
-        uint8_t big[512];
+        uint8_t out[4096];
+        uint8_t big[4096];
         uint16_t i, pos = 9, align, got;
-        for (i = 0; i < 512; i++) {
+        for (i = 0; i < 4096; i++) {
             big[i] = (uint8_t)(i & 0xFF);
         }
-        align = (uint16_t)((510u + 512u - pos) & 511u);
+        align = (uint16_t)((4094u + 4096u - pos) & 4095u);
         dma_write(big, align);
-        got = port->uart_rx(NULL, out, align);   /* rd = wr = 510 */
+        got = port->uart_rx(NULL, out, align);   /* rd = wr = 4094 */
         check("uart: bulk read to the ring edge", got == align);
         {
             const uint8_t wrap[4] = { 0xAA, 0xBB, 0xCC, 0xDD };
-            dma_write(wrap, 4);                  /* crosses 511 -> 0 */
-            check("uart: ring wrap preserves order (510,511,0,1)",
+            dma_write(wrap, 4);                  /* crosses 4095 -> 0 */
+            check("uart: ring wrap preserves order (4094,4095,0,1)",
                   port->uart_rx(NULL, out, 32) == 4 &&
                   out[0] == 0xAA && out[1] == 0xBB &&
                   out[2] == 0xCC && out[3] == 0xDD);
@@ -258,23 +269,6 @@ int main(void)
         t1 = port->now_us(NULL);
         check("now_us: u32 wrap-safe (512 cycles == 1 µs)",
               (t1 - t0) == 1u);
-    }
-
-    /* == 5b. the cache-coherence law (R243h) ============================= */
-    reset_stubs();
-    netif_list = &stub_netif;
-    ENF_STM32_Init();
-    {
-        uint8_t out[32];
-        check("uart: no invalidate before the DMA is armed",
-              port->uart_rx(NULL, out, 32) == 0 && stub_invalidate_calls >= 0);
-        stub_invalidate_calls = 0;
-        check("uart: idle read STILL invalidates (DMA may have written)",
-              port->uart_rx(NULL, out, 32) == 0 && stub_invalidate_calls == 1);
-        check("uart: invalidate covers the whole 512-byte ring",
-              stub_invalidate_size == 512);
-        check("uart: invalidate target is 32-byte aligned",
-              (((uint32_t)(uintptr_t)stub_invalidate_addr & 31u) == 0u));
     }
 
     /* == 6. the PHY reset sequence (the R243b board law, T2_TestLwIP) === */

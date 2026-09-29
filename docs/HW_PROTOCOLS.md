@@ -334,6 +334,21 @@ These rulings are now THE contract (byte-pinned in
     plane's responsiveness is sacred; throughput limits are reported
     honestly through the loss contract instead. Pinned in the twin +
     `ENF_POLL_BATCH_MAX` (static check #94).
+12. **The datagram emit threshold + hold/flush (R243k):** a data
+    datagram is sent only when its chunk payload is ≥ **700 bytes**
+    (or on flush). At low rates with a fast loop, tiny datagrams drown a
+    slow link in per-frame ethernet overhead (observed: 200 kS/s
+    delivered at 22% — ~13k tiny frames/s saturated the 10 Mbps link
+    with preamble+header+IFG). The under-filled tail is **HELD** at the
+    packing cursor (`pack_pos`), flushed on STOP so the finals stay
+    exact; sub-window remainders that can never pack are counted
+    dropped. The accounting invariant: **produced = sent + dropped +
+    held**, and at session end **produced = sent + dropped** exactly.
+    All three counters are in **SAMPLES** (a datagram's worth =
+    windows × K × channels). The UART ring is **4096 bytes** (41 ms at
+    1 Mbaud) — the send path may legitimately block a few ms per
+    datagram on a slow wire, and the command plane must survive it.
+    Pinned in the twin + `ENF_DG_EMIT_MIN` (static check #94).
 
 ## 4. Versioning & compatibility law
 

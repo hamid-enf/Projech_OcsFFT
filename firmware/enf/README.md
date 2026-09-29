@@ -110,6 +110,9 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 ## Testing
 
 - Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **85/85**.
+  (R243j/k pin the per-poll send budget 2048 + the 700-byte datagram emit
+  threshold with hold/flush — the accounting invariant
+  produced = sent + dropped + held holds at every step.)
 - Adapter stub tests (same run.sh): `enf_stm32_port.c` is compiled AND
   behaviour-tested on the host against the fake HAL/lwIP headers in
   `tests/stubs/` — **26/26**. This is the R243a lesson made law: the
@@ -119,7 +122,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   default destination BEFORE any SET_NET), the DMA-counter ring wrap and
   the DWT µs clock are all pinned on the PC — probe-FAIL verified by
   reintroducing the very bug.
-- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **105/105**.
+- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **109/109**.
   (R243j pins the per-poll send budget — 2048 samples/poll, excess
   generated-and-dropped — in both the twin and `ENF_POLL_BATCH_MAX`.)
 - Golden sync: `python3 tools/mirrors/mirror_hw_proto.py vectors --check`

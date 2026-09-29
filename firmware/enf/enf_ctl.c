@@ -273,6 +273,11 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             return ENF_ST_BAD_LEN;
         }
         if (dev->streaming) {
+            /* R243k: flush the HELD tail so the finals are exact */
+            if (dev->produced > dev->pack_pos) {
+                ENF_StreamDataBatch(dev, dev->pack_pos,
+                                    dev->produced - dev->pack_pos, 1);
+            }
             dev->streaming = 0;
             dev->eos_pending = 1;                /* emitted after the response */
         }

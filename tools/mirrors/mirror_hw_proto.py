@@ -145,6 +145,17 @@ STATS_PERIOD_MS = 100
 # ENF_POLL_BATCH_MAX in firmware/enf/enf.h (static check #94).
 POLL_BATCH_MAX = 2048
 
+# R243k — the datagram emit threshold (chunk payload bytes, per datagram).
+# A data datagram is only sent when it carries at least this much payload
+# (or on flush/STOP): at low rates with a fast main loop, tiny datagrams
+# drown a slow link in per-frame ethernet overhead (a 33 B datagram still
+# costs ~67 B of wire time; observed on the R243 bench: 200 kS/s demand
+# delivered at 22% because 13k tiny frames/s saturated the 10 Mbps link
+# with preamble+header+IFG). The un-sent tail is HELD (in-flight, not
+# dropped) and flushed on STOP so the finals stay exact.
+# MUST equal ENF_DG_EMIT_MIN in firmware/enf/enf.h (static check #94).
+DG_EMIT_MIN = 700
+
 
 # ---------------------------------------------------------------------------
 # CRC-16/MODBUS
@@ -539,7 +550,7 @@ def ctl_response_chunk(resp_cmd, seq, status, body=b""):
 
 
 def build_data_dgrams(cfg, sid, dseq_start, n_start, n_count, t0_us, sample_fn,
-                      max_bytes=MTU_PAYLOAD):
+                      max_bytes=MTU_PAYLOAD, flush=False):
     """Deterministic data-datagram packing: whole windows only, per-channel
     chunks (CH = channels_mask bit position), tstamp of the first sample.
     → (dgrams, consumed_count, next_dseq). Never exceeds max_bytes payload.
@@ -566,6 +577,10 @@ def build_data_dgrams(cfg, sid, dseq_start, n_start, n_count, t0_us, sample_fn,
             wcount += 1
         if wcount == 0:
             break
+        payload = len(chans) * (per_chan_hdr + wcount * wb)
+        if not flush and payload < DG_EMIT_MIN and \
+                len(chans) * (per_chan_hdr + (wcount + 1) * wb) <= room:
+            break            # R243k: under-filled datagram — HOLD the tail
         tstamp = t0_us + n * 1_000_000 // cfg.rate
         flags = 0x0001 | (cfg.fmt_code() << 1)
         body = dgram_header(sid, flags, dseq, tstamp)
@@ -619,8 +634,9 @@ class Device:
         self.ses_dseq = 0
         self.ctl_dseq = 0
         self.produced = 0
-        self.sent = 0
+        self.sent = 0                # SAMPLES successfully handed to the wire
         self.dropped = 0
+        self.pack_pos = 0            # R243k: the packing cursor (held tail)
         self.dma_overruns = 0
         self.parser = CTLParser()
         self.cache = None                # (cmd, seq, chunk_bytes)
@@ -671,6 +687,45 @@ class Device:
         self._send_log.append((self.now_us(), len(dgram)))
         self.send(dgram)
 
+    def _dg_samples(self, d):
+        """SAMPLES carried by one data datagram (chunk N is the byte
+        length; windows = N/wire_bytes, samples = windows*K). R243k: the
+        sent/dropped counters are in SAMPLES, like produced."""
+        k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
+        wb = window_wire_bytes(self.cfg.transfer, k, self.cfg.resolution)
+        off, s = 20, 0
+        while off + 3 <= len(d):
+            n_b = int.from_bytes(d[off + 1:off + 3], "little")
+            if d[off] > 0xFB:
+                break                          # not a data chunk
+            s += (n_b // wb) * k
+            off += 3 + n_b
+        return s
+
+    def _flush_tail(self):
+        """R243k: emit the HELD tail (under-filled datagram / sub-window
+        remainder) so the STOP finals are exact. Sub-window remainders that
+        can never be packed are counted dropped, closing the invariant
+        produced == sent + dropped."""
+        if not self.streaming:
+            return
+        while self.produced > self.pack_pos:
+            k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
+            dgrams, consumed, self.ses_dseq = build_data_dgrams(
+                self.cfg, self.sid, self.ses_dseq, self.pack_pos,
+                self.produced - self.pack_pos, self.t0_us,
+                make_p0_sample_fn(self.cfg.resolution), flush=True)
+            for d in dgrams:
+                self._tx(d)
+                self.sent += self._dg_samples(d)
+            self.pack_pos += consumed
+            if consumed == 0:
+                break
+        rem = self.produced - self.pack_pos
+        if rem:                                # sub-window remainder: dropped
+            self.dropped += rem
+            self.pack_pos = self.produced
+
     def _execute(self, cmd, seq, payload):
         self.exec_count[cmd] = self.exec_count.get(cmd, 0) + 1
         if cmd not in (CMD_PING, CMD_GET_INFO, CMD_GET_STATUS, CMD_GET_CONFIG,
@@ -718,6 +773,7 @@ class Device:
             self.sid = (self.sid + 1) if self.sid < 255 else 1
             self.ses_dseq = 0
             self.produced = self.sent = self.dropped = 0
+            self.pack_pos = 0
             self.dma_overruns = 0
             self._overflow_evented = False
             self.t0_us = self.now_us()
@@ -727,6 +783,7 @@ class Device:
             if not self.streaming:
                 # idempotent: report the last session's finals
                 return ST_OK, self._stats_body()
+            self._flush_tail()           # R243k: exact finals (held → wire)
             self.streaming = False
             self._eos_pending = True     # emitted after the response (_post_respond)
             return ST_OK, self._stats_body()
@@ -798,28 +855,28 @@ class Device:
         now = self.now_us()
         target = (now - self.t0_us) * self.cfg.rate // 1_000_000
         n_from = self.produced
-        if target > n_from:
-            deficit = target - n_from
+        if target > self.produced:
             k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
-            deficit = (deficit // k) * k       # whole windows only
-            n_count = min(deficit, POLL_BATCH_MAX)   # R243j: the send budget
-            n_count = (n_count // k) * k
-            if n_count:
+            # R243j/R243k: the BACKLOG (held tail + fresh deficit) is bounded
+            # by POLL_BATCH_MAX; the excess is generated-and-dropped, honestly.
+            backlog = (target - self.pack_pos)
+            backlog = (backlog // k) * k
+            if backlog > POLL_BATCH_MAX:
+                cut = ((backlog - POLL_BATCH_MAX) // k) * k
+                self.dropped += cut
+                self.pack_pos += cut          # the cursor skips the cut
+                self._maybe_overflow_event()
+            self.produced = target            # full generation (R243j)
+            attempt = self.produced - self.pack_pos
+            attempt = (attempt // k) * k
+            if attempt:
                 dgrams, consumed, self.ses_dseq = build_data_dgrams(
-                    self.cfg, self.sid, self.ses_dseq, n_from, n_count,
+                    self.cfg, self.sid, self.ses_dseq, self.pack_pos, attempt,
                     self.t0_us, make_p0_sample_fn(self.cfg.resolution))
                 for d in dgrams:
                     self._tx(d)
-                    self.sent += 1
-                self.produced += consumed
-                leftover = n_count - consumed
-                if leftover:
-                    self.dropped += leftover
-                    self._maybe_overflow_event()
-            if deficit > n_count:              # the budget cut: generated+dropped
-                self.produced += deficit - n_count
-                self.dropped += deficit - n_count
-                self._maybe_overflow_event()
+                    self.sent += self._dg_samples(d)   # SAMPLES (R243k)
+                self.pack_pos += consumed     # the un-sent tail stays HELD
         # STATS cadence ~100 ms
         if now - self._last_stats_us >= STATS_PERIOD_MS * 1000:
             self._last_stats_us = now
@@ -854,6 +911,7 @@ class StreamParser:
         self.dseq_gaps = 0
         self.last_ses_dseq = {}
         self.samples = {}                 # sid → count (decoded, per channel)
+        self.data_dgrams = 0              # datagrams carrying sample chunks
         self.stats_chunks = []
         self.events = []
         self.ctl_responses = []           # (resp_cmd, seq, status, body)
@@ -867,6 +925,7 @@ class StreamParser:
             self.garbage += 1
             return
         sid = data[5]
+        self._has_data = False
         flags = int.from_bytes(data[6:8], "little")
         dseq = int.from_bytes(data[8:12], "little")
         off = 12
@@ -903,6 +962,7 @@ class StreamParser:
             elif ch == CH_END_OF_SESSION and len(payload) == 8:
                 self.end_of_session = (sid,) + struct.unpack("<II", payload)
             elif ch <= 0xFB:
+                self._has_data = True
                 per = {FMT_I16: 2, FMT_I8: 1, FMT_MINMAX32: 4,
                        FMT_AVG16: 2, FMT_RMS16: 2, FMT_SUM32: 4}.get(fmt)
                 if per is None or n % per != 0:
@@ -921,6 +981,8 @@ class StreamParser:
             else:
                 self.garbage += 1
                 return
+        if sid >= 1 and self._has_data:
+            self.data_dgrams += 1
 
 
 # ---------------------------------------------------------------------------
@@ -1098,7 +1160,7 @@ def selftest():
     cfgd = Config()
     cfgd.apply(cfg_payload)
     dg, next_n, next_dseq = build_data_dgrams(
-        cfgd, 1, 42, 0, 4, 0, lambda ch, n: vals[n])
+        cfgd, 1, 42, 0, 4, 0, lambda ch, n: vals[n], flush=True)
     check("stream: §2.4 data datagram byte-exact (CH=0, N=byte-len rulings)",
           len(dg) == 1 and hx(dg[0]) ==
           "45 4E 46 53 01 01 01 00 2A 00 00 00 00 00 00 00 00 00 00 00 "
@@ -1179,6 +1241,7 @@ def selftest():
     d3.ctl_feed(setcfg_frame)
     d3.ctl_feed(ctl_frame(CMD_START, 0x01))
     d3.produced, d3.sent, d3.dropped = 1000, 990, 10
+    d3.pack_pos = d3.produced          # nothing held (all packed: 990+10)
     sent.clear()
     d3.ctl_feed(ctl_frame(CMD_STOP, 0x02))
     check("stop: response carries produced/sent/dropped",
@@ -1217,7 +1280,7 @@ def selftest():
         c.apply(tlv(TAG_TRANSFER, bytes([mode])) + tlv(TAG_DECIM_K, struct.pack("<H", k)) +
                 tlv(TAG_RESOLUTION, bytes([res])))
         dgs, consumed, _ = build_data_dgrams(
-            c, 1, 0, 0, 20 * k, 0, make_p0_sample_fn(res))
+            c, 1, 0, 0, 20 * k, 0, make_p0_sample_fn(res), flush=True)
         ok_len = all(len(x) <= MTU_PAYLOAD for x in dgs)
         ok_fmt = all(((x[6] >> 1) & 7) == c.fmt_code() for x in dgs)
         check("stream: mode %d K=%d res=%d packs within MTU and flags match"
@@ -1225,7 +1288,8 @@ def selftest():
 
     c = Config()
     c.apply(tlv(TAG_TRANSFER, bytes([TM_MINMAX])) + tlv(TAG_DECIM_K, struct.pack("<H", 4)))
-    dgs, consumed, _ = build_data_dgrams(c, 1, 0, 0, 100000, 0, make_p0_sample_fn(16))
+    dgs, consumed, _ = build_data_dgrams(c, 1, 0, 0, 100000, 0,
+                                        make_p0_sample_fn(16), flush=True)
     check("stream: 100k samples at MINMAX K=4 → whole windows only",
           consumed % 4 == 0 and consumed >= 99996)
     check("stream: datagram count sane (dense packing)",
@@ -1293,6 +1357,35 @@ def selftest():
     d6.poll()                                 # no time advance
     check("budget: idle poll sends no data",
           all(data_samples(d) == 0 for d in burst[n_before:]))
+
+    # ---- 26. R243k: the hold/flush law + the accounting invariant ----------
+    clock7 = {"us": 0}
+    burst2 = []
+    d7 = Device(send=burst2.append, now_us=lambda: clock7["us"],
+                fw="enf-hw 0.1.0-p0")
+    d7.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x01,
+                          tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+                          tlv(TAG_RATE, struct.pack("<I", 200_000)) +
+                          tlv(TAG_MODE, b"\x00") + tlv(TAG_TRANSFER, b"\x00")))
+    d7.ctl_feed(ctl_frame(CMD_START, 0x02))
+    for _ in range(7):                       # 7 × 0.5 ms → 100 samples each
+        clock7["us"] += 500
+        d7.poll()
+    data_dgs7 = [d for d in burst2
+                 if d[5] >= 1 and len(d) >= 23 and d[20] <= 0xFB]
+    check("hold: no tiny datagrams (every chunk >= %d B)" % DG_EMIT_MIN,
+          len(data_dgs7) >= 1 and
+          all(int.from_bytes(d[21:23], "little") >= DG_EMIT_MIN
+              for d in data_dgs7))
+    check("hold: sub-threshold tail is HELD, not dropped",
+          d7.produced == 700 and d7.dropped == 0 and
+          d7.pack_pos < d7.produced)
+    check("hold: invariant produced == sent + dropped + held",
+          d7.produced == d7.sent + d7.dropped + (d7.produced - d7.pack_pos))
+    d7.ctl_feed(ctl_frame(CMD_STOP, 0x03))
+    check("flush: STOP sends the held tail — produced == sent + dropped",
+          d7.produced == 700 and d7.sent == 700 and d7.dropped == 0 and
+          d7.pack_pos == d7.produced)
     d5.ctl_feed(ctl_frame(CMD_STOP, 0x02))
     sp3 = StreamParser()
     for x in sent:
@@ -1356,9 +1449,11 @@ def selftest():
     # ---- 18. host parser: stale SID + garbage -------------------------------
     sp = StreamParser()
     cfgd.k = 1
-    dgs, _, _ = build_data_dgrams(cfgd, 7, 0, 0, 8, 0, make_p0_sample_fn(16))
+    dgs, _, _ = build_data_dgrams(cfgd, 7, 0, 0, 8, 0,
+                                 make_p0_sample_fn(16), flush=True)
     sp.feed(dgs[0])
-    dgs2, _, _ = build_data_dgrams(cfgd, 8, 5, 0, 8, 0, make_p0_sample_fn(16))
+    dgs2, _, _ = build_data_dgrams(cfgd, 8, 5, 0, 8, 0,
+                                  make_p0_sample_fn(16), flush=True)
     sp.feed(dgs2[0])
     check("host parser: SIDs tracked separately (7 then 8)",
           7 in sp.samples and 8 in sp.samples and sp.dseq_gaps == 0)
@@ -1413,7 +1508,8 @@ def vectors(out_path, check_only=False):
     cfgd = Config()
     cfgd.apply(cfg_payload)
     vals = [100, -200, 300, -400]        # the doc datagram's samples (signed)
-    dgs, _, _ = build_data_dgrams(cfgd, 1, 42, 0, 4, 0, lambda ch, n: vals[n])
+    dgs, _, _ = build_data_dgrams(cfgd, 1, 42, 0, 4, 0,
+                                 lambda ch, n: vals[n], flush=True)
     g_data = dgs[0]
 
     ovf = Device(send=lambda d: None, now_us=lambda: 0)
@@ -1726,8 +1822,8 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     ok = p.dseq_gaps == 0 and n_samp >= expect * 0.9
     detail = ""
     if not ok:
-        dg_rx = (n_samp + 735) // 736
-        detail = ("got %.1f%% of expected; ~%d datagrams received"
+        dg_rx = p.data_dgrams
+        detail = ("got %.1f%% of expected; %d data datagrams received"
                   % (100.0 * n_samp / max(expect, 1), dg_rx))
         if n_samp < expect * 0.6:
             eff_mbps = dg_rx * 1518 * 8 / max(duration_s, 1) / 1e6
@@ -1740,21 +1836,23 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     step("STREAM %ds @%d Hz RAW (received %d samples, dseq gaps %d)"
          % (duration_s, rate, n_samp, p.dseq_gaps), ok, detail)
 
-    # the device's own accounting, straight from its STATS datagrams —
-    # the stale-flash detector: PRE-R243j firmware tracks produced to the
-    # wire (produced ~= sent, dropped ~= 0); R243j tracks full generation
-    # (produced ~= elapsed*rate, the excess dropped).
+    # the device's own accounting, straight from its STATS datagrams.
+    # NOTE (the R243k correction): 'sent' counts what lwIP ACCEPTED — the
+    # Cube low_level_output swallows HAL_ETH_Transmit failures, so wire loss
+    # is invisible there; the honest saturation signal is the BUDGET cut in
+    # 'dropped' (R243j/k) vs zero drops with sent>=received (pre-R243j/k).
     if p.stats_chunks:
         pr, st, dr, _ov = p.stats_chunks[-1]
-        print("    device stats: produced=%d sent=%d dropped=%d" % (pr, st, dr))
-        if not ok and pr < expect * 0.8:
-            print("    !! PRE-R243j FIRMWARE STILL FLASHED (produced tracks the"
-                  " wire; the send budget is not in this build) —")
-            print("    !! re-copy firmware/enf/ into the Cube project, rebuild,"
-                  " re-flash, re-run.")
-        elif not ok:
-            print("    (R243j accounting present: the budget law is running;"
-                  " the wire itself is the ceiling)")
+        print("    device stats (last received): produced=%d sent=%d dropped=%d"
+              % (pr, st, dr))
+        if not ok and dr > 0:
+            print("    (R243j/k accounting live: the budget honestly cut %d"
+                  " samples — the wire itself is the ceiling)" % dr)
+        elif not ok and dr == 0 and st >= n_samp:
+            print("    !! no budget drops under saturation and sent >= received:"
+                  " PRE-R243j/k library —")
+            print("    !! re-copy the WHOLE firmware/enf/ folder into the Cube"
+                  " project, rebuild, re-flash, re-run.")
     step("STATS cadence (~100 ms)", len(p.stats_chunks) >= (duration_s * 10) - 2,
          "%d stats chunks" % len(p.stats_chunks))
 

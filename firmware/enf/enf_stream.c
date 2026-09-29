@@ -301,7 +301,8 @@ uint16_t ENF_PackWindow(uint8_t mode, uint16_t k, const int16_t *vals,
                            out, cap);
 }
 
-void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count)
+void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
+                         uint8_t flush)
 {
     const ENF_Config *cfg = &dev->cfg;
     uint8_t chans[3];
@@ -336,6 +337,10 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count)
         if (wcount == 0) {
             break;
         }
+        if (!flush &&
+            (uint32_t)nch * (3u + (uint32_t)wcount * wb) < ENF_DG_EMIT_MIN) {
+            break;              /* R243k: under-filled datagram - HOLD the tail */
+        }
         tstamp = dev->t0_us +
                  (uint64_t)n * 1000000ull / (uint64_t)cfg->rate;
         h = dgram_header(dev->sid, (uint16_t)(0x0001u | (uint16_t)(fmt << 1)),
@@ -363,22 +368,21 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count)
         }
         dev->ses_dseq++;
         if (enf_tx(dev, dev->dg, h) != 0) {
-            dev->dropped += (uint32_t)wcount * k;   /* per-channel samples */
+            dev->dropped += (uint32_t)wcount * k * nch;  /* samples (R243k) */
             if (!dev->overflow_evented) {
                 dev->overflow_evented = 1;
                 (void)ENF_EmitOverflowEvent(dev);
             }
         } else {
-            dev->sent++;
+            dev->sent += (uint32_t)wcount * k * nch;     /* samples (R243k) */
         }
         n += (uint32_t)wcount * k;
     }
-    dev->produced += (n - n_from);
-    if (n_count > (n - n_from)) {
-        dev->dropped += (n_count - (n - n_from));
-        if (!dev->overflow_evented) {
-            dev->overflow_evented = 1;
-            (void)ENF_EmitOverflowEvent(dev);
-        }
+    /* R243k: the un-sent tail is HELD at the cursor, not dropped; produced
+     * only advances if this direct call runs ahead of the generation
+     * counter (ENF_Poll owns produced while streaming). */
+    dev->pack_pos = n;
+    if (dev->produced < n) {
+        dev->produced = n;
     }
 }

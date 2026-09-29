@@ -459,11 +459,12 @@ int main(void)
     dev.sample_fn = doc_sample_fn;
     dev.ses_dseq = 42;
     capture_reset();                           /* only the data datagram */
-    ENF_StreamDataBatch(&dev, 0, 4);
+    ENF_StreamDataBatch(&dev, 0, 4, 1);
     check("device: data datagram == golden (CH=0, N=byte-len, DSEQ=42)",
           dg_count == 1 && dg_len[0] == sizeof(g_dgram_data_doc) &&
           bytes_eq(dg_store[0], g_dgram_data_doc, sizeof(g_dgram_data_doc)));
-    check("device: batch accounted 4 produced", dev.produced == 4 && dev.sent == 1);
+    check("device: batch accounted 4 produced/sent (samples)",
+          dev.produced == 4 && dev.sent == 4 && dev.pack_pos == 4);
 
     /* ---- 10. config-first + order gates --------------------------------------- */
     dev_reset();
@@ -514,6 +515,7 @@ int main(void)
     feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, payload, n);
     feed_cmd(ENF_CMD_START, 2, NULL, 0);
     dev.produced = 1000; dev.sent = 990; dev.dropped = 10;
+    dev.pack_pos = 1000;              /* nothing held (990 sent + 10 dropped) */
     capture_reset();
     feed_cmd(ENF_CMD_STOP, 3, NULL, 0);
     {
@@ -600,7 +602,7 @@ int main(void)
             feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, cfgpay, o);
             feed_cmd(ENF_CMD_START, 2, NULL, 0);
             capture_reset();
-            ENF_StreamDataBatch(&dev, 0, (uint32_t)(20 * cases[c].k));
+            ENF_StreamDataBatch(&dev, 0, (uint32_t)(20 * cases[c].k), 1);
             for (i = 0; i < dg_count; i++) {
                 if (dg_len[i] > ENF_MTU_PAYLOAD) {
                     ok = 0;
@@ -628,7 +630,7 @@ int main(void)
         feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, cfgpay, o);
         feed_cmd(ENF_CMD_START, 2, NULL, 0);
         capture_reset();
-        ENF_StreamDataBatch(&dev, 0, 100000);
+        ENF_StreamDataBatch(&dev, 0, 100000, 1);
         for (i = 0; i < dg_count; i++) {
             if (dg_len[i] > biggest) {
                 biggest = dg_len[i];

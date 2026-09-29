@@ -3765,6 +3765,16 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.389 — 2026-09-29 — "R243k: tiny datagrams, the emit threshold, and the corrected detector"
+
+**ENF's bench runs (fw -p0b, the NEW build confirmed):** 5/10 twice — and the numbers finally told the whole story. At --rate 200000 only 60 datagrams/s crossed (vs 470 at 1 MHz): LOWER demand delivered FEWER frames — the signature of OVERHEAD saturation, not a wire ceiling: with a fast loop each poll had ~15 samples → ~13k tiny 33-byte datagrams/s → each ~67 B of wire time → the 10 Mbps link drowned in preamble+header+IFG. And `device stats: dropped=0` under saturation exposed TWO of my accounting sins: the Cube `low_level_output` swallows HAL_ETH_Transmit failures (so `sent` counts lwIP-accepted attempts, wire loss invisible), and my bench's PRE-R243j detector compared an EARLY stats snapshot — its claim was wrong and is retracted with apology; the honest discriminator is budget-drops>0 (R243j/k) vs zero drops with sent>=received (old).
+
+**The rulings (R243k, mirror-first — twin then C):** (1) the **datagram emit threshold** — a data datagram is sent only when its chunk payload is ≥ 700 B (or on flush); the under-filled tail is HELD at a new packing cursor `pack_pos`, flushed on STOP (sub-window remainders counted dropped). (2) the accounting invariant **produced = sent + dropped + held** (and = sent + dropped at session end); all counters in SAMPLES (sent was datagrams — a unit bug since P0 day one). (3) the **UART ring 4096 B** (41 ms at 1 Mbaud; 512 B = 5 ms did not survive a few legitimate wire-time blocks per poll), with the cache invalidate gated on the DMA counter having moved. Twin: **109/109** (+ the hold/flush/invariant tests, STOP-flush, manual-stats tests taught pack_pos); C: **85/85** (mirrored budget test, STOP flush, sent-as-samples); stubs: **36/36** (ring 4096, move-gated invalidate); static check #94 pins DG_EMIT_MIN parity (probe-FAIL verified); goldens byte-identical (packing tests ride flush=True). Bench: real data-dg counting (was a /736 estimate) + the corrected detector.
+
+**Next session should**
+1. ENF: replace the WHOLE `firmware/enf/` folder in the Cube project, bump the version to `enf-hw 0.1.0-p0c`, rebuild, flash, then `bench --com COM5 --baud 1000000 --rate 200000` — expect 10/10 on the 10 Mbps link (200 kS/s ≈ 3.5 Mbps with full-enough datagrams).
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.388 — 2026-09-29 — "the stale-flash detector: the bench now reads the device's own accounting"
 
 **ENF's two bench runs:** identical 5/10, ~472 datagram/s, gaps=0 — and run 2 started with a PASSING PING (uptime 13.4 s), proving the post-stream death is not permanent: the next run's blind STOP revives the device. That pattern matches PRE-R243j firmware (runaway session shredding STOPs) — the strong suspicion: the bench was updated but the new library was never re-flashed. The version string is identical between builds, so the output could not tell.

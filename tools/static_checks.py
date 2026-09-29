@@ -6816,6 +6816,15 @@ def check_hw_golden_sync():
     elif m_t.group(1) != m_c.group(1):
         problems.append("send budget diverged: twin POLL_BATCH_MAX=%s vs "
                         "ENF_POLL_BATCH_MAX=%s" % (m_t.group(1), m_c.group(1)))
+    # R243k: the datagram emit threshold must not diverge either
+    m_t = re.search(r"DG_EMIT_MIN = (\d+)", twin_src)
+    m_c = re.search(r"#define ENF_DG_EMIT_MIN\s+(\d+)", enf_h)
+    if not m_t or not m_c:
+        problems.append("could not find the emit threshold in both files "
+                        "(twin DG_EMIT_MIN / ENF_DG_EMIT_MIN)")
+    elif m_t.group(1) != m_c.group(1):
+        problems.append("emit threshold diverged: twin DG_EMIT_MIN=%s vs "
+                        "ENF_DG_EMIT_MIN=%s" % (m_t.group(1), m_c.group(1)))
     return problems
 
 

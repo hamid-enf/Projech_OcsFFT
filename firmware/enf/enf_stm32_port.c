@@ -46,25 +46,35 @@ ENF_Device ENF_DeviceInstance;
  * or live in a non-cacheable region. Buffer is 32-byte aligned and its
  * size a multiple of the line size, so the invalidate touches nothing
  * else. */
-#define UART_RX_BUF 512                    /* power of two (mask wrap) */
+/* R243k: 4096 bytes = 41 ms of headroom at 1 Mbaud — the send path may
+ * legitimately block a few ms per datagram on a slow wire (wire time of a
+ * full frame), and the command plane must survive it (512 B = 5 ms did
+ * not). The invalidate only runs when the DMA counter MOVED (no new bytes
+ * → the cache view is still valid → no cost in the idle fast path). */
+#define UART_RX_BUF 4096                   /* power of two (mask wrap) */
 static uint8_t uart_rx_buf[UART_RX_BUF] __attribute__((aligned(32)));
 static uint16_t uart_rd;
+static uint16_t uart_last_ndtr;
 static uint8_t  uart_started;
 
 static uint16_t port_uart_rx(void *ctx, uint8_t *out, uint16_t cap)
 {
-    uint16_t wr, n = 0;
+    uint16_t wr, ndtr, n = 0;
     (void)ctx;
     if (!uart_started) {
         if (HAL_UART_Receive_DMA(&huart1, uart_rx_buf, UART_RX_BUF) != HAL_OK) {
             return 0;
         }
         uart_started = 1;
+        uart_last_ndtr = UART_RX_BUF;
     }
-    /* coherence: drop the CPU's stale view of what the DMA wrote */
-    SCB_InvalidateDCache_by_Addr((uint32_t *)uart_rx_buf, UART_RX_BUF);
-    wr = (uint16_t)((UART_RX_BUF - __HAL_DMA_GET_COUNTER(huart1.hdmarx)) &
-                    (UART_RX_BUF - 1));
+    ndtr = (uint16_t)__HAL_DMA_GET_COUNTER(huart1.hdmarx);
+    if (ndtr != uart_last_ndtr) {
+        /* coherence: drop the CPU's stale view of what the DMA wrote */
+        SCB_InvalidateDCache_by_Addr((uint32_t *)uart_rx_buf, UART_RX_BUF);
+        uart_last_ndtr = ndtr;
+    }
+    wr = (uint16_t)((UART_RX_BUF - ndtr) & (UART_RX_BUF - 1));
     while (uart_rd != wr && n < cap) {
         out[n++] = uart_rx_buf[uart_rd];
         uart_rd = (uint16_t)((uart_rd + 1) & (UART_RX_BUF - 1));

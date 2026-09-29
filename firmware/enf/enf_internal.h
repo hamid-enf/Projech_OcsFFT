@@ -75,7 +75,8 @@ int ENF_EmitOverflowEvent(ENF_Device *dev);
  * tstamp of the first sample, <= ENF_MTU_PAYLOAD per datagram) and send.
  * Updates produced/sent/dropped + session DSEQ. Mirrors the twin's
  * build_data_dgrams + poll accounting. */
-void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count);
+void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
+                         uint8_t flush);
 
 /* Format code for the session's transfer mode (FLAGS bits 1..3). */
 uint8_t ENF_FmtCode(const ENF_Config *cfg);
