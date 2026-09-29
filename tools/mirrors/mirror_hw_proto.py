@@ -1531,14 +1531,20 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
 
     state = {"dgrams": [], "parser": StreamParser()}
 
-    def drain_udp():
-        while True:
+    def drain_udp(max_dgrams=200):
+        # BOUNDED (the R243i fix): a streaming device delivers datagrams
+        # back-to-back, so an unbounded drain never sees the socket timeout
+        # and never returns — the bench itself hung while the device was
+        # working perfectly. Cap per call; leftovers come on the next drain.
+        n = 0
+        while n < max_dgrams:
             try:
                 data, _ = udp.recvfrom(2048)
             except socket.timeout:
                 return
             state["dgrams"].append(data)
             state["parser"].feed(data)
+            n += 1
 
     def wait_response(resp_cmd, seq, tries=3):
         for _ in range(tries):
@@ -1561,6 +1567,16 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
         if monitor:
             print("    > " + hx(f))
         ser.write(f)
+
+    # A previous bench run may have died mid-session (Ctrl-C never sent
+    # STOP) and left the device streaming. STOP is blind-capable by law
+    # (HW_PROTOCOLS §1): send it unconditionally so every bench starts
+    # from an idle device, then start with a clean parser.
+    ser.write(ctl_frame(CMD_STOP, 0x00))
+    time.sleep(0.3)
+    drain_udp()
+    state["dgrams"].clear()
+    state["parser"] = StreamParser()
 
     # 1. PING (both planes in one round trip)
     send_cmd(CMD_PING, 0x01)
@@ -1637,9 +1653,14 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
     step("START → sid %d" % sid, r is not None and r[2] == ST_OK and sid >= 1)
 
     t_start = time.time()
+    next_prog = t_start + 0.5
     while time.time() - t_start < duration_s:
         drain_udp()
         time.sleep(0.01)
+        if time.time() >= next_prog:
+            live = sum(state["parser"].samples.get(sid, {}).values())
+            print("    ... streaming: %d samples so far" % live)
+            next_prog += 0.5
     p = state["parser"]
     n_samp = sum(p.samples.get(sid, {}).values())
     expect = int(duration_s * 1_000_000)
@@ -1722,7 +1743,13 @@ def main():
         serve(args.dest, args.listen, args.serial_tcp)
         return 0
     if args.mode == "bench":
-        return bench(args.com, args.baud, args.listen, args.monitor, args.duration)
+        try:
+            return bench(args.com, args.baud, args.listen, args.monitor,
+                         args.duration)
+        except KeyboardInterrupt:
+            print("\nbench interrupted — the device may still be streaming; "
+                  "just re-run (the blind STOP at start idles it).")
+            return 1
     return 2
 
 
