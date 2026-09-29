@@ -403,7 +403,32 @@ These rulings are now THE contract (byte-pinned in
     monotonic across distinct-SEQ PINGs (a stale cached answer is
     flagged). (e) Progress prints carry the live implied rate vs the
     configured rate — a fast µs clock is visible in real time, not
-    only in the post-mortem probes.
+    only in the post-mortem probes. (f) The verdict is **span-based**
+    (R244d): the session's sample count is judged against its OWN
+    measured span (START sent → STOP response, decomposed into
+    start-response + window + stop-response latencies, all printed),
+    and the pre-window / post-window counts are REPORTED — the parser
+    counts everything the sid ever delivered, so a window-only
+    expectation against a whole-session count is arithmetic garbage
+    (the run that read "1.89×" had a perfect steady 200 kS/s).
+
+16. **Host-tool drains are TIME-bounded, not just count-bounded
+    (R244e):** a receive loop capped only by a datagram COUNT waits
+    for FUTURE arrivals to fill the cap — under a steady flood that is
+    seconds of waiting, during which the awaited control response sits
+    parsed-but-unscanned and the device streams on. Measured on the
+    loopback twin: "START response in 3.00 s" from a device answering
+    in 0.05 s; the same starvation made every board session run ~3.8 s
+    against a 2 s window and inflated the first progress print of all
+    three bench runs (the "early burst" theory is RETRACTED — the
+    device was innocent). Every drain carries a wall-clock cap
+    (~50 ms); leftovers come on the next call. Pinned by the new
+    `benchsim` mode: the real bench exercised against the twin over
+    loopback — a healthy device must score 10/10 with a prompt START
+    and ~1.00× probes, and a simulated 2×-fast clock must FAIL the
+    STREAM verdict. The bench is code too; it had bitten the board
+    three times (R243i hang, R243k detector, R244e starvation) before
+    it got a regression harness of its own.
 
 ## 4. Versioning & compatibility law
 

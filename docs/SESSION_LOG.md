@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | **HARDWARE EPOCH P0 🔶 bench 10/10×2 on the board (fw R243k, label -p0b) — µs clock measured at EXACTLY 2.00× wall → R244b divisor fix (c_k from registers; my HCLK "fix" in 981377b was wrong, caught pre-flash); bench now verifies (two-sided window, blind-stop idle check, echo VALUES)** · P1 next: single-channel ADC behind `sample_fn` · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening (machine run 2590/0 owed) · 10 licensing pending ENF |
-| **What's next** | ENF: pull → replace `firmware/enf/` → main.c version `enf-hw 0.1.0-p0d` + DELETE the DBG prints (P0 = serial silence) → `bench --com COM5 --baud 1000000 --rate 200000` **twice** (expect 10/10, probes ≈1.00×, produced ≈400k, `[idle]` blind stop) + report ncpa.cpl Speed + CubeMX SYSCLK/D1CPRE/HPRE + the pre-run history. Then P1. Owed: the machine run 2590/0 + MANUAL_TESTS rows 171-187. |
+| **Phase** | **HARDWARE EPOCH P0 🔶 bench on the board: 10/10×2 then 9/10 — the 9/10 fully decoded: the device was innocent (steady 200 kS/s, probes 1.00×); MY bench starved its own command loop (R244e time-unbounded drains — fixed + `benchsim` regression harness) and the fw was never reflashed (still -p0b; `SystemCoreClock` nondeterministic across boots → the R244b register divisor is the cure, awaiting flash)** · P1 next: single-channel ADC behind `sample_fn` · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening (machine run 2590/0 owed) · 10 licensing pending ENF |
+| **What's next** | ENF: pull → replace `firmware/enf/` → main.c version `enf-hw 0.1.0-p0d` + DELETE the DBG prints (P0 = serial silence) → `bench --com COM5 --baud 1000000 --rate 200000` **twice** (expect 10/10, `response in ~0.1 s`, probes ≈1.00×, session ≈ span ≈ 2.2 s, `[idle]` blind stop) + report ncpa.cpl Speed + CubeMX SYSCLK/D1CPRE/HPRE. Then P1. Owed: the machine run 2590/0 + MANUAL_TESTS rows 171-187. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -3764,6 +3764,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.392 — 2026-09-29 — "R244d/e: the 9/10 decoded — the device was innocent, MY bench was the mystery"
+
+**ENF's third run (fw still reporting `-p0b` — the pull updated the bench again, the firmware was NOT rebuilt this round either) scored 9/10 — and the numbers finally let me decode everything.** Three separate things were stacked in that output: (1) the firmware on the chip is still R243k, so the R244b clock fix was never tested — and the PING probe read **1.00× this boot vs 2.00× last boot on the SAME firmware**: the `SystemCoreClock` variable is nondeterministic across boots, which is itself the strongest argument for the register-based divisor already sitting in the library. (2) My STREAM verdict divided the WHOLE-session count by the 2-second window expectation — arithmetic garbage ("1.89×") for a device whose steady rate was a perfect ~200 kS/s (203k/197k/199k in the prints). (3) The reason the session ran 3.80 device-s against a 2.19 s window — the "first-print anomaly" I could not explain last session — was **my own drain loop**.
+
+**The root cause (R244e), caught on a loopback twin:** `drain_udp` was bounded by a datagram COUNT (the R243i fix) but not by TIME. Under a steady flood the count cap waits for FUTURE arrivals to fill it — seconds of waiting — while the awaited response sits parsed-but-unscanned (the scan only runs between drains). Measured: "START response in 3.00 s" from a simulated device that answered in 0.05 s. On the board the same starvation delayed every command under the flood and let the session stream ~3.8 s against the 2 s window — the "early burst / one-time jump" theories of runs 1-3 are RETRACTED; the device was innocent all along. Fix: every drain carries a ~50 ms wall-clock cap.
+
+**Also landed (R244d + harness):** the verdict is now **span-based** — the session count is judged against its OWN measured span (START sent → STOP response, decomposed into start-response + window + stop-response latencies, all printed), with pre-window/post-window counts REPORTED instead of silently poisoning a ratio; a stale-`-p0b` warning after PING; and a new **`benchsim` mode** — the real bench exercised against the twin over loopback (healthy device → must score 10/10 with a prompt START and ~1.00× probes; a simulated 2×-fast clock → must FAIL the STREAM verdict). The bench had bitten the board three times (R243i hang, R243k detector, R244e starvation) before getting a regression harness of its own. benchsim: 3/3 stable.
+
+**Battery:** static **95/95** · twin **114/114** · host C **90/90** · stubs **38/38** · **benchsim OK** · goldens in sync.
+
+**Next session should**
+1. ENF (unchanged from 3.391, now with a bench that measures honestly): `git pull` → replace the WHOLE `firmware/enf/` folder in the Cube project → `Core/Src/main.c` version **`enf-hw 0.1.0-p0d`** + DELETE the DBG prints (P0 = serial silence) → build → flash → close the serial terminal → `bench --com COM5 --baud 1000000 --rate 200000` **twice**. Expect: 10/10, `fw enf-hw 0.1.0-p0d`, `START … response in ~0.1 s`, first print already ~200k S/s, both probes ≈1.00×, session ≈ span ≈ 2.2 s, produced ≈ 440k (the span, not the 2.0 s window), `[idle]` at the blind stop.
+2. ENF to report: the ncpa.cpl link Speed + the CubeMX SYSCLK/D1CPRE/HPRE numbers (expect 480/÷1/÷2 → the divisor cross-check).
+3. After -p0d is green: promote the µs-clock probe to a hard bench check; then P1 (ADC1 single channel behind `sample_fn`). Owed: the machine run 2590/0 + card rows 171-187.
 
 ## Session 3.391 — 2026-09-29 — "R244: the 2.00× clock pinned to c_k-vs-bus, and the bench that trusted instead of verifying"
 

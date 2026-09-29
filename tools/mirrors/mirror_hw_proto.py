@@ -31,6 +31,7 @@ import struct
 import sys
 import threading
 import time
+import types
 
 # ---------------------------------------------------------------------------
 # Constants — the wire contract (HW_PROTOCOLS v1.1)
@@ -1703,6 +1704,74 @@ def serve(dest_ip, dest_port, serial_port_tcp):
 # bench — the host-side tester against the REAL board
 # ---------------------------------------------------------------------------
 
+def benchsim(duration_s=2, rate=200000):
+    """The bench against the TWIN over loopback (R244e's lesson).
+
+    The bench is code too, and it has bitten the BOARD three times: the
+    R243i unbounded-drain hang, the R243k premature-snapshot detector, and
+    the R244e count-capped-but-time-unbounded drain that starved the bench's
+    own command loop for seconds while the device answered in milliseconds
+    (measured: 'START response in 3.00 s' on a device that answered in 0 s;
+    the session then streamed ~3.8 s against a 2 s window and every number
+    after it was distorted). This runs the REAL bench() twice against a
+    simulated device: healthy (expect 10/10, probes ~1.00x, prompt START)
+    and a 2x-fast-clock device (expect the STREAM verdict to FAIL with
+    over-delivery). No hardware, no serial, one loopback UDP socket.
+    """
+    import threading
+
+    def one(clock_mult):
+        # find a free UDP port for the bench to listen on
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+
+        udp_tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        t0 = time.time()
+        dev = Device(send=lambda d: udp_tx.sendto(d, ("127.0.0.1", port)),
+                     now_us=lambda: int((time.time() - t0) * 1e6 * clock_mult),
+                     fw="enf-hw 0.1.0-p0d")
+
+        stop_flag = threading.Event()
+
+        def poller():
+            while not stop_flag.is_set():
+                dev.poll()
+                time.sleep(0.002)
+        threading.Thread(target=poller, daemon=True).start()
+
+        class FakeSerial:
+            def __init__(self, port_, baud, **kw):
+                pass
+            def write(self, b):
+                dev.ctl_feed(bytes(b))
+                return len(b)
+            def close(self):
+                pass
+        fake = types.ModuleType("serial")
+        fake.Serial = FakeSerial
+        fake.SerialException = Exception
+        sys.modules["serial"] = fake
+        try:
+            rc = bench("SIM", 1000000, port, False, duration_s, rate)
+        finally:
+            stop_flag.set()
+            udp_tx.close()
+        return rc
+
+    print("benchsim: healthy device (expect VERDICT 10/10)")
+    rc_healthy = one(1.0)
+    print("\nbenchsim: 2x-fast-clock device (expect the STREAM step to FAIL)")
+    rc_fast = one(2.0)
+    ok = rc_healthy == 0 and rc_fast == 1
+    print("\nbenchsim: %s (healthy %s, fast-clock %s)"
+          % ("OK" if ok else "FAIL",
+             "10/10" if rc_healthy == 0 else "rc=%d" % rc_healthy,
+             "STREAM FAIL" if rc_fast == 1 else "rc=%d" % rc_fast))
+    return 0 if ok else 1
+
+
 def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     try:
         import serial  # pyserial — optional, bench mode only
@@ -1731,11 +1800,19 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
 
     state = {"dgrams": [], "parser": StreamParser()}
 
-    def drain_udp(max_dgrams=200):
-        # BOUNDED (the R243i fix): a streaming device delivers datagrams
-        # back-to-back, so an unbounded drain never sees the socket timeout
-        # and never returns — the bench itself hung while the device was
-        # working perfectly. Cap per call; leftovers come on the next drain.
+    def drain_udp(max_dgrams=200, max_s=0.05):
+        # BOUNDED TWICE (R243i bounded the COUNT; R244e bounds the TIME):
+        # under a steady flood the count cap alone is worse than useless —
+        # the drain waits for FUTURE arrivals to fill it (~ms of processing
+        # per datagram but ~ms of inter-arrival too, so 1000 datagrams take
+        # SECONDS), and the awaited response sits parsed-but-unscanned the
+        # whole time. That is exactly the "START response in 1.6-3.0 s" the
+        # bench measured on a device that answered in milliseconds — the
+        # device was innocent; the bench starved its own command loop (and
+        # the session streamed on, which is why it measured ~3.8 s against
+        # a 2 s window). Time-bound every drain; leftovers come on the
+        # next call.
+        deadline = time.time() + max_s
         n = 0
         while n < max_dgrams:
             try:
@@ -1745,6 +1822,8 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
             state["dgrams"].append(data)
             state["parser"].feed(data)
             n += 1
+            if time.time() >= deadline:
+                return
 
     def wait_response(resp_cmd, seq, tries=3, resend_cmd=None, payload=b"",
                       delay=0.1):
@@ -1840,6 +1919,11 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
         uptime1 = uptime              # µs-clock probe baseline
     t_ping1 = time.time()
     step("PING round trip (serial → UDP)", ok, detail)
+    if ok and b"-p0b" in r[3][4:]:
+        print("    !! fw -p0b = YESTERDAY'S library (R243k): the R244 clock/"
+              "divisor + cache-epoch fixes are NOT on this chip — the bench"
+              " cannot validate them. Rebuild + re-flash per"
+              " firmware/enf/README.md, and bump the version string.")
 
     if not ok:
         print("\nBENCH ABORT: the device's UDP answers are not arriving. Check in order:")
@@ -1916,10 +2000,19 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
         return 1
 
     # 5. START + stream validation
+    t_send_start = time.time()
     send_cmd(CMD_START, sq(5))
     r = wait_response(CMD_START | 0x80, sq(5))
+    t_start = time.time()
+    start_lat = t_start - t_send_start
     sid = r[3][0] if r and r[2] == ST_OK else 0
-    step("START → sid %d" % sid, r is not None and r[2] == ST_OK and sid >= 1)
+    step("START → sid %d" % sid, r is not None and r[2] == ST_OK and sid >= 1,
+         "response in %.2f s" % start_lat)
+    # window-scoped accounting (R244d): the parser counts EVERYTHING the sid
+    # ever delivered — including whatever arrived during the START wait.
+    # Snapshot it so the window judges the window, and the leftovers are
+    # REPORTED instead of silently poisoning the ratio.
+    n_pre = sum(state["parser"].samples.get(sid, {}).values()) if sid else 0
 
     t_start = time.time()
     next_prog = t_start + 0.5
@@ -1929,48 +2022,82 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
         drain_udp()
         time.sleep(0.01)
         if time.time() >= next_prog:
-            live = sum(state["parser"].samples.get(sid, {}).values())
+            live = sum(state["parser"].samples.get(sid, {}).values()) - n_pre
             dt = max(time.time() - last_prog_t, 1e-6)
-            print("    ... t=%.2fs: %d samples (+%d, ~%.0fk S/s vs %dk configured)"
+            print("    ... t=%.2fs: %d samples in window (+%d, ~%.0fk S/s vs %dk configured)"
                   % (time.time() - t_start, live, live - last_live,
                      (live - last_live) / dt / 1000.0, rate // 1000))
             last_live = live
             last_prog_t = time.time()
             next_prog += 0.5
+    # 6. STOP + reconcile (retry the STOP: cache-safe; the device may still
+    #    be draining its send backlog when the first response is lost)
+    n_pre_stop = sum(state["parser"].samples.get(sid, {}).values())
+    t_send_stop = time.time()
+    send_cmd(CMD_STOP, sq(6))
+    r = wait_response(CMD_STOP | 0x80, sq(6), tries=8, delay=0.5,
+                      resend_cmd=CMD_STOP)
+    t_stop = time.time()
+    stop_lat = t_stop - t_send_stop
+    time.sleep(0.2)
+    drain_udp()
     p = state["parser"]
-    n_samp = sum(p.samples.get(sid, {}).values())
-    expect = int(duration_s * rate)
-    # TWO-SIDED window (R244): under-delivery fails (wire/budget), but
-    # OVER-delivery fails too — a session producing ~2x the configured rate
-    # is a fast µs clock, and a window counting a leftover stream is a
-    # poisoned bench. The 2026-09-29 run received 2.93x expected and the
-    # old one-sided >=90% check PASSED it.
-    ok = (p.dseq_gaps == 0 and n_samp >= expect * 0.80
-          and n_samp <= expect * 1.15)
+    ok = r is not None and r[2] == ST_OK
     detail = ""
+    eos_produced = None
+    if ok:
+        produced, sent, dropped = struct.unpack("<III", r[3][:12])
+        eos_produced = produced
+        eos = p.end_of_session
+        ok = eos is not None and eos[0] == sid and eos[1] == produced
+        detail = "produced %d, sent %d, dropped %d, EOS %s" % (
+            produced, sent, dropped,
+            "reconciles" if eos and eos[1] == produced else "MISSING/MISMATCH")
+    step("STOP + END_OF_SESSION reconcile", ok, detail)
+    # ---- the stream verdict (R244d) ----------------------------------------
+    # Window-scoped AND session-span: the parser counts everything the sid
+    # ever delivered, so the old "n_samp vs 2s expectation" compared the
+    # WHOLE session against the WINDOW — the 2026-09-29 run read "1.89x"
+    # while its steady rate was a perfect 200 kS/s. Now: the session is
+    # judged against its OWN measured span (START sent -> STOP response,
+    # decomposed below), and the window/pre/post parts are REPORTED so an
+    # early burst or a slow START response is visible, not hidden in a ratio.
+    p = state["parser"]
+    n_post = sum(p.samples.get(sid, {}).values())
+    window_n = n_pre_stop - n_pre
+    window_t = t_send_stop - t_start
+    session_n = n_post
+    span = t_stop - t_send_start
+    expect_session = span * rate
+    ok = (p.dseq_gaps == 0 and session_n >= expect_session * 0.80
+          and session_n <= expect_session * 1.15)
+    detail = ("window %d in %.2fs (~%.0fk S/s live); session %d vs ~%.0f"
+              " expected over the %.2fs span (start resp %.2f + window"
+              " %.2f + stop resp %.2f); pre-window %d, post-window %d"
+              % (window_n, window_t, window_n / max(window_t, 1e-6) / 1000.0,
+                 session_n, expect_session, span, start_lat, window_t,
+                 stop_lat, n_pre, n_post - n_pre_stop))
     if not ok:
         dg_rx = p.data_dgrams
-        if n_samp > expect * 1.15:
-            detail = ("got %.2fx of expected — OVER-delivery: a fast µs"
-                      " clock (see the probes below; expect ~1.00x) or a"
-                      " leftover session (see the blind-stop report above)"
-                      % (n_samp / max(expect, 1)))
+        if session_n > expect_session * 1.15:
+            detail += (" — OVER-delivery: a fast µs clock (see the probes"
+                       " below; expect ~1.00x) or samples from before the"
+                       " window (see pre-window above)")
         else:
-            detail = ("got %.1f%% of expected; %d data datagrams received"
-                      % (100.0 * n_samp / max(expect, 1), dg_rx))
-            if n_samp < expect * 0.6:
-                eff_mbps = dg_rx * 1518 * 8 / max(duration_s, 1) / 1e6
-                detail += (" — THROUGHPUT-limited: ~%.0f datagram/s = ~%.1f Mbps"
-                           " effective: this is a 10 Mbps link (100 Mbps would"
-                           " carry ~10x more). Fix the link (ncpa.cpl speed /"
-                           " cable), or bench the rate the link fits:"
+            detail += ("; %d data datagrams received" % dg_rx)
+            if session_n < expect_session * 0.6:
+                eff_mbps = dg_rx * 1518 * 8 / max(span, 1) / 1e6
+                detail += (" — THROUGHPUT-limited: ~%.0f datagram/s = ~%.1f"
+                           " Mbps effective: this is a 10 Mbps link (100 Mbps"
+                           " would carry ~10x more). Fix the link (ncpa.cpl"
+                           " speed / cable), or bench the rate the link fits:"
                            "  --rate 200000"
-                           % (dg_rx / max(duration_s, 1), eff_mbps))
-    step("STREAM %ds @%d Hz RAW (received %d of expected %d, dseq gaps %d)"
-         % (duration_s, rate, n_samp, expect, p.dseq_gaps), ok, detail)
+                           % (dg_rx / max(span, 1), eff_mbps))
+    step("STREAM @%d Hz RAW (session %d of ~%.0f expected, dseq gaps %d)"
+         % (rate, session_n, expect_session, p.dseq_gaps), ok, detail)
     if p.data_dgrams:
         print("    delivery shape: %d data datagrams, ~%d samples each"
-              % (p.data_dgrams, n_samp // max(p.data_dgrams, 1)))
+              % (p.data_dgrams, session_n // max(p.data_dgrams, 1)))
     # µs-clock probe #1 (informational): the device emits a STATS chunk
     # every 100 ms of ITS OWN now_us clock, so the wall cadence of the
     # arrivals measures device-µs per wall-second. Expect ~1.00x.
@@ -1992,35 +2119,13 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
         if not ok and dr > 0:
             print("    (R243j/k accounting live: the budget honestly cut %d"
                   " samples — the wire itself is the ceiling)" % dr)
-        elif not ok and dr == 0 and st >= n_samp:
+        elif not ok and dr == 0 and st >= session_n:
             print("    !! no budget drops under saturation and sent >= received:"
                   " PRE-R243j/k library —")
             print("    !! re-copy the WHOLE firmware/enf/ folder into the Cube"
                   " project, rebuild, re-flash, re-run.")
     step("STATS cadence (~100 ms)", len(p.stats_chunks) >= (duration_s * 10) - 2,
          "%d stats chunks" % len(p.stats_chunks))
-
-    # 6. STOP + reconcile (retry the STOP: cache-safe; the device may still
-    #    be draining its send backlog when the first response is lost)
-    send_cmd(CMD_STOP, sq(6))
-    r = wait_response(CMD_STOP | 0x80, sq(6), tries=8, delay=0.5,
-                      resend_cmd=CMD_STOP)
-    t_stop = time.time()
-    time.sleep(0.2)
-    drain_udp()
-    p = state["parser"]
-    ok = r is not None and r[2] == ST_OK
-    detail = ""
-    eos_produced = None
-    if ok:
-        produced, sent, dropped = struct.unpack("<III", r[3][:12])
-        eos_produced = produced
-        eos = p.end_of_session
-        ok = eos is not None and eos[0] == sid and eos[1] == produced
-        detail = "produced %d, sent %d, dropped %d, EOS %s" % (
-            produced, sent, dropped,
-            "reconciles" if eos and eos[1] == produced else "MISSING/MISMATCH")
-    step("STOP + END_OF_SESSION reconcile", ok, detail)
 
     # 7. parity after the session (config law: never diverges)
     send_cmd(CMD_GET_CONFIG, sq(7))
@@ -2059,8 +2164,10 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
                 line += ("  !! non-monotonic uptime — a STALE cached answer"
                          " mixed in; the ratio is unreliable")
             if eos_produced is not None and rate:
-                line += (" | session: %.2f s device vs %.2f s wall"
-                         % (eos_produced / float(rate), t_stop - t_start))
+                line += (" | session: %.2f s device vs %.2f s span"
+                         " (start resp %.2f + window %.2f + stop resp %.2f)"
+                         % (eos_produced / float(rate), t_stop - t_send_start,
+                            start_lat, t_send_stop - t_start, stop_lat))
             print(line)
 
     if monitor:
@@ -2078,7 +2185,8 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
 
 def main():
     ap = argparse.ArgumentParser(description="ENF wire-protocol golden twin v1.1")
-    ap.add_argument("mode", choices=["selftest", "vectors", "serve", "bench"])
+    ap.add_argument("mode", choices=["selftest", "vectors", "serve", "bench",
+                                     "benchsim"])
     ap.add_argument("--out", default=None, help="vectors: output path")
     ap.add_argument("--check", action="store_true", help="vectors: verify sync only")
     ap.add_argument("--com", default="COM3", help="bench: serial port")
@@ -2108,6 +2216,10 @@ def main():
     if args.mode == "serve":
         serve(args.dest, args.listen, args.serial_tcp)
         return 0
+    if args.mode == "benchsim":
+        # the twin is Python-speed (~400 kS/s ceiling) — the sim picks its
+        # own rate; --rate is a bench-mode knob only
+        return benchsim()
     if args.mode == "bench":
         try:
             return bench(args.com, args.baud, args.listen, args.monitor,

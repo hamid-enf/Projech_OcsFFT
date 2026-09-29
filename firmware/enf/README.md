@@ -148,7 +148,19 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   stream with DSEQ/format/loss validation, STOP + END_OF_SESSION
   reconciliation, post-session parity, response-cache proof) and prints a
   counted verdict. Protocol bytes are **never** shown unless `--monitor`
-  is passed (the concealment law, even in the tooling).
+  is passed (the concealment law, even in the tooling). The verdict is
+  span-based (R244d) — the session is judged against its own measured
+  START→STOP span with the response latencies decomposed — and every
+  drain is time-bounded (R244e: a count-capped drain under a flood waits
+  seconds for FUTURE arrivals while the awaited answer sits unscanned;
+  that exact bug made a healthy device look like a mystery for three
+  board runs).
+- **Bench self-test, no hardware** (R244e's lesson — the bench is code
+  too, and it had bitten the board three times before it got a harness):
+  `python3 tools/mirrors/mirror_hw_proto.py benchsim` — the real bench
+  against the twin over loopback: a healthy simulated device must score
+  10/10 with a prompt START and ~1.00× µs-clock probes, and a simulated
+  2×-fast clock must FAIL the STREAM verdict.
 - Device simulator (for the future C# links, no hardware needed):
   `python3 tools/mirrors/mirror_hw_proto.py serve` — TCP :50002 stands in
   for the serial wire (commands in, nothing back), UDP streams out.
