@@ -3765,6 +3765,18 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.379 — 2026-09-29 — "R243c: the silent hang — the lwIP heap sits inside the ETH RX pool"
+
+**ENF's bench:** LEDs ON, but with `MX_LWIP_Process()` added the program froze right after the SDRAM prints — not one `alive`. A silent hang somewhere between `ENF_STM32_PhyReset` and the loop's first tick.
+
+**The hunt (evidence, not guesses):** his working T2_TestLwIP was extracted and DIFFED against the template — ethernetif.c/lwip.c/.ld are essentially identical (plus his manual pin map), `ETH_IRQHandler` exists in both, PHY address 0 in both. The ONE memory difference: `LWIP_RAM_HEAP_POINTER` — template `0x30004000`, working project `0x30006000`, with his own breadcrumb in main.c («قبلاً 0x30004000 بود»). **The math:** `.Rx_PoolSection` = 12 × ~1552 B (`ETH_RX_BUFFER_CNT=12`, `ETH_RX_BUFFER_SIZE=1536`) spans ~`0x30000100..0x300049C0` — the template's heap starts **~2.8 KB inside the pool**. First real traffic (PC broadcasts on link-up) → RX buffers written over the heap freelist → `MX_LWIP_Process()` never returns. Also: the template's lwipopts lacks `MEM_SIZE` (lwIP default 1600-byte heap); his working project carries the full proven block in USER CODE 1 (MEM_SIZE 16K, PBUF_POOL_SIZE 32, TCP sizes, ARP_QUEUEING…).
+
+**The fix (his own, proven):** `lwipopts.h` line 59 → `0x30006000` + copy the USER CODE 1 sizes block from the working project. Caveat recorded: that line is Cube-generated (no CubeMX setting exposes it) — re-apply after any lwipopts regen. Docs: HW_TEMPLATE_REVIEW §7 item ⑥ + the adapter README checklist.
+
+**Next session should**
+1. ENF: the one-line fix (+ the sizes block) → expect `alive` back, `ping 192.168.137.2` green, then the bench card.
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.378 — 2026-09-29 — "the link is ALIVE: pin map found, one line left"
 
 **ENF's bench:** the RJ45 LEDs are ON — his discovery: the template's generated code never did the ETH pin map («پین مپ به صورت پیش‌فرض انجام نمی شد»); his manual `HAL_ETH_MspInit` in USER CODE 0 (nine RMII pins → AF11, clocks, ETH_IRQn) plus the R243b reset order brought the link up. Ping to the board still times out though — and his pasted main.c shows why: the while(1) has NO `MX_LWIP_Process()`. With the H7's interrupt RX path the IRQ only queues frames — delivery happens in MX_LWIP_Process (ethernetif_input + sys_check_timeouts); without it lwIP answers nothing (no ARP → "Destination host unreachable" from the PC). Also noted: his paste lost the `/* USER CODE BEGIN WHILE */` marker comment — if that is really gone from the file, the next Cube regen will eat the loop's user code.

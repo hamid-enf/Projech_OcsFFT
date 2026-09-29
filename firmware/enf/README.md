@@ -86,8 +86,12 @@ once in Cube/`*.ld` — no action if the template already has it):
   (`.RxDecripSection`/`.TxDecripSection`), the RX pool
   (`.Rx_PoolSection`) and the lwIP heap all live there, so D-cache can
   stay ON safely.
-- `lwipopts.h`: `LWIP_RAM_HEAP_POINTER` inside that region (the working
-  value: `0x30006000`) — TX pbufs must be DMA-coherent too.
+- `lwipopts.h`: `LWIP_RAM_HEAP_POINTER` inside that region — **the
+  template's default `0x30004000` COLLIDES with the RX pool** (12 ×
+  ~1552 B ending ~`0x300049C0`): silent hang in `MX_LWIP_Process()` on
+  first traffic (R243c). The proven value: **`0x30006000`** — TX pbufs
+  must be DMA-coherent too. (Cube regenerates the default: re-apply if
+  lwipopts.h is ever regenerated.)
 
 **Bench network defaults** (runtime, no Cube edits): the adapter sets the
 device to `192.168.137.2/24` at init; datagrams flow to

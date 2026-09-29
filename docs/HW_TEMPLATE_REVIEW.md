@@ -227,6 +227,24 @@ working project does:
    delivery happens in `MX_LWIP_Process()` (ethernetif_input +
    sys_check_timeouts). Symptom of its absence: link LEDs ON, ping to
    the device times out (no ARP replies).
+6. **THE lwIP HEAP COLLIDES WITH THE ETH RX POOL (R243c — the silent
+   hang).** The template's generated `lwipopts.h` line:
+   `#define LWIP_RAM_HEAP_POINTER 0x30004000` — but `.Rx_PoolSection`
+   (12 × ~1552 B, `ETH_RX_BUFFER_CNT=12`, `ETH_RX_BUFFER_SIZE=1536`)
+   spans ~`0x30000100..0x300049C0` in D2 SRAM: **the heap starts
+   ~2.8 KB INSIDE the RX pool**. The first real traffic writes the RX
+   buffers over the heap's freelist → `MX_LWIP_Process()` never
+   returns — a completely SILENT hang right after boot (no `alive`,
+   no HardFault print). ENF's own working project had already fixed
+   exactly this (his breadcrumb: «قبلاً 0x30004000 بود»). **The fix is
+   one line** in `LWIP/Target/lwipopts.h`: `0x30004000` →
+   **`0x30006000`** (clear of the pool, inside the non-cacheable D2
+   region), plus his proven USER-CODE-1 sizes block (`MEM_SIZE 16K`,
+   `PBUF_POOL_SIZE 32`, …) — the template otherwise runs lwIP's
+   default 1600-byte heap. Caveat: line 59 is Cube-GENERATED (not in a
+   USER CODE block, and no CubeMX setting exposes it) — if Cube ever
+   regenerates `lwipopts.h`, re-apply the value; the sizes block rides
+   in `USER CODE 1` and survives regen.
 
 Also verified matching (no action): RMII pin set identical to §1,
 PHY address **0** (the working project reads it at 0), ETH IRQ on,
