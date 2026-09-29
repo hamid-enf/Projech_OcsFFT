@@ -3765,6 +3765,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.387 — 2026-09-29 — "R243j: the send budget — MY library starved the command plane; the bench 5/10 decoded"
+
+**ENF's bench:** 5/10 — but with `dseq gaps = 0` (the received datagrams perfectly consecutive) and the same ~464 datagram/s ceiling. And the new telling symptom: after the stream, even GET_CONFIG and PING got no answers — the device had gone command-deaf.
+
+**The diagnosis (from the numbers, then the code):** gaps=0 means the DEVICE only consumed dseqs for what it sent — the drop is device-side (TX queue full), consistent with a 10 Mbps-negotiated link. And MY `ENF_Poll` had an unbounded catch-up batch: it tried to send the WHOLE time-based deficit every poll; with production 1 MS/s against a ~341 kS/s wire the deficit grows forever, so one poll could block for hundreds of ms — the 512-byte UART ring (5 ms at 1 Mbaud) shredded every STOP → the session ran away → the bench's post-stream checks starved. The earlier 7/10 run's PASSes were timing luck.
+
+**The ruling (R243j, mirror-first — twin first, then C):** the per-poll send budget — at most **2048 samples per ENF_Poll** (aligned to K); the excess of the deficit is generated-and-dropped (counted, one overflow event) and `produced` still tracks full generation. The command plane's responsiveness is sacred; throughput limits surface honestly through the loss contract. Twin: `POLL_BATCH_MAX` + 4 new budget checks + the legacy 10ms-poll test moved to stepped 2ms polls — **105/105**; C: `ENF_POLL_BATCH_MAX` + the mirrored test — **85/85**; static check #94 now pins the budget parity too (probe-FAIL verified: a diverged value fails the battery). HW_PROTOCOLS §3 ruling 11.
+
+**What this means on a 10 Mbps link:** every protocol check should now PASS and the stream check reports the honest truth (~34% at 1 MHz demand). The FULL-rate verdict needs the link at 100 Mbps — ENF's NIC speed reading is still owed (ncpa.cpl → adapter → Speed), or a slower rate (e.g. 250 kS/s) fits today's link.
+
+**Next session should**
+1. ENF: `git pull` → re-copy `enf/` → rebuild → flash → bench. Expect everything but STREAM to PASS, with the STOP detail printing produced/sent/dropped. Then fix the link (100 Mbps / cable) or bench a lower rate for the full green.
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.386 — 2026-09-29 — "7/10 on real hardware — the protocol layer is DONE; the three FAILs are one throughput ceiling"
 
 **ENF's bench:** 7/10 — PING round trip (uptime real), GET_INFO (real descriptor), GET_CONFIG parity, SET + echo parity, START → sid 1, GET_CONFIG after session BYTE-IDENTICAL (the parity law on real hardware!), response cache. The stream delivered 636,037 samples in ~2 s with 294 dseq gaps; STATS cadence 6; STOP response never seen (reconcile FAIL, empty detail).

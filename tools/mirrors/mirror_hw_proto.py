@@ -137,6 +137,13 @@ ALLOWED_CHANNELS = 0x07                 # three sampling units in v1
 RESOLUTIONS = (8, 10, 12, 14, 16)
 
 STATS_PERIOD_MS = 100
+# R243j — the per-poll send budget (samples per poll, aligned to K).
+# The send path can block ~wire-time per datagram; an unbounded catch-up
+# batch starves the command plane (the 512-byte UART ring overflows in
+# ~5 ms at 1 Mbaud — STOP shredded, session runaway). The excess of the
+# deficit is generated-and-dropped, honestly counted. MUST equal
+# ENF_POLL_BATCH_MAX in firmware/enf/enf.h (static check #94).
+POLL_BATCH_MAX = 2048
 
 
 # ---------------------------------------------------------------------------
@@ -792,9 +799,11 @@ class Device:
         target = (now - self.t0_us) * self.cfg.rate // 1_000_000
         n_from = self.produced
         if target > n_from:
-            n_count = target - n_from
+            deficit = target - n_from
             k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
-            n_count = (n_count // k) * k      # whole windows only
+            deficit = (deficit // k) * k       # whole windows only
+            n_count = min(deficit, POLL_BATCH_MAX)   # R243j: the send budget
+            n_count = (n_count // k) * k
             if n_count:
                 dgrams, consumed, self.ses_dseq = build_data_dgrams(
                     self.cfg, self.sid, self.ses_dseq, n_from, n_count,
@@ -807,6 +816,10 @@ class Device:
                 if leftover:
                     self.dropped += leftover
                     self._maybe_overflow_event()
+            if deficit > n_count:              # the budget cut: generated+dropped
+                self.produced += deficit - n_count
+                self.dropped += deficit - n_count
+                self._maybe_overflow_event()
         # STATS cadence ~100 ms
         if now - self._last_stats_us >= STATS_PERIOD_MS * 1000:
             self._last_stats_us = now
@@ -1227,13 +1240,15 @@ def selftest():
     d5 = Device(send=sent.append, now_us=lambda: t["us"])
     d5.ctl_feed(setcfg_frame)
     d5.ctl_feed(ctl_frame(CMD_START, 0x01))
-    t["us"] = 10_000                       # 10 ms at 1 MHz → 10000 samples
-    d5.poll()
+    t["us"] = 2_000                        # R243j: polls in 2 ms steps
+    for _ in range(5):                     # (within the 2048/poll budget)
+        d5.poll()
+        t["us"] += 2_000
     sp = StreamParser()
     for x in sent:
         sp.feed(x)
     total_samples = sum(sp.samples.get(1, {}).values())
-    check("poll: 10 ms @1 MHz RAW → ~10000 samples on the wire",
+    check("poll: 5×2 ms @1 MHz RAW → ~10000 samples on the wire",
           9500 <= total_samples <= 10000)
     check("poll: DSEQ dense", sp.dseq_gaps == 0)
     t["us"] += 100_000
@@ -1244,6 +1259,40 @@ def selftest():
     check("poll: STATS chunk every ~100 ms", len(sp2.stats_chunks) >= 1)
     check("poll: STATS produced matches the session truth",
           sp2.stats_chunks[-1][0] == d5.produced)
+
+    # ---- 25. R243j: the per-poll send budget --------------------------------
+    clock6 = {"us": 0}
+    burst = []
+    d6 = Device(send=burst.append, now_us=lambda: clock6["us"],
+                fw="enf-hw 0.1.0-p0")
+    d6.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x01,
+                          tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+                          tlv(TAG_RATE, struct.pack("<I", 1_000_000)) +
+                          tlv(TAG_MODE, b"\x00") + tlv(TAG_TRANSFER, b"\x00")))
+    d6.ctl_feed(ctl_frame(CMD_START, 0x02))
+    clock6["us"] = 100_000                    # 100 ms @ 1 MHz = 100000-sample deficit
+    n_before = len(burst)
+    d6.poll()
+    # datagram layout: 0..3 sync, 4 VER, 5 SID, 6..7 FLAGS, 8..11 DSEQ,
+    # 12..19 tstamp (bit0 set), chunks from 20: [CH][N u16][DATA]
+    def data_samples(d):
+        if d[5] < 1 or len(d) < 23:
+            return 0
+        if d[20] > 0xFB:                      # CTL/STATS/EVENT/EOS carrier
+            return 0
+        return int.from_bytes(d[21:23], "little") // 2   # I16
+    data_dgs = [d for d in burst[n_before:] if data_samples(d) > 0]
+    check("budget: a 100k-sample deficit sends at most 3 datagrams (cap 2048)",
+          1 <= len(data_dgs) <= 3)
+    check("budget: produced jumps to the full deficit (sent + dropped)",
+          d6.produced == 100_000)
+    packed = sum(data_samples(d) for d in data_dgs)
+    check("budget: dropped == deficit - packed (%d)" % (100_000 - packed),
+          d6.dropped == 100_000 - packed)
+    n_before = len(burst)
+    d6.poll()                                 # no time advance
+    check("budget: idle poll sends no data",
+          all(data_samples(d) == 0 for d in burst[n_before:]))
     d5.ctl_feed(ctl_frame(CMD_STOP, 0x02))
     sp3 = StreamParser()
     for x in sent:

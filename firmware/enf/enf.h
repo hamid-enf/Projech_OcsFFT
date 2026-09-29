@@ -153,6 +153,14 @@ typedef struct {
 /* ---- device state (single instance; static allocation, no malloc) ------ */
 
 #define ENF_CTL_RX_BUF   2048   /* parser buffer (max frame 1034 + a feed) */
+
+/* R243j — the per-poll send budget (samples per ENF_Poll, aligned to K):
+ * the send path can block ~wire-time per datagram; an unbounded catch-up
+ * batch starves the command plane (the 512-byte UART ring overflows in
+ * ~5 ms at 1 Mbaud — STOP shredded, session runaway). The excess of the
+ * deficit is generated-and-dropped, honestly counted. MUST equal
+ * POLL_BATCH_MAX in tools/mirrors/mirror_hw_proto.py (static check #94). */
+#define ENF_POLL_BATCH_MAX 2048
 #define ENF_CACHE_BUF    512    /* response cache (largest response ~100 B) */
 #define ENF_ECHO_BUF     96     /* canonical config echo (67 B) */
 #define ENF_RESP_BUF     160    /* response body (echo+cksum 69 B max in v1) */

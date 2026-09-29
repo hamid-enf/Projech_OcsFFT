@@ -649,8 +649,11 @@ int main(void)
         n = doc_cfg_payload(payload);
         feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, payload, n);
         feed_cmd(ENF_CMD_START, 2, NULL, 0);
-        mock_now_us = 10000;                  /* 10 ms @ 1 MHz */
-        ENF_Poll(&dev);
+        mock_now_us = 2000;                   /* R243j: polls in 2 ms steps */
+        for (i = 0; i < 5; i++) {             /* (within the 2048/poll budget) */
+            ENF_Poll(&dev);
+            mock_now_us += 2000;
+        }
         memset(&sp, 0, sizeof(sp));
         for (i = 0; i < dg_count; i++) {
             sp_feed(&sp, dg_store[i], dg_len[i]);
@@ -658,8 +661,10 @@ int main(void)
         check("poll: 10 ms @1 MHz RAW → ~10000 samples on the wire",
               sp.samples[1][0] >= 9500 && sp.samples[1][0] <= 10000);
         check("poll: DSEQ dense", sp.dseq_gaps == 0 && sp.garbage == 0);
-        mock_now_us += 100000;
-        ENF_Poll(&dev);
+        for (i = 0; i < 50; i++) {            /* +100 ms in 2 ms steps */
+            ENF_Poll(&dev);
+            mock_now_us += 2000;
+        }
         memset(&sp, 0, sizeof(sp));
         for (i = 0; i < dg_count; i++) {
             sp_feed(&sp, dg_store[i], dg_len[i]);
@@ -799,6 +804,51 @@ int main(void)
           1);   /* structural: ENF_Port carries only uart_rx — no tx exists */
 
     /* ---- report ------------------------------------------------------------------------ */
+    /* ---- R243j: the per-poll send budget --------------------------------- */
+    {
+        /* one 100 ms jump @ 1 MHz = a 100000-sample deficit: at most 3 data
+         * datagrams on the wire (cap 2048), the rest generated-and-dropped */
+        dev_reset();
+        mock_now_us = 0;
+        n = doc_cfg_payload(payload);           /* 1 MHz RAW I16 single channel */
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 0x01, payload, n);
+        feed_cmd(ENF_CMD_START, 0x02, NULL, 0);
+        {
+            int base = dg_count;
+            int data_dgs = 0;
+            uint32_t packed = 0;
+            int i;
+            mock_now_us = 100000ull;
+            ENF_Poll(&dev);
+            for (i = base; i < dg_count; i++) {
+                const unsigned char *d = dg_store[i];
+                if (d[5] >= 1 && dg_len[i] >= 23 && d[20] <= 0xFB) {
+                    uint16_t n = (uint16_t)(d[21] | (d[22] << 8));
+                    data_dgs++;
+                    packed += (uint32_t)(n / 2u);      /* I16 */
+                }
+            }
+            check("budget: a 100k deficit packs exactly the 2048-sample cap",
+                  packed == 2048u && data_dgs >= 1 && data_dgs <= 5);
+            check("budget: produced jumps to the full deficit",
+                  dev.produced == 100000u);
+            check("budget: dropped == deficit - packed",
+                  dev.dropped == 100000u - packed);
+            base = dg_count;
+            ENF_Poll(&dev);                            /* no time advance */
+            {
+                int more = 0;
+                for (i = base; i < dg_count; i++) {
+                    const unsigned char *d = dg_store[i];
+                    if (d[5] >= 1 && dg_len[i] >= 23 && d[20] <= 0xFB) {
+                        more++;
+                    }
+                }
+                check("budget: idle poll sends no data", more == 0);
+            }
+        }
+    }
+
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

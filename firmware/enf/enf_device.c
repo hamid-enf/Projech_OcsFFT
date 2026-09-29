@@ -62,11 +62,23 @@ void ENF_Poll(ENF_Device *dev)
         uint32_t target = (uint32_t)(((now - dev->t0_us) *
                                       (uint64_t)dev->cfg.rate) / 1000000ull);
         if (target > dev->produced) {
-            uint32_t n_count = target - dev->produced;
             uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
-            n_count = (n_count / k) * k;         /* whole windows only */
+            uint32_t deficit = ((target - dev->produced) / k) * k;
+            uint32_t n_count = deficit;
+            if (n_count > ENF_POLL_BATCH_MAX) {  /* R243j: the send budget */
+                n_count = ENF_POLL_BATCH_MAX;
+            }
+            n_count = (n_count / k) * k;
             if (n_count) {
                 ENF_StreamDataBatch(dev, dev->produced, n_count);
+            }
+            if (deficit > n_count) {   /* the cut: generated and dropped */
+                dev->produced += (deficit - n_count);
+                dev->dropped += (deficit - n_count);
+                if (!dev->overflow_evented) {
+                    dev->overflow_evented = 1;
+                    (void)ENF_EmitOverflowEvent(dev);
+                }
             }
         }
         /* STATS cadence ~100 ms */

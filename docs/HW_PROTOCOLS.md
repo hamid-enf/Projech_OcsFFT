@@ -323,6 +323,17 @@ These rulings are now THE contract (byte-pinned in
     is bounded (2048) — under a garbage flood the oldest bytes go first,
     counted as garbage. The C library and the twin share the bound
     (static check #94).
+11. **The per-poll send budget (R243j):** the device sends at most
+    **2048 samples per ENF_Poll** (aligned to K); the excess of the
+    time-based deficit is *generated-and-dropped* — counted in `dropped`
+    with one overflow event — and `produced` still tracks the full
+    generation. WHY: the send path can block ~wire-time per datagram;
+    an unbounded catch-up batch starves the command plane (the 512-byte
+    UART ring overflows in ~5 ms at 1 Mbaud — STOP gets shredded, the
+    session runs away; observed live on the R243 bench). The command
+    plane's responsiveness is sacred; throughput limits are reported
+    honestly through the loss contract instead. Pinned in the twin +
+    `ENF_POLL_BATCH_MAX` (static check #94).
 
 ## 4. Versioning & compatibility law
 

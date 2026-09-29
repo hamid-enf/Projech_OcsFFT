@@ -6807,6 +6807,15 @@ def check_hw_golden_sync():
     elif m_t.group(1) != m_c.group(1):
         problems.append("parser bound diverged: twin LIMIT=%s vs ENF_CTL_RX_BUF=%s"
                         % (m_t.group(1), m_c.group(1)))
+    # R243j: the per-poll send budget must not diverge either
+    m_t = re.search(r"POLL_BATCH_MAX = (\d+)", twin_src)
+    m_c = re.search(r"#define ENF_POLL_BATCH_MAX\s+(\d+)", enf_h)
+    if not m_t or not m_c:
+        problems.append("could not find the send budget in both files "
+                        "(twin POLL_BATCH_MAX / ENF_POLL_BATCH_MAX)")
+    elif m_t.group(1) != m_c.group(1):
+        problems.append("send budget diverged: twin POLL_BATCH_MAX=%s vs "
+                        "ENF_POLL_BATCH_MAX=%s" % (m_t.group(1), m_c.group(1)))
     return problems
 
 
