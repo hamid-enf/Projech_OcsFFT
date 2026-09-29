@@ -215,6 +215,18 @@ working project does:
 3. **`HAL_ETH_Start_IT(&heth)`** right after `MX_LWIP_Init()` — the
    bare-metal Cube layout configures the MAC but never starts it; the
    start is the application's job (heth is declared in `lwip.h`).
+4. **The ETH pin map was never generated** (ENF's own discovery, on the
+   bench: «پین مپ به صورت پیش‌فرض انجام نمی شد») — the template's
+   generated code carried no `HAL_ETH_MspInit`, so the RMII pins never
+   reached their AF11 function. His manual `HAL_ETH_MspInit` in USER
+   CODE 0 (clocks + the nine RMII pins as AF_PP very-high + ETH_IRQn)
+   is what finally lit the LEDs. It stays; if Cube is ever regenerated
+   and the linker reports a duplicate `HAL_ETH_MspInit`, delete one.
+5. **`MX_LWIP_Process()` must run every while(1) iteration** — with the
+   interrupt-driven H7 RX path the IRQ only queues frames; the actual
+   delivery happens in `MX_LWIP_Process()` (ethernetif_input +
+   sys_check_timeouts). Symptom of its absence: link LEDs ON, ping to
+   the device times out (no ARP replies).
 
 Also verified matching (no action): RMII pin set identical to §1,
 PHY address **0** (the working project reads it at 0), ETH IRQ on,

@@ -3765,6 +3765,16 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.378 — 2026-09-29 — "the link is ALIVE: pin map found, one line left"
+
+**ENF's bench:** the RJ45 LEDs are ON — his discovery: the template's generated code never did the ETH pin map («پین مپ به صورت پیش‌فرض انجام نمی شد»); his manual `HAL_ETH_MspInit` in USER CODE 0 (nine RMII pins → AF11, clocks, ETH_IRQn) plus the R243b reset order brought the link up. Ping to the board still times out though — and his pasted main.c shows why: the while(1) has NO `MX_LWIP_Process()`. With the H7's interrupt RX path the IRQ only queues frames — delivery happens in MX_LWIP_Process (ethernetif_input + sys_check_timeouts); without it lwIP answers nothing (no ARP → "Destination host unreachable" from the PC). Also noted: his paste lost the `/* USER CODE BEGIN WHILE */` marker comment — if that is really gone from the file, the next Cube regen will eat the loop's user code.
+
+**Docs/tooling (committed):** bench PING-fail checklist now names the MX_LWIP_Process trap explicitly; HW_TEMPLATE_REVIEW §7 grew findings ④ (the never-generated ETH pin map + the duplicate-symbol warning if Cube ever regenerates it) and ⑤ (MX_LWIP_Process every iteration).
+
+**Next session should**
+1. ENF: add `MX_LWIP_Process();` as the first statement of while(1) (before ENF_Poll), restore the USER CODE markers if deleted → ping 192.168.137.2 → bench.
+2. Owed: machine run 2590/0 + card rows 171-187.
+
 ## Session 3.377 — 2026-09-29 — "R243b: the working exercise revealed the missing bring-up"
 
 **ENF's report:** no Ethernet LEDs at all (not even link) — and he uploaded `helper.rar`: his own COMPLETE WORKING Ethernet exercise (T2_TestLwIP) for the same board/chip/PHY, with the order to study it fully.

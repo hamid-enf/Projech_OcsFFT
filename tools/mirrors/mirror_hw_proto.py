@@ -1574,10 +1574,13 @@ def bench(com_port, baud, listen_port, monitor, duration_s):
 
     if not ok:
         print("\nBENCH ABORT: the device's UDP answers are not arriving. Check in order:")
-        print("  1. FIRMWARE: the serial console must show NOTHING from the device (no")
-        print("     'alive' prints). Old test code in the USER CODE blocks — especially a")
-        print("     HAL_Delay loop — starves ENF_Poll (the 512-byte UART ring overflows in")
-        print("     ~5 ms at 1 Mbaud) AND lwIP. Keep ONLY the four ENF lines.")
+        print("  1. FIRMWARE: while(1) MUST call MX_LWIP_Process() every iteration —")
+        print("     without it lwIP never processes received frames (link LEDs ON but")
+        print("     ping times out). Also: the serial console should show nothing from")
+        print("     the ENF firmware; a HAL_Delay loop starves ENF_Poll (the 512-byte")
+        print("     UART ring overflows in ~5 ms at 1 Mbaud) AND lwIP. Keep the ENF")
+        print("     lines + MX_LWIP_Process; keep all USER CODE marker comments intact")
+        print("     (a deleted marker means the next Cube regen eats the block).")
         print("  2. PC NIC: static 192.168.137.1 / 255.255.255.0 (ncpa.cpl).")
         print("  3. LINK: LEDs on both ends (board RJ45 + PC port). No LED = no link.")
         print("  4. SMOKE TEST: ping 192.168.137.2 — the device answers ICMP (lwIP).")
