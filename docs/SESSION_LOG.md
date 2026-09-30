@@ -3765,6 +3765,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.403 — 2026-09-30 — "the C# suite's first compile found 3 real bugs — the goldens did exactly their job"
+
+**ENF ran the suite (console 2602/4, app 2606/3). Three FAILs in the new ENF section, every one real, every one mine — and the byte-exact golden caught the important one:**
+
+1. **The TLV header width (2 of the 3 FAILs):** the C# `Tlv`/`TryParseTlvs` wrote/parsed `[tag][len u16][value]` (3-byte header) — but the protocol's config TLV is **`[tag][len u8][value]`** (2-byte, max 255), verified against BOTH the twin and the C library's `ENF_TlvAppend` (`out[1] = len`, `2u + len`). The wrong header broke the SET_ACQ frame golden AND made the echo verifier read the twin's echo as "TLV span malformed". Note the trap: the STREAM chunks DO use a u16 length — two planes, two laws; the C# now documents that next to both. Fixed and machine-verified: a Python simulation of the FIXED C# builder reproduces the golden SET_ACQ frame byte-for-byte, and the fixed parser reads all 14 echo TLVs with the right values.
+2. **The volts test tolerance:** mid-scale code 0 is NOT exactly VREF/2 — 65536 codes over a /65535 scale put it half an LSB above (3.3 × 32768/65535 = 1.6500251 V). The test's 1e-9 tolerance against VREF/2 was the bug, not the code; now checked against the exact formula (1e-12) plus a coarse VREF/2 sanity (1e-3) — the same law the board's rail test measured.
+3. (Last round's CS0165 definite-assignment — already fixed.)
+
+**Why the desk-checks missed #1:** they compared my hex LITERALS to the twin (all matched) but never SIMULATED my builder code. New rule: every C# byte-builder gets its exact code path simulated in Python against the golden before shipping — applied this round.
+
+**The 4th FAIL (console run only) was PRE-EXISTING, not ENF:** `dev unlock off restores gates` — a stale test: `PluginExtensions` is in the Pro feature set (Edition.cs), so with the Pro dev provider the switch has no observable gate and the old assertion could never hold; the section only exists in the console runner (why the app run showed nothing). Fixed honestly: the switch is now tested against the Free provider, where the gate is real.
+
+**Next session should**
+1. ENF — re-run: `git pull` → rebuild → `tests\run-tests.bat` → expect **Failed: 0** (ENF section 19/19, licensing all PASS). The count line comes back here.
+2. **R248 phase 2** — `EnfDevice : IAcquisitionDevice` (UDP :50000 receive thread + serial command plane + the blind-STOP-on-close law), then phase 3 (the scope wiring; the 50 Hz tone live in the app = acceptance).
+3. Owed: MANUAL_TESTS rows 171-187.
+
 ## Session 3.402 — 2026-09-30 — "P1 CLOSED ON THE BOARD — the analog loopback is green — and the ENF protocol becomes a C# citizen (R248 phase 1)"
 
 **THE MILESTONE: ENF's `-p1e` captures closed the analog loopback.** PA4→PA3: **50.4 Hz** (target 50), Vpp **2.832 V** (target 2.81), mean −0.3 counts. PA5→PA3: **99.8 Hz** (target 100), Vpp 2.833 V. Both runs: 0 dseq gaps, produced = sent = received, ~200.0 kS/s, and the once-per-second DBG line healthy (DOR1/DOR2 live, S2/S3 walking, TIM7 counting, SR=0). The chain DAC(register-level, TIM7-paced, DMA circular) → wire → ADC(TIM6-paced, DMA ring) → ENF-STREAM/UDP → parse → frequency+amplitude+shape is proven on real silicon. **P1 firmware CLOSED.** The scope now has a proven heart; the product work moves to the app.

@@ -20,7 +20,9 @@
 //   * sample values: signed i16 at the border (0 V = -32768, VDDA/2 = 0,
 //     VDDA = +32767); volts = (raw + 32768) / 65535 * VREF.
 //   * the config law: GET_CONFIG/SET echoes carry [ck u16][TLVs] where
-//     ck = CRC-16 of the TLV span — parity AND values are verified.
+//     ck = CRC-16 of the TLV span — parity AND values are verified. A
+//     config TLV is [tag u8][len u8][value] (TWO-byte header — the stream
+//     chunks above use a u16 length; do not confuse the two planes).
 // ---------------------------------------------------------------------------
 
 using System;
@@ -127,15 +129,16 @@ namespace Enf.OcsFFT.Transport
         public static byte[] Tlv(byte tag, byte[] value)
         {
             if (value == null) value = new byte[0];
-            if (value.Length > 1024)
+            if (value.Length > 255)
             {
-                throw new ArgumentException("TLV value over 1024 bytes.");
+                throw new ArgumentException("TLV value over 255 bytes (the "
+                    + "config TLV length field is ONE byte — verified against"
+                    + " the twin and the C library's ENF_TlvAppend).");
             }
-            byte[] tlv = new byte[3 + value.Length];
+            byte[] tlv = new byte[2 + value.Length];
             tlv[0] = tag;
-            tlv[1] = (byte)(value.Length & 0xFF);
-            tlv[2] = (byte)((value.Length >> 8) & 0xFF);
-            Buffer.BlockCopy(value, 0, tlv, 3, value.Length);
+            tlv[1] = (byte)value.Length;
+            Buffer.BlockCopy(value, 0, tlv, 2, value.Length);
             return tlv;
         }
 
@@ -168,10 +171,10 @@ namespace Enf.OcsFFT.Transport
             int end = offset + count;
             while (p < end)
             {
-                if (p + 3 > end) return false;
+                if (p + 2 > end) return false;
                 byte tag = data[p];
-                int len = data[p + 1] | (data[p + 2] << 8);
-                p += 3;
+                int len = data[p + 1];            // ONE byte: the config TLV law
+                p += 2;
                 if (p + len > end) return false;
                 byte[] value = new byte[len];
                 Buffer.BlockCopy(data, p, value, 0, len);

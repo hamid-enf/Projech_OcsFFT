@@ -189,10 +189,14 @@ namespace Enf.OcsFFT.Transport
                 "CONFIG: a corrupted echo fails the checksum (the stale-answer trap)");
 
             // ---- 9. the volts rail law ---------------------------------------
+            // Mid-scale is NOT exactly VREF/2: 65536 codes over a /65535
+            // scale put code 0 half an LSB ABOVE half — 3.3*32768/65535 =
+            // 1.6500251... V (the board's rail test read the same law).
             SelfTest.Check(EnfVolts.ToVolts(-32768, 3.3) == 0.0
-                && Math.Abs(EnfVolts.ToVolts(32767, 3.3) - 3.3) < 1e-9
-                && Math.Abs(EnfVolts.ToVolts(0, 3.3) - 3.3 / 2.0) < 1e-9,
-                "VOLTS: the rail law (0 V = -32768, VDDA = +32767, mid = VREF/2)");
+                && EnfVolts.ToVolts(32767, 3.3) == 3.3
+                && Math.Abs(EnfVolts.ToVolts(0, 3.3) - 3.3 * 32768.0 / 65535.0) < 1e-12
+                && Math.Abs(EnfVolts.ToVolts(0, 3.3) - 3.3 / 2.0) < 1e-3,
+                "VOLTS: the rail law (0 V = -32768, VDDA = +32767, mid = VREF/2 + 1/2 LSB)");
         }
 
         // ---- helpers --------------------------------------------------------

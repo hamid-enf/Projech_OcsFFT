@@ -131,11 +131,18 @@ namespace Enf.OcsFFT.Core.Tests
             Program.Check(LicenseManager.IsFeatureEnabled(FeatureId.FftAnalyzer), "pro tier: FFT analyzer on");
             Program.Check(LicenseManager.IsFeatureEnabled(FeatureId.EthernetTransport), "pro tier: ethernet on");
 
+            // The dev master-switch only gates what the EDITION does not
+            // carry. PluginExtensions is IN the Pro set (Edition.cs), so
+            // with the Pro dev provider above the switch has no observable
+            // gate and the old assertion could never hold (the stale-test
+            // FAIL of the 2026-09-30 console run). Test the switch against
+            // the Free provider, where the gate is real.
+            LicenseManager.ApplyProvider(new FreeDefaultProvider());
             LicenseManager.SetDevUnlockAll(true);
-            Program.Check(LicenseManager.IsFeatureEnabled(FeatureId.PluginExtensions), "dev unlock opens everything");
+            Program.Check(LicenseManager.IsFeatureEnabled(FeatureId.PluginExtensions), "dev unlock opens what the edition gates (Free + switch)");
 
             LicenseManager.SetDevUnlockAll(false);
-            Program.Check(!LicenseManager.IsFeatureEnabled(FeatureId.PluginExtensions), "dev unlock off restores gates");
+            Program.Check(!LicenseManager.IsFeatureEnabled(FeatureId.PluginExtensions), "dev unlock off restores the gates");
 
             // Expired licence degrades to Free.
             var expired = new LicenseInfo
