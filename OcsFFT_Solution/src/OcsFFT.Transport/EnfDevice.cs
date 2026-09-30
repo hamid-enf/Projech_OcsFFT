@@ -183,6 +183,7 @@ namespace Enf.OcsFFT.Transport
         private EnfAcqConfig _config;
         private byte _seq = 0x21;             // distinct seqs, cache-law safety
         private byte _sid;                    // 0 = none
+        private int _datagramsReceived;       // EVERY arrival, any content (diagnostics)
         /// <summary>The wire channel byte our single channel rides on.
         /// The parser indexes samples sid -> CHANNEL BYTE -> i16 list, and
         /// mask 0x01 (channel 1) rides the stream as chunk byte 0x00 —
@@ -241,6 +242,12 @@ namespace Enf.OcsFFT.Transport
         // ---- honesty accounting (read after Stop; parser counters) --------
         public int DseqGaps { get { lock (_gate) { return _parser.DseqGaps; } } }
         public int GarbageDatagrams { get { lock (_gate) { return _parser.Garbage; } } }
+        /// <summary>EVERY UDP datagram that reached this device since Open —
+        /// any content, counted before parsing. The timeout diagnostics'
+        /// first number: 0 = the board's answers are not reaching this
+        /// socket at all (destination/firewall/link); &gt;0 with no matched
+        /// response = the answers arrive but parse as something else.</summary>
+        public int DatagramsReceived { get { lock (_gate) { return _datagramsReceived; } } }
         public long SamplesEmitted { get { lock (_gate) { return _sessionEmitted; } } }
         public EnfStats LastStats { get { lock (_gate) { return LastStatsValue; } } }
         private EnfStats LastStatsValue;
@@ -275,6 +282,7 @@ namespace Enf.OcsFFT.Transport
                 _stream.DatagramReceived += OnDatagram;
                 _streamSubscribed = true;
             }
+            lock (_gate) { _datagramsReceived = 0; }   // armed before the socket exists
             _stream.Start();
             try
             {
@@ -509,6 +517,7 @@ namespace Enf.OcsFFT.Transport
             EnfStats stats = null;
             lock (_gate)
             {
+                _datagramsReceived++;   // every arrival counts — the diagnostic wire
                 int before = CountLiveSamples();
                 _parser.Feed(dgram);
                 if (_parser.CtlResponses.Count > 0)
@@ -657,9 +666,33 @@ namespace Enf.OcsFFT.Transport
                     }
                 }
             }
+            int received;
+            int garbage;
+            lock (_gate)
+            {
+                received = _datagramsReceived;
+                garbage = _parser.Garbage;
+            }
+            int serialWaiting;
+            try { serialWaiting = _command.BytesAvailable; }
+            catch (Exception) { serialWaiting = -1; }
             throw new TimeoutException("ENF command 0x" + cmd.ToString("X2",
                 System.Globalization.CultureInfo.InvariantCulture)
-                + " (seq " + seq + "): no response on UDP after " + tries + " tries.");
+                + " (seq " + seq + "): no response on UDP after " + tries + " tries."
+                + " Wire: " + received.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)
+                + " UDP datagram(s) received since open, "
+                + garbage.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " garbage; "
+                + (serialWaiting < 0
+                    ? "serial RX unreadable"
+                    : serialWaiting.ToString(
+                          System.Globalization.CultureInfo.InvariantCulture)
+                      + " byte(s) waiting on serial RX"
+                      + (serialWaiting > 0
+                          ? " (the board's DBG text — the board is alive)"
+                          : ""))
+                + ".");
         }
 
         private void RequireOk(EnfCtlResponse response, string what)

@@ -155,6 +155,9 @@ namespace Enf.OcsFFT.Transport
                     && device.LastStats.Produced == 440000u
                     && device.LastStats.Dropped == 1000u,
                     "STATS surfaced (produced 440000, dropped 1000)");
+                SelfTest.Check(device.DatagramsReceived >= 10,
+                    "every arriving datagram is counted (the open-wire diagnostic)",
+                    device.DatagramsReceived.ToString(CultureInfo.InvariantCulture));
 
                 device.Stop();
                 SelfTest.Check(device.State == DeviceState.Idle, "stop -> Idle");
@@ -180,9 +183,14 @@ namespace Enf.OcsFFT.Transport
                 new EnfDeviceOptions { CommandTimeoutMs = 60 }))
             {
                 bool threw = false;
+                string thrownMessage = "";
                 try { device.Open(); }
-                catch (Exception) { threw = true; }
+                catch (Exception ex) { threw = true; thrownMessage = ex.Message; }
                 SelfTest.Check(threw, "a silent board makes Open throw (no hang)");
+                SelfTest.Check(threw
+                    && thrownMessage.Contains("0 UDP datagram(s) received since open"),
+                    "the timeout carries its wire diagnostics (nothing arrived)",
+                    thrownMessage);
                 SelfTest.Check(device.State == DeviceState.Disconnected,
                     "a failed Open leaves the device Disconnected");
             }

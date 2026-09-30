@@ -3765,6 +3765,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.408 — 2026-09-30 — "the firewall line wrapped — and the app still stalled with the firewall open; the error now reports its own wire numbers"
+
+**What ENF's paste showed:** the netsh command WRAPPED in the terminal — only `... protocol=UDP` ran ("Ok."), creating a rule BROADER than intended (all inbound UDP; functional but we narrow it back), and `localport=50000 remoteip=192.168.137.2` fell off as a failed separate command. The app then STILL stalled at PING (seq 35 = the 3rd command: STOP 0x21, SET_NET 0x22, PING 0x23 — the full new sequence ran) **with inbound UDP allowed** → the firewall was probably not the (only) blocker. The checklist message worked exactly as designed (ENF pasted it back).
+
+**This round — the wire numbers in the error itself:** every UDP datagram that reaches the device is now counted at arrival (`DatagramsReceived`, before parsing), and the SendCommand timeout message ends with **"Wire: N UDP datagram(s) received since open, M garbage; K byte(s) waiting on serial RX (the board's DBG text — the board is alive)"** — K > 0 proves the board is alive and its serial TX works; N = 0 means its UDP answers never reach our socket (destination IP / firewall / link); N > 0 with no matched response means the answers arrive but parse as something else. Two new checks: the counter counts every arrival (≥ 10 in the happy lifecycle), and the silent board's timeout carries "0 UDP datagram(s) received since open".
+
+**The bisect plan for the machine** (card R248-3 round 3): narrow the firewall rule (one line each), `ipconfig` (the board-facing adapter must hold 192.168.137.1), then the 2-second bench capture as the truth-teller — if the bench still sees the tone, board+cable+adapter+firewall are all healthy and the delta is app-side; if the bench fails too, the link itself changed. Then the app again, and the error's numbers name the broken wire.
+
+**Battery:** static_checks **97/97** · struct_scan 283 balanced (twin/host/stubs unchanged this round).
+
+**Next session should**
+1. ENF — the R248-3 round-3 card: count line (**2635/0** console expected), the narrowed rule, ipconfig, the bench capture, and the app's error numbers — paste whichever line fails.
+2. Owed: MANUAL_TESTS rows 171-187.
+
 ## Session 3.407 — 2026-09-30 — "2630/0 but the live run stalled at PING — the missing SET_NET and the firewall nobody allowed"
 
 **Row 1 green, row 2 stalled:** console **2630/0**. In the app, Run with "ENF board (live)" paused ~1.3 s and drew nothing — the debugger log told the whole story: `TimeoutException` in Transport (the PING got no UDP answer; the blind STOP's timeout is caught by design), then the clean teardown (SocketException = the UDP close, IOException = the serial close — both first-chance noise from an orderly failure). The error DID land in the ConfigHint line — small enough to miss.
