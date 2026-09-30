@@ -3765,6 +3765,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.413 — 2026-09-30 — ENF's ruling: one ADC per channel (PA3/ADC1 · PA6/ADC2 · PF10/ADC3) — the scan retired, the shapes verified from the real headers
+
+**ENF decided the 3-ADC architecture:** «برای هر ADC یک پایه قرار می‌دم، هر ADC فقط یک کانال — اینطوری حداکثر بهره‌وری رو هم دارم» — CH1 = PA3 (ADC1, existing), **CH2 = PA6 on ADC2**, **CH3 = PF10 on ADC3**. The decision is BETTER than my round-1 scan proposal: three independent single-channel ADCs on the same TIM6_TRGO = **true simultaneous sampling** (the 566.7 ns/channel skew law dies before it was ever built) and **full per-channel rate** (no rate/3 penalty; each ADC keeps the P1 single-channel law exactly — 17 cycles @30 MHz → the 1.6 MS/s cap with margin; aggregate 4.8 MS/s, at the link budget's edge RAW, decimation/record beyond — by design). Phase A of §12 was rewritten around the ruling; the bench wiring 3×200 kS/s = 0.96 MB/s is trivial.
+
+**The pin verification (datasheet, not memory):** PA6 = ADC12_INP3 — the pin feeds BOTH ADC1's and ADC2's channel-3 mux; using ADC2's side is valid, and PA6 is a **fast** pad (DS12110 Rev 10 note 4) — the best analog pad of the three. PF10 = **ADC3_INP6** (the DS12110 pin table, also ADC3_INN2) — a slow channel, the same class as PA3 (no loss vs CH1). **The one gate:** PF10's alternates are QUADSPI_CLK / LCD_DE / DCMI_D11 — the board carries the W25Q64 QSPI + the LCD FPC, and the SDRAM already owns PF0–PF5 and PF11–PF15, leaving PF6/PF7/PF8/PF9/PF10 as the ONLY ADC3-capable candidates. ENF checks PF10's net (card R249-b row 2); if taken, the survivors are PF7 (INP3, fast) / PF9 (INP2, fast) / PF6 (INP8) / PF8 (INP7).
+
+**The implementation shapes, verified from the real headers this round (the -p1a lesson):** `DMA_REQUEST_ADC2 = 10`, **`DMA_REQUEST_ADC3 = 115`** — read from stm32h7xx_hal_dma.h master; 115 sits at the DMAMUX1 list's end under `#if defined(ADC3)`, and a memory-guessed 11 would have silently wired the stream to TIM1_CH1. ADC3's bus clock = **AHB4** (`RCC_AHB4ENR.ADC3EN`, LL_AHB4_GRP1_PERIPH_ADC3 — ADC3 lives in the D3 domain; ADC1/2 are AHB1): one register apart, the classic trap. All three ADCs take TIM6_TRGO (ADC3 = EXTSEL 13, register-verified ST example). Free DMA streams: S4/S5 (S0=UART, S1=ADC1, S2/S3=DAC tones); BDMA_REQUEST_ADC3=17 exists but D2's DMA1 is the proven path. One calibration per ADC; PCSEL via ConfigChannel; three rings with `engine_sample(ch, n)`; `channels_mask` bits 0/1/2; volts law unchanged (shared VREF+).
+
+**Battery:** static_checks 97/97 · struct_scan 283 balanced · no code touched (docs + the ruling; firmware/C# unchanged).
+
+**Next session should**
+1. ENF — card R249-b: the PF10 net on the schematic (+ PA6), the AC→DC Vpp check, the owed 2639/0 count line; optionally pre-wire PA4→PA3 / PA5→PA6 / PA4→PF10.
+2. The implementation round (after the gate clears): firmware `-p1f` — three engines (the shapes above), twin/host tests, the C# 3-channel mapping (per-channel CH columns from channels_mask).
+
 ## Session 3.412 — 2026-09-30 — «فرکانس دقیق هست… ولی Vpp؟» + «ADC‌هام رو به ۳ برسونم» — the AC-coupling decode proven, and the 3-channel pin ruling (R249)
 
 **ENF's round-6 report:** frequency holds — his panel reads **Frequency 50.0 Hz** on the live board tone (R248 row 3, green in substance; the console count line 2639/0 still owed). His new question was the panel's amplitude block: **Vpp 4.2788 · Vmin −1.3919 · Vmax 2.8869 · Mean 0.0002 · RMS 0.9768 · Duty 31.9%** — a negative minimum on a 0..3.3 V channel.

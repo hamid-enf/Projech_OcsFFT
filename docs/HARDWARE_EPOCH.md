@@ -423,75 +423,28 @@ for ENF.
    whole bench state; the config-parity law then re-verifies it against
    the device on every connect)?
 
-## 12. THE 3-CHANNEL ADC PLAN (R249 — ENF: «ADC‌هام رو به ۳ عدد برسونم»)
+## 12. THE 3-CHANNEL ADC PLAN (R249 — ENF's ruling: ONE ADC PER CHANNEL)
 
-**The ruling (schematic + DS12110, both read pin-by-pin):** the only
-three genuinely free ADC-capable pins on this board are
+**The ruling (ENF, 2026-09-30):** «برای هر ADC یک پایه قرار می‌دم، هر ADC فقط یک کانال — اینطوری حداکثر بهره‌وری رو هم دارم» — one pin per ADC, each ADC converts exactly one channel:
 
-| Channel | Pin | ADC input | Pad class | Board wiring |
-|---|---|---|---|---|
-| CH1 (bit 0) | **PA3** | ADC1_INP15 | slow | the extension connector — in use since P1 |
-| CH2 (bit 1) | **PA6** | ADC1_INP3 | **fast** | camera header only — free |
-| CH3 (bit 2) | **PB1** | ADC1_INP5 | **fast** | free |
+| Channel | mask bit | Pin | ADC input | Pad class | Board wiring |
+|---|---|---|---|---|---|
+| CH1 | 0 | **PA3** | ADC1_INP15 | slow | the extension connector — proven since P1 |
+| CH2 | 1 | **PA6** | ADC2_INP3 | **fast** | camera header — free |
+| CH3 | 2 | **PF10** | ADC3_INP6 | slow | **GATE: the net must be free** (below) |
 
-Every other ADC-capable pin on LQFP176 is taken: PA0 (KEY1), PA1
-(ETH REF_CLK), PA2 (ETH MDIO), PA4/PA5 (the DAC pair), PA7 (ETH
-CRS_DV), PB0 (the LED), PC0 (FMC SDNWE), PC1 (ETH MDC), PC2_C/PC3_C
-(FMC SDNE0/SDCKE0), PC4/PC5 (ETH RXD0/RXD1). The fast-channel set
-(DS12110 Rev 10 note 4: PF3/PF5/PF7/PF9/PA6/PC4/PB1/PF11/PF13) puts
-PA6 and PB1 on the BETTER analog pads than today's PA3 — the two new
-channels gain settling headroom PA3 never had.
+**Why this beats the sequential scan (my earlier Phase A — RETIRED):** three independent single-channel ADCs on the SAME trigger edge = **true simultaneous sampling** — the scan's 566.7 ns/channel skew law dies before it was ever built — and each ADC converts once per trigger, so every channel keeps the **full per-channel rate** (no rate/3 penalty). «حداکثر بهره‌وری» is exactly right, and it is how real bench scopes do multi-channel. PA6 = ADC12_INP3 routes to ADC2's channel-3 mux input (the pin feeds both ADC1 and ADC2 — we use ADC2's side), and it is a FAST pad: CH2 gets the best analog pad of the three.
 
-**Phase A — the implementation round (one ADC, 3-rank scan).** All
-three pins sit on ADC1, so the smallest honest step is a sequential
-scan: `SCAN_ENABLE`, `NbrOfConversion = 3`, rank 1..3 = PA3/PA6/PB1
-(maps to channels_mask bits 0/1/2), the SAME `DMA1_Stream1` circular
-stream, the SAME TIM6-TRGO pacing — one trigger = one full scan = 3
-samples. The ring interleaves (scan, rank) and `engine_sample(ch, n)`
-becomes `ring[3·n + rank(ch)]`. The protocol already carries it:
-`channels_mask` is u8 with bits 0..2 legal (mask ⊆ 0x07 — the
-enf_config.c law since P0) and every data chunk's CH field IS the mask
-bit position. The P1 "single-channel law" (the port rejects
-mask ≠ 0x01) relaxes to mask ⊆ 0x07 with the rank table above.
+**The per-channel rate law is unchanged:** each ADC = the P1 single-channel law exactly (16-bit, 8.5+8.5 = 17 cycles at the 30 MHz kernel = 566.7 ns -> 1.76 MS/s hard ceiling, the 1.6 MS/s cap keeps ~10% margin). Aggregate 3 x 1.6 = 4.8 MS/s; RAW 16-bit at the top = 9.6 MB/s = 76.8 Mbit/s — at the 80 Mbit/s link budget's edge (beyond it: the transfer-mode family / record mode, by design). The bench wiring 3 x 200 kS/s = 0.96 MB/s — trivial.
 
-**The multi-channel rate law (honest silicon, an extension of the R243
-ruling):** per scan = 3 × (t_sample + N/2 + 0.5) cycles — at 16 bits,
-8.5-cycle sampling, 30 MHz kernel = 51 cycles = 1.70 µs → **per-channel
-cap 588 kS/s**. The bench wiring's 200 kS/s × 3 = a 600 kHz scan rate
-is OVER that cap — the implementation round picks one:
-(a) async 36 MHz ADC kernel (PLL2P) → 51 cyc = 1.42 µs → 706 kS/s cap
-(17% margin at the bench rate; the DNL note stands: LQFP176 guarantees
-16-bit no-missing-codes only to a 10 MHz kernel — the 30 MHz P1 choice
-already traded that for rate);
-(b) 2.5-cycle sampling on the two new FAST pads (PA6/PB1), PA3 keeps
-8.5 → 47 cyc → 638 kS/s (6% margin — thin);
-(c) all three at 2.5 cycles → 666 kS/s.
-The single-channel path and its 1.6 MS/s cap are untouched (mask 0x01
-keeps today's law exactly).
+**The PF10 gate (the one open item):** PF10 = **ADC3_INP6** is datasheet-verified (the DS12110 pin table; also ADC3_INN2) — a SLOW channel, the same class as PA3 (CH1 already lives on one — no loss, and no gain). But its alternate functions are **QUADSPI_CLK / LCD_DE / DCMI_D11** / SAI4_D3 / TIM16_BKIN — and this board carries the W25Q64 QSPI flash and the LCD FPC40/50 connector. The SDRAM already owns PF0-PF5 (A0-A5) and PF11-PF15 (A6-A9 + SDNRAS), so the ONLY ADC3-capable candidates left on this board are **PF6 (INP8), PF7 (INP3, fast), PF8 (INP7), PF9 (INP2, fast), PF10 (INP6)**. ENF checks the schematic net on PF10 (and PA6): free -> the ruling stands as-is; taken -> pick the survivor among PF6-PF10 (PF7/PF9 are the fast ones).
 
-**The skew law (declared, never hidden):** sequential sampling means
-CH2 lags CH1 by exactly one conversion (566.7 ns @30 MHz) and CH3 by
-two (1.133 µs) — deterministic, known to the sample, so the C# side
-can compensate exactly or at minimum display it. For the 50 Hz tone
-it is 20 ppm of the period: nothing. For phase-sensitive multi-channel
-work it is a real number the user must see.
+**The implementation shapes (every one verified from the real headers this round — the -p1a lesson):**
+- **DMAMUX requests** (stm32h7xx_hal_dma.h, master): `DMA_REQUEST_ADC1 = 9`, `DMA_REQUEST_ADC2 = 10`, **`DMA_REQUEST_ADC3 = 115`** — NOT 11: it sits at the end of the DMAMUX1 list under `#if defined(ADC3)`; a memory-guessed 11 would have wired the stream to TIM1_CH1 and stayed silent (11 = `DMA_REQUEST_TIM1_CH1`).
+- **Bus clocks:** ADC1/2 = AHB1 (`RCC_AHB1ENR.ADC12EN` — the port's existing direct write); **ADC3 = AHB4** (`RCC_AHB4ENR.ADC3EN` / `LL_AHB4_GRP1_PERIPH_ADC3` — ADC3 lives in the D3 domain, one register away from its siblings: the classic -p1a trap). ADC3's kernel clock comes from its own `ADC3_COMMON` CCR — mirror the proven ADC12 setting.
+- **Trigger:** all three take TIM6_TRGO — ADC1/2 = `ADC_EXTERNALTRIG_T6_TRGO` (the port today), ADC3 = EXTSEL 13 (a register-level ST example verified working on a Nucleo-H743).
+- **DMA streams:** DMA1_S0 = UART RX, S1 = ADC1, S2/S3 = the DAC tones (TIM7-paced) -> ADC2/ADC3 take **S4/S5** (or any DMA2 stream — DMAMUX routes everything; `BDMA_REQUEST_ADC3 = 17` exists on the D3 side too, but D2's DMA1 is the proven path).
+- Each ADC needs its **own calibration** (`HAL_ADCEx_Calibration_Start` x3) and PCSEL (HAL_ADC_ConfigChannel handles it); three rings (or one interleaved), `engine_sample(ch, n)` reads ring_ch; `channels_mask` bits 0/1/2 = CH1/CH2/CH3; the volts law unchanged (one shared VREF+, all channels 0..3.3 V).
+- The P1 single-channel law relaxes to: **mask ⊆ 0x07** with the pin table above; START still rejects anything else (ERR_PARAM).
 
-**Phase B — simultaneous sampling (the stretch, documented not
-built):** ADC1+ADC2 in HW dual mode put CH1/CH2 on the SAME trigger
-(perfectly aligned; ~2× the scan cap: 34 cyc/scan = 882 kS/s) with no
-new pins; the full triple-simultaneous needs ADC3, whose only free
-candidates on this package are the port-F channels (PF6..PF10 — ADC3
-direct pads PC2_C/PC3_C are the SDRAM chip-selects here). GATE: check
-the W25Q64 QSPI and LCD-FPC nets on PF6..PF10 in the schematic before
-hoping for ADC3. The trigger is no obstacle: ADC3 accepts TIM6_TRGO
-(register-level EXTSEL 13, verified working on a Nucleo-H743).
-
-**The C# side (one round):** the ENF device exposes CH1/CH2/CH3 =
-mask bits 0/1/2; the scope's CH columns map to them (the single-wire
-enfChannel of R248-3 becomes per-channel); volts law, dseq accounting
-and the transfer-mode family are per-channel already by design.
-
-**The acceptance wiring (when Phase A lands):** PA4 (DAC1, 50 Hz) →
-PA3, PA5 (DAC2, 100 Hz) → PA6, PA4 → PB1 — three jumpers, three live
-readings: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = 50 Hz, all Vpp ≈ 2.8 V in
-DC coupling.
+**The acceptance wiring:** PA4 (DAC1, 50 Hz) -> PA3, PA5 (DAC2, 100 Hz) -> PA6, PA4 -> PF10 — three jumpers, three **simultaneous** live readings: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = 50 Hz, all Vpp ≈ 2.8 V (DC coupling), zero skew by construction.

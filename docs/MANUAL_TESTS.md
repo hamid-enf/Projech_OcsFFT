@@ -13,33 +13,26 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R249-a (the 3-ADC round, part 1: the pin ruling + the Vpp decode check)
+## Current card — R249-b (the ruling APPLIED: one ADC per channel — PA3/ADC1 · PA6/ADC2 · PF10/ADC3; the schematic gate)
 
-**Your frequency holds — 50.0 Hz on the live tone = R248 row 3 green in substance** (the console count line 2639/0 is still owed — row 0 below). Two things this round:
+**Your architecture decision is the right one — better than my scan-mode proposal:** one pin per ADC, each ADC converting exactly one channel on the SAME trigger = **true simultaneous sampling** (the scan's 566.7 ns/channel skew never exists) **and full rate per channel** (no rate/3 penalty — «حداکثر بهره‌وری» is exactly right; this is how real bench scopes do multi-channel). My Phase-A scan is retired; §12 of `docs/HARDWARE_EPOCH.md` now carries YOUR ruling.
 
-**1. The Vpp mystery, decoded (no bug — your channel is AC-coupled).** The panel's numbers (Vpp 4.2788 · Vmin **−1.3919** · Vmax 2.8869 · Duty 31.9%) are exactly the board's tone through the app's AC-coupling filter: the 10 Hz input capacitor drains the tone's 1.65 V mid → the reading goes bipolar ±1.4 V (a negative Vmin on a 0..3.3 V channel is CORRECT on AC), and the oversize Vpp is that capacitor's **startup transient** (the 1.65 V DC step leaks for the first ~50 ms; min/max/Vpp are since-run extremes and never forget). Simulated with the app's own filter on the bench's exact tone — it reproduces your panel to the digit (`tools/verify_ac_coupling_vpp.py`).
+**The pins, datasheet-verified (DS12110):** CH1 = **PA3** = ADC1_INP15 (proven since P1) · CH2 = **PA6** = ADC2_INP3 (PA6 is an ADC12_INP3 pin — it routes to ADC2's side; a **fast** pad, the best analog pad of the three) · CH3 = **PF10** = ADC3_INP6 (a slow channel — the SAME class as PA3, no loss vs CH1). **One gate on PF10:** its other functions are QUADSPI_CLK / LCD_DE / DCMI_D11 — and the board carries the W25Q64 QSPI flash + the LCD FPC. The SDRAM already owns PF0–PF5 and PF11–PF15, so the only ADC3-capable pins left on this board are **PF6 / PF7 / PF8 / PF9 / PF10** (PF7=INP3 and PF9=INP2 are the fast ones). If PF10 turns out wired to the QSPI/LCD, pick the survivor among those five.
 
-**2. The 3-ADC pin ruling (schematic + datasheet, pin-by-pin).** The ONLY three genuinely free ADC-capable pins on this board:
-
-| Channel | Pin | ADC input | Where on the board |
-|---|---|---|---|
-| CH1 | **PA3** | ADC1_INP15 | extension connector — in use today |
-| CH2 | **PA6** | ADC1_INP3 (**fast pad**) | camera header |
-| CH3 | **PB1** | ADC1_INP5 (**fast pad**) | free |
-
-Everything else ADC-capable is taken: PA0 = KEY1, PA1 = ETH REF_CLK, PA2 = ETH MDIO, PA4/PA5 = the DACs, PA7 = ETH CRS_DV, PB0 = the LED, PC0 = FMC SDNWE, PC1 = ETH MDC, PC2_C/PC3_C = SDRAM SDNE0/SDCKE0, PC4/PC5 = ETH RXD0/RXD1. Full plan: `docs/HARDWARE_EPOCH.md` §12.
+**Verified from the real HAL headers for the implementation round:** `DMA_REQUEST_ADC2 = 10`, **`DMA_REQUEST_ADC3 = 115`** (NOT 11 — 11 is TIM1_CH1; the trap of guessing from memory), ADC3's bus clock = **AHB4** (`RCC_AHB4ENR.ADC3EN` — ADC1/2 are AHB1), all three ADCs take TIM6_TRGO, free DMA streams S4/S5, one calibration per ADC, shared VREF+.
 
 | # | Action | Expected |
 |---|--------|----------|
 | 0 | If not yet sent: the round-6 console count line (`tests\run-tests.bat`) | `Passed: 2639   Failed: 0` |
-| 1 | The one-step Vpp check: with the live 50 Hz run, switch the CH coupling **AC → DC** | Vpp ≈ **2.83 V**, Vmin ≈ 0.24, Vmax ≈ 3.07, Duty ≈ 50% (the bench's own numbers — proves the decode) |
-| 2 | On your schematic PDFs (board V6): confirm **PA6** (camera header) and **PB1** are free of any other net | free — then the ruling stands and the implementation round starts |
-| 3 | On the schematic: what sits on **PF6..PF10**? (the W25Q64 QSPI nets? the LCD FPC?) | tells us whether the future simultaneous phase can use ADC3 (its only free pins on this package) — one line back is enough |
-| 4 | (optional, pre-wire for the next round) three jumpers: **PA4→PA3, PA5→PA6, PA4→PB1** | when the 3-channel firmware lands: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = 50 Hz, all Vpp ≈ 2.8 V (DC coupling) |
+| 1 | The Vpp check: with the live 50 Hz run, switch the CH coupling **AC → DC** | Vpp ≈ **2.83 V**, Vmin ≈ 0.24, Vmax ≈ 3.07, Duty ≈ 50% — proves the AC-coupling decode of the Vpp 4.28 panel |
+| 2 | **The gate:** on your schematic, the net on **PF10** — free, or QSPI/LCD? (and PA6's net, camera header) | free → the ruling stands; taken → one line back and we pick among PF6–PF10 |
+| 3 | (optional, pre-wire) three jumpers: **PA4→PA3 · PA5→PA6 · PA4→PF10** | when the 3-ADC firmware lands: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = 50 Hz — all simultaneous, Vpp ≈ 2.8 V (DC coupling) |
 
-Reply "card R249-a OK" + what rows 1-3 showed.
+Reply "card R249-b OK" + what row 2 showed → the implementation round opens (firmware `-p1f`: three engines, the shapes above; then the C# 3-channel mapping).
 
-## Previous card — R248-3 (round 6, the median law) — live row green in substance (Frequency 50.0 Hz on the board tone); the console count line owed as row 0 above
+## Previous card — R249-a (the 3-ADC pin ruling + the Vpp decode) — SUPERSEDED by R249-b (ENF decided: one ADC per channel)
+
+## Previous card — R248-3 (round 6, the median law) — the live frequency row green in substance (50.0 Hz on the board tone); the 2639/0 console count line still owed as row 0 of the current card
 
 ## Previous card — R248-3 (round 5) — the metrology rewrite, the low rungs, the greyed fields, the paste-proof firewall script — SUPERSEDED by round 6 (its one failing check root-caused and fixed)
 
