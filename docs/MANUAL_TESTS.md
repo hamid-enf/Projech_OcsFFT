@@ -20,7 +20,7 @@ Your numbers drew the map: FPS 15-32 (dips to 11), combos taking 3-4 s to open, 
 | # | Action | Expected |
 |---|--------|----------|
 | 0 | Pull the branch in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
-| 1 | `tests\run-tests.bat` | `Passed: 2673   Failed: 0` (2669 + 4 envelope-law checks) |
+| 1 | `tests\run-tests.bat` | `Passed: 2678   Failed: 0` (2669 + 9 envelope-law checks) |
 | 2 | Run the app → Tools → Run self-test… | `Failed: 0` |
 | 3 | Same wiring, close terminals → **CH1+CH2+CH3**, Rate 200 kHz, the SAME s/div you tested at before → Run ~30 s | three stable traces; FPS steady (expected ~45-60); **combos and menus open INSTANTLY** (the input-starvation test); gen2 0/s; tick ≪ budget; **buf ~0** |
 | 4 | Stop | 0 gaps, 0 dropped on every channel |
@@ -28,6 +28,8 @@ Your numbers drew the map: FPS 15-32 (dips to 11), combos taking 3-4 s to open, 
 | 6 | Rate 100 kS/s vs 200 kS/s, same s/div | FPS now ~IDENTICAL — the render cost no longer scales with the sample rate (the law's proof) |
 
 Note: at a wide timebase the trace is now the min/max envelope (visually identical at this density — a spike becomes its bucket's vertical line); zoom in and the window falls under the budget → the exact raw path returns automatically.
+
+**The fix since your last run (the SciChart "unsorted in the X-Direction" error you hit):** the first build's decimated pairs carried duplicate X values and their time base came from a second counter running parallel to the chart's own — any mid-run event that divorced the two counters (a display-mode switch back to Y-T, Auto-set mid-run, sinc, ...) could land a pair BEHIND the series' last X, and SciChart throws exactly once and rejects the batch. The redesign makes the error impossible BY CONSTRUCTION: each pair now carries the TRUE indices of its extrema in time order (strictly ascending X always — flat buckets span first→last), and every append re-anchors onto the chart's own stream position — the parallel counter is deleted. The decimator also now sees the TRANSFORMED values (V/div + position), so the envelope trace can no longer jump scale. **If any SciChart error dialog ever appears again: note the EXACT action you did in the second before it (mode switch? Auto-set? sinc? timebase?) — that action names the remaining divergent path.**
 
 If a row differs: the row number + the full status line (FPS · tick · GC · buf · vis) + the s/div — that quintet names the bottleneck in one line.
 

@@ -21,6 +21,7 @@ using System.Windows.Controls;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core.Ui;
+using Enf.OcsFFT.Core.Signals;
 using SciChart.Charting;
 using SciChart.Charting.ChartModifiers;
 using SciChart.Charting.Visuals.PointMarkers;
@@ -317,17 +318,21 @@ namespace Enf.OcsFFT.Charting.Views
         /// caller's EXACT-LENGTH per-stride buffers (a fixed chunk size
         /// completes a constant pair count per stride, so the arrays are
         /// whole-appended — the zero-alloc law, verified API shapes only).
-        /// pairXs arrives as ABSOLUTE sample indices and is converted to
-        /// seconds IN PLACE (x = idx/rate + deskew). rawSamples still feeds
-        /// the mirror untouched and advances the stream position: the
-        /// cursors, the overview and the scrollback stay RAW and exact.
+        /// pairXs arrives as the decimator's sample numbers and is
+        /// re-anchored to the chart's OWN grid IN PLACE (AnchorXs:
+        /// x = t0 + (idx - baseIndex)/rate + deskew) — t0 is THIS line's
+        /// stream position, the same grid the exact path appends on, so
+        /// the pair can never land behind the series' last X. viewSamples
+        /// (the TRANSFORMED values, identical to what the exact path
+        /// draws) still feeds the mirror and advances the stream position:
+        /// the cursors, the overview and the scrollback stay exact.
         /// The render series shrinks to the display budget, so the
         /// chart's per-frame walk no longer scales with the sample rate
         /// or the timebase — the R251 round's 30-90 ms frames (the FPS
         /// see-saw, and input starving BELOW render priority) die at the
         /// root.</summary>
         public void AppendStreamEnvelope(int line, double[] pairXs, double[] pairYs,
-            double sampleRateHz, double tSkewSeconds, double[] rawSamples)
+            long baseIndex, double sampleRateHz, double tSkewSeconds, double[] viewSamples)
         {
             CheckLine(line);
             if (pairXs == null || pairYs == null)
@@ -338,23 +343,26 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 throw new ArgumentException("The pair arrays must have equal length.");
             }
-            if (rawSamples == null || rawSamples.Length == 0)
+            if (viewSamples == null || viewSamples.Length == 0)
             {
-                throw new ArgumentNullException("rawSamples");
+                throw new ArgumentNullException("viewSamples");
             }
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
 
             var series = EnsureStreamSeries(line);
-            // absolute index -> seconds, in place (the arrays are the
-            // caller's per-stride buffers, fully rewritten every call)
-            for (int i = 0; i < pairXs.Length; i++)
-            {
-                pairXs[i] = pairXs[i] / sampleRateHz + tSkewSeconds;
-            }
-            series.Append(pairXs, pairYs);
+            // R251e fix (the anti-backward law): the pairs anchor onto the
+            // CHART'S OWN stream position — the same grid the exact path
+            // appends on — EVERY call. The decimator's numbers only order
+            // the pairs within the chunk, so no parallel-counter divorce
+            // (a display-mode restart, sinc, an interleaved exact chunk)
+            // can ever land a pair behind the series' last X — the R251
+            // board round's one SciChart "unsorted in the X-Direction"
+            // throw is impossible by construction now.
             double t0 = _streamPosition[line] / sampleRateHz + tSkewSeconds;
-            MirrorAppend(line, rawSamples, t0, 1.0 / sampleRateHz);
-            _streamPosition[line] += rawSamples.Length;
+            StreamEnvelope.AnchorXs(pairXs, baseIndex, t0, 1.0 / sampleRateHz);
+            series.Append(pairXs, pairYs);
+            MirrorAppend(line, viewSamples, t0, 1.0 / sampleRateHz);
+            _streamPosition[line] += viewSamples.Length;
         }
 
         /// <summary>The plot area's current width in device-independent

@@ -3765,6 +3765,26 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.423 — 2026-10-01 — the R251e board throw: SciChart "unsorted in the X-Direction" — the anti-backward redesign
+
+**ENF's R251-e run: the app showed SciChart's "Data has been Appended to a DataSeries which is unsorted in the X-Direction" — exactly ONE InvalidOperationException in the whole debug session, mid-run, with the runs before and after clean.** The debugger's first-chance exception storm was the self-test's intentional throws (noise); the GPU message (Intel HD 530, 128 MB VRAM) is informational — VisualXccelerator initialized D3D11 fine.
+
+**Root cause — a DESIGN class, not a typo.** The first envelope carried two latent flaws: (a) each pair carried DUPLICATE X — (bucketStart,min),(bucketStart,max) — and a strict sorted check rejects that; a FLAT bucket (min == max) or a trailing ONE-SAMPLE bucket (4096 % stride == 1 happens: stride 3) cannot avoid duplicates in that design at all. (b) The pair's absolute index was seeded from `_envSent`, a counter in the window running PARALLEL to the chart's own `_streamPosition` — and several mid-run paths divorce them (the display-mode switch back to Y-T and Auto-set both call BeginStream — fresh series, chart position 0 — WITHOUT the window's reset; sinc advances the chart position F× per chunk while `_envSent` advances 1×; an interleaved exact chunk advances one and not the other). A divorce lands the next pair BEHIND the series' last X → the throw. One throw per session fits: the run dies with the exception, the next run starts with fresh counters.
+
+**The redesign (sorted by construction, on both axes):**
+1. **The true-extrema pair:** each bucket emits its min and max at their ACTUAL sample indices, in TIME order — whichever came first leads, so the pair draws the real direction of the excursion (the old always-min-first was a subtle falsification). X is STRICTLY ascending by construction: a flat bucket emits (first,last) of the bucket; a trailing one-sample bucket rides a sub-sample +0.5 second point. No duplicate X can ever reach the series.
+2. **The anchor law:** the chart re-anchors EVERY call onto ITS OWN stream position (`StreamEnvelope.AnchorXs`: x = t0 + (idx − baseIndex)·dt, t0 = the same grid the exact path appends on). The decimator's numbering only ORDERS the pairs within one chunk — the parallel counter is DELETED (`_envSent` is gone; the static check now pins its absence). Interleaving exact and envelope chunks, mode restarts, sinc history — none of it can bend the axis backward anymore: every X of a call is provably below the next call's t0.
+3. **The value bug (found in review):** the decimator was fed the RAW chunk while the exact path draws the TRANSFORMED view (V/div, position) — at any non-default scaling the envelope trace would jump scale when the stride engaged. The decimator and the mirror now see `view`, identical to the exact path.
+
+**Tests +5 (console 2678 expected; 2042 self-test checks):** the true-extrema law, max-before-min time order, the flat-bucket escape, the one-sample-bucket +0.5 escape, the strict-ascent sweep (283 random samples, stride 7, verified flat-free in analysis), continuation + partial bucket, the numbering origin, stride-1 refusal, and the AnchorXs law. Static 98/98 (new pins: `StreamIndex` base capture, `Append(view,`, `new StreamEnvelope(stride, 0)`, the `_envSent` absence, the chart's `long baseIndex` + `AnchorXs` call), struct 285.
+
+**The card asks ENF to note the exact pre-error action if any SciChart dialog ever reappears — that action names any remaining divergent path.**
+
+**Next session should**
+1. ENF — card **R251-e** again (console 2678/0 now; the pair sweep at fixed s/div is still the mission).
+2. On green: the 3-channel epoch closes; the open ideas stand (level-2 sample sync, per-channel rates, the precision dial, records/P3).
+
+
 ## Session 3.422 — 2026-10-01 — R251e: the render-density law — the chart stops walking every sample every frame
 
 **ENF's R251-d report: another 20-30% better, but the see-saw lives — FPS 15-32 (dips to 11) at three channels, combos taking 3-4 s to open, 100 kS/s running 5-10% better than 200 kS/s.** The drain and zero-alloc laws were right but not the whole story; the new numbers drew the map straight at the renderer: (a) the rate sensitivity says the cost scales with the SAMPLE DENSITY, (b) the seconds-long combo opens say the UI thread is starved — and WPF schedules input BELOW render priority, so a saturated renderer starves input. At a timebase wide enough to see 50 Hz the rolling window holds tens of thousands of visible samples per channel, and SciChart walks every one of them every frame for its min/max pixel resampling: 30-90 ms frames.

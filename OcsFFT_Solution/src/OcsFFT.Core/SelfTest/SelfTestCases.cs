@@ -1527,21 +1527,77 @@ namespace Enf.OcsFFT.Core
             var envYs = new double[4];
             int envN = envA.Append(new double[] { 1, 9, 2, 8, 3, 7, 4, 6 }, 8, envXs, envYs);
             SelfTest.Check(envN == 4
-                && envXs[0] == 0 && envYs[0] == 1 && envYs[1] == 9
-                && envXs[2] == 4 && envYs[2] == 3 && envYs[3] == 7,
-                "the envelope: stride 4 emits (bucketStart,min),(bucketStart,max) per bucket — nothing can hide between the pair (the honest display)");
+                && envXs[0] == 0 && envYs[0] == 1
+                && envXs[1] == 1 && envYs[1] == 9
+                && envXs[2] == 4 && envYs[2] == 3
+                && envXs[3] == 5 && envYs[3] == 7,
+                "the envelope: a bucket emits its TRUE extrema at their ACTUAL indices in time order — (0,1),(1,9) then (4,3),(5,7) — the pair draws the real direction and X ascends STRICTLY (SciChart's sorted law, by construction)");
+            var envB = new StreamEnvelope(4, 500);
+            var envBXs = new double[4];
+            var envBYs = new double[4];
+            int envBN = envB.Append(new double[] { 2, 9, 1, 5 }, 4, envBXs, envBYs);
+            SelfTest.Check(envBN == 2
+                && envBXs[0] == 501 && envBYs[0] == 9
+                && envBXs[1] == 502 && envBYs[1] == 1,
+                "the envelope: when the MAX precedes the min the pair emits max-first (the true time order) — (501,9),(502,1) — X still strictly ascends");
+            var envC = new StreamEnvelope(4, 0);
+            var envCXs = new double[4];
+            var envCYs = new double[4];
+            int envCN = envC.Append(new double[] { 7, 7, 7, 7 }, 4, envCXs, envCYs);
+            SelfTest.Check(envCN == 2
+                && envCXs[0] == 0 && envCYs[0] == 7
+                && envCXs[1] == 3 && envCYs[1] == 7,
+                "the envelope: a FLAT bucket (min == max) emits (first,last) of the bucket — (0,7),(3,7) — a duplicate X can never reach the series");
+            var envD = new StreamEnvelope(3, 0);
+            var envDXs = new double[6];
+            var envDYs = new double[6];
+            int envDN = envD.Append(new double[] { 1, 2, 3, 4, 5, 6, 7 }, 7, envDXs, envDYs);
+            SelfTest.Check(envDN == 6
+                && envDXs[4] == 6 && envDYs[4] == 7
+                && envDXs[5] == 6.5 && envDYs[5] == 7,
+                "the envelope: a trailing ONE-SAMPLE bucket rides a sub-sample second point (+0.5) — the pair count stays constant AND X stays strictly ascending");
             int envN2 = envA.Append(new double[] { -5, 0, 5, 10 }, 4, envXs, envYs);
-            SelfTest.Check(envN2 == 2 && envXs[0] == 8 && envYs[0] == -5 && envYs[1] == 10,
-                "the envelope: the next chunk continues the ABSOLUTE index (8) and a partial bucket still emits its pair");
-            var envB = new StreamEnvelope(2, 1000);
-            int envN3 = envB.Append(new double[] { 3, -3 }, 2, envXs, envYs);
-            SelfTest.Check(envN3 == 2 && envXs[0] == 1000 && envYs[0] == -3 && envYs[1] == 3,
-                "the envelope: the SEEDED index continues a running chart stream (a lazily created decimator never bends the time axis back to zero)");
+            SelfTest.Check(envN2 == 2
+                && envXs[0] == 8 && envYs[0] == -5
+                && envXs[1] == 11 && envYs[1] == 10,
+                "the envelope: the next chunk continues the numbering (base 8) and a partial bucket still emits its true-extrema pair");
+            var envE = new StreamEnvelope(7, 0);
+            int envSweepCount = 7 * 40 + 3;   // full buckets + a ragged tail
+            double[] envSweep = new double[envSweepCount];
+            uint envLcg = 123456789;
+            for (int envI = 0; envI < envSweepCount; envI++)
+            {
+                envLcg = envLcg * 1664525u + 1013904223u;
+                envSweep[envI] = (envLcg >> 8) % 1000 / 10.0 - 50.0;
+            }
+            int envSweepPairs = 2 * ((envSweepCount + 6) / 7);
+            double[] envEXs = new double[envSweepPairs];
+            double[] envEYs = new double[envSweepPairs];
+            int envEN = envE.Append(envSweep, envSweepCount, envEXs, envEYs);
+            bool envStrict = envEN == envSweepPairs;
+            for (int envI = 1; envStrict && envI < envEN; envI++)
+            {
+                if (!(envEXs[envI] > envEXs[envI - 1])) envStrict = false;
+            }
+            SelfTest.Check(envStrict,
+                "the envelope: a 283-sample random sweep at stride 7 keeps X STRICTLY ascending through every bucket boundary — the sorted-series law holds by construction, not by hope");
+            var envF = new StreamEnvelope(2, 1000);
+            int envFN = envF.Append(new double[] { 3, -3 }, 2, envXs, envYs);
+            SelfTest.Check(envFN == 2
+                && envXs[0] == 1000 && envYs[0] == 3
+                && envXs[1] == 1001 && envYs[1] == -3,
+                "the envelope: the seed sets the numbering ORIGIN (1000) — and the chart anchors every call onto its own stream position (the anti-backward law below)");
             bool envThrew = false;
             try { new StreamEnvelope(1, 0); }
             catch (ArgumentOutOfRangeException) { envThrew = true; }
             SelfTest.Check(envThrew,
                 "the envelope: stride 1 is refused (below the display budget the exact path runs)");
+            var anchorXs = new double[] { 1001, 1002.5, 1004 };
+            StreamEnvelope.AnchorXs(anchorXs, 1000, 5.0, 1e-4);
+            SelfTest.Check(Math.Abs(anchorXs[0] - 5.0001) < 1e-12
+                && Math.Abs(anchorXs[1] - 5.00025) < 1e-12
+                && Math.Abs(anchorXs[2] - 5.0004) < 1e-12,
+                "the anchor law: AnchorXs re-bases the pairs onto the CHART'S OWN grid every call (x = t0 + (idx - base)*dt) — the decimator's numbering only orders the chunk, so no counter divorce can bend the axis backward (the R251e board throw)");
 
             // --- R234 (the industrial-perf law, wave 2): the X-Y frame is
             //     built DIRECTLY from the rings (no window materialization)

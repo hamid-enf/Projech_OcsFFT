@@ -20,6 +20,27 @@
 // overview keep every sample (they never read the render series).
 // Below the budget the stride is 1 and the exact path runs.
 //
+// THE BOARD LESSON (R251e fix — SciChart threw "unsorted in the
+// X-Direction" ONCE mid-run): the first design had two flaws. (a) Each
+// pair carried DUPLICATE X — (bucketStart,min),(bucketStart,max) — and
+// a strict sorted check rejects that (a FLAT bucket, or a trailing
+// one-sample bucket, cannot avoid it in that design at all). (b) The
+// pair's absolute index was seeded from a PARALLEL counter in the
+// window — any mid-run event that divorced the two counters (a
+// display-mode restart, sinc, an interleaved exact chunk) could land
+// the next pair BEHIND the series' last X. THE FIX IS STRUCTURAL, on
+// both axes:
+//   1. Each pair carries the TRUE indices of its extrema, in TIME
+//      order — whichever came first leads, so the pair draws the real
+//      direction of the excursion and X ascends STRICTLY by
+//      construction: a flat bucket emits (first,last) of the bucket,
+//      a trailing one-sample bucket rides a sub-sample +0.5 second
+//      point. No duplicate X can ever reach the series.
+//   2. The chart re-anchors EVERY call onto ITS OWN stream position
+//      (AnchorXs below): the decimator's numbering only ORDERS the
+//      pairs within one chunk, so no counter divergence — real or
+//      hypothetical — can ever bend the time axis backward.
+//
 // THE ZERO-ALLOC CONTRACT: buckets restart at each call's start, so a
 // call over a FIXED chunk size (the live path only processes full
 // 4096-sample slices — the BufferedCount gate guarantees it) completes
@@ -37,15 +58,16 @@ namespace Enf.OcsFFT.Core.Signals
     public sealed class StreamEnvelope
     {
         private readonly int _stride;
-        private long _streamIndex;      // absolute index of the next sample
+        private readonly long _origin;     // the numbering origin (Reset returns here)
+        private long _streamIndex;         // the next sample's number
 
         /// <summary>Stride must be >= 2 (stride 1 is the caller's exact
         /// path — the envelope is only for the over-budget regime).
-        /// streamStart seeds the absolute index: the live decimator is
-        /// created lazily (the first OVER-BUDGET slice) while the chart's
-        /// stream is already running — an unseeded index would send the
-        /// trace back to t=0. The caller passes the samples it has
-        /// already appended.</summary>
+        /// streamStart sets the NUMBERING ORIGIN only: the chart anchors
+        /// every call onto its own stream position (see AnchorXs), so the
+        /// origin does not position the time axis — it numbers the
+        /// decimator's output (diagnostics, tests, and the caller's
+        /// per-chunk anchor base).</summary>
         public StreamEnvelope(int stride, long streamStart)
         {
             if (stride < 2)
@@ -58,6 +80,7 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentOutOfRangeException("streamStart");
             }
             _stride = stride;
+            _origin = streamStart;
             _streamIndex = streamStart;
         }
 
@@ -66,15 +89,29 @@ namespace Enf.OcsFFT.Core.Signals
             get { return _stride; }
         }
 
+        /// <summary>The next sample's number. BEFORE an Append this is the
+        /// incoming chunk's first-sample number — the anchor base the
+        /// caller passes to the chart alongside the pairs; after it, the
+        /// next chunk's base.</summary>
+        public long StreamIndex
+        {
+            get { return _streamIndex; }
+        }
+
         /// <summary>Decimate count samples into min/max pairs. Buckets
-        /// restart at the call's start (the zero-alloc contract above);
-        /// a trailing partial bucket still emits its pair. Writes into
-        /// xs/ys: for each bucket, TWO values — (bucketStart, min) then
-        /// (bucketStart, max); bucket starts are non-decreasing, so the
-        /// series stays sorted. xs carries ABSOLUTE sample indices (the
-        /// caller maps them to seconds). Returns the number of values
-        /// written (twice the pairs). xs/ys must hold
-        /// 2 * ((count + stride - 1) / stride) values.</summary>
+        /// restart at the call's start (the zero-alloc contract above); a
+        /// trailing partial bucket still emits its pair. Writes into
+        /// xs/ys: for each bucket TWO values — its TRUE extrema at their
+        /// ACTUAL indices, in TIME order (whichever extreme came first
+        /// leads, so the pair draws the real direction of the excursion).
+        /// Degenerate buckets keep X strictly ascending by construction:
+        /// a flat bucket (min == max) emits (first,last) of the bucket, a
+        /// trailing one-sample bucket rides a sub-sample +0.5 second
+        /// point. The output is STRICTLY ascending in X — SciChart's
+        /// sorted-series law holds by construction, never by hope. xs
+        /// carries sample numbers (the caller anchors them to seconds).
+        /// Returns the number of values written (twice the pairs).
+        /// xs/ys must hold 2 * ((count + stride - 1) / stride) values.</summary>
         public int Append(double[] samples, int count, double[] xs, double[] ys)
         {
             if (samples == null) throw new ArgumentNullException("samples");
@@ -96,28 +133,75 @@ namespace Enf.OcsFFT.Core.Signals
                 int end = Math.Min(i + _stride, count);
                 double lo = samples[i];
                 double hi = lo;
+                int iLo = i;   // first occurrence of the min
+                int iHi = i;   // first occurrence of the max
                 for (int j = i + 1; j < end; j++)
                 {
                     double v = samples[j];
-                    if (v < lo) lo = v;
-                    if (v > hi) hi = v;
+                    if (v < lo) { lo = v; iLo = j; }
+                    else if (v > hi) { hi = v; iHi = j; }
                 }
-                xs[written] = _streamIndex + i;
-                ys[written] = lo;
-                written++;
-                xs[written] = _streamIndex + i;
-                ys[written] = hi;
-                written++;
+                if (iLo != iHi)
+                {
+                    // the true extrema, in TIME order — the pair draws the
+                    // real direction of the excursion
+                    if (iLo < iHi)
+                    {
+                        xs[written] = _streamIndex + iLo; ys[written] = lo; written++;
+                        xs[written] = _streamIndex + iHi; ys[written] = hi; written++;
+                    }
+                    else
+                    {
+                        xs[written] = _streamIndex + iHi; ys[written] = hi; written++;
+                        xs[written] = _streamIndex + iLo; ys[written] = lo; written++;
+                    }
+                }
+                else if (end - i >= 2)
+                {
+                    // FLAT bucket (min == max): span the bucket — first and
+                    // last sample, strictly ascending X, no duplicate
+                    xs[written] = _streamIndex + i;         ys[written] = lo; written++;
+                    xs[written] = _streamIndex + end - 1;   ys[written] = lo; written++;
+                }
+                else
+                {
+                    // a trailing ONE-SAMPLE bucket: the second point rides a
+                    // sub-sample offset (+0.5) — the pair count stays
+                    // constant and X still strictly ascends (the next call
+                    // anchors past it: t0 grows by the full count)
+                    xs[written] = _streamIndex + i;       ys[written] = lo; written++;
+                    xs[written] = _streamIndex + i + 0.5; ys[written] = lo; written++;
+                }
                 i = end;
             }
             _streamIndex += count;
             return written;
         }
 
-        /// <summary>Back to a fresh stream (a new run starts at index 0).</summary>
+        /// <summary>R251e fix (the anti-backward law): re-base the pairs
+        /// onto the CHART'S OWN time grid — x = t0 + (idx - baseIndex)*dt,
+        /// in place. t0 is the chart's stream position for this line (the
+        /// SAME grid the exact path appends on), baseIndex the
+        /// decimator's number of this chunk's first sample (StreamIndex
+        /// captured before Append). Every call re-anchors, so the
+        /// decimator's numbering only ORDERS the pairs within the chunk:
+        /// no parallel-counter divergence — a display-mode restart, sinc,
+        /// an interleaved exact chunk — can ever land a pair behind the
+        /// series' last X.</summary>
+        public static void AnchorXs(double[] xs, long baseIndex, double t0, double dt)
+        {
+            if (xs == null) throw new ArgumentNullException("xs");
+            for (int i = 0; i < xs.Length; i++)
+            {
+                xs[i] = t0 + (xs[i] - baseIndex) * dt;
+            }
+        }
+
+        /// <summary>Back to a fresh stream (the numbering returns to the
+        /// origin).</summary>
         public void Reset()
         {
-            _streamIndex = 0;
+            _streamIndex = _origin;
         }
     }
 }

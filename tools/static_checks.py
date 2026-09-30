@@ -7273,10 +7273,22 @@ def check_zero_alloc_drain():
                   "IBufferedSampleSource",
                   "StreamEnvelope",
                   "AppendStreamEnvelope(",
-                  "DisplayStride("):
+                  "DisplayStride(",
+                  # R251e fix (the anti-backward law): the pairs re-anchor onto
+                  # the chart's OWN stream position every call
+                  "_env[ch].StreamIndex",
+                  "_env[ch].Append(view, chunk.Length",
+                  "new StreamEnvelope(stride, 0)"):
         if token not in scope:
             problems.append("OscilloscopeWindow.xaml.cs must carry the zero-alloc "
                             "drain + render-density laws (missing '%s')" % token)
+    # R251e fix: the parallel chart-stream counter must NOT exist — the
+    # board round's one SciChart "unsorted in the X-Direction" throw was a
+    # counter divorce landing a pair behind the series' last X
+    if "_envSent" in scope:
+        problems.append("OscilloscopeWindow.xaml.cs must NOT carry a parallel "
+                        "chart-stream counter (_envSent) — the chart's own "
+                        "stream position is the single source of truth")
     tap_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Devices",
                             "DeviceStreamSource.cs")
     tap = read_text(tap_path).decode("utf-8-sig")
@@ -7301,6 +7313,15 @@ def check_zero_alloc_drain():
         problems.append("SimpleLineChart must carry AppendStreamEnvelope "
                         "(the decimated live append; the raw chunk still "
                         "feeds the mirror)")
+    # R251e fix (the anti-backward law): the pairs anchor onto the chart's
+    # OWN stream position every call — a parallel-counter divorce can never
+    # land a pair behind the series' last X
+    for token in ("long baseIndex",
+                  "StreamEnvelope.AnchorXs(pairXs, baseIndex"):
+        if token not in chart:
+            problems.append("SimpleLineChart's AppendStreamEnvelope must "
+                            "re-anchor the pairs onto the chart's own grid "
+                            "(missing '%s')" % token)
     iface_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
                               "SignalGenerator.cs")
     iface = read_text(iface_path).decode("utf-8-sig")

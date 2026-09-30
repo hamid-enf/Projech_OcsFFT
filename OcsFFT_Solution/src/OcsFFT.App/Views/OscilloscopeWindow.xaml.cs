@@ -135,11 +135,12 @@ namespace Enf.OcsFFT.App.Views
         private StreamEnvelope[] _env;
         private double[][] _envX;
         private double[][] _envY;
-        /// <summary>The samples already appended to the chart per channel
-        /// this run — seeds a lazily-created decimator's absolute index
-        /// (the chart's stream is already running when the stride first
-        /// exceeds 1; an unseeded index would bend the time axis).</summary>
-        private long[] _envSent;
+        // R251e fix: NO parallel chart-stream counter exists — the chart's
+        // own stream position is the single source of truth and the pairs
+        // re-anchor onto it EVERY call (the parallel counter was the root
+        // of the R251 board round's one SciChart "unsorted in the
+        // X-Direction" throw: a mid-run divorce of the two counters could
+        // land a pair behind the series' last X).
         private int _displayStride;
         private double _displayStrideRate = -1;
         private double _displayStrideWindow = -1;
@@ -1491,10 +1492,6 @@ namespace Enf.OcsFFT.App.Views
             if (_env != null)
             {
                 for (int ch = 0; ch < _env.Length; ch++) _env[ch] = null;   // R251e: a new run restarts the decimators
-            }
-            if (_envSent != null)
-            {
-                for (int ch = 0; ch < _envSent.Length; ch++) _envSent[ch] = 0;
             }
             _displayStrideRate = -1;
             _gc0Base = GC.CollectionCount(0);   // R251c: the GC readout starts with the run
@@ -3538,11 +3535,6 @@ namespace Enf.OcsFFT.App.Views
                 // by law — the measurements, cursors and the recorder
                 // stay on the RAW samples) and the channel's deskew
                 // offset ride the same append.
-                if (_envSent == null || _envSent.Length != _sources.Length)
-                {
-                    _envSent = new long[_sources.Length];
-                }
-                _envSent[ch] += chunk.Length;   // R251e: the chart-stream count (seeds lazy decimators)
                 double[] draw = view;
                 double drawRate = rate;
                 if (_sincFactor > 1)
@@ -3561,8 +3553,9 @@ namespace Enf.OcsFFT.App.Views
                     // sample — the renderer's per-frame walk stops
                     // scaling with the rate and the timebase (the R251
                     // round's 30-90 ms frames, the FPS see-saw, and input
-                    // starving BELOW render priority). The raw chunk still
-                    // feeds the mirror inside the same call: cursors,
+                    // starving BELOW render priority). The TRANSFORMED
+                    // view still feeds the mirror inside the same call
+                    // (identical to the exact path's mirror): cursors,
                     // overview and scrollback stay exact. The reshaping
                     // modes (peak/hi-res/envelope) keep the exact path —
                     // their output length varies, and their rate is
@@ -3579,19 +3572,28 @@ namespace Enf.OcsFFT.App.Views
                         if (_env[ch] == null || _env[ch].Stride != stride)
                         {
                             int pairs = 2 * ((StreamDrain.SlicePointsPerPull + stride - 1) / stride);
-                            // seed the absolute index with the chart-stream
-                            // count: the run may have started under budget
-                            _env[ch] = new StreamEnvelope(stride, _envSent[ch] - chunk.Length);
+                            // R251e fix: the seed is the numbering ORIGIN
+                            // only — the chart re-anchors every call onto
+                            // its own stream position, so no parallel
+                            // counter exists to diverge (the board round's
+                            // unsorted throw)
+                            _env[ch] = new StreamEnvelope(stride, 0);
                             _envX[ch] = new double[pairs];
                             _envY[ch] = new double[pairs];
                         }
                         double[] envX = _envX[ch];
                         double[] envY = _envY[ch];
-                        int values = _env[ch].Append(chunk, chunk.Length, envX, envY);
+                        // R251e fix: the anchor base, captured BEFORE the
+                        // Append (the chunk's first-sample number)
+                        long baseIndex = _env[ch].StreamIndex;
+                        // the TRANSFORMED view — exactly what the exact
+                        // path draws and mirrors (the raw chunk made the
+                        // envelope trace jump scale at a stride change)
+                        int values = _env[ch].Append(view, chunk.Length, envX, envY);
                         if (values == envX.Length)
                         {
-                            ScopeChart.AppendStreamEnvelope(ch, envX, envY,
-                                drawRate, _chanSkew[ch], chunk);
+                            ScopeChart.AppendStreamEnvelope(ch, envX, envY, baseIndex,
+                                drawRate, _chanSkew[ch], view);
                         }
                         else
                         {
