@@ -1743,11 +1743,16 @@ def benchsim(duration_s=2, rate=200000):
         threading.Thread(target=poller, daemon=True).start()
 
         class FakeSerial:
+            in_waiting = 0                    # the twin never TXs on serial
             def __init__(self, port_, baud, **kw):
                 pass
             def write(self, b):
                 dev.ctl_feed(bytes(b))
                 return len(b)
+            def reset_input_buffer(self):
+                pass
+            def read(self, n):
+                return b""
             def close(self):
                 pass
         fake = types.ModuleType("serial")
@@ -1761,15 +1766,15 @@ def benchsim(duration_s=2, rate=200000):
             udp_tx.close()
         return rc
 
-    print("benchsim: healthy device (expect VERDICT 10/10)")
+    print("benchsim: healthy device (expect every step PASS)")
     rc_healthy = one(1.0)
-    print("\nbenchsim: 2x-fast-clock device (expect the STREAM step to FAIL)")
+    print("\nbenchsim: 2x-fast-clock device (expect STREAM + µs-clock to FAIL)")
     rc_fast = one(2.0)
     ok = rc_healthy == 0 and rc_fast == 1
     print("\nbenchsim: %s (healthy %s, fast-clock %s)"
           % ("OK" if ok else "FAIL",
-             "10/10" if rc_healthy == 0 else "rc=%d" % rc_healthy,
-             "STREAM FAIL" if rc_fast == 1 else "rc=%d" % rc_fast))
+             "all steps PASS" if rc_healthy == 0 else "rc=%d" % rc_healthy,
+             "fails as it must" if rc_fast == 1 else "rc=%d" % rc_fast))
     return 0 if ok else 1
 
 
@@ -1793,6 +1798,7 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
         print("cannot open %s (%s)" % (com_port, e))
         print("  close any serial monitor/terminal still holding the port, then retry")
         return 2
+    ser.reset_input_buffer()   # the serial-silence check starts clean
     print("mirror_hw_proto bench — one-way planes: serial %s @%d (commands out), "
           "UDP 0.0.0.0:%d (everything in). Serial RX unused by design."
           % (com_port, baud, listen_port))
@@ -2102,11 +2108,13 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     # µs-clock probe #1 (informational): the device emits a STATS chunk
     # every 100 ms of ITS OWN now_us clock, so the wall cadence of the
     # arrivals measures device-µs per wall-second. Expect ~1.00x.
+    stats_ratio = None
     if len(p.stats_times) >= 3:
         cad = (p.stats_times[-1] - p.stats_times[0]) / (len(p.stats_times) - 1)
+        stats_ratio = 0.1 / cad
         print("    µs-clock probe (STATS): %d chunks, %.0f ms wall cadence"
               " vs 100 ms device -> %.2fx wall"
-              % (len(p.stats_times), cad * 1000.0, 0.1 / cad))
+              % (len(p.stats_times), cad * 1000.0, stats_ratio))
 
     # the device's own accounting, straight from its STATS datagrams.
     # NOTE (the R243k correction): 'sent' counts what lwIP ACCEPTED — the
@@ -2151,6 +2159,7 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     #    ~1.9x means the CYCCNT divisor is wrong for the running core
     #    clock (the -p0b bench finding — promoted to a hard check once it
     #    reads 1.00 on a fixed build).
+    ping_ratio = None
     if uptime1 is not None:
         send_cmd(CMD_PING, sq(9))
         r = wait_response(CMD_PING | 0x80, sq(9), tries=5, delay=0.3,
@@ -2159,6 +2168,8 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
             uptime2 = int.from_bytes(r[3][:4], "little")
             d_dev = (uptime2 - uptime1) / 1000.0
             d_wall = time.time() - t_ping1
+            if d_dev > 0:
+                ping_ratio = d_dev / d_wall
             line = ("    µs-clock probe (PING): device Δ %.2f s vs wall Δ"
                     " %.2f s -> %.2fx wall" % (d_dev, d_wall, d_dev / d_wall))
             if d_dev <= 0:
@@ -2170,6 +2181,26 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
                          % (eos_produced / float(rate), t_stop - t_send_start,
                             start_lat, t_send_stop - t_start, stop_lat))
             print(line)
+
+    # 10. the µs clock — HARD now (R244f): the session paces itself on
+    # now_us, so a ratio away from 1.00 distorts every rate, timestamp and
+    # uptime the device reports. BOTH probes must land in 0.95–1.05 (the
+    # 2026-09-29 board runs measured 2.00x/1.9x on variable-divisor builds).
+    step("µs-clock ≈1.00× (PING %s, STATS %s)"
+         % ("%.2fx" % ping_ratio if ping_ratio is not None else "unmeasured",
+            "%.2fx" % stats_ratio if stats_ratio is not None else "unmeasured"),
+         ping_ratio is not None and 0.95 <= ping_ratio <= 1.05 and
+         stats_ratio is not None and 0.95 <= stats_ratio <= 1.05)
+
+    # 11. serial silence — the P0 law, machine-checked: the device NEVER
+    # transmits on the serial plane, not protocol and not debug. The input
+    # buffer was flushed when the port opened, so anything accumulated
+    # during the bench is a violation (a DBG ladder lands here).
+    quiet = getattr(ser, "in_waiting", 0)
+    noise = ser.read(quiet) if quiet else b""
+    step("serial silence (P0: the device never TXs)", len(noise) == 0,
+         ("%d bytes of noise, first: %r — delete the DBG prints"
+          % (len(noise), noise[:24])) if noise else "")
 
     if monitor:
         for i, d in enumerate(state["dgrams"][:40]):

@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | **HARDWARE EPOCH P0 🔶 first HONEST bench 10/10 on the board (fw still -p0b): R244 validated on hardware — START 0.05 s, no early burst, steady 200 kS/s, exact accounting, clock 1.00× this boot (2.00× two runs ago on the SAME fw → SystemCoreClock nondeterministic across boots; the R244b register divisor awaits the flash)** · P1 next: single-channel ADC behind `sample_fn` · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening (machine run 2590/0 owed) · 10 licensing pending ENF |
-| **What's next** | ENF — THE single remaining P0 step, the `-p0d` build: pull → replace `firmware/enf/` → main.c version `enf-hw 0.1.0-p0d` + DELETE the DBG prints (P0 = serial silence) → `bench --com COM5 --baud 1000000 --rate 200000` **twice** (expect 10/10, `fw …-p0d`, probes ≈1.00× every boot) + report ncpa.cpl Speed + CubeMX SYSCLK/D1CPRE/HPRE. Then P1. Owed: the machine run 2590/0 + MANUAL_TESTS rows 171-187. |
+| **Phase** | **HARDWARE EPOCH P0 🔶 `-p0d` FLASHED & GREEN on the board: 10/10, both µs-clock probes 1.00×, exact accounting — the R244 library (c_k divisor + cache epoch) validated on hardware. Remaining for P0 close: the DBG prints are still in the build (serial silence not yet true) + multi-power-cycle proof of the divisor → the `-p0e` main.c-only build** · P1 next: single-channel ADC behind `sample_fn` · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening (machine run 2590/0 owed) · 10 licensing pending ENF |
+| **What's next** | ENF — `-p0e` (main.c ONLY): pull → version `enf-hw 0.1.0-p0e` + DELETE the DBG prints → build → flash → `bench --com COM5 --baud 1000000 --rate 200000` **2–3× with power-cycles between** (expect 12/12 every time incl. `serial silence` PASS and µs-clock ≈1.00×) + report ncpa.cpl Speed + CubeMX SYSCLK/D1CPRE/HPRE. Then P0 CLOSED → P1. Owed: the machine run 2590/0 + MANUAL_TESTS rows 171-187. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -3764,6 +3764,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.394 — 2026-09-30 — "-p0d flashed: 10/10 with both probes 1.00× — R244f makes the clock and the silence machine-checked"
+
+**ENF flashed the R244 library (`fw enf-hw 0.1.0-p0d`) and the bench scored 10/10 with both µs-clock probes at 1.00×** (PING 1.00×; the STATS probe — repaired last session — printed 0.99×). START response 0.05 s, steady rate 191/200/205/200 k, exact accounting (pre 10,132 + window 402,635 + post 2,588 = session 415,355 = produced = sent, dropped 0, EOS reconciles; the mid-session snapshot produced=400,032 = 200 k × 2.0 s). The first bench attempt hit the known PermissionError(13) (serial terminal still open) — closed and retried, exactly per procedure. The c_k register divisor, the cache epoch and the span-based verdict are all validated on hardware.
+
+**Two things remain before P0 closes:** (1) the pasted serial console proves the **DBG prints are still in the build** (the SDRAM test block, the heap line, the R5 ladder, `alive`) — the version was bumped but the print-deletion step was skipped, so "P0 = absolute serial silence" is not yet true. (2) One clean run does not yet PROVE the divisor fix: the old variable booted nondeterministically (2.00× twice, then 1.00× twice on the same firmware), so a single 1.00× could be luck. The proof protocol: the print-deletion build (`-p0e`), then several bench runs with **power-cycles between them**, all 1.00×.
+
+**R244f (this session): the laws became machine checks.** Two new HARD bench steps: **µs-clock ≈1.00×** (both probes must land in 0.95–1.05 — a ratio away from 1.00 distorts every rate/timestamp/uptime the device reports) and **serial silence** (the bench flushes its input buffer at open and FAILS on even one byte arriving during the run — the device never TXs on serial, not protocol and not debug; the failing detail shows the first bytes of the noise). The bench is now 12 steps; `benchsim` updated (healthy 12/12; the fast-clock sim fails STREAM + µs-clock as it must). The workspace re-cloned itself again mid-session (second time) — restored from the pushed branch, no loss.
+
+**Battery:** static **95/95** · twin **114/114** · host C **90/90** · stubs **38/38** · **benchsim OK (12/12 healthy)** · goldens in sync.
+
+**Next session should**
+1. ENF — the `-p0e` build, a **main.c-only** change (the library is current on the chip): `git pull` → in `Core/Src/main.c` set the version to **`enf-hw 0.1.0-p0e`** and DELETE the bring-up DBG prints (R5 ladder, `alive`, the SDRAM self-test block, the heap line) → build → flash → close the serial terminal → `bench --com COM5 --baud 1000000 --rate 200000` **2–3 times with a board power-cycle between the runs**. Expect every time: **12/12**, `fw enf-hw 0.1.0-p0e`, `serial silence … PASS`, µs-clock (PING + STATS) ≈1.00×, START ~0.05 s, first print ~200 k S/s.
+2. ENF to report: the ncpa.cpl link Speed + the CubeMX SYSCLK/D1CPRE/HPRE numbers (expect 480/÷1/÷2 — the divisor cross-check).
+3. After -p0e is green across power-cycles: P0 is CLOSED → P1 (ADC1 single channel behind `sample_fn`; the 1 MHz bench = the 100 Mbps link criterion). Owed: the machine run 2590/0 + card rows 171-187.
 
 ## Session 3.393 — 2026-09-29 — "the first HONEST 10/10 on the board — and the proof the bench was the bug"
 

@@ -411,6 +411,16 @@ These rulings are now THE contract (byte-pinned in
     counts everything the sid ever delivered, so a window-only
     expectation against a whole-session count is arithmetic garbage
     (the run that read "1.89×" had a perfect steady 200 kS/s).
+    (g) The µs-clock probes are **hard verdict steps** (R244f): both
+    the PING Δuptime-vs-Δwall ratio and the STATS arrival cadence must
+    land in **0.95–1.05** — the session paces itself on `now_us`, so a
+    ratio away from 1.00 distorts every rate, timestamp and uptime the
+    device reports (the board measured 2.00×/1.9× on the
+    variable-divisor builds before R244b). (h) **Serial silence is
+    machine-checked**: the bench flushes its input buffer when it opens
+    the port and FAILS if even one byte arrives during the run — the
+    device NEVER transmits on the serial plane, not protocol and not
+    debug (a leftover DBG ladder fails the bench, `-p0d` style).
 
 16. **Host-tool drains are TIME-bounded, not just count-bounded
     (R244e):** a receive loop capped only by a datagram COUNT waits
