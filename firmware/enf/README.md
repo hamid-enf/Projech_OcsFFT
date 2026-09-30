@@ -195,7 +195,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   `--com socket://127.0.0.1:50002` (verified: the twin's 200 Hz engine
   sine measures 199.7–199.9 Hz).
 
-## P1: the ADC engine (R246)
+## P1: the ADC engine (R246) — CLOSED ON THE BOARD 2026-09-30 (`-p1e`: the analog loopback 50.4 Hz / 99.8 Hz, Vpp 2.83 V, 0 gaps)
 
 `enf_stm32_port.c` now carries the real engine, SELF-CONTAINED by the
 runtime-config law (no CubeMX objects, no Cube edits — the same doctrine

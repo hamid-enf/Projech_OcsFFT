@@ -13,7 +13,19 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R247d/P1e (THE TONES AUTO-START — the missing main.c line is GONE; two captures and the analog loopback closes) — the bench style
+## Current card — R248-1 (P1 IS CLOSED ON THE BOARD — the ENF protocol joins the C# suite; run the count) — the bench style
+
+The `-p1e` round closed the loopback: **PA4→PA3 measured 50.4 Hz (Vpp 2.832 V), PA5→PA3 measured 99.8 Hz (Vpp 2.833 V)**, means at mid-scale, 0 dseq gaps, produced = sent both runs, the DBG line healthy (DOR live, cursors walking, TIM7 counting, no underrun). The full chain — DAC register level → wire → ADC → DMA ring → UDP → parse → frequency/amplitude/shape — is PROVEN. **P1 firmware is CLOSED.** R248 phase 1 is in the repo: `EnfProtocol.cs` (the ENF v1.1 wire protocol as a C# twin of the Python mirror) + `EnfProtocolSelfTest.cs` (**19 golden checks**: CRC, the doc's byte-exact frames, the stream parser, dseq gaps, CTL/STATS/EOS chunks, the config-echo law incl. ck 0x6773, the volts rail law) — registered into BOTH the console suite and the app self-test.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | `git pull` → open the solution in VS (or just a terminal in `OcsFFT_Solution`) → `tests\run-tests.bat` | the suite runs; the new section **"Transport/ENF protocol (R248)"** appears with 19 checks; final line `Passed: <previous+19>   Failed: 0` — reply with the count line |
+| 2 | (optional, same code path) build the App → Tools → Run self-test… | `Failed: 0`, the ENF protocol section present in the log |
+| 3 | (optional firmware formality, rides the same flash anytime) `bench --com COM5 --baud 1000000 --rate 200000` ×2 more on one boot, then `--rate 1000000` once | 12/12 ×2 at 200k (three total on one boot = the R245a formality) and 12/12 at 1 MHz (the acceptance run, ~22 Mbps payload) |
+
+If every row matches, reply "card R248-1 OK" + the count line.
+
+## Previous card — R247d/P1e (THE TONES AUTO-START) — CLOSED GREEN: 50.4 Hz / 99.8 Hz, Vpp 2.83 V, 0 gaps — the analog loopback proven, P1 firmware CLOSED
 
 The `-p1d` round named the suspect in one run: `DBG dac: … NOT STARTED — ENF_DAC_TestTones() was never called` — the main.c line was missing (a floating pin reads room noise; that is why every run "measured" a different frequency). `-p1e` removes the dependency itself: **`ENF_STM32_Init()` starts the tones automatically** — no main.c line, nothing to forget. A refused start now reports its REASON in the diag line. After this card the firmware bring-up is DONE and the work moves to the C# scope (R248).
 

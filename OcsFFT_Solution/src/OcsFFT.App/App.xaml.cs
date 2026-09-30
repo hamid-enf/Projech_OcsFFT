@@ -85,6 +85,11 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTest.RegisterExternal(
                 "Transport/wire device (E2.3)", "Platform & system",
                 Enf.OcsFFT.Transport.WireSelfTest.Run);
+            // R248 (P1 UI): the ENF acquisition wire protocol (the STM32H7
+            // board's own protocol, golden-twinned against the Python mirror).
+            Enf.OcsFFT.Core.SelfTest.RegisterExternal(
+                "Transport/ENF protocol (R248)", "Platform & system",
+                Enf.OcsFFT.Transport.EnfProtocolSelfTest.Run);
             Log.Info("OcsFFT starting. " + LicenseManager.Describe());
 
             // SciChart runtime licence (Phase 2+): must be applied before the

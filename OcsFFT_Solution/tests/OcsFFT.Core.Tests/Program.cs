@@ -31,6 +31,13 @@ namespace Enf.OcsFFT.Core.Tests
             Console.WriteLine("ENF OcsFFT — full test suite (core self-test + licensing/transport integration)");
             Console.WriteLine();
 
+            // R248 (P1 UI): the ENF acquisition wire-protocol battery joins
+            // the composed suite (same rule as the App: Core never references
+            // Transport; the runner composes the assemblies).
+            Enf.OcsFFT.Core.SelfTest.RegisterExternal(
+                "Transport/ENF protocol (R248)", "Platform & system",
+                EnfProtocolSelfTest.Run);
+
             SelfTestResult core = SelfTest.RunAll(Console.Write);
 
             try
