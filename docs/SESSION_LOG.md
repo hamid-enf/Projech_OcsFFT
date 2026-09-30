@@ -3765,6 +3765,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.420 — 2026-10-01 — R251-c: the zero-alloc slice law — the LOH/Gen2 churn behind the multi-channel FPS see-saw
+
+**ENF's R251-b report: 2661/0 green, ~20-30% better, "but still terrible; work on it seriously or we cannot proceed" — and two decisive experiments: CH1+CH3 and CH2+CH3 equally bad.** The pair tests killed the mixed-frequencies-rendering theory (the pairs differ in frequencies but not in behaviour) and pointed at pure channel-count scaling.
+
+**The full hot-path audit (every step read, not guessed):** chanCfg (in-place, zero-alloc) ✓ · RunningMeasurements (O(1)/sample, ring-64) ✓ · DeepRing (O(1)) ✓ · Transform (reused scratch ✓ but keyed to chunk LENGTH — reallocates when the pull length varies) · sinc (default off) ✓ · stream series (sorted, FIFO, no unsorted flag) ✓ · and THE FIND: **`DeviceStreamSource.Generate` allocated a fresh `double[n]` per pull — and the drain-law budget made every one of them 19 800 doubles = 158 KB, OVER the 85 KB Large Object Heap threshold.** Three channels × ~30 ticks = ~90 LOH allocations per second (~14 MB/s); the LOH is only reclaimed by **Gen2 collections**, each a blocking UI freeze — periodic freezes scaling with the channel count, exactly the see-saw. (The pre-R251b law allocated 6 666-sample arrays — 53 KB, Gen0 — the LOH churn was BORN from my drain law raising the budget. Two bugs, one root.)
+
+**The fix (R251c — the zero-alloc slice law):** the live tick drains in **fixed 4096-sample slices** (`StreamDrain.SlicePointsPerPull` — 32 KB, under the LOH threshold BY CONSTRUCTION, pinned by a self-test that asserts the size can never reach it) through **one reused caller-owned buffer per channel** (`IBufferedSampleSource.GenerateInto(buffer, maxCount)` — a new optional interface beside ISampleSource, implemented by DeviceStreamSource; same lock, same stream, same accounting). Only FULL slices are processed: the budget caps each tick's work (a post-stall backlog is repaid over ticks at the drain law's 3× rate), and a sub-slice tail waits ≤1 tick in the tap ring. Below one slice of budget (the low rates) the legacy path runs — its arrays are ≤32 KB by construction, Gen0, never the LOH. The math channel keeps the legacy whole-chunk pulls (it needs the tick's full raw arrays — the allocation tradeoff is the math user's). The per-channel steps moved into `ProcessAcquiredChunk` unchanged (R232/R235 static pins re-anchored to the new home — the laws are identical). And the confirmation instrument: the status line now carries **"GC gen0 X/s · gen2 Y/s"** — a non-zero gen2 rate during a live run is the LOH theory proven on the spot; after the fix it must read 0.
+
+**Tests (+8 → console 2669 expected):** the GenerateInto law (the interface, oversized caller buffers, order/continuity, the short-return signal, the empty contract, the full-slice loop leaving a 100-sample tail buffered, the tail draining later through the SAME accounting) + the LOH size law (4096×8 < 85000, by construction impossible to reach the LOH). Static 98/98 (a new check pins the zero-alloc law: the tick must pull through GenerateInto in slices) · struct 284 · firmware batteries re-run green (112/112, 81/81).
+
+**Card R251-c** carries the stress row ENF asked about (3 ENF + CH4 on a local source — with ~0.5 ms per channel per tick, the channel count is no longer the enemy) and the GC-readout proof rows.
+
+**Next session should**
+1. ENF — card **R251-c** (the GC gen2 = 0/s readout from row 3 is the proof; paste the status line if anything differs).
+2. On green: the 3-channel epoch is closed with stable rendering; the open ideas stand (level-2 sample sync, per-channel rates, the precision dial, records/P3).
+
+
 ## Session 3.419 — 2026-09-30 — R251's board report: the frequencies EXACT, the FPS see-saw — and the DRAIN LAW (R251b)
 
 **ENF's R251 run:** the build compiled clean (first try), the app showed **all three channels with exact frequencies** (50/100 Hz + the 1 kHz PWM), and the honest bug report: with more than one channel enabled **the render FPS see-sawed** and the traces turned ugly — "بشدت روی این موضوع کار کن". The console read 2653/2: both failures were MY hand-computed hex strings (the TLV length/value transposed — the device's payloads `10 01 07` / `10 01 06` were RIGHT); expectations corrected and the check texts now spell the TLV shape.

@@ -13,7 +13,24 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-b (the drain law — multi-channel FPS stability; ~8 minutes)
+## Current card — R251-c (the zero-alloc slice law — the LOH/Gen2 churn is gone; ~8 minutes)
+
+Your "20-30% better" told me the drain law was right but not the whole story. The full audit of the hot path found the deeper culprit: **every pull allocated a fresh array, and at the drain-law budget (19 800 samples = 158 KB) every one of them landed on the Large Object Heap** — ~90 LOH allocations per second at three channels. The LOH is only reclaimed by **Gen2 garbage collections**, and every Gen2 collection is a UI freeze: the periodic freezes, the FPS see-saw, and it scales with the CHANNEL COUNT (which is exactly why CH1+CH3 and CH2+CH3 were equally bad — your pair tests disproved the different-frequencies theory and pointed at pure channel-count scaling). **The fix (R251c):** the live tick now drains in FIXED 4096-sample slices (32 KB — under the 85 KB LOH threshold by construction) through one REUSED caller-owned buffer per channel — zero allocation per tick in steady state, so nothing ever retires to the LOH. A new status-line readout makes the mechanism visible: **"GC gen0 X/s · gen2 Y/s"** — before the fix a live 3-channel run shows a non-zero gen2 rate; after it, gen2 must read **0/s**.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull the branch in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2669   Failed: 0` (2661 + 8: the GenerateInto law, the slice/LOH law) |
+| 2 | Run the app → Tools → Run self-test… | `Failed: 0` (grows by the same 8) |
+| 3 | Same wiring (PA4→PA3 · PA5→PA6 · PH10→PF7), close terminals → enable **CH1+CH2+CH3** on "ENF board (live)", Rate 200 kHz → Run, watch ~30 s | three stable traces; **the status line now shows "GC gen0 …/s · gen2 …/s" — gen2 must read 0/s** and the FPS must be STEADY (no see-saw); tick ms well under budget |
+| 4 | Stop | the loss account reads **0 gaps, 0 dropped** on every channel |
+| 5 | The stress row you asked about: enable **CH1+CH2+CH3 and add CH4 on a LOCAL source** (e.g. CH4 = "Device stream" is not allowed to mix — use CH4 = the 1 kHz demo sine) → Run ~20 s | four traces live; the three ENF channels stay steady — the per-channel tick cost is now ~0.5 ms, so channel count is no longer the enemy (the board itself caps at 3 ENF channels) |
+| 6 | (optional, the confirmation for the record) switch CH1..CH3 off, enable only CH1, watch 5 s | the GC readout and FPS behaviour IDENTICAL to the 3-channel run — the channel-count dependence is gone |
+
+If every row matches, reply "card R251-c OK" (+ the status line's GC/tick/FPS numbers from row 3 — they are the proof of the mechanism). If a row differs, the row number + what you saw.
+
+
+## Previous card — R251-b (the drain law) — CONFIRMED PARTIAL: 2661/0 green, ~20-30% better; the deeper cause (the LOH/Gen2 churn) found and fixed as R251-c
 
 Your R251 run did its job twice over: the three frequencies were EXACT on all channels, and the FPS see-saw you reported was the round's real find. **Root cause (measured, not guessed):** the live tick's pull budget was divided by the ENABLED CHANNEL COUNT — at one channel it drained 606 kS/s against 200 kS/s of arrival (3x headroom, smooth), at three channels it collapsed to 202 kS/s against 200 kS/s — **one percent of headroom**. One delayed tick (a GC pause, a heavy frame) built a backlog the cap could never repay; the 256k-sample tap rings filled in ~1.3 s, overflow dropped the OLDEST samples (the visible trace jumps) and every later tick pulled the MAXIMUM — the heaviest work — so the UI slowed further: a feedback loop, hence the FPS going up and down. **The fix (R251b):** the budget now follows the DRAIN LAW — rate x tick-interval x 3 catch-up ticks, independent of the channel count (it lives in Core as `StreamDrain` with 6 pinned self-test checks). Also fixed: the two console failures were MY hand-computed hex strings with the TLV length/value transposed — the device's payloads were RIGHT (`10 01 07` / `10 01 06`); the expectations now say the correct bytes.
 

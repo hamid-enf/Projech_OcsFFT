@@ -45,6 +45,19 @@ namespace Enf.OcsFFT.Core.Signals
         /// is trying to save).</summary>
         public const int MaxPointsPerTick = 200000;
 
+        /// <summary>The FIXED slice granularity of the live pull (R251c,
+        /// the zero-alloc law): the tick drains in slices of exactly this
+        /// many samples into one reused caller-owned buffer per channel;
+        /// a tail shorter than a slice stays buffered for the next tick
+        /// (&lt;= 1 tick of latency, invisible). The size is chosen under
+        /// the CLR Large Object Heap threshold (85 000 bytes = 10 625
+        /// doubles) so a slice buffer can NEVER retire to the LOH — the
+        /// per-pull fresh arrays of the R251 round landed there (158 KB at
+        /// 19 800 samples), ~90 LOH allocations/s at three channels, and
+        /// the LOH is only reclaimed by Gen2 collections: the periodic GC
+        /// freezes that made the render FPS see-saw.</summary>
+        public const int SlicePointsPerPull = 4096;
+
         /// <summary>How many ticks of arrival one pull may carry — the
         /// headroom that repays a slipped tick. 3.0 = a tick can miss
         /// twice and still catch up (each subsequent tick repays one

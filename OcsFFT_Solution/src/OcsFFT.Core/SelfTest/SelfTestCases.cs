@@ -1504,6 +1504,9 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(drainFast == 48000
                 && StreamDrain.DrainCapacityHz(drainFast, 8.0) >= 3.0 * 2000000.0,
                 "the drain law: the Maximum tier's 8 ms tick at 2 MS/s drains 6 MS/s (48000/tick) — the fast tiers drain even faster");
+            SelfTest.Check(StreamDrain.SlicePointsPerPull >= 1000
+                && StreamDrain.SlicePointsPerPull * 8 < 85000,
+                "the drain law: the slice size can NEVER reach the Large Object Heap (4096 doubles = 32 KB < the 85 KB threshold) — the per-pull LOH churn that froze the R251 render is impossible by construction");
             bool drainThrew = false;
             try { StreamDrain.PointsPerTick(0.0, 33.0); }
             catch (ArgumentOutOfRangeException) { drainThrew = true; }
@@ -11581,6 +11584,57 @@ namespace Enf.OcsFFT.Core
                 "conserved " + conserved + " of " + ((long)RaceFrames * RaceLen)
                     + " (dropped " + raceTapRef.OverflowDroppedSamples + ")");
             raceTapRef.Dispose();
+
+            // ---- R251c: GenerateInto — the zero-alloc drain law ---------
+            // The live tick pulls FIXED-SIZE slices into a caller-owned
+            // buffer; the semantics must equal Generate's exactly (order,
+            // continuity, honesty) or the slice law would corrupt the
+            // stream.
+            FakeDevice intoDevice = new FakeDevice();
+            DeviceStreamSource intoTap = new DeviceStreamSource(intoDevice, "CH1", 1000, 4096);
+            SelfTest.Check(intoTap is IBufferedSampleSource,
+                "the drain law: DeviceStreamSource IS the buffered source (the slice path engages)");
+            var intoBuf = new double[16];   // LONGER than the asks — caller-owned, oversized
+            intoDevice.Push(Frame(0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5));
+            SelfTest.Check(intoTap.GenerateInto(intoBuf, 4) == 4
+                && Near(intoBuf[0], 0.5) && Near(intoBuf[3], 3.5),
+                "the drain law: GenerateInto fills buffer[0..n) in arrival order (oversized buffer honoured)");
+            SelfTest.Check(intoTap.GenerateInto(intoBuf, 4) == 4
+                && Near(intoBuf[0], 4.5) && Near(intoBuf[3], 7.5),
+                "the drain law: the next slice continues the stream exactly (no gap, no repeat)");
+            SelfTest.Check(intoTap.GenerateInto(intoBuf, 4) == 2
+                && Near(intoBuf[0], 8.5) && Near(intoBuf[1], 9.5),
+                "the drain law: a short return signals the momentary end (2 of 10 remain after 4+4)");
+            SelfTest.Check(intoTap.GenerateInto(intoBuf, 4) == 0,
+                "the drain law: nothing new -> 0 (the live-stream contract)");
+            // the slice-law conservation: full slices + the waiting tail
+            FakeDevice sliceDevice = new FakeDevice();
+            DeviceStreamSource sliceTap = new DeviceStreamSource(sliceDevice, "CH1", 1000,
+                DeviceStreamSource.DefaultCapacity);
+            var sliceBuf = new double[StreamDrain.SlicePointsPerPull];
+            int sliceTotal = StreamDrain.SlicePointsPerPull * 2 + 100;   // 2 full + a 100 tail
+            var sliceValues = new double[sliceTotal];
+            for (int si = 0; si < sliceTotal; si++) sliceValues[si] = si;
+            sliceDevice.Push(Frame(0, sliceValues));
+            int slicePulled = 0, sliceGuard = 0;
+            while (sliceGuard++ < 8)
+            {
+                int got = sliceTap.GenerateInto(sliceBuf, sliceBuf.Length);
+                if (got < sliceBuf.Length) break;   // the tail waits — the tick's law
+                bool sliceOk = Near(sliceBuf[0], slicePulled)
+                    && Near(sliceBuf[sliceBuf.Length - 1], slicePulled + sliceBuf.Length - 1);
+                if (!sliceOk) { slicePulled = -1; break; }
+                slicePulled += got;
+            }
+            SelfTest.Check(slicePulled == StreamDrain.SlicePointsPerPull * 2
+                && sliceTap.BufferedCount == 100,
+                "the drain law: the slice loop takes FULL slices and leaves the 100-sample tail buffered (the <= 1-tick carry)",
+                "pulled " + slicePulled + " buffered " + sliceTap.BufferedCount);
+            SelfTest.Check(sliceTap.Generate(100).Length == 100
+                && sliceTap.SamplesEmitted == sliceTotal,
+                "the drain law: the tail drains later through the SAME accounting (Generate and GenerateInto share one stream)");
+            sliceTap.Dispose();
+            intoTap.Dispose();
         }
 
         private static bool Near(double a, double b)

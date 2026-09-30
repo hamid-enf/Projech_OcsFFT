@@ -117,6 +117,21 @@ namespace Enf.OcsFFT.App.Views
         private bool _running;
         private bool _triggerMode;          // current acquisition mode
         private int _pointsPerTick;
+        /// <summary>R251c (the zero-alloc drain law): the live tick's
+        /// reused per-channel slice buffers (StreamDrain.SlicePointsPerPull
+        /// doubles each — 32 KB, forever under the 85 KB LOH threshold).
+        /// The old path allocated a fresh array per pull per channel per
+        /// tick; at the drain-law budget (19 800) every one landed on the
+        /// Large Object Heap, ~90 LOH allocations/s at three channels, and
+        /// the LOH only reclaims in Gen2 — the periodic GC freezes that
+        /// made the render FPS see-saw.</summary>
+        private double[][] _drainSlice;
+        // R251c: the GC readout baselines (the confirmation instrument —
+        // a non-zero Gen2 rate during a stutter is the LOH theory proven
+        // on the spot).
+        private int _gc0Base, _gc2Base;
+        private long _gcBaseTickMs;
+        private double _gc0Rate, _gc2Rate;
         private int _enabledCount;
         private double _activeSampleRate;
 
@@ -1455,6 +1470,11 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _fps.Reset();
+            _gc0Base = GC.CollectionCount(0);   // R251c: the GC readout starts with the run
+            _gc2Base = GC.CollectionCount(2);
+            _gcBaseTickMs = Environment.TickCount;
+            _gc0Rate = 0;
+            _gc2Rate = 0;
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
             _running = true;
@@ -3233,106 +3253,86 @@ namespace Enf.OcsFFT.App.Views
             }
             double[][] rawTick = _rawTick;   // R104: this tick's acquired volts, for the math channel
 
+            // R251c: the math channel needs this tick's FULL raw arrays
+            // (it is fed per channel, not per slice) — when a formula is
+            // live the tick keeps the legacy whole-chunk pulls (the
+            // allocation tradeoff is the math user's; every other run
+            // rides the zero-alloc slice law).
+            bool mathLive = DisplayMode == 0 && _mathFormula != null;
+
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 ISampleSource source = _sources[ch];
                 if (source == null) continue;
 
-                double[] chunk = source.Generate(_pointsPerTick);
-                if (chunk.Length == 0) continue;
-                int generated = chunk.Length;   // the source's real output (FPS honesty)
-
-                // R235: THE VERTICAL CHANNEL (the researched canon: probe ->
-                // coupling -> BW limit -> invert). The raw BNC volts become
-                // the CONDITIONED channel volts IN PLACE — everything below
-                // (acquisition, chart, cursors, DMM, measurements, recorder,
-                // deep buffer, X-Y, persistence, math) sees exactly what a
-                // real scope shows after its front end. SetSampleRate is a
-                // no-op unless the rate changed (safe per tick).
                 _chanCfg[ch].SetSampleRate(_activeSampleRate);
-                chunk = _chanCfg[ch].Process(chunk);
-
-                // R232: THE ACQUISITION MODE (the researched canon). The
-                // record is what the scope ACQUIRED: peak/hires reshape the
-                // chunk (the interval rate halves — passed to the chart
-                // honestly); average keeps the rate and quiets the noise.
-                double rate = _activeSampleRate;
-                if (_acquireMode == AcquireMode.PeakDetect)
+                bool processedAny = false;
+                if (mathLive)
                 {
-                    chunk = ScopeAcquisition.PeakDetect(chunk);
-                    rate *= 0.5;
+                    double[] chunk = source.Generate(_pointsPerTick);
+                    if (chunk.Length == 0) continue;
+                    _tickMeas[ch].Reset();
+                    double[] acquired = ProcessAcquiredChunk(ch, chunk);
+                    rawTick[ch] = acquired;   // R104: the math channel's input
+                    processedAny = acquired.Length > 0;
                 }
-                else if (_acquireMode == AcquireMode.HighRes)
+                else
                 {
-                    chunk = ScopeAcquisition.HighRes(chunk);
-                    rate *= 0.5;
-                }
-                else if (_acquireMode == AcquireMode.Average)
-                {
-                    chunk = _avgers[ch].Process(chunk);   // the accumulator itself — read-only consumers
-                }
-                else if (_acquireMode == AcquireMode.Envelope)
-                {
-                    // R235: min/max of each pair across the last N
-                    // acquisitions — the peak-detect draw law, rate halves
-                    chunk = _envelopes[ch].Process(chunk);
-                    rate *= 0.5;
-                }
-                if (chunk.Length == 0) continue;
-                rawTick[ch] = chunk;
-
-                if (_recorder != null && ch == _recChannel)
-                {
-                    try
+                    // R251c (the zero-alloc drain law): in the regime where
+                    // the pull budget reaches a slice, the tick drains in
+                    // FIXED-SIZE slices through ONE reused caller-owned
+                    // buffer — no per-pull array can ever reach the LOH,
+                    // so no Gen2 churn, no GC freezes mid-stream. Only
+                    // FULL slices are processed: the budget caps the
+                    // tick's work (a post-stall backlog is repaid over
+                    // ticks at the drain law's 3x rate, never in one
+                    // giant tick) and a tail shorter than a slice stays
+                    // buffered for the next tick (< 4096 samples, <= 1
+                    // tick of latency). Below a slice of budget (the low
+                    // rates) the legacy path runs — its arrays are
+                    // <= 32 KB by construction, Gen0, never the LOH.
+                    var bufferedSource = source as IBufferedSampleSource;
+                    if (bufferedSource != null
+                        && _pointsPerTick >= StreamDrain.SlicePointsPerPull)
                     {
-                        _recorder.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform
+                        if (_drainSlice == null || _drainSlice.Length != _sources.Length)
+                        {
+                            _drainSlice = new double[_sources.Length][];
+                        }
+                        if (_drainSlice[ch] == null
+                            || _drainSlice[ch].Length != StreamDrain.SlicePointsPerPull)
+                        {
+                            _drainSlice[ch] = new double[StreamDrain.SlicePointsPerPull];
+                        }
+                        double[] slice = _drainSlice[ch];
+                        _tickMeas[ch].Reset();
+                        int remaining = _pointsPerTick;
+                        while (remaining >= slice.Length)
+                        {
+                            int got = bufferedSource.GenerateInto(slice, slice.Length);
+                            if (got < slice.Length) break;   // drained — the tail waits
+                            double[] acquired = ProcessAcquiredChunk(ch, slice);
+                            if (acquired.Length > 0) processedAny = true;
+                            remaining -= slice.Length;
+                        }
                     }
-                    catch (Exception recEx)
+                    else
                     {
-                        FinalizeRecording();      // ceiling/disk full: keep what we have
-                        ConfigHint.Text = "Recording stopped: " + recEx.Message;
-                    }
-                }
-
-                double[] view = Transform(ch, chunk);
-                if (DisplayMode == 0)
-                {
-                    // R236: the sin(x)/x DISPLAY reconstruction (display-only
-                    // by law — the measurements, cursors and the recorder
-                    // stay on the RAW samples) and the channel's deskew
-                    // offset ride the same append.
-                    double[] draw = view;
-                    double drawRate = rate;
-                    if (_sincFactor > 1)
-                    {
-                        draw = SincReconstruct.Resample(view, _sincFactor, ref _sincScratch[ch]);
-                        drawRate = rate * _sincFactor;   // the SAME time span, denser points
-                    }
-                    ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
-                }
-                else if (DisplayMode == 1)
-                {
-                    if (ch == SelectedXyXChannel() || ch == SelectedXyYChannel())
-                    {
-                        AppendXyBuffer(ch, view);
+                        double[] chunk = source.Generate(_pointsPerTick);
+                        if (chunk.Length == 0) continue;
+                        _tickMeas[ch].Reset();
+                        double[] acquired = ProcessAcquiredChunk(ch, chunk);
+                        processedAny = acquired.Length > 0;
                     }
                 }
-                else if (DisplayMode == 2)
+                if (processedAny)
                 {
-                    AppendPersistCarry(ch, view);   // all enabled channels paint the phosphor
+                    // R236: the per-acquisition statistics + the trend ring
+                    // (one Vpp per tick — across all of the tick's slices).
+                    double tickVpp = _tickMeas[ch].Vpp;
+                    _acqStats[ch].Add(tickVpp);
+                    _trendRing[ch].Add(tickVpp);
                 }
-                _measurements[ch].Add(chunk);
-                _deepBuffer[ch].AddRange(chunk);   // stage 4.6: DeepMeasure input (the R232 ring — O(1))
-                // R236: the per-acquisition statistics + the trend ring (one
-                // Vpp per acquisition — the stats strip's source; the ring's
-                // Add is allocation-free)
-                _tickMeas[ch].Reset();
-                _tickMeas[ch].Add(chunk);
-                double tickVpp = _tickMeas[ch].Vpp;
-                _acqStats[ch].Add(tickVpp);
-                _trendRing[ch].Add(tickVpp);
-
-                _fps.AddPoints(generated);
             }
 
             // R104 (E1.3 UI): the math channel rides the rolling stream —
@@ -3409,6 +3409,97 @@ namespace Enf.OcsFFT.App.Views
             double ms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
                 / System.Diagnostics.Stopwatch.Frequency;
             _tickMs = _tickMs < 0 ? ms : 0.9 * _tickMs + 0.1 * ms;
+        }
+
+        /// <summary>R251c: one acquired chunk through the whole live
+        /// pipeline — the per-channel steps the tick used to inline. The
+        /// chunk may be the caller's REUSED slice buffer (the zero-alloc
+        /// law): every consumer either reads it in place, copies what it
+        /// keeps, or replaces it with its own output (the acquire modes).
+        /// Returns the ACQUIRED chunk (post acquire-mode, pre-transform —
+        /// the math channel's input; possibly empty when a mode emits
+        /// nothing yet).</summary>
+        private double[] ProcessAcquiredChunk(int ch, double[] chunk)
+        {
+            int generated = chunk.Length;   // the source's real output (FPS honesty)
+            chunk = _chanCfg[ch].Process(chunk);
+
+            // R232: THE ACQUISITION MODE (the researched canon). The
+            // record is what the scope ACQUIRED: peak/hires reshape the
+            // chunk (the interval rate halves — passed to the chart
+            // honestly); average keeps the rate and quiets the noise.
+            double rate = _activeSampleRate;
+            if (_acquireMode == AcquireMode.PeakDetect)
+            {
+                chunk = ScopeAcquisition.PeakDetect(chunk);
+                rate *= 0.5;
+            }
+            else if (_acquireMode == AcquireMode.HighRes)
+            {
+                chunk = ScopeAcquisition.HighRes(chunk);
+                rate *= 0.5;
+            }
+            else if (_acquireMode == AcquireMode.Average)
+            {
+                chunk = _avgers[ch].Process(chunk);   // the accumulator itself — read-only consumers
+            }
+            else if (_acquireMode == AcquireMode.Envelope)
+            {
+                // R235: min/max of each pair across the last N
+                // acquisitions — the peak-detect draw law, rate halves
+                chunk = _envelopes[ch].Process(chunk);
+                rate *= 0.5;
+            }
+            if (chunk.Length == 0) return chunk;
+
+            if (_recorder != null && ch == _recChannel)
+            {
+                try
+                {
+                    _recorder.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform
+                }
+                catch (Exception recEx)
+                {
+                    FinalizeRecording();      // ceiling/disk full: keep what we have
+                    ConfigHint.Text = "Recording stopped: " + recEx.Message;
+                }
+            }
+
+            double[] view = Transform(ch, chunk);
+            if (DisplayMode == 0)
+            {
+                // R236: the sin(x)/x DISPLAY reconstruction (display-only
+                // by law — the measurements, cursors and the recorder
+                // stay on the RAW samples) and the channel's deskew
+                // offset ride the same append.
+                double[] draw = view;
+                double drawRate = rate;
+                if (_sincFactor > 1)
+                {
+                    draw = SincReconstruct.Resample(view, _sincFactor, ref _sincScratch[ch]);
+                    drawRate = rate * _sincFactor;   // the SAME time span, denser points
+                }
+                ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
+            }
+            else if (DisplayMode == 1)
+            {
+                if (ch == SelectedXyXChannel() || ch == SelectedXyYChannel())
+                {
+                    AppendXyBuffer(ch, view);
+                }
+            }
+            else if (DisplayMode == 2)
+            {
+                AppendPersistCarry(ch, view);   // all enabled channels paint the phosphor
+            }
+            _measurements[ch].Add(chunk);
+            _deepBuffer[ch].AddRange(chunk);   // stage 4.6: DeepMeasure input (the R232 ring — O(1))
+            // R236: the per-tick measurement accumulator — Reset once per
+            // channel per tick (the slice law), every slice adds, the Vpp
+            // is read after the channel's last slice.
+            _tickMeas[ch].Add(chunk);
+            _fps.AddPoints(generated);
+            return chunk;
         }
 
         private void OnCompositionFrame(object sender, EventArgs e)
@@ -4273,6 +4364,29 @@ namespace Enf.OcsFFT.App.Views
             UpdateStatus();
         }
 
+        /// <summary>R251c: the per-second GC rates for the status line — the
+        /// confirmation instrument for the zero-alloc law. A Gen2 rate
+        /// above zero during live streaming means Large-Object-Heap churn
+        /// (every Gen2 collection is a UI freeze); after the slice law the
+        /// live path allocates nothing per tick, and this must read 0.</summary>
+        private string UpdateGcRates()
+        {
+            long now = Environment.TickCount;
+            long elapsed = now - _gcBaseTickMs;
+            if (elapsed >= 1000)
+            {
+                double seconds = elapsed / 1000.0;
+                _gc0Rate = (GC.CollectionCount(0) - _gc0Base) / seconds;
+                _gc2Rate = (GC.CollectionCount(2) - _gc2Base) / seconds;
+                _gc0Base = GC.CollectionCount(0);
+                _gc2Base = GC.CollectionCount(2);
+                _gcBaseTickMs = now;
+            }
+            return "gen0 " + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
+                + "/s · gen2 " + _gc2Rate.ToString("0", CultureInfo.InvariantCulture)
+                + "/s";
+        }
+
         private void UpdateStatus()
         {
             string tier = _profile.Tier.Label();
@@ -4304,6 +4418,7 @@ namespace Enf.OcsFFT.App.Views
                                 + " ms / budget " + _profile.FrameIntervalMs.ToString("0",
                                     CultureInfo.InvariantCulture) + " ms)"
                               : "")
+                          + "  |  GC " + UpdateGcRates()
                         : "idle")
                     + ((_lastTriggerStatus.Length > 0 && !_running) ? "  |  " + _lastTriggerStatus : "")
                     + (_recorder != null

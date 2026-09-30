@@ -214,6 +214,34 @@ namespace Enf.OcsFFT.Core.Devices
             }
         }
 
+        /// <summary>R251c (the zero-alloc drain law): drain up to maxCount
+        /// samples into the CALLER'S buffer — the live tick's fixed-slice
+        /// path. Same lock, same ring, same accounting as Generate; zero
+        /// allocation on both sides.</summary>
+        public int GenerateInto(double[] buffer, int maxCount)
+        {
+            if (buffer == null) throw new ArgumentNullException("buffer");
+            if (maxCount < 0) throw new ArgumentOutOfRangeException("maxCount");
+            if (maxCount > buffer.Length)
+            {
+                throw new ArgumentException(
+                    "maxCount exceeds the buffer length.", "maxCount");
+            }
+            lock (_gate)
+            {
+                long buffered = _appended - _drained;
+                int n = (int)Math.Min((long)maxCount, buffered);
+                if (n <= 0) return 0;
+                int capacity = _ring.Length;
+                for (int i = 0; i < n; i++)
+                {
+                    buffer[i] = _ring[(int)(_drained++ % capacity)];
+                }
+                _emitted += n;
+                return n;
+            }
+        }
+
         /// <summary>Documented stream semantics: discards whatever arrived
         /// but was not yet consumed, and zeroes the emission counter. The
         /// run-cumulative honesty counters (gaps / overflows / duplicates)

@@ -44,6 +44,28 @@ namespace Enf.OcsFFT.Core.Signals
         void Reset();
     }
 
+    /// <summary>
+    /// R251c (the zero-alloc drain law): a live source whose pull can land
+    /// in a CALLER-OWNED buffer. The scope's live tick drains in FIXED-SIZE
+    /// slices through one reused buffer per channel — the alternative (a
+    /// fresh array per pull) put every 19 800-sample pull on the Large
+    /// Object Heap (158 KB > the 85 KB threshold), ~90 LOH allocations per
+    /// second at three channels, and the LOH is only reclaimed by Gen2
+    /// collections: periodic 20-100 ms GC freezes, the render FPS
+    /// see-sawing (the R251 board round). Implementations drain the SAME
+    /// logical stream Generate serves — chunk-continuous, in order,
+    /// nothing invented.
+    /// </summary>
+    public interface IBufferedSampleSource
+    {
+        /// <summary>Drain up to maxCount samples into buffer[0..return).
+        /// buffer may be LONGER than maxCount (it is the caller's reused
+        /// slice). Returns the number drained (0 when nothing new arrived)
+        /// — a return BELOW maxCount means "the stream is momentarily
+        /// drained", exactly like a short Generate.</summary>
+        int GenerateInto(double[] buffer, int maxCount);
+    }
+
     /// <summary>Standard waveform shapes a tone can take.</summary>
     public enum WaveShape
     {

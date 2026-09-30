@@ -5528,12 +5528,14 @@ def check_r232_scope_perf_and_acquisition():
     # the rate law is pinned PER BRANCH (the probe caught a shared-token
     # escape: both peak and hi-res MUST halve the interval rate, or the
     # time axis lies about the acquisition)
-    peak_branch = ("if (_acquireMode == AcquireMode.PeakDetect)\n                {\n"
-                   "                    chunk = ScopeAcquisition.PeakDetect(chunk);\n"
-                   "                    rate *= 0.5;\n                }")
-    hires_branch = ("else if (_acquireMode == AcquireMode.HighRes)\n                {\n"
-                    "                    chunk = ScopeAcquisition.HighRes(chunk);\n"
-                    "                    rate *= 0.5;\n                }")
+    # R251c: the branches moved into ProcessAcquiredChunk (the zero-alloc
+    # slice law) — one indent shallower, same per-branch rate law.
+    peak_branch = ("if (_acquireMode == AcquireMode.PeakDetect)\n            {\n"
+                   "                chunk = ScopeAcquisition.PeakDetect(chunk);\n"
+                   "                rate *= 0.5;\n            }")
+    hires_branch = ("else if (_acquireMode == AcquireMode.HighRes)\n            {\n"
+                    "                chunk = ScopeAcquisition.HighRes(chunk);\n"
+                    "                rate *= 0.5;\n            }")
     for token in ("private void OnDetectModeChanged",
                   "_avgers[ch].Process(chunk)",
                   "_transformScratch[ch]", "Environment.TickCount - _readoutTickMs >= 66",
@@ -5779,7 +5781,10 @@ def check_r235_vertical_channel_and_envelope():
     tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
     if tick.index("_chanCfg[ch].Process(chunk);") > tick.index("ScopeAcquisition.PeakDetect(chunk);"):
         problems.append("the channel conditioning must run BEFORE the acquisition modes (the analog front end comes first)")
-    env_block = tick.split("AcquireMode.Envelope")[1][:400]
+    # R251c: anchored on the process call itself — "AcquireMode.Envelope"
+    # also appears in the math block's rate selector, and the branches now
+    # live in ProcessAcquiredChunk (after the math block).
+    env_block = tick.split("chunk = _envelopes[ch].Process(chunk);")[1][:200]
     if "rate *= 0.5;" not in env_block:
         problems.append("the envelope branch must halve the interval rate honestly (the pair law)")
 
@@ -7250,7 +7255,42 @@ def check_cs_trygetvalue_shape():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R251c: the zero-alloc drain law. The live tick must pull through
+# GenerateInto in fixed slices (the reused caller-owned buffers) — a fresh
+# array per pull lands on the Large Object Heap at the drain-law budgets
+# (19 800 doubles = 158 KB > 85 KB) and the LOH is only reclaimed by Gen2
+# collections: the periodic GC freezes that made the R251 board round's
+# render FPS see-saw across 2-3 channels.
+# ---------------------------------------------------------------------------
+def check_zero_alloc_drain():
+    problems = []
+    scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                              "OscilloscopeWindow.xaml.cs")
+    scope = read_text(scope_path).decode("utf-8-sig")
+    for token in ("GenerateInto(slice, slice.Length)",
+                  "StreamDrain.SlicePointsPerPull",
+                  "IBufferedSampleSource"):
+        if token not in scope:
+            problems.append("OscilloscopeWindow.xaml.cs must carry the zero-alloc "
+                            "drain law (missing '%s')" % token)
+    tap_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Devices",
+                            "DeviceStreamSource.cs")
+    tap = read_text(tap_path).decode("utf-8-sig")
+    if "public int GenerateInto(double[] buffer, int maxCount)" not in tap:
+        problems.append("DeviceStreamSource.cs must implement "
+                        "GenerateInto(buffer, maxCount)")
+    iface_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                              "SignalGenerator.cs")
+    iface = read_text(iface_path).decode("utf-8-sig")
+    if "int GenerateInto(double[] buffer, int maxCount);" not in iface:
+        problems.append("SignalGenerator.cs must declare IBufferedSampleSource."
+                        "GenerateInto")
+    return problems
+
+
 CHECKS.extend([
+    ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),
