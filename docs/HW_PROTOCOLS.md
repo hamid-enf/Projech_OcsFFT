@@ -493,7 +493,13 @@ These rulings are now THE contract (byte-pinned in
     RCC_APB1LENR.DAC12EN — the macro NAMES drift across H7 HAL
     releases; the -p1a build's three errors), HAL_DMA/HAL_TIM for the
     rest. Idempotent + conflict-guarded (an owned stream/DAC → honest
-    -1); `ENF_DAC_TestTones_Stop()` frees PA4/PA5 back. The analog
+    -1, and `-p1c` makes a refused start SPEAK — a boot `DBG dac:` line
+    reports the live CR/SR/DOR/NDTR/TIM7 state, R244g debug text); the
+    guards read the registers only AFTER the bus clocks are enabled (a
+    read on an unclocked peripheral is undefined and can read as "owned"
+    — the first `-p1b` board round: the tones never started and every
+    capture read a dead ~0.2 V pin). `ENF_DAC_TestTones_Stop()` frees
+    PA4/PA5 back. The analog
     loopback is one wire: PA4 → PA3, then `capture` must read
     ~50 Hz. The protocol DAC (R211: 2 DAC + 16 PWM/latch) replaces
     this in its own epoch — the scaffolding is DELETED then.

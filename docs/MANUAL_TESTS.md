@@ -13,13 +13,33 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R247/P1b (THE ENGINE ON THE BOARD — the three HAL fixes, the DAC reference, the analog loopback) — the bench style
+## Current card — R247b/P1c (THE FIRST BOARD ROUND READ BACK — the engine is PERFECT, the DAC never ran: diagnose in one boot) — the bench style
 
-The P1b deliverable is in the repo: the ADC engine fixed for the REAL HAL
-(three `-p1a` errors: the ADC clock macro, the sampling-time constant, the
-3-arg calibration), the DAC test tones (PA4 = 50 Hz, PA5 = 100 Hz), and the
-`capture` tool (the analog eye). Batteries: twin **134/134**, host C
-**105/105**, port stubs **68/68**, benchsim **OK**, goldens in sync.
+The `-p1b` board round verdict: **the engine is transport-perfect on real
+silicon** (three captures: 199,926–199,971 S/s measured at 200 kS/s, dseq
+gaps 0, dropped 0, produced = sent — three clean sessions on ONE boot =
+the R245a proof on hardware), but every analog reading sat at a dead
+~0.21 V **regardless of what was wired to PA3** (DAC1 / DAC2 / open —
+means within 160 counts): the ADC never saw the DAC, because the DAC
+tones never ran. Prime suspect (fixed in `-p1c`): the DAC conflict guards
+read `DAC1->CR`/the stream CRs BEFORE their bus clocks were enabled — an
+unclocked register read is undefined and can read as "owned", silently
+refusing the start. This card settles it in ONE boot, no scope, no DMM.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | `git pull` → replace the WHOLE `firmware/enf/` folder in the Cube project (this round: `enf_stm32_port.c`, `enf_stm32_port.h`, `tools/mirrors/mirror_hw_proto.py` changed) → in main.c change ONLY the version string → `ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1c");` → build | **0 errors, 0 new warnings** |
+| 2 | Terminal OPEN (COM5) → reset the board → read the boot line `DBG dac: ...` → copy it here, THEN close the terminal | the line prints (if NOTHING prints, `ENF_DAC_TestTones();` is missing/wrong in main.c). Healthy = `CR=101b101b SR=00000000 DOR1=<nonzero, mid-scale-ish> DOR2=<nonzero> S2=<not 400> S3=<not 200> TIM7.CR1=00000001 TIM7.CNT=<changing>` — a `REFUSED` line is the smoking gun, copy it |
+| 3 | **The RAIL TEST** (settles the ADC input chain alone): wire PA3 → a 3V3 pin → `capture --com COM5 --baud 1000000 --rate 200000` ; then PA3 → GND → capture again | 3V3: **volts ~3.30, counts max ≈ +32767** ; GND: **volts ~0.00, counts min ≈ −32768**. If instead it still reads ~0.2 V → the ADC is NOT seeing PA3: report the numbers (channel/pin/board issue — I switch pins) |
+| 4 | Wire **PA4 → PA3** → capture | **freq ~50 Hz** (±1), volts ~0.24..3.06 (Vpp ~2.8 V), a clean SINE in the zoom plot |
+| 5 | Move the wire: **PA5 → PA3** → capture | **freq ~100 Hz**, same amplitude — the pair distinguishable by frequency, the whole point |
+| 6 | (optional, no hardware) finger ON the PA3 wire → capture | the 50 Hz mains hum, big and noisy — the first real-world signal |
+
+Reading the `DBG dac:` line (row 2): `CR` both channels = TEN+TSEL(TIM7)+DMAEN+EN → `101b101b` ; `SR=0` (bits 13/29 would be a DMA underrun) ; `DOR1/DOR2` are the LIVE output registers (0 = dead, mid-scale-ish = the table is walking) ; `S2/S3` = the DMA table cursors, must have stepped off 400/200 ; `TIM7.CR1` bit0 = CEN. The capture tool now counts the WHOLE session (the -p1b head-loss bug is fixed): received == produced expected.
+
+If every row matches, reply "card R247b/P1c OK"; otherwise the row number + what you saw (row 2's line verbatim is the most valuable single datum).
+
+## Previous card — R247/P1b (THE ENGINE ON THE BOARD) — rows 1-6 not separately reported; rows 7-9 ran as captures: transport PERFECT (0 gaps ×3, produced=sent, ~200.0 kS/s) but no tone seen — the DAC never ran; diagnosis continues in R247b/P1c above
 
 | # | Action | Expected |
 |---|--------|----------|

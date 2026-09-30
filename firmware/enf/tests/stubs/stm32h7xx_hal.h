@@ -178,7 +178,7 @@ HAL_StatusTypeDef HAL_DMA_Abort(DMA_HandleTypeDef *hdma);
         (__DMA_HANDLE__).Parent = (__HANDLE__);                               \
     } while (0)
 
-typedef struct { volatile uint32_t CR1, CR2, SMCR, DIER, SR, EGR, PSC, ARR, RCR; } TIM_TypeDef;
+typedef struct { volatile uint32_t CR1, CR2, SMCR, DIER, SR, EGR, CNT, PSC, ARR, RCR; } TIM_TypeDef;
 extern TIM_TypeDef stub_tim6, stub_tim7;
 #define TIM6                 (&stub_tim6)
 #define TIM7                 (&stub_tim7)

@@ -62,7 +62,7 @@ started explicitly. `MX_LWIP_Init()` must therefore run from USER CODE 2
    MX_LWIP_Init();            /* moved here — MDIO/REF_CLK need the PHY alive */
    if (HAL_ETH_Start_IT(&heth) != HAL_OK) { Error_Handler(); } /* MX_LWIP_Init does NOT start the MAC */
    ENF_STM32_Init();
-   ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1b");
+   ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1c");
    ENF_DAC_TestTones();      /* P1b (R247): PA4=50 Hz + PA5=100 Hz analog
                                  test tones — the ADC's reference source.
                                  Remove the line (or call
@@ -180,7 +180,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   `python3 tools/mirrors/mirror_hw_proto.py serve` — TCP :50002 stands in
   for the serial wire (commands in, nothing back), UDP streams out. P1b:
   the simulator speaks ENGINE by default (a rate/1000 Hz sine, fw
-  `-p1b`); `--p0` restores the legacy pattern source.
+  `-p1c`); `--p0` restores the legacy pattern source.
 - **The analog eye (P1b, R247)** — until the C# scope window is wired,
   this is how the analog chain gets SEEN:
   ```
@@ -244,6 +244,27 @@ puts a 50 Hz sine on PA4 and a 100 Hz sine on PA5 (~2.81 Vpp, buffered) —
 wire PA4 → PA3 with one jumper and `capture` must read ~50 Hz. See
 HW_PROTOCOLS §3.19 for the contract and the P1b MANUAL_TESTS card for the
 procedure.
+
+### P1c (R247b): the first board round read back — the cold-register guard
+
+The first `-p1b` board round proved the ENGINE perfect (three captures:
+**199,926–199,971 S/s measured** at a configured 200 kS/s, dseq gaps 0,
+dropped 0, produced = sent — and three clean sessions on ONE boot, which
+is the R245a proof on hardware) but every analog reading sat at a dead
+**~0.21 V regardless of what was wired to PA3** (DAC1, DAC2, open — the
+means were within 160 counts of each other): the ADC never saw the DAC,
+because **the DAC tones never ran**. Prime suspect, found and fixed: the
+DAC conflict guards read `DAC1->CR` and the stream CRs BEFORE their bus
+clocks were enabled — a register read on an unclocked peripheral is
+undefined and can read as "owned", silently refusing the start.
+`-p1c` enables the clocks FIRST, and `ENF_DAC_TestTones()` now prints a
+one-line boot self-report (`DBG dac: CR=… SR=… DOR1=… DOR2=… S2=… S3=…
+TIM7.CR1=… TIM7.CNT=…` — read it with the terminal open; a refused start
+also speaks). The `capture` tool's head accounting was fixed with it:
+the session's first ~100 ms used to arrive before the tool adopted the
+sid and went uncounted (produced 225,620 vs 205,347 counted, dropped=0 —
+the device was honest); now the window opens at the START command and
+**received == produced** (loopback-verified: 227,181 == 227,181).
 
 ## The P0 pattern source
 

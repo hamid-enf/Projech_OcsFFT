@@ -41,7 +41,12 @@ int ENF_STM32_PhyReset(void);
  * PA5 = DAC1_OUT2 -> 100 Hz sine (both ~2.81 Vpp at VDDA 3.3 V, output
  * buffer ON). Wire PA4 (or PA5) -> PA3 with one jumper and capture.
  * Idempotent; returns 0 on success, -1 if a DMA1 stream2/3 or the DAC is
- * already owned by someone else. Call once from main.c USER CODE 2, after
+ * already owned by someone else (and prints a "DBG dac: REFUSED" line so
+ * a refused start is never silent again — the -p1b board round). On
+ * success it prints a one-line boot self-report ("DBG dac: CR=... SR=...
+ * DOR1=... DOR2=... S2=... S3=... TIM7...") — read it with the terminal
+ * open: DOR1/DOR2 are the LIVE outputs, the S2/S3 cursors must have
+ * stepped off 400/200. Call once from main.c USER CODE 2, after
  * ENF_STM32_Init(). ENF_DAC_TestTones_Stop() turns them off (e.g. to test
  * the finger-on-PA3 mains hum instead). */
 int  ENF_DAC_TestTones(void);

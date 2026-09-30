@@ -690,7 +690,8 @@ class EngineSource:
 
     def sample(self, ch, n, resolution):
         """A real-looking sine (P0's ramp stays the pattern source; the
-        engine delivers 'analog' — on -p1b this is a real signal on PA3)."""
+        engine delivers 'analog' — on the real build this is a real signal
+        on PA3)."""
         half = 1 << (resolution - 1)
         v = int(half * 0.8 * math.sin(2 * math.pi * n / 1000.0))
         return max(-half, min(half - 1, v))
@@ -1919,7 +1920,7 @@ def serve(dest_ip, dest_port, serial_port_tcp, p0=False):
     # the port's EngineSource models. --p0 restores the legacy pattern.
     dev = Device(send=send_udp, now_us=now_us,
                  engine=None if p0 else EngineSource(),
-                 fw=FW_VERSION if p0 else "enf-hw 0.1.0-p1b")
+                 fw=FW_VERSION if p0 else "enf-hw 0.1.0-p1c")
 
     def poller():
         while True:
@@ -2036,7 +2037,7 @@ def benchsim(duration_s=2, rate=200000):
         cls = PoisonedStartDevice if poison else Device
         dev = cls(send=lambda d: udp_tx.sendto(d, ("127.0.0.1", port)),
                   now_us=lambda: int((time.time() - t0) * 1e6 * clock_mult),
-                  fw="enf-hw 0.1.0-p1b",   # the flashed build (R247)
+                  fw="enf-hw 0.1.0-p1c",   # the flashed build (R247b)
                   engine=None if poison else EngineSource())
         stop_flag = threading.Event()
 
@@ -2251,11 +2252,12 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
               "divisor + cache-epoch fixes are NOT on this chip — the bench"
               " cannot validate them. Rebuild + re-flash per"
               " firmware/enf/README.md, and bump the version string.")
-    elif ok and b"-p1b" not in r[3][4:]:
-        print("    !! fw %s is not the -p1b build (P1 engine + the three real-"
-              "HAL signature fixes + the DAC test tones, R247). -p0x = the "
-              "pattern source, -p1a = the build that never compiled."
-              % r[3][4:].decode(errors="replace"))
+    elif ok and b"-p1c" not in r[3][4:]:
+        print("    !! fw %s is not the -p1c build (the engine + the DAC test"
+              " tones + the cold-register guard fix + the boot DBG line,"
+              " R247b). -p1b = the first board round (the tones could be"
+              " refused at boot); re-copy firmware/enf/, bump the version,"
+              " re-flash." % r[3][4:].decode(errors="replace"))
 
     if not ok:
         print("\nBENCH ABORT: the device's UDP answers are not arriving. Check in order:")
@@ -2640,7 +2642,7 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
 
     def drain(max_s=0.05):
         # bounded TWICE (R243i/R244e): never wait on future arrivals
-        nonlocal dseq_gaps
+        nonlocal dseq_gaps, sid
         deadline = time.time() + max_s
         while time.time() < deadline:
             try:
@@ -2650,6 +2652,8 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
             if len(data) < 12 or data[:4] != STREAM_SYNC or data[4] != PROTO_VER:
                 continue
             s = data[5]
+            if sid is None and s >= 1:
+                sid = s      # adopt on first sight: the session head counts
             flags = int.from_bytes(data[6:8], "little")
             dseq = int.from_bytes(data[8:12], "little")
             fmt = (flags >> 1) & 0x07
@@ -2712,15 +2716,28 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
         ser.close(); udp.close()
         return 1
     send_cmd(CMD_START, (base + 2) & 0xFF)
+    # the window opens at the COMMAND: under the flood the session's first
+    # datagrams arrive BEFORE the START response is scanned (the wait drains
+    # up to 100 ms) — the -p1b board round lost exactly that head every run
+    # (produced 225,620 vs 205,347 counted with dropped=0: the DEVICE was
+    # honest, the tool was not). Clear NOW, adopt the sid from the first
+    # datagram, and the whole session counts.
+    values.clear()
+    dseq_last.clear()
+    dseq_gaps = 0
+    sid = None
     r = wait_response(CMD_START | 0x80, (base + 2) & 0xFF,
                       resend=CMD_START)
     if r is None or r[2] != ST_OK:
-        print("capture: START refused (%s) — is this the -p1b engine build?"
+        print("capture: START refused (%s) — is this the -p1c engine build?"
               % (r[2] if r else "no answer"))
         ser.close(); udp.close()
         return 1
+    if sid is not None and sid != r[3][0]:
+        print("  !! adopted sid %d but the START response says %d — a"
+              " leftover session mixed in; treat the numbers with suspicion"
+              % (sid, r[3][0]))
     sid = r[3][0]
-    values.clear()
 
     t0 = time.time()
     while time.time() - t0 < seconds:

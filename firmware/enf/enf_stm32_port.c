@@ -28,6 +28,9 @@
 #include "lwip/netif.h"          /* netif_default / netif_list / netif_set_addr */
 #include "lwip/udp.h"
 #include "lwip/pbuf.h"
+#include <stdio.h>               /* the boot DBG self-report (R244g: debug
+                                   * TEXT is allowed; protocol bytes never
+                                   * leave this port) */
 
 /* The bench defaults. Change here if the PC side lives on another subnet;
  * the destination is runtime via SET_NET but must have a sane default so
@@ -609,22 +612,34 @@ int ENF_DAC_TestTones(void)
         dac_sine_100[100] != 2048 || dac_sine_100[150] != 298 ||
         sizeof(dac_sine_50) / sizeof(dac_sine_50[0]) != 400u ||
         sizeof(dac_sine_100) / sizeof(dac_sine_100[0]) != 200u) {
+        printf("DBG dac: REFUSED - the table anchors are wrong\n");
         return -1;                            /* the tables are wrong — refuse */
     }
-    /* conflict guards — never stomp someone else's hardware */
-    if ((DMA1_Stream2->CR & DMA_SxCR_EN) != 0u ||
-        (DMA1_Stream3->CR & DMA_SxCR_EN) != 0u) {
-        return -1;
-    }
-    if ((DAC1->CR & (DAC_CR_EN1 | (DAC_CR_EN1 << 16))) != 0u) {
-        return -1;                            /* a DAC channel is in use */
-    }
-
+    /* THE BUS CLOCKS FIRST, the guards after (the -p1b board lesson):
+     * reading a register on an UN_CLOCKED peripheral is undefined — if
+     * the garbage showed an EN bit, the old order silently refused the
+     * start and the tones never ran (the board then read a dead ~0.2 V
+     * pin on every capture, whichever pin was wired). */
     __HAL_RCC_GPIOA_CLK_ENABLE();
     __HAL_RCC_DMA1_CLK_ENABLE();
     __HAL_RCC_TIM7_CLK_ENABLE();
     RCC->APB1LENR |= RCC_APB1LENR_DAC12EN;    /* register write (name drift) */
     (void)RCC->APB1LENR;                      /* enable-delay read-back */
+
+    /* conflict guards — never stomp someone else's hardware (read over
+     * CLOCKED registers only, and SAY so when they fire) */
+    if ((DMA1_Stream2->CR & DMA_SxCR_EN) != 0u ||
+        (DMA1_Stream3->CR & DMA_SxCR_EN) != 0u) {
+        printf("DBG dac: REFUSED - a DMA1 stream is owned (S2=%08lx S3=%08lx)\n",
+               (unsigned long)DMA1_Stream2->CR,
+               (unsigned long)DMA1_Stream3->CR);
+        return -1;
+    }
+    if ((DAC1->CR & (DAC_CR_EN1 | (DAC_CR_EN1 << 16))) != 0u) {
+        printf("DBG dac: REFUSED - the DAC is owned (CR=%08lx)\n",
+               (unsigned long)DAC1->CR);
+        return -1;                            /* a DAC channel is in use */
+    }
 
     /* PA4 + PA5 -> analog (DAC1_OUT1 / DAC1_OUT2) */
     gpio.Pin = GPIO_PIN_4 | GPIO_PIN_5;
@@ -705,6 +720,23 @@ int ENF_DAC_TestTones(void)
     }
 
     dac_tones_on = 1;
+
+    /* the boot self-report (debug TEXT, R244g): read it once with the
+     * terminal open and the DAC question is settled —
+     *   CR   : both channels must show TEN|TSEL(6)|DMAEN|EN
+     *   SR   : must be 0 (bits 13/29 = a DMA underrun happened)
+     *   DOR1/2: the LIVE outputs — a running tone reads mid-scale-ish
+     *          (2048 +/- 1750 walked by TIM7), a dead one reads 0
+     *   S2/S3: the table cursors — must have stepped off 400/200
+     *   TIM7 : CR1 bit0 = CEN, CNT counting (20 kHz) */
+    HAL_Delay(3);                             /* ~60 tone updates at 20 kHz */
+    printf("DBG dac: CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu S2=%lu S3=%lu"
+           " TIM7.CR1=%08lx TIM7.CNT=%lu\n",
+           (unsigned long)DAC1->CR, (unsigned long)DAC1->SR,
+           (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2,
+           (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c1),
+           (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c2),
+           (unsigned long)TIM7->CR1, (unsigned long)TIM7->CNT);
     return 0;
 }
 
