@@ -422,29 +422,36 @@ for ENF.
    the `.enfsession` (my recommendation: yes — one session file, the
    whole bench state; the config-parity law then re-verifies it against
    the device on every connect)?
+## 12. THE 3-CHANNEL ADC PLAN (R249 — ENF's ruling: ONE ADC PER CHANNEL, three pacing timers + a PWM generator)
 
-## 12. THE 3-CHANNEL ADC PLAN (R249 — ENF's ruling: ONE ADC PER CHANNEL)
+**The ruling (ENF, 2026-09-30, final):** «برای هر ADC یک پایه قرار می‌دم، هر ADC فقط یک کانل — اینطوری حداکثر بهره‌وری رو هم دارم» — one pin per ADC, each ADC converting exactly one channel, each with its own pacing timer, plus a hardware PWM generator:
 
-**The ruling (ENF, 2026-09-30):** «برای هر ADC یک پایه قرار می‌دم، هر ADC فقط یک کانال — اینطوری حداکثر بهره‌وری رو هم دارم» — one pin per ADC, each ADC converts exactly one channel:
+| Channel | mask bit | Pin | ADC input | Pad | Pacing | Notes |
+|---|---|---|---|---|---|---|
+| CH1 | 0 | **PA3** | ADC1_INP15 | slow | **TIM6** (existing) | proven since P1 |
+| CH2 | 1 | **PA6** | ADC2_INP3 | **fast** | **TIM8** (ENF, helper v0.2) | ADC12_INP3 -> ADC2's mux side |
+| CH3 | 2 | **PF7** | ADC3_INP3 | **fast** | **TIM3** (ENF, helper v0.2) | the PWM-measuring channel |
+| PWM out | — | **PH10** | TIM5_CH1 (AF2, datasheet-verified) | — | **TIM5** | the PWM generator for CH3's signal |
 
-| Channel | mask bit | Pin | ADC input | Pad class | Board wiring |
-|---|---|---|---|---|---|
-| CH1 | 0 | **PA3** | ADC1_INP15 | slow | the extension connector — proven since P1 |
-| CH2 | 1 | **PA6** | ADC2_INP3 | **fast** | camera header — free |
-| CH3 | 2 | **PF10** | ADC3_INP6 | slow | **GATE: the net must be free** (below) |
+**Why one-ADC-per-channel beats the sequential scan (my retired Phase A):** three independent single-channel ADCs = true simultaneous capability, full per-channel rate (no rate/3 penalty), and per-channel pacing timers = per-channel RATES become possible. «حداکثر بهره‌وری» is exactly right.
 
-**Why this beats the sequential scan (my earlier Phase A — RETIRED):** three independent single-channel ADCs on the SAME trigger edge = **true simultaneous sampling** — the scan's 566.7 ns/channel skew law dies before it was ever built — and each ADC converts once per trigger, so every channel keeps the **full per-channel rate** (no rate/3 penalty). «حداکثر بهره‌وری» is exactly right, and it is how real bench scopes do multi-channel. PA6 = ADC12_INP3 routes to ADC2's channel-3 mux input (the pin feeds both ADC1 and ADC2 — we use ADC2's side), and it is a FAST pad: CH2 gets the best analog pad of the three.
+**THE SIMULTANEITY LAW (R249-c — the fork ENF must see):** «دو کانال ADC همزمان» has two honest levels:
+1. **Concurrent live channels** (both streaming at once, the app showing both): any pacing timers work — the work is protocol (channels_mask multi-bit), firmware (three engines) and the C# mapping. This is the bring-up goal.
+2. **Sample-synchronized channels** (phase-coherent CH1+CH2 — what Delay/Phase measurements between channels REQUIRE): the two ADCs must fire on the SAME trigger edge. With separate timers (TIM6 vs TIM8) the alignment rests on software start discipline — deterministic per boot, but not sample-exact. The clean fix is ONE TRGO for the pair: the H7 EXTSEL trigger list is COMMON to ADC1/2/3 (verified in stm32h7xx_hal_adc.h — one shared define group), so **ADC1 and ADC2 can both take TIM8_TRGO** (or both TIM6_TRGO): two independent ADCs, two DMA streams, two rings, ZERO skew by construction — no multimode complexity needed. The alternative is the ADC1/2 dual combined mode (the ST-official path, CDR quirks).
+   **The ruling:** bring-up on the exact helper wiring (TIM6/TIM8/TIM3 — level 1); the port carries a per-ADC trigger table so the level-2 upgrade (both to TIM8_TRGO) is a one-row config change, not a redesign. The C# phase/delay metrology will declare which level a run is on.
 
-**The per-channel rate law is unchanged:** each ADC = the P1 single-channel law exactly (16-bit, 8.5+8.5 = 17 cycles at the 30 MHz kernel = 566.7 ns -> 1.76 MS/s hard ceiling, the 1.6 MS/s cap keeps ~10% margin). Aggregate 3 x 1.6 = 4.8 MS/s; RAW 16-bit at the top = 9.6 MB/s = 76.8 Mbit/s — at the 80 Mbit/s link budget's edge (beyond it: the transfer-mode family / record mode, by design). The bench wiring 3 x 200 kS/s = 0.96 MB/s — trivial.
+**The PWM channel (CH3's signal, self-made):** TIM5 CH1 on PH10 (AF2 = TIM5_CH1, verified against the H743 AF table + an ST H743 example + an H743IIT6 schematic pinout) generates a hardware PWM — zero CPU, no DMA, ARR/PSC/CCR = frequency/duty. The bench loop **PH10 -> PF7** gives CH3 a known signal; our running metrology was BUILT edge-immune (the round-5 reversal band: "an edge's neighbours are quiet"), so a 0/3.3 V PWM reads its frequency AND duty cleanly (duty = the above-mid fraction). Expected acceptance: a 1 kHz / 30% PWM on PH10 -> CH3 reads ~1.00 kHz, ~30%. The PWM generator is bring-up scaffolding for now (the ENF_DAC_TestTones pattern) and the seed of the R211 output rack later.
 
-**The PF10 gate (the one open item):** PF10 = **ADC3_INP6** is datasheet-verified (the DS12110 pin table; also ADC3_INN2) — a SLOW channel, the same class as PA3 (CH1 already lives on one — no loss, and no gain). But its alternate functions are **QUADSPI_CLK / LCD_DE / DCMI_D11** / SAI4_D3 / TIM16_BKIN — and this board carries the W25Q64 QSPI flash and the LCD FPC40/50 connector. The SDRAM already owns PF0-PF5 (A0-A5) and PF11-PF15 (A6-A9 + SDNRAS), so the ONLY ADC3-capable candidates left on this board are **PF6 (INP8), PF7 (INP3, fast), PF8 (INP7), PF9 (INP2, fast), PF10 (INP6)**. ENF checks the schematic net on PF10 (and PA6): free -> the ruling stands as-is; taken -> pick the survivor among PF6-PF10 (PF7/PF9 are the fast ones).
+**The gates (each pin's BOARD net — classic maps conflict):** the typical H7 board wires the QSPI flash on **PF6-PF10** (e.g. Armfly: QUADSPI CLK/NCS/IO0-3 = PF10/PG6/PF8/PF9/PF7/PF6) and PH10 often rides the LCD (LCD_R4/FMC_D18/DCMI_D1). ENF chose PF7 and PH10 against his own schematic — the card asks for one confirmation line each (and the helper v0.2 .ioc will settle it definitively).
 
-**The implementation shapes (every one verified from the real headers this round — the -p1a lesson):**
-- **DMAMUX requests** (stm32h7xx_hal_dma.h, master): `DMA_REQUEST_ADC1 = 9`, `DMA_REQUEST_ADC2 = 10`, **`DMA_REQUEST_ADC3 = 115`** — NOT 11: it sits at the end of the DMAMUX1 list under `#if defined(ADC3)`; a memory-guessed 11 would have wired the stream to TIM1_CH1 and stayed silent (11 = `DMA_REQUEST_TIM1_CH1`).
-- **Bus clocks:** ADC1/2 = AHB1 (`RCC_AHB1ENR.ADC12EN` — the port's existing direct write); **ADC3 = AHB4** (`RCC_AHB4ENR.ADC3EN` / `LL_AHB4_GRP1_PERIPH_ADC3` — ADC3 lives in the D3 domain, one register away from its siblings: the classic -p1a trap). ADC3's kernel clock comes from its own `ADC3_COMMON` CCR — mirror the proven ADC12 setting.
-- **Trigger:** all three take TIM6_TRGO — ADC1/2 = `ADC_EXTERNALTRIG_T6_TRGO` (the port today), ADC3 = EXTSEL 13 (a register-level ST example verified working on a Nucleo-H743).
-- **DMA streams:** DMA1_S0 = UART RX, S1 = ADC1, S2/S3 = the DAC tones (TIM7-paced) -> ADC2/ADC3 take **S4/S5** (or any DMA2 stream — DMAMUX routes everything; `BDMA_REQUEST_ADC3 = 17` exists on the D3 side too, but D2's DMA1 is the proven path).
-- Each ADC needs its **own calibration** (`HAL_ADCEx_Calibration_Start` x3) and PCSEL (HAL_ADC_ConfigChannel handles it); three rings (or one interleaved), `engine_sample(ch, n)` reads ring_ch; `channels_mask` bits 0/1/2 = CH1/CH2/CH3; the volts law unchanged (one shared VREF+, all channels 0..3.3 V).
-- The P1 single-channel law relaxes to: **mask ⊆ 0x07** with the pin table above; START still rejects anything else (ERR_PARAM).
+**The implementation shapes (verified from the real sources — the -p1a lesson):**
+- **Triggers (stm32h7xx_hal_adc.h, master):** the EXTSEL source list is ONE shared group for all ADC instances — `ADC_EXTERNALTRIG_T6_TRGO` (today), `ADC_EXTERNALTRIG_T8_TRGO` (his ADC2), `ADC_EXTERNALTRIG_T3_TRGO` (his ADC3) are all legal on any of the three ADCs; a register-level ST example confirms ADC3 EXTSEL 13 = TIM6_TRGO. TRGO must be set to UPDATE (MMS=010) on TIM3/TIM8 like TIM6's config.
+- **DMAMUX (stm32h7xx_hal_dma.h):** `DMA_REQUEST_ADC1 = 9`, `DMA_REQUEST_ADC2 = 10`, **`DMA_REQUEST_ADC3 = 115`** (NOT 11 = TIM1_CH1 — the memory-guess trap).
+- **Bus clocks:** ADC1/2 = AHB1 (`RCC_AHB1ENR.ADC12EN`); **ADC3 = AHB4** (`RCC_AHB4ENR.ADC3EN` — the D3 domain). Kernel clocks: ADC12_COMMON for the pair, ADC3_COMMON mirrors it.
+- **DMA streams:** S0 = UART RX, S1 = ADC1, S2/S3 = the DAC tones -> ADC2/ADC3 take **S4/S5**; TIM5's PWM needs NO DMA (pure hardware output). BDMA_REQUEST_ADC3 = 17 exists on the D3 side; D2's DMA1 stays the proven path.
+- **Timer clocks:** TIM3/TIM5/TIM6 = APB1 (240 MHz timer clock, the port's ENF_TIM_CLK); TIM8 = APB2 — same 240 MHz in the standard H743 tree; VERIFY from the helper's clock tree, the rate law (240/rate) must hold per timer.
+- Each ADC: its own calibration, PCSEL via ConfigChannel, its own ring; `engine_sample(ch, n)` reads ring_ch; `channels_mask` bits 0/1/2; the volts law unchanged (one shared VREF+). The P1 single-channel law relaxes to **mask ⊆ 0x07**; START still rejects anything else (ERR_PARAM).
 
-**The acceptance wiring:** PA4 (DAC1, 50 Hz) -> PA3, PA5 (DAC2, 100 Hz) -> PA6, PA4 -> PF10 — three jumpers, three **simultaneous** live readings: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = 50 Hz, all Vpp ≈ 2.8 V (DC coupling), zero skew by construction.
+**The helper v0.2 sync gate:** ENF's updated helper source (the CubeMX project with ADC2/PA6/TIM8, ADC3/PF7/TIM3, TIM5/CH1/PH10 configured) is the ground truth for every shape above — the round-3 upload did NOT arrive (only the original helper.rar is in the repo; the chat link was mangled). The implementation round opens when it lands.
+
+**The acceptance wiring:** PA4 (DAC1, 50 Hz) -> PA3, PA5 (DAC2, 100 Hz) -> PA6, **PH10 (TIM5 PWM) -> PF7** — three jumpers + one loop: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = the PWM's frequency/duty — all Vpp ≈ 2.8 V or full-swing 0/3.3 V (DC coupling), concurrent by construction, sample-synced the day the pair moves to one TRGO.

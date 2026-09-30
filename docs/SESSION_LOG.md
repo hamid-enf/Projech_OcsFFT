@@ -3765,6 +3765,27 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.414 — 2026-09-30 — the final wiring (PA6/TIM8 · PF7/TIM3 · TIM5/PH10) + «دو کانال ADC همزمان + کانال سوم PWM» — the simultaneity law, and the helper that never arrived
+
+**ENF's final wiring decisions:** ADC2 -> **PA6 -> TIM8**, ADC3 -> **PF7 -> TIM3** (he moved CH3 off PF10 — and UPgraded it: PF7 = ADC3_INP3 is a **fast** pad, so CH2 and CH3 both get better analog pads than CH1), plus a hardware PWM generator: **TIM5 -> CH1 -> PH10**. The goal he set: «دو چنل ADC رو همزمان داشته باشم بعلاوه چنل سوم که یک سیگنال pwm باشه».
+
+**The helper v0.2 upload did NOT arrive:** his message linked `[helper_v0.2.zip](http://v0.2.zip)` — the chat mangled the filename into a broken link (the netsh lesson's class). The repo still carries only the ORIGINAL helper.rar (git-verified: committed "Add files via upload" 0891a13, untouched since the template round). Card row 1 = re-attach; the implementation round (firmware `-p1f`) is gated on it — the helper's .ioc is the ground truth for every pin/timer/clock shape.
+
+**Verified from the real sources this round:**
+- **The EXTSEL trigger list is COMMON to ADC1/2/3** (stm32h7xx_hal_adc.h, master — one shared define group): `ADC_EXTERNALTRIG_T6_TRGO`, `ADC_EXTERNALTRIG_T8_TRGO`, `ADC_EXTERNALTRIG_T3_TRGO` are all legal on ANY of the three ADCs (a register-level ST example confirms ADC3 EXTSEL 13 = TIM6_TRGO). So his TIM8/TIM3 choices are legal — and so is the key option below.
+- **PH10 = TIM5_CH1 (AF2)** — verified against the H743 AF table (stm32h743_af.csv), an ST H743 hall-sensor example, and an H743IIT6 schematic pinout. Caveat: PH10's other lives are LCD_R4/FMC_D18/DCMI_D1 — board-net gate.
+- **The classic-map conflicts:** typical H7 boards wire the QSPI flash on **PF6–PF10** (Armfly: CLK/NCS/IO0-3 = PF10/PG6/PF8/PF9/PF7/PF6) — so PF7 and PH10 each need the one-line schematic confirmation (he chose them against his own schematic; the card asks to confirm).
+
+**THE SIMULTANEITY LAW (the round's design core):** «همزمان» has two honest levels, both documented in §12: (1) **concurrent live channels** — any timers, the work is protocol/firmware/C# (the bring-up goal); (2) **sample-synchronized** — what phase/delay metrology between CH1/CH2 REQUIRES — achievable with separate timers only to software-start precision; the clean law is **ONE TRGO for the pair** (ADC1+ADC2 both on TIM8_TRGO — legal per the shared EXTSEL list; two independent ADCs, two DMA streams, zero skew, no multimode complexity). The ruling: bring-up on his exact wiring; the port carries a per-ADC trigger table so level 2 is a one-row config change; the C# phase/delay measurements will declare which level a run is on.
+
+**The PWM channel:** TIM5/CH1/PH10 = pure hardware PWM (no DMA, zero CPU); the bench loop **PH10→PF7** feeds CH3 a known signal. The running metrology was BUILT edge-immune (the round-5 reversal band — "an edge's neighbours are quiet"), so a 0/3.3 V PWM reads frequency AND duty cleanly. Expected: 1 kHz / 30% on PH10 → CH3 reads ~1.00 kHz, ~30%.
+
+**Battery:** static_checks 97/97 · struct_scan 283 balanced · docs only (no code — the helper gate).
+
+**Next session should**
+1. ENF — card R249-c: re-attach helper_v0.2.zip, the PF7/PH10 net confirmation, the simultaneity-level choice, optionally pre-wire PA4→PA3 / PA5→PA6 / PH10→PF7. Plus the owed 2639/0 line.
+2. The implementation round (gated on the helper): firmware `-p1f` — three engines (the §12 shapes), twin/host tests, then the C# 3-channel mapping.
+
 ## Session 3.413 — 2026-09-30 — ENF's ruling: one ADC per channel (PA3/ADC1 · PA6/ADC2 · PF10/ADC3) — the scan retired, the shapes verified from the real headers
 
 **ENF decided the 3-ADC architecture:** «برای هر ADC یک پایه قرار می‌دم، هر ADC فقط یک کانال — اینطوری حداکثر بهره‌وری رو هم دارم» — CH1 = PA3 (ADC1, existing), **CH2 = PA6 on ADC2**, **CH3 = PF10 on ADC3**. The decision is BETTER than my round-1 scan proposal: three independent single-channel ADCs on the same TIM6_TRGO = **true simultaneous sampling** (the 566.7 ns/channel skew law dies before it was ever built) and **full per-channel rate** (no rate/3 penalty; each ADC keeps the P1 single-channel law exactly — 17 cycles @30 MHz → the 1.6 MS/s cap with margin; aggregate 4.8 MS/s, at the link budget's edge RAW, decimation/record beyond — by design). Phase A of §12 was rewritten around the ruling; the bench wiring 3×200 kS/s = 0.96 MB/s is trivial.

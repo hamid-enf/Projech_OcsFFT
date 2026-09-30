@@ -13,22 +13,25 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R249-b (the ruling APPLIED: one ADC per channel — PA3/ADC1 · PA6/ADC2 · PF10/ADC3; the schematic gate)
+## Current card — R249-c (the final wiring + «دو کانال همزمان + کانال سوم PWM»; the helper gate)
 
-**Your architecture decision is the right one — better than my scan-mode proposal:** one pin per ADC, each ADC converting exactly one channel on the SAME trigger = **true simultaneous sampling** (the scan's 566.7 ns/channel skew never exists) **and full rate per channel** (no rate/3 penalty — «حداکثر بهره‌وری» is exactly right; this is how real bench scopes do multi-channel). My Phase-A scan is retired; §12 of `docs/HARDWARE_EPOCH.md` now carries YOUR ruling.
+**Your wiring is locked in and verified:** CH1 = PA3/ADC1 (TIM6) · CH2 = **PA6/ADC2 (TIM8)** · CH3 = **PF7/ADC3 (TIM3)** — and your PF7 move is an UPGRADE over PF10 (PF7 = ADC3_INP3 is a **fast** pad: CH2 and CH3 now both sit on better analog pads than CH1) · PWM out = **TIM5/CH1/PH10** (AF2 = TIM5_CH1, verified against the H743 AF table). Goal this round: **two ADC channels live simultaneously + the third showing your PWM** (bench loop PH10→PF7).
 
-**The pins, datasheet-verified (DS12110):** CH1 = **PA3** = ADC1_INP15 (proven since P1) · CH2 = **PA6** = ADC2_INP3 (PA6 is an ADC12_INP3 pin — it routes to ADC2's side; a **fast** pad, the best analog pad of the three) · CH3 = **PF10** = ADC3_INP6 (a slow channel — the SAME class as PA3, no loss vs CH1). **One gate on PF10:** its other functions are QUADSPI_CLK / LCD_DE / DCMI_D11 — and the board carries the W25Q64 QSPI flash + the LCD FPC. The SDRAM already owns PF0–PF5 and PF11–PF15, so the only ADC3-capable pins left on this board are **PF6 / PF7 / PF8 / PF9 / PF10** (PF7=INP3 and PF9=INP2 are the fast ones). If PF10 turns out wired to the QSPI/LCD, pick the survivor among those five.
+**⚠️ The helper upload did NOT arrive:** the chat turned `helper_v0.2.zip` into a broken link (`http://v0.2.zip` — the netsh lesson's class). The repo still carries only the ORIGINAL helper.rar from the template round. **Please re-attach** — its .ioc is the ground truth for every pin/timer/clock shape, and the firmware round (`-p1f`) is gated on it.
 
-**Verified from the real HAL headers for the implementation round:** `DMA_REQUEST_ADC2 = 10`, **`DMA_REQUEST_ADC3 = 115`** (NOT 11 — 11 is TIM1_CH1; the trap of guessing from memory), ADC3's bus clock = **AHB4** (`RCC_AHB4ENR.ADC3EN` — ADC1/2 are AHB1), all three ADCs take TIM6_TRGO, free DMA streams S4/S5, one calibration per ADC, shared VREF+.
+**The simultaneity fork (§12 of HARDWARE_EPOCH — pick your level):** «همزمان» honestly means two things: (1) both channels STREAMING at once — your TIM6/TIM8/TIM3 wiring does it as-is; (2) SAMPLE-SYNCHRONIZED CH1+CH2 — what phase/delay measurements between channels require — separate timers can't guarantee it (software-start precision only); the clean law is ONE TRGO for the pair (ADC1+ADC2 both on TIM8_TRGO — legal, verified: the H7 EXTSEL trigger list is common to all three ADCs). My recommendation: bring-up as wired (level 1), the port keeps a per-ADC trigger table so level 2 is a one-row change later.
 
 | # | Action | Expected |
 |---|--------|----------|
 | 0 | If not yet sent: the round-6 console count line (`tests\run-tests.bat`) | `Passed: 2639   Failed: 0` |
-| 1 | The Vpp check: with the live 50 Hz run, switch the CH coupling **AC → DC** | Vpp ≈ **2.83 V**, Vmin ≈ 0.24, Vmax ≈ 3.07, Duty ≈ 50% — proves the AC-coupling decode of the Vpp 4.28 panel |
-| 2 | **The gate:** on your schematic, the net on **PF10** — free, or QSPI/LCD? (and PA6's net, camera header) | free → the ruling stands; taken → one line back and we pick among PF6–PF10 |
-| 3 | (optional, pre-wire) three jumpers: **PA4→PA3 · PA5→PA6 · PA4→PF10** | when the 3-ADC firmware lands: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = 50 Hz — all simultaneous, Vpp ≈ 2.8 V (DC coupling) |
+| 1 | **Re-attach `helper_v0.2.zip`** (drag it into the chat as a file) | it lands in my workspace → I read the .ioc and the implementation round opens |
+| 2 | One line from your schematic: the nets on **PF7** (QSPI?) and **PH10** (LCD?) — free or taken | free → the wiring is final (classic H7 maps put QSPI on PF6–PF10 and PH10 on the LCD — yours must be the exception) |
+| 3 | The simultaneity level: (a) as wired, sync later via config [my recommendation] or (b) CH1+CH2 both on TIM8_TRGO from day one | your call — both documented in §12 |
+| 4 | (optional, pre-wire) **PA4→PA3 · PA5→PA6 · PH10→PF7** | when the firmware lands: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = your PWM's frequency + duty — all concurrent |
 
-Reply "card R249-b OK" + what row 2 showed → the implementation round opens (firmware `-p1f`: three engines, the shapes above; then the C# 3-channel mapping).
+Reply "card R249-c OK" + rows 2-3.
+
+## Previous card — R249-b (one ADC per channel; the PF10 gate) — SUPERSEDED by R249-c (ENF's final wiring: PF7/TIM3 + TIM5-PWM/PH10; helper v0.2 pending)
 
 ## Previous card — R249-a (the 3-ADC pin ruling + the Vpp decode) — SUPERSEDED by R249-b (ENF decided: one ADC per channel)
 
