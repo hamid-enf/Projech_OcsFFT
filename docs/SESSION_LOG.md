@@ -3765,6 +3765,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.410 — 2026-09-30 — "بالاخره یه چیزی اومد — the tone is LIVE in the app; the metrology bug, the field coupling, and the low rungs all fixed"
+
+**The live acceptance essentially passed:** with the firewall off and 1 MS/s, the board's tone DREW in the app — ENF's "بالاخره یه چیزی اومد". The debugger log confirmed the whole diagnostic chain worked (timeout wire numbers → checklist → bisect → firewall). Three follow-ups he reported, all root-caused this round:
+
+1. **"Frequency starts at 160 Hz and drifts down; the A-B cursors read 25.4"** — `RunningMeasurements` (the scope's frequency measurement): the old law counted BARE mid-level crossings averaged SINCE RUN START. At 1 MS/s a 50 Hz tone's per-sample slew (~0.3 mV) is dwarfed by its noise (tens of mV), so while min/max converged the moving mid-level minted spurious crossings that the accumulating average diluted for minutes — Python simulation of the old law on the exact test case: **2771 Hz for a true 50 Hz**. The cursor 25.4 was a misplacement (manually placed cursors read the truth — the timebase is correct). **The new law (all simulated before writing):** Schmitt hysteresis (fire at mid+band, re-arm at mid−band) + a chatter-proof floor (band = max(5% of running Vpp, 2× the largest REVERSAL — the min of an in-step/out-step pair: noise wobble, never a square edge)) + a last-64-crossings ring (startup contamination evicts itself; converges in a few cycles). Verified on every shape: clean sine 1000.00, square 1000.00, DC 0, noisy 50 Hz **49.99**, triangle/sawtooth exact. Chunk-invariance untouched (all state advances per sample). One new self-test (the live-board case: 50 Hz + noise at 1 MS/s).
+2. **"The CH1 frequency field affects the ENF channel"** — every textbox edit fires ConfigChanged → TryBuildSources → the run RESTARTS (the board re-opens blind-STOP→SET_NET→PING→…, the measurements reset → the contaminated startup reading again — so the field looked coupled to the signal). Fix: the generator fields (freq/amp/offset/duty/noise) are now greyed for the shapes that ignore them (serial taps 6/7, PAL 9, **ENF 10**); V/div + Position stay live (they scale the view). `UpdateChannelFieldStates()` runs on every selection change and once at init.
+3. **"We need lower sample rates"** — the Rate ladder gains **100 k / 200 k / 500 k S/s** (200 k = the bench wiring's rate for the 50 Hz tone: 4000 samples/period). Sessions now save the rate **VALUE** (not the index); restores understand both formats (a value matches a rung within 0.5%; a legacy index shifts past the three inserted rungs). The XAML default index moved 1→4 so the default rate stays 2.5 MS/s; auto-set snaps by value (log-distance) so it adapts by itself.
+
+**The firewall rule that no paste can mangle:** the round-4 program-rule command ENF ran had `program="...\src\[OcsFFT.App](http://OcsFFT.App)\bin\...` — the chat auto-linkified the path and netsh accepted the nonexistent path silently. `tools\enf-allow-udp.bat` (run as admin) finds the exe from its own location, deletes every earlier broken attempt (the broad all-UDP rule, both mangled program rules, and any Block rule the cancelled first-run prompt created), adds the correct program rule, and leaves the firewall ON (ENF's is currently off).
+
+**Unexplained but harmless:** occasional `ArgumentException` pairs from Core in the VS first-chance log (caught; the app kept working). The card asks for the call stack via Exception Settings if it recurs.
+
+**Battery:** static_checks **97/97** · struct_scan 283 balanced · twin 134/134 · host C 105/105 · stubs 71/71 · the new measurement law simulated in Python across six waveform families before shipping.
+
+**Next session should**
+1. ENF — the R248-3 round-5 card: count line (**2636/0** console expected), the firewall .bat, then the live run at **200 kS/s** — the frequency readout should hold ~50 Hz. Row 3 green = **R248 CLOSED**.
+2. Owed: MANUAL_TESTS rows 171-187.
+
 ## Session 3.409 — 2026-09-30 — "the bisect spoke: board alive on serial, zero UDP at the app — block beats allow"
 
 **ENF's round-3 paste, decoded:**

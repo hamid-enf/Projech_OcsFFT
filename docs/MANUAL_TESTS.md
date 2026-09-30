@@ -13,22 +13,26 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R248-3 (round 4: the decisive firewall experiment — block beats allow)
+## Current card — R248-3 (round 5: the signal IS live — the metrology, the low rates, and the firewall rule that no paste can mangle)
 
-The bisect has spoken: **the bench is perfect** (426626 samples, 0 gaps, produced=sent, Vpp 2.832 V, ~50.2 Hz clean sine), `ipconfig` shows the adapter at **192.168.137.1/24** ✓, and the app's wire numbers gave the golden signature — **237 bytes of DBG on serial RX (the board is ALIVE and our serial port works) but 0 UDP datagrams received** — while python on the same machine, same port, gets the flood. And remember: in round 2 even a BROAD "allow all inbound UDP" rule did not help. In the Windows Firewall **an explicit Block rule beats any Allow rule** — and a cancelled first-run prompt ("Allow access?") creates exactly such a Block rule for the exe. That is the prime suspect; this round settles it.
+**The live acceptance essentially PASSED with the firewall off:** the board's tone drew in the app (ENF's "بالاخره یه چیزی اومد"). Three follow-ups were reported and all three are fixed in the repo this round:
+
+1. **The frequency readout started at ~160 Hz and drifted down slowly** — root cause found and fixed in `RunningMeasurements` (the scope's frequency measurement): the old law counted bare mid-level crossings averaged since run start; at 1 MS/s a 50 Hz tone's per-sample slew (~0.3 mV) is dwarfed by its noise (tens of mV), so the converging mid-level minted spurious crossings that the since-start average diluted for minutes (simulated: the old law reads **2771 Hz** for a clean noisy 50 Hz!). The new law: Schmitt hysteresis + a chatter-proof band floor (2× the largest reversal — noise wobble, never a square edge) + a last-64-crossings ring (converges within a few cycles). Simulated on all shapes: clean sine 1000.00, square 1000.00, DC 0, **noisy 50 Hz → 49.99**.
+2. **The CH1 frequency field affected the ENF channel** — every text edit rebuilds the sources, i.e. RESTARTS the run (the board re-opens, the measurements reset → the contaminated startup reading again). The generator fields (freq/amp/offset/duty/noise) are now GREYED OUT for the shapes that ignore them (serial taps, PAL, **ENF board (live)**) — a live channel measures what it sees.
+3. **Lower sample rates** — the Rate ladder gains **100 kS/s / 200 kS/s / 500 kS/s** rungs (200 k = the bench wiring's rate for the 50 Hz tone: 4000 samples/period). Sessions now save the rate VALUE (not the index); old sessions' indices migrate automatically.
+
+Also: the pasted netsh program-rule had a **mangled path** (the chat auto-linkified `[OcsFFT.App](http://...)` into it — netsh accepted the nonexistent path silently). The repo now carries **`tools\enf-allow-udp.bat`** — run it as ADMINISTRATOR: it finds the exe from its own location, deletes every earlier broken rule (including any Block rule the cancelled first-run prompt created — a Block beats every Allow), adds the correct program rule, and leaves the firewall **ON** (yours is currently OFF).
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | `git pull` → rebuild → `tests\run-tests.bat` | final line `Passed: 2635   Failed: 0` (console; app 2638) — reply with the count line |
-| 2 | `arp -a | findstr "192.168.137"` | the board listed (normally **192.168.137.2** — if it shows a DIFFERENT address, tell us: the narrow rule's remoteip would never match it) |
-| 3 | `netsh advfirewall firewall show rule name=all | findstr /i /c:"Enf.OcsFFT.App"` | any rules for the app — **note any that say "Block"** (these override our Allow rules). If found: `netsh advfirewall firewall delete rule name="<that exact name>"` |
-| 4 | **The 10-second truth test** (admin cmd): `netsh advfirewall set allprofiles state off` → run the app → CH1 = ENF board (live), 1 MS/s, Run → then **immediately** `netsh advfirewall set allprofiles state on` | **if the tone draws with the firewall off → firewall CONFIRMED** (go to row 5). If it still fails even with the firewall off → paste the app's new error line (it now also carries "receive-pump errors: N") — that number tells us whether our own pump is being errored |
-| 5 | Only if row 4 confirmed the firewall: the permanent, program-level rule — **one line**: `netsh advfirewall firewall add rule name="ENF OcsFFT App (UDP in)" dir=in action=allow program="D:\Projech_OcsFFT\git3\OcsFFT_Solution\src\OcsFFT.App\bin\Debug\net472\Enf.OcsFFT.App.exe" enable=yes profile=any` | "Ok." — then with the firewall back ON, the app receives the tone |
-| 6 | The acceptance run again (firewall ON, terminal closed, PA4→PA3): CH1 = **ENF board (live)**, 1 MS/s, Run → **Stop** | the ~50 Hz sine, Vpp ≈ 2.8 V, live in the app; Stop logs the ENF wire account (finals, 0 gaps) |
+| 1 | `git pull` → rebuild → `tests\run-tests.bat` | final line `Passed: 2636   Failed: 0` (console; app 2639 — one new measurement check) — reply with the count line |
+| 2 | Right-click `tools\enf-allow-udp.bat` → **Run as administrator** | "Done. The firewall is ON and the app may now receive the board's UDP" |
+| 3 | The live run, firewall ON: CH1 = **ENF board (live)** → Rate = **200 kS/s** → Run | the ~50 Hz sine, Vpp ≈ 2.8 V — and the frequency readout now holds **~50 Hz** (not 160 drifting) |
+| 4 | Try editing the (now grey) CH1 frequency field; switch Rate to 100 kS/s and back | the fields are disabled (no run restart); the rate switch rebuilds cleanly at each rung |
+| 5 | Stop | the log carries the ENF wire account (finals produced/sent/dropped; 0 dseq gaps) |
+| 6 | (only if you see `ArgumentException` pairs in the VS output again) Debug → Windows → Exception Settings → tick `System.ArgumentException` → reproduce → paste the call stack | pins the last unexplained first-chance exception (caught + harmless so far — the app kept working) |
 
-If every row matches, reply "card R248-3 OK" + the count line + what the trace shows. Row 6 green = **R248 CLOSED.**
-
-(This round's code change: the UDP receive pump is hardened — SIO_UDP_CONNRESET off, the classic Windows trap where a stray ICMP reset silently kills the pump — and its error count joins the timeout diagnostics as "receive-pump errors". No new checks; the count stays 2635.)
+If every row matches, reply "card R248-3 OK" + the count line + what the trace and the frequency readout show. Row 3 green = **R248 CLOSED.**
 
 ## Previous card — R248-2 (PHASE 2: the ENF device backend) — CLOSED GREEN: console 2627/0, app 2630/0
 

@@ -2273,6 +2273,21 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(dcStats.Duty == 1.0, "DC duty = 1");
 
             // --------------------------------------------------------------
+            // R248-3: the Schmitt hysteresis — the LIVE-BOARD case. A 50 Hz
+            // tone at 1 MS/s with noise far inside the 5%-of-Vpp band: at
+            // this rate the per-sample slew is ~0.3 mV while the noise is
+            // ~15 mV RMS, so the OLD bare mid-level detector minted many
+            // spurious crossings per period (the hardware showed "160 Hz
+            // drifting down"); the band law must hold the true frequency.
+            // --------------------------------------------------------------
+            var noisy = new SignalGenerator(1000000, new[] { new Tone(50, 1.0, 0) }, 0.015, 0, 1);
+            var noisyStats = new RunningMeasurements();
+            noisyStats.Add(noisy.Generate(1000000));   // 1 s = 50 periods
+            SelfTest.Check(Math.Abs(noisyStats.FrequencyHz(1000000) - 50.0) <= 0.5,
+                "noisy 50 Hz tone measures 50 Hz (the Schmitt band suppresses mid-level chatter)",
+                noisyStats.FrequencyHz(1000000).ToString(CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
             // RunningMeasurements — chunk independence (exact equality).
             // --------------------------------------------------------------
             var multi = new SignalGenerator(

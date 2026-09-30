@@ -423,6 +423,7 @@ namespace Enf.OcsFFT.App.Views
             _position = new[] { Ch1Position, Ch2Position, Ch3Position, Ch4Position };
             _vdivReadouts = new[] { Ch1VdivReadout, Ch2VdivReadout, Ch3VdivReadout, Ch4VdivReadout };
             _positionReadouts = new[] { Ch1PositionReadout, Ch2PositionReadout, Ch3PositionReadout, Ch4PositionReadout };
+            UpdateChannelFieldStates();   // R248-3: the initial grey-out (a restored shape raises the event too)
             for (int ch = 0; ch < 4; ch++)
             {
                 int captured = ch;
@@ -2305,7 +2306,13 @@ namespace Enf.OcsFFT.App.Views
             SaveChannelConfig(config, 4, Ch4Enable, Ch4Shape, Ch4Freq, Ch4Amp, Ch4Offset, Ch4Duty, Ch4Noise, Ch4Vdiv, Ch4Position);
             config["sdiv"] = (int)Math.Round(SdivSlider.Value);
             config["mode"] = ModeCombo.SelectedIndex;
-            config["rate"] = RateCombo.SelectedIndex;
+            // R248-3: save the VALUE, not the index — the ladder grew three
+            // low rungs and indices are now a migration concern, values are
+            // forever (the restore path below understands both).
+            int rateIndex = RateCombo.SelectedIndex;
+            config["rate"] = (rateIndex >= 0 && rateIndex < RateLadderValues.Length)
+                ? RateLadderValues[rateIndex]
+                : (object)rateIndex;
             config["autoscale"] = AutoScaleCheck.IsChecked == true;
             config["trig.type"] = TrigTypeCombo.SelectedIndex;
             config["trig.channel"] = TrigChannelCombo.SelectedIndex;
@@ -2424,7 +2431,28 @@ namespace Enf.OcsFFT.App.Views
             RestoreChannelConfig(config, 4, Ch4Enable, Ch4Shape, Ch4Freq, Ch4Amp, Ch4Offset, Ch4Duty, Ch4Noise, Ch4Vdiv, Ch4Position);
             if (config.ContainsKey("sdiv")) SdivSlider.Value = CfgDouble(config, "sdiv", 7);
             if (config.ContainsKey("mode")) ModeCombo.SelectedIndex = (int)CfgDouble(config, "mode", 0);
-            if (config.ContainsKey("rate")) RateCombo.SelectedIndex = (int)CfgDouble(config, "rate", 1);
+            if (config.ContainsKey("rate"))
+            {
+                double rateRaw = CfgDouble(config, "rate", 1);
+                // the VALUE format: a ladder rung (within 0.5%) selects directly
+                int rateIndex = -1;
+                for (int i = 0; i < RateLadderValues.Length; i++)
+                {
+                    if (Math.Abs(rateRaw - RateLadderValues[i]) <= 0.005 * RateLadderValues[i])
+                    {
+                        rateIndex = i;
+                        break;
+                    }
+                }
+                if (rateIndex < 0)
+                {
+                    // the LEGACY format: an index into the pre-R248-3 ladder
+                    // (0..12) — shift past the three inserted low rungs
+                    rateIndex = (int)rateRaw + RateLadderLegacyIndexShift;
+                }
+                RateCombo.SelectedIndex = Math.Max(0,
+                    Math.Min(rateIndex, RateLadderValues.Length - 1));
+            }
             if (config.ContainsKey("autoscale")) AutoScaleCheck.IsChecked = CfgBool(config, "autoscale", false);
             if (config.ContainsKey("trig.type")) TrigTypeCombo.SelectedIndex = (int)CfgDouble(config, "trig.type", 0);
             if (config.ContainsKey("trig.channel")) TrigChannelCombo.SelectedIndex = (int)CfgDouble(config, "trig.channel", 0);
@@ -3098,9 +3126,19 @@ namespace Enf.OcsFFT.App.Views
         // R70: the full 1-2.5-5 sample-rate ladder (index -> Hz), 1 MHz..10 GS/s.
         private static readonly double[] RateLadderValues =
         {
+            // R248-3: the three low rungs serve slow LIVE signals — a 50 Hz
+            // board tone at 1 MS/s spans 20k samples/period and the
+            // measurement window cannot see it; 200 kS/s is the bench
+            // wiring's proven rate for it.
+            1e5, 2e5, 5e5,
             1e6, 2.5e6, 5e6, 1e7, 2.5e7, 5e7, 1e8, 2.5e8, 5e8,
             1e9, 2.5e9, 5e9, 1e10
         };
+
+        /// <summary>Legacy rate-ladder indices (sessions saved before the
+        /// three low rungs) shift by this much; new sessions save the VALUE
+        /// (see SaveSessionConfig) so reordering can never bite again.</summary>
+        private const int RateLadderLegacyIndexShift = 3;
 
         private double SelectedSampleRate()
         {
@@ -6307,7 +6345,32 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSourceSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            UpdateChannelFieldStates();
             ConfigChanged();
+        }
+
+        /// <summary>R248-3: grey the generator parameter fields (freq/amp/
+        /// offset/duty/noise) for the source shapes that ignore them — the
+        /// serial taps (6/7), the PAL demo (9) and the live ENF board (10).
+        /// Two birds: the semantics stay honest (a live channel measures
+        /// what it sees), and a stray edit can no longer RESTART a run
+        /// (every text change rebuilds the sources — the live board would
+        /// re-open and the measurements reset; this was reported on the
+        /// hardware as "the frequency field affects the ENF channel").
+        /// V/div and Position always apply (they scale the VIEW).</summary>
+        private void UpdateChannelFieldStates()
+        {
+            if (_shape == null || _freq == null) return;   // arrays not built yet
+            for (int ch = 0; ch < _shape.Length; ch++)
+            {
+                int shape = _shape[ch].SelectedIndex;
+                bool fieldsApply = (shape >= 0 && shape <= 5) || shape == 8;
+                _freq[ch].IsEnabled = fieldsApply;
+                _amp[ch].IsEnabled = fieldsApply;
+                _offset[ch].IsEnabled = fieldsApply;
+                _duty[ch].IsEnabled = fieldsApply;
+                _noise[ch].IsEnabled = fieldsApply;
+            }
         }
 
         private void OnEnableToggled(object sender, RoutedEventArgs e)
