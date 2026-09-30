@@ -265,21 +265,7 @@ namespace Enf.OcsFFT.Charting.Views
             if (samples == null || samples.Length == 0) return;
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
 
-            var series = _lines[line].DataSeries as XyDataSeries<double, double>;
-            if (series == null)
-            {
-                // R104c (catch #12): a PER-LINE FIFO. The old fallback called
-                // BeginStream, which swapped EVERY line's series mid-stream —
-                // the channels lost their FIFOs and scrollback, and SciChart's
-                // in-flight render pass saw the six-series swap and threw
-                // (the one-shot "first Apply" error). Inherit a streaming
-                // sibling's capacity from the chart's own bookkeeping.
-                int capacity = 100000;
-                if (line != 0 && _gridFifoCap[0] > 0) capacity = _gridFifoCap[0];
-                series = new XyDataSeries<double, double> { FifoCapacity = capacity };
-                _lines[line].DataSeries = series;
-                _gridFifoCap[line] = capacity;
-            }
+            var series = EnsureStreamSeries(line);
 
             double t0 = _streamPosition[line] / sampleRateHz + tSkewSeconds;   // R236: the deskew offset rides the time grid
             double dt = 1.0 / sampleRateHz;
@@ -303,6 +289,79 @@ namespace Enf.OcsFFT.Charting.Views
             // region walks per tick at 250 ticks/s). One line per tick was
             // still 1500 walks/s; now it is 4/s, and the minimap's visible
             // staleness is bounded by the repaint it already had.
+        }
+
+        private XyDataSeries<double, double> EnsureStreamSeries(int line)
+        {
+            var series = _lines[line].DataSeries as XyDataSeries<double, double>;
+            if (series == null)
+            {
+                // R104c (catch #12): a PER-LINE FIFO. The old fallback called
+                // BeginStream, which swapped EVERY line's series mid-stream —
+                // the channels lost their FIFOs and scrollback, and SciChart's
+                // in-flight render pass saw the six-series swap and threw
+                // (the one-shot "first Apply" error). Inherit a streaming
+                // sibling's capacity from the chart's own bookkeeping.
+                int capacity = 100000;
+                if (line != 0 && _gridFifoCap[0] > 0) capacity = _gridFifoCap[0];
+                series = new XyDataSeries<double, double> { FifoCapacity = capacity };
+                _lines[line].DataSeries = series;
+                _gridFifoCap[line] = capacity;
+            }
+            return series;
+        }
+
+        /// <summary>R251e (the render-density law): append a DECIMATED
+        /// view of the raw samples — one min/max pair per bucket (the R71
+        /// display canon, applied to the live path). pairXs/pairYs are the
+        /// caller's EXACT-LENGTH per-stride buffers (a fixed chunk size
+        /// completes a constant pair count per stride, so the arrays are
+        /// whole-appended — the zero-alloc law, verified API shapes only).
+        /// pairXs arrives as ABSOLUTE sample indices and is converted to
+        /// seconds IN PLACE (x = idx/rate + deskew). rawSamples still feeds
+        /// the mirror untouched and advances the stream position: the
+        /// cursors, the overview and the scrollback stay RAW and exact.
+        /// The render series shrinks to the display budget, so the
+        /// chart's per-frame walk no longer scales with the sample rate
+        /// or the timebase — the R251 round's 30-90 ms frames (the FPS
+        /// see-saw, and input starving BELOW render priority) die at the
+        /// root.</summary>
+        public void AppendStreamEnvelope(int line, double[] pairXs, double[] pairYs,
+            double sampleRateHz, double tSkewSeconds, double[] rawSamples)
+        {
+            CheckLine(line);
+            if (pairXs == null || pairYs == null)
+            {
+                throw new ArgumentNullException("pairXs/pairYs");
+            }
+            if (pairXs.Length != pairYs.Length)
+            {
+                throw new ArgumentException("The pair arrays must have equal length.");
+            }
+            if (rawSamples == null || rawSamples.Length == 0)
+            {
+                throw new ArgumentNullException("rawSamples");
+            }
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+
+            var series = EnsureStreamSeries(line);
+            // absolute index -> seconds, in place (the arrays are the
+            // caller's per-stride buffers, fully rewritten every call)
+            for (int i = 0; i < pairXs.Length; i++)
+            {
+                pairXs[i] = pairXs[i] / sampleRateHz + tSkewSeconds;
+            }
+            series.Append(pairXs, pairYs);
+            double t0 = _streamPosition[line] / sampleRateHz + tSkewSeconds;
+            MirrorAppend(line, rawSamples, t0, 1.0 / sampleRateHz);
+            _streamPosition[line] += rawSamples.Length;
+        }
+
+        /// <summary>The plot area's current width in device-independent
+        /// pixels — the render-density law's budget input (R251e).</summary>
+        public double PlotWidth
+        {
+            get { return Chart.ActualWidth; }
         }
 
         /// <summary>Leave stream mode (lines keep their last data until replaced/cleared).</summary>

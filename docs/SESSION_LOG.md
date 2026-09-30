@@ -3765,6 +3765,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.422 — 2026-10-01 — R251e: the render-density law — the chart stops walking every sample every frame
+
+**ENF's R251-d report: another 20-30% better, but the see-saw lives — FPS 15-32 (dips to 11) at three channels, combos taking 3-4 s to open, 100 kS/s running 5-10% better than 200 kS/s.** The drain and zero-alloc laws were right but not the whole story; the new numbers drew the map straight at the renderer: (a) the rate sensitivity says the cost scales with the SAMPLE DENSITY, (b) the seconds-long combo opens say the UI thread is starved — and WPF schedules input BELOW render priority, so a saturated renderer starves input. At a timebase wide enough to see 50 Hz the rolling window holds tens of thousands of visible samples per channel, and SciChart walks every one of them every frame for its min/max pixel resampling: 30-90 ms frames.
+
+**The law (R251e — R71's display canon, applied live):** over the display budget the chart receives ONE MIN/MAX PAIR PER PIXEL-WIDE BUCKET instead of every sample — stride = 2×windowSamples/budget (a bucket emits two values; budget = max(2048, 2×plot pixels)), so the visible series holds ~2 points/pixel REGARDLESS of rate or timebase, and the drawn trace is what the resampler would have produced anyway (no excursion can hide between the pair). Below the budget, stride 1 = the exact path. The RAW chunk still feeds the mirror inside the same call — cursors, overview and scrollback stay exact.
+
+**The zero-alloc design (the API law held hard):** whole-array series.Append only (the first draft invented an indices overload — caught in review, never shipped). The live path only processes FULL 4096-sample slices (the BufferedCount gate), so a fixed stride completes a CONSTANT pair count — the window keeps EXACT-LENGTH per-stride pair arrays (rebuilt only when the timebase/rate moves the stride) and the chart converts the absolute indices to seconds IN PLACE. The decimator (Core/Signals/StreamEnvelope) is seeded with the chart-stream count at lazy creation (an unseeded index would bend the time axis back to zero when the stride first engages mid-run — caught in self-review). The reshaping acquire modes (peak/hi-res/envelope) keep the exact path (variable output lengths; already rate-halved).
+
+**The instruments:** the status line grew **buf** (the largest live tap backlog — drain health) and **vis** (visible samples per channel — render load). With FPS/tick/GC they name any bottleneck in one line: buf growing = the pull; gen2 > 0 = the heap; all clean with a low FPS = the renderer (now impossible at budget); all clean with one lagging PAIR = the device side.
+
+**Tests +4 (console 2673 expected):** the bucket law ((start,min),(start,max) in order), the absolute-index continuation + the partial bucket, the seeded-index law, the stride-1 refusal. Static 98/98 (the zero-alloc entry now pins the render-density tokens too), struct 285.
+
+**Card R251-e** carries the pair sweep at a FIXED s/div — ENF's CH2+CH3 observation (11-25 vs 37-45 for the other pairs) is NOT explained by any app-side law (the app cannot tell which channels ride the wire beyond the count); if it reproduces with gen2 0, buf 0, tick low, the next round digs the firmware/timing side with that data.
+
+**Next session should**
+1. ENF — card **R251-e** (row 3's quintet + the pair sweep at fixed s/div).
+2. On green: the 3-channel epoch closes with stable rendering; the open ideas stand (level-2 sample sync, per-channel rates, the precision dial, records/P3).
+
+
 ## Session 3.421 — 2026-10-01 — R251-c shipped DEAD on the board — the battery caught it; R251-d: the interface fix + the tail fix
 
 **ENF's R251-c report: 2666/3 and "no improvement — a few good seconds at the start, then just as bad, maybe worse; FPS 9-45 at three channels."** The three failures were the diagnosis itself: `DeviceStreamSource IS the buffered source — FAIL` meant **I wrote the GenerateInto method but forgot the IBufferedSampleSource DECLARATION on the class** — the scope's `as` cast returned null, the entire zero-alloc slice path never engaged, and the board ran the exact R251b code (the LOH churn as before: hence "no change"; the FPS 9-45 range is the un-fixed state, not a regression). The sandbox has no .NET compiler, so the first execution of that check was ENF's build — it did its job.

@@ -1513,6 +1513,36 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(drainThrew,
                 "the drain law: a non-positive rate is refused honestly");
 
+            // --- R251e: THE RENDER-DENSITY LAW (the R251 board round's
+            //     second half: even with the drain and the zero-alloc laws
+            //     green, the render frames ran 30-90 ms at a wide timebase —
+            //     the chart walked EVERY visible sample EVERY frame, the
+            //     FPS see-sawed and WPF input (scheduled BELOW render)
+            //     starved: combos took seconds to open). The law: over the
+            //     display budget the chart gets ONE MIN/MAX PAIR PER BUCKET
+            //     (the R71 display canon, live); the raw stream still feeds
+            //     the mirror, cursors and overview exactly.
+            var envA = new StreamEnvelope(4, 0);
+            var envXs = new double[4];
+            var envYs = new double[4];
+            int envN = envA.Append(new double[] { 1, 9, 2, 8, 3, 7, 4, 6 }, 8, envXs, envYs);
+            SelfTest.Check(envN == 4
+                && envXs[0] == 0 && envYs[0] == 1 && envYs[1] == 9
+                && envXs[2] == 4 && envYs[2] == 3 && envYs[3] == 7,
+                "the envelope: stride 4 emits (bucketStart,min),(bucketStart,max) per bucket — nothing can hide between the pair (the honest display)");
+            int envN2 = envA.Append(new double[] { -5, 0, 5, 10 }, 4, envXs, envYs);
+            SelfTest.Check(envN2 == 2 && envXs[0] == 8 && envYs[0] == -5 && envYs[1] == 10,
+                "the envelope: the next chunk continues the ABSOLUTE index (8) and a partial bucket still emits its pair");
+            var envB = new StreamEnvelope(2, 1000);
+            int envN3 = envB.Append(new double[] { 3, -3 }, 2, envXs, envYs);
+            SelfTest.Check(envN3 == 2 && envXs[0] == 1000 && envYs[0] == -3 && envYs[1] == 3,
+                "the envelope: the SEEDED index continues a running chart stream (a lazily created decimator never bends the time axis back to zero)");
+            bool envThrew = false;
+            try { new StreamEnvelope(1, 0); }
+            catch (ArgumentOutOfRangeException) { envThrew = true; }
+            SelfTest.Check(envThrew,
+                "the envelope: stride 1 is refused (below the display budget the exact path runs)");
+
             // --- R234 (the industrial-perf law, wave 2): the X-Y frame is
             //     built DIRECTLY from the rings (no window materialization)
             //     and is EXACTLY Build's equal on the same logical content;

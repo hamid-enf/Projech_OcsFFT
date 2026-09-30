@@ -13,7 +13,26 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-d (R251-c actually ENGAGED — the interface fix + the tail fix; ~8 minutes)
+## Current card — R251-e (the render-density law — the chart stops walking every sample every frame; ~10 minutes)
+
+Your numbers drew the map: FPS 15-32 (dips to 11), combos taking 3-4 s to open, 100 kS/s running 5-10% better than 200 kS/s. That is the renderer, not the data path: at a timebase wide enough to see 50 Hz the window holds TENS OF THOUSANDS of visible samples per channel, and the chart walks EVERY one of them EVERY render frame (30-90 ms frames). And because WPF schedules input BELOW render priority, a saturated renderer starves the UI — that is why a combo took seconds. **The fix (R251e):** over the display budget the chart now receives ONE MIN/MAX PAIR PER PIXEL-WIDE BUCKET instead of every sample (the honest scope display — nothing can hide between the pair; the raw stream still feeds the cursors/overview/scrollback exactly). The renderer's per-frame work stops scaling with the sample rate and the timebase. The status line grew the decision instruments: **buf** (the live tap backlog) and **vis** (visible samples per channel).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull the branch in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2673   Failed: 0` (2669 + 4 envelope-law checks) |
+| 2 | Run the app → Tools → Run self-test… | `Failed: 0` |
+| 3 | Same wiring, close terminals → **CH1+CH2+CH3**, Rate 200 kHz, the SAME s/div you tested at before → Run ~30 s | three stable traces; FPS steady (expected ~45-60); **combos and menus open INSTANTLY** (the input-starvation test); gen2 0/s; tick ≪ budget; **buf ~0** |
+| 4 | Stop | 0 gaps, 0 dropped on every channel |
+| 5 | The pair sweep, ~10 s each, SAME s/div every time: **CH1+CH3** → **CH2+CH3** → **CH1+CH2** | all three pairs now behave the SAME — and the full status line (FPS/tick/GC/buf/vis) from each is the data that settles your CH2+CH3 observation (if one pair still lags WITH gen2 0, buf 0, tick low — that combination points at the device side, and the next round digs the firmware) |
+| 6 | Rate 100 kS/s vs 200 kS/s, same s/div | FPS now ~IDENTICAL — the render cost no longer scales with the sample rate (the law's proof) |
+
+Note: at a wide timebase the trace is now the min/max envelope (visually identical at this density — a spike becomes its bucket's vertical line); zoom in and the window falls under the budget → the exact raw path returns automatically.
+
+If a row differs: the row number + the full status line (FPS · tick · GC · buf · vis) + the s/div — that quintet names the bottleneck in one line.
+
+
+## Previous card — R251-d (the interface + tail fixes) — slice law ENGAGED; the remaining see-saw root-caused as RENDER DENSITY (R251-e)
 
 Your three failures were the round's diagnosis, exactly: (1) "DeviceStreamSource IS the buffered source — FAIL" meant the class carried the GenerateInto METHOD but not the INTERFACE declaration — the scope's cast returned null and **the whole zero-alloc slice path never ran; your board executed the old code**, which is why nothing improved. The declaration is fixed and now pinned by a static check (that class of omission can never ship again). (2)+(3) the slice-loop failures exposed a real second bug: the loop's probe DRAINED a short tail and dropped it (a silent data gap) — the loop now pulls only CERTAIN full slices (a BufferedCount gate); a sub-slice tail stays in the ring for the next tick, untouched. Same card as R251-c, really run this time:
 

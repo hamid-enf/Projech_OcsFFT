@@ -126,6 +126,24 @@ namespace Enf.OcsFFT.App.Views
         /// the LOH only reclaims in Gen2 — the periodic GC freezes that
         /// made the render FPS see-saw.</summary>
         private double[][] _drainSlice;
+        /// <summary>R251e (the render-density law): the per-channel display
+        /// decimators + their EXACT-LENGTH pair buffers. A full 4096-sample
+        /// slice completes a constant pair count per stride, so the pair
+        /// arrays are whole-appended (zero per-call allocation, verified
+        /// API shapes); they are rebuilt only when the timebase or the rate
+        /// moves the stride.</summary>
+        private StreamEnvelope[] _env;
+        private double[][] _envX;
+        private double[][] _envY;
+        /// <summary>The samples already appended to the chart per channel
+        /// this run — seeds a lazily-created decimator's absolute index
+        /// (the chart's stream is already running when the stride first
+        /// exceeds 1; an unseeded index would bend the time axis).</summary>
+        private long[] _envSent;
+        private int _displayStride;
+        private double _displayStrideRate = -1;
+        private double _displayStrideWindow = -1;
+        private int _displayStridePixels = -1;
         // R251c: the GC readout baselines (the confirmation instrument —
         // a non-zero Gen2 rate during a stutter is the LOH theory proven
         // on the spot).
@@ -1470,6 +1488,15 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _fps.Reset();
+            if (_env != null)
+            {
+                for (int ch = 0; ch < _env.Length; ch++) _env[ch] = null;   // R251e: a new run restarts the decimators
+            }
+            if (_envSent != null)
+            {
+                for (int ch = 0; ch < _envSent.Length; ch++) _envSent[ch] = 0;
+            }
+            _displayStrideRate = -1;
             _gc0Base = GC.CollectionCount(0);   // R251c: the GC readout starts with the run
             _gc2Base = GC.CollectionCount(2);
             _gcBaseTickMs = Environment.TickCount;
@@ -3422,6 +3449,34 @@ namespace Enf.OcsFFT.App.Views
             _tickMs = _tickMs < 0 ? ms : 0.9 * _tickMs + 0.1 * ms;
         }
 
+        /// <summary>R251e: the display stride for the render-density law —
+        /// ceil(window samples / budget), budget = max(2048, 2 x plot
+        /// pixels). Stride 1 = the exact path (the window is inside the
+        /// budget). Cached per (rate, window, pixels); the timebase knob
+        /// and the rate ladder are the live inputs.</summary>
+        private int DisplayStride(double drawRate)
+        {
+            double window = _rollingWindowSeconds;
+            int pixels = (int)ScopeChart.PlotWidth;
+            if (pixels < 100) pixels = 100;
+            if (drawRate != _displayStrideRate || window != _displayStrideWindow
+                || pixels != _displayStridePixels)
+            {
+                double windowSamples = drawRate * window;
+                double budget = Math.Max(2048.0, 2.0 * pixels);
+                // a bucket emits TWO points (min, max), so the budget counts
+                // VALUES: stride = 2*windowSamples/budget keeps the visible
+                // series at ~budget points (~2 per pixel)
+                int stride = (int)Math.Ceiling(2.0 * windowSamples / budget);
+                if (stride < 1) stride = 1;
+                _displayStride = stride;
+                _displayStrideRate = drawRate;
+                _displayStrideWindow = window;
+                _displayStridePixels = pixels;
+            }
+            return _displayStride;
+        }
+
         /// <summary>R251c: one acquired chunk through the whole live
         /// pipeline — the per-channel steps the tick used to inline. The
         /// chunk may be the caller's REUSED slice buffer (the zero-alloc
@@ -3483,14 +3538,77 @@ namespace Enf.OcsFFT.App.Views
                 // by law — the measurements, cursors and the recorder
                 // stay on the RAW samples) and the channel's deskew
                 // offset ride the same append.
+                if (_envSent == null || _envSent.Length != _sources.Length)
+                {
+                    _envSent = new long[_sources.Length];
+                }
+                _envSent[ch] += chunk.Length;   // R251e: the chart-stream count (seeds lazy decimators)
                 double[] draw = view;
                 double drawRate = rate;
                 if (_sincFactor > 1)
                 {
                     draw = SincReconstruct.Resample(view, _sincFactor, ref _sincScratch[ch]);
                     drawRate = rate * _sincFactor;   // the SAME time span, denser points
+                    ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
                 }
-                ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
+                else if (chunk.Length == StreamDrain.SlicePointsPerPull
+                         && (_acquireMode == AcquireMode.Sample
+                             || _acquireMode == AcquireMode.Average))
+                {
+                    // R251e (the render-density law): over the display
+                    // budget the chart gets ONE MIN/MAX PAIR PER BUCKET
+                    // (the R71 display canon, live) instead of every
+                    // sample — the renderer's per-frame walk stops
+                    // scaling with the rate and the timebase (the R251
+                    // round's 30-90 ms frames, the FPS see-saw, and input
+                    // starving BELOW render priority). The raw chunk still
+                    // feeds the mirror inside the same call: cursors,
+                    // overview and scrollback stay exact. The reshaping
+                    // modes (peak/hi-res/envelope) keep the exact path —
+                    // their output length varies, and their rate is
+                    // already halved.
+                    int stride = DisplayStride(drawRate);
+                    if (stride > 1)
+                    {
+                        if (_env == null || _env.Length != _sources.Length)
+                        {
+                            _env = new StreamEnvelope[_sources.Length];
+                            _envX = new double[_sources.Length][];
+                            _envY = new double[_sources.Length][];
+                        }
+                        if (_env[ch] == null || _env[ch].Stride != stride)
+                        {
+                            int pairs = 2 * ((StreamDrain.SlicePointsPerPull + stride - 1) / stride);
+                            // seed the absolute index with the chart-stream
+                            // count: the run may have started under budget
+                            _env[ch] = new StreamEnvelope(stride, _envSent[ch] - chunk.Length);
+                            _envX[ch] = new double[pairs];
+                            _envY[ch] = new double[pairs];
+                        }
+                        double[] envX = _envX[ch];
+                        double[] envY = _envY[ch];
+                        int values = _env[ch].Append(chunk, chunk.Length, envX, envY);
+                        if (values == envX.Length)
+                        {
+                            ScopeChart.AppendStreamEnvelope(ch, envX, envY,
+                                drawRate, _chanSkew[ch], chunk);
+                        }
+                        else
+                        {
+                            // a non-slice chunk slipped through (paranoia):
+                            // the exact path, never a stale-tailed append
+                            ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
+                        }
+                    }
+                    else
+                    {
+                        ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
+                    }
+                }
+                else
+                {
+                    ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
+                }
             }
             else if (DisplayMode == 1)
             {
@@ -4375,6 +4493,20 @@ namespace Enf.OcsFFT.App.Views
             UpdateStatus();
         }
 
+        /// <summary>R251e: the largest live tap backlog, in samples — the
+        /// drain-health half of the status readout (buf grows = the pull
+        /// is not keeping up; buf ~ 0 with a low FPS = the bottleneck is
+        /// the RENDERER, and "vis" names its load).</summary>
+        private long LiveBacklog()
+        {
+            long backlog = 0;
+            foreach (DeviceStreamSource tap in _runDeviceTaps)
+            {
+                if (tap.BufferedCount > backlog) backlog = tap.BufferedCount;
+            }
+            return backlog;
+        }
+
         /// <summary>R251c: the per-second GC rates for the status line — the
         /// confirmation instrument for the zero-alloc law. A Gen2 rate
         /// above zero during live streaming means Large-Object-Heap churn
@@ -4430,6 +4562,7 @@ namespace Enf.OcsFFT.App.Views
                                     CultureInfo.InvariantCulture) + " ms)"
                               : "")
                           + "  |  GC " + UpdateGcRates()
+                          + "  |  buf " + FormatRate(LiveBacklog()) + " · vis " + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch"
                         : "idle")
                     + ((_lastTriggerStatus.Length > 0 && !_running) ? "  |  " + _lastTriggerStatus : "")
                     + (_recorder != null

@@ -7270,10 +7270,13 @@ def check_zero_alloc_drain():
     scope = read_text(scope_path).decode("utf-8-sig")
     for token in ("GenerateInto(slice, slice.Length)",
                   "StreamDrain.SlicePointsPerPull",
-                  "IBufferedSampleSource"):
+                  "IBufferedSampleSource",
+                  "StreamEnvelope",
+                  "AppendStreamEnvelope(",
+                  "DisplayStride("):
         if token not in scope:
             problems.append("OscilloscopeWindow.xaml.cs must carry the zero-alloc "
-                            "drain law (missing '%s')" % token)
+                            "drain + render-density laws (missing '%s')" % token)
     tap_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Devices",
                             "DeviceStreamSource.cs")
     tap = read_text(tap_path).decode("utf-8-sig")
@@ -7291,6 +7294,13 @@ def check_zero_alloc_drain():
                         "IBufferedSampleSource on the class (the first "
                         "R251c build shipped the method without the "
                         "interface — dead code on the board)")
+    chart_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                              "SimpleLineChart.xaml.cs")
+    chart = read_text(chart_path).decode("utf-8-sig")
+    if "public void AppendStreamEnvelope(" not in chart:
+        problems.append("SimpleLineChart must carry AppendStreamEnvelope "
+                        "(the decimated live append; the raw chunk still "
+                        "feeds the mirror)")
     iface_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
                               "SignalGenerator.cs")
     iface = read_text(iface_path).decode("utf-8-sig")
