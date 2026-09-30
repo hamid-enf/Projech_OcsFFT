@@ -2976,8 +2976,21 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
     r = wait_response(CMD_START | 0x80, (base + 2) & 0xFF,
                       resend=CMD_START)
     if r is None or r[2] != ST_OK:
-        print("capture: START refused (%s) — is this the -p1c engine build?"
-              % (r[2] if r else "no answer"))
+        # rate-window aware (R250): on -p1f a refusal inside the window is a
+        # stale build, but a rate OUTSIDE 3663..2.0M is the HONEST law — the
+        # ARR floor / the kernel ceiling; say which one it is, never the
+        # stale-build red herring (the -p1a..-p1e builds silently truncated
+        # ARR below the floor instead of refusing).
+        if rate < 3663:
+            hint = ("below the 3663 Hz ARR floor — the honest -p1f refusal"
+                    " (a -p1e build would have silently truncated ARR)")
+        elif rate > 2000000:
+            hint = ("above the 2.0 MS/s kernel ceiling — the honest -p1f"
+                    " refusal")
+        else:
+            hint = "inside the 3663..2M window — is this the -p1f build?"
+        print("capture: START refused (%s) — %s"
+              % (r[2] if r else "no answer", hint))
         ser.close(); udp.close()
         return 1
     if sid is not None and sid != r[3][0]:

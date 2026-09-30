@@ -3765,6 +3765,20 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.417 — 2026-09-30 — card R250-a CLOSED GREEN 7/7 — R250 done on the board; the refusal message grew up
+
+**ENF ran the remaining three rows, all green on the same boot:**
+- **Row 4 (mask 3):** 222,564 grid samples on 2 channels, gaps 0, produced = sent = 222,564, dropped 0 · CH1 50.3 Hz / Vpp 2.830 V · CH2 100.2 Hz / Vpp 2.837 V — the mask law on silicon.
+- **Row 5 (default, no --channels):** 223,166 samples on 1 channel, gaps 0, produced = sent · CH1 50.2 Hz / Vpp 2.830 V — the pre-P1f single-channel behaviour byte-identical.
+- **Row 6 (rate 3000):** START refused (3) = ERR_PARAM, nothing streamed — the honest 3663 Hz ARR floor doing its job on the board (a -p1e build would have silently truncated ARR and streamed a wrong rate).
+
+**The one wrinkle, fixed the same session:** the tool's refusal hint still read "is this the -p1c engine build?" — a stale string from the P1 bring-up, a red herring on -p1f where an out-of-window refusal is the LAW. `capture` now prints a rate-window-aware hint: below 3663 Hz it names the ARR floor (with the silent-truncation history), above 2.0M the kernel ceiling, and only inside the window does it ask about a stale build. Loopback-verified all three paths on the twin (3000 → floor message, 3M → ceiling message, 100k → streams) + selftest 148/148 + vectors + benchsim + static 97/97.
+
+**R250 is CLOSED ON THE BOARD** (HARDWARE_EPOCH §12 carries the full result): three engines concurrent across all mask shapes, the PWM loop register-exact, zero loss everywhere, the rate window honest at both edges.
+
+**Next session should** — the **C# 3-channel mapping round** opens (the `EnfDevice.cs:416` single-channel gate; the app-side multi-channel display + per-channel metrology; the wire layer needs nothing — the chunks are on the wire, proven by this card). The card is written when the round's code lands.
+
+
 ## Session 3.416 — 2026-09-30 — the `-p1f` board round: ROW 3 GREEN — three engines + the PWM loop measured on real silicon, first flash
 
 **ENF flashed `-p1f` and ran the main capture (card R250-a row 3):** `capture --com COM5 --rate 200000 --channels 7` → **223,258 grid samples on 3 channels, dseq gaps 0, produced = sent = 223,258, dropped 0** — the three-engine front end, the intersection law and the grid-unit accounting all hold on the board, on the FIRST flash. Per channel: **CH1 49.7 Hz / Vpp 2.836 V** (the PA4→PA3 50 Hz tone), **CH2 99.9 Hz / Vpp 2.833 V** (the PA5→PA6 100 Hz tone), **CH3 1000.2 Hz / duty 30.0 %** (the PH10→PF7 PWM loop) swinging 0.000..3.195 V — his ~3.2 V rail, exactly as the -p1c round measured it.

@@ -13,7 +13,7 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R250-a (the `-p1f` board round: THREE engines + the PWM loop; ~10 minutes)
+## Previous card — R250-a (the `-p1f` board round: THREE engines + the PWM loop) — CLOSED GREEN 2026-09-30, first flash, 7/7 rows
 
 The firmware round you gave GO to is in: **three ADC engines** (CH1 = PA3/TIM6 · CH2 = PA6/TIM8 · CH3 = PF7/TIM3, **your DMA1_Stream5 ruling executed** — no BDMA), the **36 MHz async kernel**, the rate window **3663 Hz … 2.0 MS/s** (an honest ERR_PARAM outside it), the **PWM generator on PH10** (TIM5_CH1, auto-started at **1 kHz / 30 %**), grid-unit counters, and `--channels MASK` in the capture tool. Everything is pinned host-side: port stubs 81/81, host C 112/112, twin 148/148, goldens in sync.
 
@@ -23,11 +23,11 @@ The firmware round you gave GO to is in: **three ADC engines** (CH1 = PA3/TIM6 �
 | 1 | Close every terminal → run **`tools\enf-allow-udp.bat`** once (the standing machine setup) | ✓ DONE — UDP (223,258 samples) and the serial DBG echo both flowed |
 | 2 | Wire the three jumpers: **PA4→PA3** · **PA5→PA6** · **PH10→PF7** | ✓ DONE — all three loops live (the signals are the proof) |
 | 3 | `cd /d D:\Projech_OcsFFT\git3\tools\mirrors` then `python mirror_hw_proto.py capture --com COM5 --rate 200000 --channels 7` | ✓ **GREEN (2026-09-30)**: **223,258 grid samples / 3 channels / dseq gaps 0, produced = sent = 223,258, dropped 0** · CH1 **49.7 Hz**, Vpp 2.836 V · CH2 **99.9 Hz**, Vpp 2.833 V · CH3 **1000.2 Hz / duty 30.0 %**, full-swing 0.000..3.195 V (the mean = 29.1 % of the swing — the independent duty cross-check) · `DBG pwm: TIM5.CR1=00000001 PSC=3 ARR=59999 CCR1=18000` echoed in band — the exact §9-pinned registers |
-| 4 | Same capture again with `--channels 3` | 2 channels (CH1 + CH2), the same 50/100 Hz numbers — the mask law |
-| 5 | Same capture with NO `--channels` | 1 channel (CH1, ~50 Hz) — the pre-P1f behaviour, unchanged |
-| 6 | `python mirror_hw_proto.py capture --com COM5 --rate 3000 --channels 7` | an honest refusal — START answers **ERR_PARAM** (below the new 3663 Hz ARR floor; the -p1e build would have silently truncated ARR), nothing streams |
+| 4 | Same capture again with `--channels 3` | ✓ **GREEN**: **222,564 grid samples on 2 channels**, gaps 0, produced = sent, dropped 0 · CH1 **50.3 Hz** / Vpp 2.830 V · CH2 **100.2 Hz** / Vpp 2.837 V — the mask law |
+| 5 | Same capture with NO `--channels` | ✓ **GREEN**: **223,166 grid samples on 1 channel**, gaps 0, produced = sent, dropped 0 · CH1 **50.2 Hz** / Vpp 2.830 V — the pre-P1f behaviour, unchanged |
+| 6 | `python mirror_hw_proto.py capture --com COM5 --rate 3000 --channels 7` | ✓ **GREEN**: **START refused (3)** — ERR_PARAM, nothing streamed (the tool's hint text still said "is this the -p1c engine build?", a stale string; fixed after the run: the refusal message is now rate-window aware — below 3663 Hz it names the ARR floor, above 2M the kernel ceiling) |
 
-**Rows 0-3: GREEN on the board (2026-09-30).** Remaining: rows 4-6, ~2 minutes. If they match, reply "card R250-a OK". If a row differs, reply the row number + what you saw. **The C# 3-channel mapping is deliberately NOT in this round** (the app stays single-channel; `EnfDevice.cs` gate untouched) — it opens the next round on top of this card.
+**CLOSED GREEN — all 7 rows on the board, 2026-09-30, first flash.** The `-p1f` round is proven on silicon: three engines concurrent (mask 7/3/1 all honest), the PWM loop measured 1000.2 Hz / 30.0% register-exact, zero dseq gaps and produced = sent on every run, and the 3000 Hz ERR_PARAM refusal honest. The C# 3-channel mapping round opens on this card. **The C# 3-channel mapping is deliberately NOT in this round** (the app stays single-channel; `EnfDevice.cs` gate untouched) — it opens the next round on top of this card.
 
 ## Previous card — R249-c (the final wiring + «دو کانال همزمان + کانال سوم PWM»; the helper gate) — CLOSED GREEN by ENF's rulings
 
