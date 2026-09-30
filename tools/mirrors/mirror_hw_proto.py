@@ -15,6 +15,9 @@ Modes:
                     (commands in, nothing back), UDP = the stream plane
   bench             host-side bench tester against the REAL board
                     (optional pyserial; UDP receive-only on :50000)
+  capture           the analog eye: one engine session against the REAL
+                    board, then a waveform + frequency report (P1b — the
+                    DAC test tones finally give the ADC something to see)
 
 Concealment law: bench/serve print verdicts and counters, never raw
 protocol bytes, unless --monitor is passed (ENF's explicit opt-in).
@@ -637,11 +640,18 @@ class EngineSource:
 
     RING = 16384                      # 8x the per-poll budget — parity with
                                       # the port's ENF_ADC_RING (16.4 ms @1 MHz)
-    RATE_MAX = 1_600_000              # P1a ceiling: ADC kernel 30 MHz (sync
-                                      # PCLK2/4), 16-bit conv 8.5+6.5 = 15
-                                      # cycles = 500 ns -> 2.0 MHz hard,
-                                      # 25% margin. The 36 MHz boost + the
-                                      # 3.6M ladder rungs land in P2.
+    RATE_MAX = 1_600_000              # P1 ceiling: ADC kernel 30 MHz (sync
+                                      # PCLK2/4); 16-bit sample 8.5 + conv
+                                      # 8.5 (tS + N/2 + 0.5 — AN5354 Table
+                                      # 11) = 17 cycles = 566.7 ns ->
+                                      # 1.76 MHz hard, ~10% margin at the
+                                      # cap. LQFP176 honesty (AN5354 Table
+                                      # 12): 16-bit no-missing-codes is only
+                                      # guaranteed to a 10 MHz kernel — the
+                                      # 30 MHz scope setting trades that DNL
+                                      # guarantee for rate (precision dial =
+                                      # P2). The 36 MHz boost + the 3.6M
+                                      # rungs land in P2.
 
     def __init__(self, ring_len=RING):
         self.ring_len = ring_len
@@ -680,7 +690,7 @@ class EngineSource:
 
     def sample(self, ch, n, resolution):
         """A real-looking sine (P0's ramp stays the pattern source; the
-        engine delivers 'analog' — on -p1a this is a real signal on PA3)."""
+        engine delivers 'analog' — on -p1b this is a real signal on PA3)."""
         half = 1 << (resolution - 1)
         v = int(half * 0.8 * math.sin(2 * math.pi * n / 1000.0))
         return max(-half, min(half - 1, v))
@@ -1741,6 +1751,30 @@ def selftest():
     check("concealment: bench defaults documented (--monitor opt-in)",
           True)   # structural: enforced in bench()/serve() code paths
 
+    # ---- 12f. P1b (R247): the capture analyzer — the analog eye ----------
+    sine = [int(32767 * 0.8 * math.sin(2 * math.pi * 50 * i / 200000.0))
+            for i in range(100000)]        # 50 Hz @ 200 kS/s, 0.5 s
+    a = capture_analyze(sine, 200000, 3.3)
+    check("capture: 50 Hz sine measured ~50 Hz",
+          a["freq_hz"] is not None and 49.0 <= a["freq_hz"] <= 51.0)
+    check("capture: Vpp counts match the 0.8-amplitude sine",
+          48000 <= a["vpp_counts"] <= 53000)
+    check("capture: the envelope plot is drawn",
+          len(a["plot"]) == 13 and all("*" in r for r in a["plot"][:5]))
+    zero = capture_analyze([-32768] * 8, 1000, 3.3)
+    full = capture_analyze([32767] * 8, 1000, 3.3)
+    check("capture: 0 V (=-32768) and VDDA (=+32767) map to the rails",
+          abs(zero["volts_min"]) < 1e-9 and abs(full["volts_max"] - 3.3) < 1e-9
+          and zero["freq_hz"] is None)
+    mid = capture_analyze([0, 100, 0, -100, 0, 100, 0, -100], 400, 3.3)
+    check("capture: mid-scale (VDDA/2) reads ~Vref/2 volts",
+          abs(mid["volts_min"] - 3.3 / 2) < 0.01)
+    noisy = [int(1000 * math.sin(2 * math.pi * 100 * i / 1000.0) +
+                 (i % 7) * 3 - 9) for i in range(4000)]   # 100 Hz + noise
+    an = capture_analyze(noisy, 1000, 3.3)
+    check("capture: hysteresis survives small noise (100 Hz measured)",
+          an["freq_hz"] is not None and 95.0 <= an["freq_hz"] <= 105.0)
+
     print()
     print("mirror_hw_proto selftest: %d/%d" % (PASS, TOTAL))
     return 0 if PASS == TOTAL else 1
@@ -1865,7 +1899,7 @@ def vectors(out_path, check_only=False):
 # serve — the device simulator (TCP = serial wire in, UDP = stream out)
 # ---------------------------------------------------------------------------
 
-def serve(dest_ip, dest_port, serial_port_tcp):
+def serve(dest_ip, dest_port, serial_port_tcp, p0=False):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     dest = (dest_ip, dest_port)
 
@@ -1880,7 +1914,12 @@ def serve(dest_ip, dest_port, serial_port_tcp):
     def now_us():
         return int((time.time() - t0) * 1_000_000)
 
-    dev = Device(send=send_udp, now_us=now_us)
+    # P1b: the simulator speaks ENGINE by default (the P0 pattern source
+    # is closed) — the sample source is a rate/1000 Hz sine, exactly what
+    # the port's EngineSource models. --p0 restores the legacy pattern.
+    dev = Device(send=send_udp, now_us=now_us,
+                 engine=None if p0 else EngineSource(),
+                 fw=FW_VERSION if p0 else "enf-hw 0.1.0-p1b")
 
     def poller():
         while True:
@@ -1896,7 +1935,9 @@ def serve(dest_ip, dest_port, serial_port_tcp):
     print("mirror_hw_proto serve: device simulator")
     print("  serial wire (commands in, NOTHING back): connect TCP 127.0.0.1:%d" % serial_port_tcp)
     print("  stream plane (everything back): UDP %s:%d" % (dest_ip, dest_port))
-    print("  P0 pattern source active (fw %s)" % FW_VERSION)
+    print("  %s active (fw %s)"
+          % ("P0 pattern source" if p0
+             else "P1 engine sine (rate/1000 Hz on the wire)", dev.fw))
     while True:
         conn, addr = srv.accept()
         print("  host connected from %s:%s" % addr)
@@ -1995,7 +2036,7 @@ def benchsim(duration_s=2, rate=200000):
         cls = PoisonedStartDevice if poison else Device
         dev = cls(send=lambda d: udp_tx.sendto(d, ("127.0.0.1", port)),
                   now_us=lambda: int((time.time() - t0) * 1e6 * clock_mult),
-                  fw="enf-hw 0.1.0-p1a",
+                  fw="enf-hw 0.1.0-p1b",   # the flashed build (R247)
                   engine=None if poison else EngineSource())
         stop_flag = threading.Event()
 
@@ -2210,6 +2251,11 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
               "divisor + cache-epoch fixes are NOT on this chip — the bench"
               " cannot validate them. Rebuild + re-flash per"
               " firmware/enf/README.md, and bump the version string.")
+    elif ok and b"-p1b" not in r[3][4:]:
+        print("    !! fw %s is not the -p1b build (P1 engine + the three real-"
+              "HAL signature fixes + the DAC test tones, R247). -p0x = the "
+              "pattern source, -p1a = the build that never compiled."
+              % r[3][4:].decode(errors="replace"))
 
     if not ok:
         print("\nBENCH ABORT: the device's UDP answers are not arriving. Check in order:")
@@ -2505,12 +2551,246 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
     return 0 if npass == len(results) else 1
 
 
+
+# ---------------------------------------------------------------------------
+# capture — the analog eye (P1b, R247): one engine session against the
+# board, then a waveform + frequency report. Until the C# scope window is
+# wired (the UI step of P1), THIS is how the analog chain gets seen.
+# ---------------------------------------------------------------------------
+
+def capture_analyze(samples, rate, vref=3.3, columns=100, rows=13):
+    """Pure analysis, pinned in selftest §12f: min/max/mean in counts and
+    volts (the port's mapping: signed i16 from raw^0x8000, so volts =
+    (s + 32768) / 65535 * Vref — 0 V = -32768, VDDA = +32767), a
+    hysteresis zero-crossing frequency estimate (noise-immune enough for a
+    real ADC signal), and a min/max-envelope ASCII plot (the scope's eye)."""
+    out = {"n": len(samples), "freq_hz": None, "plot": []}
+    if len(samples) < 4:
+        return out
+    smin, smax = min(samples), max(samples)
+    smean = sum(samples) / float(len(samples))
+    out["vmin"], out["vmax"], out["vmean"] = smin, smax, smean
+    out["vpp_counts"] = smax - smin
+    out["volts_min"] = ((smin + 32768) & 0xFFFF) / 65535.0 * vref
+    out["volts_max"] = ((smax + 32768) & 0xFFFF) / 65535.0 * vref
+    out["volts_vpp"] = out["volts_max"] - out["volts_min"]
+
+    # frequency: Schmitt crossings around the mean (one period = up + down)
+    h = max(2.0, (smax - smin) * 0.05)
+    state = 1 if samples[0] >= smean else -1
+    crossings = 0
+    for s in samples[1:]:
+        if state < 0 and s > smean + h:
+            state, crossings = 1, crossings + 1
+        elif state > 0 and s < smean - h:
+            state, crossings = -1, crossings + 1
+    if crossings >= 2 and rate:
+        out["freq_hz"] = crossings / 2.0 / (len(samples) / float(rate))
+
+    # the envelope plot: per-column min/max, rows scaled to the data
+    if smax > smin:
+        per = (len(samples) + columns - 1) // columns
+        for r in range(rows, 0, -1):          # top row = vmax
+            thr_hi = smin + (smax - smin) * r / float(rows)
+            thr_lo = smin + (smax - smin) * (r - 1) / float(rows)
+            line = ""
+            for c in range(columns):
+                seg = samples[c * per:(c + 1) * per]
+                if seg and max(seg) >= thr_lo and min(seg) <= thr_hi:
+                    line += "*"
+                else:
+                    line += " "
+            out["plot"].append(line.rstrip())
+    return out
+
+
+def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
+            monitor):
+    try:
+        import serial                # pyserial — optional, capture mode only
+        import random
+    except ImportError:
+        print("capture mode needs pyserial for the command plane:")
+        print("    pip install pyserial")
+        return 2
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+    udp.bind(("0.0.0.0", listen_port))
+    udp.settimeout(0.05)
+    try:
+        # serial_for_url: COM5 on the bench, socket://127.0.0.1:50002 against
+        # the serve simulator — the same code path, two worlds
+        ser = serial.serial_for_url(com_port, baud, bytesize=8, parity="N",
+                                    stopbits=1, timeout=0.1)
+    except Exception as e:
+        print("cannot open %s (%s)" % (com_port, e))
+        print("  close any serial monitor/terminal still holding the port, then retry")
+        return 2
+    ser.reset_input_buffer()
+    print("mirror_hw_proto capture — %d S/s for %.1f s, RAW i16 ch0"
+          " (serial %s @%d out, UDP 0.0.0.0:%d in)"
+          % (rate, seconds, com_port, baud, listen_port))
+    print("  expectations: PC adapter static 192.168.137.1/24 - device 192.168.137.2\n")
+
+    values = []                      # the session's i16 samples, arrival order
+    sid = None
+    dseq_last = {}
+    dseq_gaps = 0
+    ctl = []                         # (resp_cmd, seq, status, body)
+
+    def drain(max_s=0.05):
+        # bounded TWICE (R243i/R244e): never wait on future arrivals
+        nonlocal dseq_gaps
+        deadline = time.time() + max_s
+        while time.time() < deadline:
+            try:
+                data, _ = udp.recvfrom(2048)
+            except socket.timeout:
+                return
+            if len(data) < 12 or data[:4] != STREAM_SYNC or data[4] != PROTO_VER:
+                continue
+            s = data[5]
+            flags = int.from_bytes(data[6:8], "little")
+            dseq = int.from_bytes(data[8:12], "little")
+            fmt = (flags >> 1) & 0x07
+            if s >= 1:
+                last = dseq_last.get(s)
+                if last is not None and dseq != last + 1:
+                    dseq_gaps += 1
+                dseq_last[s] = dseq
+            off = 20 if (flags & 0x0001) else 12
+            while off + 3 <= len(data):
+                ch = data[off]
+                n = int.from_bytes(data[off + 1:off + 3], "little")
+                if off + 3 + n > len(data):
+                    break
+                payload = data[off + 3:off + 3 + n]
+                off += 3 + n
+                if ch == CH_CTL_RESPONSE and len(payload) >= 3:
+                    ctl.append((payload[0], payload[1], payload[2], payload[3:]))
+                elif ch == CH_END_OF_SESSION and len(payload) == 8 and s == sid:
+                    pass                # the STOP response carries the finals
+                elif ch <= 0xFB and s == sid and fmt == FMT_I16 and n % 2 == 0:
+                    values.extend(struct.unpack("<%dh" % (n // 2), payload))
+
+    def send_cmd(cmd, seq, payload=b""):
+        f = ctl_frame(cmd, seq, payload)
+        if monitor:
+            print("    > " + hx(f))
+        ser.write(f)
+
+    def wait_response(resp_cmd, seq, tries=3, resend=None, payload=b"",
+                      delay=0.15):
+        for i in range(tries):
+            if i > 0 and resend is not None:
+                send_cmd(resend, seq, payload)   # cache-safe (R244a)
+            drain(0.1)
+            for r in reversed(ctl):
+                if r[0] == resp_cmd and r[1] == seq:
+                    return r
+            time.sleep(delay)
+        return None
+
+    base = random.randrange(256)
+    # idle any leftover session first (a dead capture may have left one);
+    # the blind STOP is capable and cache-safe by law (HW_PROTOCOLS §1)
+    send_cmd(CMD_STOP, (base + 0x40) & 0xFF)
+    wait_response(CMD_STOP | 0x80, (base + 0x40) & 0xFF, tries=2,
+                  resend=CMD_STOP)
+    time.sleep(0.3)
+    drain(0.3)
+    values.clear()
+
+    cfg = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+           tlv(TAG_RATE, struct.pack("<I", rate)) + tlv(TAG_MODE, b"\x00") +
+           tlv(TAG_TRANSFER, b"\x00"))
+    send_cmd(CMD_SET_ACQ_CONFIG, (base + 1) & 0xFF, cfg)
+    r = wait_response(CMD_SET_ACQ_CONFIG | 0x80, (base + 1) & 0xFF,
+                      resend=CMD_SET_ACQ_CONFIG, payload=cfg)
+    if r is None or r[2] != ST_OK:
+        print("capture: config refused (%s)" % (r[2] if r else "no answer"))
+        ser.close(); udp.close()
+        return 1
+    send_cmd(CMD_START, (base + 2) & 0xFF)
+    r = wait_response(CMD_START | 0x80, (base + 2) & 0xFF,
+                      resend=CMD_START)
+    if r is None or r[2] != ST_OK:
+        print("capture: START refused (%s) — is this the -p1b engine build?"
+              % (r[2] if r else "no answer"))
+        ser.close(); udp.close()
+        return 1
+    sid = r[3][0]
+    values.clear()
+
+    t0 = time.time()
+    while time.time() - t0 < seconds:
+        drain(0.05)
+
+    send_cmd(CMD_STOP, (base + 3) & 0xFF)
+    r = wait_response(CMD_STOP | 0x80, (base + 3) & 0xFF, tries=5, delay=0.3,
+                      resend=CMD_STOP)
+    time.sleep(0.2)
+    drain(0.2)
+    finals = None
+    if r is not None and r[2] == ST_OK:
+        finals = struct.unpack("<III", r[3][:12])
+
+    a = capture_analyze(values, rate, vref)
+    print("\ncapture verdict:")
+    print("  %d samples (~%.3f s at %d S/s), dseq gaps %d"
+          % (a["n"], a["n"] / float(rate), rate, dseq_gaps))
+    if finals is not None:
+        print("  device finals: produced=%d sent=%d dropped=%d" % finals)
+    if a["n"] == 0:
+        print("  !! no samples — the bench's link checklist applies"
+              " (link LEDs, 192.168.137.1/24, firewall UDP %d)" % listen_port)
+        ser.close(); udp.close()
+        return 1
+    print("  counts : min %d   max %d   mean %.1f   (Vpp %d)"
+          % (a["vmin"], a["vmax"], a["vmean"], a["vpp_counts"]))
+    print("  volts  : %.3f .. %.3f V  (Vref %.2f assumed)  Vpp %.3f V"
+          % (a["volts_min"], a["volts_max"], vref, a["volts_vpp"]))
+    if a["freq_hz"] is not None:
+        print("  freq   : ~%.1f Hz  (zero-crossing estimate, whole window)"
+              % a["freq_hz"])
+    else:
+        print("  freq   : no crossings (DC, or slower than the window)")
+    if a["plot"]:
+        print()
+        print("  whole window (min/max envelope per column):")
+        for line in a["plot"]:
+            print("  |" + line)
+        print("  +" + "-" * 100 + "  %d samples/column bucket" %
+              ((a["n"] + 99) // 100))
+        # the zoom: ~2.5 cycles of the measured frequency (or 5 ms), so the
+        # SHAPE is visible — the whole-window envelope only shows presence
+        zoom_n = (int(2.5 * rate / a["freq_hz"]) if a["freq_hz"] else
+                  min(len(values), max(8, rate // 200)))
+        zoom_n = max(8, min(zoom_n, len(values)))
+        z = capture_analyze(values[:zoom_n], rate, vref)
+        if z["plot"]:
+            print()
+            print("  zoom: first %d samples (~%.2f ms) — the waveform shape:"
+                  % (zoom_n, zoom_n / float(rate) * 1000.0))
+            for line in z["plot"]:
+                print("  |" + line)
+    if csv_path:
+        with open(csv_path, "w") as f:
+            f.write("index,sample\n")
+            for i, s in enumerate(values):
+                f.write("%d,%d\n" % (i, s))
+        print("\n  csv written: %s" % csv_path)
+    ser.close()
+    udp.close()
+    return 0
+
+
 # ---------------------------------------------------------------------------
 
 def main():
     ap = argparse.ArgumentParser(description="ENF wire-protocol golden twin v1.1")
     ap.add_argument("mode", choices=["selftest", "vectors", "serve", "bench",
-                                     "benchsim"])
+                                     "benchsim", "capture"])
     ap.add_argument("--out", default=None, help="vectors: output path")
     ap.add_argument("--check", action="store_true", help="vectors: verify sync only")
     ap.add_argument("--com", default="COM3", help="bench: serial port")
@@ -2524,6 +2804,14 @@ def main():
     ap.add_argument("--monitor", action="store_true",
                     help="opt-in: show protocol bytes (concealment law)")
     ap.add_argument("--duration", type=int, default=2, help="bench: stream seconds")
+    ap.add_argument("--seconds", type=float, default=1.0,
+                    help="capture: seconds to record (default 1.0)")
+    ap.add_argument("--vref", type=float, default=3.3,
+                    help="capture: assumed VREF/VDDA volts (default 3.3)")
+    ap.add_argument("--csv", default=None,
+                    help="capture: write the samples to this CSV file")
+    ap.add_argument("--p0", action="store_true",
+                    help="serve: the legacy P0 pattern source (not the engine sine)")
     ap.add_argument("--rate", type=int, default=1000000,
                     help="bench: sample rate (default 1000000; on a 10 Mbps "
                          "link use 200000 — the wire carries ~5.6 Mbps "
@@ -2538,7 +2826,7 @@ def main():
         print(("OK " if ok else "FAIL ") + msg)
         return 0 if ok else 1
     if args.mode == "serve":
-        serve(args.dest, args.listen, args.serial_tcp)
+        serve(args.dest, args.listen, args.serial_tcp, p0=args.p0)
         return 0
     if args.mode == "benchsim":
         # the twin is Python-speed (~400 kS/s ceiling) — the sim picks its
@@ -2550,6 +2838,14 @@ def main():
                          args.duration, args.rate)
         except KeyboardInterrupt:
             print("\nbench interrupted — the device may still be streaming; "
+                  "just re-run (the blind STOP at start idles it).")
+            return 1
+    if args.mode == "capture":
+        try:
+            return capture(args.com, args.baud, args.listen, args.rate,
+                           args.seconds, args.csv, args.vref, args.monitor)
+        except KeyboardInterrupt:
+            print("\ncapture interrupted — the device may still be streaming; "
                   "just re-run (the blind STOP at start idles it).")
             return 1
     return 2

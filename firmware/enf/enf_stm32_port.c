@@ -248,9 +248,15 @@ static uint64_t port_now_us(void *ctx)
  *   - ADC kernel clock: ADC_CLOCK_SYNC_PCLK_DIV4 -> PCLK2 120 MHz / 4 =
  *     30 MHz (the <= 36 MHz law; the async 75 MHz Cube default is NOT
  *     used — sync mode needs no RCC clock-source surgery).
- *   - 16-bit conversion 8.5 + 6.5 (sample) = 15 cycles = 500 ns ->
- *     a 2.0 MHz hard ceiling; ENF_ADC_RATE_MAX keeps 25% margin. The
- *     36 MHz boost + the 3.6M+ ladder rungs are P2.
+ *   - 16-bit timing = sample 8.5 + conversion 8.5 = 17 cycles (the H7
+ *     formula t_conv = t_sample + N/2 + 0.5, AN5354 Table 11; the L4-style
+ *     ADC_SAMPLETIME_6CYCLES_5 does not exist on this family — the -p1a
+ *     build lesson, all shapes now copied from the real headers) =
+ *     566.7 ns -> a 1.76 MS/s hard ceiling; ENF_ADC_RATE_MAX (1.6 M) keeps
+ *     ~10% margin. LQFP176 honesty (AN5354 Table 12): 16-bit no-missing-
+ *     codes is only guaranteed to a 10 MHz kernel — the 30 MHz scope
+ *     setting trades that DNL guarantee for rate (a precision dial is P2).
+ *     The 36 MHz boost + the 3.6M+ ladder rungs are P2.
  *   - TIM6 (basic, APB1, 240 MHz timer clock) TRGO paces one conversion
  *     per update: ARR = 240 MHz / rate - 1 (exact for the ladder rates).
  *   - DMA1_Stream1 (Stream0 is the UART command plane), DMAMUX request
@@ -317,7 +323,14 @@ static int port_engine_start(void *ctx, uint32_t rate)
     }
 
     __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_ADC_CLK_ENABLE();
+    /* ADC1/2 bus-interface clock = RCC_AHB1ENR.ADC12EN — a direct register
+     * write because the HAL macro NAME has drifted across H7 releases (the
+     * L4-style __HAL_RCC_ADC_CLK_ENABLE() does not exist here: it was the
+     * -p1a build's first error). The bit itself is stable CMSIS; the dummy
+     * read is the RCC enable-delay workaround (stm32h7xx_ll_bus.h's own
+     * header documents it). */
+    RCC->AHB1ENR |= RCC_AHB1ENR_ADC12EN;
+    (void)RCC->AHB1ENR;
     __HAL_RCC_DMA1_CLK_ENABLE();
     __HAL_RCC_TIM6_CLK_ENABLE();
 
@@ -366,16 +379,26 @@ static int port_engine_start(void *ctx, uint32_t rate)
     }
     __HAL_LINKDMA(&hadc1, DMA_Handle, hdma_adc1);
 
-    ch.Channel = ADC_CHANNEL_15;            /* PA3 = ADC1_INP15 */
+    ch.Channel = ADC_CHANNEL_15;            /* PA3 = ADC1_INP15 (a SLOW
+                                               channel — the 8.5-cycle
+                                               sampling is the deliberate
+                                               choice over the 2.5-cycle
+                                               minimum: settling headroom) */
     ch.Rank = ADC_REGULAR_RANK_1;
-    ch.SamplingTime = ADC_SAMPLETIME_6CYCLES_5;
+    ch.SamplingTime = ADC_SAMPLETIME_8CYCLES_5;   /* 8.5+8.5 = 17 cyc
+                                               (the H7 list has no 6.5) */
     ch.SingleDiff = ADC_SINGLE_ENDED;
     ch.OffsetNumber = ADC_OFFSET_NONE;
     ch.Offset = 0;
     if (HAL_ADC_ConfigChannel(&hadc1, &ch) != HAL_OK) {
         return -1;
     }
-    if (HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED) != HAL_OK) {
+    /* the 3-argument calibration (their HAL generation added CalibrationMode:
+     * offset-only — the documented after-power-up duty; the slower
+     * offset+linearity mode and the factory FactorLoad stay P2 accuracy
+     * work). ADC_CALIB_OFFSET verified against the real adc_ex.h. */
+    if (HAL_ADCEx_Calibration_Start(&hadc1, ADC_CALIB_OFFSET,
+                                    ADC_SINGLE_ENDED) != HAL_OK) {
         return -1;
     }
 
@@ -461,6 +484,240 @@ static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
     int16_t v = (int16_t)((uint16_t)raw ^ 0x8000u);  /* offset binary -> signed */
     (void)ch;    /* P1: single channel (the START gate enforces mask == 0x01) */
     return (resolution == 8u) ? (int16_t)(v >> 8) : v;
+}
+
+/* ---- P1b (R247): DAC test tones — bring-up scaffolding, not protocol ---
+ *
+ * ENF has no signal generator yet, so the two DAC channels ARE the analog
+ * reference for the ADC loopback (one wire: PA4 -> PA3). Self-contained
+ * like the engine (runtime-config law): no CubeMX objects, and NO HAL_DAC
+ * module dependency — that module may not even be compiled in this project,
+ * so the tiny register set is driven directly while everything that CAN
+ * drift (DMA, TIM) goes through the proven HAL_DMA/HAL_TIM paths the
+ * engine already uses.
+ *
+ *   PA4 = DAC1_OUT1 : 50 Hz sine  (400-step table @ 20 kHz update)
+ *   PA5 = DAC1_OUT2 : 100 Hz sine (200-step table @ 20 kHz update)
+ *
+ *   TIM7 (APB1 basic timer, 240 MHz clock — TIM6's sibling; TIM6 belongs
+ *   to the engine) TRGO paces BOTH channels at 20 kHz: same trigger,
+ *   different table lengths -> 20000/400 = 50 Hz, 20000/200 = 100 Hz.
+ *   DMA1_Stream2 (DMAMUX request DAC1_CH1 = 67) and DMA1_Stream3
+ *   (DAC1_CH2 = 68 — the requests were verified against the real
+ *   stm32h7xx_hal_dma.h, the -p1a lesson), circular memory->periph
+ *   halfwords, flash tables into DHR12R1/DHR12R2 (~40 kB/s of traffic).
+ *   Amplitude: mid 2048 +/- 1750 counts = min 298 / max 3798 (~2.81 Vpp
+ *   at VDDA 3.3 V) — inside the output buffer's linear range (buffer ON:
+ *   MCR MODE = 000 per DAC_OUTPUTBUFFER_ENABLE = 0; ~0.2 V headroom per
+ *   rail, full-scale would clip the tips).
+ *
+ * Shapes copied from the REAL headers (the -p1a build lesson — never from
+ * memory again): DAC_TRIGGER_T7_TRGO = TSEL 0b0110 (TSEL1_2|TSEL1_1), the
+ * channel-2 CR bits are the channel-1 bits << 16 (the HAL's own
+ * __HAL_DAC_ENABLE idiom — channel-2 CMSIS bit names are not assumed),
+ * DAC clock = RCC_APB1LENR.DAC12EN (register write: macro names drift).
+ *
+ * This is SCAFFOLDING for the analog bring-up only — the protocol DAC
+ * (R211: 2 DAC + 16 PWM/latch) replaces it in its own epoch. Start/stop
+ * are idempotent and conflict-guarded: a stream or the DAC already owned
+ * by someone else aborts the start with an honest -1.
+ */
+
+#define ENF_DAC_TONE_HZ   20000u                    /* TIM7 update rate */
+#define ENF_DAC_TIM7_ARR  ((ENF_TIM_CLK / ENF_DAC_TONE_HZ) - 1u)  /* 11999 */
+#define ENF_DAC_CR_CH     ((DAC_CR_TSEL1_2 | DAC_CR_TSEL1_1) | \
+                            DAC_CR_TEN1 | DAC_CR_DMAEN1)
+
+static const uint16_t dac_sine_50[] = {
+    2048, 2075, 2103, 2130, 2158, 2185, 2213, 2240, 2267, 2295, 2322, 2349,
+    2376, 2403, 2430, 2457, 2483, 2510, 2536, 2563, 2589, 2615, 2641, 2667,
+    2692, 2718, 2743, 2768, 2793, 2818, 2842, 2867, 2891, 2915, 2939, 2962,
+    2986, 3009, 3032, 3054, 3077, 3099, 3121, 3142, 3163, 3185, 3205, 3226,
+    3246, 3266, 3285, 3305, 3324, 3342, 3361, 3379, 3396, 3414, 3431, 3447,
+    3464, 3480, 3495, 3511, 3526, 3540, 3554, 3568, 3582, 3595, 3607, 3620,
+    3631, 3643, 3654, 3665, 3675, 3685, 3695, 3704, 3712, 3721, 3729, 3736,
+    3743, 3750, 3756, 3762, 3767, 3772, 3776, 3781, 3784, 3787, 3790, 3793,
+    3795, 3796, 3797, 3798, 3798, 3798, 3797, 3796, 3795, 3793, 3790, 3787,
+    3784, 3781, 3776, 3772, 3767, 3762, 3756, 3750, 3743, 3736, 3729, 3721,
+    3712, 3704, 3695, 3685, 3675, 3665, 3654, 3643, 3631, 3620, 3607, 3595,
+    3582, 3568, 3554, 3540, 3526, 3511, 3495, 3480, 3464, 3447, 3431, 3414,
+    3396, 3379, 3361, 3342, 3324, 3305, 3285, 3266, 3246, 3226, 3205, 3185,
+    3163, 3142, 3121, 3099, 3077, 3054, 3032, 3009, 2986, 2962, 2939, 2915,
+    2891, 2867, 2842, 2818, 2793, 2768, 2743, 2718, 2692, 2667, 2641, 2615,
+    2589, 2563, 2536, 2510, 2483, 2457, 2430, 2403, 2376, 2349, 2322, 2295,
+    2267, 2240, 2213, 2185, 2158, 2130, 2103, 2075, 2048, 2021, 1993, 1966,
+    1938, 1911, 1883, 1856, 1829, 1801, 1774, 1747, 1720, 1693, 1666, 1639,
+    1613, 1586, 1560, 1533, 1507, 1481, 1455, 1429, 1404, 1378, 1353, 1328,
+    1303, 1278, 1254, 1229, 1205, 1181, 1157, 1134, 1110, 1087, 1064, 1042,
+    1019,  997,  975,  954,  933,  911,  891,  870,  850,  830,  811,  791,
+     772,  754,  735,  717,  700,  682,  665,  649,  632,  616,  601,  585,
+     570,  556,  542,  528,  514,  501,  489,  476,  465,  453,  442,  431,
+     421,  411,  401,  392,  384,  375,  367,  360,  353,  346,  340,  334,
+     329,  324,  320,  315,  312,  309,  306,  303,  301,  300,  299,  298,
+     298,  298,  299,  300,  301,  303,  306,  309,  312,  315,  320,  324,
+     329,  334,  340,  346,  353,  360,  367,  375,  384,  392,  401,  411,
+     421,  431,  442,  453,  465,  476,  489,  501,  514,  528,  542,  556,
+     570,  585,  601,  616,  632,  649,  665,  682,  700,  717,  735,  754,
+     772,  791,  811,  830,  850,  870,  891,  911,  933,  954,  975,  997,
+    1019, 1042, 1064, 1087, 1110, 1134, 1157, 1181, 1205, 1229, 1254, 1278,
+    1303, 1328, 1353, 1378, 1404, 1429, 1455, 1481, 1507, 1533, 1560, 1586,
+    1613, 1639, 1666, 1693, 1720, 1747, 1774, 1801, 1829, 1856, 1883, 1911,
+    1938, 1966, 1993, 2021
+};
+
+static const uint16_t dac_sine_100[] = {
+    2048, 2103, 2158, 2213, 2267, 2322, 2376, 2430, 2483, 2536, 2589, 2641,
+    2692, 2743, 2793, 2842, 2891, 2939, 2986, 3032, 3077, 3121, 3163, 3205,
+    3246, 3285, 3324, 3361, 3396, 3431, 3464, 3495, 3526, 3554, 3582, 3607,
+    3631, 3654, 3675, 3695, 3712, 3729, 3743, 3756, 3767, 3776, 3784, 3790,
+    3795, 3797, 3798, 3797, 3795, 3790, 3784, 3776, 3767, 3756, 3743, 3729,
+    3712, 3695, 3675, 3654, 3631, 3607, 3582, 3554, 3526, 3495, 3464, 3431,
+    3396, 3361, 3324, 3285, 3246, 3205, 3163, 3121, 3077, 3032, 2986, 2939,
+    2891, 2842, 2793, 2743, 2692, 2641, 2589, 2536, 2483, 2430, 2376, 2322,
+    2267, 2213, 2158, 2103, 2048, 1993, 1938, 1883, 1829, 1774, 1720, 1666,
+    1613, 1560, 1507, 1455, 1404, 1353, 1303, 1254, 1205, 1157, 1110, 1064,
+    1019,  975,  933,  891,  850,  811,  772,  735,  700,  665,  632,  601,
+     570,  542,  514,  489,  465,  442,  421,  401,  384,  367,  353,  340,
+     329,  320,  312,  306,  301,  299,  298,  299,  301,  306,  312,  320,
+     329,  340,  353,  367,  384,  401,  421,  442,  465,  489,  514,  542,
+     570,  601,  632,  665,  700,  735,  772,  811,  850,  891,  933,  975,
+    1019, 1064, 1110, 1157, 1205, 1254, 1303, 1353, 1404, 1455, 1507, 1560,
+    1613, 1666, 1720, 1774, 1829, 1883, 1938, 1993
+};
+
+static DMA_HandleTypeDef hdma_dac1c1;
+static DMA_HandleTypeDef hdma_dac1c2;
+static TIM_HandleTypeDef  htim7;
+static uint8_t            dac_tones_on;
+
+int ENF_DAC_TestTones(void)
+{
+    GPIO_InitTypeDef gpio;
+    TIM_MasterConfigTypeDef mc;
+    uint32_t cr;
+
+    if (dac_tones_on) {
+        return 0;                             /* idempotent */
+    }
+    /* self-check: the tables are GENERATED data — a corrupted build would
+     * silently feed the ADC a garbage "reference", so their anchors (mid,
+     * quarter-cycle peak, trough) are verified before any hardware moves.
+     * mid 2048 +/- 1750: [100] = 3798, [300] = 298, [200] = 2048. */
+    if (dac_sine_50[0] != 2048 || dac_sine_50[100] != 3798 ||
+        dac_sine_50[200] != 2048 || dac_sine_50[300] != 298 ||
+        dac_sine_100[0] != 2048 || dac_sine_100[50] != 3798 ||
+        dac_sine_100[100] != 2048 || dac_sine_100[150] != 298 ||
+        sizeof(dac_sine_50) / sizeof(dac_sine_50[0]) != 400u ||
+        sizeof(dac_sine_100) / sizeof(dac_sine_100[0]) != 200u) {
+        return -1;                            /* the tables are wrong — refuse */
+    }
+    /* conflict guards — never stomp someone else's hardware */
+    if ((DMA1_Stream2->CR & DMA_SxCR_EN) != 0u ||
+        (DMA1_Stream3->CR & DMA_SxCR_EN) != 0u) {
+        return -1;
+    }
+    if ((DAC1->CR & (DAC_CR_EN1 | (DAC_CR_EN1 << 16))) != 0u) {
+        return -1;                            /* a DAC channel is in use */
+    }
+
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    __HAL_RCC_DMA1_CLK_ENABLE();
+    __HAL_RCC_TIM7_CLK_ENABLE();
+    RCC->APB1LENR |= RCC_APB1LENR_DAC12EN;    /* register write (name drift) */
+    (void)RCC->APB1LENR;                      /* enable-delay read-back */
+
+    /* PA4 + PA5 -> analog (DAC1_OUT1 / DAC1_OUT2) */
+    gpio.Pin = GPIO_PIN_4 | GPIO_PIN_5;
+    gpio.Mode = GPIO_MODE_ANALOG;
+    gpio.Pull = GPIO_NOPULL;
+    HAL_GPIO_Init(GPIOA, &gpio);
+
+    /* the two streams: flash tables -> DHR12Rx, circular halfwords */
+    memset(&hdma_dac1c1, 0, sizeof(hdma_dac1c1));
+    hdma_dac1c1.Instance = DMA1_Stream2;
+    hdma_dac1c1.Init.Request = DMA_REQUEST_DAC1_CH1;          /* 67 */
+    hdma_dac1c1.Init.Direction = DMA_MEMORY_TO_PERIPH;
+    hdma_dac1c1.Init.PeriphInc = DMA_PINC_DISABLE;
+    hdma_dac1c1.Init.MemInc = DMA_MINC_ENABLE;
+    hdma_dac1c1.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
+    hdma_dac1c1.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
+    hdma_dac1c1.Init.Mode = DMA_CIRCULAR;
+    hdma_dac1c1.Init.Priority = DMA_PRIORITY_LOW;
+    hdma_dac1c1.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(&hdma_dac1c1) != HAL_OK) {
+        return -1;
+    }
+
+    memset(&hdma_dac1c2, 0, sizeof(hdma_dac1c2));
+    hdma_dac1c2.Instance = DMA1_Stream3;
+    hdma_dac1c2.Init.Request = DMA_REQUEST_DAC1_CH2;          /* 68 */
+    hdma_dac1c2.Init.Direction = DMA_MEMORY_TO_PERIPH;
+    hdma_dac1c2.Init.PeriphInc = DMA_PINC_DISABLE;
+    hdma_dac1c2.Init.MemInc = DMA_MINC_ENABLE;
+    hdma_dac1c2.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
+    hdma_dac1c2.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
+    hdma_dac1c2.Init.Mode = DMA_CIRCULAR;
+    hdma_dac1c2.Init.Priority = DMA_PRIORITY_LOW;
+    hdma_dac1c2.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(&hdma_dac1c2) != HAL_OK) {
+        return -1;
+    }
+
+    /* DAC: both channels normal mode, buffer ON (MCR MODE = 000),
+     * TIM7-TRGO triggered, DMA armed BEFORE the trigger source runs so the
+     * first trigger finds the streams ready (no DMA underrun). */
+    DAC1->MCR = 0;
+    cr = ENF_DAC_CR_CH | (ENF_DAC_CR_CH << 16);   /* channel 2 = ch1 << 16 */
+    DAC1->CR = cr;
+
+    if (HAL_DMA_Start(&hdma_dac1c1, (uint32_t)(uintptr_t)dac_sine_50,
+                      (uint32_t)(uintptr_t)&DAC1->DHR12R1,
+                      sizeof(dac_sine_50) / sizeof(dac_sine_50[0])) != HAL_OK) {
+        return -1;
+    }
+    if (HAL_DMA_Start(&hdma_dac1c2, (uint32_t)(uintptr_t)dac_sine_100,
+                      (uint32_t)(uintptr_t)&DAC1->DHR12R2,
+                      sizeof(dac_sine_100) / sizeof(dac_sine_100[0])) != HAL_OK) {
+        return -1;
+    }
+    DAC1->CR = cr | DAC_CR_EN1 | (DAC_CR_EN1 << 16);   /* channels ON */
+
+    /* TIM7: one TRGO every 50 us (the same pacing shape as the engine's
+     * TIM6 — ARR = 240 MHz / 20 kHz - 1 = 11999, PSC = 0) */
+    memset(&htim7, 0, sizeof(htim7));
+    htim7.Instance = TIM7;
+    htim7.Init.Prescaler = 0;
+    htim7.Init.CounterMode = TIM_COUNTERMODE_UP;
+    htim7.Init.Period = ENF_DAC_TIM7_ARR;
+    htim7.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    htim7.Init.RepetitionCounter = 0;
+    htim7.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    if (HAL_TIM_Base_Init(&htim7) != HAL_OK) {
+        return -1;
+    }
+    mc.MasterOutputTrigger = TIM_TRGO_UPDATE;
+    mc.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+    if (HAL_TIMEx_MasterConfigSynchronization(&htim7, &mc) != HAL_OK) {
+        return -1;
+    }
+    if (HAL_TIM_Base_Start(&htim7) != HAL_OK) {
+        return -1;
+    }
+
+    dac_tones_on = 1;
+    return 0;
+}
+
+void ENF_DAC_TestTones_Stop(void)
+{
+    if (!dac_tones_on) {
+        return;
+    }
+    (void)HAL_TIM_Base_Stop(&htim7);          /* stop the pacing first */
+    DAC1->CR = 0;                             /* TEN/DMAEN/EN off both channels */
+    (void)HAL_DMA_Abort(&hdma_dac1c1);
+    (void)HAL_DMA_Abort(&hdma_dac1c2);
+    dac_tones_on = 0;
 }
 
 /* ---- the port ------------------------------------------------------------ */

@@ -16,8 +16,9 @@
  * port did. */
 
 ADC_TypeDef        stub_adc1;
-DMA_Stream_TypeDef stub_dma1_stream1;
-TIM_TypeDef        stub_tim6;
+DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3;
+TIM_TypeDef        stub_tim6, stub_tim7;
+DAC_TypeDef        stub_dac1;
 uint16_t           stub_adc_ring[16384];
 uint32_t           stub_rcc_enables;
 int                stub_gpio_init_calls;
@@ -32,12 +33,22 @@ DMA_HandleTypeDef *stub_last_dma;
 int                stub_tim_init_calls, stub_tim_start_calls, stub_tim_stop_calls;
 uint32_t           stub_tim_period, stub_tim_psc, stub_tim_trgo;
 
+uint32_t stub_gpioa_modes[16];        /* last Mode written per PAx pin */
+
 void HAL_GPIO_Init(GPIO_TypeDef *port, GPIO_InitTypeDef *g)
 {
+    int i;
     stub_gpio_init_calls++;
     stub_gpio_init_port = port;
     stub_gpio_init_pin = g->Pin;
     stub_gpio_init_mode = g->Mode;
+    if (port == GPIOA) {
+        for (i = 0; i < 16; i++) {
+            if (g->Pin & (1u << i)) {
+                stub_gpioa_modes[i] = g->Mode;
+            }
+        }
+    }
 }
 
 HAL_StatusTypeDef HAL_ADC_Init(ADC_HandleTypeDef *hadc)
@@ -55,10 +66,14 @@ HAL_StatusTypeDef HAL_ADC_ConfigChannel(ADC_HandleTypeDef *hadc,
     return HAL_OK;
 }
 
+uint32_t stub_adc_cal_mode = 0xFFFFu;  /* the CalibrationMode argument */
+
 HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc,
+                                              uint32_t CalibrationMode,
                                               uint32_t SingleDiff)
 {
     (void)hadc; (void)SingleDiff;
+    stub_adc_cal_mode = CalibrationMode;
     stub_adc_cal_calls++;
     return HAL_OK;
 }
@@ -82,9 +97,51 @@ HAL_StatusTypeDef HAL_ADC_Stop_DMA(ADC_HandleTypeDef *hadc)
     return HAL_OK;
 }
 
+int      stub_dma_init_calls;
+uint32_t stub_dma_req[8];              /* DMAMUX request per stream index */
+uint32_t stub_dma_mode[8], stub_dma_dir[8];   /* Init.Mode / Init.Direction */
+uint32_t stub_dma_src[8], stub_dma_dst[8];
+int      stub_dma_started[8];          /* HAL_DMA_Start count per stream */
+int      stub_dma_aborts;              /* HAL_DMA_Abort count (any stream) */
+
+static int dma_stream_index(DMA_Stream_TypeDef *s)
+{
+    if (s == &stub_dma1_stream1) { return 1; }
+    if (s == &stub_dma1_stream2) { return 2; }
+    if (s == &stub_dma1_stream3) { return 3; }
+    return 0;
+}
+
 HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma)
 {
+    int i = dma_stream_index(hdma->Instance);
     stub_last_dma = hdma;
+    stub_dma_init_calls++;
+    if (i > 0) {
+        stub_dma_req[i] = hdma->Init.Request;
+        stub_dma_mode[i] = hdma->Init.Mode;
+        stub_dma_dir[i] = hdma->Init.Direction;
+    }
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_DMA_Start(DMA_HandleTypeDef *hdma, uint32_t SrcAddress,
+                                uint32_t DstAddress, uint32_t DataLength)
+{
+    int i = dma_stream_index(hdma->Instance);
+    if (i > 0) {
+        stub_dma_src[i] = SrcAddress;
+        stub_dma_dst[i] = DstAddress;
+        stub_dma_started[i]++;
+        hdma->Instance->NDTR = DataLength;
+    }
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_DMA_Abort(DMA_HandleTypeDef *hdma)
+{
+    (void)hdma;
+    stub_dma_aborts++;
     return HAL_OK;
 }
 

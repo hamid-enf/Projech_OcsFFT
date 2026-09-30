@@ -13,7 +13,30 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R243 (THE P0 PROTOCOL ROUND — both planes on the REAL BOARD) — the bench style
+## Current card — R247/P1b (THE ENGINE ON THE BOARD — the three HAL fixes, the DAC reference, the analog loopback) — the bench style
+
+The P1b deliverable is in the repo: the ADC engine fixed for the REAL HAL
+(three `-p1a` errors: the ADC clock macro, the sampling-time constant, the
+3-arg calibration), the DAC test tones (PA4 = 50 Hz, PA5 = 100 Hz), and the
+`capture` tool (the analog eye). Batteries: twin **134/134**, host C
+**105/105**, port stubs **68/68**, benchsim **OK**, goldens in sync.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | `git pull` in D:\Projech_OcsFFT\git3 → replace the WHOLE `firmware/enf/` folder in the Cube project (enf.h, enf_stm32_port.c, enf_stm32_port.h changed this round) | the folder replaces cleanly; no Cube file touched |
+| 2 | `Core/Src/main.c`: version string → `ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1b");` and add ONE line right after it: `ENF_DAC_TestTones();` (the README's USER CODE 2 block shows the exact lines) | the block matches firmware/enf/README.md verbatim |
+| 3 | Build | **0 errors** (the three `-p1a` errors are gone: no ADC_CLK_ENABLE, no 6CYCLES_5, calibration 3-arg). If the LINK reports `undefined reference to HAL_ADC_*`: tell me — it means adc.c is not in the project (unlikely: your hal_conf includes it) |
+| 4 | Flash → CLOSE the serial terminal (the PermissionError(13) rule) → `python3 tools\mirrors\mirror_hw_proto.py bench --com COM5 --baud 1000000 --rate 200000` | **12/12**, `fw enf-hw 0.1.0-p1b`, `START … response in ~0.1 s`, both µs probes ≈1.00×, produced ≈ span×200k, serial plane clean |
+| 5 | Run the SAME bench two more times on the SAME boot (no power-cycle, no re-flash) | **12/12 and 12/12 again** — the R245a proof (pack_pos is session-scoped now; session 2+ of a boot is as clean as session 1) |
+| 6 | The acceptance run on the 100M link: `bench --com COM5 --baud 1000000 --rate 1000000` | **12/12** at 1 MS/s (~22 Mbps payload — the wire carries it; the engine is paced at exactly 1 MHz, 17 ADC cycles/sample = 567 ns < 1000 ns) |
+| 7 | One jumper wire: **PA4 → PA3** (DAC1_OUT1, 50 Hz, into the ADC input). Then: `python3 tools\mirrors\mirror_hw_proto.py capture --com COM5 --baud 1000000 --rate 200000 --seconds 1` | the report prints: ~200k samples, dseq gaps 0, **freq ~50 Hz** (±1), volts ~0.24 .. ~3.06 (Vpp ~2.8 V), and the zoom plot shows a clean SINE shape |
+| 8 | Move the wire: **PA5 → PA3** (DAC1_OUT2), re-run the same capture | **freq ~100 Hz**, same amplitude — the two tones are distinguishable by frequency, exactly the point of the pair |
+| 9 | (no hardware change) capture again WITHOUT the wire (PA3 open) | noise/hum, no clean 50/100 Hz — proves rows 7-8 were really the DAC, not an artifact |
+| 10 | (optional, the zero-hardware analog test) finger on PA3, capture | the 50 Hz mains hum appears (a big, noisy ~50 Hz) — the first "real world" signal |
+
+If every row matches, reply "card R247/P1b OK"; otherwise the row number + what you saw.
+
+## Previous card — R243 (THE P0 PROTOCOL ROUND — both planes on the REAL BOARD) — CLOSED (P0 closed 2026-09-30, 12/12 across boots)
 
 The P0 deliverable is in the repo: the Python twin (`tools/mirrors/mirror_hw_proto.py`, selftest 101/101), the portable C library + STM32 adapter (`firmware/enf/`, host tests 81/81), and the four USER-CODE integration lines (`firmware/enf/README.md`). This card proves the protocols on ENF's own board — the last step before P1 (the ADC).
 

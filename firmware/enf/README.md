@@ -1,4 +1,4 @@
-# firmware/enf — the ENF acquisition library (P0: the wire protocols)
+# firmware/enf — the ENF acquisition library (P1: the wire protocols + the ADC engine)
 
 The library-centric firmware for the STM32H743IIT6 board (EWB-STM32H743-NANO
 FULL V6.0). **ENF passes handles only** — the library never touches HAL or
@@ -62,7 +62,11 @@ started explicitly. `MX_LWIP_Init()` must therefore run from USER CODE 2
    MX_LWIP_Init();            /* moved here — MDIO/REF_CLK need the PHY alive */
    if (HAL_ETH_Start_IT(&heth) != HAL_OK) { Error_Handler(); } /* MX_LWIP_Init does NOT start the MAC */
    ENF_STM32_Init();
-   ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p0");
+   ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1b");
+   ENF_DAC_TestTones();      /* P1b (R247): PA4=50 Hz + PA5=100 Hz analog
+                                 test tones — the ADC's reference source.
+                                 Remove the line (or call
+                                 ENF_DAC_TestTones_Stop()) to free them. */
    ```
 5. **USER CODE BEGIN WHILE** (inside `while (1)`, next to Cube's own
    `MX_LWIP_Process()` line, which STAYS):
@@ -117,8 +121,11 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   after a boundary re-executes.)
 - Adapter stub tests (same run.sh): `enf_stm32_port.c` is compiled AND
   behaviour-tested on the host against the fake HAL/lwIP headers in
-  `tests/stubs/` — **54/54** (incl. the P1 ADC engine: the bring-up
-  sequence, the DMA-cursor math, the lap law, the freeze after STOP).
+  `tests/stubs/` — **68/68** (incl. the P1 ADC engine: the bring-up
+  sequence, the DMA-cursor math, the lap law, the freeze after STOP;
+  and P1b's DAC test tones: §8 pins the TIM7 pacing, both DAC channels,
+  the DMA streams/requests, the table anchors, idempotency, the
+  conflict guard and stop/restart).
   This is the R243a lesson made law: the
   adapter once referenced `gnetif` (a Cube-generated global no header
   declares) and only ENF's ARM build caught it. Now the netif discovery,
@@ -135,9 +142,11 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   and the stub tests model the real board topology (SYSCLK 480 / D1CPRE
   /1 / bus 240), so both the original bug and the first wrong fix fail
   them.
-- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **128/128**.
+- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **134/134**.
   (R243j pins the per-poll send budget — 2048 samples/poll, excess
-  generated-and-dropped — in both the twin and `ENF_POLL_BATCH_MAX`.)
+  generated-and-dropped — in both the twin and `ENF_POLL_BATCH_MAX`;
+  §12f pins the capture analyzer: frequency, Vpp, the volts mapping
+  (0 V = −32768, VDDA = +32767), noise hysteresis.)
 - Golden sync: `python3 tools/mirrors/mirror_hw_proto.py vectors --check`
   (static check #94 verifies the committed header matches the twin).
 - **Bench, both planes, one command** (needs `pip install pyserial` on the
@@ -169,7 +178,22 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   diagnostic must print).
 - Device simulator (for the future C# links, no hardware needed):
   `python3 tools/mirrors/mirror_hw_proto.py serve` — TCP :50002 stands in
-  for the serial wire (commands in, nothing back), UDP streams out.
+  for the serial wire (commands in, nothing back), UDP streams out. P1b:
+  the simulator speaks ENGINE by default (a rate/1000 Hz sine, fw
+  `-p1b`); `--p0` restores the legacy pattern source.
+- **The analog eye (P1b, R247)** — until the C# scope window is wired,
+  this is how the analog chain gets SEEN:
+  ```
+  python3 tools/mirrors/mirror_hw_proto.py capture --com COM5 --baud 1000000 --rate 200000
+  ```
+  One engine session (RAW i16, ch0), then a report: sample count, dseq
+  gaps, device finals, min/max/mean in counts AND volts (Vref assumed
+  3.3 — `--vref`), a hysteresis zero-crossing frequency estimate, a
+  min/max envelope plot of the whole window and a zoom plot of the
+  first ~2.5 cycles (the waveform shape). `--csv FILE` dumps the
+  samples. It also runs against the simulator:
+  `--com socket://127.0.0.1:50002` (verified: the twin's 200 Hz engine
+  sine measures 199.7–199.9 Hz).
 
 ## P1: the ADC engine (R246)
 
@@ -189,6 +213,37 @@ HW_PROTOCOLS §3.18. Values are raw codes, offset-binary → signed at the
 border (`raw ^ 0x8000`); the C# side converts to volts. The P1a rate
 ceiling is **1.6 MS/s** (the 36 MHz boost and the 3.6M+ ladder rungs
 are P2).
+
+### P1b: the three real-HAL fixes + the DAC test tones (R247)
+
+The first `-p1a` build on ENF's machine failed with **three errors, all
+the same class: API shapes written from memory instead of copied from the
+real headers** (the stubs had faithfully mirrored the wrong memory too):
+
+1. `__HAL_RCC_ADC_CLK_ENABLE()` — **does not exist on the H7** (that is
+   the L4 name). The ADC1/2 bus clock is `RCC->AHB1ENR.ADC12EN` — the
+   port now writes the register directly (macro names drift across H7
+   HAL releases; the CMSIS bit does not).
+2. `ADC_SAMPLETIME_6CYCLES_5` — not on this family either (the H7 list
+   is 1.5/2.5/8.5/16.5/…). Now `ADC_SAMPLETIME_8CYCLES_5`, which also
+   fixes the cycle math: 16-bit conversion = t_sample + N/2 + 0.5
+   (AN5354 Table 11) = 8.5 + 8.5 = **17 cycles** = 566.7 ns → a 1.76 MS/s
+   hard ceiling, the 1.6 cap keeps ~10% margin (was "15 cycles, 25%").
+   LQFP176 honesty (AN5354 Table 12): 16-bit no-missing-codes is only
+   guaranteed to a 10 MHz kernel — the 30 MHz scope setting trades that
+   DNL guarantee for rate (a precision dial is P2).
+3. `HAL_ADCEx_Calibration_Start` — the newer H7 HAL takes THREE
+   arguments: `(&hadc1, ADC_CALIB_OFFSET, ADC_SINGLE_ENDED)`.
+
+Every new shape since (the DAC tones, the DMA requests DAC1_CH1=67 /
+CH2=68, TIM7_TRGO = TSEL 0b0110, the DAC12EN/ADC12EN bits) was verified
+against the real `stm32h7xx-hal-driver` headers before writing — and the
+stubs now mirror the REAL names, so this class of bug can never pass the
+host battery again. **The DAC test tones (R247)**: `ENF_DAC_TestTones()`
+puts a 50 Hz sine on PA4 and a 100 Hz sine on PA5 (~2.81 Vpp, buffered) —
+wire PA4 → PA3 with one jumper and `capture` must read ~50 Hz. See
+HW_PROTOCOLS §3.19 for the contract and the P1b MANUAL_TESTS card for the
+procedure.
 
 ## The P0 pattern source
 

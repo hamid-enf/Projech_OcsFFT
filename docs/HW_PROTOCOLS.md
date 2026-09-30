@@ -450,8 +450,15 @@ These rulings are now THE contract (byte-pinned in
     optional hooks: `engine_start(rate)` (may REJECT — the
     single-channel law: the channels mask must be 0x01; and the rate
     ceiling, which is real silicon: 16-bit at ADC kernel 30 MHz
-    (PCLK2/4 — the ≤36 MHz law) takes 15 cycles = 500 ns → 1.6 MS/s
-    with 25% margin; a rejection makes START answer ERR_PARAM),
+    (PCLK2/4 — the ≤36 MHz law) takes 17 cycles/sample = 566.7 ns
+    (sample 8.5 + conversion 8.5 — the H7 formula t_conv = t_sample +
+    N/2 + 0.5, AN5354 Table 11; the -p1a build lesson: the L4-style
+    ADC_SAMPLETIME_6CYCLES_5 does not exist on this family) → a
+    1.76 MS/s hard ceiling, the 1.6 MS/s cap keeps ~10% margin.
+    LQFP176 honesty (AN5354 Table 12): 16-bit no-missing-codes is only
+    guaranteed to a 10 MHz kernel — the 30 MHz scope setting trades
+    that DNL guarantee for rate (a precision dial is P2 work).
+    A rejection makes START answer ERR_PARAM),
     `engine_stop` (freezes the cursor; the finals stay readable),
     `engine_status` (returns the absolute DMA write cursor W and,
     through `*lost`, the samples the pack cursor never consumed before
@@ -465,11 +472,36 @@ These rulings are now THE contract (byte-pinned in
     at 1 MHz; LAW: the main loop must poll faster than ring_time/2).
     The accounting invariant produced = sent + dropped + held holds
     unchanged. Values: raw 16-bit codes, offset-binary → signed at the
-    border (`raw ^ 0x8000`, 0 V reads 0); the PC converts to
-    engineering units. Pinned: twin §12e + host C §13d (probe-FAIL
+    border (`raw ^ 0x8000`: 0 V reads −32768, VDDA/2 reads 0, VDDA
+    reads +32767 — corrected in R247, the old text said "0 V reads 0");
+    the PC converts to volts as (s + 32768)/65535 · VREF. Pinned: twin §12e + host C §13d (probe-FAIL
     verified on the loss accounting) + port stub §7 (the bring-up
     sequence, the cursor math, the lap law, the freeze) + benchsim's
     engine-mode scenarios.
+
+19. **The DAC test tones are bring-up scaffolding, not protocol
+    (R247):** ENF has no signal generator, so the board's own DAC1 is
+    the analog reference: `ENF_DAC_TestTones()` (called once from
+    main.c USER CODE 2) drives **PA4 = DAC1_OUT1 → 50 Hz sine** and
+    **PA5 = DAC1_OUT2 → 100 Hz sine**, both mid 2048 ± 1750 counts
+    (≈ 2.81 Vpp at VDDA 3.3 V, output buffer ON). TIM7 TRGO paces both
+    channels at 20 kHz (ARR 11999, the same 240 MHz/rate shape as
+    TIM6); DMA1_Stream2/Stream3 (DMAMUX requests DAC1_CH1=67,
+    DAC1_CH2=68) stream 400-/200-step flash tables circularly into
+    DHR12R1/R2. Register-level DAC (the HAL_DAC module may not be
+    compiled in), register-level bus clocks (RCC_AHB1ENR.ADC12EN,
+    RCC_APB1LENR.DAC12EN — the macro NAMES drift across H7 HAL
+    releases; the -p1a build's three errors), HAL_DMA/HAL_TIM for the
+    rest. Idempotent + conflict-guarded (an owned stream/DAC → honest
+    -1); `ENF_DAC_TestTones_Stop()` frees PA4/PA5 back. The analog
+    loopback is one wire: PA4 → PA3, then `capture` must read
+    ~50 Hz. The protocol DAC (R211: 2 DAC + 16 PWM/latch) replaces
+    this in its own epoch — the scaffolding is DELETED then.
+    Pinned: port stub §8 (13 checks) + the twin's `serve --engine`
+    → `capture` loopback (the analyzer: twin §12f). The capture tool
+    (`mirror_hw_proto.py capture --com COM5 --rate 200000`) is the
+    analog eye until the C# scope window exists: samples →
+    counts/volts/frequency + envelope and zoom plots.
 
 16. **Host-tool drains are TIME-bounded, not just count-bounded
     (R244e):** a receive loop capped only by a datagram COUNT waits
