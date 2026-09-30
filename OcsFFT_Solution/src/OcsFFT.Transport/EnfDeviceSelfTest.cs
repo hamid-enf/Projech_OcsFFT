@@ -238,8 +238,8 @@ namespace Enf.OcsFFT.Transport
                 byte seq3;
                 SelfTest.Check(fake3ch.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
                         out setPayload3, out seq3)
-                    && Hex(setPayload3) == "1007011101101204400D0300130100140100",
-                    "3ch: the SET payload carries mask 0x07 (bits 0/1/2 = CH1/CH2/CH3)",
+                    && Hex(setPayload3) == "1001071101101204400D0300130100140100",
+                    "3ch: the SET payload carries mask 0x07 (TLV 10 01 07 — bits 0/1/2 = CH1/CH2/CH3)",
                     setPayload3 == null ? "no SET seen" : Hex(setPayload3));
 
                 var frames = new List<DeviceFrame>();
@@ -322,8 +322,8 @@ namespace Enf.OcsFFT.Transport
                 byte seqSub;
                 SelfTest.Check(fakeSub.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
                         out setPayloadSub, out seqSub)
-                    && Hex(setPayloadSub) == "1006011101101204400D0300130100140100",
-                    "subset: the SET payload carries mask 0x06 (CH2+CH3, CH1 not packed)",
+                    && Hex(setPayloadSub) == "1001061101101204400D0300130100140100",
+                    "subset: the SET payload carries mask 0x06 (TLV 10 01 06 — CH2+CH3, CH1 not packed)",
                     setPayloadSub == null ? "no SET seen" : Hex(setPayloadSub));
 
                 var frames = new List<DeviceFrame>();

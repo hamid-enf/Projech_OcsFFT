@@ -13,7 +13,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251 (the C# 3-channel mapping — the app sees all three engines; ~10 minutes)
+## Current card — R251-b (the drain law — multi-channel FPS stability; ~8 minutes)
+
+Your R251 run did its job twice over: the three frequencies were EXACT on all channels, and the FPS see-saw you reported was the round's real find. **Root cause (measured, not guessed):** the live tick's pull budget was divided by the ENABLED CHANNEL COUNT — at one channel it drained 606 kS/s against 200 kS/s of arrival (3x headroom, smooth), at three channels it collapsed to 202 kS/s against 200 kS/s — **one percent of headroom**. One delayed tick (a GC pause, a heavy frame) built a backlog the cap could never repay; the 256k-sample tap rings filled in ~1.3 s, overflow dropped the OLDEST samples (the visible trace jumps) and every later tick pulled the MAXIMUM — the heaviest work — so the UI slowed further: a feedback loop, hence the FPS going up and down. **The fix (R251b):** the budget now follows the DRAIN LAW — rate x tick-interval x 3 catch-up ticks, independent of the channel count (it lives in Core as `StreamDrain` with 6 pinned self-test checks). Also fixed: the two console failures were MY hand-computed hex strings with the TLV length/value transposed — the device's payloads were RIGHT (`10 01 07` / `10 01 06`); the expectations now say the correct bytes.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull the branch in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2661   Failed: 0` (2653 + the 2 corrected hex strings + 6 drain-law checks) |
+| 2 | Run the app → Tools → Run self-test… | `Failed: 0` (grows by the same 8) |
+| 3 | Same wiring (PA4→PA3 · PA5→PA6 · PH10→PF7), close terminals → enable **CH1+CH2+CH3** on "ENF board (live)", Rate 200 kHz → Run, watch for ~30 s | **three stable traces** (50 Hz / 100 Hz / 1 kHz-PWM as before) and the status line's FPS STEADY (no see-saw); "tick X ms / budget 33 ms" stays well under budget; no trace jumps |
+| 4 | Stop | the loss account reads **0 gaps, 0 dropped** on every channel (the tap rings no longer overflow) |
+| 5 | Enable only **CH2+CH3** → Run ~15 s | two stable traces — same law, any subset |
+
+If every row matches, reply "card R251-b OK". If a row differs, reply the row number + what you saw (for row 3, the FPS/tick numbers you see after ~30 s are the useful part).
+
+
+## Previous card — R251 (the C# 3-channel mapping) — BUILT GREEN; console 2653/2 (both failures were MY test-string bug, see R251-b) and the FPS see-saw root-caused as R251-b
 
 The board round is green, so the app catches up: **the ENF device in C# now offers CH1/CH2/CH3** (PA3/PA6/PF7), the request selects any subset (the mask law — the SET payload carries the real mask), every data datagram becomes ONE lockstep multi-channel frame, and the scope maps **scope channel CHn → board channel CHn** (enable CH1+CH2+CH3, all three on "ENF board (live)"). The honest rate window (3663 Hz..2.0 MS/s) is now refused locally before the wire. The sandbox has no .NET compiler — **your build is the first compile**; paste any CS error verbatim if one appears.
 

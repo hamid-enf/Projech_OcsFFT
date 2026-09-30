@@ -1,0 +1,96 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / StreamDrain.cs
+// ---------------------------------------------------------------------------
+// R251b (the drain law): the live tick's PULL BUDGET. The scope's stream
+// tick calls Generate(pointsPerTick) on every live channel; the pull
+// capacity per channel is pointsPerTick / tickInterval and MUST exceed
+// the channel's ARRIVAL RATE with real margin — or the run starves:
+//
+//   The board round that proved it (R251, three ENF channels at
+//   200 kHz): the old budget divided the render allowance by the
+//   ENABLED CHANNEL COUNT — 20 000/tick at one channel (606 kS/s of
+//   drain vs 200 kS/s arrival, 3x headroom, smooth) collapsed to
+//   6 666/tick at three channels: 202 kS/s of drain against 200 kS/s
+//   of arrival, ONE PERCENT of headroom. One delayed tick (a GC pause,
+//   a heavy frame) built a backlog the cap could never drain; the
+//   256k-sample tap ring filled in ~1.3 s; the overflow dropped the
+//   OLDEST samples (a visible jump in the trace) and every later tick
+//   pulled the MAXIMUM — the heaviest pipeline work — so the UI slowed
+//   further. A feedback loop: the render FPS see-sawed, the traces
+//   stuttered. The channel-count divisor starved the DRAIN; the render
+//   cost it tried to bound is not here at all (the chart decimates to
+//   pixels — its per-frame work scales with the VISIBLE WINDOW, not
+//   with the pull size).
+//
+// THE LAW: the pull budget is a function of the ARRIVAL RATE and the
+// TICK INTERVAL ONLY — never of the channel count. The margin is
+// CATCH-UP TICKS: budget = rate * interval * CatchUpTicks, so a tick
+// that slipped is repaid by the next ticks pulling ahead of arrival.
+// =====================================================================
+
+using System;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>The live stream tick's pull budget (the drain law).</summary>
+    public static class StreamDrain
+    {
+        /// <summary>The floor: a slow channel still drains decisively
+        /// (and the tick's fixed costs are amortized over real work).</summary>
+        public const int MinPointsPerTick = 1000;
+
+        /// <summary>The ceiling: after a long stall ONE tick may pull hard
+        /// to repay the backlog, but not unboundedly (the pipeline is
+        /// linear in the pull; a giant single pull would freeze the UI it
+        /// is trying to save).</summary>
+        public const int MaxPointsPerTick = 200000;
+
+        /// <summary>How many ticks of arrival one pull may carry — the
+        /// headroom that repays a slipped tick. 3.0 = a tick can miss
+        /// twice and still catch up (each subsequent tick repays one
+        /// missed tick while staying current).</summary>
+        public const double CatchUpTicks = 3.0;
+
+        /// <summary>The per-tick pull budget for a channel sampling at
+        /// sampleRateHz on a tick firing every tickIntervalMs. Independent
+        /// of the channel count BY LAW (see the class header); the drain
+        /// capacity PointsPerTick/(tickIntervalMs/1000) stays at
+        /// CatchUpTicks multiples of the arrival rate wherever the clamps
+        /// allow it.</summary>
+        public static int PointsPerTick(double sampleRateHz, double tickIntervalMs)
+        {
+            if (!(sampleRateHz > 0))
+            {
+                throw new ArgumentOutOfRangeException("sampleRateHz",
+                    "Sample rate must be > 0.");
+            }
+            if (!(tickIntervalMs > 0))
+            {
+                throw new ArgumentOutOfRangeException("tickIntervalMs",
+                    "Tick interval must be > 0.");
+            }
+            double perTick = sampleRateHz * (tickIntervalMs / 1000.0) * CatchUpTicks;
+            int budget = (int)Math.Ceiling(perTick);
+            if (budget < MinPointsPerTick) budget = MinPointsPerTick;
+            if (budget > MaxPointsPerTick) budget = MaxPointsPerTick;
+            return budget;
+        }
+
+        /// <summary>The drain capacity this budget yields, in samples per
+        /// second (budget / interval) — the number the law compares against
+        /// the arrival rate.</summary>
+        public static double DrainCapacityHz(int pointsPerTick, double tickIntervalMs)
+        {
+            if (pointsPerTick < 0)
+            {
+                throw new ArgumentOutOfRangeException("pointsPerTick");
+            }
+            if (!(tickIntervalMs > 0))
+            {
+                throw new ArgumentOutOfRangeException("tickIntervalMs",
+                    "Tick interval must be > 0.");
+            }
+            return pointsPerTick / (tickIntervalMs / 1000.0);
+        }
+    }
+}

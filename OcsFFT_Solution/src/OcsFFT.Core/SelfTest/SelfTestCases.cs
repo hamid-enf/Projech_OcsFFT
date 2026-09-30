@@ -1475,6 +1475,41 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(acqTailN == 16 && acqTail[15] == acqStream[2499] && acqTail[0] == acqStream[2484],
                 "the deep ring: the tail copy serves the stats window scan (the last 16, in order)");
 
+            // --- R251b: THE DRAIN LAW (ENF's board round: three channels
+            //     at 200 kHz made the render FPS see-saw and the traces
+            //     stutter — the pull budget was divided by the channel
+            //     count and the drain capacity collapsed onto the arrival
+            //     rate; one delayed tick built a backlog the cap could
+            //     never repay, the tap ring overflowed, the oldest samples
+            //     dropped and every later tick pulled the MAXIMUM — the
+            //     feedback loop). The law: the budget depends on the
+            //     ARRIVAL RATE and the TICK INTERVAL only — never the
+            //     channel count — and keeps CatchUpTicks of headroom.
+            int drain3ch = StreamDrain.PointsPerTick(200000.0, 33.0);
+            double drainCap3 = StreamDrain.DrainCapacityHz(drain3ch, 33.0);
+            SelfTest.Check(drain3ch == 19800 && drainCap3 == 600000.0,
+                "the drain law: 200 kHz on a 33 ms tick pulls 19800/tick = 600 kS/s of drain = exactly 3x the arrival (the R251 board case; the starved old law divided by the channel count and gave 6666/tick = 202 kS/s — one percent of headroom)");
+            SelfTest.Check(StreamDrain.PointsPerTick(100000.0, 33.0) == 9900
+                && StreamDrain.PointsPerTick(400000.0, 33.0) == 39600,
+                "the drain law: the budget is LINEAR in the rate (9900 / 19800 / 39600 at 100k / 200k / 400 kHz) — the channel-count divisor that starved the R251 round cannot exist: no such parameter is in the law");
+            SelfTest.Check(StreamDrain.PointsPerTick(100.0, 33.0) == StreamDrain.MinPointsPerTick
+                && StreamDrain.PointsPerTick(100000000.0, 33.0) == StreamDrain.MaxPointsPerTick,
+                "the drain law: the clamps hold (floor 1000 at 100 Hz, ceiling 200000 at 100 MHz)");
+            SelfTest.Check(StreamDrain.PointsPerTick(2000000.0, 33.0) == 198000
+                && StreamDrain.DrainCapacityHz(198000, 33.0) >= 3.0 * 2000000.0
+                && StreamDrain.PointsPerTick(2500000.0, 33.0) == 200000
+                && StreamDrain.DrainCapacityHz(200000, 33.0) >= 2.0 * 2500000.0,
+                "the drain law: the 2.0 MS/s ceiling keeps 3x headroom, and even the clamped 2.5 MS/s case keeps >= 2x (a stall is repaid in bounded pulls)");
+            int drainFast = StreamDrain.PointsPerTick(2000000.0, 8.0);
+            SelfTest.Check(drainFast == 48000
+                && StreamDrain.DrainCapacityHz(drainFast, 8.0) >= 3.0 * 2000000.0,
+                "the drain law: the Maximum tier's 8 ms tick at 2 MS/s drains 6 MS/s (48000/tick) — the fast tiers drain even faster");
+            bool drainThrew = false;
+            try { StreamDrain.PointsPerTick(0.0, 33.0); }
+            catch (ArgumentOutOfRangeException) { drainThrew = true; }
+            SelfTest.Check(drainThrew,
+                "the drain law: a non-positive rate is refused honestly");
+
             // --- R234 (the industrial-perf law, wave 2): the X-Y frame is
             //     built DIRECTLY from the rings (no window materialization)
             //     and is EXACTLY Build's equal on the same logical content;

@@ -1433,8 +1433,17 @@ namespace Enf.OcsFFT.App.Views
                 for (int ch = 0; ch < _envelopes.Length; ch++) _envelopes[ch].Reset();   // R235: a fresh envelope cycle
             }
             _readoutTickMs = 0;   // R232: the first live tick refreshes the readout immediately
-            _pointsPerTick = Math.Max(1000, Math.Min(100000,
-                _profile.ScopeMaxPointsPerRender / 10 / Math.Max(1, _enabledCount)));
+            // R251b (the drain law): the pull budget is RATE-AWARE and
+            // CHANNEL-COUNT-INDEPENDENT — the old law divided the render
+            // allowance by the enabled channels, and at three ENF channels
+            // the per-channel drain capacity collapsed onto the arrival
+            // rate (202 vs 200 kS/s — one percent of headroom): one
+            // delayed tick built a backlog the cap could never repay, the
+            // tap rings overflowed, the traces jumped and the render FPS
+            // see-sawed. The law now lives in Core (StreamDrain) with its
+            // own self-test: rate * interval * CatchUpTicks, clamped.
+            _pointsPerTick = StreamDrain.PointsPerTick(SelectedSampleRate(),
+                Math.Max(4.0, _profile.FrameIntervalMs));
             ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity);   // R66: full scrollback depth
             PrepareDisplayForRun();
             if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);

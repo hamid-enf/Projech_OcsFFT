@@ -3765,6 +3765,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.419 — 2026-09-30 — R251's board report: the frequencies EXACT, the FPS see-saw — and the DRAIN LAW (R251b)
+
+**ENF's R251 run:** the build compiled clean (first try), the app showed **all three channels with exact frequencies** (50/100 Hz + the 1 kHz PWM), and the honest bug report: with more than one channel enabled **the render FPS see-sawed** and the traces turned ugly — "بشدت روی این موضوع کار کن". The console read 2653/2: both failures were MY hand-computed hex strings (the TLV length/value transposed — the device's payloads `10 01 07` / `10 01 06` were RIGHT); expectations corrected and the check texts now spell the TLV shape.
+
+**The diagnosis (measured from the code, and it reproduces his exact symptom):** the live tick's pull budget was `_profile.ScopeMaxPointsPerRender / 10 / enabledCount` — a RENDER-allowance idea with a channel-count divisor. On the Balanced profile (33 ms tick): one channel pulled 20 000/tick = **606 kS/s of drain** against 200 kS/s arrival (3x headroom — smooth, the behaviour he knew); three channels pulled 6 666/tick = **202 kS/s against 200 kS/s — one percent of headroom.** Any delayed tick (a GC pause, a heavy frame) built a backlog the cap could never repay; the 256k tap rings filled in ~1.3 s; overflow dropped the OLDEST samples (the visible jumps) and every later tick pulled the MAXIMUM — the heaviest pipeline work — slowing the UI further: a feedback loop, hence FPS up-and-down rather than a flat sag. The divisor starved the DRAIN; the render cost it tried to bound is not in the pull at all (SciChart decimates to pixels — its per-frame work scales with the VISIBLE WINDOW).
+
+**The fix (R251b):** the DRAIN LAW — the budget is a function of the ARRIVAL RATE and the TICK INTERVAL only, never the channel count: `rate x interval x CatchUpTicks(3)`, clamped [1000, 200000]. It lives in Core as `Enf.OcsFFT.Core.Signals.StreamDrain` (the ScopeAcquisition pattern: the law in Core, the UI calls it) with `DrainCapacityHz` beside it, and **6 pinned self-test checks** (the R251 board case 19800/tick = exactly 600 kS/s; linearity in the rate — no channel-count parameter exists in the law; the clamps; the 2.0 MS/s ceiling keeps 3x; the clamped 2.5 MS/s case keeps ≥ 2x; the 8 ms Maximum-tier tick; the honest refusal). The scope's `StartRolling` now asks `StreamDrain.PointsPerTick(SelectedSampleRate(), Max(4, FrameIntervalMs))`. At his exact case the budget returns to 19 800/tick — the single-channel behaviour he knows is smooth, for every channel.
+
+**Known secondary (noted, not this round):** the per-pull allocations (`DeviceStreamSource.Generate`'s fresh array, the device border's per-datagram arrays) sum to ~15 MB/s at 3×200 kS/s — Gen0 churn that can still nick a frame now and then; with 3x drain headroom a pause is repaid within a tick, so it is jitter, not a loop. If row 3 of the card still shows occasional dips after the fix, the next lever is a reusable Generate buffer (an ISampleSource contract change — its own round, with the recorder/averager retention audit).
+
+**Battery:** static_checks 97/97 · struct_scan 284 balanced (the new Core file) · console expectation **2661/0** (2639 + 16 R251 + 6 R251b).
+
+**Next session should**
+1. ENF — card **R251-b** (rebuild, the suites, and the 30-second three-channel watch: steady FPS, "tick ms « budget 33 ms", 0 gaps/0 dropped at Stop, the subset row).
+2. On green: the 3-channel epoch is CLOSED end-to-end with stable rendering. The open ideas stand (level-2 sample sync, per-channel rates, the 10 MHz precision dial, records/P3).
+
+
 ## Session 3.418 — 2026-09-30 — R251: the C# 3-channel mapping — the app sees all three engines (same-name law, mask law, lockstep frames)
 
 **The round ENF opened with "خب شروع کن".** The wire needed nothing (card R250-a proved the chunks); everything was app-side:
