@@ -11616,11 +11616,19 @@ namespace Enf.OcsFFT.Core
             var sliceValues = new double[sliceTotal];
             for (int si = 0; si < sliceTotal; si++) sliceValues[si] = si;
             sliceDevice.Push(Frame(0, sliceValues));
+            // R251-d: the consumer's GATED loop — the law the interface
+            // documents. The first draft of this test probed with a
+            // full-slice ask and broke on a short return: the ask had
+            // already DRAINED the 100-sample tail and the break dropped
+            // it (buffered read 0 — the board battery caught the very
+            // same probe bug I had shipped in the app's loop). The gate
+            // asks only when a FULL slice is certain; the tail waits in
+            // the ring, untouched.
             int slicePulled = 0, sliceGuard = 0;
-            while (sliceGuard++ < 8)
+            while (sliceGuard++ < 8 && sliceTap.BufferedCount >= sliceBuf.Length)
             {
                 int got = sliceTap.GenerateInto(sliceBuf, sliceBuf.Length);
-                if (got < sliceBuf.Length) break;   // the tail waits — the tick's law
+                if (got != sliceBuf.Length) break;   // impossible under the gate
                 bool sliceOk = Near(sliceBuf[0], slicePulled)
                     && Near(sliceBuf[sliceBuf.Length - 1], slicePulled + sliceBuf.Length - 1);
                 if (!sliceOk) { slicePulled = -1; break; }
