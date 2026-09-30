@@ -3765,6 +3765,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.404 — 2026-09-30 — "2609/0 on ENF's machine — and phase 2 lands the same evening: EnfDevice, the board as a first-class acquisition device"
+
+**Phase 1 CLOSED GREEN:** ENF's console run `Passed: 2609 Failed: 0` — the ENF protocol section 19/19, licensing clean (the stale-test fix held). His "خب" was the go signal.
+
+**R248 phase 2 — `EnfDevice.cs` + `EnfDeviceSelfTest.cs` (OcsFFT.Transport):** the board as an `IAcquisitionDevice`, mirroring WireDevice's shape exactly (state machine, worker-thread DataAvailable, engineering-unit frames, honest gap accounting):
+- **The two planes, by law:** commands go out on an `ITransport` (serial, write-only — the DBG text on the device TX is ignored by the app); EVERYTHING comes back on an injectable `IEnfDatagramSource` — production `UdpDatagramSource` (0.0.0.0:listenPort, background thread, 4 MB SO_RCVBUF like the bench), tests `DirectDatagramSource` (threadpool pushes, like real arrivals).
+- **The bench's discipline, baked in:** Open sends the BLIND STOP first (a leftover session from a dead app must not poison this one) → PING (throws on a silent board — never hangs) → GET_INFO → capabilities (fw/model/CH1/V/1.6 MHz cap, streaming-only, no trigger). Configure sends SET_ACQ_CONFIG and verifies the echo by CHECKSUM AND VALUES (refuses on mismatch, stays Idle). Start captures the sid; Stop reconciles the finals (produced/sent/dropped). Close ALWAYS blind-stops, even from Idle. SendCommand = write-serial + wait-for-CTL_RESPONSE-on-UDP with cache-safe resend retries.
+- **The data path:** the datagram thread feeds `EnfStreamParser`; each data chunk of the live session becomes one volts frame (FirstSampleIndex in order, the SensorProfile applied after the volts law); consumed ranges are TRIMMED so a long session stays flat in memory; dseq gaps + garbage datagrams + the last STATS are surfaced as counters.
+- **The self-test = the C# benchsim:** a `FakeEnfBoard : ITransport` that decodes CTL frames (via the new `EnfProtocol.TryDecodeFrame`) and answers on the direct source — 20 checks: the builder-golden loop (StreamHeader+Chunk reproduce the twin's RESPDG byte-for-byte), the happy lifecycle (caps, the golden SET payload on the wire, Armed, sid, 3 frames in order with exact volts, the dseq gap counted, STATS, finals, the idle no-op, the closing blind STOP), the silent board (Open throws, stays Disconnected), the corrupted echo (Configure refuses, stays Idle). Plus three small EnfProtocol additions: TryDecodeFrame, Chunk/StreamHeader builders (the two length laws documented side by side), the GET_INFO tags.
+
+**Self-caught before shipping (the desk-check discipline again):** the `EnfSessionFinals = default(...)` typo (type name for field name) in Stop(); the golden datagram's sid 3 vs the fake's session sid 1 (the sid byte is rewritten in the test helper); the fake's response command recovered explicitly instead of from the last frame. All out-locals verified against the definite-assignment law; all goldens re-verified in Python (the RESPDG builder loop, the 5-TLV SET payload, the sid-rewritten datagram parse).
+
+**Next session should**
+1. ENF — the R248-2 card: pull → rebuild → `tests\run-tests.bat` → expect the ENF device section (20 checks) + `Failed: 0` (~2629).
+2. **R248 phase 3 — the scope wiring:** the device picker gains the ENF backend (`EnfDevice.CreateSerialUdp("COM5", 1000000, 50000, 3.3)`), the stream into the oscilloscope window; acceptance = the 50 Hz DAC tone live in the app with PA4→PA3 jumpered.
+3. Owed: MANUAL_TESTS rows 171-187.
+
 ## Session 3.403 — 2026-09-30 — "the C# suite's first compile found 3 real bugs — the goldens did exactly their job"
 
 **ENF ran the suite (console 2602/4, app 2606/3). Three FAILs in the new ENF section, every one real, every one mine — and the byte-exact golden caught the important one:**

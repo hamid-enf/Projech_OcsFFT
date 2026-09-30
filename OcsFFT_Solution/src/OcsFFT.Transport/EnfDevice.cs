@@ -1,0 +1,667 @@
+﻿// =====================================================================
+// ENF OcsFFT — Transport / EnfDevice.cs
+// ---------------------------------------------------------------------------
+// R248 (P1 UI, phase 2): the STM32H7 ENF board as an IAcquisitionDevice.
+//
+// THE TWO PLANES (HW_PROTOCOLS 1/2, mirrored from the bench):
+//   * COMMAND plane: serial (COM, 1 Mbaud), PC -> device ONLY. Commands
+//     are ENF-CTL frames (EnfProtocol.BuildFrame); the device never puts
+//     protocol bytes back on this wire (its DBG debug TEXT is ignored
+//     here — the plane law; ENF's terminal may read it, the app does not).
+//   * STREAM plane: UDP, device -> PC only. EVERYTHING arrives here:
+//     control responses (CTL_RESPONSE chunks), sample data, stats, EOS.
+//
+// So a command is: write the frame on serial, then wait for the matching
+// CTL_RESPONSE chunk on UDP (cmd|0x80 + seq) — with resend retries, safe
+// by the response-cache law (a re-received (CMD,SEQ) re-emits the same
+// answer without re-executing). The bench's discipline is baked in:
+//   * Open sends a BLIND STOP first (a leftover session from a dead app
+//     must not poison this one — cache-safe, capable when idle);
+//   * Close ALWAYS sends a blind STOP (the same law, the other edge);
+//   * Configure verifies the echo by CHECKSUM AND VALUES (the stale-
+//     cached-answer trap);
+//   * datagram gaps are COUNTED (dseq accounting), never silent.
+//
+// Data path: the datagram source's thread feeds EnfStreamParser; each
+// data chunk of the live session becomes one DeviceFrame per channel
+// (analog values ALREADY in volts — the interface contract), fired on
+// the source's worker thread in FirstSampleIndex order. Consumed sample
+// ranges are trimmed from the parser's buffers so a long session does
+// not grow without bound (the parser keeps its counters).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using Enf.OcsFFT.Core.Devices;
+
+namespace Enf.OcsFFT.Transport
+{
+    /// <summary>Where the stream plane comes from. Production: UDP. Tests:
+    /// a direct source the fake device pushes into.</summary>
+    public interface IEnfDatagramSource : IDisposable
+    {
+        void Start();
+        void Stop();
+        /// <summary>Fires on the source's own thread, one datagram at a
+        /// time, in arrival order.</summary>
+        event Action<byte[]> DatagramReceived;
+    }
+
+    /// <summary>The production stream plane: UDP 0.0.0.0:listenPort,
+    /// receive-only (there is no back-channel by law).</summary>
+    public sealed class UdpDatagramSource : IEnfDatagramSource
+    {
+        private readonly int _listenPort;
+        private UdpClient _client;
+        private Thread _thread;
+        private volatile bool _stopRequested;
+        private bool _started;
+
+        public event Action<byte[]> DatagramReceived;
+
+        public UdpDatagramSource(int listenPort)
+        {
+            _listenPort = listenPort;
+        }
+
+        public void Start()
+        {
+            if (_started) return;
+            _started = true;
+            _client = new UdpClient(new IPEndPoint(IPAddress.Any, _listenPort));
+            // the bench's buffer discipline: a 1 MS/s stream floods a small
+            // socket buffer during any UI hitch — 4 MB, like the bench.
+            _client.Client.ReceiveBufferSize = 4 * 1024 * 1024;
+            _stopRequested = false;
+            _thread = new Thread(ReceiveLoop);
+            _thread.IsBackground = true;
+            _thread.Name = "ENF stream plane (UDP " + _listenPort + ")";
+            _thread.Start();
+        }
+
+        public void Stop()
+        {
+            if (!_started) return;
+            _stopRequested = true;
+            UdpClient client = _client;
+            if (client != null)
+            {
+                try { client.Close(); } catch (Exception) { }
+            }
+            Thread thread = _thread;
+            if (thread != null && thread.IsAlive)
+            {
+                thread.Join(500);
+            }
+            _started = false;
+        }
+
+        public void Dispose() { Stop(); }
+
+        private void ReceiveLoop()
+        {
+            IPEndPoint any = new IPEndPoint(IPAddress.Any, 0);
+            while (!_stopRequested)
+            {
+                byte[] dgram;
+                try
+                {
+                    dgram = _client.Receive(ref any);
+                }
+                catch (SocketException)
+                {
+                    break;      // closed under us (Stop) — the clean exit
+                }
+                catch (ObjectDisposedException)
+                {
+                    break;
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+                Action<byte[]> handler = DatagramReceived;
+                if (handler != null && dgram != null && dgram.Length > 0)
+                {
+                    try { handler(dgram); }
+                    catch (Exception) { }   // a bad consumer never kills the pump
+                }
+            }
+        }
+    }
+
+    /// <summary>Tuning knobs (the bench's proven defaults).</summary>
+    public sealed class EnfDeviceOptions
+    {
+        /// <summary>The board's VREF+/VDDA. The volts law:
+        /// (raw + 32768) / 65535 * Vref.</summary>
+        public double VrefVolts = EnfVolts.DefaultVref;
+        /// <summary>Per-try response wait (ms). The device answers in
+        /// milliseconds; a flood can delay the scan.</summary>
+        public int CommandTimeoutMs = 500;
+        /// <summary>STOP gets more patience (the device may be draining its
+        /// send backlog — the bench uses tries=5).</summary>
+        public int StopRetries = 5;
+        /// <summary>The P1 engine ceiling (ENF_ADC_RATE_MAX — the START gate
+        /// enforces it on the device; the caps mirror it).</summary>
+        public const double RateCeilingHz = 1600000.0;
+    }
+
+    /// <summary>The finals a STOP response carries (produced/sent/dropped).</summary>
+    public struct EnfSessionFinals
+    {
+        public uint Produced, Sent, Dropped;
+        public bool Valid;
+    }
+
+    public sealed class EnfDevice : IAcquisitionDevice
+    {
+        private readonly ITransport _command;
+        private readonly IEnfDatagramSource _stream;
+        private readonly EnfDeviceOptions _options;
+        private readonly object _gate = new object();
+        private readonly object _respGate = new object();
+        private readonly List<EnfCtlResponse> _pending = new List<EnfCtlResponse>();
+        private readonly EnfStreamParser _parser = new EnfStreamParser();
+
+        private DeviceCapabilities _caps;
+        private DeviceState _state = DeviceState.Disconnected;
+        private AcquisitionRequest _request;
+        private EnfAcqConfig _config;
+        private byte _seq = 0x21;             // distinct seqs, cache-law safety
+        private byte _sid;                    // 0 = none
+        private long _sessionEmitted;         // samples handed to the app this session
+        private bool _errorFired;
+        private bool _streamSubscribed;
+
+        public EnfDevice(ITransport commandPlane, IEnfDatagramSource streamPlane,
+                         EnfDeviceOptions options)
+        {
+            if (commandPlane == null) throw new ArgumentNullException("commandPlane");
+            if (streamPlane == null) throw new ArgumentNullException("streamPlane");
+            _command = commandPlane;
+            _stream = streamPlane;
+            _options = options ?? new EnfDeviceOptions();
+        }
+
+        /// <summary>The production wiring: a COM port at `baud` for commands,
+        /// UDP :listenPort for everything back. One call, the whole device.</summary>
+        public static EnfDevice CreateSerialUdp(string portName, int baud,
+                                                int listenPort, double vrefVolts)
+        {
+            var settings = new Core.SerialSettings
+            {
+                Port = portName,
+                BaudRate = baud,
+                ReadTimeoutMs = 50,
+                WriteTimeoutMs = 2000
+            };
+            return new EnfDevice(new SerialPortTransport(settings),
+                new UdpDatagramSource(listenPort),
+                new EnfDeviceOptions { VrefVolts = vrefVolts });
+        }
+
+        public DeviceCapabilities Capabilities
+        {
+            get { return _caps; }
+        }
+
+        public DeviceState State
+        {
+            get { lock (_gate) { return _state; } }
+        }
+
+        // ---- honesty accounting (read after Stop; parser counters) --------
+        public int DseqGaps { get { lock (_gate) { return _parser.DseqGaps; } } }
+        public int GarbageDatagrams { get { lock (_gate) { return _parser.Garbage; } } }
+        public long SamplesEmitted { get { lock (_gate) { return _sessionEmitted; } } }
+        public EnfStats LastStats { get { lock (_gate) { return LastStatsValue; } } }
+        private EnfStats LastStatsValue;
+
+        /// <summary>The finals of the last stopped session.</summary>
+        public EnfSessionFinals LastFinals;
+
+        public event EventHandler<DeviceDataEventArgs> DataAvailable;
+        public event EventHandler<DeviceErrorEventArgs> Error;
+
+        /// <summary>Never raised — a live ENF session has no completion event
+        /// the app consumes (EOS is reconciled inside Stop).</summary>
+        public event EventHandler Completed { add { } remove { } }
+
+        // ------------------------------------------------------------------
+        // Lifecycle
+        // ------------------------------------------------------------------
+
+        public void Open()
+        {
+            lock (_gate)
+            {
+                if (_state != DeviceState.Disconnected)
+                {
+                    throw new InvalidOperationException("Open: the device is already open ("
+                        + _state + ").");
+                }
+            }
+            _command.Open();
+            if (!_streamSubscribed)
+            {
+                _stream.DatagramReceived += OnDatagram;
+                _streamSubscribed = true;
+            }
+            _stream.Start();
+            try
+            {
+                // The bench's opening law: idle any leftover session FIRST
+                // (a dead app may have left one streaming; the blind STOP is
+                // capable and cache-safe — its answer, or none, is fine).
+                try
+                {
+                    SendCommand(EnfProtocol.CmdStop, null, 150, 1);
+                }
+                catch (TimeoutException)
+                {
+                    // idle device answered nothing after the first try — fine
+                }
+
+                EnfCtlResponse ping = SendCommand(EnfProtocol.CmdPing, null,
+                    _options.CommandTimeoutMs, 2);
+                RequireOk(ping, "PING");
+                string fw = DecodeString(ping.Body, 4);
+
+                EnfCtlResponse info = SendCommand(EnfProtocol.CmdGetInfo, null,
+                    _options.CommandTimeoutMs, 2);
+                RequireOk(info, "GET_INFO");
+                _caps = BuildCapabilities(info.Body, fw);
+            }
+            catch (Exception)
+            {
+                _stream.Stop();
+                try { _command.Close(); } catch (Exception) { }
+                throw;
+            }
+            lock (_gate) { _state = DeviceState.Idle; }
+        }
+
+        public void Configure(AcquisitionRequest request)
+        {
+            if (request == null) throw new ArgumentNullException("request");
+            lock (_gate)
+            {
+                if (_state == DeviceState.Disconnected)
+                {
+                    throw new InvalidOperationException("Configure: open the device first.");
+                }
+                if (_state == DeviceState.Streaming)
+                {
+                    throw new InvalidOperationException(
+                        "Configure: stop the running acquisition first.");
+                }
+            }
+            string problem = request.Validate(_caps);
+            if (problem != null) throw new ArgumentException(problem);
+
+            // P1 single-channel law: the ENF engine START gate enforces the
+            // channels mask 0x01 — the request must select CH1 (the only
+            // channel the caps offer) and nothing else.
+            if (request.Channels.Count != 1 || request.Channels[0].ChannelId != "CH1")
+            {
+                throw new ArgumentException(
+                    "The P1 ENF engine acquires exactly one channel: request CH1.");
+            }
+
+            var config = new EnfAcqConfig
+            {
+                ChannelsMask = 0x01,
+                ResolutionBits = 16,
+                RateHz = (uint)Math.Round(request.SampleRateHz),
+                Mode = 0,
+                Transfer = 0,
+                K = 1
+            };
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetAcqConfig,
+                config.BuildSetPayload(), _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_ACQ_CONFIG");
+            EnfAcqConfig echoed;
+            string echoError;
+            if (!EnfAcqConfig.TryVerifyConfigEcho(response.Body, out echoed, out echoError)
+                || echoed.ChannelsMask != config.ChannelsMask
+                || echoed.RateHz != config.RateHz
+                || echoed.ResolutionBits != config.ResolutionBits
+                || echoed.Transfer != config.Transfer)
+            {
+                throw new InvalidOperationException(
+                    "SET_ACQ_CONFIG echo mismatch (" +
+                    (echoError ?? "values differ from the request") +
+                    ") — a stale cached answer is suspected; re-Configure.");
+            }
+            lock (_gate)
+            {
+                _config = config;
+                _request = request;
+                _state = DeviceState.Armed;
+            }
+        }
+
+        public void Start()
+        {
+            lock (_gate)
+            {
+                if (_state != DeviceState.Armed)
+                {
+                    throw new InvalidOperationException(
+                        "Start: configure a request first (state " + _state + ").");
+                }
+            }
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdStart, null,
+                _options.CommandTimeoutMs, 2);
+            RequireOk(response, "START");
+            if (response.Body.Length < 1)
+            {
+                throw new InvalidOperationException("START response carried no sid.");
+            }
+            lock (_gate)
+            {
+                _sid = response.Body[0];
+                if (_sid == 0)
+                {
+                    throw new InvalidOperationException("START returned sid 0.");
+                }
+                _sessionEmitted = 0;
+                _parser.Reset();
+                lock (_respGate) { _pending.Clear(); }
+                _state = DeviceState.Streaming;
+            }
+        }
+
+        public void Stop()
+        {
+            lock (_gate)
+            {
+                if (_state != DeviceState.Streaming) return;    // documented no-op
+            }
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdStop, null,
+                _options.CommandTimeoutMs, _options.StopRetries);
+            LastFinals = default(EnfSessionFinals);
+            if (response != null && response.Status == EnfProtocol.StOk
+                && response.Body.Length >= 12)
+            {
+                LastFinals.Produced = ReadU32(response.Body, 0);
+                LastFinals.Sent = ReadU32(response.Body, 4);
+                LastFinals.Dropped = ReadU32(response.Body, 8);
+                LastFinals.Valid = true;
+            }
+            lock (_gate)
+            {
+                _sid = 0;
+                if (_state == DeviceState.Streaming) _state = DeviceState.Idle;
+            }
+        }
+
+        public void Close()
+        {
+            // The closing law: ALWAYS blind-STOP (a leftover session must not
+            // outlive the app — cache-safe, capable, best-effort).
+            try
+            {
+                SendCommand(EnfProtocol.CmdStop, null, 150, 1);
+            }
+            catch (Exception)
+            {
+                // a dead link at close is not worth masking the state over
+            }
+            _stream.Stop();
+            lock (_gate)
+            {
+                _request = null;
+                _config = null;
+                _sid = 0;
+                if (_state != DeviceState.Faulted) _state = DeviceState.Disconnected;
+            }
+            try { _command.Close(); } catch (Exception) { }
+        }
+
+        public void Dispose() { Close(); }
+
+        // ------------------------------------------------------------------
+        // The stream plane
+        // ------------------------------------------------------------------
+
+        private void OnDatagram(byte[] dgram)
+        {
+            List<PendingFrame> frames = null;
+            List<EnfCtlResponse> responses = null;
+            EnfStats stats = null;
+            lock (_gate)
+            {
+                int before = CountLiveSamples();
+                _parser.Feed(dgram);
+                if (_parser.CtlResponses.Count > 0)
+                {
+                    responses = new List<EnfCtlResponse>(_parser.CtlResponses);
+                    _parser.CtlResponses.Clear();
+                }
+                if (_parser.Stats.Count > 0)
+                {
+                    stats = _parser.Stats[_parser.Stats.Count - 1];
+                    _parser.Stats.Clear();
+                    LastStatsValue = stats;
+                }
+                if (_state == DeviceState.Streaming && _sid != 0)
+                {
+                    List<short> live;
+                    if (_parser.Samples.TryGetValue(_sid, out live)
+                        && live.Count > before)
+                    {
+                        int count = live.Count - before;
+                        var raw = new short[count];
+                        live.CopyTo(before, raw, 0, count);
+                        live.RemoveRange(0, live.Count);   // trim: flat memory
+                        frames = new List<PendingFrame>
+                        {
+                            new PendingFrame { FirstSampleIndex = _sessionEmitted, Raw = raw }
+                        };
+                        _sessionEmitted += count;
+                    }
+                }
+                else if (before > 0)
+                {
+                    List<short> live;
+                    if (_parser.Samples.TryGetValue(_sid, out live))
+                    {
+                        live.RemoveRange(0, live.Count);
+                    }
+                }
+            }
+            if (responses != null)
+            {
+                lock (_respGate)
+                {
+                    _pending.AddRange(responses);
+                    Monitor.PulseAll(_respGate);
+                }
+            }
+            if (frames != null)
+            {
+                foreach (PendingFrame frame in frames)
+                {
+                    EmitFrame(frame);
+                }
+            }
+        }
+
+        private void EmitFrame(PendingFrame pending)
+        {
+            AcquisitionRequest request = _request;
+            if (request == null) return;
+            double[] analog = new double[pending.Raw.Length];
+            SensorProfile profile = _caps.Channels[0].Profile;
+            for (int i = 0; i < pending.Raw.Length; i++)
+            {
+                double volts = EnfVolts.ToVolts(pending.Raw[i], _options.VrefVolts);
+                analog[i] = profile != null ? profile.ToEngineering(volts) : volts;
+            }
+            var data = new DeviceChannelData
+            {
+                ChannelId = _caps.Channels[0].Id,
+                Unit = profile != null ? profile.Unit : "V",
+                Analog = analog
+            };
+            var deviceFrame = new DeviceFrame
+            {
+                FirstSampleIndex = pending.FirstSampleIndex,
+                SampleRateHz = request.SampleRateHz,
+                Channels = { data }
+            };
+            EventHandler<DeviceDataEventArgs> handler = DataAvailable;
+            if (handler != null)
+            {
+                try { handler(this, new DeviceDataEventArgs(deviceFrame)); }
+                catch (Exception ex) { FireError("DataAvailable consumer failed: " + ex.Message, ex); }
+            }
+        }
+
+        private int CountLiveSamples()
+        {
+            if (_sid == 0) return 0;
+            List<short> live;
+            if (_parser.Samples.TryGetValue(_sid, out live)) return live.Count;
+            return 0;
+        }
+
+        // ------------------------------------------------------------------
+        // The command plane
+        // ------------------------------------------------------------------
+
+        private EnfCtlResponse SendCommand(byte cmd, byte[] payload, int timeoutMs,
+                                           int tries)
+        {
+            byte seq = _seq++;
+            byte[] frame = EnfProtocol.BuildFrame(cmd, seq, payload);
+            for (int attempt = 0; attempt < tries; attempt++)
+            {
+                _command.Write(frame, 0, frame.Length);
+                long deadlineTicks = DateTime.UtcNow.Ticks + timeoutMs * TimeSpan.TicksPerMillisecond;
+                lock (_respGate)
+                {
+                    while (true)
+                    {
+                        for (int i = 0; i < _pending.Count; i++)
+                        {
+                            if (_pending[i].Cmd == (byte)(cmd | 0x80)
+                                && _pending[i].Seq == seq)
+                            {
+                                EnfCtlResponse match = _pending[i];
+                                _pending.RemoveAt(i);
+                                return match;
+                            }
+                        }
+                        long remaining = deadlineTicks - DateTime.UtcNow.Ticks;
+                        if (remaining <= 0) break;
+                        Monitor.Wait(_respGate, new TimeSpan(remaining));
+                    }
+                }
+            }
+            throw new TimeoutException("ENF command 0x" + cmd.ToString("X2",
+                System.Globalization.CultureInfo.InvariantCulture)
+                + " (seq " + seq + "): no response on UDP after " + tries + " tries.");
+        }
+
+        private void RequireOk(EnfCtlResponse response, string what)
+        {
+            if (response == null || response.Status != EnfProtocol.StOk)
+            {
+                byte status = response != null ? response.Status : (byte)0xFF;
+                throw new InvalidOperationException(what + " refused: status 0x"
+                    + status.ToString("X2", System.Globalization.CultureInfo.InvariantCulture)
+                    + " (" + StatusText(status) + ").");
+            }
+        }
+
+        private static string StatusText(byte status)
+        {
+            switch (status)
+            {
+                case EnfProtocol.StOk: return "OK";
+                case EnfProtocol.StBadCmd: return "bad command";
+                case EnfProtocol.StBadLen: return "bad length";
+                case EnfProtocol.StParam: return "bad parameter";
+                case EnfProtocol.StOrder: return "wrong order (config first?)";
+                case EnfProtocol.StBusy: return "busy (streaming?)";
+                case EnfProtocol.StOverrun: return "overrun";
+                default: return "unknown";
+            }
+        }
+
+        private static DeviceCapabilities BuildCapabilities(byte[] infoBody, string fw)
+        {
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            if (!EnfProtocol.TryParseTlvs(infoBody, 0, infoBody.Length, out tlvs))
+            {
+                throw new InvalidOperationException("GET_INFO body is not a TLV span.");
+            }
+            string board = "ENF board";
+            byte[] v;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagBoardId, out v) && v.Length > 0)
+            {
+                board = DecodeString(v, 0);
+            }
+            long sdram = 0;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagSdramBytes, out v) && v.Length >= 4)
+            {
+                sdram = ReadU32(v, 0);
+            }
+            var caps = new DeviceCapabilities
+            {
+                DeviceId = board,
+                Model = "STM32H743 ENF (ADC1/PA3, TIM6-paced DMA engine)",
+                Firmware = fw,
+                IsReplayOnly = false,
+                MaxSampleRateHz = EnfDeviceOptions.RateCeilingHz,
+                MemorySamples = 0,           // P1 is streaming-only (records = P3)
+                SupportsTrigger = false      // triggering arrives in P3
+            };
+            caps.Channels.Add(new DeviceChannel
+            {
+                Id = "CH1",
+                Name = "PA3 (ADC1_INP15)",
+                MinRateHz = 1.0,
+                MaxRateHz = EnfDeviceOptions.RateCeilingHz,
+                Profile = SensorProfile.Volts()
+            });
+            return caps;
+        }
+
+        private static string DecodeString(byte[] data, int offset)
+        {
+            if (data == null || offset < 0 || offset >= data.Length) return "";
+            int len = data.Length - offset;
+            return System.Text.Encoding.ASCII.GetString(data, offset, len).TrimEnd('\0');
+        }
+
+        private static uint ReadU32(byte[] d, int o)
+        {
+            return (uint)(d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24));
+        }
+
+        private void FireError(string message, Exception ex)
+        {
+            lock (_gate)
+            {
+                if (_errorFired) return;
+                _errorFired = true;
+                _state = DeviceState.Faulted;
+            }
+            EventHandler<DeviceErrorEventArgs> handler = Error;
+            if (handler != null) handler(this, new DeviceErrorEventArgs(message, ex));
+        }
+
+        private struct PendingFrame
+        {
+            public long FirstSampleIndex;
+            public short[] Raw;
+        }
+    }
+}

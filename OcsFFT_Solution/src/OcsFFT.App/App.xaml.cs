@@ -90,6 +90,11 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTest.RegisterExternal(
                 "Transport/ENF protocol (R248)", "Platform & system",
                 Enf.OcsFFT.Transport.EnfProtocolSelfTest.Run);
+            // R248 phase 2: the ENF device backend (IAcquisitionDevice over
+            // serial commands + the UDP stream plane) against the fake board.
+            Enf.OcsFFT.Core.SelfTest.RegisterExternal(
+                "Transport/ENF device (R248)", "Platform & system",
+                Enf.OcsFFT.Transport.EnfDeviceSelfTest.Run);
             Log.Info("OcsFFT starting. " + LicenseManager.Describe());
 
             // SciChart runtime licence (Phase 2+): must be applied before the

@@ -66,6 +66,13 @@ namespace Enf.OcsFFT.Transport
         public const int FmtI16 = 0;
         public const int FmtI8 = 1;
 
+        // ---- GET_INFO descriptor TLV tags ----------------------------------
+        public const byte TagBoardId = 0x01;
+        public const byte TagFwVersion = 0x02;
+        public const byte TagAdcCount = 0x03;
+        public const byte TagHwCaps = 0x04;
+        public const byte TagSdramBytes = 0x05;
+
         // ---- config TLV tags (the value set the C# side sends/verifies) ---
         public const byte TagChannels = 0x10;
         public const byte TagResolution = 0x11;
@@ -122,6 +129,80 @@ namespace Enf.OcsFFT.Transport
             frame[p++] = (byte)(crc & 0xFF);
             frame[p++] = (byte)((crc >> 8) & 0xFF);
             return frame;
+        }
+
+        /// <summary>Decode one complete ENF-CTL frame (sync, VER, CRC).
+        /// The device never sends CTL frames back — this exists for the
+        /// test fakes and any future peer that speaks the command plane.</summary>
+        public static bool TryDecodeFrame(byte[] frame, out byte cmd, out byte seq,
+                                          out byte[] payload)
+        {
+            cmd = 0; seq = 0; payload = null;
+            if (frame == null || frame.Length < 10) return false;
+            if (frame[0] != 0x45 || frame[1] != 0x4E || frame[2] != 0x46) return false;
+            if (frame[3] != ProtoVer) return false;
+            cmd = frame[4];
+            seq = frame[5];
+            int len = frame[6] | (frame[7] << 8);
+            if (len > MaxPayload || 10 + len != frame.Length) return false;
+            ushort crc = (ushort)(frame[8 + len] | (frame[9 + len] << 8));
+            if (crc != Crc16(frame, 3, 5 + len)) return false;
+            payload = new byte[len];
+            Buffer.BlockCopy(frame, 8, payload, 0, len);
+            return true;
+        }
+
+        // ---- the stream-plane builders (device -> PC) ----------------------
+        // NOTE the two length laws: a STREAM chunk header is [id][len u16]
+        // (these builders); a config TLV header is [tag][len u8] (above).
+
+        /// <summary>The ENF-STREAM datagram header. flags bit0 adds the u64
+        /// timestamp (callers append it themselves — data datagrams carry
+        /// it, response datagrams do not).</summary>
+        public static byte[] StreamHeader(byte sid, ushort flags, uint dseq)
+        {
+            byte[] header = new byte[12];
+            header[0] = 0x45; header[1] = 0x4E; header[2] = 0x46; header[3] = 0x53;
+            header[4] = ProtoVer;
+            header[5] = sid;
+            header[6] = (byte)(flags & 0xFF);
+            header[7] = (byte)((flags >> 8) & 0xFF);
+            header[8] = (byte)(dseq & 0xFF);
+            header[9] = (byte)((dseq >> 8) & 0xFF);
+            header[10] = (byte)((dseq >> 16) & 0xFF);
+            header[11] = (byte)((dseq >> 24) & 0xFF);
+            return header;
+        }
+
+        /// <summary>One stream chunk: [id][len u16 = DATA BYTE length][data].</summary>
+        public static byte[] Chunk(byte id, byte[] data)
+        {
+            if (data == null) data = new byte[0];
+            if (data.Length > 65535)
+            {
+                throw new ArgumentException("Chunk data over 65535 bytes.");
+            }
+            byte[] chunk = new byte[3 + data.Length];
+            chunk[0] = id;
+            chunk[1] = (byte)(data.Length & 0xFF);
+            chunk[2] = (byte)((data.Length >> 8) & 0xFF);
+            Buffer.BlockCopy(data, 0, chunk, 3, data.Length);
+            return chunk;
+        }
+
+        /// <summary>A CTL_RESPONSE chunk body: [respCmd][seq][status][body].</summary>
+        public static byte[] CtlResponseChunk(byte respCmd, byte seq, byte status,
+                                              byte[] body)
+        {
+            byte[] data = new byte[3 + (body == null ? 0 : body.Length)];
+            data[0] = respCmd;
+            data[1] = seq;
+            data[2] = status;
+            if (body != null && body.Length > 0)
+            {
+                Buffer.BlockCopy(body, 0, data, 3, body.Length);
+            }
+            return Chunk(ChCtlResponse, data);
         }
 
         // ---- TLV (the config language) ------------------------------------

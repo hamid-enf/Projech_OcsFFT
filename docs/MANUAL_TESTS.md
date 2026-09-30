@@ -13,7 +13,18 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R248-1 (P1 IS CLOSED ON THE BOARD — the ENF protocol joins the C# suite; run the count) — the bench style
+## Current card — R248-2 (PHASE 2: the ENF device backend — 20 checks against the fake board) — the bench style
+
+Phase 1 landed green on ENF's machine (console 2609/0 — the ENF protocol section 19/19, licensing clean). Phase 2 is in the repo: `EnfDevice.cs` — the board as an `IAcquisitionDevice`: the serial command plane (blind STOP at Open, PING/GET_INFO/SET/START/STOP with cache-safe retries), the UDP stream plane (an injectable datagram source; production = `UdpDatagramSource` on :50000 with the bench's 4 MB buffer), capabilities from GET_INFO, the config-echo law, volts frames in FirstSampleIndex order, dseq-gap accounting, the closing blind-STOP law. `EnfDeviceSelfTest.cs` runs the whole lifecycle against a scripted FAKE board (the C# benchsim): 20 checks.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | `git pull` → rebuild → `tests\run-tests.bat` | the new section **"Transport/ENF device (R248)"** with 20 checks, all PASS; final line `Passed: <2609+20=2629-ish>   Failed: 0` — reply with the count line |
+| 2 | (optional preview of phase 3) nothing to do on hardware yet — the scope wiring is the next round | — |
+
+If every row matches, reply "card R248-2 OK" + the count line.
+
+## Previous card — R248-1 (P1 CLOSED — the ENF protocol in the C# suite) — CLOSED GREEN: console 2609/0 after the TLV-law/volts/stale-licensing fixes
 
 The `-p1e` round closed the loopback: **PA4→PA3 measured 50.4 Hz (Vpp 2.832 V), PA5→PA3 measured 99.8 Hz (Vpp 2.833 V)**, means at mid-scale, 0 dseq gaps, produced = sent both runs, the DBG line healthy (DOR live, cursors walking, TIM7 counting, no underrun). The full chain — DAC register level → wire → ADC → DMA ring → UDP → parse → frequency/amplitude/shape — is PROVEN. **P1 firmware is CLOSED.** R248 phase 1 is in the repo: `EnfProtocol.cs` (the ENF v1.1 wire protocol as a C# twin of the Python mirror) + `EnfProtocolSelfTest.cs` (**19 golden checks**: CRC, the doc's byte-exact frames, the stream parser, dseq gaps, CTL/STATS/EOS chunks, the config-echo law incl. ck 0x6773, the volts rail law) — registered into BOTH the console suite and the app self-test.
 

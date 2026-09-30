@@ -37,6 +37,9 @@ namespace Enf.OcsFFT.Core.Tests
             Enf.OcsFFT.Core.SelfTest.RegisterExternal(
                 "Transport/ENF protocol (R248)", "Platform & system",
                 EnfProtocolSelfTest.Run);
+            Enf.OcsFFT.Core.SelfTest.RegisterExternal(
+                "Transport/ENF device (R248)", "Platform & system",
+                EnfDeviceSelfTest.Run);
 
             SelfTestResult core = SelfTest.RunAll(Console.Write);
 

@@ -1,0 +1,432 @@
+﻿// =====================================================================
+// ENF OcsFFT — Transport / EnfDeviceSelfTest.cs
+// ---------------------------------------------------------------------------
+// R248 (P1 UI, phase 2): the ENF device backend, end-to-end against a
+// scripted FAKE board — the C# sibling of the Python benchsim. The fake
+// is an ITransport that decodes ENF-CTL frames (EnfProtocol.TryDecodeFrame)
+// and answers on a direct datagram source, exactly the way the real board
+// does: commands in on serial, EVERYTHING back on UDP — including the
+// control responses. The scenario scripts mirror the proven board rounds:
+//
+//   * Open: blind STOP (a leftover session) -> PING -> GET_INFO -> caps
+//   * Configure: the SET frame's PAYLOAD must be the golden bytes; the
+//     echo is verified by checksum AND values; a corrupted echo refuses
+//   * Start/Stop: sid capture, finals reconciliation, the idle no-op
+//   * Data: golden ramp datagrams -> volts frames in index order; a dseq
+//     gap is counted; STATS is surfaced
+//   * Close: the blind STOP always goes out, even from Idle
+//   * Unreachable: a silent board makes Open throw (never hang)
+//
+// Registered via SelfTest.RegisterExternal (Core never references
+// Transport; the runners compose).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using System.Threading;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Devices;
+
+namespace Enf.OcsFFT.Transport
+{
+    public static class EnfDeviceSelfTest
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Transport/ENF device (R248)");
+
+            // ---- the builders reproduce the golden response datagram -------
+            // StreamHeader(sid 0, flags 0, dseq 0) + CTL_RESPONSE chunk must
+            // equal the twin's RESPDG golden byte-for-byte.
+            byte[] respDg = Concat(EnfProtocol.StreamHeader(0, 0, 0),
+                EnfProtocol.CtlResponseChunk((byte)(EnfProtocol.CmdPing | 0x80), 0x07,
+                    EnfProtocol.StOk,
+                    Concat(U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e"))));
+            SelfTest.Check(Hex(respDg) ==
+                "454E46530100000000000000FD170081070040E20100656E662D687720302E312E302D703165",
+                "builders: header+chunk reproduce the golden response datagram",
+                Hex(respDg));
+
+            // ---- the happy-path scenario --------------------------------------
+            var fake = new FakeEnfBoard();
+            using (EnfDevice device = new EnfDevice(fake, fake.Source, null))
+            {
+                device.Open();
+                SelfTest.Check(device.State == DeviceState.Idle, "open -> Idle");
+                SelfTest.Check(device.Capabilities != null
+                    && device.Capabilities.Firmware == "enf-hw 0.1.0-p1e"
+                    && device.Capabilities.Model.Contains("STM32H743")
+                    && device.Capabilities.Channels.Count == 1
+                    && device.Capabilities.Channels[0].Id == "CH1"
+                    && device.Capabilities.Channels[0].Profile.Unit == "V"
+                    && device.Capabilities.MaxSampleRateHz == 1600000.0,
+                    "capabilities from GET_INFO (fw, model, CH1/V, 1.6 MHz cap)");
+                SelfTest.Check(fake.CommandCount(EnfProtocol.CmdStop) >= 1,
+                    "open sent the blind STOP first (the leftover-session law)");
+
+                var request = new AcquisitionRequest();
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                request.SampleRateHz = 1000000;
+                device.Configure(request);
+                SelfTest.Check(device.State == DeviceState.Armed, "configure -> Armed");
+                byte[] setPayload;
+                byte seq;
+                SelfTest.Check(fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out setPayload, out seq)
+                    && Hex(setPayload) == "100101110110120440420F00130100140100",
+                    "configure sent the golden SET_ACQ_CONFIG payload", 
+                    setPayload == null ? "no SET seen" : Hex(setPayload));
+
+                var frames = new List<DeviceFrame>();
+                device.DataAvailable += delegate(object s, DeviceDataEventArgs e)
+                {
+                    lock (frames) frames.Add(e.Frame);
+                };
+
+                device.Start();
+                SelfTest.Check(device.State == DeviceState.Streaming, "start -> Streaming");
+
+                // two golden ramp datagrams (dseq 0, 1) + one gap (dseq 3)
+                fake.PushData(DatagramWithDseq(0));
+                fake.PushData(DatagramWithDseq(1));
+                fake.PushStats();
+                fake.PushData(DatagramWithDseq(3));
+                WaitFor(frames, 3, 5000);
+
+                SelfTest.Check(frames.Count == 3, "three frames arrived",
+                    frames.Count.ToString(CultureInfo.InvariantCulture));
+                if (frames.Count == 3)
+                {
+                    SelfTest.Check(frames[0].FirstSampleIndex == 0
+                        && frames[1].FirstSampleIndex == 16
+                        && frames[2].FirstSampleIndex == 32
+                        && frames[0].SampleRateHz == 1000000.0,
+                        "frames in FirstSampleIndex order (0/16/32) at the requested rate");
+                    SelfTest.Check(frames[0].Channels[0].ChannelId == "CH1"
+                        && frames[0].Channels[0].Unit == "V"
+                        && frames[0].Channels[0].Analog.Length == 16
+                        && frames[0].Channels[0].Analog[0] == 0.0
+                        && Math.Abs(frames[0].Channels[0].Analog[1]
+                            - EnfVolts.ToVolts(-28672, 3.3)) < 1e-12,
+                        "analog values in VOLTS (rail 0.0, second sample exact)");
+                }
+                SelfTest.Check(device.DseqGaps == 1,
+                    "the dseq gap (0,1,3) is counted — never silent",
+                    device.DseqGaps.ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(device.LastStats != null
+                    && device.LastStats.Produced == 440000u
+                    && device.LastStats.Dropped == 1000u,
+                    "STATS surfaced (produced 440000, dropped 1000)");
+
+                device.Stop();
+                SelfTest.Check(device.State == DeviceState.Idle, "stop -> Idle");
+                SelfTest.Check(device.LastFinals.Valid
+                    && device.LastFinals.Produced == 440000u
+                    && device.LastFinals.Sent == 439000u
+                    && device.LastFinals.Dropped == 1000u,
+                    "finals reconciled from the STOP response");
+                int stopsSeen = fake.CommandCount(EnfProtocol.CmdStop);
+                device.Stop();
+                SelfTest.Check(fake.CommandCount(EnfProtocol.CmdStop) == stopsSeen,
+                    "stop when idle is a no-op (no duplicate command)");
+
+                device.Close();
+                SelfTest.Check(device.State == DeviceState.Disconnected, "close -> Disconnected");
+                SelfTest.Check(fake.CommandCount(EnfProtocol.CmdStop) == stopsSeen + 1,
+                    "close ALWAYS blind-stops (the closing law), even from Idle");
+            }
+
+            // ---- the unreachable board: Open throws, never hangs -------------
+            var silent = new FakeEnfBoard { Silent = true };
+            using (EnfDevice device = new EnfDevice(silent, silent.Source,
+                new EnfDeviceOptions { CommandTimeoutMs = 60 }))
+            {
+                bool threw = false;
+                try { device.Open(); }
+                catch (Exception) { threw = true; }
+                SelfTest.Check(threw, "a silent board makes Open throw (no hang)");
+                SelfTest.Check(device.State == DeviceState.Disconnected,
+                    "a failed Open leaves the device Disconnected");
+            }
+
+            // ---- the corrupted echo: Configure refuses ------------------------
+            var liar = new FakeEnfBoard { CorruptEcho = true };
+            using (EnfDevice device = new EnfDevice(liar, liar.Source, null))
+            {
+                device.Open();
+                var request = new AcquisitionRequest();
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                request.SampleRateHz = 200000;
+                bool refused = false;
+                try { device.Configure(request); }
+                catch (InvalidOperationException) { refused = true; }
+                SelfTest.Check(refused,
+                    "a corrupted SET echo is refused (checksum+values law)");
+                SelfTest.Check(device.State == DeviceState.Idle,
+                    "a refused configure leaves the device Idle");
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // helpers
+        // ------------------------------------------------------------------
+
+        private static void WaitFor(List<DeviceFrame> frames, int count, int timeoutMs)
+        {
+            long deadline = DateTime.UtcNow.Ticks + timeoutMs * TimeSpan.TicksPerMillisecond;
+            while (DateTime.UtcNow.Ticks < deadline)
+            {
+                lock (frames)
+                {
+                    if (frames.Count >= count) return;
+                }
+                Thread.Sleep(5);
+            }
+        }
+
+        /// <summary>The golden ramp datagram (sid 1 — the fake's session),
+        /// with a caller-chosen DSEQ.</summary>
+        private static byte[] DatagramWithDseq(uint dseq)
+        {
+            byte[] dgram = Unhex(
+                "454E4653010301000000000040E2010000000000" +
+                "0020000080009000A000B000C000D000E000F000000010002000300040005000600070");
+            dgram[5] = 0x01;            // the golden carries sid 3; the fake runs sid 1
+            dgram[8] = (byte)(dseq & 0xFF);
+            dgram[9] = (byte)((dseq >> 8) & 0xFF);
+            dgram[10] = (byte)((dseq >> 16) & 0xFF);
+            dgram[11] = (byte)((dseq >> 24) & 0xFF);
+            return dgram;
+        }
+
+        private static byte[] Concat(params byte[][] parts)
+        {
+            int total = 0;
+            for (int i = 0; i < parts.Length; i++) total += parts[i].Length;
+            byte[] result = new byte[total];
+            int p = 0;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                Buffer.BlockCopy(parts[i], 0, result, p, parts[i].Length);
+                p += parts[i].Length;
+            }
+            return result;
+        }
+
+        private static byte[] U32(uint v)
+        {
+            return new[]
+            {
+                (byte)(v & 0xFF), (byte)((v >> 8) & 0xFF),
+                (byte)((v >> 16) & 0xFF), (byte)((v >> 24) & 0xFF)
+            };
+        }
+
+        private static string Hex(byte[] data)
+        {
+            var sb = new StringBuilder(data.Length * 2);
+            for (int i = 0; i < data.Length; i++)
+            {
+                sb.Append(data[i].ToString("X2", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        private static byte[] Unhex(string hex)
+        {
+            byte[] data = new byte[hex.Length / 2];
+            for (int i = 0; i < data.Length; i++)
+            {
+                data[i] = byte.Parse(hex.Substring(i * 2, 2),
+                    NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            }
+            return data;
+        }
+    }
+
+    // ====================================================================
+    // The fake board: an ITransport (the command plane) that decodes
+    // ENF-CTL frames and answers on its direct datagram source (the stream
+    // plane) — commands in on "serial", EVERYTHING back on "UDP", including
+    // control responses. Responses are pushed from threadpool threads like
+    // real UDP arrivals, so the device's wait/notify path is exercised.
+    // ====================================================================
+    internal sealed class FakeEnfBoard : ITransport
+    {
+        private readonly object _gate = new object();
+        private readonly List<byte[]> _frames = new List<byte[]>();
+        private byte[] _rxBuffer = new byte[0];
+        private uint _dseq;
+        public bool Silent;
+        public bool CorruptEcho;
+        public readonly DirectDatagramSource Source = new DirectDatagramSource();
+
+        public string Description { get { return "fake ENF board"; } }
+        public bool IsOpen { get; private set; }
+        public int BytesAvailable { get { return 0; } }
+        public bool Dtr { get; set; }
+        public bool Rts { get; set; }
+
+        public void Open() { IsOpen = true; }
+        public void Close() { IsOpen = false; }
+        public int Read(byte[] buffer, int offset, int count) { return 0; }
+        public void PurgeBuffers() { }
+
+        public void Write(byte[] buffer, int offset, int count)
+        {
+            if (count <= 0) return;
+            byte[] chunk = new byte[count];
+            Buffer.BlockCopy(buffer, offset, chunk, 0, count);
+            lock (_gate)
+            {
+                byte[] merged = new byte[_rxBuffer.Length + chunk.Length];
+                Buffer.BlockCopy(_rxBuffer, 0, merged, 0, _rxBuffer.Length);
+                Buffer.BlockCopy(chunk, 0, merged, _rxBuffer.Length, chunk.Length);
+                _rxBuffer = merged;
+                DrainFrames();
+            }
+        }
+
+        private void DrainFrames()
+        {
+            while (_rxBuffer.Length >= 10)
+            {
+                int len = _rxBuffer[6] | (_rxBuffer[7] << 8);
+                if (_rxBuffer.Length < 10 + len) return;
+                byte[] frame = new byte[10 + len];
+                Buffer.BlockCopy(_rxBuffer, 0, frame, 0, frame.Length);
+                byte[] rest = new byte[_rxBuffer.Length - frame.Length];
+                Buffer.BlockCopy(_rxBuffer, frame.Length, rest, 0, rest.Length);
+                _rxBuffer = rest;
+                _frames.Add(frame);
+                HandleFrame(frame);
+            }
+        }
+
+        private void HandleFrame(byte[] frame)
+        {
+            byte cmd;
+            byte seq;
+            byte[] payload;
+            if (!EnfProtocol.TryDecodeFrame(frame, out cmd, out seq, out payload))
+            {
+                return;             // not a frame we recognise — ignored
+            }
+            if (Silent) return;    // a dead board answers nothing at all
+            switch (cmd)
+            {
+                case EnfProtocol.CmdPing:
+                    Respond(cmd, seq, EnfProtocol.StOk,
+                        Concat(U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e")));
+                    break;
+                case EnfProtocol.CmdGetInfo:
+                    Respond(cmd, seq, EnfProtocol.StOk, Concat(
+                        EnfProtocol.Tlv(EnfProtocol.TagBoardId,
+                            Encoding.ASCII.GetBytes("ENF-H743")),
+                        EnfProtocol.Tlv(EnfProtocol.TagFwVersion,
+                            Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e")),
+                        EnfProtocol.Tlv(EnfProtocol.TagAdcCount, new byte[] { 3 }),
+                        EnfProtocol.Tlv(EnfProtocol.TagHwCaps, new byte[] { 0x0F }),
+                        EnfProtocol.Tlv(EnfProtocol.TagSdramBytes, U32(32 * 1024 * 1024))));
+                    break;
+                case EnfProtocol.CmdSetAcqConfig:
+                {
+                    byte[] echo = payload;
+                    if (CorruptEcho && echo.Length > 4)
+                    {
+                        echo = (byte[])echo.Clone();
+                        echo[2] ^= 0x01;        // a value byte inside the TLV span
+                    }
+                    ushort ck = EnfProtocol.Crc16(echo, 0, echo.Length);
+                    Respond(cmd, seq, EnfProtocol.StOk,
+                        Concat(new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, echo));
+                    break;
+                }
+                case EnfProtocol.CmdStart:
+                    Respond(cmd, seq, EnfProtocol.StOk, new byte[] { 1 });
+                    lock (_gate) _dseq = 0;
+                    break;
+                case EnfProtocol.CmdStop:
+                    Respond(cmd, seq, EnfProtocol.StOk,
+                        Concat(U32(440000), U32(439000), U32(1000)));
+                    break;
+            }
+        }
+
+        private void Respond(byte cmd, byte seq, byte status, byte[] body)
+        {
+            byte respCmd = (byte)(cmd | 0x80);   // the response mirrors cmd | 0x80
+            byte[] dgram = Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
+                EnfProtocol.CtlResponseChunk(respCmd, seq, status, body));
+            Source.Raise(dgram);
+        }
+
+        /// <summary>Test-side: push a data datagram "from the board".</summary>
+        public void PushData(byte[] dgram) { Source.Raise(dgram); }
+
+        public void PushStats()
+        {
+            byte[] dgram = Concat(EnfProtocol.StreamHeader(1, 0, _dseq++),
+                EnfProtocol.Chunk(EnfProtocol.ChStats,
+                    Concat(U32(440000), U32(439000), U32(1000), U32(5))));
+            Source.Raise(dgram);
+        }
+
+        public int CommandCount(byte cmd)
+        {
+            lock (_gate)
+            {
+                int n = 0;
+                foreach (byte[] frame in _frames)
+                {
+                    if (frame.Length >= 5 && frame[4] == cmd) n++;
+                }
+                return n;
+            }
+        }
+
+        public bool LastPayloadOf(byte cmd, out byte[] payload, out byte seq)
+        {
+            payload = null;
+            seq = 0;
+            lock (_gate)
+            {
+                for (int i = _frames.Count - 1; i >= 0; i--)
+                {
+                    if (_frames[i].Length >= 5 && _frames[i][4] == cmd)
+                    {
+                        int len = _frames[i][6] | (_frames[i][7] << 8);
+                        payload = new byte[len];
+                        Buffer.BlockCopy(_frames[i], 8, payload, 0, len);
+                        seq = _frames[i][5];
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public void Dispose() { }
+    }
+
+    /// <summary>The test-side stream plane: pushes arrive via threadpool,
+    /// like real UDP.</summary>
+    internal sealed class DirectDatagramSource : IEnfDatagramSource
+    {
+        public event Action<byte[]> DatagramReceived;
+        public void Start() { }
+        public void Stop() { }
+        public void Dispose() { }
+
+        public void Raise(byte[] dgram)
+        {
+            Action<byte[]> handler = DatagramReceived;
+            if (handler == null) return;
+            ThreadPool.QueueUserWorkItem(delegate(object state)
+            {
+                handler((byte[])state);
+            }, dgram);
+        }
+    }
+}
