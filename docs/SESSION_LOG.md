@@ -3765,6 +3765,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.409 — 2026-09-30 — "the bisect spoke: board alive on serial, zero UDP at the app — block beats allow"
+
+**ENF's round-3 paste, decoded:**
+- **The bench is perfect:** 426626 samples over ~2.13 s, **0 dseq gaps, produced=sent=426626**, counts −28065..28177, **Vpp 2.832 V**, **~50.2 Hz**, the zoom plot a textbook clean sine. Board, cable, adapter IP (ipconfig: Ethernet = 192.168.137.1/24 ✓) and the UDP path to python are ALL healthy.
+- **The app's wire numbers (the round-3 diagnostic, first live run):** PING (seq 35 = 0x23 = the 3rd command — the new STOP→SET_NET→PING sequence ran) timed out with **"0 UDP datagram(s) received since open, 0 garbage; 237 byte(s) waiting on serial RX"** — 237 bytes ≈ 2 of the board's ~1/s DBG lines: the board is alive and the app's serial plane works. Zero UDP while python gets the flood on the same machine/port.
+- The netsh line wrapped again in round 2 (only `protocol=UDP` ran — a broad allow), and the app still failed → **allow rules alone don't reach this app**. In the Windows Firewall an explicit **Block beats Allow**, and a cancelled first-run prompt creates a Block rule for the exe — the prime suspect.
+
+**This round (code):** the UDP receive pump is hardened against the classic Windows trap — SIO_UDP_CONNRESET set to FALSE (a stray ICMP connection-reset would otherwise make every later Receive throw SocketException(10054) and silently kill the pump while the socket stays bound) and a transient SocketException now counts + continues instead of breaking the loop (only Stop's own close breaks it). The pump's error count joined the timeout diagnostics: **"receive-pump errors: N"** — with 0 datagrams and 0 pump errors, nothing ever reached the socket (host-level); with pump errors, our own receive path is being errored. The interface grew `ReceiveErrors` (DirectDatagramSource returns 0); the silent-board check asserts the full diagnostic string.
+
+**The decisive experiment (card round 4):** arp (the board's real IP — the narrow rule's remoteip depends on it), the app-rule listing (any Block for the exe), then the 10-second truth test — firewall OFF, app Run, firewall back ON. Tone with firewall off = firewall confirmed → the permanent PROGRAM-level allow rule. Still failing with the firewall off = the new "receive-pump errors" number points where to dig next.
+
+**Battery:** static_checks **97/97** · struct_scan 283 balanced (no new checks — the count stays 2635/0 expected).
+
+**Next session should**
+1. ENF — the R248-3 round-4 card: count line, arp, the rule listing, the truth test, the program rule, the acceptance run.
+2. Owed: MANUAL_TESTS rows 171-187.
+
 ## Session 3.408 — 2026-09-30 — "the firewall line wrapped — and the app still stalled with the firewall open; the error now reports its own wire numbers"
 
 **What ENF's paste showed:** the netsh command WRAPPED in the terminal — only `... protocol=UDP` ran ("Ok."), creating a rule BROADER than intended (all inbound UDP; functional but we narrow it back), and `localport=50000 remoteip=192.168.137.2` fell off as a failed separate command. The app then STILL stalled at PING (seq 35 = the 3rd command: STOP 0x21, SET_NET 0x22, PING 0x23 — the full new sequence ran) **with inbound UDP allowed** → the firewall was probably not the (only) blocker. The checklist message worked exactly as designed (ENF pasted it back).

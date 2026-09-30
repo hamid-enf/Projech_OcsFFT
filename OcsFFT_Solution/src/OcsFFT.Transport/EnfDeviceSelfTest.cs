@@ -188,8 +188,9 @@ namespace Enf.OcsFFT.Transport
                 catch (Exception ex) { threw = true; thrownMessage = ex.Message; }
                 SelfTest.Check(threw, "a silent board makes Open throw (no hang)");
                 SelfTest.Check(threw
-                    && thrownMessage.Contains("0 UDP datagram(s) received since open"),
-                    "the timeout carries its wire diagnostics (nothing arrived)",
+                    && thrownMessage.Contains("0 UDP datagram(s) received since open")
+                    && thrownMessage.Contains("receive-pump errors: 0"),
+                    "the timeout carries its wire diagnostics (nothing arrived, the pump healthy)",
                     thrownMessage);
                 SelfTest.Check(device.State == DeviceState.Disconnected,
                     "a failed Open leaves the device Disconnected");
@@ -516,6 +517,7 @@ namespace Enf.OcsFFT.Transport
         private bool _draining;
 
         public event Action<byte[]> DatagramReceived;
+        public int ReceiveErrors { get { return 0; } }   // the direct source never errors
         public void Start() { }
         public void Stop() { }
         public void Dispose() { }

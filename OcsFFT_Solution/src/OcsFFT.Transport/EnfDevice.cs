@@ -45,6 +45,11 @@ namespace Enf.OcsFFT.Transport
     {
         void Start();
         void Stop();
+        /// <summary>Receive-pump error count — transient socket errors the
+        /// pump survived. 0 on a healthy wire; the command timeout's
+        /// diagnostics read it (a non-zero here with 0 datagrams means the
+        /// pump itself is being errored, not that nothing arrived).</summary>
+        int ReceiveErrors { get; }
         /// <summary>Fires on the source's own thread, one datagram at a
         /// time, in arrival order.</summary>
         event Action<byte[]> DatagramReceived;
@@ -59,8 +64,13 @@ namespace Enf.OcsFFT.Transport
         private Thread _thread;
         private volatile bool _stopRequested;
         private bool _started;
+        private int _receiveErrors;
 
         public event Action<byte[]> DatagramReceived;
+
+        /// <summary>Transient receive errors the pump survived (ICMP
+        /// resets and friends) — 0 on a healthy wire.</summary>
+        public int ReceiveErrors { get { return _receiveErrors; } }
 
         public UdpDatagramSource(int listenPort)
         {
@@ -75,6 +85,17 @@ namespace Enf.OcsFFT.Transport
             // the bench's buffer discipline: a 1 MS/s stream floods a small
             // socket buffer during any UI hitch — 4 MB, like the bench.
             _client.Client.ReceiveBufferSize = 4 * 1024 * 1024;
+            // The classic Windows UDP trap (SIO_UDP_CONNRESET): a stray
+            // ICMP connection-reset would make every later Receive throw
+            // SocketException(10054) — the pump would die silently while
+            // the socket stays bound. We never send, so the reset should
+            // never come; the IOCTL costs nothing and closes the class.
+            try
+            {
+                _client.Client.IOControl(unchecked((int)0x9800000C),
+                    new byte[] { 0, 0, 0, 0 }, null);   // SIO_UDP_CONNRESET = FALSE
+            }
+            catch (Exception) { }   // unsupported stacks simply keep the default
             _stopRequested = false;
             _thread = new Thread(ReceiveLoop);
             _thread.IsBackground = true;
@@ -113,7 +134,12 @@ namespace Enf.OcsFFT.Transport
                 }
                 catch (SocketException)
                 {
-                    break;      // closed under us (Stop) — the clean exit
+                    if (_stopRequested) break;   // closed under us (Stop) — the clean exit
+                    // a transient socket error (e.g. a stray ICMP reset)
+                    // never kills the pump — count it and carry on
+                    _receiveErrors++;
+                    Thread.Sleep(10);
+                    continue;
                 }
                 catch (ObjectDisposedException)
                 {
@@ -692,6 +718,8 @@ namespace Enf.OcsFFT.Transport
                       + (serialWaiting > 0
                           ? " (the board's DBG text — the board is alive)"
                           : ""))
+                + "; receive-pump errors: " + _stream.ReceiveErrors.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)
                 + ".");
         }
 

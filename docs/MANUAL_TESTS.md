@@ -13,20 +13,22 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R248-3 (round 3: the wire numbers — the error itself now reports what arrived)
+## Current card — R248-3 (round 4: the decisive firewall experiment — block beats allow)
 
-Round 2's netsh line WRAPPED in the terminal: only `... protocol=UDP` executed ("Ok."), so the created rule is BROADER than intended (all inbound UDP — it works, we narrow it in row 2), and `localport=... remoteip=...` fell off as a separate failed command. The app still stalled at PING **with the firewall open** → the firewall was probably not the (only) blocker. This round the app's own error carries the wire numbers, so the next paste tells us WHICH side is broken: the timeout now ends with **"Wire: N UDP datagram(s) received since open, M garbage; K byte(s) waiting on serial RX (the board's DBG text — the board is alive)"**.
+The bisect has spoken: **the bench is perfect** (426626 samples, 0 gaps, produced=sent, Vpp 2.832 V, ~50.2 Hz clean sine), `ipconfig` shows the adapter at **192.168.137.1/24** ✓, and the app's wire numbers gave the golden signature — **237 bytes of DBG on serial RX (the board is ALIVE and our serial port works) but 0 UDP datagrams received** — while python on the same machine, same port, gets the flood. And remember: in round 2 even a BROAD "allow all inbound UDP" rule did not help. In the Windows Firewall **an explicit Block rule beats any Allow rule** — and a cancelled first-run prompt ("Allow access?") creates exactly such a Block rule for the exe. That is the prime suspect; this round settles it.
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | `git pull` → rebuild → `tests\run-tests.bat` | final line `Passed: 2635   Failed: 0` (console; app 2638 — two new diagnostic checks) — reply with the count line |
-| 2 | Narrow the firewall rule — **each command is ONE line** (beware the wrap): first `netsh advfirewall firewall delete rule name="ENF OcsFFT UDP"` then `netsh advfirewall firewall add rule name="ENF OcsFFT UDP" dir=in action=allow protocol=UDP localport=50000 remoteip=192.168.137.2` | "Ok." ×2 — only the board (192.168.137.2), only UDP 50000 |
-| 3 | `ipconfig` | the Ethernet adapter wired to the board shows **192.168.137.1** (the board is static 192.168.137.2). A different subnet on that adapter = the break: set the adapter's static IP to 192.168.137.1 / mask 255.255.255.0 |
-| 4 | **The truth-teller** (2 s, from the repo root): `python tools\mirrors\mirror_hw_proto.py capture --com COM5 --baud 1000000 --rate 200000 --seconds 2` | the bench still prints the ~50 Hz tone + "0 gap" → board, cable, adapter and firewall are ALL healthy (the delta is app-side); if the bench FAILS too → the link itself changed (board power, cable, adapter IP) — fix that first |
-| 5 | The app again: CH1 = **ENF board (live)**, 1 MS/s, Run. **If it fails, paste the FULL error line** — it now carries the wire numbers. Reading: K > 0 = the board is alive on serial; **N = 0** = its UDP answers are not reaching this socket (destination IP / firewall / link); N > 0 with no response = the answers arrive but don't match (then row 4's output matters most) | the trace draws the ~50 Hz tone, Vpp ≈ 2.8 V |
-| 6 | Stop | the log carries the ENF wire account (finals produced/sent/dropped; 0 dseq gaps) |
+| 1 | `git pull` → rebuild → `tests\run-tests.bat` | final line `Passed: 2635   Failed: 0` (console; app 2638) — reply with the count line |
+| 2 | `arp -a | findstr "192.168.137"` | the board listed (normally **192.168.137.2** — if it shows a DIFFERENT address, tell us: the narrow rule's remoteip would never match it) |
+| 3 | `netsh advfirewall firewall show rule name=all | findstr /i /c:"Enf.OcsFFT.App"` | any rules for the app — **note any that say "Block"** (these override our Allow rules). If found: `netsh advfirewall firewall delete rule name="<that exact name>"` |
+| 4 | **The 10-second truth test** (admin cmd): `netsh advfirewall set allprofiles state off` → run the app → CH1 = ENF board (live), 1 MS/s, Run → then **immediately** `netsh advfirewall set allprofiles state on` | **if the tone draws with the firewall off → firewall CONFIRMED** (go to row 5). If it still fails even with the firewall off → paste the app's new error line (it now also carries "receive-pump errors: N") — that number tells us whether our own pump is being errored |
+| 5 | Only if row 4 confirmed the firewall: the permanent, program-level rule — **one line**: `netsh advfirewall firewall add rule name="ENF OcsFFT App (UDP in)" dir=in action=allow program="D:\Projech_OcsFFT\git3\OcsFFT_Solution\src\OcsFFT.App\bin\Debug\net472\Enf.OcsFFT.App.exe" enable=yes profile=any` | "Ok." — then with the firewall back ON, the app receives the tone |
+| 6 | The acceptance run again (firewall ON, terminal closed, PA4→PA3): CH1 = **ENF board (live)**, 1 MS/s, Run → **Stop** | the ~50 Hz sine, Vpp ≈ 2.8 V, live in the app; Stop logs the ENF wire account (finals, 0 gaps) |
 
-If every row matches, reply "card R248-3 OK" + the count line + what the trace shows. Row 5 green = **R248 CLOSED.**
+If every row matches, reply "card R248-3 OK" + the count line + what the trace shows. Row 6 green = **R248 CLOSED.**
+
+(This round's code change: the UDP receive pump is hardened — SIO_UDP_CONNRESET off, the classic Windows trap where a stray ICMP reset silently kills the pump — and its error count joins the timeout diagnostics as "receive-pump errors". No new checks; the count stays 2635.)
 
 ## Previous card — R248-2 (PHASE 2: the ENF device backend) — CLOSED GREEN: console 2627/0, app 2630/0
 
