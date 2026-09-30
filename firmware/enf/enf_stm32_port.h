@@ -56,6 +56,17 @@ int ENF_STM32_PhyReset(void);
 int  ENF_DAC_TestTones(void);
 void ENF_DAC_TestTones_Stop(void);
 
+/* P1f (R250): the PWM generator on TIM5_CH1 / PH10 — CH3's bench signal
+ * (bring-up scaffolding like the DAC tones; the seed of the R211 output
+ * rack). Pure hardware: freq = 240 MHz/(PSC+1)/(ARR+1), duty = CCR1/(ARR+1).
+ * ENF_STM32_Init AUTO-STARTS it at 1 kHz / 30% (the HARDWARE_EPOCH §12
+ * acceptance numbers; wire PH10 -> PF7 for the CH3 loop). Idempotent: a
+ * second call retunes the live timer. Returns 0, or -1 on a bad
+ * freq/duty (0 < freq <= 1 MHz, duty <= 100%). The once-per-second diag
+ * line ("DBG pwm:") carries the live registers. */
+int  ENF_PWM_Setup(uint32_t freq_hz, uint16_t duty_pct);
+void ENF_PWM_Stop(void);
+
 /* The port the library is wired to (valid after ENF_STM32_Init). */
 const ENF_Port *ENF_STM32_Port(void);
 

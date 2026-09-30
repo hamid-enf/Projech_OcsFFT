@@ -624,76 +624,116 @@ def make_p0_sample_fn(resolution):
 # ---------------------------------------------------------------------------
 
 class EngineSource:
-    """P1: the real engine is ADC1+TIM6+DMA on the port (enf_stm32_port.c);
-    this models its EXACT contract so the library semantics are pinned on
-    the PC first (the mirror-first law):
+    """P1f (R250): the real engines are ADC1+TIM6+DMA1_S1, ADC2+TIM8+DMA1_S4
+    and ADC3+TIM3+DMA1_S5 (enf_stm32_port.c, one ADC per channel — ENF's
+    ruling); this models their EXACT contract so the library semantics are
+    pinned on the PC first (the mirror-first law):
 
-      - start(rate, t0_us) arms production at the session rate; it may
-        REJECT (0, > RATE_MAX) — START then answers ERR_PARAM.
-      - W(t) = rate*(t - t0)/1e6 samples, produced into a bounded ring:
-        only the last RING samples survive.
-      - status(now, read_pos) -> (W, lost): the LAP LAW — samples the pack
-        cursor (read_pos) never consumed before the ring lapped are LOST,
+      - start(channels, rate, t0_us) arms the engines in the mask (bits
+        0/1/2 = CH1/CH2/CH3); it may REJECT (mask 0 / >0x07, rate outside
+        [RATE_MIN, RATE_MAX]) — START then answers ERR_PARAM.
+      - Per-engine write cursor W_i(t) = rate*(t-t0)/1e6 - LAG_i, clamped
+        at 0: the engines arm in a fixed order, so ch2's ring trails
+        ch1's by a sample or two (modelled, small, constant).
+      - THE INTERSECTION LAW: a grid index n is streamable only when
+        EVERY active channel has it. status(now, read_pos) ->
+        (W = min(W_i), lost = max(0, max(W_i) - RING) - read_pos): the
+        slowest engine paces the session, the ring lap of the FASTEST
+        engine is what makes indices unreadable. Lost grid samples are
         reported once, never re-counted.
-      - stop(now) freezes W (the finals stay readable).
+      - stop(now) freezes every W_i (the finals stay readable).
+      - sample(ch, n, resolution): a real-looking sine per channel, a
+        quarter-period phase shift per ch so multi-channel data is
+        TELLABLE on the wire (ch0 stays the rate/1000 Hz capture sine).
     """
 
     RING = 16384                      # 8x the per-poll budget — parity with
                                       # the port's ENF_ADC_RING (16.4 ms @1 MHz)
-    RATE_MAX = 1_600_000              # P1 ceiling: ADC kernel 30 MHz (sync
-                                      # PCLK2/4); 16-bit sample 8.5 + conv
-                                      # 8.5 (tS + N/2 + 0.5 — AN5354 Table
-                                      # 11) = 17 cycles = 566.7 ns ->
-                                      # 1.76 MHz hard, ~10% margin at the
-                                      # cap. LQFP176 honesty (AN5354 Table
-                                      # 12): 16-bit no-missing-codes is only
-                                      # guaranteed to a 10 MHz kernel — the
-                                      # 30 MHz scope setting trades that DNL
-                                      # guarantee for rate (precision dial =
-                                      # P2). The 36 MHz boost + the 3.6M
-                                      # rungs land in P2.
+    RATE_MAX = 2_000_000              # P1f ceiling: ADC kernel 36 MHz ASYNC
+                                      # (PLL2 — the helper v0.2 clock tree,
+                                      # ADC_CLOCK_ASYNC_DIV1); 16-bit sample
+                                      # 8.5 + conv 8.5 (tS + N/2 + 0.5 —
+                                      # AN5354 Table 11) = 17 cycles =
+                                      # 472.2 ns -> 2.117 MS/s hard, ~5.6%
+                                      # margin at the cap. LQFP176 honesty
+                                      # (AN5354 Table 12): 16-bit no-missing-
+                                      # codes is only guaranteed to a 10 MHz
+                                      # kernel — the 36 MHz scope setting
+                                      # trades that DNL guarantee for rate
+                                      # (precision dial = P2).
+    RATE_MIN = 3_663                  # the 16-bit ARR law: the pacing timers
+                                      # run PSC=0, ARR = 240 MHz/rate - 1 <=
+                                      # 65535 -> rate >= 240 MHz/65536 =
+                                      # 3662.1 -> the first representable
+                                      # integer rate is 3663. Below it the
+                                      # old build TRUNCATED ARR silently and
+                                      # mis-paced (a latent -p1a..-p1e bug —
+                                      # the ladder never offered a floor).
+                                      # Sub-3.6 kHz pacing = the PSC solver,
+                                      # a P2 ladder change.
+    LAG = (0, 1, 2)                   # per-engine arming lag, in samples
 
     def __init__(self, ring_len=RING):
         self.ring_len = ring_len
         self.rate = 0
+        self.channels = 0
         self.t0_us = None
         self.t_stop = None
-        self.start_calls = []
+        self.start_calls = []         # (channels, rate) tuples
         self.stop_calls = 0
 
-    def start(self, rate, t0_us):
-        if rate == 0 or rate > self.RATE_MAX:
+    def start(self, channels, rate, t0_us):
+        if channels == 0 or (channels & ~0x07):
+            return False
+        if rate < self.RATE_MIN or rate > self.RATE_MAX:
             return False
         self.rate = rate
+        self.channels = channels
         self.t0_us = t0_us
         self.t_stop = None
-        self.start_calls.append(rate)
+        self.start_calls.append((channels, rate))
         return True
 
     def stop(self, now_us):
         self.stop_calls += 1
         if self.t_stop is None:
-            self.t_stop = now_us
+            self.t_stop = now_us         # freezes every W_i (finals readable)
+
+    def _w(self, ch, t):
+        """Engine ch's absolute write cursor at time t (clamped at 0)."""
+        if self.t0_us is None or t < self.t0_us:
+            return 0
+        w = (t - self.t0_us) * self.rate // 1_000_000
+        return max(0, w - self.LAG[ch])
 
     def status(self, now_us, read_pos):
-        """-> (W absolute, lost_now). The reader cursor is read_pos at call
-        time; the lap law counts each lost sample exactly once."""
+        """-> (W absolute, lost_now): the INTERSECTION law. The reader
+        cursor is read_pos at call time; each lost grid sample is counted
+        exactly once. FROZEN (post-stop) finals never re-report a loss the
+        live pass already counted (parity with the port's frozen path)."""
         if self.t0_us is None:
             return 0, 0
         t = now_us if self.t_stop is None else self.t_stop
-        if t < self.t0_us:
+        active = [ch for ch in range(3) if self.channels & (1 << ch)]
+        if not active:
             return 0, 0
-        w = (t - self.t0_us) * self.rate // 1_000_000
-        oldest = w - self.ring_len
+        ws = [self._w(ch, t) for ch in active]
+        w = min(ws)                        # the slowest engine paces
+        if self.t_stop is not None:
+            return w, 0                    # frozen: the finals are readable
+        oldest = max(ws) - self.ring_len   # the fastest engine laps first
         lost = oldest - read_pos if oldest > read_pos else 0
         return w, lost
 
     def sample(self, ch, n, resolution):
-        """A real-looking sine (P0's ramp stays the pattern source; the
-        engine delivers 'analog' — on the real build this is a real signal
-        on PA3)."""
+        """A real-looking sine per channel (P0's ramp stays the pattern
+        source; the engine delivers 'analog' — on the real build this is
+        a real signal on PA3 / PA6 / PF7). ch0 is the capture sine
+        unchanged; ch1/ch2 carry a quarter/eighth-period phase shift so
+        a multi-channel datagram is tellable channel by channel."""
         half = 1 << (resolution - 1)
-        v = int(half * 0.8 * math.sin(2 * math.pi * n / 1000.0))
+        v = int(half * 0.8 * math.sin(2 * math.pi * (n - 250 * ch)
+                                       / 1000.0))
         return max(-half, min(half - 1, v))
 
 
@@ -767,19 +807,33 @@ class Device:
         self.send(dgram)
 
     def _dg_samples(self, d):
-        """SAMPLES carried by one data datagram (chunk N is the byte
-        length; windows = N/wire_bytes, samples = windows*K). R243k: the
-        sent/dropped counters are in SAMPLES, like produced."""
+        """GRID samples carried by one data datagram (R250): the session
+        grid advances one unit per per-channel sample — a datagram with
+        wcount windows carries wcount*K units NO MATTER HOW MANY channel
+        chunks ride it (the chunks are the same grid window, one per
+        channel). Chunk N is the byte length; windows = N/wire_bytes,
+        units = windows*K — counted from ONE chunk, the chunks are
+        identical by construction. R243k: the sent/dropped counters are
+        in the same units as produced."""
         k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
         wb = window_wire_bytes(self.cfg.transfer, k, self.cfg.resolution)
-        off, s = 20, 0
+        off = 20
         while off + 3 <= len(d):
             n_b = int.from_bytes(d[off + 1:off + 3], "little")
-            if d[off] > 0xFB:
-                break                          # not a data chunk
-            s += (n_b // wb) * k
+            if d[off] <= 0xFB:
+                return (n_b // wb) * k     # the first data chunk settles it
             off += 3 + n_b
-        return s
+        return 0
+
+    def _session_sample(self, ch, n):
+        """The session's CURRENT sample source — the engine's when an
+        engine owns production (R250: the flush tail once carried the P0
+        pattern instead, found live by the 3-channel sim capture; the C
+        side never had the bug — its single src_device path always pulls
+        dev->sample_fn)."""
+        if self.engine:
+            return self.engine.sample(ch, n, self.cfg.resolution)
+        return p0_sample(ch, n, self.cfg.resolution)
 
     def _flush_tail(self):
         """R243k: emit the HELD tail (under-filled datagram / sub-window
@@ -793,7 +847,7 @@ class Device:
             dgrams, consumed, self.ses_dseq = build_data_dgrams(
                 self.cfg, self.sid, self.ses_dseq, self.pack_pos,
                 self.produced - self.pack_pos, self.t0_us,
-                make_p0_sample_fn(self.cfg.resolution), flush=True)
+                self._session_sample, flush=True)
             for d in dgrams:
                 self._tx(d)
                 self.sent += self._dg_samples(d)
@@ -849,11 +903,14 @@ class Device:
             if self.streaming:
                 return ST_ORDER, b""
             if self.engine:
-                # P1 laws (R246): the engine is SINGLE-CHANNEL, and it may
-                # reject the rate (its ceiling is real silicon, not a wish)
-                if self.cfg.channels != 0x01:
+                # P1f laws (R250): THREE engines, one per channel — the
+                # mask may be any subset of 0x07 (bits 0/1/2 = CH1/2/3);
+                # the engine may still reject the rate (its window is real
+                # silicon, not a wish)
+                if not (self.cfg.channels & 0x07):
                     return ST_PARAM, b""
-                if not self.engine.start(self.cfg.rate, self.now_us()):
+                if not self.engine.start(self.cfg.channels,
+                                         self.cfg.rate, self.now_us()):
                     return ST_PARAM, b""
             self.streaming = True
             self.sid = (self.sid + 1) if self.sid < 255 else 1
@@ -1496,28 +1553,30 @@ def selftest():
     clkw = {"us": 0}
     dw = Device(send=sent.append, now_us=lambda: clkw["us"], engine=eng)
     dw.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x60, cfg200k))
-    # the engine's ceiling is real silicon: 2 MHz is REJECTED at START
+    # the engine's ceiling is real silicon: with the 36 MHz async kernel
+    # (R250) 2 MS/s is IN and 2.5 MS/s is REJECTED at START
     cfg2m = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
-             tlv(TAG_RATE, struct.pack("<I", 2_000_000)) + tlv(TAG_MODE, b"\x00") +
+             tlv(TAG_RATE, struct.pack("<I", 2_500_000)) + tlv(TAG_MODE, b"\x00") +
              tlv(TAG_TRANSFER, b"\x00"))
     dw.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x61, cfg2m))
     dw.ctl_feed(ctl_frame(CMD_START, 0x62))
     check("engine: rate above the ceiling → ERR_PARAM, not armed",
           sent[-1][17] == ST_PARAM and not dw.streaming and eng.start_calls == [])
-    # P1 is single-channel: a 2-channel config arms nothing
-    cfg2ch = (tlv(TAG_CHANNELS, b"\x03") + tlv(TAG_RESOLUTION, b"\x10") +
-              tlv(TAG_RATE, struct.pack("<I", 200000)) + tlv(TAG_MODE, b"\x00") +
+    # the 16-bit ARR floor (R250): sub-3.6 kHz pacing was silently
+    # truncated ARR on the 16-bit timers — now an honest START refusal
+    cfglow = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+              tlv(TAG_RATE, struct.pack("<I", 1_000)) + tlv(TAG_MODE, b"\x00") +
               tlv(TAG_TRANSFER, b"\x00"))
-    dw.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x63, cfg2ch))
+    dw.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x63, cfglow))
     dw.ctl_feed(ctl_frame(CMD_START, 0x64))
-    check("engine: multi-channel → ERR_PARAM, not armed",
+    check("engine: below the 16-bit ARR floor → ERR_PARAM, not armed",
           sent[-1][17] == ST_PARAM and not dw.streaming and eng.start_calls == [])
     # arm at 200 kHz and stream 25 ms
     dw.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x65, cfg200k))
     dw.ctl_feed(ctl_frame(CMD_START, 0x66))
     sid_e = dw.sid
     check("engine: START arms the engine at the session rate",
-          dw.streaming and eng.start_calls == [200000])
+          dw.streaming and eng.start_calls == [(0x01, 200000)])
     clkw["us"] += 25_000                    # 25 ms @200 kHz = 5000 samples
     dw.poll()
     check("engine: produced == the engine's write cursor (no time math)",
@@ -1528,7 +1587,7 @@ def selftest():
     check("engine: the wire carries the ENGINE's samples (the sine)",
           de_dg and struct.unpack("<h", de_dg[0][23:25])[0] == eng.sample(0, 0, 16)
           and struct.unpack("<h", de_dg[0][25:27])[0] == eng.sample(0, 1, 16))
-    # the lap: stall 100 ms → the 8192-ring laps the reader
+    # the lap: stall 100 ms → the 16384-ring laps the reader
     pack_before = dw.pack_pos
     clkw["us"] += 100_000                   # +20,000 samples → W = 25,000
     dw.poll()
@@ -1552,6 +1611,133 @@ def selftest():
     check("engine: STOP disarms + finals reconcile",
           eng.stop_calls == 1 and dw.produced == dw.sent + dw.dropped and
           spw.end_of_session == (sid_e, dw.produced, dw.sent))
+
+    # ---- 12g. P1f (R250): the 3-engine law — one ADC per channel -------
+    sent.clear()
+    eng3 = EngineSource()
+    clk3 = {"us": 0}
+    d3 = Device(send=sent.append, now_us=lambda: clk3["us"], engine=eng3)
+    cfg3ch = (tlv(TAG_CHANNELS, b"\x07") + tlv(TAG_RESOLUTION, b"\x10") +
+              tlv(TAG_RATE, struct.pack("<I", 200000)) + tlv(TAG_MODE, b"\x00") +
+              tlv(TAG_TRANSFER, b"\x00"))
+    d3.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x70, cfg3ch))
+    d3.ctl_feed(ctl_frame(CMD_START, 0x71))
+    sid3 = d3.sid
+    check("3-engine: mask 0x07 arms all three (the R250 law)",
+          d3.streaming and eng3.start_calls == [(0x07, 200000)])
+    # a mask bit beyond bit2 never passes CONFIG (0x08 is not a channel)
+    cap_b = []
+    d3b = Device(send=cap_b.append, now_us=lambda: 0, engine=EngineSource())
+    cfgbad = (tlv(TAG_CHANNELS, b"\x08") + tlv(TAG_RESOLUTION, b"\x10") +
+              tlv(TAG_RATE, struct.pack("<I", 200000)) + tlv(TAG_MODE, b"\x00") +
+              tlv(TAG_TRANSFER, b"\x00"))
+    d3b.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x72, cfgbad))
+    d3b.ctl_feed(ctl_frame(CMD_START, 0x73))
+    check("3-engine: mask 0x08 refused at CONFIG, START answers ORDER",
+          not d3b.has_config and not d3b.streaming and
+          cap_b[-1][17] == ST_ORDER)
+    # stream: the slowest engine paces the session (the intersection law)
+    clk3["us"] += 25_000                    # W_i = 5000 - LAG_i → W = 4998
+    d3.poll()
+    check("3-engine: produced == min(W_i) — the slowest engine paces",
+          d3.produced == 5000 - EngineSource.LAG[2] and d3.dropped == 0)
+    check("3-engine: sent counts GRID samples (not ×3)",
+          1600 <= d3.sent <= 2048 and d3.pack_pos == d3.sent and
+          d3.produced >= d3.sent + d3.dropped)
+    # the wire: one datagram, three chunks CH=0/1/2, tellable samples
+    dg3 = [d for d in sent if d[5] == sid3 and len(d) > 20 and
+           (int.from_bytes(d[6:8], "little") & 0x0001)]
+    chs_found = []
+    ok_vals = True
+    for d in dg3:
+        off = 20
+        while off + 3 <= len(d):
+            c = d[off]
+            n_b = int.from_bytes(d[off + 1:off + 3], "little")
+            if c > 0xFB:
+                break
+            if c not in chs_found:
+                chs_found.append(c)
+                # first two i16 samples of this channel == the engine's ch
+                ok_vals = ok_vals and (
+                    struct.unpack("<h", d[off + 3:off + 5])[0] ==
+                    eng3.sample(c, 0, 16) and
+                    struct.unpack("<h", d[off + 5:off + 7])[0] ==
+                    eng3.sample(c, 1, 16))
+            off += 3 + n_b
+    check("3-engine: chunks for exactly CH0/CH1/CH2 (bit-position ids)",
+          sorted(chs_found) == [0, 1, 2])
+    check("3-engine: each chunk carries ITS channel's samples (phase-shifted)",
+          ok_vals and eng3.sample(1, 0, 16) != eng3.sample(0, 0, 16))
+    # the lap under lag: the FASTEST engine's lap is what loses samples
+    pack3 = d3.pack_pos
+    clk3["us"] += 100_000                   # W_0 = 25_000, W_2 = 24_998
+    d3.poll()
+    lost3 = (25_000 - EngineSource.RING) - pack3
+    check("3-engine: the lap counts the fastest engine's loss once",
+          d3.dropped == lost3 and d3.dma_overruns == lost3 and
+          d3.produced == 25_000 - EngineSource.LAG[2])
+    # STOP: the invariant holds in grid units
+    sent.clear()
+    d3.ctl_feed(ctl_frame(CMD_STOP, 0x74))
+    sp3 = StreamParser()
+    for x in sent:
+        sp3.feed(x)
+    check("3-engine: STOP disarms + the grid invariant reconciles",
+          eng3.stop_calls == 1 and
+          d3.produced == d3.sent + d3.dropped and
+          sp3.end_of_session == (sid3, d3.produced, d3.sent))
+    # a single-CH2 session: mask 0x02 arms engine 1 only, one chunk id 1
+    sent.clear()
+    eng2 = EngineSource()
+    clk4 = {"us": 0}
+    d4 = Device(send=sent.append, now_us=lambda: clk4["us"], engine=eng2)
+    cfgch2 = (tlv(TAG_CHANNELS, b"\x02") + tlv(TAG_RESOLUTION, b"\x10") +
+              tlv(TAG_RATE, struct.pack("<I", 200000)) + tlv(TAG_MODE, b"\x00") +
+              tlv(TAG_TRANSFER, b"\x00"))
+    d4.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x75, cfgch2))
+    d4.ctl_feed(ctl_frame(CMD_START, 0x76))
+    check("3-engine: mask 0x02 arms CH2 alone (its own pacing timer)",
+          d4.streaming and eng2.start_calls == [(0x02, 200000)])
+    clk4["us"] += 25_000                    # W = 5000 - LAG[1] = 4999
+    d4.poll()
+    sid4 = d4.sid
+    dg4 = [d for d in sent if d[5] == sid4 and len(d) > 20 and
+           (int.from_bytes(d[6:8], "little") & 0x0001)]
+    chs4 = set()
+    for d in dg4:
+        off = 20
+        while off + 3 <= len(d) and d[off] <= 0xFB:
+            chs4.add(d[off])
+            off += 3 + int.from_bytes(d[off + 1:off + 3], "little")
+    check("3-engine: a CH2-only session streams chunk id 1 only",
+          dg4 and chs4 == {1} and
+          d4.produced == 5000 - EngineSource.LAG[1])
+
+    # R250 probe (found LIVE by the 3-channel sim capture): the STOP flush
+    # must carry the ENGINE's samples — _flush_tail used make_p0_sample_fn
+    # (a latent bug since R243k: invisible while tails stayed under ~350
+    # samples, loud the day a big held tail flushed — 37k P0-ramp samples
+    # appended to a sine capture, the freq estimate reading 6x high)
+    sent.clear()
+    engf = EngineSource()
+    clkf = {"us": 0}
+    df = Device(send=sent.append, now_us=lambda: clkf["us"], engine=engf)
+    df.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x80, cfg200k))
+    df.ctl_feed(ctl_frame(CMD_START, 0x81))
+    clkf["us"] += 1_500               # 300 samples: payload 603 < 700 → HELD
+    df.poll()
+    check("flush: a small window is HELD (R243k), nothing on the wire",
+          df.sent == 0 and df.pack_pos == 0)
+    df.ctl_feed(ctl_frame(CMD_STOP, 0x82))
+    fl = [d for d in sent if len(d) > 20 and
+          (int.from_bytes(d[6:8], "little") & 0x0001) and d[20] == 0]
+    check("flush: the STOP tail carries the ENGINE's samples (not the P0 ramp)",
+          fl and
+          struct.unpack("<h", fl[0][23:25])[0] == engf.sample(0, 0, 16) and
+          struct.unpack("<h", fl[0][25:27])[0] == engf.sample(0, 1, 16) and
+          struct.unpack("<h", fl[0][27:29])[0] == engf.sample(0, 2, 16))
+
 
     # ---- 13. the six modes over the stream builder + MTU law ----------------
     for mode, k, res in [(TM_RAW, 1, 16), (TM_RAW, 1, 8), (TM_MINMAX, 4, 16),
@@ -1775,6 +1961,13 @@ def selftest():
     an = capture_analyze(noisy, 1000, 3.3)
     check("capture: hysteresis survives small noise (100 Hz measured)",
           an["freq_hz"] is not None and 95.0 <= an["freq_hz"] <= 105.0)
+    # R250: the duty estimator (the CH3 PWM acceptance number)
+    sq30 = [30000 if (i % 100) < 30 else -30000 for i in range(1000)]
+    check("capture: duty of a 30% square wave reads ~30%",
+          capture_duty(sq30) is not None and
+          abs(capture_duty(sq30) - 0.30) < 0.01)
+    check("capture: duty of a sine reads ~50%",
+          abs(capture_duty(sine) - 0.50) < 0.02)
 
     print()
     print("mirror_hw_proto selftest: %d/%d" % (PASS, TOTAL))
@@ -1920,7 +2113,7 @@ def serve(dest_ip, dest_port, serial_port_tcp, p0=False):
     # the port's EngineSource models. --p0 restores the legacy pattern.
     dev = Device(send=send_udp, now_us=now_us,
                  engine=None if p0 else EngineSource(),
-                 fw=FW_VERSION if p0 else "enf-hw 0.1.0-p1e")
+                 fw=FW_VERSION if p0 else "enf-hw 0.1.0-p1f")
 
     def poller():
         while True:
@@ -2606,8 +2799,19 @@ def capture_analyze(samples, rate, vref=3.3, columns=100, rows=13):
     return out
 
 
+def capture_duty(samples):
+    """R250: the above-mid fraction — for a two-level PWM signal this IS
+    the duty cycle (the round-5 metrology is edge-immune, so a 0/3.3 V
+    PWM on CH3 reads cleanly); for a sine it reads ~50%. Pinned in
+    selftest §12f."""
+    if len(samples) < 4:
+        return None
+    mid = (min(samples) + max(samples)) / 2.0
+    return sum(1 for s in samples if s > mid) / float(len(samples))
+
+
 def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
-            monitor):
+            monitor, channels_mask=1):
     try:
         import serial                # pyserial — optional, capture mode only
         import random
@@ -2629,12 +2833,13 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
         print("  close any serial monitor/terminal still holding the port, then retry")
         return 2
     ser.reset_input_buffer()
-    print("mirror_hw_proto capture — %d S/s for %.1f s, RAW i16 ch0"
+    print("mirror_hw_proto capture — %d S/s for %.1f s, RAW i16 mask 0x%X"
           " (serial %s @%d out, UDP 0.0.0.0:%d in)"
-          % (rate, seconds, com_port, baud, listen_port))
+          % (rate, seconds, channels_mask, com_port, baud, listen_port))
     print("  expectations: PC adapter static 192.168.137.1/24 - device 192.168.137.2\n")
 
-    values = []                      # the session's i16 samples, arrival order
+    values = {}                      # R250: per-channel i16 samples, arrival
+                                     # order (chunk id = mask bit: 0/1/2 = CH1/2/3)
     sid = None
     dseq_last = {}
     dseq_gaps = 0
@@ -2675,7 +2880,8 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
                 elif ch == CH_END_OF_SESSION and len(payload) == 8 and s == sid:
                     pass                # the STOP response carries the finals
                 elif ch <= 0xFB and s == sid and fmt == FMT_I16 and n % 2 == 0:
-                    values.extend(struct.unpack("<%dh" % (n // 2), payload))
+                    values.setdefault(ch, []).extend(
+                        struct.unpack("<%dh" % (n // 2), payload))
 
     def serial_dbg():
         """P1d (R247c): the device prints its DAC state once per second on
@@ -2736,15 +2942,17 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
         fw = r[3][4:].decode(errors="replace")
         print("  fw: %s, uptime %d ms" % (fw,
                                           int.from_bytes(r[3][:4], "little")))
-        if "-p1e" not in fw:
-            print("  !! NOT the -p1e build - if the analog reads dead, a"
-                  " stale flash may be the whole story (re-copy"
-                  " firmware/enf/, bump the version, re-flash)")
+        if "-p1f" not in fw:
+            print("  !! NOT the -p1f build (the 3-engine round) - a stale"
+                  " flash is single-channel: mask 0x%X would be refused at"
+                  " START with ERR_PARAM (re-copy firmware/enf/, bump the"
+                  " version, re-flash)" % channels_mask)
     else:
         print("  !! no PING answer - the bench's link checklist applies"
               " (link LEDs, 192.168.137.1/24, firewall UDP %d)" % listen_port)
 
-    cfg = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+    cfg = (tlv(TAG_CHANNELS, bytes([channels_mask])) +
+           tlv(TAG_RESOLUTION, b"\x10") +
            tlv(TAG_RATE, struct.pack("<I", rate)) + tlv(TAG_MODE, b"\x00") +
            tlv(TAG_TRANSFER, b"\x00"))
     send_cmd(CMD_SET_ACQ_CONFIG, (base + 1) & 0xFF, cfg)
@@ -2793,51 +3001,77 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
     if r is not None and r[2] == ST_OK:
         finals = struct.unpack("<III", r[3][:12])
 
-    a = capture_analyze(values, rate, vref)
+    chans = sorted(values.keys())
+    a0 = (capture_analyze(values[chans[0]], rate, vref) if chans
+          else capture_analyze([], rate, vref))
     print("\ncapture verdict:")
-    print("  %d samples (~%.3f s at %d S/s), dseq gaps %d"
-          % (a["n"], a["n"] / float(rate), rate, dseq_gaps))
+    print("  %d grid samples on %d channel(s) (~%.3f s at %d S/s),"
+          " dseq gaps %d"
+          % (a0["n"], len(chans),
+             a0["n"] / float(rate) if a0["n"] else 0.0, rate, dseq_gaps))
     if finals is not None:
         print("  device finals: produced=%d sent=%d dropped=%d" % finals)
-    if a["n"] == 0:
+    if not chans:
         print("  !! no samples — the bench's link checklist applies"
               " (link LEDs, 192.168.137.1/24, firewall UDP %d)" % listen_port)
         ser.close(); udp.close()
         return 1
-    print("  counts : min %d   max %d   mean %.1f   (Vpp %d)"
-          % (a["vmin"], a["vmax"], a["vmean"], a["vpp_counts"]))
-    print("  volts  : %.3f .. %.3f V  (Vref %.2f assumed)  Vpp %.3f V"
-          % (a["volts_min"], a["volts_max"], vref, a["volts_vpp"]))
-    if a["freq_hz"] is not None:
-        print("  freq   : ~%.1f Hz  (zero-crossing estimate, whole window)"
-              % a["freq_hz"])
-    else:
-        print("  freq   : no crossings (DC, or slower than the window)")
-    if a["plot"]:
-        print()
-        print("  whole window (min/max envelope per column):")
-        for line in a["plot"]:
-            print("  |" + line)
-        print("  +" + "-" * 100 + "  %d samples/column bucket" %
-              ((a["n"] + 99) // 100))
-        # the zoom: ~2.5 cycles of the measured frequency (or 5 ms), so the
-        # SHAPE is visible — the whole-window envelope only shows presence
-        zoom_n = (int(2.5 * rate / a["freq_hz"]) if a["freq_hz"] else
-                  min(len(values), max(8, rate // 200)))
-        zoom_n = max(8, min(zoom_n, len(values)))
-        z = capture_analyze(values[:zoom_n], rate, vref)
+    for ch in chans:
+        a = capture_analyze(values[ch], rate, vref)
+        duty = capture_duty(values[ch])
+        print("  CH%d (chunk id %d): %d samples" % (ch + 1, ch, a["n"]))
+        print("    counts : min %d   max %d   mean %.1f   (Vpp %d)"
+              % (a["vmin"], a["vmax"], a["vmean"], a["vpp_counts"]))
+        print("    volts  : %.3f .. %.3f V  (Vref %.2f assumed)  Vpp %.3f V"
+              % (a["volts_min"], a["volts_max"], vref, a["volts_vpp"]))
+        if a["freq_hz"] is not None:
+            line = ("    freq   : ~%.1f Hz  (zero-crossing estimate)"
+                    % a["freq_hz"])
+            if duty is not None:
+                line += "   duty (above-mid): ~%.1f%%" % (duty * 100.0)
+            print(line)
+        else:
+            print("    freq   : no crossings (DC, or slower than the window)")
+        if ch == 2:
+            print("    PWM    : the PH10->PF7 acceptance plan is 1.00 kHz /"
+                  " 30% duty — compare the two numbers above (the metrology"
+                  " is edge-immune by construction, round 5)")
+    for ch in chans:
+        a = capture_analyze(values[ch], rate, vref)
+        if a["plot"]:
+            print()
+            print("  CH%d whole window (min/max envelope per column):"
+                  % (ch + 1))
+            for line in a["plot"]:
+                print("  |" + line)
+            print("  +" + "-" * 100 + "  %d samples/column bucket" %
+                  ((a["n"] + 99) // 100))
+    # the zoom: the FIRST captured channel only (one shape keeps the report
+    # readable; re-run with a narrower mask for another channel's shape)
+    if a0["plot"]:
+        vals0 = values[chans[0]]
+        # ~2.5 cycles of the measured frequency (or 5 ms), so the SHAPE is
+        # visible — the whole-window envelope only shows presence
+        zoom_n = (int(2.5 * rate / a0["freq_hz"]) if a0["freq_hz"] else
+                  min(len(vals0), max(8, rate // 200)))
+        zoom_n = max(8, min(zoom_n, len(vals0)))
+        z = capture_analyze(vals0[:zoom_n], rate, vref)
         if z["plot"]:
             print()
-            print("  zoom: first %d samples (~%.2f ms) — the waveform shape:"
-                  % (zoom_n, zoom_n / float(rate) * 1000.0))
+            print("  CH%d zoom: first %d samples (~%.2f ms) — the waveform"
+                  " shape:" % (chans[0] + 1, zoom_n,
+                               zoom_n / float(rate) * 1000.0))
             for line in z["plot"]:
                 print("  |" + line)
     if csv_path:
+        nmin = min(len(values[ch]) for ch in chans)
         with open(csv_path, "w") as f:
-            f.write("index,sample\n")
-            for i, s in enumerate(values):
-                f.write("%d,%d\n" % (i, s))
-        print("\n  csv written: %s" % csv_path)
+            f.write("index," + ",".join("ch%d" % ch for ch in chans) + "\n")
+            for i in range(nmin):
+                f.write("%d,%s\n" % (i, ",".join(str(values[ch][i])
+                                                 for ch in chans)))
+        print("\n  csv written: %s (%d rows, %d channel columns)"
+              % (csv_path, nmin, len(chans)))
     ser.close()
     udp.close()
     return 0
@@ -2868,6 +3102,10 @@ def main():
                     help="capture: assumed VREF/VDDA volts (default 3.3)")
     ap.add_argument("--csv", default=None,
                     help="capture: write the samples to this CSV file")
+    ap.add_argument("--channels", type=lambda s: int(s, 0), default=1,
+                    help="capture: channels mask — 1=CH1 (default), 3=CH1+CH2,"
+                         " 7=all three (R250, the -p1f 3-engine build;"
+                         " a stale flash refuses it with ERR_PARAM)")
     ap.add_argument("--p0", action="store_true",
                     help="serve: the legacy P0 pattern source (not the engine sine)")
     ap.add_argument("--rate", type=int, default=1000000,
@@ -2899,9 +3137,14 @@ def main():
                   "just re-run (the blind STOP at start idles it).")
             return 1
     if args.mode == "capture":
+        if args.channels <= 0 or (args.channels & ~0x07):
+            print("capture: --channels must be a mask within 0x07"
+                  " (bits 0/1/2 = CH1/CH2/CH3)")
+            return 2
         try:
             return capture(args.com, args.baud, args.listen, args.rate,
-                           args.seconds, args.csv, args.vref, args.monitor)
+                           args.seconds, args.csv, args.vref, args.monitor,
+                           args.channels)
         except KeyboardInterrupt:
             print("\ncapture interrupted — the device may still be streaming; "
                   "just re-run (the blind STOP at start idles it).")

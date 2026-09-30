@@ -45,10 +45,12 @@ HAL_StatusTypeDef HAL_UART_Receive_DMA(UART_HandleTypeDef *huart,
 
 /* GPIO (the shapes the PHY-reset path uses) */
 typedef struct { volatile uint32_t MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR; } GPIO_TypeDef;
-extern GPIO_TypeDef stub_gpioa, stub_gpiob, stub_gpioc;
+extern GPIO_TypeDef stub_gpioa, stub_gpiob, stub_gpioc, stub_gpiof, stub_gpioh;
 #define GPIOA (&stub_gpioa)
 #define GPIOB (&stub_gpiob)
 #define GPIOC (&stub_gpioc)
+#define GPIOF (&stub_gpiof)
+#define GPIOH (&stub_gpioh)
 
 #define GPIO_PIN_0  ((uint16_t)0x0001u)
 #define GPIO_PIN_1  ((uint16_t)0x0002u)
@@ -97,18 +99,22 @@ extern DWT_Type       stub_dwt;
 
 extern uint32_t SystemCoreClock;   /* the test sets this (e.g. 480 MHz) */
 
-/* ---- P1: the ADC engine shapes (R246) -----------------------------------
+/* ---- P1f: the 3-engine ADC shapes (R250) ---------------------------------
  * Signatures mirror the real H7 HAL; the behaviours are faked in
- * stub_impl.c. The HOST build redirects the port's DMA ring to a real
- * host array (the real ring lives at a fixed D2-SRAM address the host
- * cannot map) — the port's #ifndef guards honour these overrides. */
-extern uint16_t stub_adc_ring[16384];    /* MUST equal ENF_ADC_RING */
-#define ENF_ADC_RING       16384u        /* the port's #ifndef keeps this */
-#define ENF_ADC_RING_PTR   ((volatile uint16_t *)stub_adc_ring)
+ * stub_impl.c. The HOST build redirects the port's three DMA rings to
+ * real host arrays (the real rings live at fixed D2-SRAM addresses the
+ * host cannot map) — the port's #ifndef guards honour these overrides. */
+extern uint16_t stub_adc_ring[3][16384];   /* [engine 0/1/2][sample] */
+#define ENF_ADC_RING       16384u          /* the port's #ifndef keeps this */
+#define ENF_ADC_RING_PTR1  ((volatile uint16_t *)stub_adc_ring[0])
+#define ENF_ADC_RING_PTR2  ((volatile uint16_t *)stub_adc_ring[1])
+#define ENF_ADC_RING_PTR3  ((volatile uint16_t *)stub_adc_ring[2])
 
 typedef struct { volatile uint32_t DR; } ADC_TypeDef;
-extern ADC_TypeDef stub_adc1;
+extern ADC_TypeDef stub_adc1, stub_adc2, stub_adc3;
 #define ADC1               (&stub_adc1)
+#define ADC2               (&stub_adc2)
+#define ADC3               (&stub_adc3)
 
 typedef struct {
     uint32_t ClockPrescaler, Resolution, ScanConvMode, EOCSelection,
@@ -122,16 +128,25 @@ typedef struct {
 } ADC_ChannelConfTypeDef;
 typedef struct { ADC_TypeDef *Instance; ADC_InitTypeDef Init; void *DMA_Handle; } ADC_HandleTypeDef;
 
+/* the async kernel divider (the helper v0.2 tree: PLL2 -> 36 MHz) */
+#define ADC_CLOCK_ASYNC_DIV1          0x0u
 #define ADC_CLOCK_SYNC_PCLK_DIV4      0x1u
 #define ADC_RESOLUTION_16B            0x0u
 #define ADC_SCAN_DISABLE              0x0u
 #define ADC_EOC_SINGLE_CONV           0x1u
-#define ADC_EXTERNALTRIG_T6_TRGO      0x9u
+/* distinct STAND-IN encodings — the REAL values come from the project's
+ * stm32h7xx_hal_adc.h on the board build (the port references the MACROS,
+ * never literals — the -p1a law). T6=0xD matches the register-level ST
+ * example (EXTSEL 13 = TIM6_TRGO). */
+#define ADC_EXTERNALTRIG_T6_TRGO      0xDu
+#define ADC_EXTERNALTRIG_T8_TRGO      0x8u
+#define ADC_EXTERNALTRIG_T3_TRGO      0x3u
 #define ADC_EXTERNALTRIGCONVEDGE_RISING 0x1u
 #define ADC_CONVERSIONDATA_DMA_CIRCULAR 0x3u
 #define ADC_OVR_DATA_OVERWRITTEN      0x1u
 #define ADC_LEFTBITSHIFT_NONE         0x0u
-#define ADC_CHANNEL_15                0xFu
+#define ADC_CHANNEL_3                 0x3u   /* PA6 = ADC12_INP3, PF7 = ADC3_INP3 */
+#define ADC_CHANNEL_15                0xFu   /* PA3 = ADC1_INP15 */
 #define ADC_REGULAR_RANK_1            0x1u
 #define ADC_SAMPLETIME_8CYCLES_5      0x2u   /* real H7 list: 1.5/2.5/8.5/16.5/... — NO 6.5 */
 #define ADC_SINGLE_ENDED              0x0u
@@ -150,11 +165,16 @@ HAL_StatusTypeDef HAL_ADC_Start_DMA(ADC_HandleTypeDef *hadc, uint32_t *pData,
                                     uint32_t Length);
 HAL_StatusTypeDef HAL_ADC_Stop_DMA(ADC_HandleTypeDef *hadc);
 
-extern DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3;
+extern DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
+                          stub_dma1_stream4, stub_dma1_stream5;
 #define DMA1_Stream1        (&stub_dma1_stream1)
 #define DMA1_Stream2        (&stub_dma1_stream2)
 #define DMA1_Stream3        (&stub_dma1_stream3)
+#define DMA1_Stream4        (&stub_dma1_stream4)
+#define DMA1_Stream5        (&stub_dma1_stream5)
 #define DMA_REQUEST_ADC1       9u    /* real DMAMUX1 request IDs (hal_dma.h) */
+#define DMA_REQUEST_ADC2       10u
+#define DMA_REQUEST_ADC3       115u
 #define DMA_REQUEST_DAC1_CH1   67u
 #define DMA_REQUEST_DAC1_CH2   68u
 #define DMA_PERIPH_TO_MEMORY   0x0u
@@ -178,10 +198,14 @@ HAL_StatusTypeDef HAL_DMA_Abort(DMA_HandleTypeDef *hdma);
         (__DMA_HANDLE__).Parent = (__HANDLE__);                               \
     } while (0)
 
-typedef struct { volatile uint32_t CR1, CR2, SMCR, DIER, SR, EGR, CNT, PSC, ARR, RCR; } TIM_TypeDef;
-extern TIM_TypeDef stub_tim6, stub_tim7;
+typedef struct { volatile uint32_t CR1, CR2, SMCR, DIER, SR, EGR, CNT, PSC, ARR, RCR,
+                             CCMR1, CCER, CCR1, BDTR; } TIM_TypeDef;
+extern TIM_TypeDef stub_tim3, stub_tim5, stub_tim6, stub_tim7, stub_tim8;
+#define TIM3                 (&stub_tim3)
+#define TIM5                 (&stub_tim5)
 #define TIM6                 (&stub_tim6)
 #define TIM7                 (&stub_tim7)
+#define TIM8                 (&stub_tim8)
 typedef struct {
     uint32_t Prescaler, CounterMode, Period, ClockDivision, RepetitionCounter,
              AutoReloadPreload;
@@ -199,12 +223,37 @@ HAL_StatusTypeDef HAL_TIM_Base_Stop(TIM_HandleTypeDef *htim);
 HAL_StatusTypeDef HAL_TIMEx_MasterConfigSynchronization(
     TIM_HandleTypeDef *htim, TIM_MasterConfigTypeDef *sMasterConfig);
 
-extern uint32_t stub_rcc_enables;      /* bit0 GPIOA | bit2 DMA1 | bit3 TIM6 | bit4 TIM7
-                                          (the ADC clock is poked via RCC->AHB1ENR — see below) */
-#define __HAL_RCC_GPIOA_CLK_ENABLE()   (stub_rcc_enables |= 1u)
-#define __HAL_RCC_DMA1_CLK_ENABLE()    (stub_rcc_enables |= 4u)
-#define __HAL_RCC_TIM6_CLK_ENABLE()    (stub_rcc_enables |= 8u)
-#define __HAL_RCC_TIM7_CLK_ENABLE()    (stub_rcc_enables |= 16u)
+/* ---- P1f: the PWM generator shapes (TIM5_CH1 on PH10) ------------------- */
+typedef struct {
+    uint32_t OCMode, Pulse, OCPolarity, OCFastMode;
+} TIM_OC_InitTypeDef;
+#define TIM_OCMODE_PWM1             0x0u   /* real: CCMR1 OC1M = 0b110 */
+#define TIM_OCPOLARITY_HIGH         0x0u
+#define TIM_OCFAST_DISABLE          0x0u
+#define TIM_CHANNEL_1               0x0u
+#define TIM_CCER_CC1E               (0x1u << 0)   /* real: CCER bit 0 */
+#define TIM_BDTR_MOE               (0x1u << 15)   /* real: BDTR bit 15 (TIM5 has no BDTR — harmless) */
+#define TIM_CR1_CEN                (0x1u << 0)    /* real: CR1 bit 0 */
+HAL_StatusTypeDef HAL_TIM_PWM_Init(TIM_HandleTypeDef *htim);
+HAL_StatusTypeDef HAL_TIM_PWM_ConfigChannel(TIM_HandleTypeDef *htim,
+                                            TIM_OC_InitTypeDef *sConfig,
+                                            uint32_t Channel);
+HAL_StatusTypeDef HAL_TIM_PWM_Start(TIM_HandleTypeDef *htim, uint32_t Channel);
+HAL_StatusTypeDef HAL_TIM_PWM_Stop(TIM_HandleTypeDef *htim, uint32_t Channel);
+
+extern uint32_t stub_rcc_enables;      /* bit0 GPIOA | bit1 GPIOF | bit2 DMA1 | bit3 TIM6
+                                          | bit4 TIM7 | bit5 TIM8 | bit6 TIM3 | bit7 TIM5
+                                          | bit8 GPIOH (the ADC clocks are poked via
+                                          RCC->AHB1ENR / AHB4ENR — see below) */
+#define __HAL_RCC_GPIOA_CLK_ENABLE()   (stub_rcc_enables |= (1u << 0))
+#define __HAL_RCC_GPIOF_CLK_ENABLE()   (stub_rcc_enables |= (1u << 1))
+#define __HAL_RCC_GPIOH_CLK_ENABLE()   (stub_rcc_enables |= (1u << 8))
+#define __HAL_RCC_DMA1_CLK_ENABLE()    (stub_rcc_enables |= (1u << 2))
+#define __HAL_RCC_TIM6_CLK_ENABLE()    (stub_rcc_enables |= (1u << 3))
+#define __HAL_RCC_TIM7_CLK_ENABLE()    (stub_rcc_enables |= (1u << 4))
+#define __HAL_RCC_TIM8_CLK_ENABLE()    (stub_rcc_enables |= (1u << 5))
+#define __HAL_RCC_TIM3_CLK_ENABLE()    (stub_rcc_enables |= (1u << 6))
+#define __HAL_RCC_TIM5_CLK_ENABLE()    (stub_rcc_enables |= (1u << 7))
 
 /* ---- P1b: the DAC test tones (R247) ------------------------------------ */
 typedef struct {
@@ -221,39 +270,53 @@ extern DAC_TypeDef stub_dac1;
 #define DAC_CR_TSEL1_2      0x10u
 #define DAC_CR_DMAEN1       0x1000u   /* bit 12 */
 
-/* GPIO init (the PA3-analog path) */
-typedef struct { uint16_t Pin; uint32_t Mode, Pull; } GPIO_InitTypeDef;
+/* GPIO init (the analog pins + the PWM's AF pin) */
+typedef struct { uint16_t Pin; uint32_t Mode, Pull, Speed, Alternate; } GPIO_InitTypeDef;
 #define GPIO_MODE_ANALOG     0x3u
+#define GPIO_MODE_AF_PP      0x2u   /* real: AF push-pull */
 #define GPIO_NOPULL          0x0u
+#define GPIO_SPEED_FREQ_VERY_HIGH 0x3u
+#define GPIO_AF2_TIM5        0x2u   /* real: PH10 = TIM5_CH1 on AF2 */
 void HAL_GPIO_Init(GPIO_TypeDef *port, GPIO_InitTypeDef *g);
 extern int          stub_gpio_init_calls;
 extern GPIO_TypeDef *stub_gpio_init_port;
 extern uint16_t      stub_gpio_init_pin;
 extern uint32_t      stub_gpio_init_mode;
 
-/* the engine test panel (what the fakes observed) */
+/* the engine test panel (what the fakes observed). P1f: the per-engine
+ * arrays are indexed 0/1/2 = ADC1/ADC2/ADC3; the single legacy globals
+ * keep the LAST call (the DAC §8 tests read them). */
 extern int          stub_adc_init_calls, stub_adc_cal_calls;
+extern int          stub_adc_init_calls_by[3], stub_adc_cal_calls_by[3];
+extern int          stub_adc_startdma_by[3], stub_adc_startdma_calls;
 extern uint32_t     stub_adc_cal_mode;         /* P1b: the 3rd argument */
-extern uint32_t     stub_gpioa_modes[16];      /* P1b: per-pin GPIO modes */
+extern uint32_t     stub_gpioa_modes[16];      /* per-pin GPIO modes */
+extern uint32_t     stub_gpiof_modes[16], stub_gpioh_modes[16];
+extern uint32_t     stub_gpio_init_alt;        /* the PWM pin's AF (last init) */
 extern int          stub_dma_init_calls;       /* P1b: the DAC-tone streams */
 extern uint32_t     stub_dma_req[8], stub_dma_src[8], stub_dma_dst[8];
 extern uint32_t     stub_dma_mode[8], stub_dma_dir[8];
 extern int          stub_dma_started[8];
 extern int          stub_dma_aborts;
-extern int          stub_adc_startdma_calls, stub_adc_stopdma_calls;
+extern int          stub_adc_stopdma_calls;
 extern uint32_t     stub_adc_chan, stub_adc_dma_len;
+extern uint32_t     stub_adc_chan_by[3], stub_adc_dma_len_by[3];
 extern ADC_InitTypeDef stub_adc_init;
+extern ADC_InitTypeDef stub_adc_init_by[3];
 extern DMA_HandleTypeDef *stub_last_dma;
 extern int          stub_tim_init_calls, stub_tim_start_calls, stub_tim_stop_calls;
 extern uint32_t     stub_tim_period, stub_tim_psc, stub_tim_trgo;
+extern int          stub_pwm_start_calls, stub_pwm_stop_calls;
+extern uint32_t     stub_pwm_oc_mode, stub_pwm_pulse, stub_pwm_polarity;
 
 /* RCC — the real device header (stm32h743xx.h) declares the full RCC
  * block; the port only touches D1CFGR's D1CPRE field (the CPU prescaler).
  * Positions mirror the real CMSIS defines. */
-typedef struct { volatile uint32_t D1CFGR, AHB1ENR, APB1LENR; } RCC_TypeDef;
+typedef struct { volatile uint32_t D1CFGR, AHB1ENR, AHB4ENR, APB1LENR; } RCC_TypeDef;
 extern RCC_TypeDef stub_rcc;
 #define RCC                        (&stub_rcc)
 #define RCC_AHB1ENR_ADC12EN        (0x1u << 4)    /* real: ADC1/2 bus clock, AHB1 */
+#define RCC_AHB4ENR_ADC3EN         (0x1u << 24)   /* real: ADC3 bus clock, AHB4 (the D3-domain interface) */
 #define RCC_APB1LENR_DAC12EN       (0x1u << 26)   /* real: the CMSIS name is DAC12EN */
 #define RCC_D1CFGR_D1CPRE          0x0000000Fu
 #define RCC_D1CFGR_D1CPRE_Pos      0u

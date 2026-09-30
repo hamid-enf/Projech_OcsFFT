@@ -11,58 +11,92 @@
 #include "usart.h"
 #include "lwip.h"
 
-/* ---- P1: the ADC engine fakes (R246) — the shapes
+/* ---- P1f: the 3-engine ADC fakes (R250) — the shapes
  * stm32h7xx_hal.h declares; the test panel records what the
- * port did. */
+ * port did. Per-engine arrays are indexed 0/1/2 = ADC1/ADC2/ADC3. */
 
-ADC_TypeDef        stub_adc1;
-DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3;
-TIM_TypeDef        stub_tim6, stub_tim7;
+static int adc_index(ADC_TypeDef *adc)
+{
+    if (adc == ADC1) { return 0; }
+    if (adc == ADC2) { return 1; }
+    return 2;
+}
+
+ADC_TypeDef        stub_adc1, stub_adc2, stub_adc3;
+DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
+                   stub_dma1_stream4, stub_dma1_stream5;
+TIM_TypeDef        stub_tim3, stub_tim5, stub_tim6, stub_tim7, stub_tim8;
 DAC_TypeDef        stub_dac1;
-uint16_t           stub_adc_ring[16384];
+uint16_t           stub_adc_ring[3][16384];
 uint32_t           stub_rcc_enables;
 int                stub_gpio_init_calls;
 GPIO_TypeDef      *stub_gpio_init_port;
 uint16_t           stub_gpio_init_pin;
 uint32_t           stub_gpio_init_mode;
+uint32_t           stub_gpio_init_alt;
 int                stub_adc_init_calls, stub_adc_cal_calls;
-int                stub_adc_startdma_calls, stub_adc_stopdma_calls;
+int                stub_adc_init_calls_by[3], stub_adc_cal_calls_by[3];
+int                stub_adc_startdma_by[3], stub_adc_startdma_calls;
+int                stub_adc_stopdma_calls;
 uint32_t           stub_adc_chan, stub_adc_dma_len;
+uint32_t           stub_adc_chan_by[3], stub_adc_dma_len_by[3];
 ADC_InitTypeDef    stub_adc_init;
+ADC_InitTypeDef    stub_adc_init_by[3];
 DMA_HandleTypeDef *stub_last_dma;
 int                stub_tim_init_calls, stub_tim_start_calls, stub_tim_stop_calls;
 uint32_t           stub_tim_period, stub_tim_psc, stub_tim_trgo;
+int                stub_pwm_start_calls, stub_pwm_stop_calls;
+uint32_t           stub_pwm_oc_mode, stub_pwm_pulse, stub_pwm_polarity;
 
 uint32_t stub_gpioa_modes[16];        /* last Mode written per PAx pin */
+uint32_t stub_gpiof_modes[16], stub_gpioh_modes[16];
 
-void HAL_GPIO_Init(GPIO_TypeDef *port, GPIO_InitTypeDef *g)
+static void record_pin(GPIO_TypeDef *port, uint16_t pin, uint32_t mode)
 {
+    uint32_t *modes = NULL;
     int i;
-    stub_gpio_init_calls++;
-    stub_gpio_init_port = port;
-    stub_gpio_init_pin = g->Pin;
-    stub_gpio_init_mode = g->Mode;
     if (port == GPIOA) {
+        modes = stub_gpioa_modes;
+    } else if (port == GPIOF) {
+        modes = stub_gpiof_modes;
+    } else if (port == GPIOH) {
+        modes = stub_gpioh_modes;
+    }
+    if (modes != NULL) {
         for (i = 0; i < 16; i++) {
-            if (g->Pin & (1u << i)) {
-                stub_gpioa_modes[i] = g->Mode;
+            if (pin & (1u << i)) {
+                modes[i] = mode;
             }
         }
     }
 }
 
+void HAL_GPIO_Init(GPIO_TypeDef *port, GPIO_InitTypeDef *g)
+{
+    stub_gpio_init_calls++;
+    stub_gpio_init_port = port;
+    stub_gpio_init_pin = g->Pin;
+    stub_gpio_init_mode = g->Mode;
+    stub_gpio_init_alt = g->Alternate;
+    record_pin(port, g->Pin, g->Mode);
+}
+
 HAL_StatusTypeDef HAL_ADC_Init(ADC_HandleTypeDef *hadc)
 {
+    int i = adc_index(hadc->Instance);
     stub_adc_init_calls++;
+    stub_adc_init_calls_by[i]++;
     stub_adc_init = hadc->Init;
+    stub_adc_init_by[i] = hadc->Init;
     return HAL_OK;
 }
 
 HAL_StatusTypeDef HAL_ADC_ConfigChannel(ADC_HandleTypeDef *hadc,
                                         ADC_ChannelConfTypeDef *sConfig)
 {
-    (void)hadc;
+    int i = adc_index(hadc->Instance);
     stub_adc_chan = sConfig->Channel;
+    stub_adc_chan_by[i] = sConfig->Channel;
     return HAL_OK;
 }
 
@@ -72,18 +106,23 @@ HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc,
                                               uint32_t CalibrationMode,
                                               uint32_t SingleDiff)
 {
-    (void)hadc; (void)SingleDiff;
+    int i = adc_index(hadc->Instance);
+    (void)SingleDiff;
     stub_adc_cal_mode = CalibrationMode;
     stub_adc_cal_calls++;
+    stub_adc_cal_calls_by[i]++;
     return HAL_OK;
 }
 
 HAL_StatusTypeDef HAL_ADC_Start_DMA(ADC_HandleTypeDef *hadc, uint32_t *pData,
                                     uint32_t Length)
 {
+    int i = adc_index(hadc->Instance);
     (void)pData;
     stub_adc_startdma_calls++;
+    stub_adc_startdma_by[i]++;
     stub_adc_dma_len = Length;
+    stub_adc_dma_len_by[i] = Length;
     if (hadc->DMA_Handle != NULL) {
         ((DMA_HandleTypeDef *)hadc->DMA_Handle)->Instance->NDTR = Length;
     }
@@ -109,6 +148,8 @@ static int dma_stream_index(DMA_Stream_TypeDef *s)
     if (s == &stub_dma1_stream1) { return 1; }
     if (s == &stub_dma1_stream2) { return 2; }
     if (s == &stub_dma1_stream3) { return 3; }
+    if (s == &stub_dma1_stream4) { return 4; }
+    if (s == &stub_dma1_stream5) { return 5; }
     return 0;
 }
 
@@ -150,20 +191,61 @@ HAL_StatusTypeDef HAL_TIM_Base_Init(TIM_HandleTypeDef *htim)
     stub_tim_init_calls++;
     stub_tim_period = htim->Init.Period;
     stub_tim_psc = htim->Init.Prescaler;
+    /* the registers hold the PER-TIMER truth (three engines + PWM share
+     * the panel's last-call globals — the registers disambiguate) */
+    htim->Instance->PSC = htim->Init.Prescaler;
+    htim->Instance->ARR = htim->Init.Period;
     return HAL_OK;
 }
 
 HAL_StatusTypeDef HAL_TIM_Base_Start(TIM_HandleTypeDef *htim)
 {
-    (void)htim;
     stub_tim_start_calls++;
+    htim->Instance->CR1 |= TIM_CR1_CEN;
     return HAL_OK;
 }
 
 HAL_StatusTypeDef HAL_TIM_Base_Stop(TIM_HandleTypeDef *htim)
 {
-    (void)htim;
     stub_tim_stop_calls++;
+    htim->Instance->CR1 &= ~TIM_CR1_CEN;
+    return HAL_OK;
+}
+
+/* ---- P1f: the PWM fakes (TIM5_CH1 / PH10) ------------------------------- */
+
+HAL_StatusTypeDef HAL_TIM_PWM_Init(TIM_HandleTypeDef *htim)
+{
+    return HAL_TIM_Base_Init(htim);
+}
+
+HAL_StatusTypeDef HAL_TIM_PWM_ConfigChannel(TIM_HandleTypeDef *htim,
+                                            TIM_OC_InitTypeDef *sConfig,
+                                            uint32_t Channel)
+{
+    (void)Channel;                      /* the port only uses TIM_CHANNEL_1 */
+    stub_pwm_oc_mode = sConfig->OCMode;
+    stub_pwm_pulse = sConfig->Pulse;
+    stub_pwm_polarity = sConfig->OCPolarity;
+    htim->Instance->CCR1 = sConfig->Pulse;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_TIM_PWM_Start(TIM_HandleTypeDef *htim, uint32_t Channel)
+{
+    (void)Channel;
+    stub_pwm_start_calls++;
+    htim->Instance->CCER |= TIM_CCER_CC1E;
+    htim->Instance->CR1 |= TIM_CR1_CEN;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_TIM_PWM_Stop(TIM_HandleTypeDef *htim, uint32_t Channel)
+{
+    (void)Channel;
+    stub_pwm_stop_calls++;
+    htim->Instance->CCER &= ~TIM_CCER_CC1E;
+    htim->Instance->CR1 &= ~TIM_CR1_CEN;
     return HAL_OK;
 }
 
@@ -240,7 +322,7 @@ void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize)
 
 /* ---- GPIO + tick: observe the PHY reset sequence -------------------------- */
 
-GPIO_TypeDef stub_gpioa, stub_gpiob, stub_gpioc;
+GPIO_TypeDef stub_gpioa, stub_gpiob, stub_gpioc, stub_gpiof, stub_gpioh;
 
 uint32_t     stub_tick;
 uint32_t     stub_tick_at_write[8];      /* HAL_GetTick() at each write */

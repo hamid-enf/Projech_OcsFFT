@@ -13,23 +13,25 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R249-c (the final wiring + «دو کانال همزمان + کانال سوم PWM»; the helper gate)
+## Current card — R250-a (the `-p1f` board round: THREE engines + the PWM loop; ~10 minutes)
 
-**Your wiring is locked in and verified:** CH1 = PA3/ADC1 (TIM6) · CH2 = **PA6/ADC2 (TIM8)** · CH3 = **PF7/ADC3 (TIM3)** — and your PF7 move is an UPGRADE over PF10 (PF7 = ADC3_INP3 is a **fast** pad: CH2 and CH3 now both sit on better analog pads than CH1) · PWM out = **TIM5/CH1/PH10** (AF2 = TIM5_CH1, verified against the H743 AF table). Goal this round: **two ADC channels live simultaneously + the third showing your PWM** (bench loop PH10→PF7).
-
-**⚠️ The helper upload did NOT arrive:** the chat turned `helper_v0.2.zip` into a broken link (`http://v0.2.zip` — the netsh lesson's class). The repo still carries only the ORIGINAL helper.rar from the template round. **Please re-attach** — its .ioc is the ground truth for every pin/timer/clock shape, and the firmware round (`-p1f`) is gated on it.
-
-**The simultaneity fork (§12 of HARDWARE_EPOCH — pick your level):** «همزمان» honestly means two things: (1) both channels STREAMING at once — your TIM6/TIM8/TIM3 wiring does it as-is; (2) SAMPLE-SYNCHRONIZED CH1+CH2 — what phase/delay measurements between channels require — separate timers can't guarantee it (software-start precision only); the clean law is ONE TRGO for the pair (ADC1+ADC2 both on TIM8_TRGO — legal, verified: the H7 EXTSEL trigger list is common to all three ADCs). My recommendation: bring-up as wired (level 1), the port keeps a per-ADC trigger table so level 2 is a one-row change later.
+The firmware round you gave GO to is in: **three ADC engines** (CH1 = PA3/TIM6 · CH2 = PA6/TIM8 · CH3 = PF7/TIM3, **your DMA1_Stream5 ruling executed** — no BDMA), the **36 MHz async kernel**, the rate window **3663 Hz … 2.0 MS/s** (an honest ERR_PARAM outside it), the **PWM generator on PH10** (TIM5_CH1, auto-started at **1 kHz / 30 %**), grid-unit counters, and `--channels MASK` in the capture tool. Everything is pinned host-side: port stubs 81/81, host C 112/112, twin 148/148, goldens in sync.
 
 | # | Action | Expected |
 |---|--------|----------|
-| 0 | If not yet sent: the round-6 console count line (`tests\run-tests.bat`) | `Passed: 2639   Failed: 0` |
-| 1 | ~~Re-attach helper_v0.2.zip~~ **DONE** — you pushed it to the branch yourself (commit 26ad4fd) and I synced against the .ioc: the wiring table is confirmed line by line; the PF7/PH10 gates are CLOSED (your own config assigns them; no OSPI module) | ✓ synced — §12 carries the full report |
-| 2 | The simultaneity level: (a) as wired (TIM6/TIM8/TIM3), sync later via a one-row config change [my recommendation] or (b) CH1+CH2 both on TIM8_TRGO from day one | your call — both documented in §12; the .ioc shows no DualMode, so today's config is level (a) |
-| 3 | (optional, pre-wire) **PA4→PA3 · PA5→PA6 · PH10→PF7** | when the firmware lands: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = your PWM's frequency + duty — all concurrent |
-| 4 | Say **GO** (plus one word on the ADC3 DMA: keep BDMA + move the ring to SRAM4, or switch to DMA1_S5 — my lean: DMA1_S5) | the implementation round opens: firmware `-p1f` — three engines, the 36 MHz async kernel adoption, twin/host tests, then the C# 3-channel mapping |
+| 0 | Pull the branch in `D:\Projech_OcsFFT\git3` (Git Bash: `git fetch origin && git pull` on `arena/01a0aa09-projech-ocsfft`), then in CubeIDE: **the ONLY main.c edit** — the version string → `"enf-hw 0.1.0-p1f"` → Rebuild + flash | builds clean (the library files drop in over `-p1e`; no Cube/HAL file changes) |
+| 1 | Close every terminal → run **`tools\enf-allow-udp.bat`** once (the standing machine setup) | the firewall rules land; no error |
+| 2 | Wire the three jumpers: **PA4→PA3** · **PA5→PA6** · **PH10→PF7** | — |
+| 3 | `cd /d D:\Projech_OcsFFT\git3\tools\mirrors` then `python mirror_hw_proto.py capture --com COM5 --rate 200000 --channels 7` | fw **enf-hw 0.1.0-p1f**; **3 channels concurrent**: CH1 ~**50 Hz**, CH2 ~**100 Hz**, CH3 ~**1.00 kHz + duty ~30 %**; Vpp ~2.8 V (CH1/CH2), full-swing ~3.3 V (CH3); **dseq gaps 0, produced = sent, dropped 0**; a `DBG pwm: TIM5.CR1=… PSC=3 ARR=59999 CCR1=18000` line echoes |
+| 4 | Same capture again with `--channels 3` | 2 channels (CH1 + CH2), the same 50/100 Hz numbers — the mask law |
+| 5 | Same capture with NO `--channels` | 1 channel (CH1, ~50 Hz) — the pre-P1f behaviour, unchanged |
+| 6 | `python mirror_hw_proto.py capture --com COM5 --rate 3000 --channels 7` | an honest refusal — START answers **ERR_PARAM** (below the new 3663 Hz ARR floor; the -p1e build would have silently truncated ARR), nothing streams |
 
-Reply "card R249-c OK" + rows 2/4.
+If every row matches, reply "card R250-a OK" (+ the three CH lines of row 3 if you can). If a row differs, reply the row number + what you saw. **The C# 3-channel mapping is deliberately NOT in this round** (the app stays single-channel; `EnfDevice.cs` gate untouched) — it opens the next round on top of this card.
+
+## Previous card — R249-c (the final wiring + «دو کانال همزمان + کانال سوم PWM»; the helper gate) — CLOSED GREEN by ENF's rulings
+
+The helper v0.2 arrived (ENF pushed it himself, commit 26ad4fd) and confirmed the wiring table line by line; the simultaneity level is **(a) as wired** (level 1, the port keeps the per-ADC trigger table for the level-2 one-row upgrade); the ADC3 DMA ruling is **DMA1_Stream5**; **GO** given — executed as R250/`-p1f` (see HARDWARE_EPOCH §12 "R250 — EXECUTED").
 
 ## Previous card — R249-b (one ADC per channel; the PF10 gate) — SUPERSEDED by R249-c (ENF's final wiring: PF7/TIM3 + TIM5-PWM/PH10; helper v0.2 pending)
 

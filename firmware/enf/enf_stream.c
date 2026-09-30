@@ -368,13 +368,17 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
         }
         dev->ses_dseq++;
         if (enf_tx(dev, dev->dg, h) != 0) {
-            dev->dropped += (uint32_t)wcount * k * nch;  /* samples (R243k) */
+            /* R250 grid law: the counters are in GRID units — a datagram
+             * with wcount windows carries wcount*K units NO MATTER how many
+             * channel chunks ride it (the chunks are the same window, one
+             * per channel; the single-channel numbers are unchanged). */
+            dev->dropped += (uint32_t)wcount * k;
             if (!dev->overflow_evented) {
                 dev->overflow_evented = 1;
                 (void)ENF_EmitOverflowEvent(dev);
             }
         } else {
-            dev->sent += (uint32_t)wcount * k * nch;     /* samples (R243k) */
+            dev->sent += (uint32_t)wcount * k;          /* grid units (R250) */
         }
         n += (uint32_t)wcount * k;
     }

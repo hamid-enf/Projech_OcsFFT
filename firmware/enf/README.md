@@ -27,7 +27,7 @@ stats). The sample source is the deterministic **P0 pattern** (fw version
 | `enf_ctl.c` | the command parser (resync, bounded) + dispatcher (cache, gates) |
 | `enf_device.c` | `ENF_Init` / `ENF_Poll` |
 | `enf_stm32_port.c/.h` | **the only HAL/lwIP file** — UART1 DMA RX, send-only UDP, DWT µs clock |
-| `tests/test_host.c` + `tests/run.sh` | host C tests (81/81) vs `tests/enf_goldens.h` (twin-generated — never hand-edit) |
+| `tests/test_host.c` + `tests/run.sh` | host C tests (112/112) vs `tests/enf_goldens.h` (twin-generated — never hand-edit) |
 
 ## Integrating into the Cube project (ENF's machine — HAL files untouched)
 
@@ -62,7 +62,7 @@ started explicitly. `MX_LWIP_Init()` must therefore run from USER CODE 2
    MX_LWIP_Init();            /* moved here — MDIO/REF_CLK need the PHY alive */
    if (HAL_ETH_Start_IT(&heth) != HAL_OK) { Error_Handler(); } /* MX_LWIP_Init does NOT start the MAC */
    ENF_STM32_Init();
-   ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1d");
+   ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1f");
    ENF_DAC_TestTones();      /* P1b (R247): PA4=50 Hz + PA5=100 Hz analog
                                  test tones — the ADC's reference source.
                                  Remove the line (or call
@@ -113,7 +113,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 
 ## Testing
 
-- Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **105/105**.
+- Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **112/112**.
   (R243j/k pin the per-poll send budget 2048 + the 700-byte datagram emit
   threshold with hold/flush — the accounting invariant
   produced = sent + dropped + held holds at every step. R244a pins the
@@ -121,8 +121,9 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   after a boundary re-executes.)
 - Adapter stub tests (same run.sh): `enf_stm32_port.c` is compiled AND
   behaviour-tested on the host against the fake HAL/lwIP headers in
-  `tests/stubs/` — **68/68** (incl. the P1 ADC engine: the bring-up
-  sequence, the DMA-cursor math, the lap law, the freeze after STOP;
+  `tests/stubs/` — **81/81** (incl. the P1f 3-engine front end: the
+  bring-up sequence per ADC, the DMA-cursor math, the intersection law,
+  the frozen-no-loss finals after STOP;
   and P1b's DAC test tones: §8 pins the TIM7 pacing, both DAC channels,
   the DMA streams/requests, the table anchors, idempotency, the
   conflict guard and stop/restart).
@@ -184,7 +185,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 - **The analog eye (P1b, R247)** — until the C# scope window is wired,
   this is how the analog chain gets SEEN:
   ```
-  python3 tools/mirrors/mirror_hw_proto.py capture --com COM5 --baud 1000000 --rate 200000
+  python3 tools/mirrors/mirror_hw_proto.py capture --com COM5 --baud 1000000 --rate 200000 --channels 7
   ```
   One engine session (RAW i16, ch0), then a report: sample count, dseq
   gaps, device finals, min/max/mean in counts AND volts (Vref assumed
@@ -210,9 +211,55 @@ line-safe and gated on NDTR movement (R243h). The engine surfaces
 through the port hooks (`engine_start/stop/status/sample`) and the
 library's poll consumes it under the same accounting as ever — see
 HW_PROTOCOLS §3.18. Values are raw codes, offset-binary → signed at the
-border (`raw ^ 0x8000`); the C# side converts to volts. The P1a rate
-ceiling is **1.6 MS/s** (the 36 MHz boost and the 3.6M+ ladder rungs
-are P2).
+border (`raw ^ 0x8000`); the C# side converts to volts. **P1f (R250)
+replaced the single engine with THREE (one ADC per channel) and moved
+the kernel to the 36 MHz async source — see the P1f section below; the
+P1 1.6 MS/s ceiling is superseded by the 2.0 MS/s window.**
+
+### P1f (R250): the 3-engine front end — one ADC per channel + the PWM generator
+
+ENF's ruling (R249/R250, synced against his helper v0.2 CubeMX source):
+one pin per ADC, each converting exactly one channel, each paced by ITS
+OWN timer — and his two implementation rulings of 2026-09-30: **ADC3's
+DMA is DMA1_Stream5** (CubeMX had drawn BDMA_Channel0, the D3 trap:
+BDMA writes only SRAM4 0x38000000 while the rings live in D2 — the S5
+switch keeps all three engines on one proven pattern), and the engines
+adopt the **36 MHz async kernel** (the helper's PLL2 tree,
+`ADC_CLOCK_ASYNC_DIV1`): 17 cycles = 472 ns → a 2.117 MS/s hard ceiling,
+the port caps at **2.0 MS/s**. The 16-bit ARR also gained an honest
+**floor**: a rate below 240 MHz/65536 ≈ 3663 Hz has no PSC=0 solution
+and is REJECTED at START (the -p1a..-p1e builds silently truncated ARR
+there — a latent bug nobody had configured a slow enough rate to see).
+
+| CH | pin | ADC | pacing | DMA | ring |
+|----|-----|-----|--------|-----|------|
+| CH1 | PA3 | ADC1_INP15 | TIM6_TRGO | DMA1_S1 (req 9) | 0x3000C000 |
+| CH2 | PA6 | ADC12_INP3 | TIM8_TRGO | DMA1_S4 (req 10) | 0x30014000 |
+| CH3 | PF7 | ADC3_INP3 | TIM3_TRGO | DMA1_S5 (req 115) | 0x3001C000 |
+| PWM out | PH10 | TIM5_CH1 (AF2) | — | none (pure hardware) | — |
+
+The three engines arm as a unit; the session mask (any subset of 0x07 —
+the P1 single-channel law is RETIRED) selects what gets packed, and
+production follows the **intersection law**: W = min(W_i) — the slowest
+engine paces the session, the fastest engine's ring lap is what loses
+samples. Counters are in **GRID units** (one unit = one sample per
+active channel — a 3-channel datagram with 240 windows carries 240
+units, not 720; `produced == sent + dropped` holds as ever). **The PWM
+generator** (`ENF_PWM_Setup(freq_hz, duty_pct)`, auto-started at
+**1 kHz / 30%** — the §12 acceptance numbers) drives PH10 at zero CPU;
+the bench loop **PH10 → PF7** gives CH3 a known signal, and the edge-
+immune round-5 metrology reads its frequency AND duty. The `capture`
+tool grew `--channels MASK` (1 = CH1 default, 3 = CH1+CH2, 7 = all
+three) and reports per-channel freq + duty (above-mid fraction).
+
+Two bugs the round itself caught (both pinned probe-FAIL in the twin):
+(1) the twin's `_flush_tail` packed the STOP tail from the **P0
+pattern** even in engine mode — invisible while tails stayed under ~350
+samples, loud as 37k ramp samples at the end of a lossy 3-channel sim
+capture (the freq estimate read 6× high); the session's real sample
+source now flows through one path (the C never had the bug). (2) the
+C's send/drop accounting multiplied by the channel count — the grid law
+above is now twin-pinned (§12g).
 
 ### P1b: the three real-HAL fixes + the DAC test tones (R247)
 
@@ -281,7 +328,8 @@ differed between runs).
 
 So `-p1d` makes the diagnosis self-service: (1) the port prints the
 DAC state **once per second from the poll path** (`DBG dac: fw=…
-CR=… SR=… DOR1=… DOR2=… S2=… S3=… TIM7…`, R244g debug text — "NOT
+CR=… SR=… DOR1=… DOR2=… S2=… S3=… TIM7…` — and since P1f the **PWM state rides the
+same line**: `DBG pwm: TIM5.CR1=… PSC=… ARR=… CCR1=…`, R244g debug text — "NOT
 STARTED" with the exact missing-call hint when `ENF_DAC_TestTones()`
 was never called); (2) `capture` sends a **PING first** and prints
 the fw string in band (a stale flash is now visible in every report);

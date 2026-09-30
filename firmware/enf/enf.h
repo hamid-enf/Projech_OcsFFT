@@ -130,17 +130,20 @@ typedef struct ENF_Port {
     uint16_t (*uart_rx)(void *ctx, uint8_t *buf, uint16_t cap);
     /* Monotonic microseconds since boot. */
     uint64_t (*now_us)(void *ctx);
-    /* ---- P1 (R246): the ADC engine — optional; engine_status == NULL
+    /* ---- P1f (R250): the ADC engines — optional; engine_status == NULL
      * means the P0 pattern source drives the session. The engine OWNS
-     * production: engine_status returns the absolute samples written
-     * since the session START (the DMA write cursor W) and through *lost
-     * the samples the pack cursor never consumed before the ring lapped
-     * (each lost sample counted exactly once). engine_start may reject
-     * (the single-channel law, the rate ceiling — real silicon, not a
-     * wish) and START then answers ERR_PARAM. engine_sample feeds the
-     * SAME sample_fn hook the packer already pulls — no protocol byte
-     * changes (HARDWARE_EPOCH: "the ADC lands in P1 behind the same
-     * sample_fn port"). */
+     * production: engine_status returns the absolute GRID samples written
+     * since the session START (the DMA write cursor W = min over the
+     * engines — the slowest paces; one grid unit = one sample per active
+     * channel) and through *lost the grid samples the pack cursor never
+     * consumed before the fastest ring lapped (each counted exactly once).
+     * engine_start may reject (the rate window — the 16-bit ARR floor
+     * below ~3.7 kHz and the kernel ceiling above 2 MS/s are real
+     * silicon, not wishes) and START then answers ERR_PARAM. The session
+     * mask may be any subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3, one ADC
+     * per channel); engine_sample(ch, n) feeds the SAME sample_fn hook
+     * the packer already pulls — no protocol byte changes (HARDWARE_EPOCH:
+     * "the ADC lands in P1 behind the same sample_fn port"). */
     int      (*engine_start)(void *ctx, uint32_t rate_hz);  /* 0 ok, -1 no */
     void     (*engine_stop)(void *ctx);
     uint32_t (*engine_status)(void *ctx, uint32_t read_pos, uint32_t *lost);

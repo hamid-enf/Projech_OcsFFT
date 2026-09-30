@@ -95,15 +95,18 @@ static int      eng_start_fail;
 
 static int16_t eng_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
 {
-    int32_t v = (int32_t)((n % 30000u) * 3);    /* 0, 3, 6, ... (not the ramp) */
-    (void)ch;
+    /* 0, 3, 6, ... (not the P0 ramp) + a per-channel offset, so a
+     * multi-channel datagram is tellable channel by channel */
+    int32_t v = (int32_t)((n % 30000u) * 3) + (int32_t)ch * 7;
     return (resolution == 8u) ? (int16_t)(v >> 8) : (int16_t)v;
 }
 
 static int eng_start_fn(void *ctx, uint32_t rate)
 {
     (void)ctx;
-    if (eng_start_fail || rate == 0u || rate > 1600000u) {
+    /* the P1f window: the 16-bit ARR floor (240 MHz/65536 -> 3663 Hz) and
+     * the 36 MHz async-kernel ceiling (2.117 MS/s hard, 2.0 M capped) */
+    if (eng_start_fail || rate < 3663u || rate > 2000000u) {
         return -1;
     }
     eng_start_calls++;
@@ -732,11 +735,12 @@ int main(void)
         uint32_t pack_before, lost_expect;
         int ev_count = 0, i;
 
-        /* the ceiling is real silicon: 2 MHz is REJECTED at START */
+        /* the ceiling is real silicon: with the 36 MHz async kernel 2.5 MS/s
+         * is REJECTED at START (2.0 M is the capped in-window top) */
         m = 0;
         m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_CHANNELS, 0x01));
         m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_RESOLUTION, 16));
-        m = (uint16_t)(m + tlv_u32(payload + m, ENF_TAG_RATE, 2000000u));
+        m = (uint16_t)(m + tlv_u32(payload + m, ENF_TAG_RATE, 2500000u));
         m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_MODE, 0));
         m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_TRANSFER, ENF_TM_RAW));
         n = m;
@@ -747,7 +751,23 @@ int main(void)
               dev.streaming == 0 && eng_start_calls == 0 &&
               dg_store[dg_count - 1][17] == ENF_ST_PARAM);
 
-        /* P1 is single-channel: 2 channels arm nothing */
+        /* the 16-bit ARR floor (R250): sub-3.6 kHz pacing has no PSC=0
+         * solution — an honest refusal, never a silently truncated ARR */
+        m = 0;
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_CHANNELS, 0x01));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_RESOLUTION, 16));
+        m = (uint16_t)(m + tlv_u32(payload + m, ENF_TAG_RATE, 1000u));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_MODE, 0));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_TRANSFER, ENF_TM_RAW));
+        n = m;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 3, payload, n);
+        feed_cmd(ENF_CMD_START, 4, NULL, 0);
+        check("engine: below the 16-bit ARR floor → ERR_PARAM, not armed",
+              dev.streaming == 0 && eng_start_calls == 0 &&
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+        /* P1f (R250): the mask law — a 2-channel mask ARMS (three engines,
+         * one per channel; the single-channel law is retired) */
         m = 0;
         m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_CHANNELS, 0x03));
         m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_RESOLUTION, 16));
@@ -755,11 +775,13 @@ int main(void)
         m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_MODE, 0));
         m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_TRANSFER, ENF_TM_RAW));
         n = m;
-        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 3, payload, n);
-        feed_cmd(ENF_CMD_START, 4, NULL, 0);
-        check("engine: multi-channel → ERR_PARAM, not armed",
-              dev.streaming == 0 && eng_start_calls == 0 &&
-              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 5, payload, n);
+        feed_cmd(ENF_CMD_START, 6, NULL, 0);
+        check("engine: mask 0x03 ARMS now (the R250 law)",
+              dev.streaming == 1 && eng_start_calls == 1);
+        feed_cmd(ENF_CMD_STOP, 7, NULL, 0);      /* park it: single-ch below */
+        eng_start_calls = 0;
+        eng_stop_calls = 0;
 
         /* arm at 200 kHz, produce 5000, poll once */
         m = 0;
@@ -769,8 +791,8 @@ int main(void)
         m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_MODE, 0));
         m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_TRANSFER, ENF_TM_RAW));
         n = m;
-        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 5, payload, n);
-        feed_cmd(ENF_CMD_START, 6, NULL, 0);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 8, payload, n);
+        feed_cmd(ENF_CMD_START, 9, NULL, 0);
         check("engine: START arms the engine at the session rate",
               dev.streaming == 1 && eng_start_calls == 1 &&
               eng_start_rate == 200000u);
@@ -826,7 +848,7 @@ int main(void)
               dev.dma_overruns == lost_expect && ev_count == 1);
 
         /* STOP: the engine disarms, the finals reconcile */
-        feed_cmd(ENF_CMD_STOP, 7, NULL, 0);
+        feed_cmd(ENF_CMD_STOP, 10, NULL, 0);
         {
             SParse sp;
             memset(&sp, 0, sizeof(sp));
@@ -839,6 +861,71 @@ int main(void)
                   sp.eos_seen == 1 && sp.eos_sid == dev.sid &&
                   sp.eos_produced == dev.produced);
         }
+
+        /* ---- 13g. P1f (R250): the 3-channel session — one engine hook,
+         * three wire chunks, GRID accounting ------------------------------ */
+        m = 0;
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_CHANNELS, 0x07));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_RESOLUTION, 16));
+        m = (uint16_t)(m + tlv_u32(payload + m, ENF_TAG_RATE, 200000u));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_MODE, 0));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_TRANSFER, ENF_TM_RAW));
+        n = m;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 11, payload, n);
+        feed_cmd(ENF_CMD_START, 12, NULL, 0);
+        eng_start_calls = 0;          /* the arm itself is counted above */
+        check("3ch: mask 0x07 STARTs (three sampling units, one grid)",
+              dev.streaming == 1);
+        capture_reset();
+        eng_w = 4096u;
+        eng_lost_ret = 0;
+        ENF_Poll(&dev);
+        check("3ch: produced == the engine cursor; no loss",
+              dev.produced == 4096u && dev.dropped == 0u);
+        check("3ch: sent counts GRID samples (the budget caps it, not x3)",
+              dev.sent >= 1600u && dev.sent <= 2048u &&
+              dev.pack_pos == dev.sent);
+        {
+            /* one datagram, chunks CH=0/1/2, each carrying ITS channel */
+            int ok_vals = 1;
+            int found3 = 0;
+            for (i = 0; i < dg_count && !found3; i++) {
+                uint8_t chs = 0;
+                uint16_t off;
+                if (dg_store[i][5] != dev.sid || dg_len[i] <= 20 ||
+                    (dg_store[i][6] & 0x01u) == 0u) {
+                    continue;               /* not a tstamp data datagram */
+                }
+                ok_vals = 1;
+                off = 20;
+                while (off + 3u <= dg_len[i] && dg_store[i][off] <= 0xFBu) {
+                    uint8_t c = dg_store[i][off];
+                    uint16_t ln = (uint16_t)(dg_store[i][off + 1] |
+                                             ((uint16_t)dg_store[i][off + 2] << 8));
+                    chs |= (uint8_t)(1u << c);
+                    if (ln >= 4u) {
+                        int16_t s0 = (int16_t)((uint16_t)dg_store[i][off + 3] |
+                                               ((uint16_t)dg_store[i][off + 4] << 8));
+                        if (s0 != eng_sample_fn(c, 0, 16)) {
+                            ok_vals = 0;
+                        }
+                    }
+                    off = (uint16_t)(off + 3u + ln);
+                }
+                if (chs == 0x07u) {
+                    found3 = 1;
+                }
+            }
+            check("3ch: the datagram carries CH0+CH1+CH2 chunks (bit ids)",
+                  found3);
+            check("3ch: each chunk carries ITS channel's samples",
+                  ok_vals &&
+                  eng_sample_fn(1, 0, 16) != eng_sample_fn(0, 0, 16));
+        }
+        feed_cmd(ENF_CMD_STOP, 13, NULL, 0);
+        check("3ch: STOP disarms + the grid invariant reconciles",
+              dev.streaming == 0 &&
+              dev.produced == dev.sent + dev.dropped);
     }
     engine_detach();
 

@@ -70,10 +70,12 @@ static ip4_addr_t octets(unsigned a, unsigned b, unsigned c, unsigned d)
 
 static void reset_stubs(void)
 {
-    /* P1e: the port's statics (dac_tones_on) survive a stub-panel wipe —
-     * stop the tones FIRST so every section starts from the same clean
-     * port state (the -p1d suite passed only because nothing persisted). */
+    /* P1e/P1f: the port's statics (dac_tones_on, pwm_on) survive a
+     * stub-panel wipe — stop them FIRST so every section starts from the
+     * same clean port state (the -p1d suite passed only because nothing
+     * persisted). */
     ENF_DAC_TestTones_Stop();
+    ENF_PWM_Stop();
     memset(&stub_coredebug, 0, sizeof(stub_coredebug));
     memset(&stub_dwt, 0, sizeof(stub_dwt));
     memset(&stub_netif, 0, sizeof(stub_netif));
@@ -102,12 +104,13 @@ static void reset_stubs(void)
     stub_tick = 0;
     stub_gpio_writes = 0;
     memset(stub_tick_at_write, 0, sizeof(stub_tick_at_write));
-    /* the P1 engine panel */
+    /* the P1f engine panel (per-engine arrays: 0/1/2 = ADC1/2/3) */
     stub_rcc_enables = 0;
     stub_gpio_init_calls = 0;
     stub_gpio_init_port = NULL;
     stub_gpio_init_pin = 0;
     stub_gpio_init_mode = 0;
+    stub_gpio_init_alt = 0;
     stub_adc_init_calls = stub_adc_cal_calls = 0;
     stub_adc_startdma_calls = stub_adc_stopdma_calls = 0;
     stub_adc_chan = stub_adc_dma_len = 0;
@@ -115,10 +118,32 @@ static void reset_stubs(void)
     stub_last_dma = NULL;
     stub_tim_init_calls = stub_tim_start_calls = stub_tim_stop_calls = 0;
     stub_tim_period = stub_tim_psc = stub_tim_trgo = 0;
+    stub_pwm_start_calls = stub_pwm_stop_calls = 0;
+    stub_pwm_oc_mode = stub_pwm_pulse = stub_pwm_polarity = 0;
+    { int i; for (i = 0; i < 3; i++) {
+        stub_adc_init_calls_by[i] = 0;
+        stub_adc_cal_calls_by[i] = 0;
+        stub_adc_startdma_by[i] = 0;
+        stub_adc_chan_by[i] = 0;
+        stub_adc_dma_len_by[i] = 0;
+        memset(&stub_adc_init_by[i], 0, sizeof(stub_adc_init_by[i]));
+      } }
     stub_dma1_stream1.NDTR = 0;
+    stub_dma1_stream4.NDTR = 0;
+    stub_dma1_stream4.CR = 0;
+    stub_dma1_stream5.NDTR = 0;
+    stub_dma1_stream5.CR = 0;
+    memset(stub_adc_ring, 0, sizeof(stub_adc_ring));
+    memset(&stub_tim3, 0, sizeof(stub_tim3));
+    memset(&stub_tim5, 0, sizeof(stub_tim5));
+    memset(&stub_tim6, 0, sizeof(stub_tim6));
+    memset(&stub_tim8, 0, sizeof(stub_tim8));
+    stub_rcc.AHB4ENR = 0;
     /* the P1b panel */
     stub_adc_cal_mode = 0xFFFFu;
     memset(stub_gpioa_modes, 0, sizeof(stub_gpioa_modes));
+    memset(stub_gpiof_modes, 0, sizeof(stub_gpiof_modes));
+    memset(stub_gpioh_modes, 0, sizeof(stub_gpioh_modes));
     stub_dma_init_calls = 0;
     memset(stub_dma_req, 0, sizeof(stub_dma_req));
     memset(stub_dma_mode, 0, sizeof(stub_dma_mode));
@@ -364,83 +389,108 @@ int main(void)
     check("phy reset: >= 2000 ms boot wait after release (proven timing)",
           stub_gpio_writes == 2 && stub_tick >= stub_tick_at_write[1] + 2000);
 
-    /* == 7. the ADC engine (P1, R246) ========================================= */
+    /* == 7. the 3-engine ADC front end (P1f, R250) ========================== */
     reset_stubs();
     netif_list = &stub_netif;
     ENF_STM32_Init();
     {
         uint32_t lost = 99u;
-        check("engine: 2 MHz rejected (the P1a ceiling)",
-              port->engine_start(NULL, 2000000u) == -1);
-        check("engine: 200 kHz arms",
+        check("engine: the rate window — 3 kHz is below the 16-bit ARR floor",
+              port->engine_start(NULL, 3000u) == -1);
+        check("engine: 2.5 MS/s is above the 36 MHz kernel ceiling",
+              port->engine_start(NULL, 2500000u) == -1);
+        check("engine: 200 kHz arms ALL THREE engines",
               port->engine_start(NULL, 200000u) == 0);
-        check("engine: TIM6 paced at 240 MHz/rate (ARR 1199, PSC 0)",
-              stub_tim_period == 1199u && stub_tim_psc == 0u);
-        /* P1e: ENF_STM32_Init AUTO-STARTED the DAC tones (PA4/PA5) before
-         * the engine added PA3 — the counts include both. */
-        check("engine: PA3 set analog (after the auto-start's PA4/PA5)",
-              stub_gpio_init_calls == 2 &&
-              stub_gpio_init_port == GPIOA &&
-              stub_gpio_init_pin == GPIO_PIN_3 &&
-              stub_gpio_init_mode == GPIO_MODE_ANALOG &&
-              stub_gpioa_modes[4] == GPIO_MODE_ANALOG &&
-              stub_gpioa_modes[5] == GPIO_MODE_ANALOG);
-        check("engine: clocks on (GPIOA/DMA1/TIM6+TIM7 macros; ADC12+DAC12 registers)",
-              stub_rcc_enables == 0x1Du &&
+        check("engine: one ARR per pacing timer (240 MHz/rate = 1199, PSC 0)",
+              stub_tim6.ARR == 1199u && stub_tim8.ARR == 1199u &&
+              stub_tim3.ARR == 1199u &&
+              stub_tim6.PSC == 0u && stub_tim8.PSC == 0u &&
+              stub_tim3.PSC == 0u);
+        check("engine: PA3 (CH1) + PA6 (CH2) + PF7 (CH3) analog",
+              stub_gpioa_modes[3] == GPIO_MODE_ANALOG &&
+              stub_gpioa_modes[6] == GPIO_MODE_ANALOG &&
+              stub_gpiof_modes[7] == GPIO_MODE_ANALOG);
+        check("engine: ADC12 on AHB1, ADC3 on AHB4 (the D3-domain interface)",
               (stub_rcc.AHB1ENR & RCC_AHB1ENR_ADC12EN) != 0u &&
-              (stub_rcc.APB1LENR & RCC_APB1LENR_DAC12EN) != 0u);
-        check("engine: ADC kernel = PCLK2/4 (the 30 MHz law)",
-              stub_adc_init.ClockPrescaler == ADC_CLOCK_SYNC_PCLK_DIV4);
-        check("engine: TIM6_TRGO paced, DMA1_S1 circular halfwords",
-              stub_adc_init.ExternalTrigConv == ADC_EXTERNALTRIG_T6_TRGO &&
-              stub_last_dma != NULL &&
-              stub_last_dma->Init.Mode == DMA_CIRCULAR &&
-              stub_last_dma->Init.MemDataAlignment == DMA_MDATAALIGN_HALFWORD &&
-              stub_last_dma->Instance == DMA1_Stream1);
-        check("engine: channel 15 (PA3 = INP15)",
-              stub_adc_chan == ADC_CHANNEL_15);
-        check("engine: calibrated, then the DMA armed for the whole ring",
-              stub_adc_cal_calls == 1 && stub_adc_startdma_calls == 1 &&
-              stub_adc_dma_len == 16384u);
+              (stub_rcc.AHB4ENR & RCC_AHB4ENR_ADC3EN) != 0u);
+        check("engine: the GPIO ports carry their own clocks (GPIOA + GPIOF)",
+              (stub_rcc_enables & 0x3u) == 0x3u);
+        check("engine: the 36 MHz ASYNC kernel (the helper v0.2 PLL2 tree)",
+              stub_adc_init_by[0].ClockPrescaler == ADC_CLOCK_ASYNC_DIV1 &&
+              stub_adc_init_by[1].ClockPrescaler == ADC_CLOCK_ASYNC_DIV1 &&
+              stub_adc_init_by[2].ClockPrescaler == ADC_CLOCK_ASYNC_DIV1);
+        check("engine: per-ADC EXTSEL — TIM6 / TIM8 / TIM3 TRGO",
+              stub_adc_init_by[0].ExternalTrigConv == ADC_EXTERNALTRIG_T6_TRGO &&
+              stub_adc_init_by[1].ExternalTrigConv == ADC_EXTERNALTRIG_T8_TRGO &&
+              stub_adc_init_by[2].ExternalTrigConv == ADC_EXTERNALTRIG_T3_TRGO);
+        check("engine: S1/S4/S5 = ADC1(9) / ADC2(10) / ADC3(115), circular",
+              stub_dma_req[1] == DMA_REQUEST_ADC1 &&
+              stub_dma_req[4] == DMA_REQUEST_ADC2 &&
+              stub_dma_req[5] == DMA_REQUEST_ADC3 &&
+              stub_dma_mode[1] == DMA_CIRCULAR &&
+              stub_dma_mode[4] == DMA_CIRCULAR &&
+              stub_dma_mode[5] == DMA_CIRCULAR &&
+              stub_dma_dir[1] == DMA_PERIPH_TO_MEMORY &&
+              stub_dma_dir[4] == DMA_PERIPH_TO_MEMORY &&
+              stub_dma_dir[5] == DMA_PERIPH_TO_MEMORY);
+        check("engine: ch15 on ADC1, ch3 on ADC2 + ADC3 (the §12 rows)",
+              stub_adc_chan_by[0] == ADC_CHANNEL_15 &&
+              stub_adc_chan_by[1] == ADC_CHANNEL_3 &&
+              stub_adc_chan_by[2] == ADC_CHANNEL_3);
+        check("engine: one calibration + one DMA arm per ADC (16K ring each)",
+              stub_adc_cal_calls == 3 && stub_adc_startdma_calls == 3 &&
+              stub_adc_dma_len_by[0] == 16384u &&
+              stub_adc_dma_len_by[1] == 16384u &&
+              stub_adc_dma_len_by[2] == 16384u);
         check("engine: offset-calibration mode (the real 3-arg signature)",
               stub_adc_cal_mode == ADC_CALIB_OFFSET);
 
-        /* the write-cursor math: the DMA "wrote" 100 samples */
+        /* the write-cursor math: three DMA "writes" — the intersection law */
         stub_dma1_stream1.NDTR = 16384u - 100u;
-        check("engine: status counts the DMA cursor (W=100, no loss)",
-              port->engine_status(NULL, 0u, &lost) == 100u && lost == 0u);
+        stub_dma1_stream4.NDTR = 16384u - 100u;
+        stub_dma1_stream5.NDTR = 16384u - 98u;    /* the last engine to arm */
+        check("engine: status = min(W_i) — the slowest engine paces",
+              port->engine_status(NULL, 0u, &lost) == 98u && lost == 0u);
         check("engine: NDTR movement gated the invalidate (R243h)",
               stub_invalidate_calls > 0);
 
-        /* sample read: offset-binary -> signed; 8-bit shifts */
-        stub_adc_ring[0] = 0x8000u;         /* mid-scale -> 0 */
-        stub_adc_ring[1] = 0xFFFFu;         /* full-scale -> 32767 */
-        check("engine: sample = raw ^ 0x8000 (0 V -> 0)",
+        /* per-channel sample read: each engine has ITS OWN ring */
+        stub_adc_ring[0][0] = 0x8000u;         /* ch0 mid-scale -> 0 */
+        stub_adc_ring[1][1] = 0xFFFFu;         /* ch1 full-scale -> 32767 */
+        stub_adc_ring[2][1] = 0x7FFFu;         /* ch2 one-below-mid -> -1 */
+        check("engine: sample(ch) reads ring[ch] (offset-binary ^ 0x8000)",
               port->engine_sample(0, 0u, 16) == 0 &&
-              port->engine_sample(0, 1u, 16) == 32767);
+              port->engine_sample(1, 1u, 16) == 32767 &&
+              port->engine_sample(2, 1u, 16) == -1);
         check("engine: 8-bit resolution shifts",
-              port->engine_sample(0, 1u, 8) == 127);
+              port->engine_sample(1, 1u, 8) == 127);
 
-        /* the lap law: one near-full lap between polls (exact math) */
-        stub_dma1_stream1.NDTR = 16384u - 90u;   /* +16374: W = 16474 */
-        check("engine: the lap law (lost = oldest - read)",
+        /* the lap law: all three lap together (equal rates, equal rings) */
+        stub_dma1_stream1.NDTR = 16384u - 90u;
+        stub_dma1_stream4.NDTR = 16384u - 90u;
+        stub_dma1_stream5.NDTR = 16384u - 90u;
+        check("engine: the lap law (lost = oldest - read, once)",
               port->engine_status(NULL, 50u, &lost) == 16474u && lost == 40u);
 
-        /* frozen after stop */
+        /* frozen after stop: the finals stay readable, no re-reported loss */
         port->engine_stop(NULL);
         stub_dma1_stream1.NDTR = 0u;
+        stub_dma1_stream4.NDTR = 0u;
+        stub_dma1_stream5.NDTR = 0u;
         check("engine: status freezes after stop (finals readable)",
               port->engine_status(NULL, 0u, &lost) == 16474u && lost == 0u);
-        check("engine: stop halted the timer + the DMA",
-              stub_tim_stop_calls >= 1 && stub_adc_stopdma_calls == 1);
+        check("engine: stop halted all three timers + all three ADCs",
+              stub_tim_stop_calls >= 3 && stub_adc_stopdma_calls == 3);
     }
 
     /* == 8. the DAC test tones (P1b R247 / P1e auto-start) ================= */
     {
-        int tim_inits_before = stub_tim_init_calls;   /* 2: TIM7 auto + TIM6 */
+        int tim_inits_before = stub_tim_init_calls;   /* 5: TIM7 + TIM5(PWM)
+                                                       * auto + TIM3/6/8 */
         int tim_starts_before = stub_tim_start_calls;
         int tim_stops_before = stub_tim_stop_calls;
-        int dma_inits_before = stub_dma_init_calls;   /* 3: S2, S3 auto + S1 */
+        int dma_inits_before = stub_dma_init_calls;   /* 5: S2, S3 auto +
+                                                       * S1/S4/S5 engines */
 
         /* P1e: ENF_STM32_Init AUTO-STARTS the tones — §7's init above must
          * have left them running. NO main.c line is required anymore (the
@@ -520,6 +570,38 @@ int main(void)
         check("tones: restart after stop arms again",
               ENF_DAC_TestTones() == 0 && stub_dac1.CR != 0u);
         ENF_DAC_TestTones_Stop();                   /* leave the panel clean */
+    }
+
+    /* == 9. the PWM generator (P1f, R250 — TIM5_CH1 on PH10) ================ */
+    {
+        check("pwm: AUTO-STARTED by ENF_STM32_Init at 1 kHz / 30% (the §12 numbers)",
+              (stub_tim5.CR1 & TIM_CR1_CEN) != 0u &&
+              (stub_tim5.CCER & TIM_CCER_CC1E) != 0u &&
+              stub_tim5.PSC == 3u && stub_tim5.ARR == 59999u &&
+              stub_tim5.CCR1 == 18000u);
+        check("pwm: PH10 = TIM5_CH1 AF2 push-pull",
+              stub_gpioh_modes[10] == GPIO_MODE_AF_PP);
+        check("pwm: bad freq/duty refused honestly",
+              ENF_PWM_Setup(0u, 30u) == -1 &&
+              ENF_PWM_Setup(2000000u, 30u) == -1 &&
+              ENF_PWM_Setup(1000u, 101u) == -1);
+        check("pwm: retune live — 2 kHz / 50% (PSC 1, ARR 59999, CCR 30000)",
+              ENF_PWM_Setup(2000u, 50u) == 0 &&
+              stub_tim5.PSC == 1u && stub_tim5.ARR == 59999u &&
+              stub_tim5.CCR1 == 30000u &&
+              stub_gpio_init_alt == GPIO_AF2_TIM5);
+        check("pwm: 100 kHz needs no prescaler (PSC 0, ARR 2399, CCR 600)",
+              ENF_PWM_Setup(100000u, 25u) == 0 &&
+              stub_tim5.PSC == 0u && stub_tim5.ARR == 2399u &&
+              stub_tim5.CCR1 == 600u);
+        ENF_PWM_Stop();
+        check("pwm: stop parks the output (CC1E + CEN clear)",
+              (stub_tim5.CCER & TIM_CCER_CC1E) == 0u &&
+              (stub_tim5.CR1 & TIM_CR1_CEN) == 0u);
+        check("pwm: restart after stop arms again",
+              ENF_PWM_Setup(1000u, 30u) == 0 &&
+              (stub_tim5.CR1 & TIM_CR1_CEN) != 0u);
+        ENF_PWM_Stop();                             /* leave the panel clean */
     }
 
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);

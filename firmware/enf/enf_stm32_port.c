@@ -255,253 +255,485 @@ static uint64_t port_now_us(void *ctx)
     return cyc_base / cyc_per_us;
 }
 
-/* ---- P1: the ADC engine — ADC1 on PA3 (INP15), TIM6-paced, DMA ring -----
+/* ---- P1f (R250): the 3-engine ADC front end — one ADC per channel -----
  *
- * SELF-CONTAINED by the runtime-config law (the UDP socket is built the
- * same way): no CubeMX objects, no Cube-generated handles — the engine
- * configures its own GPIO/ADC/TIM/DMA at runtime, so the Cube project
- * needs NOTHING but this folder. Facts (HARDWARE_EPOCH, RM0433, datasheet):
+ * ENF's ruling (R249/R250): one pin per ADC, each converting exactly one
+ * channel, each paced by ITS OWN timer — concurrent channels at full
+ * per-channel rate, and the day CH1+CH2 share one TRGO they become
+ * sample-synchronized by construction (a one-row change, §12). Wiring =
+ * helper v0.2, HIS CubeMX source of truth:
  *
- *   - PA3 = ADC1_INP15, genuinely free on this board.
- *   - ADC kernel clock: ADC_CLOCK_SYNC_PCLK_DIV4 -> PCLK2 120 MHz / 4 =
- *     30 MHz (the <= 36 MHz law; the async 75 MHz Cube default is NOT
- *     used — sync mode needs no RCC clock-source surgery).
- *   - 16-bit timing = sample 8.5 + conversion 8.5 = 17 cycles (the H7
- *     formula t_conv = t_sample + N/2 + 0.5, AN5354 Table 11; the L4-style
- *     ADC_SAMPLETIME_6CYCLES_5 does not exist on this family — the -p1a
- *     build lesson, all shapes now copied from the real headers) =
- *     566.7 ns -> a 1.76 MS/s hard ceiling; ENF_ADC_RATE_MAX (1.6 M) keeps
- *     ~10% margin. LQFP176 honesty (AN5354 Table 12): 16-bit no-missing-
- *     codes is only guaranteed to a 10 MHz kernel — the 30 MHz scope
- *     setting trades that DNL guarantee for rate (a precision dial is P2).
- *     The 36 MHz boost + the 3.6M+ ladder rungs are P2.
- *   - TIM6 (basic, APB1, 240 MHz timer clock) TRGO paces one conversion
- *     per update: ARR = 240 MHz / rate - 1 (exact for the ladder rates).
- *   - DMA1_Stream1 (Stream0 is the UART command plane), DMAMUX request
- *     ADC1, PERIPH->MEMORY circular, halfwords, into the ring below.
- *   - The ring lives in D2 SRAM (DMA1 cannot reach DTCM/.bss) at a fixed
- *     address PAST the lwIP descriptors (0x30000000) and the heap pool
- *     (0x30006000 + 16 KiB): 0x3000C000..0x30013FFF. If the Cube memory
- *     map ever moves, move ENF_ADC_RING_BASE with it.
- *   - The ring spans 16384 samples = 32 KiB: at 1 MHz that is 16.4 ms of
- *     buffer — the NDTR cursor math is exact only while the poll cadence
- *     stays under one lap, and the send path may legitimately block a few
- *     ms per datagram (R243k), so the headroom is deliberate. LAW: the
- *     main loop must poll faster than ring_time/2.
- *   - D-cache: the CPU never writes the ring, so invalidate-before-read
- *     is ALWAYS line-safe (R243h); invalidation is gated on NDTR movement
- *     and covers only the newly written span.
+ *   CH1  PA3  ADC1_INP15  TIM6_TRGO  DMA1_S1 (req 9)    — proven since P1
+ *   CH2  PA6  ADC12_INP3  TIM8_TRGO  DMA1_S4 (req 10)   — his drawing
+ *   CH3  PF7  ADC3_INP3   TIM3_TRGO  DMA1_S5 (req 115)  — his drawing, but
+ *         CubeMX had BDMA_Channel0 here: the D3 trap (BDMA writes ONLY
+ *         SRAM4 0x38000000; these rings live in D2). ENF chose the
+ *         DMA1_Stream5 switch (his call, 2026-09-30) so all three engines
+ *         share this one proven pattern.
+ *   PWM  PH10 TIM5_CH1 (AF2) — CH3's signal generator, the block below.
+ *
+ * STILL self-contained by the runtime-config law: no CubeMX objects, no
+ * Cube-generated handles — the engines configure their own GPIO/ADC/TIM/
+ * DMA at runtime. Facts (HARDWARE_EPOCH §12, RM0433, DS12110, the real
+ * headers — the -p1a lesson):
+ *
+ *   - ADC kernel clock: ASYNC 36 MHz — the helper v0.2 tree (PLL2,
+ *     ADCFreq_Value = 36 MHz). The old port used SYNC PCLK/4 = 30 MHz;
+ *     the async source (ADC_CLOCK_ASYNC_DIV1 per ADC) lifts the 16-bit
+ *     ceiling 1.76 -> 2.117 MS/s (17 cycles = 472.2 ns). The COMMON
+ *     clock-source selection (ADC12_COMMON / ADC3_COMMON, CKMODE=00 ->
+ *     the PLL2P via RCC D3CCIPR) is Cube's clock config, which the
+ *     helper already carries — the port only picks the divider.
+ *   - 16-bit timing = sample 8.5 + conversion 8.5 = 17 cycles (AN5354:
+ *     t_conv = t_sample + N/2 + 0.5; there is no 6.5-cycle entry on
+ *     this family — the -p1a build lesson). LQFP176 honesty: 16-bit
+ *     no-missing-codes is guaranteed only to a 10 MHz kernel — the
+ *     36 MHz scope setting trades that DNL guarantee for rate (the
+ *     precision dial is P2 work, unchanged since P1).
+ *   - Pacing: TIM6/TIM8/TIM3 — the helper tree runs APB1 = APB2 =
+ *     120 MHz, so EVERY pacing timer clocks at 240 MHz: one uniform
+ *     240/rate law. ARR is 16-BIT: a rate below 240 MHz/65536 =
+ *     3662.1 Hz has no PSC=0 solution and is REJECTED (the ladder
+ *     never offers one today; the PSC solver is a P2 ladder change).
+ *     The -p1a..-p1e builds silently truncated ARR here — a latent
+ *     bug nobody ever configured a sub-3.6 kHz rate to see.
+ *   - Bus clocks: ADC1/2 = RCC_AHB1ENR.ADC12EN (AHB1); ADC3 =
+ *     RCC_AHB4ENR.ADC3EN — the D3-domain INTERFACE, a different
+ *     register (direct writes: the HAL macro names drift across H7
+ *     releases, the -p1a lesson; the dummy read is the enable-delay
+ *     workaround from stm32h7xx_ll_bus.h's own header).
+ *   - PCSEL: the H7 needs the channel's PCSEL bit alongside SMPR —
+ *     HAL_ADC_ConfigChannel sets it. VREF+ is shared by all three.
+ *   - One ring per engine, 16384 samples = 32 KiB, in D2-domain SRAM at
+ *     fixed addresses PAST the lwIP sections (0x30000000 descriptors,
+ *     ~0x30004A00 RX pool, 0x30006000 + 16 KiB heap): 0x3000C000 /
+ *     0x30014000 / 0x3001C000. DMA1 reaches all of D2. If the Cube
+ *     memory map ever moves, move the three bases with it. LAW: the
+ *     main loop must poll faster than ring_time/2 (16.4 ms at 1 MHz).
+ *   - D-cache: the CPU never writes the rings, so invalidate-before-read
+ *     is ALWAYS line-safe (R243h); invalidation is gated on NDTR
+ *     movement and covers only the newly written span (the helper
+ *     below, shared by the three engines).
+ *   - The three engines arm as a UNIT (index order 0,1,2): the session
+ *     mask selects what gets PACKED, the engines all pace the same
+ *     rate, and W = min(W_i) — the slowest to arm paces the session
+ *     (the twin models this as a fixed per-engine LAG). The per-mask
+ *     power gate (only arm what the mask asks) is a P2 optimization
+ *     with no wire-visible effect.
  */
 
 #ifndef ENF_ADC_RING
-#define ENF_ADC_RING 16384u                 /* samples = 8x the poll budget */
+#define ENF_ADC_RING 16384u                 /* samples per engine ring */
 #endif
-/* the ring's fixed home in D2 SRAM (see the block comment above); the
- * HOST stub overrides this to its own array before we get here */
-#ifndef ENF_ADC_RING_PTR
-#define ENF_ADC_RING_PTR  ((volatile uint16_t *)0x3000C000u)
+/* the three ring homes in D2 SRAM (see the block comment above); the
+ * HOST stub overrides these to its own arrays before we get here */
+#ifndef ENF_ADC_RING_PTR1
+#define ENF_ADC_RING_PTR1 ((volatile uint16_t *)0x3000C000u)
+#define ENF_ADC_RING_PTR2 ((volatile uint16_t *)0x30014000u)
+#define ENF_ADC_RING_PTR3 ((volatile uint16_t *)0x3001C000u)
 #endif
-#define ENF_ADC_RATE_MAX  1600000u
+/* the 16-bit ARR floor: 240 MHz/65536 = 3662.1 Hz -> the first
+ * representable integer rate is 3663. Below it: honest rejection, never
+ * a silently truncated ARR (the latent -p1a..-p1e bug). */
+#define ENF_ADC_RATE_MIN 3663u
+/* 17 cycles @ the 36 MHz async kernel = 472.2 ns -> 2.117 MS/s hard;
+ * the 2.0 M cap keeps ~5.6% margin (the P1 cap was 1.6 M @ 30 MHz). */
+#define ENF_ADC_RATE_MAX 2000000u
 
-static ADC_HandleTypeDef hadc1;             /* ours, not Cube's */
-static DMA_HandleTypeDef hdma_adc1;
-static TIM_HandleTypeDef htim6;
-static volatile uint16_t *const adc_ring = ENF_ADC_RING_PTR;
-static uint32_t adc_w;                      /* absolute samples since START */
-static uint32_t adc_prev_pos;               /* ring position at last status */
-static uint8_t  adc_running;
+/* per-engine immutable facts — the §12 table, one row per ADC */
+static const struct {
+    ADC_TypeDef        *adc;
+    DMA_Stream_TypeDef *stream;
+    uint32_t            dma_req;      /* DMAMUX1 (hal_dma.h — no guessing) */
+    GPIO_TypeDef       *gpio;
+    uint16_t            pin;
+    uint32_t            channel;
+    TIM_TypeDef        *tim;
+    volatile uint32_t  *clk_reg;      /* &RCC->AHB1ENR / &RCC->AHB4ENR */
+    uint32_t            clk_bit;      /* ADC12EN / ADC3EN */
+    uint32_t            ext_trig;     /* the per-ADC EXTSEL row */
+    volatile uint16_t  *ring;
+} enf_hw[3] = {
+    { ADC1, DMA1_Stream1, DMA_REQUEST_ADC1, GPIOA, GPIO_PIN_3,
+      ADC_CHANNEL_15, TIM6, &RCC->AHB1ENR, RCC_AHB1ENR_ADC12EN,
+      ADC_EXTERNALTRIG_T6_TRGO, ENF_ADC_RING_PTR1 },
+    { ADC2, DMA1_Stream4, DMA_REQUEST_ADC2, GPIOA, GPIO_PIN_6,
+      ADC_CHANNEL_3, TIM8, &RCC->AHB1ENR, RCC_AHB1ENR_ADC12EN,
+      ADC_EXTERNALTRIG_T8_TRGO, ENF_ADC_RING_PTR2 },
+    { ADC3, DMA1_Stream5, DMA_REQUEST_ADC3, GPIOF, GPIO_PIN_7,
+      ADC_CHANNEL_3, TIM3, &RCC->AHB4ENR, RCC_AHB4ENR_ADC3EN,
+      ADC_EXTERNALTRIG_T3_TRGO, ENF_ADC_RING_PTR3 },
+};
 
-static void adc_invalidate_span(uint32_t from, uint32_t to)
+/* per-engine running state (the handles + the write-cursor bookkeeping) */
+typedef struct {
+    ADC_HandleTypeDef hadc;                /* ours, not Cube's */
+    DMA_HandleTypeDef hdma;
+    TIM_HandleTypeDef htim;
+    uint32_t w;                            /* absolute samples since START */
+    uint32_t prev_pos;                     /* ring position at last status */
+    uint8_t  running;
+} enf_engine_t;
+
+static enf_engine_t enf_eng[3];
+
+/* the pacing timer's own bus clock: TIM6/TIM3 = APB1, TIM8 = APB2,
+ * TIM5 = APB1 (the PWM block shares this helper) */
+static void enf_tim_clk_enable(TIM_TypeDef *tim)
+{
+    if (tim == TIM6) {
+        __HAL_RCC_TIM6_CLK_ENABLE();
+    } else if (tim == TIM8) {
+        __HAL_RCC_TIM8_CLK_ENABLE();
+    } else if (tim == TIM3) {
+        __HAL_RCC_TIM3_CLK_ENABLE();
+    } else if (tim == TIM5) {
+        __HAL_RCC_TIM5_CLK_ENABLE();
+    }
+}
+
+static void adc_invalidate_span(volatile const uint16_t *ring,
+                                 uint32_t from, uint32_t to)
 {
     if (from == to) {
         return;
     }
     if (to > from) {
-        SCB_InvalidateDCache_by_Addr((uint32_t *)(adc_ring + from),
+        SCB_InvalidateDCache_by_Addr((uint32_t *)(ring + from),
                                      (int32_t)(2u * (to - from)));
     } else {                                /* wrapped: [from,RING) + [0,to) */
-        SCB_InvalidateDCache_by_Addr((uint32_t *)(adc_ring + from),
+        SCB_InvalidateDCache_by_Addr((uint32_t *)(ring + from),
                                      (int32_t)(2u * (ENF_ADC_RING - from)));
         if (to != 0u) {
-            SCB_InvalidateDCache_by_Addr((uint32_t *)adc_ring,
+            SCB_InvalidateDCache_by_Addr((uint32_t *)ring,
                                          (int32_t)(2u * to));
         }
     }
 }
 
-static int port_engine_start(void *ctx, uint32_t rate)
+/* arm one engine (index 0/1/2 = CH1/CH2/CH3) at the shared ARR. All the
+ * HAL shapes are the ones the single-engine P1 build proved; only the
+ * instance rows differ. Returns 0 ok, -1 refused (the caller disarms
+ * what it already armed — a partial front end never runs). */
+static int engine_arm(int i, uint32_t arr)
 {
     GPIO_InitTypeDef gpio;
     ADC_ChannelConfTypeDef ch;
     TIM_MasterConfigTypeDef mc;
+    enf_engine_t *e = &enf_eng[i];
 
-    (void)ctx;
-    if (rate == 0u || rate > ENF_ADC_RATE_MAX) {
-        return -1;                          /* real silicon, not a wish */
+    /* the bus clock FIRST (the -p1b board lesson: a register read on an
+     * UN_CLOCKED peripheral is undefined). ADC1/2 on AHB1, ADC3 on AHB4;
+     * the GPIO port owns its own clock too (never rely on Cube's init). */
+    *enf_hw[i].clk_reg |= enf_hw[i].clk_bit;
+    (void)*enf_hw[i].clk_reg;               /* the enable-delay read-back */
+    if (enf_hw[i].gpio == GPIOA) {
+        __HAL_RCC_GPIOA_CLK_ENABLE();
+    } else if (enf_hw[i].gpio == GPIOF) {
+        __HAL_RCC_GPIOF_CLK_ENABLE();
     }
-
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-    /* ADC1/2 bus-interface clock = RCC_AHB1ENR.ADC12EN — a direct register
-     * write because the HAL macro NAME has drifted across H7 releases (the
-     * L4-style __HAL_RCC_ADC_CLK_ENABLE() does not exist here: it was the
-     * -p1a build's first error). The bit itself is stable CMSIS; the dummy
-     * read is the RCC enable-delay workaround (stm32h7xx_ll_bus.h's own
-     * header documents it). */
-    RCC->AHB1ENR |= RCC_AHB1ENR_ADC12EN;
-    (void)RCC->AHB1ENR;
     __HAL_RCC_DMA1_CLK_ENABLE();
-    __HAL_RCC_TIM6_CLK_ENABLE();
+    enf_tim_clk_enable(enf_hw[i].tim);
 
-    /* PA3 -> analog (ADC1_INP15) */
-    gpio.Pin = GPIO_PIN_3;
+    /* the analog pin (PA3 / PA6 / PF7) */
+    gpio.Pin = enf_hw[i].pin;
     gpio.Mode = GPIO_MODE_ANALOG;
     gpio.Pull = GPIO_NOPULL;
-    HAL_GPIO_Init(GPIOA, &gpio);
+    HAL_GPIO_Init(enf_hw[i].gpio, &gpio);
 
-    /* the DMA: Stream1 (Stream0 = the UART command plane), circular */
-    memset(&hdma_adc1, 0, sizeof(hdma_adc1));
-    hdma_adc1.Instance = DMA1_Stream1;
-    hdma_adc1.Init.Request = DMA_REQUEST_ADC1;
-    hdma_adc1.Init.Direction = DMA_PERIPH_TO_MEMORY;
-    hdma_adc1.Init.PeriphInc = DMA_PINC_DISABLE;
-    hdma_adc1.Init.MemInc = DMA_MINC_ENABLE;
-    hdma_adc1.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
-    hdma_adc1.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
-    hdma_adc1.Init.Mode = DMA_CIRCULAR;
-    hdma_adc1.Init.Priority = DMA_PRIORITY_HIGH;
-    hdma_adc1.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
-    if (HAL_DMA_Init(&hdma_adc1) != HAL_OK) {
+    /* the DMA: one stream per engine, circular PERIPH->MEMORY halfwords */
+    memset(&e->hdma, 0, sizeof(e->hdma));
+    e->hdma.Instance = enf_hw[i].stream;
+    e->hdma.Init.Request = enf_hw[i].dma_req;
+    e->hdma.Init.Direction = DMA_PERIPH_TO_MEMORY;
+    e->hdma.Init.PeriphInc = DMA_PINC_DISABLE;
+    e->hdma.Init.MemInc = DMA_MINC_ENABLE;
+    e->hdma.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
+    e->hdma.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
+    e->hdma.Init.Mode = DMA_CIRCULAR;
+    e->hdma.Init.Priority = DMA_PRIORITY_HIGH;
+    e->hdma.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(&e->hdma) != HAL_OK) {
         return -1;
     }
 
-    /* the ADC: 16-bit, single channel, TIM6-TRGO paced, DMA circular,
-     * overrun-tolerant (a stalled reader must not wedge the converter) */
-    memset(&hadc1, 0, sizeof(hadc1));
-    hadc1.Instance = ADC1;
-    hadc1.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV4;
-    hadc1.Init.Resolution = ADC_RESOLUTION_16B;
-    hadc1.Init.ScanConvMode = ADC_SCAN_DISABLE;
-    hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
-    hadc1.Init.LowPowerAutoWait = DISABLE;
-    hadc1.Init.ContinuousConvMode = DISABLE;
-    hadc1.Init.NbrOfConversion = 1;
-    hadc1.Init.DiscontinuousConvMode = DISABLE;
-    hadc1.Init.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO;
-    hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_RISING;
-    hadc1.Init.ConversionDataManagement = ADC_CONVERSIONDATA_DMA_CIRCULAR;
-    hadc1.Init.Overrun = ADC_OVR_DATA_OVERWRITTEN;
-    hadc1.Init.LeftBitShift = ADC_LEFTBITSHIFT_NONE;
-    hadc1.Init.OversamplingMode = DISABLE;
-    if (HAL_ADC_Init(&hadc1) != HAL_OK) {
+    /* the ADC: 16-bit, one channel, ITS timer's TRGO pacing, DMA
+     * circular, overrun-tolerant (a stalled reader must not wedge the
+     * converter). The kernel divider picks the helper's 36 MHz async
+     * source (ADC_CLOCK_ASYNC_DIV1 — the source mux itself is Cube's,
+     * already in his clock tree). */
+    memset(&e->hadc, 0, sizeof(e->hadc));
+    e->hadc.Instance = enf_hw[i].adc;
+    e->hadc.Init.ClockPrescaler = ADC_CLOCK_ASYNC_DIV1;
+    e->hadc.Init.Resolution = ADC_RESOLUTION_16B;
+    e->hadc.Init.ScanConvMode = ADC_SCAN_DISABLE;
+    e->hadc.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
+    e->hadc.Init.LowPowerAutoWait = DISABLE;
+    e->hadc.Init.ContinuousConvMode = DISABLE;
+    e->hadc.Init.NbrOfConversion = 1;
+    e->hadc.Init.DiscontinuousConvMode = DISABLE;
+    e->hadc.Init.ExternalTrigConv = enf_hw[i].ext_trig;
+    e->hadc.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_RISING;
+    e->hadc.Init.ConversionDataManagement = ADC_CONVERSIONDATA_DMA_CIRCULAR;
+    e->hadc.Init.Overrun = ADC_OVR_DATA_OVERWRITTEN;
+    e->hadc.Init.LeftBitShift = ADC_LEFTBITSHIFT_NONE;
+    e->hadc.Init.OversamplingMode = DISABLE;
+    if (HAL_ADC_Init(&e->hadc) != HAL_OK) {
         return -1;
     }
-    __HAL_LINKDMA(&hadc1, DMA_Handle, hdma_adc1);
+    __HAL_LINKDMA(&e->hadc, DMA_Handle, e->hdma);
 
-    ch.Channel = ADC_CHANNEL_15;            /* PA3 = ADC1_INP15 (a SLOW
-                                               channel — the 8.5-cycle
-                                               sampling is the deliberate
-                                               choice over the 2.5-cycle
-                                               minimum: settling headroom) */
+    ch.Channel = enf_hw[i].channel;         /* PA3 = INP15 (a SLOW channel
+                                               * — the 8.5-cycle sampling is
+                                               * the deliberate choice over
+                                               * the 2.5-cycle minimum:
+                                               * settling headroom); PA6/PF7
+                                               * = INP3 on ADC2/ADC3 (both
+                                               * FAST pads) */
     ch.Rank = ADC_REGULAR_RANK_1;
     ch.SamplingTime = ADC_SAMPLETIME_8CYCLES_5;   /* 8.5+8.5 = 17 cyc
                                                (the H7 list has no 6.5) */
     ch.SingleDiff = ADC_SINGLE_ENDED;
     ch.OffsetNumber = ADC_OFFSET_NONE;
     ch.Offset = 0;
-    if (HAL_ADC_ConfigChannel(&hadc1, &ch) != HAL_OK) {
+    if (HAL_ADC_ConfigChannel(&e->hadc, &ch) != HAL_OK) {
         return -1;
     }
-    /* the 3-argument calibration (their HAL generation added CalibrationMode:
-     * offset-only — the documented after-power-up duty; the slower
-     * offset+linearity mode and the factory FactorLoad stay P2 accuracy
-     * work). ADC_CALIB_OFFSET verified against the real adc_ex.h. */
-    if (HAL_ADCEx_Calibration_Start(&hadc1, ADC_CALIB_OFFSET,
+    /* the 3-argument calibration (their HAL generation added
+     * CalibrationMode: offset-only — the documented after-power-up duty;
+     * the slower offset+linearity mode and the factory FactorLoad stay
+     * P2 accuracy work). ADC_CALIB_OFFSET verified against the real
+     * adc_ex.h. One calibration per ADC, per the H7 rules. */
+    if (HAL_ADCEx_Calibration_Start(&e->hadc, ADC_CALIB_OFFSET,
                                     ADC_SINGLE_ENDED) != HAL_OK) {
         return -1;
     }
 
-    /* TIM6: one TRGO per sample period (APB1 timer clock = 240 MHz) */
-    memset(&htim6, 0, sizeof(htim6));
-    htim6.Instance = TIM6;
-    htim6.Init.Prescaler = 0;
-    htim6.Init.CounterMode = TIM_COUNTERMODE_UP;
-    htim6.Init.Period = (ENF_TIM_CLK / rate) - 1u;
-    htim6.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-    htim6.Init.RepetitionCounter = 0;
-    htim6.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-    if (HAL_TIM_Base_Init(&htim6) != HAL_OK) {
+    /* the pacing timer: one TRGO per sample period (240 MHz/rate law,
+     * the ARR computed once by the caller — the 16-bit floor is checked
+     * there before anything moves) */
+    memset(&e->htim, 0, sizeof(e->htim));
+    e->htim.Instance = enf_hw[i].tim;
+    e->htim.Init.Prescaler = 0;
+    e->htim.Init.CounterMode = TIM_COUNTERMODE_UP;
+    e->htim.Init.Period = arr;
+    e->htim.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    e->htim.Init.RepetitionCounter = 0;
+    e->htim.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    if (HAL_TIM_Base_Init(&e->htim) != HAL_OK) {
         return -1;
     }
     mc.MasterOutputTrigger = TIM_TRGO_UPDATE;
     mc.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
-    if (HAL_TIMEx_MasterConfigSynchronization(&htim6, &mc) != HAL_OK) {
+    if (HAL_TIMEx_MasterConfigSynchronization(&e->htim, &mc) != HAL_OK) {
         return -1;
     }
 
-    adc_w = 0;
-    adc_prev_pos = 0;
-    if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)(uintptr_t)adc_ring,
+    e->w = 0;
+    e->prev_pos = 0;
+    if (HAL_ADC_Start_DMA(&e->hadc, (uint32_t *)(uintptr_t)enf_hw[i].ring,
                           ENF_ADC_RING) != HAL_OK) {
         return -1;
     }
-    if (HAL_TIM_Base_Start(&htim6) != HAL_OK) {
+    if (HAL_TIM_Base_Start(&e->htim) != HAL_OK) {
         return -1;
     }
-    adc_running = 1;
+    e->running = 1;
+    return 0;
+}
+
+static void engine_disarm(int i)
+{
+    enf_engine_t *e = &enf_eng[i];
+    e->running = 0;                         /* status freezes here */
+    (void)HAL_TIM_Base_Stop(&e->htim);      /* stop the pacing first */
+    (void)HAL_ADC_Stop_DMA(&e->hadc);
+}
+
+static int port_engine_start(void *ctx, uint32_t rate)
+{
+    uint32_t arr;
+    int i;
+
+    (void)ctx;
+    /* the window is real silicon, not a wish: the 16-bit ARR floor and
+     * the 36 MHz kernel ceiling (a rate outside it NEVER arms anything) */
+    if (rate < ENF_ADC_RATE_MIN || rate > ENF_ADC_RATE_MAX) {
+        return -1;
+    }
+    arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
+    /* arm in index order — the arming lag this leaves between the rings
+     * is the LAG the twin models; W = min(W_i) absorbs it honestly */
+    for (i = 0; i < 3; i++) {
+        if (engine_arm(i, arr) != 0) {
+            while (--i >= 0) {
+                engine_disarm(i);           /* a partial front end never runs */
+            }
+            return -1;
+        }
+    }
     return 0;
 }
 
 static void port_engine_stop(void *ctx)
 {
+    int i;
     (void)ctx;
-    adc_running = 0;                        /* status freezes here */
-    (void)HAL_TIM_Base_Stop(&htim6);        /* stop the pacing first */
-    (void)HAL_ADC_Stop_DMA(&hadc1);
+    for (i = 0; i < 3; i++) {
+        engine_disarm(i);                   /* status freezes here */
+    }
 }
 
+/* THE INTERSECTION LAW: a grid index is streamable only when EVERY engine
+ * has it — the slowest W paces the session; and a grid index is LOST when
+ * the FASTEST engine's ring has lapped past it. Each lost sample is
+ * reported exactly once (the reader cursor skips it on the caller side). */
 static uint32_t port_engine_status(void *ctx, uint32_t read_pos,
                                    uint32_t *lost)
 {
-    uint32_t ndtr, pos;
+    uint32_t w_min = 0u, oldest_max = 0u;
+    uint8_t any_running = 0;
+    int i;
 
     (void)ctx;
-    if (lost == NULL) {
-        return adc_w;
+    if (lost != NULL) {
+        *lost = 0u;
     }
-    *lost = 0u;
-    if (!adc_running) {
-        return adc_w;                       /* frozen (post-STOP finals) */
-    }
-    ndtr = __HAL_DMA_GET_COUNTER(&hdma_adc1);
-    pos = ENF_ADC_RING - ndtr;
-    if (pos >= ENF_ADC_RING) {
-        pos = 0u;                           /* the reload boundary */
-    }
-    if (pos != adc_prev_pos) {
-        adc_invalidate_span(adc_prev_pos, pos);   /* before ANY read (R243h) */
-        if (pos >= adc_prev_pos) {
-            adc_w += pos - adc_prev_pos;
-        } else {
-            adc_w += ENF_ADC_RING - adc_prev_pos + pos;
+    for (i = 0; i < 3; i++) {
+        enf_engine_t *e = &enf_eng[i];
+        uint32_t w, oldest;
+        if (e->running) {
+            uint32_t ndtr = __HAL_DMA_GET_COUNTER(&e->hdma);
+            uint32_t pos = ENF_ADC_RING - ndtr;
+            if (pos >= ENF_ADC_RING) {
+                pos = 0u;                   /* the reload boundary */
+            }
+            if (pos != e->prev_pos) {
+                adc_invalidate_span(enf_hw[i].ring, e->prev_pos,
+                                    pos);   /* before ANY read (R243h) */
+                e->w += (pos >= e->prev_pos)
+                            ? (pos - e->prev_pos)
+                            : (ENF_ADC_RING - e->prev_pos + pos);
+                e->prev_pos = pos;
+            }
+            any_running = 1;
         }
-        adc_prev_pos = pos;
-    }
-    /* the lap law (twin parity): samples the reader never consumed */
-    {
-        uint32_t oldest = (adc_w > ENF_ADC_RING) ? adc_w - ENF_ADC_RING : 0u;
-        if (oldest > read_pos) {
-            *lost = oldest - read_pos;
+        w = e->w;                           /* frozen post-STOP: same math */
+        if (i == 0 || w < w_min) {
+            w_min = w;                      /* the slowest engine paces */
+        }
+        oldest = (w > ENF_ADC_RING) ? (w - ENF_ADC_RING) : 0u;
+        if (oldest > oldest_max) {
+            oldest_max = oldest;            /* the fastest engine laps */
         }
     }
-    return adc_w;
+    /* the lap law, once — and only while the engines RUN: frozen finals
+     * (post-STOP) never re-report a loss the live pass already counted */
+    if (any_running && lost != NULL && oldest_max > read_pos) {
+        *lost = oldest_max - read_pos;
+    }
+    return w_min;
 }
 
 static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
 {
-    uint16_t raw = adc_ring[n & (ENF_ADC_RING - 1u)];
-    int16_t v = (int16_t)((uint16_t)raw ^ 0x8000u);  /* offset binary -> signed */
-    (void)ch;    /* P1: single channel (the START gate enforces mask == 0x01) */
+    uint16_t raw;
+    int16_t v;
+    if (ch > 2u) {
+        return 0;                           /* unreachable: the mask law */
+    }
+    raw = enf_hw[ch].ring[n & (ENF_ADC_RING - 1u)];
+    v = (int16_t)((uint16_t)raw ^ 0x8000u);  /* offset binary -> signed */
     return (resolution == 8u) ? (int16_t)(v >> 8) : v;
+}
+
+/* ---- P1f (R250): the PWM generator — TIM5_CH1 on PH10 (CH3's signal) ---
+ *
+ * Pure hardware: PSC/ARR set the frequency, CCR1 the duty — zero CPU, no
+ * DMA. PH10 = TIM5_CH1 AF2 (verified against the H743 AF table, an ST H743
+ * example and the U-Boot dtsi; his own .ioc names the pin S_TIM5_CH1 —
+ * the gate is CLOSED, his config). Bring-up scaffolding in the
+ * ENF_DAC_TestTones pattern: the bench loop PH10 -> PF7 gives CH3 a KNOWN
+ * signal, and the running metrology is edge-immune by construction (the
+ * round-5 reversal band: an edge's neighbours are quiet), so a 0/3.3 V
+ * PWM reads its frequency AND its duty cleanly (duty = the above-mid
+ * fraction). The seed of the R211 output rack later.
+ *
+ * Defaults at init: 1 kHz / 30% — the §12 acceptance numbers. Idempotent:
+ * a second call retunes the LIVE timer (PSC/ARR/CCR take effect on the
+ * next update). ENF_PWM_Stop() parks the output.
+ */
+
+static TIM_HandleTypeDef htim5;             /* ours, not Cube's */
+static uint8_t pwm_on;
+
+int ENF_PWM_Setup(uint32_t freq_hz, uint16_t duty)
+{
+    GPIO_InitTypeDef gpio;
+    TIM_OC_InitTypeDef oc;
+    uint32_t psc, arr, ccr;
+
+    if (freq_hz == 0u || freq_hz > 1000000u || duty > 100u) {
+        return -1;
+    }
+    /* the 240 MHz law with the 16-bit registers: PSC covers the low
+     * frequencies (1 kHz -> PSC 3, ARR 59999 — exact); PSC stays 0 above
+     * ~3.7 kHz. CCR = duty x (ARR+1) / 100 (30% of 60000 = 18000). */
+    psc = ENF_TIM_CLK / freq_hz / 65536u;
+    arr = ENF_TIM_CLK / (psc + 1u) / freq_hz - 1u;
+    ccr = ((uint32_t)duty * (arr + 1u)) / 100u;
+
+    __HAL_RCC_GPIOH_CLK_ENABLE();
+    __HAL_RCC_TIM5_CLK_ENABLE();
+
+    /* PH10 -> TIM5_CH1 (AF2), push-pull, fast pad */
+    gpio.Pin = GPIO_PIN_10;
+    gpio.Mode = GPIO_MODE_AF_PP;
+    gpio.Pull = GPIO_NOPULL;
+    gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    gpio.Alternate = GPIO_AF2_TIM5;
+    HAL_GPIO_Init(GPIOH, &gpio);
+
+    memset(&htim5, 0, sizeof(htim5));
+    htim5.Instance = TIM5;
+    htim5.Init.Prescaler = psc;
+    htim5.Init.CounterMode = TIM_COUNTERMODE_UP;
+    htim5.Init.Period = arr;
+    htim5.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    htim5.Init.RepetitionCounter = 0;
+    htim5.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    if (HAL_TIM_PWM_Init(&htim5) != HAL_OK) {
+        return -1;
+    }
+    oc.OCMode = TIM_OCMODE_PWM1;            /* CNT < CCR1 = high */
+    oc.Pulse = ccr;
+    oc.OCPolarity = TIM_OCPOLARITY_HIGH;
+    oc.OCFastMode = TIM_OCFAST_DISABLE;
+    if (HAL_TIM_PWM_ConfigChannel(&htim5, &oc, TIM_CHANNEL_1) != HAL_OK) {
+        return -1;
+    }
+    if (HAL_TIM_PWM_Start(&htim5, TIM_CHANNEL_1) != HAL_OK) {
+        return -1;
+    }
+    pwm_on = 1;
+    /* the boot/retune self-report (debug TEXT, R244g — the bench reads the
+     * frequency/duty straight off the registers; the once-per-second diag
+     * repeats them live). */
+    printf("DBG pwm: TIM5.CR1=%08lx PSC=%lu ARR=%lu CCR1=%lu"
+           " (freq = 240 MHz/(PSC+1)/(ARR+1), duty = CCR1/(ARR+1))\n",
+           (unsigned long)TIM5->CR1, (unsigned long)TIM5->PSC,
+           (unsigned long)TIM5->ARR, (unsigned long)TIM5->CCR1);
+    return 0;
+}
+
+void ENF_PWM_Stop(void)
+{
+    if (!pwm_on) {
+        return;
+    }
+    (void)HAL_TIM_PWM_Stop(&htim5, TIM_CHANNEL_1);
+    (void)HAL_TIM_Base_Stop(&htim5);
+    pwm_on = 0;
 }
 
 /* ---- P1b (R247): DAC test tones — bring-up scaffolding, not protocol ---
@@ -517,13 +749,16 @@ static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
  *   PA4 = DAC1_OUT1 : 50 Hz sine  (400-step table @ 20 kHz update)
  *   PA5 = DAC1_OUT2 : 100 Hz sine (200-step table @ 20 kHz update)
  *
- *   TIM7 (APB1 basic timer, 240 MHz clock — TIM6's sibling; TIM6 belongs
- *   to the engine) TRGO paces BOTH channels at 20 kHz: same trigger,
+ *   TIM7 (APB1 basic timer, 240 MHz clock — the sibling of the engine
+ *   pacing timers TIM3/TIM6/TIM8; TIM5 belongs to the PWM block) TRGO
+ *   paces BOTH channels at 20 kHz: same trigger,
  *   different table lengths -> 20000/400 = 50 Hz, 20000/200 = 100 Hz.
  *   DMA1_Stream2 (DMAMUX request DAC1_CH1 = 67) and DMA1_Stream3
  *   (DAC1_CH2 = 68 — the requests were verified against the real
  *   stm32h7xx_hal_dma.h, the -p1a lesson), circular memory->periph
  *   halfwords, flash tables into DHR12R1/DHR12R2 (~40 kB/s of traffic).
+ *   (P1f: DMA1 S1/S4/S5 belong to the ADC engines — this block never
+ *   touches them, and its conflict guard still only claims S2/S3.)
  *   Amplitude: mid 2048 +/- 1750 counts = min 298 / max 3798 (~2.81 Vpp
  *   at VDDA 3.3 V) — inside the output buffer's linear range (buffer ON:
  *   MCR MODE = 000 per DAC_OUTPUTBUFFER_ENABLE = 0; ~0.2 V headroom per
@@ -819,6 +1054,17 @@ static void dac_diag_line(void)
                " called (main.c USER CODE 2, right after ENF_Init)\n",
                ENF_DeviceInstance.fw_version);
     }
+    /* P1f (R250): the PWM state rides the same once-per-second line — the
+     * bench reads PH10's frequency/duty straight off the registers (the
+     * capture tool echoes these DBG lines into its report). */
+    if (pwm_on) {
+        printf("DBG pwm: TIM5.CR1=%08lx PSC=%lu ARR=%lu CCR1=%lu"
+               " (freq = 240 MHz/(PSC+1)/(ARR+1), duty = CCR1/(ARR+1))\n",
+               (unsigned long)TIM5->CR1, (unsigned long)TIM5->PSC,
+               (unsigned long)TIM5->ARR, (unsigned long)TIM5->CCR1);
+    } else {
+        printf("DBG pwm: OFF (ENF_PWM_Setup(freq_hz, duty_pct) starts it)\n");
+    }
 }
 
 /* ---- the port ------------------------------------------------------------ */
@@ -884,6 +1130,12 @@ int ENF_STM32_Init(void)
      * by the once-per-second diag with its reason code. Deleted with the
      * scaffolding when the R211 protocol DAC lands. */
     (void)ENF_DAC_TestTones();
+
+    /* P1f (R250): the PWM generator for CH3's bench signal, same
+     * auto-start law — 1 kHz / 30% are the §12 acceptance numbers; the
+     * jumper loop is PH10 -> PF7. ENF_PWM_Setup(freq, duty) retunes it
+     * live; ENF_PWM_Stop() parks the pin. */
+    (void)ENF_PWM_Setup(1000u, 30u);
 
     return 0;
 }

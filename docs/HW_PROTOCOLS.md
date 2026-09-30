@@ -444,40 +444,58 @@ These rulings are now THE contract (byte-pinned in
     executable model of the old bug, which the bench must FAIL with
     the wrap diagnostic.
 
-18. **The P1 engine contract (R246):** the ADC engine lives in the PORT
-    (the only HAL file) and OWNS production; the library stays portable
-    and the protocol stays byte-identical. The port provides four
-    optional hooks: `engine_start(rate)` (may REJECT — the
-    single-channel law: the channels mask must be 0x01; and the rate
-    ceiling, which is real silicon: 16-bit at ADC kernel 30 MHz
-    (PCLK2/4 — the ≤36 MHz law) takes 17 cycles/sample = 566.7 ns
-    (sample 8.5 + conversion 8.5 — the H7 formula t_conv = t_sample +
-    N/2 + 0.5, AN5354 Table 11; the -p1a build lesson: the L4-style
-    ADC_SAMPLETIME_6CYCLES_5 does not exist on this family) → a
-    1.76 MS/s hard ceiling, the 1.6 MS/s cap keeps ~10% margin.
-    LQFP176 honesty (AN5354 Table 12): 16-bit no-missing-codes is only
-    guaranteed to a 10 MHz kernel — the 30 MHz scope setting trades
-    that DNL guarantee for rate (a precision dial is P2 work).
-    A rejection makes START answer ERR_PARAM),
-    `engine_stop` (freezes the cursor; the finals stay readable),
-    `engine_status` (returns the absolute DMA write cursor W and,
-    through `*lost`, the samples the pack cursor never consumed before
-    the ring lapped — each counted exactly once), and `engine_sample`
-    (feeds the SAME `sample_fn` hook the packer already pulls). In
-    engine mode W replaces the time-arithmetic target; ring laps are
-    honest loss (dropped AND dma_overruns, the cursor skips, one
-    overflow event per session); the per-poll budget caps the SEND
-    batch only — there is NO generate-and-drop in engine mode (the
-    backlog lives in the ring, bounded by it: 16384 samples = 16.4 ms
-    at 1 MHz; LAW: the main loop must poll faster than ring_time/2).
-    The accounting invariant produced = sent + dropped + held holds
-    unchanged. Values: raw 16-bit codes, offset-binary → signed at the
-    border (`raw ^ 0x8000`: 0 V reads −32768, VDDA/2 reads 0, VDDA
-    reads +32767 — corrected in R247, the old text said "0 V reads 0");
-    the PC converts to volts as (s + 32768)/65535 · VREF. Pinned: twin §12e + host C §13d (probe-FAIL
-    verified on the loss accounting) + port stub §7 (the bring-up
-    sequence, the cursor math, the lap law, the freeze) + benchsim's
-    engine-mode scenarios.
+18. **The P1f engine contract (R250 — supersedes the R246 single-channel
+    text):** the ADC engines live in the PORT (the only HAL file) and
+    OWN production; the library stays portable and the protocol stays
+    byte-identical. The port provides four optional hooks:
+    `engine_start(rate)` (may REJECT and START then answers ERR_PARAM —
+    the rate WINDOW is real silicon: at the 36 MHz ASYNC kernel
+    (`ADC_CLOCK_ASYNC_DIV1`, the helper v0.2 PLL2 tree — the P1 30 MHz
+    PCLK2/4 law is superseded) 16-bit conversion takes 17 cycles
+    (8.5+8.5, AN5354 Table 11) = 472 ns → a 2.117 MS/s ceiling, the cap
+    is 2.0 MS/s; and the 16-bit ARR FLOOR: a rate below 240 MHz/65536
+    ≈ 3663 Hz has no PSC=0 solution and is refused rather than
+    silently truncated — a latent -p1a..-p1e bug nobody had asked a
+    slow enough rate to see), `engine_stop` (freezes the cursors; the
+    finals stay readable — and after STOP the status NEVER reports new
+    loss again: `lost` is only computed while any engine runs, the
+    frozen-no-loss law, pinned in BOTH the port and the twin),
+    `engine_status` (returns the GRID cursor W = **min(Wᵢ)** — the
+    slowest engine paces the session, the INTERSECTION law — and
+    through `*lost` the grid samples the fastest ring lapped past the
+    pack cursor, each counted exactly once, once), and `engine_sample`
+    (feeds the SAME `sample_fn` hook the packer already pulls).
+    THREE engines, one per channel — ENF's ruling: one pin per ADC,
+    each converting exactly one channel, each paced by its own timer
+    (level 1): CH1 = PA3/ADC1_INP15/TIM6_TRGO/DMA1_S1 (req 9, ring
+    0x3000C000), CH2 = PA6/ADC12_INP3/TIM8_TRGO/DMA1_S4 (req 10, ring
+    0x30014000), CH3 = PF7/ADC3_INP3/TIM3_TRGO/DMA1_S5 (req 115, ring
+    0x3001C000 — ENF's 2026-09-30 ruling: NOT the CubeMX-drawn
+    BDMA_Channel0; BDMA is the D3 trap, it only reaches SRAM4 while
+    the rings live in D2 SRAM; ADC3 hangs on AHB4, its clock bit is
+    RCC_AHB4ENR.ADC3EN with the dummy-read after enable). The session
+    channels mask may be any subset of 0x07 — the P1 single-channel
+    law is RETIRED. The arms roll back as a unit (a late failure
+    disarms what already armed). Counters are in GRID units: one unit
+    = one sample per ACTIVE channel (a datagram with 240 windows on
+    three channels carries 240 units, not 720; the single-channel
+    numbers are unchanged and `produced = sent + dropped` holds as
+    ever — the grid law, twin-pinned §12g after the round caught the C
+    still multiplying by nch). In engine mode W replaces the
+    time-arithmetic target; ring laps are honest loss (dropped AND
+    dma_overruns, one overflow event per session); the per-poll budget
+    caps the SEND batch only — there is NO generate-and-drop in engine
+    mode (the backlog lives in the rings: 16384 samples = 16.4 ms at
+    1 MHz; LAW: the main loop must poll faster than ring_time/2).
+    Values: raw 16-bit codes, offset-binary → signed at the border
+    (`raw ^ 0x8000`: 0 V reads −32768, VDDA/2 reads 0, VDDA reads
+    +32767); the PC converts to volts as (s + 32768)/65535 · VREF.
+    The port enables its OWN GPIO clocks in arm (GPIOA/GPIOF —
+    self-contained, never trusting Cube to have touched the pad).
+    Pinned: twin §12e/§12g + host C §13d/§13g (probe-FAIL verified on
+    the loss accounting and the grid law) + port stub §7 (20 checks:
+    the per-ADC bring-up, the cursor math, the intersection law, the
+    frozen-no-loss freeze) + benchsim's engine-mode scenarios.
 
 19. **The DAC test tones are bring-up scaffolding, not protocol
     (R247):** ENF has no signal generator, so the board's own DAC1 is
@@ -517,6 +535,33 @@ These rulings are now THE contract (byte-pinned in
     (`mirror_hw_proto.py capture --com COM5 --rate 200000`) is the
     analog eye until the C# scope window exists: samples →
     counts/volts/frequency + envelope and zoom plots.
+
+20. **The PWM generator is bring-up scaffolding, not protocol (R250):**
+    ENF has no signal generator and the ENF-CTL DAC/PWM epoch (R211)
+    has not landed — but the bench needs a known signal with a known
+    DUTY to prove CH3 end-to-end. `ENF_PWM_Setup(freq_hz, duty_pct)`
+    (register-level, port-only) drives **PH10 = TIM5_CH1 (AF2,
+    push-pull, very-high)**: PSC = ceil(240M/f/65536), ARR =
+    240M/(PSC+1)/f − 1, CCR1 = duty·(ARR+1)/100 — a pure-hardware
+    waveform at zero CPU, any frequency the 16-bit PSC/ARR ladder can
+    express. `ENF_STM32_Init()` AUTO-STARTS it at **1 kHz / 30 %**
+    (the §12 acceptance numbers — the -p1d/-p1e lesson: scaffolding
+    must not depend on a manual call); `ENF_PWM_Stop()` parks it. The
+    once-per-second diag rides the DAC line (`DBG pwm: TIM5.CR1= …
+    PSC= … ARR= … CCR1= …`) and every Setup prints a boot/retune
+    self-report. The bench loop is ONE wire: **PH10 → PF7** and CH3
+    must read ~1 kHz at ~30 % duty (the round-5 metrology reads both,
+    edge-immune). With the loop in place the tone map becomes
+    PA4→PA3 = 50 Hz, PA5→PA6 = 100 Hz, PH10→PF7 = 1 kHz/30 % — all
+    three engines provable with three jumpers. `capture` grew
+    `--channels MASK` (1 = CH1, the default and the pre-P1f
+    behaviour; 3 = CH1+CH2; 7 = all three) and reports per-channel
+    counts/volts/frequency/duty (above-mid fraction). Deleted with the
+    DAC scaffolding when the R211 protocol lands. Pinned: port stub
+    §9 (7 checks: the auto-start values, the PH10 pad config, the
+    retune math at 2 kHz/50 % and 100 kHz, bad-input refusal, stop
+    parks, restart) + the twin's —echo-pwm bench round.
+
 
 16. **Host-tool drains are TIME-bounded, not just count-bounded
     (R244e):** a receive loop capped only by a datagram COUNT waits

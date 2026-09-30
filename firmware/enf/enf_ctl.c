@@ -257,9 +257,12 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             return ENF_ST_ORDER;
         }
         if (dev->port->engine_start != NULL) {
-            /* P1 laws (R246): the engine is SINGLE-CHANNEL, and it may
-             * reject the rate (its ceiling is real silicon, not a wish) */
-            if (dev->cfg.channels != 0x01u) {
+            /* P1f (R250): THREE engines, one per channel — the mask may
+             * be any subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3; CONFIG
+             * already refuses any other bit). The P1 single-channel law
+             * (mask == 0x01) is retired. The engine may still reject the
+             * rate (its window is real silicon, not a wish). */
+            if ((dev->cfg.channels & 0x07u) == 0u) {
                 return ENF_ST_PARAM;
             }
             if (dev->port->engine_start(dev->port->ctx,
