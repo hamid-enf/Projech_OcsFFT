@@ -1798,7 +1798,7 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
         print("cannot open %s (%s)" % (com_port, e))
         print("  close any serial monitor/terminal still holding the port, then retry")
         return 2
-    ser.reset_input_buffer()   # the serial-silence check starts clean
+    ser.reset_input_buffer()   # the serial-noise classification starts clean
     print("mirror_hw_proto bench — one-way planes: serial %s @%d (commands out), "
           "UDP 0.0.0.0:%d (everything in). Serial RX unused by design."
           % (com_port, baud, listen_port))
@@ -2192,15 +2192,22 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
          ping_ratio is not None and 0.95 <= ping_ratio <= 1.05 and
          stats_ratio is not None and 0.95 <= stats_ratio <= 1.05)
 
-    # 11. serial silence — the P0 law, machine-checked: the device NEVER
-    # transmits on the serial plane, not protocol and not debug. The input
-    # buffer was flushed when the port opened, so anything accumulated
-    # during the bench is a violation (a DBG ladder lands here).
+    # 11. the serial plane — the ONE unbreakable law, machine-checked: the
+    # device NEVER puts protocol bytes on its serial TX (the plane is
+    # PC→device by design; leakage would break the one-way contract and
+    # the concealment law). Plain debug TEXT is the bring-up engineer's
+    # prerogative (R244g — allowed until P1 productization; reported as a
+    # note, never a FAIL). The input buffer was flushed at open, so this
+    # classifies everything the device sent during the bench.
     quiet = getattr(ser, "in_waiting", 0)
     noise = ser.read(quiet) if quiet else b""
-    step("serial silence (P0: the device never TXs)", len(noise) == 0,
-         ("%d bytes of noise, first: %r — delete the DBG prints"
-          % (len(noise), noise[:24])) if noise else "")
+    textish = all(32 <= c < 127 or c in (9, 10, 13) for c in noise)
+    leak = bool(noise) and (b"ENF" in noise or not textish)
+    step("serial plane clean (no protocol bytes on device TX)", not leak,
+         ("%d bytes of PROTOCOL leakage, first: %r"
+          % (len(noise), noise[:24])) if leak else
+         ("%d bytes of debug text (bring-up allowance, gone before P1)"
+          % len(noise)) if noise else "")
 
     if monitor:
         for i, d in enumerate(state["dgrams"][:40]):

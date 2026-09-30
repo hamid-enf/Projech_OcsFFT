@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | **HARDWARE EPOCH P0 🔶 `-p0d` FLASHED & GREEN on the board: 10/10, both µs-clock probes 1.00×, exact accounting — the R244 library (c_k divisor + cache epoch) validated on hardware. Remaining for P0 close: the DBG prints are still in the build (serial silence not yet true) + multi-power-cycle proof of the divisor → the `-p0e` main.c-only build** · P1 next: single-channel ADC behind `sample_fn` · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening (machine run 2590/0 owed) · 10 licensing pending ENF |
-| **What's next** | ENF — `-p0e` (main.c ONLY): pull → version `enf-hw 0.1.0-p0e` + DELETE the DBG prints → build → flash → `bench --com COM5 --baud 1000000 --rate 200000` **2–3× with power-cycles between** (expect 12/12 every time incl. `serial silence` PASS and µs-clock ≈1.00×) + report ncpa.cpl Speed + CubeMX SYSCLK/D1CPRE/HPRE. Then P0 CLOSED → P1. Owed: the machine run 2590/0 + MANUAL_TESTS rows 171-187. |
+| **Phase** | **HARDWARE EPOCH P0 ✅ CLOSED on the board (2026-09-30): bench 12/12 across boots, µs-clock 1.00× on both probes, exact accounting, link 100 Mbps, clock tree 480/÷1/÷2 confirmed; ENF's bring-up DBG prints stay per his ruling (R244g — protocol-leakage remains the hard law)** · **P1 = the frontier: ADC1 single channel behind `sample_fn` (PA3 = INP15), timer-paced, DMA ring; acceptance = the 1 MHz bench on the 100M link** · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening (machine run 2590/0 owed) · 10 licensing pending ENF |
+| **What's next** | P1 mirror-first in the sandbox: the twin's ADC engine (timer-paced production + overrun path) → the C library contract → the port (ADC1/TIM/DMA) → stubs + benchsim scenario; the first P1 build for ENF's board will be `-p1a` (nothing owed this round). Owed: the machine run 2590/0 + MANUAL_TESTS rows 171-187. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -3764,6 +3764,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.395 — 2026-09-30 — "P0 CLOSED on the board — 12/12 across boots, link 100M, and the debug prints stay (his call)"
+
+**The second consecutive `-p0d` green run on a fresh boot (uptime 1727 ms): BENCH VERDICT 12/12 — both µs-clock probes 1.00× (PING 1.00×, STATS 1.00×), START 0.05 s, steady 191/200/205/200 k S/s, exact accounting (pre 10,139 + window 408,081 + post 2,315 = session 420,535 = produced = sent, dropped 0, EOS reconciles). With the register divisor green on two separate boots (vs the old variable's 2.00×/1.9× boots), P0's transport story is closed on hardware.**
+
+**ENF's reports close the cross-checks:** the link Speed (ncpa.cpl) is **100 Mbps** — the "10 Mbps link" assumption of the R243 era is dead, and the **1 MHz full-rate bench (~22 Mbps payload, ~35 Mbps framed) is viable on this link** — it becomes P1's acceptance test. The CubeMX clock tree is **SYSCLK 480 / D1CPRE ÷1 / HPRE ÷2** → c_k = 480, bus HCLK = 240 — exactly the 2.00× signature of the pre-R244b divisor bug; the cross-check closes.
+
+**R244g — ENF's ruling, accepted:** the bring-up DBG prints **stay** (his board, his tools — and architecturally safe: the PC's serial RX is unused by design, so debug text coexists with the protocol). The bench's serial step now enforces the ONE unbreakable law — no PROTOCOL bytes on the device's serial TX (leakage still FAILs) — while plain debug text is reported as a note, never a FAIL. The absolute-silence requirement moves to pre-P1 productization. No further firmware churn was asked for; this round is bench-side only (no rebuild, no reflash).
+
+**P0 is hereby CLOSED** (serial+UDP protocol planes, full reconcile, clock law, loss contract — all machine-verified on the board). **Next: P1, the ADC engine** — ADC1 single channel behind `sample_fn` (first analog pin: PA3 = ADC1_INP15), timer-paced at `cfg.rate`, DMA ring, the poll consumes; mirror-first as always (twin engine model → C → port → stubs + benchsim), acceptance = the 1 MHz bench on this 100M link.
+
+**Battery:** static **95/95** · twin **114/114** · host C **90/90** · stubs **38/38** · **benchsim OK (healthy 12/12, fast-clock 10/12)** · goldens in sync.
+
+**Next session should**
+1. P1 mirror-first: the ADC engine in the twin (timer-paced production replacing the pattern catch-up; the same accounting invariant), then the C library (`ENF_Produce`-side contract), then the port (ADC1 + TIM + DMA on PA3/INP15), stubs for the ADC/DMA shapes, benchsim scenario for a stalled engine (overrun event path).
+2. ENF's board: nothing owed for this round — the next flash is the first P1 build (`-p1a`).
+3. Owed, unchanged: the machine run 2590/0 + MANUAL_TESTS rows 171-187.
 
 ## Session 3.394 — 2026-09-30 — "-p0d flashed: 10/10 with both probes 1.00× — R244f makes the clock and the silence machine-checked"
 

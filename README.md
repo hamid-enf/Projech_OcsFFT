@@ -15,7 +15,7 @@
 | 1 | Serial console (C# port of the Python app) | 🔶 code complete — **awaiting acceptance test on hardware** ([checklist](docs/phases/PHASE1_REPORT.md)) |
 | 2 | SciChart deep-dive + competitor research | ✅ done (SciChart v8 integrated; five competitor scans in `docs/research/`) |
 | 3–5 | Oscilloscope → FFT analyzer → signal lab/logic → the analyzer packs | ✅ software delivered — stages 3.7–3.9 · 4.3 · 5.2–5.5, the 22-instrument workbench (details: [`docs/ROADMAP.md`](docs/ROADMAP.md)) |
-| 6 | High-speed transports (the hardware epoch: STM32H7 + real AFE) | 🔶 P0 live on the board — protocol bench 10/10×2 (serial + UDP planes, full reconcile); µs-clock rate accuracy + serial silence land in `-p0d` (R244); ADC engine (P1) next |
+| 6 | High-speed transports (the hardware epoch: STM32H7 + real AFE) | 🔶 P0 ✅ closed on the board (protocol bench 12/12 across boots, µs-clock 1.00×, link 100M); ADC engine (P1) next |
 | 7 | Licensing activation | ⬜ model decision pending (the `OcsFFT.Licensing` engine is wired) |
 
 Full roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md) · Continuity log: [`docs/SESSION_LOG.md`](docs/SESSION_LOG.md)

@@ -416,11 +416,14 @@ These rulings are now THE contract (byte-pinned in
     land in **0.95–1.05** — the session paces itself on `now_us`, so a
     ratio away from 1.00 distorts every rate, timestamp and uptime the
     device reports (the board measured 2.00×/1.9× on the
-    variable-divisor builds before R244b). (h) **Serial silence is
-    machine-checked**: the bench flushes its input buffer when it opens
-    the port and FAILS if even one byte arrives during the run — the
-    device NEVER transmits on the serial plane, not protocol and not
-    debug (a leftover DBG ladder fails the bench, `-p0d` style).
+    variable-divisor builds before R244b). (h) **The serial plane is
+    machine-checked for the one unbreakable law** (R244g): the device
+    NEVER puts protocol bytes on its serial TX — the plane is PC→device
+    by design and leakage would break the one-way contract and the
+    concealment law; that FAILs the bench. Plain debug TEXT is the
+    bring-up engineer's prerogative (reported as a note, never a FAIL)
+    — the absolute-silence requirement applies from P1 productization
+    onward, not to bring-up boards.
 
 16. **Host-tool drains are TIME-bounded, not just count-bounded
     (R244e):** a receive loop capped only by a datagram COUNT waits
