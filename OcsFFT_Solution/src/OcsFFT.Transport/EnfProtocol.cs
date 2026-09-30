@@ -72,6 +72,9 @@ namespace Enf.OcsFFT.Transport
         public const byte TagAdcCount = 0x03;
         public const byte TagHwCaps = 0x04;
         public const byte TagSdramBytes = 0x05;
+        /// <summary>The SET_NET echo tag (enf_ctl.c ENF_TAG_NET_DEST): the
+        /// 6-byte destination the board will now stream to.</summary>
+        public const byte TagNetDest = 0x06;
 
         // ---- config TLV tags (the value set the C# side sends/verifies) ---
         public const byte TagChannels = 0x10;
@@ -235,6 +238,37 @@ namespace Enf.OcsFFT.Transport
                 (byte)(v & 0xFF), (byte)((v >> 8) & 0xFF),
                 (byte)((v >> 16) & 0xFF), (byte)((v >> 24) & 0xFF)
             });
+        }
+
+        /// <summary>The SET_NET payload (enf_ctl.c: the length MUST be 6 or
+        /// the device answers ST_BAD_LEN): the IPv4 address bytes in dot
+        /// order + the port LITTLE-endian (the C parser reads payload[4] |
+        /// payload[5]&lt;&lt;8). Verified against enf_ctl.c's ENF_CMD_SET_NET
+        /// and the twin's ctl_frame packing (ip 192.168.137.1:50000 ->
+        /// C0 A8 89 01 50 C3).</summary>
+        public static byte[] SetNetPayload(string ipv4, ushort port)
+        {
+            if (ipv4 == null) throw new ArgumentNullException("ipv4");
+            System.Net.IPAddress address;
+            if (!System.Net.IPAddress.TryParse(ipv4, out address)
+                || address.AddressFamily !=
+                    System.Net.Sockets.AddressFamily.InterNetwork)
+            {
+                throw new ArgumentException(
+                    "SET_NET needs an IPv4 dotted address, not '" + ipv4 + "'.",
+                    "ipv4");
+            }
+            if (port == 0)
+            {
+                throw new ArgumentException(
+                    "SET_NET port must be non-zero (the device refuses 0).", "port");
+            }
+            byte[] ip = address.GetAddressBytes();   // dot order: [a][b][c][d]
+            return new[]
+            {
+                ip[0], ip[1], ip[2], ip[3],
+                (byte)(port & 0xFF), (byte)((port >> 8) & 0xFF)
+            };
         }
 
         /// <summary>Parse a TLV span (the strict law: an out-of-bounds length

@@ -480,29 +480,35 @@ namespace Enf.OcsFFT.Core
                     { "enf_board", new Dictionary<string, object>
                         {
                             { "port", "COM7" }, { "baud_rate", 2000000 },
-                            { "udp_listen_port", 4999 }, { "vref_volts", 2.5 }
+                            { "udp_listen_port", 4999 }, { "vref_volts", 2.5 },
+                            { "dest_ip", "10.1.2.3" }, { "dest_port", 51000 }
                         } }
                 };
                 var enfLoaded = AppConfig.FromDict(enfRound);
                 SelfTest.Check(enfLoaded.EnfBoard.Port == "COM7"
                     && enfLoaded.EnfBoard.BaudRate == 2000000
                     && enfLoaded.EnfBoard.UdpListenPort == 4999
-                    && Math.Abs(enfLoaded.EnfBoard.VrefVolts - 2.5) < 1e-9,
+                    && Math.Abs(enfLoaded.EnfBoard.VrefVolts - 2.5) < 1e-9
+                    && enfLoaded.EnfBoard.DestIp == "10.1.2.3"
+                    && enfLoaded.EnfBoard.DestPort == 51000,
                     "enf_board: values survive a round-trip");
                 var enfHostile = new Dictionary<string, object>
                 {
                     { "enf_board", new Dictionary<string, object>
                         {
                             { "port", "  " }, { "baud_rate", "not-a-number" },
-                            { "udp_listen_port", 99999 }, { "vref_volts", -1 }
+                            { "udp_listen_port", 99999 }, { "vref_volts", -1 },
+                            { "dest_ip", "not-an-ip" }, { "dest_port", 0 }
                         } }
                 };
                 var enfRepaired = AppConfig.FromDict(enfHostile);
                 SelfTest.Check(enfRepaired.EnfBoard.Port == "COM5"
                     && enfRepaired.EnfBoard.BaudRate == 1000000
                     && enfRepaired.EnfBoard.UdpListenPort == 65535
-                    && Math.Abs(enfRepaired.EnfBoard.VrefVolts - 3.3) < 1e-9,
-                    "enf_board: hostile values repaired (blank port and bad baud -> defaults, port clamped to 65535, Vref back in band)");
+                    && Math.Abs(enfRepaired.EnfBoard.VrefVolts - 3.3) < 1e-9
+                    && enfRepaired.EnfBoard.DestIp == "192.168.137.1"
+                    && enfRepaired.EnfBoard.DestPort == 1,
+                    "enf_board: hostile values repaired (blank port and bad baud -> defaults, port clamped to 65535, Vref back in band, bad dest_ip -> the bench default, dest_port clamped up to 1)");
             }
             finally
             {

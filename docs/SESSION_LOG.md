@@ -3765,6 +3765,26 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.407 — 2026-09-30 — "2630/0 but the live run stalled at PING — the missing SET_NET and the firewall nobody allowed"
+
+**Row 1 green, row 2 stalled:** console **2630/0**. In the app, Run with "ENF board (live)" paused ~1.3 s and drew nothing — the debugger log told the whole story: `TimeoutException` in Transport (the PING got no UDP answer; the blind STOP's timeout is caught by design), then the clean teardown (SocketException = the UDP close, IOException = the serial close — both first-chance noise from an orderly failure). The error DID land in the ConfigHint line — small enough to miss.
+
+**Root-cause reading (from the real sources, not guesses):**
+- **The bench NEVER sent SET_NET.** `mirror_hw_proto.py capture` = blind STOP → PING → SET → START, and it prints "expectations: PC adapter static 192.168.137.1/24 — device 192.168.137.2". The firmware's compiled default destination (`ENF_STM32_DEFAULT_DEST_IP/PORT` = 192.168.137.1:50000) IS the bench PC — that's why the missing SET_NET never bit the bench.
+- **enf_ctl.c's SET_NET law:** payload length MUST be 6 (else ST_BAD_LEN); IP = payload[0..3] dot-order, port = payload[4] | payload[5]<<8 (little-endian!), 0 refused (ST_PARAM); ST_ORDER while streaming; and the key subtlety — **the new destination is applied BEFORE the response is sent**, so the SET_NET answer itself arrives at the NEW destination.
+
+**The fix (round 2):**
+- **`EnfDevice.Open` now sends SET_NET** between the blind STOP and PING: `EnfProtocol.SetNetPayload(ip, port)` (IPAddress.Parse → dot-order bytes + port LE; golden `C0A8890150C3` for 192.168.137.1:50000, Python-verified) — idempotent, repairs a drifted destination, echo-verified (TLV 0x06, the echo law) when the answer arrives; a timeout is NOT fatal (the old destination may be the reason it can't be heard — PING is the gate).
+- **Config:** `enf_board.dest_ip` / `dest_port` (defaults 192.168.137.1 / 50000; a non-IPv4 dest_ip repairs to the default; port clamps 1..65535).
+- **The failure is now loud and actionable:** a failed open throws with the numbered link checklist (board power/Ethernet + ipconfig expectation, the Windows Firewall — python was allowed, the app never was, nothing else holding COM5/UDP 50000), shown in ConfigHint AND Log.Warn.
+- **3 new checks:** the SetNetPayload builder golden; the open order STOP → SET_NET → PING → GET_INFO (`CommandSequence()` helper); the SET_NET payload on the wire. The fake board implements the enf_ctl.c SET_NET law (ST_BAD_LEN / ST_PARAM / TLV 0x06 echo). Config round-trip + hostile checks extended with the dest fields.
+
+**Battery:** static_checks **97/97** · struct_scan 283 balanced · twin **134/134** · host C **105/105** · stubs **71/71** · Python desk-check of the new paths TRUE (payload golden, dest repair).
+
+**Next session should**
+1. ENF — the R248-3 round-2 card: the one-time firewall rule (`netsh advfirewall firewall add rule name="ENF OcsFFT UDP" dir=in action=allow protocol=UDP localport=50000 remoteip=192.168.137.2`), ipconfig sanity, then the live acceptance (console expectation **2633/0**, app 2636). Row 4 green = R248 CLOSED.
+2. Owed: MANUAL_TESTS rows 171-187.
+
 ## Session 3.406 — 2026-09-30 — "2627/0 + 2630/0 — phase 2 CLOSED; phase 3 lands the same evening: the board inside the scope"
 
 **Phase 2 CLOSED GREEN on ENF's machine:** console **2627/0**, app **2630/0** (the "Transport/ENF device (R248)" section 20/20 — the fix round `676a832` built and ran clean first try). The console/app delta settled at 3.

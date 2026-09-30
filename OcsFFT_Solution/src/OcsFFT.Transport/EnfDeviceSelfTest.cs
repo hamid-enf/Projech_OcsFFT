@@ -8,7 +8,9 @@
 // does: commands in on serial, EVERYTHING back on UDP — including the
 // control responses. The scenario scripts mirror the proven board rounds:
 //
-//   * Open: blind STOP (a leftover session) -> PING -> GET_INFO -> caps
+//   * Open: blind STOP (a leftover session) -> SET_NET (aim the stream
+//     at this PC — the bench default 192.168.137.1:50000) -> PING ->
+//     GET_INFO -> caps
 //   * Configure: the SET frame's PAYLOAD must be the golden bytes; the
 //     echo is verified by checksum AND values; a corrupted echo refuses
 //   * Start/Stop: sid capture, finals reconciliation, the idle no-op
@@ -49,6 +51,14 @@ namespace Enf.OcsFFT.Transport
                 "builders: header+chunk reproduce the golden response datagram",
                 Hex(respDg));
 
+            // ---- the SET_NET payload builder -----------------------------------
+            // enf_ctl.c law: 6 bytes = the IPv4 address in dot order + the
+            // port LITTLE-endian (payload[4] | payload[5]<<8).
+            SelfTest.Check(Hex(EnfProtocol.SetNetPayload("192.168.137.1", 50000))
+                == "C0A8890150C3",
+                "builders: SET_NET payload 192.168.137.1:50000 -> C0 A8 89 01 50 C3 (dot-order IP + port LE)",
+                Hex(EnfProtocol.SetNetPayload("192.168.137.1", 50000)));
+
             // ---- the happy-path scenario --------------------------------------
             var fake = new FakeEnfBoard();
             using (EnfDevice device = new EnfDevice(fake, fake.Source, null))
@@ -65,6 +75,20 @@ namespace Enf.OcsFFT.Transport
                     "capabilities from GET_INFO (fw, model, CH1/V, 1.6 MHz cap)");
                 SelfTest.Check(fake.CommandCount(EnfProtocol.CmdStop) >= 1,
                     "open sent the blind STOP first (the leftover-session law)");
+                List<byte> openSequence = fake.CommandSequence();
+                SelfTest.Check(openSequence.Count >= 4
+                    && openSequence[0] == EnfProtocol.CmdStop
+                    && openSequence[1] == EnfProtocol.CmdSetNet
+                    && openSequence[2] == EnfProtocol.CmdPing
+                    && openSequence[3] == EnfProtocol.CmdGetInfo,
+                    "open = blind STOP -> SET_NET (aim the stream at us) -> PING -> GET_INFO");
+                byte[] netPayload;
+                byte netSeq;
+                SelfTest.Check(fake.LastPayloadOf(EnfProtocol.CmdSetNet,
+                        out netPayload, out netSeq)
+                    && Hex(netPayload) == "C0A8890150C3",
+                    "SET_NET carries the bench default destination 192.168.137.1:50000",
+                    netPayload == null ? "no SET_NET seen" : Hex(netPayload));
 
                 var request = new AcquisitionRequest();
                 request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
@@ -367,6 +391,26 @@ namespace Enf.OcsFFT.Transport
                     Respond(cmd, seq, EnfProtocol.StOk, new byte[] { 1 });
                     lock (_gate) _dseq = 0;
                     break;
+                case EnfProtocol.CmdSetNet:
+                {
+                    // enf_ctl.c law: the payload length MUST be 6 (else
+                    // ST_BAD_LEN), the port non-zero (else ST_PARAM); the
+                    // answer echoes the new destination as TLV 0x06.
+                    if (payload.Length != 6)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                    }
+                    else if (payload[4] == 0 && payload[5] == 0)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                    }
+                    else
+                    {
+                        Respond(cmd, seq, EnfProtocol.StOk,
+                            EnfProtocol.Tlv(EnfProtocol.TagNetDest, payload));
+                    }
+                    break;
+                }
                 case EnfProtocol.CmdStop:
                     Respond(cmd, seq, EnfProtocol.StOk,
                         EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000)));
@@ -407,6 +451,22 @@ namespace Enf.OcsFFT.Transport
                     if (frame.Length >= 5 && frame[4] == cmd) n++;
                 }
                 return n;
+            }
+        }
+
+        /// <summary>The command bytes in the order they arrived on the
+        /// wire — for order-sensitive laws (STOP before SET_NET before
+        /// PING).</summary>
+        public List<byte> CommandSequence()
+        {
+            lock (_gate)
+            {
+                var cmds = new List<byte>();
+                foreach (byte[] frame in _frames)
+                {
+                    if (frame.Length >= 5) cmds.Add(frame[4]);
+                }
+                return cmds;
             }
         }
 

@@ -2842,7 +2842,8 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     board = Enf.OcsFFT.Transport.EnfDevice.CreateSerialUdp(
-                        link.Port, link.BaudRate, link.UdpListenPort, link.VrefVolts);
+                        link.Port, link.BaudRate, link.UdpListenPort,
+                        link.VrefVolts, link.DestIp, link.DestPort);
                     board.Error += delegate(object sender, DeviceErrorEventArgs ev)
                     {
                         Dispatcher.BeginInvoke(new Action(delegate
@@ -2851,9 +2852,30 @@ namespace Enf.OcsFFT.App.Views
                         }));
                     };
                     // The bench's opening law, in the app: a leftover
-                    // session is idled first (blind STOP), then PING ->
-                    // GET_INFO. A silent board throws here — no hang.
-                    board.Open();
+                    // session is idled first (blind STOP), then SET_NET
+                    // aims the stream at this PC, then PING -> GET_INFO.
+                    // A silent board throws here — no hang — and the
+                    // checklist below names every wire that can break.
+                    try
+                    {
+                        board.Open();
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new InvalidOperationException(
+                            "open failed (" + ex.Message + "). The link checklist: "
+                            + "(1) the board is powered with Ethernet to this PC "
+                            + "(device 192.168.137.2 -> PC " + link.DestIp
+                            + "; 'ipconfig' must show " + link.DestIp
+                            + " on that adapter), (2) the Windows Firewall allows "
+                            + "this app inbound UDP "
+                            + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                            + " on private networks (the bench's python was allowed; "
+                            + "the app must be too), (3) nothing else holds "
+                            + link.Port + " or UDP "
+                            + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                            + " (close terminals and captures).", ex);
+                    }
                     DeviceCapabilities caps = board.Capabilities;
                     if (caps == null || caps.Channels.Count == 0)
                     {
@@ -2893,6 +2915,7 @@ namespace Enf.OcsFFT.App.Views
                 catch (Exception ex)
                 {
                     error = "ENF board: " + ex.Message;
+                    Log.Warn(error);   // the ConfigHint is small — the log carries it too
                 }
                 finally
                 {

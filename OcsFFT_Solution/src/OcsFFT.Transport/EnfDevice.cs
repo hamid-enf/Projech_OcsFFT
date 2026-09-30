@@ -148,6 +148,16 @@ namespace Enf.OcsFFT.Transport
         /// <summary>The P1 engine ceiling (ENF_ADC_RATE_MAX — the START gate
         /// enforces it on the device; the caps mirror it).</summary>
         public const double RateCeilingHz = 1600000.0;
+        /// <summary>Where the board must SEND its UDP stream (the SET_NET
+        /// destination) — this PC. The firmware's compiled default is the
+        /// bench wiring: the PC's Ethernet adapter holds a static
+        /// 192.168.137.1 and the device is 192.168.137.2. Open sends
+        /// SET_NET anyway (idempotent), so a destination that drifted is
+        /// repaired on every open.</summary>
+        public string DestIp = "192.168.137.1";
+        /// <summary>The UDP port the board sends TO (this PC's listen
+        /// port in the bench wiring).</summary>
+        public int DestPort = 50000;
     }
 
     /// <summary>The finals a STOP response carries (produced/sent/dropped).</summary>
@@ -194,9 +204,12 @@ namespace Enf.OcsFFT.Transport
         }
 
         /// <summary>The production wiring: a COM port at `baud` for commands,
-        /// UDP :listenPort for everything back. One call, the whole device.</summary>
+        /// UDP :listenPort for everything back, and the SET_NET destination
+        /// (destIp/destPort) the board must aim its stream at. One call, the
+        /// whole device.</summary>
         public static EnfDevice CreateSerialUdp(string portName, int baud,
-                                                int listenPort, double vrefVolts)
+                                                int listenPort, double vrefVolts,
+                                                string destIp, int destPort)
         {
             var settings = new Core.SerialSettings
             {
@@ -207,7 +220,12 @@ namespace Enf.OcsFFT.Transport
             };
             return new EnfDevice(new SerialPortTransport(settings),
                 new UdpDatagramSource(listenPort),
-                new EnfDeviceOptions { VrefVolts = vrefVolts });
+                new EnfDeviceOptions
+                {
+                    VrefVolts = vrefVolts,
+                    DestIp = destIp,
+                    DestPort = destPort
+                });
         }
 
         public DeviceCapabilities Capabilities
@@ -270,6 +288,55 @@ namespace Enf.OcsFFT.Transport
                 catch (TimeoutException)
                 {
                     // idle device answered nothing after the first try — fine
+                }
+
+                // SET_NET: aim the board's stream plane at THIS PC. The
+                // firmware's compiled default is the bench wiring
+                // (192.168.137.1:50000); sending SET_NET anyway is
+                // idempotent and repairs a destination that drifted.
+                // enf_ctl.c applies the new destination BEFORE answering,
+                // so the answer itself arrives at the NEW destination —
+                // a timeout here is NOT fatal (the old destination may
+                // simply be wrong); PING below is the gate. When an OK
+                // answer does arrive, its echo (TLV 0x06) must be our own
+                // six bytes (the echo law).
+                byte[] netPayload = EnfProtocol.SetNetPayload(_options.DestIp,
+                    (ushort)_options.DestPort);
+                try
+                {
+                    EnfCtlResponse net = SendCommand(EnfProtocol.CmdSetNet,
+                        netPayload, 150, 1);
+                    if (net.Status == EnfProtocol.StOk)
+                    {
+                        List<KeyValuePair<byte, byte[]>> netTlvs;
+                        byte[] echoed;
+                        if (!EnfProtocol.TryParseTlvs(net.Body, 0, net.Body.Length,
+                                out netTlvs)
+                            || !EnfProtocol.TryFindTlv(netTlvs,
+                                EnfProtocol.TagNetDest, out echoed)
+                            || echoed.Length != netPayload.Length
+                            || echoed[0] != netPayload[0]
+                            || echoed[1] != netPayload[1]
+                            || echoed[2] != netPayload[2]
+                            || echoed[3] != netPayload[3]
+                            || echoed[4] != netPayload[4]
+                            || echoed[5] != netPayload[5])
+                        {
+                            throw new InvalidOperationException(
+                                "SET_NET echo mismatch — the board refused our "
+                                + "destination " + _options.DestIp + ":"
+                                + _options.DestPort.ToString(
+                                    System.Globalization.CultureInfo.InvariantCulture)
+                                + ".");
+                        }
+                    }
+                    // a non-OK status (e.g. ST_ORDER if a session somehow
+                    // survived the blind STOP) is not fatal here — PING's
+                    // RequireOk will surface the device's own verdict.
+                }
+                catch (TimeoutException)
+                {
+                    // the answer went nowhere we can hear — PING decides
                 }
 
                 EnfCtlResponse ping = SendCommand(EnfProtocol.CmdPing, null,

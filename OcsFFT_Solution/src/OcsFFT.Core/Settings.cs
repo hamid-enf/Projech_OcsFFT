@@ -313,6 +313,13 @@ namespace Enf.OcsFFT.Core
         public int UdpListenPort = 50000;
         /// <summary>The board's VREF+/VDDA rail (the volts law's scale).</summary>
         public double VrefVolts = 3.3;
+        /// <summary>Where the board must AIM its UDP stream (SET_NET): this
+        /// PC. Default = the firmware's compiled default, the bench wiring
+        /// (the PC's Ethernet adapter holds a static 192.168.137.1, the
+        /// device is 192.168.137.2).</summary>
+        public string DestIp = "192.168.137.1";
+        /// <summary>The UDP port the board sends TO.</summary>
+        public int DestPort = 50000;
 
         public EnfBoardSettings Clone()
         {
@@ -326,7 +333,9 @@ namespace Enf.OcsFFT.Core
                 { "port", Port ?? "" },
                 { "baud_rate", BaudRate },
                 { "udp_listen_port", UdpListenPort },
-                { "vref_volts", VrefVolts }
+                { "vref_volts", VrefVolts },
+                { "dest_ip", DestIp ?? "" },
+                { "dest_port", DestPort }
             };
         }
 
@@ -344,6 +353,19 @@ namespace Enf.OcsFFT.Core
             double vref = Dicts.AsDouble(dict, "vref_volts", e.VrefVolts);
             if (!(vref > 0.5) || vref > 6.0) vref = e.VrefVolts;   // outside the plausible rail band
             e.VrefVolts = vref;
+            // the SET_NET destination must be a real IPv4 dotted address —
+            // anything else falls back to the bench default
+            string destIp = Dicts.AsString(dict, "dest_ip", e.DestIp).Trim();
+            System.Net.IPAddress parsed;
+            if (destIp.Length > 0
+                && System.Net.IPAddress.TryParse(destIp, out parsed)
+                && parsed.AddressFamily ==
+                    System.Net.Sockets.AddressFamily.InterNetwork)
+            {
+                e.DestIp = destIp;
+            }
+            e.DestPort = SettingsClamp.Clamp(
+                Dicts.AsInt(dict, "dest_port", e.DestPort), 1, 65535);
             return e;
         }
     }

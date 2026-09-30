@@ -13,18 +13,20 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R248-3 (PHASE 3: the live scope wiring — the 50 Hz tone in the app)
+## Current card — R248-3 (PHASE 3, round 2: SET_NET + the link checklist — the live scope wiring)
 
-Phase 2 landed green on ENF's machine (console **2627/0**, app **2630/0** — the ENF device section 20/20). Phase 3 is in the repo: the oscilloscope's channel **Waveform** combo gains **"ENF board (live)"** — the channel is served by the REAL board through the official device border (`EnfDevice.CreateSerialUdp`), policy-gated by the same `AcquisitionPolicy` seam as every live source. The link parameters live in the config file (config-first; the JSON is the editor): `enf_board` → `port` (default COM5) · `baud_rate` (1000000) · `udp_listen_port` (50000) · `vref_volts` (3.3) — every value repairs instead of rejecting. Stop surfaces the board's own wire accounting (finals produced/sent/dropped, dseq gaps, garbage datagrams) in the log.
+Row 1 landed green (console **2630/0**). The live run stalled at PING — the board's UDP answers never reached the app (`TimeoutException` in Transport). Round 2 fixes the app side and names the wire: **Open now sends SET_NET** (aim the board's stream at this PC — `192.168.137.1:50000`, configurable via `enf_board.dest_ip`/`dest_port`), and a failed open prints the full link checklist (ConfigHint + the log). The prime suspect on the machine: **the Windows Firewall allowed the bench's python.exe on UDP 50000 but never the app**.
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | `git pull` → rebuild → `tests\run-tests.bat` | all sections PASS incl. "Transport/ENF device (R248)"; the ConfigStore section now also carries the 3 `enf_board` checks; final line `Passed: 2630   Failed: 0` (console; app 2633) — reply with the count line |
-| 2 | **The live acceptance:** close the serial terminal (COM5 must be free) → jumper **PA4→PA3** → start the app → Oscilloscope → CH1 Waveform = **ENF board (live)** → Rate = **1 MS/s** → Run | after ~a second the trace draws the board's live DAC tone: a ~**50 Hz** sine, **Vpp ≈ 2.8 V**, centred near mid-scale (the -p1e bench measured 50.4 Hz / 2.832 Vpp) — the same signal the Python bench showed, now inside the app |
-| 3 | Stop | the status/log carries the ENF wire account (finals produced/sent/dropped; 0 dseq gaps on a healthy link) |
-| 4 | (refusal checks) with the board unplugged: Run | a clear "ENF board: …" error (no hang, no crash); with Rate = 2.5 MS/s: the exact rate-range refusal (CH1 runs 1..1.6 MHz) |
+| 1 | `git pull` → rebuild → `tests\run-tests.bat` | all sections PASS; the ENF device section now carries the SET_NET checks; final line `Passed: 2633   Failed: 0` (console; app 2636) — reply with the count line |
+| 2 | **The one-time firewall rule** (admin cmd): `netsh advfirewall firewall add rule name="ENF OcsFFT UDP" dir=in action=allow protocol=UDP localport=50000 remoteip=192.168.137.2` | "Ok." — the app may now receive the board's UDP (only from the board, port 50000 only) |
+| 3 | `ipconfig` | the Ethernet adapter wired to the board shows **192.168.137.1** (the bench wiring; the board is 192.168.137.2). If the adapter holds a DIFFERENT static IP, put it in the config: `enf_board.dest_ip` |
+| 4 | **The live acceptance:** close the serial terminal (COM5 must be free) → jumper **PA4→PA3** → app → Oscilloscope → CH1 Waveform = **ENF board (live)** → Rate = **1 MS/s** → Run | after ~a second the trace draws the board's live DAC tone: a ~**50 Hz** sine, **Vpp ≈ 2.8 V**, near mid-scale. If it still fails: the ConfigHint line (and the log) now carries the numbered checklist — paste it back |
+| 5 | Stop | the log carries the ENF wire account (finals produced/sent/dropped; 0 dseq gaps on a healthy link) |
+| 6 | (sanity, only if row 4 fails) `python tools\mirrors\mirror_hw_proto.py capture --com COM5 --baud 1000000 --rate 200000 --seconds 2` | the bench still sees the tone → board + link healthy → the remaining delta is the app's firewall rule (row 2) |
 
-If every row matches, reply "card R248-3 OK" + the count line. Row 2 green = **R248 CLOSED: the board is a first-class instrument of the app.**
+If every row matches, reply "card R248-3 OK" + the count line + what the trace shows. Row 4 green = **R248 CLOSED: the board is a first-class instrument of the app.**
 
 ## Previous card — R248-2 (PHASE 2: the ENF device backend) — CLOSED GREEN: console 2627/0, app 2630/0
 
