@@ -367,11 +367,14 @@ def check_no_archives():
     # (projeh_ocs_fft_vX.Y.rar) — his upload mechanism, kept verbatim as
     # the source-of-truth record. R243b: helper.rar is the same
     # mechanism — his WORKING T2_TestLwIP Ethernet exercise, the
-    # bring-up reference for the whole R243b PHY round. ONLY these exact
-    # root-level delivery patterns are allowed; archives anywhere else
-    # still fail (and the extracted template tree under firmware/ is
-    # gitignored, never committed).
-    delivery = re.compile(r"^(projeh_ocs_fft.*|helper)\.(rar|zip|7z)$",
+    # bring-up reference for the whole R243b PHY round. R249: helper_v0.2.zip
+    # continues the series (the 3-ADC CubeMX helper — PA6/TIM8, PF7/TIM3,
+    # TIM5-PWM/PH10; commit 26ad4fd), so the helper pattern is versioned:
+    # helper, helper_vX.Y, ... ONLY these exact root-level delivery
+    # patterns are allowed; archives anywhere else still fail (and the
+    # extracted template tree under firmware/ is gitignored, never
+    # committed).
+    delivery = re.compile(r"^(projeh_ocs_fft.*|helper(_v[\w.]+)?)\.(rar|zip|7z)$",
                           re.IGNORECASE)
     for base, _dirs, files in os.walk(ROOT):
         if ".git" in base:
