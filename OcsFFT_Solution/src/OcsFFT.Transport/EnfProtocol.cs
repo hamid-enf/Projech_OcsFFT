@@ -516,7 +516,7 @@ namespace Enf.OcsFFT.Transport
 
     public sealed class EnfAcqConfig
     {
-        public byte ChannelsMask = 0x01;   // P1: the single-channel law (0x01)
+        public byte ChannelsMask = 0x01;   // R250 mask law: any subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3); 0x01 = the P1 default
         public int ResolutionBits = 16;    // 16 = the engine's truth
         public uint RateHz = 1000000;
         public byte Mode = 0;              // 0 free-run

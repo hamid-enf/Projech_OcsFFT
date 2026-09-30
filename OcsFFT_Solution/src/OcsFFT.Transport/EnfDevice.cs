@@ -2,6 +2,11 @@
 // ENF OcsFFT — Transport / EnfDevice.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 2): the STM32H7 ENF board as an IAcquisitionDevice.
+// R251: the 3-channel mapping — the R250 board (one ADC per channel,
+//       CH1/CH2/CH3 = PA3/PA6/PF7) behind the same border. The request
+//       selects any subset of the caps' channels; the mask is built from
+//       it (the mask law); every data datagram becomes ONE lockstep
+//       multi-channel DeviceFrame. The P1 single-channel law is retired.
 //
 // THE TWO PLANES (HW_PROTOCOLS 1/2, mirrored from the bench):
 //   * COMMAND plane: serial (COM, 1 Mbaud), PC -> device ONLY. Commands
@@ -23,11 +28,13 @@
 //   * datagram gaps are COUNTED (dseq accounting), never silent.
 //
 // Data path: the datagram source's thread feeds EnfStreamParser; each
-// data chunk of the live session becomes one DeviceFrame per channel
-// (analog values ALREADY in volts — the interface contract), fired on
-// the source's worker thread in FirstSampleIndex order. Each datagram's
-// samples are either emitted or dropped flat — the parser's buffers
-// never hold samples across datagrams (its counters keep the accounting).
+// datagram of the live session becomes ONE MULTI-CHANNEL DeviceFrame
+// (R251: every mask-selected channel's chunk of that datagram rides the
+// same frame, lockstep on the sample grid — analog values ALREADY in
+// volts, the interface contract), fired on the source's worker thread
+// in FirstSampleIndex order. Each datagram's samples are either emitted
+// or dropped flat — the parser's buffers never hold samples across
+// datagrams (its counters keep the accounting).
 // =====================================================================
 
 using System;
@@ -171,9 +178,15 @@ namespace Enf.OcsFFT.Transport
         /// <summary>STOP gets more patience (the device may be draining its
         /// send backlog — the bench uses tries=5).</summary>
         public int StopRetries = 5;
-        /// <summary>The P1 engine ceiling (ENF_ADC_RATE_MAX — the START gate
-        /// enforces it on the device; the caps mirror it).</summary>
-        public const double RateCeilingHz = 1600000.0;
+        /// <summary>The P1f engine rate window (the START gate enforces it
+        /// on the device; the caps mirror it — R250). The ceiling: 16-bit
+        /// conversion at the 36 MHz async kernel takes 17 cycles = 472 ns
+        /// (a 2.117 MS/s hard ceiling; the cap keeps margin). The floor is
+        /// the honest 16-bit ARR law: below 240 MHz/65536 there is no
+        /// PSC=0 solution and the device REFUSES — a silently truncated
+        /// ARR is the -p1a..-p1e bug this bound kills app-side too.</summary>
+        public const double RateCeilingHz = 2000000.0;
+        public const double RateFloorHz = 3663.0;
         /// <summary>Where the board must SEND its UDP stream (the SET_NET
         /// destination) — this PC. The firmware's compiled default is the
         /// bench wiring: the PC's Ethernet adapter holds a static
@@ -210,12 +223,16 @@ namespace Enf.OcsFFT.Transport
         private byte _seq = 0x21;             // distinct seqs, cache-law safety
         private byte _sid;                    // 0 = none
         private int _datagramsReceived;       // EVERY arrival, any content (diagnostics)
-        /// <summary>The wire channel byte our single channel rides on.
-        /// The parser indexes samples sid -> CHANNEL BYTE -> i16 list, and
-        /// mask 0x01 (channel 1) rides the stream as chunk byte 0x00 —
-        /// exactly what the board's captured ramp datagram carries
-        /// ("00 20 00 ..." = ch 0, 32 bytes).</summary>
-        private const byte DataChannelByte = 0x00;
+        /// <summary>The mask-selected channels of the armed session, in caps
+        /// order, with their wire chunk bytes (0/1/2 — the parser indexes
+        /// samples sid -> CHANNEL BYTE -> i16 list; the board packs one
+        /// chunk per ACTIVE channel into every data datagram, all lockstep
+        /// on the sample grid — R250). Set by Configure, consumed by the
+        /// data path; null when no session is armed. R251: the mask law —
+        /// any subset of CH1/CH2/CH3; the P1 single-channel law is
+        /// retired.</summary>
+        private DeviceChannel[] _sessionChannels;
+        private byte[] _sessionChannelBytes;
         private long _sessionEmitted;         // samples handed to the app this session
         private bool _errorFired;
         private bool _streamSubscribed;
@@ -410,18 +427,39 @@ namespace Enf.OcsFFT.Transport
             string problem = request.Validate(_caps);
             if (problem != null) throw new ArgumentException(problem);
 
-            // P1 single-channel law: the ENF engine START gate enforces the
-            // channels mask 0x01 — the request must select CH1 (the only
-            // channel the caps offer) and nothing else.
-            if (request.Channels.Count != 1 || request.Channels[0].ChannelId != "CH1")
+            // R251 (the R250 mask law): the board's START gate accepts any
+            // mask subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3, one ADC per
+            // channel) — the request may select any non-empty subset of the
+            // caps' channels and the mask is built FROM the request, in
+            // caps order. Validate() has already refused unknown ids,
+            // duplicates and out-of-window rates (the caps carry the honest
+            // 3663 Hz..2.0 MS/s bounds); this loop only maps ids to bits.
+            var sessionChannels = new List<DeviceChannel>();
+            var sessionChannelBytes = new List<byte>();
+            byte mask = 0;
+            for (int i = 0; i < _caps.Channels.Count && i < 3; i++)
+            {
+                DeviceChannel channel = _caps.Channels[i];
+                foreach (ChannelRequest selected in request.Channels)
+                {
+                    if (selected.ChannelId == channel.Id)
+                    {
+                        mask |= (byte)(1 << i);
+                        sessionChannels.Add(channel);
+                        sessionChannelBytes.Add((byte)i);
+                        break;
+                    }
+                }
+            }
+            if (mask == 0)
             {
                 throw new ArgumentException(
-                    "The P1 ENF engine acquires exactly one channel: request CH1.");
+                    "The ENF board acquires CH1, CH2 and CH3 — request at least one of them.");
             }
 
             var config = new EnfAcqConfig
             {
-                ChannelsMask = 0x01,
+                ChannelsMask = mask,
                 ResolutionBits = 16,
                 RateHz = (uint)Math.Round(request.SampleRateHz),
                 Mode = 0,
@@ -448,6 +486,8 @@ namespace Enf.OcsFFT.Transport
             {
                 _config = config;
                 _request = request;
+                _sessionChannels = sessionChannels.ToArray();
+                _sessionChannelBytes = sessionChannelBytes.ToArray();
                 _state = DeviceState.Armed;
             }
         }
@@ -544,7 +584,24 @@ namespace Enf.OcsFFT.Transport
             lock (_gate)
             {
                 _datagramsReceived++;   // every arrival counts — the diagnostic wire
-                int before = CountLiveSamples();
+                // R251: the multi-channel law — snapshot every session
+                // channel's buffered count BEFORE the feed; what each gains
+                // through this datagram is one lockstep frame (the board
+                // packs every ACTIVE channel's chunk per datagram, on one
+                // sample grid).
+                DeviceChannel[] sessionChannels = _sessionChannels;
+                byte[] sessionChannelBytes = _sessionChannelBytes;
+                bool live = _state == DeviceState.Streaming && _sid != 0
+                    && sessionChannels != null && sessionChannelBytes != null;
+                int[] before = null;
+                if (live)
+                {
+                    before = new int[sessionChannelBytes.Length];
+                    for (int i = 0; i < sessionChannelBytes.Length; i++)
+                    {
+                        before[i] = CountChannelSamples(sessionChannelBytes[i]);
+                    }
+                }
                 _parser.Feed(dgram);
                 if (_parser.CtlResponses.Count > 0)
                 {
@@ -557,26 +614,46 @@ namespace Enf.OcsFFT.Transport
                     _parser.Stats.Clear();
                     LastStatsValue = stats;
                 }
-                if (_state == DeviceState.Streaming && _sid != 0)
+                if (live)
                 {
-                    List<short> live = FindLiveSamples();
-                    if (live != null && live.Count > before)
+                    // The lockstep law: the frame's length is the SHORTEST
+                    // fresh run across the session's channels (they ride one
+                    // grid; a channel that lagged a datagram paces the
+                    // frame, its own overhang drops with the buffers below
+                    // — the flat-memory law, the parser's counters keep the
+                    // accounting).
+                    int count = int.MaxValue;
+                    for (int i = 0; i < sessionChannelBytes.Length; i++)
                     {
-                        int count = live.Count - before;
-                        var raw = new short[count];
-                        live.CopyTo(before, raw, 0, count);
+                        int fresh = CountChannelSamples(sessionChannelBytes[i]) - before[i];
+                        if (fresh < count) count = fresh;
+                    }
+                    if (count > 0)
+                    {
+                        var rawChannels = new short[sessionChannelBytes.Length][];
+                        for (int i = 0; i < sessionChannelBytes.Length; i++)
+                        {
+                            rawChannels[i] = new short[count];
+                            ChannelSamples(sessionChannelBytes[i])
+                                .CopyTo(before[i], rawChannels[i], 0, count);
+                        }
                         frames = new List<PendingFrame>
                         {
-                            new PendingFrame { FirstSampleIndex = _sessionEmitted, Raw = raw }
+                            new PendingFrame
+                            {
+                                FirstSampleIndex = _sessionEmitted,
+                                Channels = sessionChannels,
+                                RawChannels = rawChannels
+                            }
                         };
                         _sessionEmitted += count;
                     }
                 }
                 // The flat-memory law: whatever the parser buffered and we
-                // did NOT emit above (other channels, other sids, data that
-                // arrived while not streaming) is dropped HERE — the parser's
-                // counters keep the accounting, its buffers hold no samples
-                // across datagrams.
+                // did NOT emit above (unrequested channels, other sids,
+                // data that arrived while not streaming) is dropped HERE —
+                // the parser's counters keep the accounting, its buffers
+                // hold no samples across datagrams.
                 ClearLiveSamples();
             }
             if (responses != null)
@@ -599,26 +676,30 @@ namespace Enf.OcsFFT.Transport
         private void EmitFrame(PendingFrame pending)
         {
             AcquisitionRequest request = _request;
-            if (request == null) return;
-            double[] analog = new double[pending.Raw.Length];
-            SensorProfile profile = _caps.Channels[0].Profile;
-            for (int i = 0; i < pending.Raw.Length; i++)
-            {
-                double volts = EnfVolts.ToVolts(pending.Raw[i], _options.VrefVolts);
-                analog[i] = profile != null ? profile.ToEngineering(volts) : volts;
-            }
-            var data = new DeviceChannelData
-            {
-                ChannelId = _caps.Channels[0].Id,
-                Unit = profile != null ? profile.Unit : "V",
-                Analog = analog
-            };
+            if (request == null || pending.Channels == null) return;
             var deviceFrame = new DeviceFrame
             {
                 FirstSampleIndex = pending.FirstSampleIndex,
-                SampleRateHz = request.SampleRateHz,
-                Channels = { data }
+                SampleRateHz = request.SampleRateHz
             };
+            for (int c = 0; c < pending.Channels.Length; c++)
+            {
+                DeviceChannel channel = pending.Channels[c];
+                short[] raw = pending.RawChannels[c];
+                double[] analog = new double[raw.Length];
+                SensorProfile profile = channel.Profile;
+                for (int i = 0; i < raw.Length; i++)
+                {
+                    double volts = EnfVolts.ToVolts(raw[i], _options.VrefVolts);
+                    analog[i] = profile != null ? profile.ToEngineering(volts) : volts;
+                }
+                deviceFrame.Channels.Add(new DeviceChannelData
+                {
+                    ChannelId = channel.Id,
+                    Unit = profile != null ? profile.Unit : "V",
+                    Analog = analog
+                });
+            }
             EventHandler<DeviceDataEventArgs> handler = DataAvailable;
             if (handler != null)
             {
@@ -627,22 +708,22 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        /// <summary>The live i16 buffer of OUR channel of the running
-        /// session, or null when there is none yet. The parser indexes
-        /// sid -> channel byte -> samples; ours is DataChannelByte.</summary>
-        private List<short> FindLiveSamples()
+        /// <summary>The live i16 buffer of ONE channel of the running
+        /// session (the parser indexes sid -> channel byte -> samples),
+        /// or null when there is none yet.</summary>
+        private List<short> ChannelSamples(byte channelByte)
         {
             if (_sid == 0) return null;
             Dictionary<byte, List<short>> channels;
             if (!_parser.Samples.TryGetValue(_sid, out channels)) return null;
             List<short> values;
-            if (!channels.TryGetValue(DataChannelByte, out values)) return null;
+            if (!channels.TryGetValue(channelByte, out values)) return null;
             return values;
         }
 
-        private int CountLiveSamples()
+        private int CountChannelSamples(byte channelByte)
         {
-            List<short> live = FindLiveSamples();
+            List<short> live = ChannelSamples(channelByte);
             return live != null ? live.Count : 0;
         }
 
@@ -770,18 +851,38 @@ namespace Enf.OcsFFT.Transport
             var caps = new DeviceCapabilities
             {
                 DeviceId = board,
-                Model = "STM32H743 ENF (ADC1/PA3, TIM6-paced DMA engine)",
+                Model = "STM32H743 ENF (3-engine front end: PA3/PA6/PF7, one ADC per channel)",
                 Firmware = fw,
                 IsReplayOnly = false,
                 MaxSampleRateHz = EnfDeviceOptions.RateCeilingHz,
                 MemorySamples = 0,           // P1 is streaming-only (records = P3)
                 SupportsTrigger = false      // triggering arrives in P3
             };
+            // R251: the R250 board — THREE channels, one ADC each. The rate
+            // bounds are the device's honest START window (the caps make the
+            // refusal local: below 3663 Hz the 16-bit ARR has no PSC=0
+            // solution, above 2.0 MS/s the 36 MHz kernel cannot convert).
             caps.Channels.Add(new DeviceChannel
             {
                 Id = "CH1",
-                Name = "PA3 (ADC1_INP15)",
-                MinRateHz = 1.0,
+                Name = "PA3 (ADC1_INP15, TIM6-paced)",
+                MinRateHz = EnfDeviceOptions.RateFloorHz,
+                MaxRateHz = EnfDeviceOptions.RateCeilingHz,
+                Profile = SensorProfile.Volts()
+            });
+            caps.Channels.Add(new DeviceChannel
+            {
+                Id = "CH2",
+                Name = "PA6 (ADC12_INP3, TIM8-paced)",
+                MinRateHz = EnfDeviceOptions.RateFloorHz,
+                MaxRateHz = EnfDeviceOptions.RateCeilingHz,
+                Profile = SensorProfile.Volts()
+            });
+            caps.Channels.Add(new DeviceChannel
+            {
+                Id = "CH3",
+                Name = "PF7 (ADC3_INP3, TIM3-paced)",
+                MinRateHz = EnfDeviceOptions.RateFloorHz,
                 MaxRateHz = EnfDeviceOptions.RateCeilingHz,
                 Profile = SensorProfile.Volts()
             });
@@ -815,7 +916,10 @@ namespace Enf.OcsFFT.Transport
         private struct PendingFrame
         {
             public long FirstSampleIndex;
-            public short[] Raw;
+            /// <summary>The session's channels (caps order) this frame
+            /// carries — one DeviceChannelData per entry, lockstep.</summary>
+            public DeviceChannel[] Channels;
+            public short[][] RawChannels;
         }
     }
 }

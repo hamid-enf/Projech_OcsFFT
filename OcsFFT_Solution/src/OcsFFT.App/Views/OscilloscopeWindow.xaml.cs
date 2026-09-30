@@ -2660,10 +2660,11 @@ namespace Enf.OcsFFT.App.Views
             var deviceChannels = new List<DeviceChannel>();
             var deviceSources = new Dictionary<string, ISampleSource>();
             var deviceChannelIds = new string[_sources.Length];
-            // R248 (phase 3): the channel served by the REAL ENF board
-            // (shape 10). One board, one channel — captured here, wired
-            // after the loop (the board needs the whole-run view).
-            int enfChannel = -1;
+            // R251: the scope channels served by the REAL ENF board
+            // (shape 10) — collected here, wired after the loop (the board
+            // needs the whole-run view). Up to three (the same-name law:
+            // scope CHn -> board CHn, CH1/CH2/CH3).
+            var enfChannels = new List<int>();
 
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -2758,23 +2759,21 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (shape == 10)
                 {
-                    // R248 (phase 3): this channel is served by the REAL
-                    // ENF board (STM32H743, ADC1/PA3) through the official
-                    // device border — serial commands out, the UDP stream
-                    // back, volts frames in FirstSampleIndex order. The
-                    // freq/amplitude/offset/duty/noise fields do NOT apply
-                    // (the board measures what it sees, like the serial
-                    // tap); the sample rate comes from the Rate selector.
-                    // The board has ONE channel, so a second ENF channel
-                    // is a wiring mistake, not a feature.
-                    if (enfChannel >= 0)
-                    {
-                        error = "The ENF board acquires one channel: enable it on "
-                            + ChannelCatalog.AnalogInputName(enfChannel)
-                            + " or " + name + ", not both.";
-                        return false;
-                    }
-                    enfChannel = ch;
+                    // R248 (phase 3) / R251: this channel is served by the
+                    // REAL ENF board through the official device border —
+                    // serial commands out, the UDP stream back, volts frames
+                    // in FirstSampleIndex order. The freq/amplitude/offset/
+                    // duty/noise fields do NOT apply (the board measures
+                    // what it sees, like the serial tap); the sample rate
+                    // comes from the Rate selector. The board now has THREE
+                    // channels and the mapping is the SAME-NAME law: scope
+                    // channel CHn -> board channel CHn (CH1/CH2/CH3 = PA3/
+                    // PA6/PF7). Every ENF-enabled scope channel is collected
+                    // here; the wiring block after the loop maps them by
+                    // name against the board's real capabilities and refuses
+                    // honestly when a name has no board channel (a scope CH4
+                    // on ENF is a wiring mistake, not a feature).
+                    enfChannels.Add(ch);
                 }
                 else
                 {
@@ -2790,7 +2789,7 @@ namespace Enf.OcsFFT.App.Views
                 return false;
             }
 
-            if (deviceChannels.Count > 0 && enfChannel >= 0)
+            if (deviceChannels.Count > 0 && enfChannels.Count > 0)
             {
                 error = "A run serves one device backend: 'Device stream' (local "
                     + "simulation) and 'ENF board (live)' cannot mix.";
@@ -2847,16 +2846,20 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            if (enfChannel >= 0)
+            if (enfChannels.Count > 0)
             {
-                // R248 (phase 3): the REAL board on the same official
+                // R248 (phase 3) / R251: the REAL board on the same official
                 // device border the simulation rides — EnfDevice over the
                 // two planes (serial commands out, UDP everything back),
                 // the REAL capabilities from GET_INFO, the SAME policy
-                // seam (AcquisitionPolicy) as every live source, the
-                // live-stream tap feeding the trace. The link parameters
-                // come from the config file (config-first: enf_board.port
-                // / baud_rate / udp_listen_port / vref_volts).
+                // seam (AcquisitionPolicy) as every live source, and one
+                // live-stream tap per channel feeding its trace. The link
+                // parameters come from the config file (config-first:
+                // enf_board.port / baud_rate / udp_listen_port /
+                // vref_volts). The channel mapping is the SAME-NAME law:
+                // scope CHn -> board CHn; the request carries exactly the
+                // mapped channels (the R250 mask law — the board packs
+                // what was asked, nothing more).
                 var app = (App)Application.Current;
                 EnfBoardSettings link = app != null && app.Config != null
                     ? app.Config.EnfBoard
@@ -2911,32 +2914,64 @@ namespace Enf.OcsFFT.App.Views
                     }
                     else
                     {
-                        var request = new AcquisitionRequest { SampleRateHz = fs };
+                        // The same-name mapping, against the board's REAL
+                        // capabilities (device truth first): every ENF-enabled
+                        // scope channel must find a same-named board channel.
+                        var boardChannels = new List<DeviceChannel>();
+                        var boardIds = new List<string>();
                         foreach (DeviceChannel channel in caps.Channels)
                         {
-                            request.Channels.Add(
-                                new ChannelRequest { ChannelId = channel.Id });
+                            boardIds.Add(channel.Id);
                         }
-                        // The same acquisition-policy seam as the local
-                        // simulation (R115) — a refusal names the exact
-                        // limit and the feature that lifts it.
-                        PolicyDecision decision = AcquisitionPolicy.Check(
-                            LicenseManager.CurrentEdition, caps, request);
-                        if (!decision.Allowed)
+                        foreach (int scopeCh in enfChannels)
                         {
-                            error = "ENF board: " + decision.Reason;
+                            string id = ChannelCatalog.AnalogInputName(scopeCh);
+                            DeviceChannel boardChannel = caps.FindChannel(id);
+                            if (boardChannel == null)
+                            {
+                                error = "ENF board: no board channel '" + id
+                                    + "' (the board acquires "
+                                    + string.Join(", ", boardIds.ToArray())
+                                    + ").";
+                                break;
+                            }
+                            boardChannels.Add(boardChannel);
                         }
-                        else
+                        if (error == null)
                         {
-                            board.Configure(request);
-                            board.Start();
-                            _runDevice = board;
-                            var tap = new DeviceStreamSource(board,
-                                caps.Channels[0].Id, fs,
-                                DeviceStreamSource.DefaultCapacity);
-                            _runDeviceTaps.Add(tap);
-                            _sources[enfChannel] = tap;
-                            board = null;   // ownership passed to the run
+                            var request = new AcquisitionRequest { SampleRateHz = fs };
+                            foreach (DeviceChannel boardChannel in boardChannels)
+                            {
+                                request.Channels.Add(
+                                    new ChannelRequest { ChannelId = boardChannel.Id });
+                            }
+                            // The same acquisition-policy seam as the local
+                            // simulation (R115) — a refusal names the exact
+                            // limit and the feature that lifts it.
+                            PolicyDecision decision = AcquisitionPolicy.Check(
+                                LicenseManager.CurrentEdition, caps, request);
+                            if (!decision.Allowed)
+                            {
+                                error = "ENF board: " + decision.Reason;
+                            }
+                            else
+                            {
+                                board.Configure(request);
+                                board.Start();
+                                _runDevice = board;
+                                // One tap per mapped channel: scope channel
+                                // enfChannels[k] plots board channel
+                                // boardChannels[k] (same name, same grid).
+                                for (int k = 0; k < boardChannels.Count; k++)
+                                {
+                                    var tap = new DeviceStreamSource(board,
+                                        boardChannels[k].Id, fs,
+                                        DeviceStreamSource.DefaultCapacity);
+                                    _runDeviceTaps.Add(tap);
+                                    _sources[enfChannels[k]] = tap;
+                                }
+                                board = null;   // ownership passed to the run
+                            }
                         }
                     }
                 }

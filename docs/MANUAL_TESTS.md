@@ -13,6 +13,22 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
+## Current card — R251 (the C# 3-channel mapping — the app sees all three engines; ~10 minutes)
+
+The board round is green, so the app catches up: **the ENF device in C# now offers CH1/CH2/CH3** (PA3/PA6/PF7), the request selects any subset (the mask law — the SET payload carries the real mask), every data datagram becomes ONE lockstep multi-channel frame, and the scope maps **scope channel CHn → board channel CHn** (enable CH1+CH2+CH3, all three on "ENF board (live)"). The honest rate window (3663 Hz..2.0 MS/s) is now refused locally before the wire. The sandbox has no .NET compiler — **your build is the first compile**; paste any CS error verbatim if one appears.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull the branch in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild in Visual Studio (clean bin/obj) | builds clean (Transport + App; if not, paste the CS error — it gets fixed same-round) |
+| 1 | `tests\run-tests.bat` | `Passed: 2655   Failed: 0` (2639 + 16 new R251 checks: the 3-channel session, the subset law, the rate window, the new caps) |
+| 2 | Run the app → Tools → Run self-test… | `Failed: 0` (the count grows by the same 16) |
+| 3 | Keep the three jumpers (PA4→PA3 · PA5→PA6 · PH10→PF7), close every terminal → in the scope enable **CH1+CH2+CH3**, all three Source = "ENF board (live)", Rate 200 kHz → Run | **three live traces**: CH1 ≈ 50 Hz sine (Vpp ≈ 2.8 V), CH2 ≈ 100 Hz sine, CH3 ≈ 1 kHz PWM at ≈ 30% high (set 1 V/div to start). If the board is silent: the app's first UDP receive triggers the Windows Firewall prompt — Allow it (the error text carries the full checklist) |
+| 4 | Stop | the ConfigHint/log line carries the finals (produced = sent, dropped 0) — the same numbers the bench capture printed |
+| 5 | Enable only **CH2+CH3** (both on "ENF board (live)") → Run | two live traces (the 100 Hz sine + the 1 kHz PWM) — the subset law in the app: the board packs exactly what was asked |
+
+If every row matches, reply "card R251 OK". If a row differs, reply the row number + what you saw.
+
+
 ## Previous card — R250-a (the `-p1f` board round: THREE engines + the PWM loop) — CLOSED GREEN 2026-09-30, first flash, 7/7 rows
 
 The firmware round you gave GO to is in: **three ADC engines** (CH1 = PA3/TIM6 · CH2 = PA6/TIM8 · CH3 = PF7/TIM3, **your DMA1_Stream5 ruling executed** — no BDMA), the **36 MHz async kernel**, the rate window **3663 Hz … 2.0 MS/s** (an honest ERR_PARAM outside it), the **PWM generator on PH10** (TIM5_CH1, auto-started at **1 kHz / 30 %**), grid-unit counters, and `--channels MASK` in the capture tool. Everything is pinned host-side: port stubs 81/81, host C 112/112, twin 148/148, goldens in sync.

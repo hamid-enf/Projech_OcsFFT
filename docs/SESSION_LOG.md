@@ -3765,6 +3765,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.418 — 2026-09-30 — R251: the C# 3-channel mapping — the app sees all three engines (same-name law, mask law, lockstep frames)
+
+**The round ENF opened with "خب شروع کن".** The wire needed nothing (card R250-a proved the chunks); everything was app-side:
+
+**Transport (`EnfDevice.cs`):** the caps now offer **CH1/CH2/CH3** (PA3/ADC1 · PA6/ADC12_INP3 · PF7/ADC3_INP3, each with its pacing timer in the name) and the **honest rate window** — `RateFloorHz = 3663` (the ARR floor) and `RateCeilingHz = 2.0M` (the 36 MHz async kernel; the P1 1.6M cap is superseded) — so `Validate` refuses out-of-window rates locally, before the wire. `Configure` builds `ChannelsMask` FROM the request (any subset of 0x07, in caps order; the P1 single-channel gate at the old line 416 is RETIRED) and remembers the session's channel table. The data path became **multi-channel lockstep**: every session datagram is ONE DeviceFrame carrying every mask-selected channel's chunk (the frame's length = the shortest fresh run across channels; a lagging channel's overhang drops under the flat-memory law, exactly as before), volts per channel through its own profile. `EmitFrame` builds one `DeviceChannelData` per channel — the `DeviceFrame` model ("lockstep across channels") finally earns its shape.
+
+**The app (`OscilloscopeWindow`):** `enfChannel` became `enfChannels` (up to three scope channels may select "ENF board (live)"); the wiring block maps **scope CHn → board CHn against the board's REAL caps** (device truth first — a scope CH4 on ENF is refused with the honest reason), requests exactly the mapped channels (the mask law — the board packs what was asked, nothing more), passes through the same `AcquisitionPolicy` seam, and wires **one `DeviceStreamSource` tap per channel** to its scope trace. The finals accounting (`StopRunDevice`) already sums per-tap and logs the board finals — unchanged.
+
+**Tests (`EnfDeviceSelfTest.cs`, +16 checks → console 2655 expected):** the caps (3 channels, p1f fw, 2.0M/3663 window); the 3-channel session (mask 0x07 in the SET payload — hand-computed hex, the same TLV law as the twin; ONE frame per datagram with CH1+CH2+CH3 in caps order; lockstep lengths; **each channel carries ITS OWN samples** (CH1/CH2/CH3 exact volts); the second datagram continues the grid at index 8; dseq clean); the subset session (CH2+CH3 → mask 0x06; a CH1 chunk on the wire is dropped flat — only the requested channels surface, with THEIR values); the rate window (3000 Hz and 2.5 MS/s both refused locally with the exact bound, and **no SET_ACQ_CONFIG ever hit the wire**). The fake board answers `-p1f`; the RESPDG golden keeps its captured fw string (it pins the DOCUMENT, not the board).
+
+**The round's own bug, caught by the battery:** my line-ending normalization broke two static checks — the repo keeps **per-file ending styles** (OscilloscopeWindow.xaml.cs is LF+BOM, the Transport files CRLF+BOM) and R232 pins LF-anchored byte sequences; the edit tool also dropped UTF-8 BOMs. Fixed by restoring each file's original style; lesson pinned: never normalize endings blindly, and re-check BOM after tool edits. Static 97/97, struct 283 balanced.
+
+**Card R251** (MANUAL_TESTS): the build (first compile — the sandbox has no .NET), console 2655/0, app self-test, and the live three-trace run on the board (CH1 ≈ 50 Hz, CH2 ≈ 100 Hz, CH3 ≈ 1 kHz/30% — the same numbers card R250-a measured), plus the CH2+CH3 subset row.
+
+**Next session should**
+1. ENF — card **R251** (the build is the first compile; any CS error gets fixed same-round).
+2. On green: the 3-channel epoch is CLOSED end-to-end (firmware + bench + app). Open ideas, not committed: level-2 sample sync (one TRGO for ADC1+ADC2 — the one-row port change + the C# phase/delay metrology that wants it), per-channel rates (three timers already independent — a config shape + packer windows per channel), the precision 10 MHz kernel dial (P2), records (P3).
+
+
 ## Session 3.417 — 2026-09-30 — card R250-a CLOSED GREEN 7/7 — R250 done on the board; the refusal message grew up
 
 **ENF ran the remaining three rows, all green on the same boot:**

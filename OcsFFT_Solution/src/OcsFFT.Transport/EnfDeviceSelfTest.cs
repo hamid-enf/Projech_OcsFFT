@@ -41,7 +41,9 @@ namespace Enf.OcsFFT.Transport
 
             // ---- the builders reproduce the golden response datagram -------
             // StreamHeader(sid 0, flags 0, dseq 0) + CTL_RESPONSE chunk must
-            // equal the twin's RESPDG golden byte-for-byte.
+            // equal the twin's RESPDG golden byte-for-byte. (The fw string
+            // inside is the GOLDEN's — the documented capture — not the
+            // current board's; the fake board below answers -p1f.)
             byte[] respDg = EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 0),
                 EnfProtocol.CtlResponseChunk((byte)(EnfProtocol.CmdPing | 0x80), 0x07,
                     EnfProtocol.StOk,
@@ -66,13 +68,19 @@ namespace Enf.OcsFFT.Transport
                 device.Open();
                 SelfTest.Check(device.State == DeviceState.Idle, "open -> Idle");
                 SelfTest.Check(device.Capabilities != null
-                    && device.Capabilities.Firmware == "enf-hw 0.1.0-p1e"
+                    && device.Capabilities.Firmware == "enf-hw 0.1.0-p1f"
                     && device.Capabilities.Model.Contains("STM32H743")
-                    && device.Capabilities.Channels.Count == 1
+                    && device.Capabilities.Channels.Count == 3
                     && device.Capabilities.Channels[0].Id == "CH1"
-                    && device.Capabilities.Channels[0].Profile.Unit == "V"
-                    && device.Capabilities.MaxSampleRateHz == 1600000.0,
-                    "capabilities from GET_INFO (fw, model, CH1/V, 1.6 MHz cap)");
+                    && device.Capabilities.Channels[1].Id == "CH2"
+                    && device.Capabilities.Channels[2].Id == "CH3"
+                    && device.Capabilities.Channels[1].Profile.Unit == "V"
+                    && device.Capabilities.Channels[2].Name.Contains("ADC3")
+                    && device.Capabilities.MaxSampleRateHz == 2000000.0,
+                    "capabilities from GET_INFO (fw p1f, model, CH1/CH2/CH3, 2.0 MHz cap)");
+                SelfTest.Check(device.Capabilities.Channels[0].MinRateHz == 3663.0
+                    && device.Capabilities.Channels[2].MaxRateHz == 2000000.0,
+                    "the honest rate window in the caps (3663 Hz ARR floor .. 2.0 MS/s kernel ceiling)");
                 SelfTest.Check(fake.CommandCount(EnfProtocol.CmdStop) >= 1,
                     "open sent the blind STOP first (the leftover-session law)");
                 List<byte> openSequence = fake.CommandSequence();
@@ -212,6 +220,177 @@ namespace Enf.OcsFFT.Transport
                 SelfTest.Check(device.State == DeviceState.Idle,
                     "a refused configure leaves the device Idle");
             }
+
+            // ---- R251: the 3-channel session — one datagram, one
+            //      MULTI-channel frame, lockstep on the grid --------------
+            var fake3ch = new FakeEnfBoard();
+            using (EnfDevice device = new EnfDevice(fake3ch, fake3ch.Source, null))
+            {
+                device.Open();
+                var request = new AcquisitionRequest { SampleRateHz = 200000 };
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+                device.Configure(request);
+                SelfTest.Check(device.State == DeviceState.Armed,
+                    "3ch: configure CH1+CH2+CH3 arms (the R250 mask law)");
+                byte[] setPayload3;
+                byte seq3;
+                SelfTest.Check(fake3ch.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
+                        out setPayload3, out seq3)
+                    && Hex(setPayload3) == "1007011101101204400D0300130100140100",
+                    "3ch: the SET payload carries mask 0x07 (bits 0/1/2 = CH1/CH2/CH3)",
+                    setPayload3 == null ? "no SET seen" : Hex(setPayload3));
+
+                var frames = new List<DeviceFrame>();
+                device.DataAvailable += delegate(object s, DeviceDataEventArgs e)
+                {
+                    lock (frames) frames.Add(e.Frame);
+                };
+                device.Start();
+                fake3ch.PushData(MultiChannelDatagram(0,
+                    I16Data(0, -28672, 28672, -1, 1, -32768, 32767, 100),
+                    I16Data(1234, -1234, 5678, -5678, 9, -9, 16384, -16384),
+                    I16Data(-32768, 32767, 0, 0, 111, -111, 22222, -22222)));
+                WaitFor(delegate
+                {
+                    int frameCount;
+                    lock (frames) frameCount = frames.Count;
+                    return frameCount >= 1;
+                }, 5000);
+                SelfTest.Check(frames.Count == 1,
+                    "3ch: ONE frame per datagram (not one per channel)",
+                    frames.Count.ToString(CultureInfo.InvariantCulture));
+                if (frames.Count == 1)
+                {
+                    DeviceFrame frame = frames[0];
+                    SelfTest.Check(frame.Channels.Count == 3
+                        && frame.Channels[0].ChannelId == "CH1"
+                        && frame.Channels[1].ChannelId == "CH2"
+                        && frame.Channels[2].ChannelId == "CH3"
+                        && frame.Channels[0].Unit == "V"
+                        && frame.Channels[2].Unit == "V",
+                        "3ch: the frame carries CH1+CH2+CH3 (caps order, volts)");
+                    SelfTest.Check(frame.Channels[0].Analog.Length == 8
+                        && frame.Channels[1].Analog.Length == 8
+                        && frame.Channels[2].Analog.Length == 8,
+                        "3ch: lockstep lengths (every channel 8 samples — one grid)");
+                    SelfTest.Check(frame.FirstSampleIndex == 0
+                        && frame.SampleRateHz == 200000.0
+                        && device.SamplesEmitted == 8,
+                        "3ch: index 0, the requested rate, 8 grid samples emitted");
+                    SelfTest.Check(
+                        Math.Abs(frames[0].Channels[0].Analog[1]
+                            - EnfVolts.ToVolts(-28672, 3.3)) < 1e-12
+                        && Math.Abs(frames[0].Channels[1].Analog[0]
+                            - EnfVolts.ToVolts(1234, 3.3)) < 1e-12
+                        && Math.Abs(frames[0].Channels[2].Analog[1]
+                            - EnfVolts.ToVolts(32767, 3.3)) < 1e-12,
+                        "3ch: each channel carries ITS OWN samples (CH1/CH2/CH3 exact)");
+                }
+                fake3ch.PushData(MultiChannelDatagram(1,
+                    I16Data(5, 5, 5, 5, 5, 5, 5, 5),
+                    I16Data(6, 6, 6, 6, 6, 6, 6, 6),
+                    I16Data(7, 7, 7, 7, 7, 7, 7, 7)));
+                WaitFor(delegate
+                {
+                    int frameCount;
+                    lock (frames) frameCount = frames.Count;
+                    return frameCount >= 2;
+                }, 5000);
+                SelfTest.Check(frames.Count == 2 && frames[1].FirstSampleIndex == 8,
+                    "3ch: the second datagram continues the grid (index 8)",
+                    frames.Count == 2
+                        ? frames[1].FirstSampleIndex.ToString(CultureInfo.InvariantCulture)
+                        : "frames: " + frames.Count.ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(device.DseqGaps == 0,
+                    "3ch: the dseq discipline holds on the shared series");
+                device.Stop();
+            }
+
+            // ---- R251: the subset session — CH2+CH3 requested; an
+            //      unrequested CH1 chunk on the wire is dropped flat -------
+            var fakeSub = new FakeEnfBoard();
+            using (EnfDevice device = new EnfDevice(fakeSub, fakeSub.Source, null))
+            {
+                device.Open();
+                var request = new AcquisitionRequest { SampleRateHz = 200000 };
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                request.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+                device.Configure(request);
+                byte[] setPayloadSub;
+                byte seqSub;
+                SelfTest.Check(fakeSub.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
+                        out setPayloadSub, out seqSub)
+                    && Hex(setPayloadSub) == "1006011101101204400D0300130100140100",
+                    "subset: the SET payload carries mask 0x06 (CH2+CH3, CH1 not packed)",
+                    setPayloadSub == null ? "no SET seen" : Hex(setPayloadSub));
+
+                var frames = new List<DeviceFrame>();
+                device.DataAvailable += delegate(object s, DeviceDataEventArgs e)
+                {
+                    lock (frames) frames.Add(e.Frame);
+                };
+                device.Start();
+                // the wire carries all THREE chunks (a foreign session's
+                // habit) — only the requested two may surface
+                fakeSub.PushData(MultiChannelDatagram(0,
+                    I16Data(-28672, -28672, -28672, -28672),
+                    I16Data(1234, 1234, 1234, 1234),
+                    I16Data(-32768, 32768 - 1, 111, 22222)));
+                WaitFor(delegate
+                {
+                    int frameCount;
+                    lock (frames) frameCount = frames.Count;
+                    return frameCount >= 1;
+                }, 5000);
+                SelfTest.Check(frames.Count == 1 && frames[0].Channels.Count == 2
+                    && frames[0].Channels[0].ChannelId == "CH2"
+                    && frames[0].Channels[1].ChannelId == "CH3",
+                    "subset: the frame carries exactly the REQUESTED channels");
+                SelfTest.Check(frames.Count == 1
+                    && Math.Abs(frames[0].Channels[0].Analog[0]
+                        - EnfVolts.ToVolts(1234, 3.3)) < 1e-12
+                    && Math.Abs(frames[0].Channels[1].Analog[2]
+                        - EnfVolts.ToVolts(111, 3.3)) < 1e-12,
+                    "subset: the values are CH2's and CH3's (the CH1 chunk dropped flat)");
+                device.Stop();
+            }
+
+            // ---- R251: the honest rate window — the caps refuse before
+            //      the wire is ever touched (3663 Hz..2.0 MS/s) ------------
+            var fakeWindow = new FakeEnfBoard();
+            using (EnfDevice device = new EnfDevice(fakeWindow, fakeWindow.Source, null))
+            {
+                device.Open();
+                bool refused = false;
+                string why = "";
+                try
+                {
+                    var request = new AcquisitionRequest { SampleRateHz = 3000 };
+                    request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    device.Configure(request);
+                }
+                catch (ArgumentException ex) { refused = true; why = ex.Message; }
+                SelfTest.Check(refused && why.Contains("3663"),
+                    "below the ARR floor: refused locally with the honest bound (3663 Hz)",
+                    why);
+                refused = false;
+                why = "";
+                try
+                {
+                    var request = new AcquisitionRequest { SampleRateHz = 2500000 };
+                    request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    device.Configure(request);
+                }
+                catch (ArgumentException ex) { refused = true; why = ex.Message; }
+                SelfTest.Check(refused && why.Contains("2000000"),
+                    "above the kernel ceiling: refused locally (2.0 MS/s)",
+                    why);
+                SelfTest.Check(device.State == DeviceState.Idle
+                    && fakeWindow.CommandCount(EnfProtocol.CmdSetAcqConfig) == 0,
+                    "the refusals never touched the wire (no SET_ACQ_CONFIG sent)");
+            }
         }
 
         // ------------------------------------------------------------------
@@ -226,6 +405,34 @@ namespace Enf.OcsFFT.Transport
                 if (condition()) return;
                 Thread.Sleep(5);
             }
+        }
+
+        /// <summary>A multi-channel data datagram (sid 1, tstamp flag, the
+        /// given DSEQ) with one i16 chunk per channel argument — chunk byte
+        /// i carries channelData[i]. Built with the golden-verified
+        /// builders, exactly what the board packs per datagram (R251).</summary>
+        private static byte[] MultiChannelDatagram(uint dseq, params byte[][] channelData)
+        {
+            byte[][] parts = new byte[2 + channelData.Length][];
+            parts[0] = EnfProtocol.StreamHeader(1, 1, dseq);
+            parts[1] = new byte[8];               // the u64 timestamp (zeros)
+            for (int i = 0; i < channelData.Length; i++)
+            {
+                parts[2 + i] = EnfProtocol.Chunk((byte)i, channelData[i]);
+            }
+            return EnfTestBytes.Concat(parts);
+        }
+
+        /// <summary>Little-endian i16 payload bytes for a data chunk.</summary>
+        private static byte[] I16Data(params short[] values)
+        {
+            byte[] data = new byte[values.Length * 2];
+            for (int i = 0; i < values.Length; i++)
+            {
+                data[i * 2] = (byte)(values[i] & 0xFF);
+                data[i * 2 + 1] = (byte)(((ushort)values[i] >> 8) & 0xFF);
+            }
+            return data;
         }
 
         /// <summary>The golden ramp datagram (sid 1 — the fake's session),
@@ -371,14 +578,14 @@ namespace Enf.OcsFFT.Transport
             {
                 case EnfProtocol.CmdPing:
                     Respond(cmd, seq, EnfProtocol.StOk,
-                        EnfTestBytes.Concat(EnfTestBytes.U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e")));
+                        EnfTestBytes.Concat(EnfTestBytes.U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1f")));
                     break;
                 case EnfProtocol.CmdGetInfo:
                     Respond(cmd, seq, EnfProtocol.StOk, EnfTestBytes.Concat(
                         EnfProtocol.Tlv(EnfProtocol.TagBoardId,
                             Encoding.ASCII.GetBytes("ENF-H743")),
                         EnfProtocol.Tlv(EnfProtocol.TagFwVersion,
-                            Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e")),
+                            Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1f")),
                         EnfProtocol.Tlv(EnfProtocol.TagAdcCount, new byte[] { 3 }),
                         EnfProtocol.Tlv(EnfProtocol.TagHwCaps, new byte[] { 0x0F }),
                         EnfProtocol.Tlv(EnfProtocol.TagSdramBytes, EnfTestBytes.U32(32 * 1024 * 1024))));
