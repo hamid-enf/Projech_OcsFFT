@@ -64,6 +64,16 @@ namespace Enf.OcsFFT.Core.Signals
         /// — a return BELOW maxCount means "the stream is momentarily
         /// drained", exactly like a short Generate.</summary>
         int GenerateInto(double[] buffer, int maxCount);
+
+        /// <summary>Samples arrived but not yet consumed. The slice gate:
+        /// the tick pulls only CERTAIN full slices (BufferedCount &gt;=
+        /// slice) so a sub-slice tail waits in the buffer for the next
+        /// tick, untouched — the first draft's probe drained the tail and
+        /// the short-return break DROPPED it (a silent data gap; the
+        /// board battery caught it). CS1061 note: this MUST live on the
+        /// interface, not just the class — the scope holds the source as
+        /// the interface and the gate compiles against the interface.</summary>
+        int BufferedCount { get; }
     }
 
     /// <summary>Standard waveform shapes a tone can take.</summary>
