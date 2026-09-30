@@ -422,3 +422,76 @@ for ENF.
    the `.enfsession` (my recommendation: yes — one session file, the
    whole bench state; the config-parity law then re-verifies it against
    the device on every connect)?
+
+## 12. THE 3-CHANNEL ADC PLAN (R249 — ENF: «ADC‌هام رو به ۳ عدد برسونم»)
+
+**The ruling (schematic + DS12110, both read pin-by-pin):** the only
+three genuinely free ADC-capable pins on this board are
+
+| Channel | Pin | ADC input | Pad class | Board wiring |
+|---|---|---|---|---|
+| CH1 (bit 0) | **PA3** | ADC1_INP15 | slow | the extension connector — in use since P1 |
+| CH2 (bit 1) | **PA6** | ADC1_INP3 | **fast** | camera header only — free |
+| CH3 (bit 2) | **PB1** | ADC1_INP5 | **fast** | free |
+
+Every other ADC-capable pin on LQFP176 is taken: PA0 (KEY1), PA1
+(ETH REF_CLK), PA2 (ETH MDIO), PA4/PA5 (the DAC pair), PA7 (ETH
+CRS_DV), PB0 (the LED), PC0 (FMC SDNWE), PC1 (ETH MDC), PC2_C/PC3_C
+(FMC SDNE0/SDCKE0), PC4/PC5 (ETH RXD0/RXD1). The fast-channel set
+(DS12110 Rev 10 note 4: PF3/PF5/PF7/PF9/PA6/PC4/PB1/PF11/PF13) puts
+PA6 and PB1 on the BETTER analog pads than today's PA3 — the two new
+channels gain settling headroom PA3 never had.
+
+**Phase A — the implementation round (one ADC, 3-rank scan).** All
+three pins sit on ADC1, so the smallest honest step is a sequential
+scan: `SCAN_ENABLE`, `NbrOfConversion = 3`, rank 1..3 = PA3/PA6/PB1
+(maps to channels_mask bits 0/1/2), the SAME `DMA1_Stream1` circular
+stream, the SAME TIM6-TRGO pacing — one trigger = one full scan = 3
+samples. The ring interleaves (scan, rank) and `engine_sample(ch, n)`
+becomes `ring[3·n + rank(ch)]`. The protocol already carries it:
+`channels_mask` is u8 with bits 0..2 legal (mask ⊆ 0x07 — the
+enf_config.c law since P0) and every data chunk's CH field IS the mask
+bit position. The P1 "single-channel law" (the port rejects
+mask ≠ 0x01) relaxes to mask ⊆ 0x07 with the rank table above.
+
+**The multi-channel rate law (honest silicon, an extension of the R243
+ruling):** per scan = 3 × (t_sample + N/2 + 0.5) cycles — at 16 bits,
+8.5-cycle sampling, 30 MHz kernel = 51 cycles = 1.70 µs → **per-channel
+cap 588 kS/s**. The bench wiring's 200 kS/s × 3 = a 600 kHz scan rate
+is OVER that cap — the implementation round picks one:
+(a) async 36 MHz ADC kernel (PLL2P) → 51 cyc = 1.42 µs → 706 kS/s cap
+(17% margin at the bench rate; the DNL note stands: LQFP176 guarantees
+16-bit no-missing-codes only to a 10 MHz kernel — the 30 MHz P1 choice
+already traded that for rate);
+(b) 2.5-cycle sampling on the two new FAST pads (PA6/PB1), PA3 keeps
+8.5 → 47 cyc → 638 kS/s (6% margin — thin);
+(c) all three at 2.5 cycles → 666 kS/s.
+The single-channel path and its 1.6 MS/s cap are untouched (mask 0x01
+keeps today's law exactly).
+
+**The skew law (declared, never hidden):** sequential sampling means
+CH2 lags CH1 by exactly one conversion (566.7 ns @30 MHz) and CH3 by
+two (1.133 µs) — deterministic, known to the sample, so the C# side
+can compensate exactly or at minimum display it. For the 50 Hz tone
+it is 20 ppm of the period: nothing. For phase-sensitive multi-channel
+work it is a real number the user must see.
+
+**Phase B — simultaneous sampling (the stretch, documented not
+built):** ADC1+ADC2 in HW dual mode put CH1/CH2 on the SAME trigger
+(perfectly aligned; ~2× the scan cap: 34 cyc/scan = 882 kS/s) with no
+new pins; the full triple-simultaneous needs ADC3, whose only free
+candidates on this package are the port-F channels (PF6..PF10 — ADC3
+direct pads PC2_C/PC3_C are the SDRAM chip-selects here). GATE: check
+the W25Q64 QSPI and LCD-FPC nets on PF6..PF10 in the schematic before
+hoping for ADC3. The trigger is no obstacle: ADC3 accepts TIM6_TRGO
+(register-level EXTSEL 13, verified working on a Nucleo-H743).
+
+**The C# side (one round):** the ENF device exposes CH1/CH2/CH3 =
+mask bits 0/1/2; the scope's CH columns map to them (the single-wire
+enfChannel of R248-3 becomes per-channel); volts law, dseq accounting
+and the transfer-mode family are per-channel already by design.
+
+**The acceptance wiring (when Phase A lands):** PA4 (DAC1, 50 Hz) →
+PA3, PA5 (DAC2, 100 Hz) → PA6, PA4 → PB1 — three jumpers, three live
+readings: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = 50 Hz, all Vpp ≈ 2.8 V in
+DC coupling.

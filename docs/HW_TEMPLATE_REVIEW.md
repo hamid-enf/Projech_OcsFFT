@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Hardware Template Review v0.1 (R242c — item ① retracted in R242d)
+# ENF OcsFFT — Hardware Template Review v0.1 (R242c — item ① retracted in R242d)
 
 **Scope (ENF's order):** ① read the board PDFs completely (`pdf/`), ②
 cross-check the CubeMX configuration against the board, ③ report every
@@ -145,11 +145,21 @@ addresses the SDRAM at runtime; we never need linker placement.)
 - **lwIP buffers** (MEM_SIZE / PBUF_POOL for 1472-byte datagrams at
   stream rates) get their exact values at P0 — Cube-settings, applied
   by ENF, never file edits.
-- **Free analog pins for P2** (the channel plan): PA3 ✓ (CH15, in use),
-  PC2, PC3 (free), PA6 (INP3, free — camera header only), PB1 (INP5,
-  free), PA4/PA5 (reserved for the DAC), PA0 (**avoid — the KEY1
-  button**), PB0 (**avoid — the LED**), PC0/PC1/PC4/PC5 (taken by
-  FMC/ETH). The ADC3-side map lands with P2.
+- **Free analog pins for the channel plan (verified against DS12110 in
+  R249):** PA3 ✓ (ADC1_INP15, in use as CH1), **PA6 (ADC1_INP3 — a FAST
+  channel; free, camera header only)** and **PB1 (ADC1_INP5 — a FAST
+  channel; free)** are the only other genuinely free ADC-capable pins —
+  the complete 3-channel set. Everything else ADC-capable is taken:
+  PA0 (KEY1 button), PA1 (ETH REF_CLK), PA2 (ETH MDIO — free of the
+  old RS485 since board V5, but the RMII bundle owns it), PA4/PA5 (the
+  DAC pair), PA7 (ETH CRS_DV), PB0 (the LED), PC0 (FMC SDNWE), PC1
+  (ETH MDC), PC2_C/PC3_C (FMC SDNE0/SDCKE0 — the R242d retraction; an
+  earlier revision of this line wrongly listed them as free), PC4/PC5
+  (ETH RXD0/RXD1). Fast-channel facts (DS12110 Rev 10 note 4): the
+  fast channels are PF3, PF5, PF7, PF9, PA6, PC4, PB1, PF11, PF13;
+  ADC3's direct pads are PC2_C/PC3_C (taken here). The ADC3-side map
+  for the simultaneous phase lands with the 3-channel round — see
+  HARDWARE_EPOCH §12 (R249).
 - The `esp32-*` folders inside the rar are unrelated leftovers —
   ignored, and the extracted template tree is gitignored (only
   `firmware/enf/` — our library — ever gets committed).

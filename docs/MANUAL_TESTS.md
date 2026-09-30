@@ -13,23 +13,33 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R248-3 (round 6: «فرکانس دقیق شده — ولی فیک نباشه» — the median law; the one honest failure, fixed at the root)
+## Current card — R249-a (the 3-ADC round, part 1: the pin ruling + the Vpp decode check)
 
-**What your round-5 run showed:** console **2638/1** — the only failure was the new metrology check reading **50.9918423250648** for a true noisy 50 Hz; meanwhile your panels read **DAC 1 = 50.0 Hz** and **DAC 2 = 100 Hz**. That failure was the honesty, not a fake: the measurement grid reads ONLY the sample stream (`RunningMeasurements`) — there is no code path that could echo a configured frequency back at you. A faked reader would have printed 50.0 and "passed"; ours reported 50.99 for a true 50 and failed in the open.
+**Your frequency holds — 50.0 Hz on the live tone = R248 row 3 green in substance** (the console count line 2639/0 is still owed — row 0 below). Two things this round:
 
-**Root cause — reproduced bit-exactly in `tools/verify_freq_round6.py` (all 13 digits match your machine's value):** a 1 s capture holds only 50 periods, so the 64-crossing ring NEVER fills — and a startup stowaway (crossing #1 fired at **sample 3**: before min/max converge, the Schmitt band is still noise-sized and one noise spike clears it) is never evicted. 51 crossings over 49 true periods → the round-5 density estimator read 50.99.
+**1. The Vpp mystery, decoded (no bug — your channel is AC-coupled).** The panel's numbers (Vpp 4.2788 · Vmin **−1.3919** · Vmax 2.8869 · Duty 31.9%) are exactly the board's tone through the app's AC-coupling filter: the 10 Hz input capacitor drains the tone's 1.65 V mid → the reading goes bipolar ±1.4 V (a negative Vmin on a 0..3.3 V channel is CORRECT on AC), and the oversize Vpp is that capacitor's **startup transient** (the 1.65 V DC step leaks for the first ~50 ms; min/max/Vpp are since-run extremes and never forget). Simulated with the app's own filter on the bench's exact tone — it reproduces your panel to the digit (`tools/verify_ac_coupling_vpp.py`).
 
-**The fix:** `FrequencyHz` now reports the **MEDIAN interval** between the ring's crossings — half the intervals must lie at once before the reading moves, so stowaways are outvoted and genuine periods agree to the sample. Verified: the same failing stream reads **50.006**; a 12-seed sweep stays within **0.02 Hz**; clean sine/square/triangle/sawtooth read EXACT; the 200 kS/s live wiring reads **50.000**; chunk-invariance untouched. The check's gate tightened **0.5 → 0.1 Hz** (five times the sweep's worst).
+**2. The 3-ADC pin ruling (schematic + datasheet, pin-by-pin).** The ONLY three genuinely free ADC-capable pins on this board:
+
+| Channel | Pin | ADC input | Where on the board |
+|---|---|---|---|
+| CH1 | **PA3** | ADC1_INP15 | extension connector — in use today |
+| CH2 | **PA6** | ADC1_INP3 (**fast pad**) | camera header |
+| CH3 | **PB1** | ADC1_INP5 (**fast pad**) | free |
+
+Everything else ADC-capable is taken: PA0 = KEY1, PA1 = ETH REF_CLK, PA2 = ETH MDIO, PA4/PA5 = the DACs, PA7 = ETH CRS_DV, PB0 = the LED, PC0 = FMC SDNWE, PC1 = ETH MDC, PC2_C/PC3_C = SDRAM SDNE0/SDCKE0, PC4/PC5 = ETH RXD0/RXD1. Full plan: `docs/HARDWARE_EPOCH.md` §12.
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | `git pull` → rebuild → `tests\run-tests.bat` | final line `Passed: 2639   Failed: 0` — the same 2639 checks as your last run; the median check now green (log name: "noisy 50 Hz tone measures 50 Hz (median pace — the startup stowaway is outvoted)") — reply with the count line |
-| 2 | If you have NOT already: right-click `tools\enf-allow-udp.bat` → **Run as administrator** | "Done. The firewall is ON and the app may now receive the board's UDP" (your live tone already drew — if you ran the script, skip) |
-| 3 | The live run: CH1 = **ENF board (live)** → Rate = **200 kS/s** → Run, watch ≥ 30 s | the ~50 Hz sine, Vpp ≈ 2.8 V — and the frequency readout **holds ~50 Hz**, stable (not drifting) |
-| 4 | (optional, for the ledger) in the app: Tools → Run self-test | `Failed: 0`; paste the count line (derived expectation: **2642** — the app carries 3 checks the console runner doesn't) |
-| 5 | Only if an UNCAUGHT exception / crash dialog ever appears | paste it — the first-chance storm in your last VS log was the battery's own negative tests + the ENF pump teardown, all caught by design (app exited 0), nothing to fix |
+| 0 | If not yet sent: the round-6 console count line (`tests\run-tests.bat`) | `Passed: 2639   Failed: 0` |
+| 1 | The one-step Vpp check: with the live 50 Hz run, switch the CH coupling **AC → DC** | Vpp ≈ **2.83 V**, Vmin ≈ 0.24, Vmax ≈ 3.07, Duty ≈ 50% (the bench's own numbers — proves the decode) |
+| 2 | On your schematic PDFs (board V6): confirm **PA6** (camera header) and **PB1** are free of any other net | free — then the ruling stands and the implementation round starts |
+| 3 | On the schematic: what sits on **PF6..PF10**? (the W25Q64 QSPI nets? the LCD FPC?) | tells us whether the future simultaneous phase can use ADC3 (its only free pins on this package) — one line back is enough |
+| 4 | (optional, pre-wire for the next round) three jumpers: **PA4→PA3, PA5→PA6, PA4→PB1** | when the 3-channel firmware lands: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = 50 Hz, all Vpp ≈ 2.8 V (DC coupling) |
 
-If every row matches, reply "card R248-3 OK" + the count line + what the trace and the frequency readout show. Row 3 green = **R248 CLOSED** (the board becomes the app's official instrument; Python stays regression-only).
+Reply "card R249-a OK" + what rows 1-3 showed.
+
+## Previous card — R248-3 (round 6, the median law) — live row green in substance (Frequency 50.0 Hz on the board tone); the console count line owed as row 0 above
 
 ## Previous card — R248-3 (round 5) — the metrology rewrite, the low rungs, the greyed fields, the paste-proof firewall script — SUPERSEDED by round 6 (its one failing check root-caused and fixed)
 
