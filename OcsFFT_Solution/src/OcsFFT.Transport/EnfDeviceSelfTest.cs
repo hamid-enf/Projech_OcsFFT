@@ -40,10 +40,10 @@ namespace Enf.OcsFFT.Transport
             // ---- the builders reproduce the golden response datagram -------
             // StreamHeader(sid 0, flags 0, dseq 0) + CTL_RESPONSE chunk must
             // equal the twin's RESPDG golden byte-for-byte.
-            byte[] respDg = Concat(EnfProtocol.StreamHeader(0, 0, 0),
+            byte[] respDg = EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 0),
                 EnfProtocol.CtlResponseChunk((byte)(EnfProtocol.CmdPing | 0x80), 0x07,
                     EnfProtocol.StOk,
-                    Concat(U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e"))));
+                    EnfTestBytes.Concat(EnfTestBytes.U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e"))));
             SelfTest.Check(Hex(respDg) ==
                 "454E46530100000000000000FD170081070040E20100656E662D687720302E312E302D703165",
                 "builders: header+chunk reproduce the golden response datagram",
@@ -87,12 +87,25 @@ namespace Enf.OcsFFT.Transport
                 device.Start();
                 SelfTest.Check(device.State == DeviceState.Streaming, "start -> Streaming");
 
-                // two golden ramp datagrams (dseq 0, 1) + one gap (dseq 3)
+                // The session's datagram series: data 0, data 1, [2 LOST],
+                // data 3 (the one gap), then STATS on 4. STATS rides the
+                // session dseq too (the twin's captured STATS golden is
+                // sid 3 / dseq 7) — an out-of-sequence stats push would
+                // count a SECOND gap and the gap check would lie.
                 fake.PushData(DatagramWithDseq(0));
                 fake.PushData(DatagramWithDseq(1));
-                fake.PushStats();
                 fake.PushData(DatagramWithDseq(3));
-                WaitFor(frames, 3, 5000);
+                fake.PushStats(4);
+                // Both artifacts land on the drainer thread, one datagram at
+                // a time: wait for the 3 frames AND the surfaced STATS before
+                // asserting anything (frames-first would race the stats push;
+                // FIFO order means the gap was counted before the stats).
+                WaitFor(delegate
+                {
+                    int frameCount;
+                    lock (frames) frameCount = frames.Count;
+                    return frameCount >= 3 && device.LastStats != null;
+                }, 5000);
 
                 SelfTest.Check(frames.Count == 3, "three frames arrived",
                     frames.Count.ToString(CultureInfo.InvariantCulture));
@@ -172,15 +185,12 @@ namespace Enf.OcsFFT.Transport
         // helpers
         // ------------------------------------------------------------------
 
-        private static void WaitFor(List<DeviceFrame> frames, int count, int timeoutMs)
+        private static void WaitFor(Func<bool> condition, int timeoutMs)
         {
             long deadline = DateTime.UtcNow.Ticks + timeoutMs * TimeSpan.TicksPerMillisecond;
             while (DateTime.UtcNow.Ticks < deadline)
             {
-                lock (frames)
-                {
-                    if (frames.Count >= count) return;
-                }
+                if (condition()) return;
                 Thread.Sleep(5);
             }
         }
@@ -198,29 +208,6 @@ namespace Enf.OcsFFT.Transport
             dgram[10] = (byte)((dseq >> 16) & 0xFF);
             dgram[11] = (byte)((dseq >> 24) & 0xFF);
             return dgram;
-        }
-
-        private static byte[] Concat(params byte[][] parts)
-        {
-            int total = 0;
-            for (int i = 0; i < parts.Length; i++) total += parts[i].Length;
-            byte[] result = new byte[total];
-            int p = 0;
-            for (int i = 0; i < parts.Length; i++)
-            {
-                Buffer.BlockCopy(parts[i], 0, result, p, parts[i].Length);
-                p += parts[i].Length;
-            }
-            return result;
-        }
-
-        private static byte[] U32(uint v)
-        {
-            return new[]
-            {
-                (byte)(v & 0xFF), (byte)((v >> 8) & 0xFF),
-                (byte)((v >> 16) & 0xFF), (byte)((v >> 24) & 0xFF)
-            };
         }
 
         private static string Hex(byte[] data)
@@ -242,6 +229,39 @@ namespace Enf.OcsFFT.Transport
                     NumberStyles.HexNumber, CultureInfo.InvariantCulture);
             }
             return data;
+        }
+    }
+
+    // ====================================================================
+    // Byte helpers shared by the test class AND the fake board — both sides
+    // build the same datagrams, and the golden comparison only means
+    // something when they share one builder. (Internal, not private: the
+    // two classes are siblings in this file, and a private helper of one
+    // is invisible to the other — the R248-2 build lesson.)
+    // ====================================================================
+    internal static class EnfTestBytes
+    {
+        internal static byte[] Concat(params byte[][] parts)
+        {
+            int total = 0;
+            for (int i = 0; i < parts.Length; i++) total += parts[i].Length;
+            byte[] result = new byte[total];
+            int p = 0;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                Buffer.BlockCopy(parts[i], 0, result, p, parts[i].Length);
+                p += parts[i].Length;
+            }
+            return result;
+        }
+
+        internal static byte[] U32(uint v)
+        {
+            return new[]
+            {
+                (byte)(v & 0xFF), (byte)((v >> 8) & 0xFF),
+                (byte)((v >> 16) & 0xFF), (byte)((v >> 24) & 0xFF)
+            };
         }
     }
 
@@ -318,17 +338,17 @@ namespace Enf.OcsFFT.Transport
             {
                 case EnfProtocol.CmdPing:
                     Respond(cmd, seq, EnfProtocol.StOk,
-                        Concat(U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e")));
+                        EnfTestBytes.Concat(EnfTestBytes.U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e")));
                     break;
                 case EnfProtocol.CmdGetInfo:
-                    Respond(cmd, seq, EnfProtocol.StOk, Concat(
+                    Respond(cmd, seq, EnfProtocol.StOk, EnfTestBytes.Concat(
                         EnfProtocol.Tlv(EnfProtocol.TagBoardId,
                             Encoding.ASCII.GetBytes("ENF-H743")),
                         EnfProtocol.Tlv(EnfProtocol.TagFwVersion,
                             Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e")),
                         EnfProtocol.Tlv(EnfProtocol.TagAdcCount, new byte[] { 3 }),
                         EnfProtocol.Tlv(EnfProtocol.TagHwCaps, new byte[] { 0x0F }),
-                        EnfProtocol.Tlv(EnfProtocol.TagSdramBytes, U32(32 * 1024 * 1024))));
+                        EnfProtocol.Tlv(EnfProtocol.TagSdramBytes, EnfTestBytes.U32(32 * 1024 * 1024))));
                     break;
                 case EnfProtocol.CmdSetAcqConfig:
                 {
@@ -340,7 +360,7 @@ namespace Enf.OcsFFT.Transport
                     }
                     ushort ck = EnfProtocol.Crc16(echo, 0, echo.Length);
                     Respond(cmd, seq, EnfProtocol.StOk,
-                        Concat(new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, echo));
+                        EnfTestBytes.Concat(new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, echo));
                     break;
                 }
                 case EnfProtocol.CmdStart:
@@ -349,7 +369,7 @@ namespace Enf.OcsFFT.Transport
                     break;
                 case EnfProtocol.CmdStop:
                     Respond(cmd, seq, EnfProtocol.StOk,
-                        Concat(U32(440000), U32(439000), U32(1000)));
+                        EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000)));
                     break;
             }
         }
@@ -357,7 +377,7 @@ namespace Enf.OcsFFT.Transport
         private void Respond(byte cmd, byte seq, byte status, byte[] body)
         {
             byte respCmd = (byte)(cmd | 0x80);   // the response mirrors cmd | 0x80
-            byte[] dgram = Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
+            byte[] dgram = EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
                 EnfProtocol.CtlResponseChunk(respCmd, seq, status, body));
             Source.Raise(dgram);
         }
@@ -365,11 +385,15 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Test-side: push a data datagram "from the board".</summary>
         public void PushData(byte[] dgram) { Source.Raise(dgram); }
 
-        public void PushStats()
+        /// <summary>Test-side: push a STATS datagram "from the board" with
+        /// an explicit dseq — STATS rides the SESSION's dseq series (the
+        /// twin's captured STATS golden is sid 3 / dseq 7), so the test must
+        /// place it in the sequence deliberately.</summary>
+        public void PushStats(uint dseq)
         {
-            byte[] dgram = Concat(EnfProtocol.StreamHeader(1, 0, _dseq++),
+            byte[] dgram = EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 0, dseq),
                 EnfProtocol.Chunk(EnfProtocol.ChStats,
-                    Concat(U32(440000), U32(439000), U32(1000), U32(5))));
+                    EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000), EnfTestBytes.U32(5))));
             Source.Raise(dgram);
         }
 
@@ -410,10 +434,19 @@ namespace Enf.OcsFFT.Transport
         public void Dispose() { }
     }
 
-    /// <summary>The test-side stream plane: pushes arrive via threadpool,
-    /// like real UDP.</summary>
+    /// <summary>The test-side stream plane: pushes arrive on a threadpool
+    /// thread (the thread-hop is the point — the device must be safe off
+    /// its caller's thread), but in STRICT arrival order: one drainer at
+    /// a time, exactly like the production UDP receive loop's single
+    /// thread. A naive per-datagram QueueUserWorkItem lets the scheduler
+    /// reorder two concurrent handlers — a race the real wire cannot
+    /// produce, and one that would flip this battery's dseq accounting.</summary>
     internal sealed class DirectDatagramSource : IEnfDatagramSource
     {
+        private readonly object _gate = new object();
+        private readonly Queue<byte[]> _queue = new Queue<byte[]>();
+        private bool _draining;
+
         public event Action<byte[]> DatagramReceived;
         public void Start() { }
         public void Stop() { }
@@ -421,12 +454,36 @@ namespace Enf.OcsFFT.Transport
 
         public void Raise(byte[] dgram)
         {
-            Action<byte[]> handler = DatagramReceived;
-            if (handler == null) return;
-            ThreadPool.QueueUserWorkItem(delegate(object state)
+            lock (_gate)
             {
-                handler((byte[])state);
-            }, dgram);
+                _queue.Enqueue(dgram);
+                if (_draining) return;   // the running drainer picks it up
+                _draining = true;
+            }
+            ThreadPool.QueueUserWorkItem(delegate { Drain(); });
+        }
+
+        private void Drain()
+        {
+            while (true)
+            {
+                byte[] dgram;
+                lock (_gate)
+                {
+                    if (_queue.Count == 0)
+                    {
+                        _draining = false;
+                        return;
+                    }
+                    dgram = _queue.Dequeue();
+                }
+                Action<byte[]> handler = DatagramReceived;
+                if (handler != null)
+                {
+                    try { handler(dgram); }
+                    catch (Exception) { }   // a bad consumer never kills the pump
+                }
+            }
         }
     }
 }

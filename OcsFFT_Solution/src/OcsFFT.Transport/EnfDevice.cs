@@ -25,9 +25,9 @@
 // Data path: the datagram source's thread feeds EnfStreamParser; each
 // data chunk of the live session becomes one DeviceFrame per channel
 // (analog values ALREADY in volts — the interface contract), fired on
-// the source's worker thread in FirstSampleIndex order. Consumed sample
-// ranges are trimmed from the parser's buffers so a long session does
-// not grow without bound (the parser keeps its counters).
+// the source's worker thread in FirstSampleIndex order. Each datagram's
+// samples are either emitted or dropped flat — the parser's buffers
+// never hold samples across datagrams (its counters keep the accounting).
 // =====================================================================
 
 using System;
@@ -173,6 +173,12 @@ namespace Enf.OcsFFT.Transport
         private EnfAcqConfig _config;
         private byte _seq = 0x21;             // distinct seqs, cache-law safety
         private byte _sid;                    // 0 = none
+        /// <summary>The wire channel byte our single channel rides on.
+        /// The parser indexes samples sid -> CHANNEL BYTE -> i16 list, and
+        /// mask 0x01 (channel 1) rides the stream as chunk byte 0x00 —
+        /// exactly what the board's captured ramp datagram carries
+        /// ("00 20 00 ..." = ch 0, 32 bytes).</summary>
+        private const byte DataChannelByte = 0x00;
         private long _sessionEmitted;         // samples handed to the app this session
         private bool _errorFired;
         private bool _streamSubscribed;
@@ -451,14 +457,12 @@ namespace Enf.OcsFFT.Transport
                 }
                 if (_state == DeviceState.Streaming && _sid != 0)
                 {
-                    List<short> live;
-                    if (_parser.Samples.TryGetValue(_sid, out live)
-                        && live.Count > before)
+                    List<short> live = FindLiveSamples();
+                    if (live != null && live.Count > before)
                     {
                         int count = live.Count - before;
                         var raw = new short[count];
                         live.CopyTo(before, raw, 0, count);
-                        live.RemoveRange(0, live.Count);   // trim: flat memory
                         frames = new List<PendingFrame>
                         {
                             new PendingFrame { FirstSampleIndex = _sessionEmitted, Raw = raw }
@@ -466,14 +470,12 @@ namespace Enf.OcsFFT.Transport
                         _sessionEmitted += count;
                     }
                 }
-                else if (before > 0)
-                {
-                    List<short> live;
-                    if (_parser.Samples.TryGetValue(_sid, out live))
-                    {
-                        live.RemoveRange(0, live.Count);
-                    }
-                }
+                // The flat-memory law: whatever the parser buffered and we
+                // did NOT emit above (other channels, other sids, data that
+                // arrived while not streaming) is dropped HERE — the parser's
+                // counters keep the accounting, its buffers hold no samples
+                // across datagrams.
+                ClearLiveSamples();
             }
             if (responses != null)
             {
@@ -523,12 +525,36 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>The live i16 buffer of OUR channel of the running
+        /// session, or null when there is none yet. The parser indexes
+        /// sid -> channel byte -> samples; ours is DataChannelByte.</summary>
+        private List<short> FindLiveSamples()
+        {
+            if (_sid == 0) return null;
+            Dictionary<byte, List<short>> channels;
+            if (!_parser.Samples.TryGetValue(_sid, out channels)) return null;
+            List<short> values;
+            if (!channels.TryGetValue(DataChannelByte, out values)) return null;
+            return values;
+        }
+
         private int CountLiveSamples()
         {
-            if (_sid == 0) return 0;
-            List<short> live;
-            if (_parser.Samples.TryGetValue(_sid, out live)) return live.Count;
-            return 0;
+            List<short> live = FindLiveSamples();
+            return live != null ? live.Count : 0;
+        }
+
+        /// <summary>Drop every buffered sample in the parser (any session,
+        /// any channel) — the not-consumed path must not grow memory.</summary>
+        private void ClearLiveSamples()
+        {
+            foreach (Dictionary<byte, List<short>> channels in _parser.Samples.Values)
+            {
+                foreach (List<short> values in channels.Values)
+                {
+                    values.Clear();
+                }
+            }
         }
 
         // ------------------------------------------------------------------

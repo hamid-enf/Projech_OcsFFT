@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -3562,8 +3562,15 @@ def _mask_csharp(text):
                     out[i] = " "
                 i += 1
         elif c == "@" and nxt == '"':
+            # a verbatim string: mask the @ AND the opening quote, then the
+            # body (with "" as the escaped quote) up to the closing quote.
+            # (The old `i += 1` here treated the OPENING quote as the close
+            # - the body leaked into the masked code and any quote inside
+            # derailed the whole file's masking; found by check 96.)
             out[i] = " "
-            i += 1
+            if i + 1 < n:
+                out[i + 1] = " "
+            i += 2
             while i < n:
                 if text[i] == '"' and i + 1 < n and text[i + 1] == '"':
                     out[i] = out[i + 1] = " "
@@ -3581,7 +3588,7 @@ def _mask_csharp(text):
             i += 1
             while i < n:
                 if text[i] == "\\":
-                    out[i] = out[i + 1] if i + 1 < n else " "
+                    out[i] = " "
                     if i + 1 < n:
                         out[i + 1] = " "
                     i += 2
@@ -6860,9 +6867,391 @@ def check_enf_portability():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# 96. A sibling class never calls ANOTHER class's private member
+#     unqualified (R248-2, CS0103). The phase-2 battery shipped
+#     FakeEnfBoard calling EnfDeviceSelfTest's private Concat/U32 helpers
+#     - 10 CS0103s on ENF's machine, the only machine with a compiler.
+#     Law: a private member is visible only inside its own type, its
+#     nested types, and its enclosing type (partial-class halves under
+#     the same name see each other). Internal/public members of any
+#     class in the same assembly are fine and are NOT flagged.
+#     Narrow guard: only invocations `name(` are flagged (a free
+#     unqualified FIELD of another class cannot legally occur), and a
+#     name the using type itself declares (member of any accessibility,
+#     local, or param - over-approximated) is always allowed.
+# ---------------------------------------------------------------------------
+_CS_STMT_KEYWORDS = {"return", "throw", "await", "yield", "using", "foreach",
+                     "for", "while", "if", "else", "do", "switch", "case",
+                     "lock", "fixed", "checked", "unchecked", "goto",
+                     "break", "continue", "new", "in", "out", "ref"}
+
+# keywords that can sit where a TYPE sits without being one (a declaration
+# `int x;` / `object x;` has a keyword type and is REAL)
+_CS_NONTYPE_KEYWORDS = _CS_STMT_KEYWORDS | {
+    "params", "get", "set", "add", "remove", "value", "this", "base"}
+
+_CS_KEYWORDS = set("""
+abstract as base bool break byte case catch char checked class const
+continue decimal default delegate do double else enum event explicit
+extern false finally fixed float for foreach get goto if implicit in
+int interface internal is lock long namespace new null object operator
+out override params private protected public readonly ref return sbyte
+sealed set short sizeof stackalloc static string struct switch this
+throw true try typeof uint ulong unchecked unsafe ushort using var
+virtual void volatile while
+""".split())
+
+
+def _cs_type_spans(masked):
+    """[(kind, name, decl_start, body_start, body_end)] for every type
+    declared in the masked text, brace-matched."""
+    found = []
+    for m in re.finditer(r"\b(class|struct|interface|enum)\s+(\w+)", masked):
+        bstart = masked.find("{", m.end())
+        if bstart < 0:
+            continue
+        depth, i, bend = 0, bstart, -1
+        while i < len(masked):
+            if masked[i] == "{":
+                depth += 1
+            elif masked[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    bend = i
+                    break
+            i += 1
+        if bend > bstart:
+            found.append((m.group(1), m.group(2), m.start(), bstart, bend))
+    return found
+
+
+def _cs_direct_body(masked, span, spans):
+    """The type's own body text with nested type spans blanked out (a
+    nested type's privates are NOT the enclosing type's)."""
+    kind, name, dstart, bstart, bend = span
+    chunks = []
+    pos = bstart + 1
+    for other in spans:
+        if other is span:
+            continue
+        if bstart < other[2] and other[4] < bend:
+            chunks.append(masked[pos:other[2]])
+            chunks.append(" " * (other[4] - other[2]))
+            pos = other[4]
+    chunks.append(masked[pos:bend])
+    return "".join(chunks)
+
+
+def _cs_private_member_names(direct):
+    """Names declared `private ...` in a type's direct body (methods by
+    the identifier before '(', fields/properties by the last token before
+    ';', '{' or '='; `private class/struct/.../delegate Name` declares the
+    nested TYPE Name - its span is blanked here, so the attribute of the
+    NEXT member must never be reached across the blank)."""
+    names = set()
+    for m in re.finditer(r"\bprivate\b", direct):
+        rest = direct[m.end():]
+        nested = re.match(r"\s*(?:class|struct|interface|enum|delegate)"
+                          r"\s+(\w+)", rest)
+        if nested:
+            names.add(nested.group(1))
+            continue
+        seg_end = len(direct)
+        for stop in (";", "{", "="):
+            p = direct.find(stop, m.end())
+            if 0 <= p < seg_end:
+                seg_end = p
+        seg = direct[m.end():seg_end]
+        paren = seg.find("(")
+        if paren >= 0:
+            mm = re.search(r"([A-Za-z_]\w*)\s*$", seg[:paren])
+            if mm:
+                names.add(mm.group(1))
+        else:
+            tokens = re.findall(r"[A-Za-z_]\w*", seg)
+            if tokens:
+                names.add(tokens[-1])
+    return names - _CS_KEYWORDS - {"value", "add", "remove"}
+
+
+def _cs_declared_names(kind, direct):
+    """Every identifier the type's own code declares: members of any
+    accessibility plus locals and params (over-approximated - a name in
+    here is never reported against this type)."""
+    named = set(re.findall(r"\b[A-Za-z_][\w.<>\[\],?]*?\s+(\w+)\s*"
+                           r"(?:=|;|\{|,|\)|\bin\b)", direct))
+    named |= set(re.findall(r"\b(?:var|const)\s+(\w+)\b", direct))
+    named |= set(re.findall(r"\bout\s+[A-Za-z_][\w.<>\[\],? ]*?\s+(\w+)\b",
+                            direct))
+    # method/constructor declarations (a modifier keyword, then the name
+    # before the '(' - with no statement enders in between, so calls on
+    # the same line never match)
+    named |= set(re.findall(
+        r"\b(?:public|internal|protected|private|static|readonly|const|"
+        r"event|new|override|virtual|sealed|volatile|async)\b"
+        r"[^;{}()=]*?\b([A-Za-z_]\w*)\s*\(", direct))
+    # local functions and multi-line member declarations: a line that
+    # starts with `Type name(`. The head word must not be a statement
+    # keyword (a `return Foo();` line is a call, not a declaration).
+    for m in re.finditer(r"(?m)^[ \t]*([A-Za-z_][\w.<>\[\],? ]*?)[ \t]+"
+                         r"(\w+)[ \t]*\(", direct):
+        head = m.group(1).split()[0] if m.group(1).split() else ""
+        if head in _CS_STMT_KEYWORDS:
+            continue
+        named.add(m.group(2))
+    if kind == "interface":
+        # interface members carry no modifier keyword in this codebase -
+        # and an interface body holds ONLY declarations, so every
+        # `name(` at a line start is a member
+        named |= set(re.findall(r"(?m)^\s*[\w.<>\[\],? ]*?"
+                                r"\b([A-Za-z_]\w*)\s*\(", direct))
+    return named
+
+
+def _cs_source_files():
+    """Audited C# sources: the repo's own code, never bin/obj artifacts
+    (generated .g.cs is not ours to audit and differs per machine)."""
+    out = []
+    for path in list(iter_files("OcsFFT_Solution", {".cs"})):
+        rel = os.path.relpath(path, SOLUTION).replace(os.sep, "/")
+        if "/obj/" in rel or rel.startswith("obj/") \
+                or "/bin/" in rel or rel.startswith("bin/"):
+            continue
+        out.append(path)
+    return out
+
+
+def check_cs_private_cross_class():
+    texts, spans_by_file = {}, {}
+    private_by_name = {}      # member name -> [(file, type_name)]
+    declared_by_type = {}     # type name -> declared names, merged across
+                              # every file (partial-class halves share one
+                              # type here - over-merging only loosens the
+                              # suppression, never invents a report)
+    for path in _cs_source_files():
+        masked = _mask_csharp(read_text(path).decode("utf-8-sig"))
+        texts[path] = masked
+        spans = _cs_type_spans(masked)
+        spans_by_file[path] = spans
+        for span in spans:
+            direct = _cs_direct_body(masked, span, spans)
+            declared = _cs_declared_names(span[0], direct)
+            declared_by_type.setdefault(span[1], set()).update(declared)
+            for member in _cs_private_member_names(direct):
+                private_by_name.setdefault(member, []).append(
+                    (path, span[1]))
+    problems = []
+    for path, masked in texts.items():
+        spans = spans_by_file[path]
+        for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", masked):
+            name = m.group(1)
+            if name in _CS_KEYWORDS or name not in private_by_name:
+                continue
+            pos = m.start()
+            # qualified access (X.name / this.name) is a different trap;
+            # attributes ([X(...)] / [return: X(...)]) are not calls
+            window = masked[max(0, pos - 48):pos]
+            stripped_window = window.rstrip()
+            if stripped_window.endswith(".") or stripped_window.endswith("[") \
+                    or stripped_window.endswith(":"):
+                continue
+            if re.search(r"\bnew\s*$", window.rstrip()):
+                continue      # a constructor call, not a member
+            # the innermost type containing the use, plus its ancestors
+            here = None
+            for span in spans:
+                if span[3] < pos < span[4]:
+                    if here is None or (span[4] - span[3]) < (
+                            here[4] - here[3]):
+                        here = span
+            if here is None:
+                continue
+            chain = [here[1]]
+            outer = here
+            while True:
+                parent = None
+                for span in spans:
+                    if span is outer:
+                        continue
+                    if span[3] < outer[2] and outer[4] < span[4]:
+                        if parent is None or (span[4] - span[3]) < (
+                                parent[4] - parent[3]):
+                            parent = span
+                if parent is None:
+                    break
+                chain.append(parent[1])
+                outer = parent
+            if any(name in declared_by_type.get(t, set()) for t in chain):
+                continue   # the using type (or an ancestor) declares it
+            for owner_path, owner_name in private_by_name[name]:
+                if owner_name in chain:
+                    continue  # own type / ancestor / partial half
+                nested_here = False
+                for span in spans_by_file.get(owner_path, []):
+                    if span[1] == owner_name and here[3] < span[2] \
+                            and span[4] < here[4]:
+                        nested_here = True   # a nested type's privates
+                if nested_here:
+                    continue
+                lineno = masked.count("\n", 0, pos) + 1
+                problems.append(
+                    "%s:%d: '%s(' is called here, but %s is a PRIVATE "
+                    "member of class %s - invisible outside it (own type, "
+                    "nested, enclosing). Same-assembly internal members "
+                    "are fine; private needs a shared helper. (R248-2 "
+                    "CS0103)" % (os.path.relpath(path, SOLUTION), lineno,
+                                 name, name, owner_name))
+                break
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 97. TryGetValue's out-variable matches the dictionary's VALUE type
+#     (R248-2, CS1503). EnfDevice read the parser's two-level Samples
+#     map (sid -> CHANNEL -> i16 list) as if it were one level deep:
+#     `List<short> live; ... Samples.TryGetValue(_sid, out live)` -
+#     CS1503 x3 on ENF's machine. Rule: for `recv[.prop].TryGetValue(k,
+#     out T v)` where the dictionary type resolves to (I)Dictionary<K,V>,
+#     the out-variable's declared type must be exactly V.
+# ---------------------------------------------------------------------------
+def _cs_norm_type(s):
+    return re.sub(r"\s+", "", s)
+
+
+def _cs_dict_value_type(type_str):
+    """V of an (I)Dictionary<K,V> declaration, or None."""
+    t = _cs_norm_type(type_str)
+    m = re.match(r"^(?:I)?Dictionary<(.+)>$", t)
+    if not m:
+        return None
+    parts, depth, cur = [], 0, ""
+    for ch in m.group(1):
+        if ch == "<":
+            depth += 1
+        elif ch == ">":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur)
+    return parts[-1] if len(parts) >= 2 else None
+
+
+def check_cs_trygetvalue_shape():
+    # type name -> {var -> declared type}; members with types, locals and
+    # params merged (over-approximated; a name with two different types
+    # in one class is recorded as None = ambiguous, never judged)
+    spans_by_file, decls = {}, {}
+    for path in _cs_source_files():
+        masked = _mask_csharp(read_text(path).decode("utf-8-sig"))
+        spans = _cs_type_spans(masked)
+        spans_by_file[path] = (masked, spans)
+        for span in spans:
+            direct = _cs_direct_body(masked, span, spans)
+            table = decls.setdefault(span[1], {})
+            for m in re.finditer(
+                    r"\b([A-Za-z_][\w.]*(?:<[^;{}()=]*>)?(?:\[\])*)\s+"
+                    r"(\w+)\s*(?:=|;|\{|,|\))", direct):
+                type_str, var = m.group(1), m.group(2)
+                if var in _CS_KEYWORDS:
+                    continue
+                # `out live)` / `ref x)` would read as type 'out'/'ref' and
+                # poison a real declaration of the same name. Only NON-TYPE
+                # keywords are excluded: `int x;` and `object x;` are real
+                # declarations whose "type" is a keyword.
+                if type_str.split("<")[0].strip() in _CS_NONTYPE_KEYWORDS:
+                    continue
+                if var in table:
+                    existing = table[var]
+                    if existing is None or _cs_norm_type(existing) != \
+                            _cs_norm_type(type_str):
+                        table[var] = None
+                else:
+                    table[var] = type_str
+    problems = []
+    for path, (masked, spans) in spans_by_file.items():
+        for m in re.finditer(
+                r"\b(\w+)(?:\s*\.\s*(\w+))?\s*\.\s*TryGetValue\s*\(\s*"
+                r"[^,()]+?\s*,\s*out\s+"
+                r"([A-Za-z_][\w.<>\[\],? ]*?)\s*\)", masked):
+            recv, prop, out_part = m.group(1), m.group(2), m.group(3)
+            pos = m.start()
+            here = None
+            for span in spans:
+                if span[3] < pos < span[4]:
+                    if here is None or (span[4] - span[3]) < (
+                            here[4] - here[3]):
+                        here = span
+            if here is None:
+                continue
+            chain = [here[1]]
+            outer = here
+            while True:
+                parent = None
+                for span in spans:
+                    if span is outer:
+                        continue
+                    if span[3] < outer[2] and outer[4] < span[4]:
+                        if parent is None or (span[4] - span[3]) < (
+                                parent[4] - parent[3]):
+                            parent = span
+                if parent is None:
+                    break
+                chain.append(parent[1])
+                outer = parent
+
+            def lookup(var):
+                for type_name in chain:
+                    table = decls.get(type_name, {})
+                    if var in table:
+                        return table[var]
+                return None
+
+            recv_type = lookup(recv)
+            if recv_type is None:
+                continue
+            if prop is None:
+                dict_type = recv_type
+            else:
+                dict_type = decls.get(recv_type.strip(), {}).get(prop)
+            if not dict_type:
+                continue
+            value_type = _cs_dict_value_type(dict_type)
+            if value_type is None:
+                continue
+            om = re.match(r"^([A-Za-z_][\w.<>\[\],? ]*?)\s+(\w+)$",
+                          out_part.strip())
+            if om:
+                out_type, out_var = om.group(1), om.group(2)
+            else:
+                out_var = out_part.strip()
+                out_type = lookup(out_var)
+                if out_type is None:
+                    continue
+            if out_type.strip() == "var":
+                continue      # implicitly typed: always exactly V
+            if _cs_norm_type(out_type) != _cs_norm_type(value_type):
+                lineno = masked.count("\n", 0, pos) + 1
+                problems.append(
+                    "%s:%d: TryGetValue on '%s' (a %s) needs an out "
+                    "variable of type '%s', but '%s' is declared '%s'. "
+                    "(R248-2 CS1503)"
+                    % (os.path.relpath(path, SOLUTION), lineno,
+                       (recv + "." + prop) if prop else recv,
+                       _cs_norm_type(dict_type), value_type,
+                       out_var, _cs_norm_type(out_type)))
+    return problems
+
+
 CHECKS.extend([
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
+    ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),
+    ("TryGetValue out-variable matches the dictionary value type (R248-2 CS1503)", check_cs_trygetvalue_shape),
 ])
 
 

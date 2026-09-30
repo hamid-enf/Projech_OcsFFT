@@ -3765,6 +3765,32 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.405 — 2026-09-30 — "the build caught phase 2 — sibling privates + a two-level map misread; and the net that makes sure it never ships again"
+
+**ENF's machine reported the build break (the only compiler we have):** CS0103 ×10 (`U32`/`Concat` in EnfDeviceSelfTest.cs) + CS1503 ×3 (EnfDevice.cs) + the CS0006 cascade. Every one real, every one mine — and the desk-checks could not have seen them: the sandbox has no C# compiler, and the mechanical brace/paren scan passes both bugs.
+
+1. **The sibling-privates trap (CS0103 ×10):** `FakeEnfBoard` called `Concat`/`U32` — private static helpers of the SIBLING class `EnfDeviceSelfTest` in the same file. A private member is invisible outside its own type; the helpers now live in `internal static class EnfTestBytes` (both sides build the same datagrams — one builder, one golden meaning).
+2. **The two-level map misread (CS1503 ×3):** the parser's `Samples` is `sid -> CHANNEL BYTE -> i16 list`; EnfDevice read it one level deep (`out List<short> live`). Fixed with `FindLiveSamples()` (our single channel, mask 0x01, rides the wire as chunk byte **0x00** — exactly the captured ramp's `00 20 00 …` law), and the flat-memory law tightened: every datagram's samples are **emitted or dropped flat** (`ClearLiveSamples()`), so the parser never holds samples across datagrams — other channels, other sids, data-while-idle included.
+
+**Three more bugs caught at the desk this round (they never reached ENF's compiler — the file didn't build):**
+
+3. **The dseq scenario lied.** The locked phase-1 semantics count a gap on EVERY sid≥1 datagram — and the twin's captured STATS golden is `sid 3, dseq 7`: STATS rides the SESSION's dseq series. But `PushStats()` read the fake's response-plane `_dseq` (reset to 0 at START), making the series 0, 1, stats(0), 3 → `DseqGaps` would be 2, not 1. Now `PushStats(uint dseq)` and the series is data 0, data 1, [2 lost], data 3 (the one gap), stats 4 — Python-simulated: exactly 1 gap, and the STATS chunk bytes match the captured golden byte-for-byte.
+4. **A wait race:** `WaitFor(frames, 3)` returned the moment the 3rd frame landed — the stats datagram (queued after it) might not have drained, and the `LastStats != null` check would flake. `WaitFor` is now condition-based: 3 frames AND the surfaced stats (FIFO order means the gap was counted before the stats).
+5. **A reorder race in the test source:** per-datagram `QueueUserWorkItem` lets the scheduler run two handlers out of order — a race the real single-threaded UDP receive loop cannot produce, and one that would flip the gap accounting. `DirectDatagramSource` now drains a strict FIFO queue with ONE drainer at a time (still a threadpool thread — the thread-hop stays the point).
+
+**The net (checks 96 + 97 in tools/static_checks.py — the suite's law: every real trap becomes a check):**
+- **96 — sibling privates (CS0103):** an unqualified `name(` call inside class X that names a PRIVATE member of another audited class (own type / nested / enclosing / partial halves exempt; internal/public fine; attributes, `new`-ctors and qualified access skipped). Validated: flags EXACTLY the 16 broken call sites ENF's VS listed, clean on the fixed tree.
+- **97 — TryGetValue shape (CS1503):** for `recv[.prop].TryGetValue(k, out v)` where the dictionary type resolves to (I)Dictionary<K,V>, the out-variable's declared type must be exactly V. Validated: flags EXACTLY lines 455/472/530 on the broken EnfDevice.cs, clean on the fixed tree.
+- **A real pre-existing tooling bug found on the way:** `_mask_csharp`'s verbatim-string handler treated the OPENING quote as the close (`i += 1` instead of `2`) — the `@"..."` body leaked into the masked code and any quote inside derailed the whole file's masking (SelfTestCases.cs's verbatim YAML strings blanked a whole class's declarations); its escape handler also left the escaped char alive (`\n` → a stray `n`, `\\` → a live backslash). Both fixed; all 95 existing checks still pass.
+- Getting there needed the check itself debugged honestly: local-function declarations, attribute usages, the nested-type attribute leak in the member parser, partial classes across files (declared names merge by type name), and `out live)` reading as type "out" (the exclusion must be non-type keywords only — `int x;`/`object x;` are real declarations whose type is a keyword).
+
+**Battery:** static_checks **97/97** (incl. the two new nets) · twin **134/134** · host C **105/105** · stubs **71/71** · Python re-simulation of the fixed scenario (DseqGaps = 1; PushStats(4) datagram `454E46530101000004000000FE1000C0B60600D8B20600E803000005000000`).
+
+**Next session should**
+1. ENF — the R248-2 card, same expectations: pull → rebuild → `tests\run-tests.bat` → the ENF device section (20 checks) + `Failed: 0` (~2626 console / ~2629 app).
+2. **R248 phase 3 — the scope wiring:** device picker gains the ENF backend (`EnfDevice.CreateSerialUdp("COM5", 1000000, 50000, 3.3)`), stream into the oscilloscope window; acceptance = the 50 Hz DAC tone live in the app, PA4→PA3 jumpered.
+3. Owed: MANUAL_TESTS rows 171-187.
+
 ## Session 3.404 — 2026-09-30 — "2609/0 on ENF's machine — and phase 2 lands the same evening: EnfDevice, the board as a first-class acquisition device"
 
 **Phase 1 CLOSED GREEN:** ENF's console run `Passed: 2609 Failed: 0` — the ENF protocol section 19/19, licensing clean (the stale-test fix held). His "خب" was the go signal.
