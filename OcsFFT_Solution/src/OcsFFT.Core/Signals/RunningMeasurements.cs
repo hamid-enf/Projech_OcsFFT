@@ -2,8 +2,9 @@
 // ENF OcsFFT — Core / Signals / RunningMeasurements.cs
 // ---------------------------------------------------------------------------
 // Chunk-continuous running measurements over a live sample stream: V
-// min/max/Vpp, mean, RMS, plus frequency (up-crossings of the running
-// mid-level) and duty (fraction of samples at/above the mid-level).
+// min/max/Vpp, mean, RMS, plus frequency (the median pace of the last
+// Schmitt up-crossings) and duty (fraction of samples at/above the
+// mid-level).
 //
 // Every accumulator advances per sample in stream order, so the result is
 // identical no matter how the stream was chunked (the Signals/ house
@@ -12,8 +13,9 @@
 // Honest-metrology notes (shown to users, not hidden): the mid-level
 // reference is (min+max)/2 of everything seen so far, so the first cycle
 // of a run contributes a small startup error; frequency accuracy is
-// bounded by one cycle over the whole run and by the sample rate.
-// Nothing is windowed, smoothed or invented silently.
+// bounded by the crossing jitter of the last 64 crossings (the Schmitt
+// level rides the running extremes) and by one sample of the median
+// period. Nothing is windowed, smoothed or invented silently.
 //
 // R248-3 (the live ENF round): the FREQUENCY law is the bench's proven
 // estimator, in running form. The live 50 Hz board tone measured
@@ -29,10 +31,18 @@
 //     of an in-step and an out-step (an up-then-down wobble) — noise
 //     chatter, never a square edge (an edge's neighbours are quiet).
 //     With the floor, no wobble can bridge the hysteresis gap;
-//   * a LAST-64-CROSSINGS ring — the reported rate is the pace of the
-//     most recent crossings, so it converges within a few cycles
-//     instead of averaging over the whole run (startup contamination
-//     evicts itself).
+//   * a LAST-64-CROSSINGS ring, read as the MEDIAN interval between
+//     them — converges within a few cycles instead of averaging over
+//     the whole run. The median (round 6; round 5 read the ring as a
+//     density (n-1)/span) because a SHORT capture never fills the ring,
+//     so startup contamination is never evicted: the machine's round-5
+//     run read 50.99 Hz for a true noisy 50 Hz — a noise spike rode the
+//     still-tiny startup band (crossing #1 at sample 3 of a 1 s
+//     capture), and density counted 51 crossings over 49 true periods.
+//     The median outvotes stowaways (half the intervals must lie at
+//     once); genuine periods agree to the sample. Bit-exact Random
+//     replication of the failing stream: 50.99 -> 50.01; a 12-seed
+//     sweep stays within 0.02 Hz; clean families read exact.
 // A flat stream (no Vpp) never crosses. Everything else (Vpp, mean,
 // RMS, duty) keeps its exact since-Reset semantics.
 // =====================================================================
@@ -133,20 +143,41 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>
-        /// Measured frequency in Hz: the pace of the LAST 64 up-crossings
-        /// (the Schmitt law below) — (crossings - 1) / (sample span) — so
-        /// the reading converges within a few cycles and startup
-        /// contamination evicts itself. Returns 0 until two crossings
-        /// exist. See the file header for the full metrology notes.
+        /// Measured frequency in Hz: the MEDIAN interval between the LAST
+        /// 64 up-crossings (the Schmitt law below), so the reading
+        /// converges within a few cycles and stays honest on SHORT
+        /// captures too — a density estimate ((crossings-1)/span) is
+        /// dragged by every single crossing, and the machine's round-5
+        /// run read 50.99 Hz for a true noisy 50 Hz because one noise
+        /// spike rode the still-tiny startup band (crossing #1 at sample
+        /// 3) and a 1 s capture never fills the ring to evict it. The
+        /// median needs HALF the intervals to agree before it moves:
+        /// stowaways are outvoted, genuine periods agree to the sample.
+        /// Returns 0 until two crossings exist. See the file header for
+        /// the full metrology notes.
         /// </summary>
         public double FrequencyHz(double sampleRateHz)
         {
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
             if (_crossingCount < 2) return 0.0;
-            long newest = _crossings[(_crossingHead - 1 + CrossingRing) % CrossingRing];
-            long oldest = _crossings[(_crossingHead - _crossingCount + CrossingRing) % CrossingRing];
-            if (newest <= oldest) return 0.0;
-            return (_crossingCount - 1) * sampleRateHz / (double)(newest - oldest);
+
+            // The intervals between consecutive crossings in the ring,
+            // oldest to newest. Each is >= 1 (crossing indices strictly
+            // increase), so the median can never divide by zero.
+            int intervals = _crossingCount - 1;
+            long[] spans = new long[intervals];
+            int oldest = (_crossingHead - _crossingCount + CrossingRing) % CrossingRing;
+            for (int k = 0; k < intervals; k++)
+            {
+                long before = _crossings[(oldest + k) % CrossingRing];
+                long after = _crossings[(oldest + k + 1) % CrossingRing];
+                spans[k] = after - before;
+            }
+            Array.Sort(spans);
+            double median = intervals % 2 == 1
+                ? (double)spans[intervals / 2]
+                : 0.5 * (spans[intervals / 2 - 1] + spans[intervals / 2]);
+            return sampleRateHz / median;
         }
 
         private void AddSample(double sample)

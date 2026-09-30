@@ -2273,18 +2273,25 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(dcStats.Duty == 1.0, "DC duty = 1");
 
             // --------------------------------------------------------------
-            // R248-3: the Schmitt hysteresis — the LIVE-BOARD case. A 50 Hz
-            // tone at 1 MS/s with noise far inside the 5%-of-Vpp band: at
-            // this rate the per-sample slew is ~0.3 mV while the noise is
-            // ~15 mV RMS, so the OLD bare mid-level detector minted many
+            // R248-3 rounds 5-6: the LIVE-BOARD case, twice over. A 50 Hz
+            // tone at 1 MS/s whose noise (~15 mV RMS) dwarfs the per-sample
+            // slew (~0.3 mV): the OLD bare mid-level detector minted many
             // spurious crossings per period (the hardware showed "160 Hz
-            // drifting down"); the band law must hold the true frequency.
+            // drifting down") — the Schmitt band cures that. Round 5's
+            // density estimator then failed THIS test on the machine
+            // (50.9918423250648): a 1 s capture holds only 50 periods, the
+            // 64-crossing ring never fills, and one noise spike through
+            // the still-tiny startup band (crossing #1 at sample 3) stayed
+            // counted — 51 crossings over 49 true periods. The median law
+            // reads the same stream at 50.00 (bit-exact Random replication
+            // in tools/verify_freq_round6.py: 50.0063; a 12-seed sweep
+            // stays within 0.02 Hz — so the gate is 0.1, five times that).
             // --------------------------------------------------------------
             var noisy = new SignalGenerator(1000000, new[] { new Tone(50, 1.0, 0) }, 0.015, 0, 1);
             var noisyStats = new RunningMeasurements();
             noisyStats.Add(noisy.Generate(1000000));   // 1 s = 50 periods
-            SelfTest.Check(Math.Abs(noisyStats.FrequencyHz(1000000) - 50.0) <= 0.5,
-                "noisy 50 Hz tone measures 50 Hz (the Schmitt band suppresses mid-level chatter)",
+            SelfTest.Check(Math.Abs(noisyStats.FrequencyHz(1000000) - 50.0) <= 0.1,
+                "noisy 50 Hz tone measures 50 Hz (median pace — the startup stowaway is outvoted)",
                 noisyStats.FrequencyHz(1000000).ToString(CultureInfo.InvariantCulture));
 
             // --------------------------------------------------------------

@@ -13,26 +13,25 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R248-3 (round 5: the signal IS live — the metrology, the low rates, and the firewall rule that no paste can mangle)
+## Current card — R248-3 (round 6: «فرکانس دقیق شده — ولی فیک نباشه» — the median law; the one honest failure, fixed at the root)
 
-**The live acceptance essentially PASSED with the firewall off:** the board's tone drew in the app (ENF's "بالاخره یه چیزی اومد"). Three follow-ups were reported and all three are fixed in the repo this round:
+**What your round-5 run showed:** console **2638/1** — the only failure was the new metrology check reading **50.9918423250648** for a true noisy 50 Hz; meanwhile your panels read **DAC 1 = 50.0 Hz** and **DAC 2 = 100 Hz**. That failure was the honesty, not a fake: the measurement grid reads ONLY the sample stream (`RunningMeasurements`) — there is no code path that could echo a configured frequency back at you. A faked reader would have printed 50.0 and "passed"; ours reported 50.99 for a true 50 and failed in the open.
 
-1. **The frequency readout started at ~160 Hz and drifted down slowly** — root cause found and fixed in `RunningMeasurements` (the scope's frequency measurement): the old law counted bare mid-level crossings averaged since run start; at 1 MS/s a 50 Hz tone's per-sample slew (~0.3 mV) is dwarfed by its noise (tens of mV), so the converging mid-level minted spurious crossings that the since-start average diluted for minutes (simulated: the old law reads **2771 Hz** for a clean noisy 50 Hz!). The new law: Schmitt hysteresis + a chatter-proof band floor (2× the largest reversal — noise wobble, never a square edge) + a last-64-crossings ring (converges within a few cycles). Simulated on all shapes: clean sine 1000.00, square 1000.00, DC 0, **noisy 50 Hz → 49.99**.
-2. **The CH1 frequency field affected the ENF channel** — every text edit rebuilds the sources, i.e. RESTARTS the run (the board re-opens, the measurements reset → the contaminated startup reading again). The generator fields (freq/amp/offset/duty/noise) are now GREYED OUT for the shapes that ignore them (serial taps, PAL, **ENF board (live)**) — a live channel measures what it sees.
-3. **Lower sample rates** — the Rate ladder gains **100 kS/s / 200 kS/s / 500 kS/s** rungs (200 k = the bench wiring's rate for the 50 Hz tone: 4000 samples/period). Sessions now save the rate VALUE (not the index); old sessions' indices migrate automatically.
+**Root cause — reproduced bit-exactly in `tools/verify_freq_round6.py` (all 13 digits match your machine's value):** a 1 s capture holds only 50 periods, so the 64-crossing ring NEVER fills — and a startup stowaway (crossing #1 fired at **sample 3**: before min/max converge, the Schmitt band is still noise-sized and one noise spike clears it) is never evicted. 51 crossings over 49 true periods → the round-5 density estimator read 50.99.
 
-Also: the pasted netsh program-rule had a **mangled path** (the chat auto-linkified `[OcsFFT.App](http://...)` into it — netsh accepted the nonexistent path silently). The repo now carries **`tools\enf-allow-udp.bat`** — run it as ADMINISTRATOR: it finds the exe from its own location, deletes every earlier broken rule (including any Block rule the cancelled first-run prompt created — a Block beats every Allow), adds the correct program rule, and leaves the firewall **ON** (yours is currently OFF).
+**The fix:** `FrequencyHz` now reports the **MEDIAN interval** between the ring's crossings — half the intervals must lie at once before the reading moves, so stowaways are outvoted and genuine periods agree to the sample. Verified: the same failing stream reads **50.006**; a 12-seed sweep stays within **0.02 Hz**; clean sine/square/triangle/sawtooth read EXACT; the 200 kS/s live wiring reads **50.000**; chunk-invariance untouched. The check's gate tightened **0.5 → 0.1 Hz** (five times the sweep's worst).
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | `git pull` → rebuild → `tests\run-tests.bat` | final line `Passed: 2636   Failed: 0` (console; app 2639 — one new measurement check) — reply with the count line |
-| 2 | Right-click `tools\enf-allow-udp.bat` → **Run as administrator** | "Done. The firewall is ON and the app may now receive the board's UDP" |
-| 3 | The live run, firewall ON: CH1 = **ENF board (live)** → Rate = **200 kS/s** → Run | the ~50 Hz sine, Vpp ≈ 2.8 V — and the frequency readout now holds **~50 Hz** (not 160 drifting) |
-| 4 | Try editing the (now grey) CH1 frequency field; switch Rate to 100 kS/s and back | the fields are disabled (no run restart); the rate switch rebuilds cleanly at each rung |
-| 5 | Stop | the log carries the ENF wire account (finals produced/sent/dropped; 0 dseq gaps) |
-| 6 | (only if you see `ArgumentException` pairs in the VS output again) Debug → Windows → Exception Settings → tick `System.ArgumentException` → reproduce → paste the call stack | pins the last unexplained first-chance exception (caught + harmless so far — the app kept working) |
+| 1 | `git pull` → rebuild → `tests\run-tests.bat` | final line `Passed: 2639   Failed: 0` — the same 2639 checks as your last run; the median check now green (log name: "noisy 50 Hz tone measures 50 Hz (median pace — the startup stowaway is outvoted)") — reply with the count line |
+| 2 | If you have NOT already: right-click `tools\enf-allow-udp.bat` → **Run as administrator** | "Done. The firewall is ON and the app may now receive the board's UDP" (your live tone already drew — if you ran the script, skip) |
+| 3 | The live run: CH1 = **ENF board (live)** → Rate = **200 kS/s** → Run, watch ≥ 30 s | the ~50 Hz sine, Vpp ≈ 2.8 V — and the frequency readout **holds ~50 Hz**, stable (not drifting) |
+| 4 | (optional, for the ledger) in the app: Tools → Run self-test | `Failed: 0`; paste the count line (derived expectation: **2642** — the app carries 3 checks the console runner doesn't) |
+| 5 | Only if an UNCAUGHT exception / crash dialog ever appears | paste it — the first-chance storm in your last VS log was the battery's own negative tests + the ENF pump teardown, all caught by design (app exited 0), nothing to fix |
 
-If every row matches, reply "card R248-3 OK" + the count line + what the trace and the frequency readout show. Row 3 green = **R248 CLOSED.**
+If every row matches, reply "card R248-3 OK" + the count line + what the trace and the frequency readout show. Row 3 green = **R248 CLOSED** (the board becomes the app's official instrument; Python stays regression-only).
+
+## Previous card — R248-3 (round 5) — the metrology rewrite, the low rungs, the greyed fields, the paste-proof firewall script — SUPERSEDED by round 6 (its one failing check root-caused and fixed)
 
 ## Previous card — R248-2 (PHASE 2: the ENF device backend) — CLOSED GREEN: console 2627/0, app 2630/0
 
