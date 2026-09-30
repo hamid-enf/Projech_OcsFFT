@@ -62,7 +62,7 @@ started explicitly. `MX_LWIP_Init()` must therefore run from USER CODE 2
    MX_LWIP_Init();            /* moved here — MDIO/REF_CLK need the PHY alive */
    if (HAL_ETH_Start_IT(&heth) != HAL_OK) { Error_Handler(); } /* MX_LWIP_Init does NOT start the MAC */
    ENF_STM32_Init();
-   ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1c");
+   ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1d");
    ENF_DAC_TestTones();      /* P1b (R247): PA4=50 Hz + PA5=100 Hz analog
                                  test tones — the ADC's reference source.
                                  Remove the line (or call
@@ -180,7 +180,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   `python3 tools/mirrors/mirror_hw_proto.py serve` — TCP :50002 stands in
   for the serial wire (commands in, nothing back), UDP streams out. P1b:
   the simulator speaks ENGINE by default (a rate/1000 Hz sine, fw
-  `-p1c`); `--p0` restores the legacy pattern source.
+  `-p1d`); `--p0` restores the legacy pattern source.
 - **The analog eye (P1b, R247)** — until the C# scope window is wired,
   this is how the analog chain gets SEEN:
   ```
@@ -265,6 +265,32 @@ the session's first ~100 ms used to arrive before the tool adopted the
 sid and went uncounted (produced 225,620 vs 205,347 counted, dropped=0 —
 the device was honest); now the window opens at the START command and
 **received == produced** (loopback-verified: 227,181 == 227,181).
+
+### P1d (R247c): the rail test PASSED on hardware — and the tool now asks by itself
+
+The `-p1c` board round: **PA3 → GND reads 0.000 V (min −32768 exact),
+PA3 → 3V3 reads 3.16–3.20 V (max +30719)** — the ADC input chain, the
+channel mapping and the volts conversion are PROVEN on real silicon
+(the ~3.2 V reading is his rail being ~3.2 V; the tool assumes VREF
+3.30, `--vref` recalibrates). The DAC pins, however, still read dead
+(~0.21 V on PA4-wired AND PA5-wired captures) — and the round could
+not tell WHICH of the three suspects it was: a stale flash (was
+`-p1c` even on the chip?), a missing `ENF_DAC_TestTones()` call in
+main.c, or a genuine DAC register problem. A boot-time DBG line
+can't answer that — the terminal opens after boot (the bench needs
+the port closed).
+
+So `-p1d` makes the diagnosis self-service: (1) the port prints the
+DAC state **once per second from the poll path** (`DBG dac: fw=…
+CR=… SR=… DOR1=… DOR2=… S2=… S3=… TIM7…`, R244g debug text — "NOT
+STARTED" with the exact missing-call hint when `ENF_DAC_TestTones()`
+was never called); (2) `capture` sends a **PING first** and prints
+the fw string in band (a stale flash is now visible in every report);
+(3) `capture` **echoes the device's DBG lines** from serial RX into
+its report. One capture run answers all three questions by itself.
+(Side note from the round: PA5's periodic ~1 V spikes at ~1.8 Hz on a
+floating input = antenna pick-up, most plausibly the ~100 ms STATS/ETH
+transmit cadence — a driven pin will not show it.)
 
 ## The P0 pattern source
 

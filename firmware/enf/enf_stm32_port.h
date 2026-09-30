@@ -46,7 +46,11 @@ int ENF_STM32_PhyReset(void);
  * success it prints a one-line boot self-report ("DBG dac: CR=... SR=...
  * DOR1=... DOR2=... S2=... S3=... TIM7...") — read it with the terminal
  * open: DOR1/DOR2 are the LIVE outputs, the S2/S3 cursors must have
- * stepped off 400/200. Call once from main.c USER CODE 2, after
+ * stepped off 400/200. From -p1d the state is ALSO printed once per
+ * second from the poll path (the boot line is missed whenever the
+ * terminal opens after boot), and the capture tool echoes these lines
+ * into its report — every capture run then answers by itself which
+ * build is on the chip and what the DAC is doing. Call once from main.c USER CODE 2, after
  * ENF_STM32_Init(). ENF_DAC_TestTones_Stop() turns them off (e.g. to test
  * the finger-on-PA3 mains hum instead). */
 int  ENF_DAC_TestTones(void);

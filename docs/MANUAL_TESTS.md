@@ -13,7 +13,20 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R247b/P1c (THE FIRST BOARD ROUND READ BACK — the engine is PERFECT, the DAC never ran: diagnose in one boot) — the bench style
+## Current card — R247c/P1d (THE RAIL TEST PASSED — now one capture answers everything by itself) — the bench style
+
+The `-p1c` round verdict: **PA3 → GND reads 0.000 V (min −32768), PA3 → 3V3 reads 3.16–3.20 V (max +30719)** — the ADC chain is PROVEN on real silicon (your ~3.2 V reading is your rail; the tool assumes VREF 3.30). The DAC pins still read dead — and the round could not tell which of the three suspects: stale flash / missing `ENF_DAC_TestTones()` call / a register problem. `-p1d` makes the tool ask BY ITSELF: it PINGs first (the fw string prints in the report) and echoes the device's once-per-second `DBG dac:` lines. One run, all three answers.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | `git pull` → replace the WHOLE `firmware/enf/` folder (this round: `enf_stm32_port.c`, `enf_stm32_port.h`, `tools/mirrors/mirror_hw_proto.py`) → in main.c change ONLY the version string → `ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1d");` → check the `ENF_DAC_TestTones();` line is still right after it → build + flash | 0 errors; the two USER CODE 2 lines exactly as in firmware/enf/README.md |
+| 2 | Wire **PA4 → PA3** → `python tools\mirrors\mirror_hw_proto.py capture --com COM5 --baud 1000000 --rate 200000 --seconds 1` → paste the WHOLE report | `fw: enf-hw 0.1.0-p1d` (if it says anything else — that was the whole story). A `device> DBG dac:` line appears with `CR=101b101b`, `DOR1`/`DOR2` nonzero, `S2`/`S3` NOT 400/200. **freq ~50 Hz**, Vpp ~2.8 V, a clean sine in the zoom |
+| 3 | Move the wire: **PA5 → PA3** → capture again | **freq ~100 Hz**, same amplitude — the pair distinguished by frequency |
+| 4 | (optional) finger on the PA3 wire → capture | the 50 Hz mains hum, big and noisy |
+
+Reading the report if row 2 is still dead (the report tells us which): `fw` not -p1d → stale flash (row 1 again); `DBG dac: … NOT STARTED` → the `ENF_DAC_TestTones();` line is missing from main.c; `DBG dac: REFUSED …` → copy the line here (a real ownership conflict); `CR/SR/DOR` wrong with `fw` right → copy the line here (the register attack, with exact numbers). No `device>` line at all → your printf goes somewhere other than UART1 TX — tell me where printf_redirect points.
+
+## Previous card — R247b/P1c (THE FIRST BOARD ROUND READ BACK) — PARTIAL: the rail test (row 3) PASSED on hardware (GND 0.000 V / 3V3 3.16–3.20 V — the ADC chain proven), the DAC rows (4-5) still dead and the round carried no fw/DBG data (the tool never asked); diagnosis continues in R247c/P1c…P1d above
 
 The `-p1b` board round verdict: **the engine is transport-perfect on real
 silicon** (three captures: 199,926–199,971 S/s measured at 200 kS/s, dseq

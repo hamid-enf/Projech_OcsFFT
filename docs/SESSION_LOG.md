@@ -3765,6 +3765,23 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.400 — 2026-09-30 — "the rail test PASSED on hardware; the tool learned to ask by itself (P1d)"
+
+**ENF's `-p1c` round: the ADC chain is PROVEN on real silicon.** PA3 → GND reads **0.000 V (min −32768, exact)**; PA3 → 3V3 reads **3.16–3.20 V (max +30719 = 96.9% FS)** — his rail is simply ~3.2 V (the tool assumes VREF 3.30; `--vref` recalibrates). Channel mapping, offset-binary→signed border, volts conversion: all correct on the board. The engine numbers stayed perfect (received == produced every run — the head fix works; ~200.0 kS/s; 0 gaps).
+
+**The DAC pins still read dead** (~0.21 V on the PA4-wired AND PA5-wired captures — and PA5 showed periodic ~1 V spikes at ~1.8 Hz with envelope bursts ≈ the 100 ms STATS cadence: a floating pin acting as an antenna for the ETH transmit bursts, most plausibly). And the round could NOT distinguish the three suspects: (a) a stale flash — was `-p1c` even on the chip? (b) the `ENF_DAC_TestTones()` line missing from his main.c, (c) a genuine DAC register problem. A boot-time DBG line can't answer that: the terminal opens after boot, every time (the bench needs the port closed).
+
+**P1d (R247c) — the tool asks by itself:** (1) the port prints the DAC state ONCE PER SECOND from the poll path (`DBG dac: fw=… CR=… SR=… DOR1=… DOR2=… S2=… S3=… TIM7.CR1=… TIM7.CNT=…`; "NOT STARTED" + the exact missing-call hint when the tones were never started; R244g debug text, deleted with the scaffolding); (2) `capture` PINGs first and prints the fw string IN BAND with a stale-build advisory; (3) `capture` echoes the device's DBG lines from serial RX into its report. One capture run now answers: which build, was the call made, what the registers do. Loopback-verified end to end (the PING + advisory path fired live against the twin before the serve fw was bumped — the diagnostic proving itself on its own tooling).
+
+**Process:** the sandbox reset struck between turns (fresh clone at the base commit) — the proven fetch+reset recipe restored `782b997` in one step. Labels: `-p1c` consumed (flashed, ran, the rail test passed), the flash label is **`-p1d`**.
+
+**Verification:** twin **134/134** · goldens in sync · host C **105/105** · port stubs **68/68** · serve→capture loopback green (fw line + report).
+
+**Next session should**
+1. ENF — the `-p1d` card (3 rows: reflash → capture PA4→PA3 → capture PA5→PA3; the report self-carries the diagnosis). Decision tree in the card: fw ≠ -p1d → stale flash; NOT STARTED → the main.c line; REFUSED → paste it; CR/SR/DOR wrong with fw right → the register attack with his numbers; no `device>` line at all → his printf does not reach UART1 TX (ask where printf_redirect points).
+2. After the tones go green: the 12-step bench ×3 formality + the 1 MHz acceptance run, then the P1 UI step (C# scope window).
+3. Owed: MANUAL_TESTS rows 171-187. P2 parking lot unchanged (+ the 3.2 V rail calibration question for honest volts).
+
 ## Session 3.399 — 2026-09-30 — "the first board round read back: the engine is PERFECT, the DAC never ran — the cold-register guard"
 
 **ENF's `-p1b` captures (3 runs, one boot): the P1 engine is transport-perfect on real silicon** — 199,926–199,971 S/s MEASURED at a configured 200 kS/s (1.000×), dseq gaps 0, dropped 0, produced = sent every time; three clean sessions on ONE boot = **the R245a proof on hardware**. But every analog reading sat at a dead ~0.21 V **regardless of what was wired to PA3** (DAC1 / DAC2 / open — means within 160 counts of each other, "freq" 3.9k/4.7k/28k = noise crossings): the ADC never saw the DAC — **the tones never ran**.

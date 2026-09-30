@@ -1920,7 +1920,7 @@ def serve(dest_ip, dest_port, serial_port_tcp, p0=False):
     # the port's EngineSource models. --p0 restores the legacy pattern.
     dev = Device(send=send_udp, now_us=now_us,
                  engine=None if p0 else EngineSource(),
-                 fw=FW_VERSION if p0 else "enf-hw 0.1.0-p1c")
+                 fw=FW_VERSION if p0 else "enf-hw 0.1.0-p1d")
 
     def poller():
         while True:
@@ -2037,7 +2037,7 @@ def benchsim(duration_s=2, rate=200000):
         cls = PoisonedStartDevice if poison else Device
         dev = cls(send=lambda d: udp_tx.sendto(d, ("127.0.0.1", port)),
                   now_us=lambda: int((time.time() - t0) * 1e6 * clock_mult),
-                  fw="enf-hw 0.1.0-p1c",   # the flashed build (R247b)
+                  fw="enf-hw 0.1.0-p1d",   # the flashed build (R247c)
                   engine=None if poison else EngineSource())
         stop_flag = threading.Event()
 
@@ -2252,12 +2252,13 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
               "divisor + cache-epoch fixes are NOT on this chip — the bench"
               " cannot validate them. Rebuild + re-flash per"
               " firmware/enf/README.md, and bump the version string.")
-    elif ok and b"-p1c" not in r[3][4:]:
-        print("    !! fw %s is not the -p1c build (the engine + the DAC test"
-              " tones + the cold-register guard fix + the boot DBG line,"
-              " R247b). -p1b = the first board round (the tones could be"
-              " refused at boot); re-copy firmware/enf/, bump the version,"
-              " re-flash." % r[3][4:].decode(errors="replace"))
+    elif ok and b"-p1d" not in r[3][4:]:
+        print("    !! fw %s is not the -p1d build (the engine + the DAC test"
+              " tones + the cold-register guard fix + the once-per-second"
+              " DAC diag, R247c). -p1b/-p1c = earlier board rounds (the"
+              " tones could be refused / the state invisible); re-copy"
+              " firmware/enf/, bump the version, re-flash."
+              % r[3][4:].decode(errors="replace"))
 
     if not ok:
         print("\nBENCH ABORT: the device's UDP answers are not arriving. Check in order:")
@@ -2677,6 +2678,26 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
                 elif ch <= 0xFB and s == sid and fmt == FMT_I16 and n % 2 == 0:
                     values.extend(struct.unpack("<%dh" % (n // 2), payload))
 
+    def serial_dbg():
+        """P1d (R247c): the device prints its DAC state once per second on
+        serial TX (debug TEXT, R244g - never protocol bytes). Echo every
+        DBG line into the report so each capture run answers BY ITSELF:
+        which build, was ENF_DAC_TestTones() called, what the registers
+        do. The simulator (serve) never transmits on serial - silence
+        from it is normal."""
+        n = getattr(ser, "in_waiting", 0)
+        if not n:
+            return
+        try:
+            data = ser.read(n)
+        except Exception:
+            return
+        for line in bytes(data).decode(errors="replace").splitlines():
+            line = line.strip()
+            if "DBG" in line:
+                print("  device> " + line)
+
+
     def send_cmd(cmd, seq, payload=b""):
         f = ctl_frame(cmd, seq, payload)
         if monitor:
@@ -2703,7 +2724,26 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
                   resend=CMD_STOP)
     time.sleep(0.3)
     drain(0.3)
+    serial_dbg()
     values.clear()
+
+    # PING first (P1d, R247c): the fw string answers "which build is on the
+    # chip" IN BAND — the -p1b/-p1c rounds could not tell a dead DAC from a
+    # stale flash, and nobody should have to guess that again.
+    send_cmd(CMD_PING, base & 0xFF)
+    r = wait_response(CMD_PING | 0x80, base & 0xFF, tries=2,
+                      resend=CMD_PING)
+    if r is not None and r[2] == ST_OK:
+        fw = r[3][4:].decode(errors="replace")
+        print("  fw: %s, uptime %d ms" % (fw,
+                                          int.from_bytes(r[3][:4], "little")))
+        if "-p1d" not in fw:
+            print("  !! NOT the -p1d build - if the analog reads dead, a"
+                  " stale flash may be the whole story (re-copy"
+                  " firmware/enf/, bump the version, re-flash)")
+    else:
+        print("  !! no PING answer - the bench's link checklist applies"
+              " (link LEDs, 192.168.137.1/24, firewall UDP %d)" % listen_port)
 
     cfg = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
            tlv(TAG_RATE, struct.pack("<I", rate)) + tlv(TAG_MODE, b"\x00") +
@@ -2742,12 +2782,14 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
     t0 = time.time()
     while time.time() - t0 < seconds:
         drain(0.05)
+        serial_dbg()
 
     send_cmd(CMD_STOP, (base + 3) & 0xFF)
     r = wait_response(CMD_STOP | 0x80, (base + 3) & 0xFF, tries=5, delay=0.3,
                       resend=CMD_STOP)
     time.sleep(0.2)
     drain(0.2)
+    serial_dbg()
     finals = None
     if r is not None and r[2] == ST_OK:
         finals = struct.unpack("<III", r[3][:12])

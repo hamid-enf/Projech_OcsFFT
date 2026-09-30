@@ -498,7 +498,11 @@ These rulings are now THE contract (byte-pinned in
     guards read the registers only AFTER the bus clocks are enabled (a
     read on an unclocked peripheral is undefined and can read as "owned"
     — the first `-p1b` board round: the tones never started and every
-    capture read a dead ~0.2 V pin). `ENF_DAC_TestTones_Stop()` frees
+    capture read a dead ~0.2 V pin). From `-p1d` the state is printed
+    once per SECOND from the poll path (a boot print is missed whenever
+    the terminal opens after boot) and `capture` PINGs first (the fw
+    string, in band) and echoes the DBG lines — one capture run answers
+    by itself: which build, was the call made, what the registers do. `ENF_DAC_TestTones_Stop()` frees
     PA4/PA5 back. The analog
     loopback is one wire: PA4 → PA3, then `capture` must read
     ~50 Hz. The protocol DAC (R211: 2 DAC + 16 PWM/latch) replaces

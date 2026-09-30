@@ -45,6 +45,14 @@ ENF_Device ENF_DeviceInstance;
 
 /* ---- UART RX: circular DMA, polled -------------------------------------- */
 
+/* forward declarations: the poll-path DAC diag (defined further down in
+ * the P1d section) needs the µs clock and its own throttle state, both
+ * defined AFTER this function — a few lines keep the file's section
+ * order intact. */
+static uint64_t port_now_us(void *ctx);
+static void dac_diag_line(void);
+static uint64_t dac_diag_last_us;
+
 /* The ring lives in ordinary .bss (AXI SRAM, 0x24000000) — CACHEABLE with
  * the D-cache on. The DMA writes new bytes straight to memory; without an
  * invalidate the CPU keeps reading its STALE cache lines (all zeros) and
@@ -67,7 +75,14 @@ static uint8_t  uart_started;
 static uint16_t port_uart_rx(void *ctx, uint8_t *out, uint16_t cap)
 {
     uint16_t wr, ndtr, n = 0;
+    uint64_t now;
     (void)ctx;
+    /* the once-per-second DAC diag (P1d, R247c — see dac_diag_line) */
+    now = port_now_us(NULL);
+    if (now - dac_diag_last_us >= 1000000u) {
+        dac_diag_last_us = now;
+        dac_diag_line();
+    }
     if (!uart_started) {
         if (HAL_UART_Receive_DMA(&huart1, uart_rx_buf, UART_RX_BUF) != HAL_OK) {
             return 0;
@@ -750,6 +765,38 @@ void ENF_DAC_TestTones_Stop(void)
     (void)HAL_DMA_Abort(&hdma_dac1c1);
     (void)HAL_DMA_Abort(&hdma_dac1c2);
     dac_tones_on = 0;
+}
+
+/* ---- P1d (R247c): the once-per-second DAC diag ---------------------------
+ *
+ * The -p1b/-p1c board rounds taught us two visibility lessons: a REFUSED
+ * start can be silent, and a BOOT-time print is missed whenever the
+ * terminal opens after boot (it always does — the bench needs the port
+ * closed). So the port prints the DAC state once per second from the
+ * poll path. This is debug TEXT (R244g — the bring-up engineer's
+ * prerogative; never protocol bytes), and the capture tool ECHOES these
+ * lines into its report, so every capture run answers all by itself:
+ * which build is on the chip, whether ENF_DAC_TestTones() was ever
+ * called, and what the live DAC/TIM7 registers are doing. Deleted with
+ * the scaffolding when the R211 protocol DAC lands. */
+static uint64_t dac_diag_last_us;
+
+static void dac_diag_line(void)
+{
+    if (dac_tones_on) {
+        printf("DBG dac: fw=%s CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu"
+               " S2=%lu S3=%lu TIM7.CR1=%08lx TIM7.CNT=%lu\n",
+               ENF_DeviceInstance.fw_version,
+               (unsigned long)DAC1->CR, (unsigned long)DAC1->SR,
+               (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2,
+               (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c1),
+               (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c2),
+               (unsigned long)TIM7->CR1, (unsigned long)TIM7->CNT);
+    } else {
+        printf("DBG dac: fw=%s NOT STARTED - ENF_DAC_TestTones() was never"
+               " called (main.c USER CODE 2, right after ENF_Init)\n",
+               ENF_DeviceInstance.fw_version);
+    }
 }
 
 /* ---- the port ------------------------------------------------------------ */
