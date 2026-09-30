@@ -3765,6 +3765,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.406 — 2026-09-30 — "2627/0 + 2630/0 — phase 2 CLOSED; phase 3 lands the same evening: the board inside the scope"
+
+**Phase 2 CLOSED GREEN on ENF's machine:** console **2627/0**, app **2630/0** (the "Transport/ENF device (R248)" section 20/20 — the fix round `676a832` built and ran clean first try). The console/app delta settled at 3.
+
+**R248 phase 3 — the live scope wiring (the last step to the picture):**
+
+- **The channel entry:** every channel's Waveform combo gains **"ENF board (live)"** (index 10, after PAL). The channel is served by the REAL board through the official device border — the same seam R115 built for the local simulation, a live backend instead of a simulated one. The freq/amplitude/offset/duty/noise fields do not apply (the board measures what it sees, like the serial tap); the rate comes from the Rate selector (the ladder's 1 MS/s fits the caps' 1..1.6 MHz — other rates get the exact range refusal, device truth first).
+- **The wiring (`TryBuildSources`):** `EnfDevice.CreateSerialUdp(port, baud, udpPort, vref)` → Open (blind STOP → PING → GET_INFO) → the REAL capabilities → `AcquisitionPolicy.Check` (the same seam as every live source — the licensing decision: ENF rides **DeviceStreaming**, not EthernetTransport; `EnfDevice` itself never reads a license) → Configure (echo verified) → Start → a `DeviceStreamSource` tap feeds the trace in FirstSampleIndex order. Guardrails: ONE ENF channel per run (one board, one channel — a second is a wiring mistake, named in the error), no mixing with 'Device stream' (one device backend per run), a failed path disposes honestly (the closing law blind-stops on the way out), every refusal lands in ConfigHint with the exact reason.
+- **Config-first link parameters:** `EnfBoardSettings` in the AppConfig tree — `enf_board.port` (COM5) / `baud_rate` (1000000) / `udp_listen_port` (50000) / `vref_volts` (3.3), defaults = the proven bench wiring, every value repairs instead of rejecting (blank port → default, bad baud → default, port clamped 1..65535, Vref outside 0.5..6.0 → default). Schema stays v1 — a missing section is defaults, the repairing law.
+- **The honesty account grows:** `StopRunDevice` now reads the board's own wire accounting between Stop and Dispose — finals produced/sent/dropped logged EVERY run (the bench habit), dseq gaps + garbage datagrams folded into the account line when non-zero.
+- **Three new checks** in the ConfigStore battery: defaults / round-trip / hostile-repair of the `enf_board` section (Python-simulated first: all three PASS; the policy path simulated too — dev@1 MS/s allows, 2.5 MS/s gets the device-truth range refusal, free gets the 100 kHz upsell).
+
+**Battery:** static_checks **97/97** (incl. checks 96/97 from the fix round) · struct_scan 283 files balanced · twin 134/134 · host C 105/105 · stubs 71/71.
+
+**Next session should**
+1. ENF — the R248-3 card: pull → rebuild → `tests\run-tests.bat` (expect **2630/0** console, 2633 app), then the LIVE acceptance: terminal closed, PA4→PA3 jumpered, CH1 = "ENF board (live)", 1 MS/s, Run → the ~50 Hz tone, Vpp ≈ 2.8 V, live in the app. Row 2 green = **R248 CLOSED**.
+2. Owed: MANUAL_TESTS rows 171-187 (the back catalogue).
+3. After R248: the P2/P3 backlog (records/replay via EOS+SDRAM, triggering) — scope with ENF.
+
 ## Session 3.405 — 2026-09-30 — "the build caught phase 2 — sibling privates + a two-level map misread; and the net that makes sure it never ships again"
 
 **ENF's machine reported the build break (the only compiler we have):** CS0103 ×10 (`U32`/`Concat` in EnfDeviceSelfTest.cs) + CS1503 ×3 (EnfDevice.cs) + the CS0006 cascade. Every one real, every one mine — and the desk-checks could not have seen them: the sandbox has no C# compiler, and the mechanical brace/paren scan passes both bugs.

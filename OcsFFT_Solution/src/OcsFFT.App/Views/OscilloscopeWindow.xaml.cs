@@ -2632,6 +2632,10 @@ namespace Enf.OcsFFT.App.Views
             var deviceChannels = new List<DeviceChannel>();
             var deviceSources = new Dictionary<string, ISampleSource>();
             var deviceChannelIds = new string[_sources.Length];
+            // R248 (phase 3): the channel served by the REAL ENF board
+            // (shape 10). One board, one channel — captured here, wired
+            // after the loop (the board needs the whole-run view).
+            int enfChannel = -1;
 
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -2724,6 +2728,26 @@ namespace Enf.OcsFFT.App.Views
                         fs, new[] { new Tone(freq, amp, 0, WaveShape.Sine, duty) }, noise, off, 0x454E46 + ch);
                     deviceChannelIds[ch] = deviceId;
                 }
+                else if (shape == 10)
+                {
+                    // R248 (phase 3): this channel is served by the REAL
+                    // ENF board (STM32H743, ADC1/PA3) through the official
+                    // device border — serial commands out, the UDP stream
+                    // back, volts frames in FirstSampleIndex order. The
+                    // freq/amplitude/offset/duty/noise fields do NOT apply
+                    // (the board measures what it sees, like the serial
+                    // tap); the sample rate comes from the Rate selector.
+                    // The board has ONE channel, so a second ENF channel
+                    // is a wiring mistake, not a feature.
+                    if (enfChannel >= 0)
+                    {
+                        error = "The ENF board acquires one channel: enable it on "
+                            + ChannelCatalog.AnalogInputName(enfChannel)
+                            + " or " + name + ", not both.";
+                        return false;
+                    }
+                    enfChannel = ch;
+                }
                 else
                 {
                     // DC level from the offset field.
@@ -2735,6 +2759,13 @@ namespace Enf.OcsFFT.App.Views
             if (_enabledCount == 0)
             {
                 error = "Enable at least one channel.";
+                return false;
+            }
+
+            if (deviceChannels.Count > 0 && enfChannel >= 0)
+            {
+                error = "A run serves one device backend: 'Device stream' (local "
+                    + "simulation) and 'ENF board (live)' cannot mix.";
                 return false;
             }
 
@@ -2788,6 +2819,93 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
+            if (enfChannel >= 0)
+            {
+                // R248 (phase 3): the REAL board on the same official
+                // device border the simulation rides — EnfDevice over the
+                // two planes (serial commands out, UDP everything back),
+                // the REAL capabilities from GET_INFO, the SAME policy
+                // seam (AcquisitionPolicy) as every live source, the
+                // live-stream tap feeding the trace. The link parameters
+                // come from the config file (config-first: enf_board.port
+                // / baud_rate / udp_listen_port / vref_volts).
+                var app = (App)Application.Current;
+                EnfBoardSettings link = app != null && app.Config != null
+                    ? app.Config.EnfBoard
+                    : new EnfBoardSettings();
+                if (string.IsNullOrWhiteSpace(link.Port))
+                {
+                    error = "ENF board: no COM port configured (settings: enf_board.port).";
+                    return false;
+                }
+                Enf.OcsFFT.Transport.EnfDevice board = null;
+                try
+                {
+                    board = Enf.OcsFFT.Transport.EnfDevice.CreateSerialUdp(
+                        link.Port, link.BaudRate, link.UdpListenPort, link.VrefVolts);
+                    board.Error += delegate(object sender, DeviceErrorEventArgs ev)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            ConfigHint.Text = "ENF board error: " + ev.Message;
+                        }));
+                    };
+                    // The bench's opening law, in the app: a leftover
+                    // session is idled first (blind STOP), then PING ->
+                    // GET_INFO. A silent board throws here — no hang.
+                    board.Open();
+                    DeviceCapabilities caps = board.Capabilities;
+                    if (caps == null || caps.Channels.Count == 0)
+                    {
+                        error = "ENF board: the board reported no channels.";
+                    }
+                    else
+                    {
+                        var request = new AcquisitionRequest { SampleRateHz = fs };
+                        foreach (DeviceChannel channel in caps.Channels)
+                        {
+                            request.Channels.Add(
+                                new ChannelRequest { ChannelId = channel.Id });
+                        }
+                        // The same acquisition-policy seam as the local
+                        // simulation (R115) — a refusal names the exact
+                        // limit and the feature that lifts it.
+                        PolicyDecision decision = AcquisitionPolicy.Check(
+                            LicenseManager.CurrentEdition, caps, request);
+                        if (!decision.Allowed)
+                        {
+                            error = "ENF board: " + decision.Reason;
+                        }
+                        else
+                        {
+                            board.Configure(request);
+                            board.Start();
+                            _runDevice = board;
+                            var tap = new DeviceStreamSource(board,
+                                caps.Channels[0].Id, fs,
+                                DeviceStreamSource.DefaultCapacity);
+                            _runDeviceTaps.Add(tap);
+                            _sources[enfChannel] = tap;
+                            board = null;   // ownership passed to the run
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    error = "ENF board: " + ex.Message;
+                }
+                finally
+                {
+                    if (board != null)
+                    {
+                        // not handed to the run — release honestly (the
+                        // closing law blind-stops on the way out)
+                        try { board.Dispose(); } catch (Exception) { }
+                    }
+                }
+                if (error != null) return false;
+            }
+
             _activeSampleRate = fs;
             return true;
         }
@@ -2812,12 +2930,43 @@ namespace Enf.OcsFFT.App.Views
             }
             _runDeviceTaps.Clear();
             try { device.Stop(); } catch (Exception) { }
+            // R248 (phase 3): the ENF board's own wire accounting — the
+            // finals (produced/sent/dropped) arrive in the STOP response,
+            // so they are read AFTER Stop and BEFORE Close/Dispose.
+            // Logged every run (the bench habit); folded into the account
+            // line only when something was lost.
+            int enfWireGaps = 0, enfGarbage = 0;
+            Enf.OcsFFT.Transport.EnfDevice enfBoard =
+                device as Enf.OcsFFT.Transport.EnfDevice;
+            if (enfBoard != null)
+            {
+                enfWireGaps = enfBoard.DseqGaps;
+                enfGarbage = enfBoard.GarbageDatagrams;
+                Log.Info("ENF board finals — produced "
+                    + enfBoard.LastFinals.Produced.ToString(CultureInfo.InvariantCulture)
+                    + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
+                    + ", dropped " + enfBoard.LastFinals.Dropped.ToString(CultureInfo.InvariantCulture)
+                    + " (finals " + (enfBoard.LastFinals.Valid ? "valid" : "not reported")
+                    + "); wire: " + enfWireGaps.ToString(CultureInfo.InvariantCulture)
+                    + " dseq gap(s), " + enfGarbage.ToString(CultureInfo.InvariantCulture)
+                    + " garbage datagram(s), "
+                    + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
+                    + " sample(s) emitted");
+            }
             try { device.Close(); } catch (Exception) { }
             device.Dispose();
-            if (gaps == 0 && dropped == 0 && duplicates == 0) return "";
+            if (gaps == 0 && dropped == 0 && duplicates == 0
+                && enfWireGaps == 0 && enfGarbage == 0) return "";
             string account = "Device stream accounting — " + gaps + " gap(s) / " + gapSamples
                 + " sample(s) lost, " + dropped + " overflow-dropped, " + duplicates
-                + " duplicate frame(s) skipped.";
+                + " duplicate frame(s) skipped"
+                + ((enfWireGaps > 0 || enfGarbage > 0)
+                    ? "; ENF wire: " + enfWireGaps.ToString(CultureInfo.InvariantCulture)
+                        + " dseq gap(s), "
+                        + enfGarbage.ToString(CultureInfo.InvariantCulture)
+                        + " garbage datagram(s)"
+                    : "")
+                + ".";
             Log.Info(account);
             return account;
         }

@@ -465,6 +465,44 @@ namespace Enf.OcsFFT.Core
                 SelfTest.CheckEqual(DisplayMode.Ascii, repaired.Terminal.DisplayMode, "bad display mode falls back");
                 SelfTest.Check(repaired.Appearance.CommandButtonColumns <= 8, "columns clamped");
                 SelfTest.Check(repaired.Profiles.Count >= 1, "profiles defaulted when missing");
+
+                // R248 (phase 3): the ENF board link section — defaults,
+                // round-trip, repair (the same laws as every section).
+                var enfMissing = AppConfig.FromDict(
+                    new Dictionary<string, object>());
+                SelfTest.Check(enfMissing.EnfBoard.Port == "COM5"
+                    && enfMissing.EnfBoard.BaudRate == 1000000
+                    && enfMissing.EnfBoard.UdpListenPort == 50000
+                    && Math.Abs(enfMissing.EnfBoard.VrefVolts - 3.3) < 1e-9,
+                    "enf_board: missing section yields the bench defaults (COM5, 1 Mbaud, UDP 50000, Vref 3.3)");
+                var enfRound = new Dictionary<string, object>
+                {
+                    { "enf_board", new Dictionary<string, object>
+                        {
+                            { "port", "COM7" }, { "baud_rate", 2000000 },
+                            { "udp_listen_port", 4999 }, { "vref_volts", 2.5 }
+                        } }
+                };
+                var enfLoaded = AppConfig.FromDict(enfRound);
+                SelfTest.Check(enfLoaded.EnfBoard.Port == "COM7"
+                    && enfLoaded.EnfBoard.BaudRate == 2000000
+                    && enfLoaded.EnfBoard.UdpListenPort == 4999
+                    && Math.Abs(enfLoaded.EnfBoard.VrefVolts - 2.5) < 1e-9,
+                    "enf_board: values survive a round-trip");
+                var enfHostile = new Dictionary<string, object>
+                {
+                    { "enf_board", new Dictionary<string, object>
+                        {
+                            { "port", "  " }, { "baud_rate", "not-a-number" },
+                            { "udp_listen_port", 99999 }, { "vref_volts", -1 }
+                        } }
+                };
+                var enfRepaired = AppConfig.FromDict(enfHostile);
+                SelfTest.Check(enfRepaired.EnfBoard.Port == "COM5"
+                    && enfRepaired.EnfBoard.BaudRate == 1000000
+                    && enfRepaired.EnfBoard.UdpListenPort == 65535
+                    && Math.Abs(enfRepaired.EnfBoard.VrefVolts - 3.3) < 1e-9,
+                    "enf_board: hostile values repaired (blank port and bad baud -> defaults, port clamped to 65535, Vref back in band)");
             }
             finally
             {

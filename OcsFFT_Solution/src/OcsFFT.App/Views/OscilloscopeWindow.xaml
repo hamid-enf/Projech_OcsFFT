@@ -349,6 +349,7 @@
                                 <ComboBoxItem Content="Serial tap (hex)" />
                                 <ComboBoxItem Content="Device stream" />
                                 <ComboBoxItem Content="PAL video (demo)" />
+                                <ComboBoxItem Content="ENF board (live)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -441,6 +442,7 @@
                                 <ComboBoxItem Content="Serial tap (hex)" />
                                 <ComboBoxItem Content="Device stream" />
                                 <ComboBoxItem Content="PAL video (demo)" />
+                                <ComboBoxItem Content="ENF board (live)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -533,6 +535,7 @@
                                 <ComboBoxItem Content="Serial tap (hex)" />
                                 <ComboBoxItem Content="Device stream" />
                                 <ComboBoxItem Content="PAL video (demo)" />
+                                <ComboBoxItem Content="ENF board (live)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">
@@ -625,6 +628,7 @@
                                 <ComboBoxItem Content="Serial tap (hex)" />
                                 <ComboBoxItem Content="Device stream" />
                                 <ComboBoxItem Content="PAL video (demo)" />
+                                <ComboBoxItem Content="ENF board (live)" />
                             </ComboBox>
                         </Grid>
                         <Grid Margin="0,4,0,0">

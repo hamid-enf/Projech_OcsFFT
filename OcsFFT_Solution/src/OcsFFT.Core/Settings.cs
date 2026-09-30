@@ -299,6 +299,55 @@ namespace Enf.OcsFFT.Core
         }
     }
 
+    /// <summary>R248 (phase 3): the ENF acquisition board's link
+    /// parameters — the two planes of HW_PROTOCOLS: `Port`/`BaudRate` =
+    /// the serial COMMAND plane (PC -> device), `UdpListenPort` = the UDP
+    /// STREAM plane (device -> PC, everything back). Config-first: the
+    /// JSON file is the editor (a picker dialog can grow later), and
+    /// every value repairs instead of rejecting — the same law as every
+    /// other section. Defaults = the proven bench wiring.</summary>
+    public sealed class EnfBoardSettings
+    {
+        public string Port = "COM5";
+        public int BaudRate = 1000000;
+        public int UdpListenPort = 50000;
+        /// <summary>The board's VREF+/VDDA rail (the volts law's scale).</summary>
+        public double VrefVolts = 3.3;
+
+        public EnfBoardSettings Clone()
+        {
+            return (EnfBoardSettings)MemberwiseClone();
+        }
+
+        public Dictionary<string, object> ToDict()
+        {
+            return new Dictionary<string, object>
+            {
+                { "port", Port ?? "" },
+                { "baud_rate", BaudRate },
+                { "udp_listen_port", UdpListenPort },
+                { "vref_volts", VrefVolts }
+            };
+        }
+
+        public static EnfBoardSettings FromDict(object raw)
+        {
+            var e = new EnfBoardSettings();
+            var dict = raw as IDictionary<string, object>;
+            if (dict == null) return e;
+            string port = Dicts.AsString(dict, "port", e.Port).Trim();
+            if (port.Length > 0) e.Port = port;   // an empty port is a typo — keep the default
+            e.BaudRate = SettingsClamp.Clamp(
+                Dicts.AsInt(dict, "baud_rate", e.BaudRate), 9600, 4000000);
+            e.UdpListenPort = SettingsClamp.Clamp(
+                Dicts.AsInt(dict, "udp_listen_port", e.UdpListenPort), 1, 65535);
+            double vref = Dicts.AsDouble(dict, "vref_volts", e.VrefVolts);
+            if (!(vref > 0.5) || vref > 6.0) vref = e.VrefVolts;   // outside the plausible rail band
+            e.VrefVolts = vref;
+            return e;
+        }
+    }
+
     /// <summary>The whole persisted application state.</summary>
     public sealed class AppConfig
     {
@@ -310,6 +359,7 @@ namespace Enf.OcsFFT.Core
         public CommandSettings Commands = new CommandSettings();
         public PerformanceSettings Performance = new PerformanceSettings();
         public LicenseSettings License = new LicenseSettings();
+        public EnfBoardSettings EnfBoard = new EnfBoardSettings();
         public List<Profile> Profiles = new List<Profile>();
         public string ActiveProfileId = "";
 
@@ -335,6 +385,7 @@ namespace Enf.OcsFFT.Core
                 { "commands", Commands.ToDict() },
                 { "performance", Performance.ToDict() },
                 { "license", License.ToDict() },
+                { "enf_board", EnfBoard.ToDict() },
                 { "profiles", profiles },
                 { "active_profile_id", ActiveProfileId ?? "" }
             };
@@ -352,6 +403,7 @@ namespace Enf.OcsFFT.Core
             config.Commands = CommandSettings.FromDict(Dicts.Get(dict, "commands"));
             config.Performance = PerformanceSettings.FromDict(Dicts.Get(dict, "performance"));
             config.License = LicenseSettings.FromDict(Dicts.Get(dict, "license"));
+            config.EnfBoard = EnfBoardSettings.FromDict(Dicts.Get(dict, "enf_board"));
 
             var profiles = new List<Profile>();
             object rawProfiles = Dicts.Get(dict, "profiles");

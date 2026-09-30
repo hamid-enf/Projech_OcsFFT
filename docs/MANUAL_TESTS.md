@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Manual Test Protocol
+# ENF OcsFFT — Manual Test Protocol
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -13,16 +13,22 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R248-2 (PHASE 2: the ENF device backend — 20 checks against the fake board) — the bench style
+## Current card — R248-3 (PHASE 3: the live scope wiring — the 50 Hz tone in the app)
 
-Phase 1 landed green on ENF's machine (console 2609/0 — the ENF protocol section 19/19, licensing clean). Phase 2 is in the repo: `EnfDevice.cs` — the board as an `IAcquisitionDevice`: the serial command plane (blind STOP at Open, PING/GET_INFO/SET/START/STOP with cache-safe retries), the UDP stream plane (an injectable datagram source; production = `UdpDatagramSource` on :50000 with the bench's 4 MB buffer), capabilities from GET_INFO, the config-echo law, volts frames in FirstSampleIndex order, dseq-gap accounting, the closing blind-STOP law. `EnfDeviceSelfTest.cs` runs the whole lifecycle against a scripted FAKE board (the C# benchsim): 20 checks.
+Phase 2 landed green on ENF's machine (console **2627/0**, app **2630/0** — the ENF device section 20/20). Phase 3 is in the repo: the oscilloscope's channel **Waveform** combo gains **"ENF board (live)"** — the channel is served by the REAL board through the official device border (`EnfDevice.CreateSerialUdp`), policy-gated by the same `AcquisitionPolicy` seam as every live source. The link parameters live in the config file (config-first; the JSON is the editor): `enf_board` → `port` (default COM5) · `baud_rate` (1000000) · `udp_listen_port` (50000) · `vref_volts` (3.3) — every value repairs instead of rejecting. Stop surfaces the board's own wire accounting (finals produced/sent/dropped, dseq gaps, garbage datagrams) in the log.
 
 | # | Action | Expected |
 |---|--------|----------|
-| 1 | `git pull` → rebuild → `tests\run-tests.bat` | the new section **"Transport/ENF device (R248)"** with 20 checks, all PASS; final line `Passed: <2609+20=2629-ish>   Failed: 0` — reply with the count line |
-| 2 | (optional preview of phase 3) nothing to do on hardware yet — the scope wiring is the next round | — |
+| 1 | `git pull` → rebuild → `tests\run-tests.bat` | all sections PASS incl. "Transport/ENF device (R248)"; the ConfigStore section now also carries the 3 `enf_board` checks; final line `Passed: 2630   Failed: 0` (console; app 2633) — reply with the count line |
+| 2 | **The live acceptance:** close the serial terminal (COM5 must be free) → jumper **PA4→PA3** → start the app → Oscilloscope → CH1 Waveform = **ENF board (live)** → Rate = **1 MS/s** → Run | after ~a second the trace draws the board's live DAC tone: a ~**50 Hz** sine, **Vpp ≈ 2.8 V**, centred near mid-scale (the -p1e bench measured 50.4 Hz / 2.832 Vpp) — the same signal the Python bench showed, now inside the app |
+| 3 | Stop | the status/log carries the ENF wire account (finals produced/sent/dropped; 0 dseq gaps on a healthy link) |
+| 4 | (refusal checks) with the board unplugged: Run | a clear "ENF board: …" error (no hang, no crash); with Rate = 2.5 MS/s: the exact rate-range refusal (CH1 runs 1..1.6 MHz) |
 
-If every row matches, reply "card R248-2 OK" + the count line.
+If every row matches, reply "card R248-3 OK" + the count line. Row 2 green = **R248 CLOSED: the board is a first-class instrument of the app.**
+
+## Previous card — R248-2 (PHASE 2: the ENF device backend) — CLOSED GREEN: console 2627/0, app 2630/0
+
+Shipped as `712cd5e` + the same-evening fix round `676a832` (the build caught sibling-privates CS0103 ×10 + the two-level `Samples` map misread CS1503 ×3; both now permanent static checks 96/97, and a real pre-existing `_mask_csharp` verbatim-string bug was fixed on the way). ENF's run: the "Transport/ENF device (R248)" section 20/20, both runners `Failed: 0`.
 
 ## Previous card — R248-1 (P1 CLOSED — the ENF protocol in the C# suite) — CLOSED GREEN: console 2609/0 after the TLV-law/volts/stale-licensing fixes
 
