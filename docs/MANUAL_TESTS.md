@@ -24,12 +24,12 @@ and what appeared instead.
 | # | Action | Expected |
 |---|--------|----------|
 | 0 | If not yet sent: the round-6 console count line (`tests\run-tests.bat`) | `Passed: 2639   Failed: 0` |
-| 1 | **Re-attach `helper_v0.2.zip`** (drag it into the chat as a file) | it lands in my workspace → I read the .ioc and the implementation round opens |
-| 2 | One line from your schematic: the nets on **PF7** (QSPI?) and **PH10** (LCD?) — free or taken | free → the wiring is final (classic H7 maps put QSPI on PF6–PF10 and PH10 on the LCD — yours must be the exception) |
-| 3 | The simultaneity level: (a) as wired, sync later via config [my recommendation] or (b) CH1+CH2 both on TIM8_TRGO from day one | your call — both documented in §12 |
-| 4 | (optional, pre-wire) **PA4→PA3 · PA5→PA6 · PH10→PF7** | when the firmware lands: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = your PWM's frequency + duty — all concurrent |
+| 1 | ~~Re-attach helper_v0.2.zip~~ **DONE** — you pushed it to the branch yourself (commit 26ad4fd) and I synced against the .ioc: the wiring table is confirmed line by line; the PF7/PH10 gates are CLOSED (your own config assigns them; no OSPI module) | ✓ synced — §12 carries the full report |
+| 2 | The simultaneity level: (a) as wired (TIM6/TIM8/TIM3), sync later via a one-row config change [my recommendation] or (b) CH1+CH2 both on TIM8_TRGO from day one | your call — both documented in §12; the .ioc shows no DualMode, so today's config is level (a) |
+| 3 | (optional, pre-wire) **PA4→PA3 · PA5→PA6 · PH10→PF7** | when the firmware lands: CH1 = 50 Hz, CH2 = 100 Hz, CH3 = your PWM's frequency + duty — all concurrent |
+| 4 | Say **GO** (plus one word on the ADC3 DMA: keep BDMA + move the ring to SRAM4, or switch to DMA1_S5 — my lean: DMA1_S5) | the implementation round opens: firmware `-p1f` — three engines, the 36 MHz async kernel adoption, twin/host tests, then the C# 3-channel mapping |
 
-Reply "card R249-c OK" + rows 2-3.
+Reply "card R249-c OK" + rows 2/4.
 
 ## Previous card — R249-b (one ADC per channel; the PF10 gate) — SUPERSEDED by R249-c (ENF's final wiring: PF7/TIM3 + TIM5-PWM/PH10; helper v0.2 pending)
 
