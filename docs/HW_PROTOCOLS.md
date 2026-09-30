@@ -425,6 +425,25 @@ These rulings are now THE contract (byte-pinned in
     — the absolute-silence requirement applies from P1 productization
     onward, not to bring-up boards.
 
+17. **The packing cursor is session-scoped (R245a):** START resets
+    `pack_pos` together with produced/sent/dropped, and the poll resyncs
+    `pack_pos ≤ produced` before the backlog arithmetic — a packing
+    cursor may NEVER exceed the generation counter. WHY: the counters
+    are u32; a cursor inherited from a previous session makes
+    `(target − pack_pos)` wrap to ~2^32, the R243j budget "cut" then
+    reports ~4.29e9 samples dropped, and the batch's
+    `end = n_from + n_count` wraps so the packing loop never runs while
+    the `produced := n` writer freezes the counter at ~2^32−2046 with
+    sent=0 — the 2026-09-30 board freeze, reproduced number-for-number
+    (session 2 of a boot: dropped = 4,294,544,715 exactly; session 3:
+    frozen silent). The first session after every boot is clean, which
+    is why every earlier bench was green. READING RULE: counters at
+    2^32-scale = cursor poisoning, NEVER a clock fault (the probes
+    said 1.00× and were right). Pinned: twin §12c + host C §13c (both
+    fail on the pre-fix code — probe-FAIL verified) + the benchsim
+    executable model of the old bug, which the bench must FAIL with
+    the wrap diagnostic.
+
 16. **Host-tool drains are TIME-bounded, not just count-bounded
     (R244e):** a receive loop capped only by a datagram COUNT waits
     for FUTURE arrivals to fill the cap — under a steady flood that is

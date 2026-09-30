@@ -861,6 +861,15 @@ class Device:
             return
         now = self.now_us()
         target = (now - self.t0_us) * self.cfg.rate // 1_000_000
+        if self.pack_pos > self.produced:
+            # R245a: a packing cursor may NEVER exceed the generation
+            # counter — a stale/poisoned cursor is resynced, never trusted.
+            # (The C side learned this the hard way: a pack_pos inherited
+            # from the previous session + u32 wrap arithmetic "dropped"
+            # 4,294,544,715 samples and froze a board session at
+            # produced == 2^32 - 2046 with sent=0 — every number of that
+            # run reproduced exactly from this one missing reset.)
+            self.pack_pos = self.produced
         n_from = self.produced
         if target > self.produced:
             k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
@@ -1327,6 +1336,45 @@ def selftest():
     check("epoch: retries within the epoch still hit the cache (no re-exec)",
           d9.exec_count[CMD_STOP] == n_stop and len(sent) == 1)
 
+    # ---- 12c. R245a: the packing cursor is session-scoped ------------------
+    # The 2026-09-30 board freeze, pinned as behaviour: the C START once
+    # forgot to reset pack_pos, so the second session of a boot inherited
+    # the first session's cursor; the u32 backlog arithmetic then wrapped
+    # (dropped = 4,294,544,715 — reproduced exactly) and the wrapped batch
+    # end froze produced at 2^32 - 2046 with sent=0. The old tests never
+    # advanced the clock across sessions — exactly why the gap stayed
+    # invisible. These pin BOTH protections.
+    sent.clear()
+    d10 = Device(send=sent.append, now_us=lambda: 0)
+    clock10 = {"us": 0}
+    d10.now_us = lambda: clock10["us"]
+    cfg200k = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+               tlv(TAG_RATE, struct.pack("<I", 200000)) + tlv(TAG_MODE, b"\x00") +
+               tlv(TAG_TRANSFER, b"\x00"))
+    d10.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x50, cfg200k))
+    d10.ctl_feed(ctl_frame(CMD_START, 0x51))          # session 1
+    for _ in range(6):                                # ~3 ms @200k → ~600 samples
+        clock10["us"] += 500
+        d10.poll()
+    d10.ctl_feed(ctl_frame(CMD_STOP, 0x52))
+    check("cursor: session 1 flushed (pack_pos == produced)",
+          d10.pack_pos == d10.produced and d10.produced > 500)
+    d10.ctl_feed(ctl_frame(CMD_START, 0x53))          # session 2, SAME boot
+    check("cursor: START resets the packing cursor (R245a)",
+          d10.pack_pos == 0 and d10.produced == 0)
+    clock10["us"] += 500
+    d10.poll()
+    check("cursor: session 2 is clean (no wrap-drop)",
+          d10.dropped == 0 and 0 < d10.produced < 2**31)
+    d10.ctl_feed(ctl_frame(CMD_STOP, 0x54))
+    d10.ctl_feed(ctl_frame(CMD_START, 0x55))          # session 3
+    d10.pack_pos = 420535                             # the board poison, injected
+    drop_before = d10.dropped
+    clock10["us"] += 500
+    d10.poll()
+    check("cursor: a stale pack_pos is resynced, never trusted",
+          d10.dropped == drop_before and d10.pack_pos <= d10.produced)
+
     # ---- 13. the six modes over the stream builder + MTU law ----------------
     for mode, k, res in [(TM_RAW, 1, 16), (TM_RAW, 1, 8), (TM_MINMAX, 4, 16),
                          (TM_AVG, 2, 16), (TM_SKIP, 5, 16), (TM_RMS, 2, 16),
@@ -1721,7 +1769,54 @@ def benchsim(duration_s=2, rate=200000):
     """
     import threading
 
-    def one(clock_mult):
+    class PoisonedStartDevice(Device):
+        """The 2026-09-30 C bug, EXECUTABLE: START keeps the old pack_pos
+        and the backlog/attempt/end arithmetic wraps at u32 exactly like
+        the pre-R245a C did on the board (the library is fixed; this is an
+        executable model of the old bug so the BENCH's detection of the
+        freeze — the STREAM fail + the wrap diagnostic — stays
+        regression-tested)."""
+
+        def _execute(self, cmd, seq, payload):
+            if cmd == CMD_START:
+                keep = self.pack_pos
+                st, body = Device._execute(self, cmd, seq, payload)
+                self.pack_pos = keep          # the bug: the cursor survives
+                return st, body
+            return Device._execute(self, cmd, seq, payload)
+
+        def poll(self):
+            # the pre-R245a C poll, u32 semantics and all
+            if not self.streaming:
+                return
+            M = 0xFFFFFFFF
+            now = self.now_us()
+            target = ((now - self.t0_us) * self.cfg.rate // 1_000_000) & M
+            if target > (self.produced & M):
+                backlog = (target - self.pack_pos) & M
+                if backlog > POLL_BATCH_MAX:
+                    cut = backlog - POLL_BATCH_MAX
+                    self.dropped = (self.dropped + cut) & M
+                    self.pack_pos = (self.pack_pos + cut) & M
+                self.produced = target
+                attempt = (self.produced - self.pack_pos) & M
+                if attempt:
+                    end = (self.pack_pos + attempt) & M   # wraps: loop no-op
+                    n = self.pack_pos
+                    while n < end:
+                        n = (n + 700) & M
+                    self.pack_pos = n
+                    if (self.produced & M) < n:
+                        self.produced = n
+            if now - self._last_stats_us >= STATS_PERIOD_MS * 1000:
+                self._last_stats_us = now
+                st = chunk(CH_STATS, struct.pack(
+                    "<IIII", self.produced & M, self.sent & M,
+                    self.dropped & M, self.dma_overruns & M))
+                self._tx(dgram_header(self.sid, 0x0010, self.ses_dseq) + st)
+                self.ses_dseq = (self.ses_dseq + 1) & M
+
+    def one(clock_mult, poison=False):
         # find a free UDP port for the bench to listen on
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         probe.bind(("127.0.0.1", 0))
@@ -1730,10 +1825,10 @@ def benchsim(duration_s=2, rate=200000):
 
         udp_tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         t0 = time.time()
-        dev = Device(send=lambda d: udp_tx.sendto(d, ("127.0.0.1", port)),
-                     now_us=lambda: int((time.time() - t0) * 1e6 * clock_mult),
-                     fw="enf-hw 0.1.0-p0d")
-
+        cls = PoisonedStartDevice if poison else Device
+        dev = cls(send=lambda d: udp_tx.sendto(d, ("127.0.0.1", port)),
+                  now_us=lambda: int((time.time() - t0) * 1e6 * clock_mult),
+                  fw="enf-hw 0.1.0-p0d")
         stop_flag = threading.Event()
 
         def poller():
@@ -1741,6 +1836,18 @@ def benchsim(duration_s=2, rate=200000):
                 dev.poll()
                 time.sleep(0.002)
         threading.Thread(target=poller, daemon=True).start()
+
+        if poison:
+            # leave a stale packing cursor exactly like the board did: run
+            # a short session FIRST (the bench's session then inherits the
+            # cursor — the freezing "session 2 of a boot")
+            cfg = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+                   tlv(TAG_RATE, struct.pack("<I", 200000)) +
+                   tlv(TAG_MODE, b"\x00") + tlv(TAG_TRANSFER, b"\x00"))
+            dev.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x40, cfg))
+            dev.ctl_feed(ctl_frame(CMD_START, 0x41))
+            time.sleep(0.2)               # the poller advances the cursor ~40k
+            dev.ctl_feed(ctl_frame(CMD_STOP, 0x42))
 
         class FakeSerial:
             in_waiting = 0                    # the twin never TXs on serial
@@ -1770,11 +1877,15 @@ def benchsim(duration_s=2, rate=200000):
     rc_healthy = one(1.0)
     print("\nbenchsim: 2x-fast-clock device (expect STREAM + µs-clock to FAIL)")
     rc_fast = one(2.0)
-    ok = rc_healthy == 0 and rc_fast == 1
-    print("\nbenchsim: %s (healthy %s, fast-clock %s)"
+    print("\nbenchsim: poisoned-cursor device (expect STREAM to FAIL + the"
+          " wrap diagnostic)")
+    rc_poison = one(1.0, poison=True)
+    ok = rc_healthy == 0 and rc_fast == 1 and rc_poison == 1
+    print("\nbenchsim: %s (healthy %s, fast-clock %s, poisoned-cursor %s)"
           % ("OK" if ok else "FAIL",
              "all steps PASS" if rc_healthy == 0 else "rc=%d" % rc_healthy,
-             "fails as it must" if rc_fast == 1 else "rc=%d" % rc_fast))
+             "fails as it must" if rc_fast == 1 else "rc=%d" % rc_fast,
+             "fails as it must" if rc_poison == 1 else "rc=%d" % rc_poison))
     return 0 if ok else 1
 
 
@@ -2125,10 +2236,16 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
         pr, st, dr, _ov = p.stats_chunks[-1]
         print("    device stats (last received): produced=%d sent=%d dropped=%d"
               % (pr, st, dr))
-        if not ok and dr > 0:
+        if pr >= 2**31 or dr >= 2**31:
+            print("    !! counters at u32-WRAP scale — CURSOR POISONING: a"
+                  " session inherited the previous session's packing cursor"
+                  " and the u32 backlog arithmetic wrapped (the pack_pos"
+                  " bug, fixed by R245a after -p0d). A power-cycle clears"
+                  " it until the re-flash; the re-flash cures it.")
+        elif not ok and dr > 0:
             print("    (R243j/k accounting live: the budget honestly cut %d"
                   " samples — the wire itself is the ceiling)" % dr)
-        elif not ok and dr == 0 and st >= session_n:
+        elif not ok and dr == 0 and st > 0 and st >= session_n:
             print("    !! no budget drops under saturation and sent >= received:"
                   " PRE-R243j/k library —")
             print("    !! re-copy the WHOLE firmware/enf/ folder into the Cube"

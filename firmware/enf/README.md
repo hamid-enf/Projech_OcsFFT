@@ -109,7 +109,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 
 ## Testing
 
-- Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **90/90**.
+- Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **95/95**.
   (R243j/k pin the per-poll send budget 2048 + the 700-byte datagram emit
   threshold with hold/flush — the accounting invariant
   produced = sent + dropped + held holds at every step. R244a pins the
@@ -133,7 +133,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   and the stub tests model the real board topology (SYSCLK 480 / D1CPRE
   /1 / bus 240), so both the original bug and the first wrong fix fail
   them.
-- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **114/114**.
+- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **118/118**.
   (R243j pins the per-poll send budget — 2048 samples/poll, excess
   generated-and-dropped — in both the twin and `ENF_POLL_BATCH_MAX`.)
 - Golden sync: `python3 tools/mirrors/mirror_hw_proto.py vectors --check`
@@ -160,9 +160,11 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 - **Bench self-test, no hardware** (R244e's lesson — the bench is code
   too, and it had bitten the board three times before it got a harness):
   `python3 tools/mirrors/mirror_hw_proto.py benchsim` — the real bench
-  against the twin over loopback: a healthy simulated device must score
-  10/10 with a prompt START and ~1.00× µs-clock probes, and a simulated
-  2×-fast clock must FAIL the STREAM verdict.
+  against the twin over loopback, three scenarios: a healthy device
+  (every step PASS, prompt START, ~1.00× probes), a 2×-fast clock
+  (STREAM + µs-clock must FAIL) and an executable model of the
+  pre-R245a poisoned-cursor bug (STREAM must FAIL and the wrap
+  diagnostic must print).
 - Device simulator (for the future C# links, no hardware needed):
   `python3 tools/mirrors/mirror_hw_proto.py serve` — TCP :50002 stands in
   for the serial wire (commands in, nothing back), UDP streams out.

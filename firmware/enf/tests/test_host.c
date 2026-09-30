@@ -634,6 +634,38 @@ int main(void)
               dev.exec_count[ENF_CMD_STOP] == n_stop && dg_count == 1);
     }
 
+    /* ---- 13c. R245a: the packing cursor is session-scoped ------------------- */
+    dev_reset();
+    mock_now_us = 0;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, payload, n);
+    feed_cmd(ENF_CMD_START, 2, NULL, 0);             /* session 1 */
+    for (i = 0; i < 6; i++) {                        /* +6 ms, small steps */
+        mock_now_us += 1000;
+        ENF_Poll(&dev);
+    }
+    check("cursor: session 1 produced samples", dev.produced > 0);
+    feed_cmd(ENF_CMD_STOP, 3, NULL, 0);
+    check("cursor: session 1 flushed (pack_pos == produced)",
+          dev.pack_pos == dev.produced);
+    feed_cmd(ENF_CMD_START, 4, NULL, 0);             /* session 2, SAME boot */
+    check("cursor: START resets the packing cursor (R245a)",
+          dev.pack_pos == 0 && dev.produced == 0);
+    mock_now_us += 1000;                             /* +1 ms into session 2 */
+    ENF_Poll(&dev);
+    check("cursor: session 2 is clean (no wrap-drop)",
+          dev.dropped == 0 && dev.produced > 0 && dev.produced < 0x80000000u);
+    /* the guard itself: the 2026-09-30 board poison, injected by hand —
+     * a stale cursor must be resynced, never trusted (without the guard
+     * this very poll "drops" 4,294,545,713 samples and freezes produced) */
+    feed_cmd(ENF_CMD_STOP, 5, NULL, 0);
+    feed_cmd(ENF_CMD_START, 6, NULL, 0);             /* session 3 */
+    dev.pack_pos = 420535u;
+    mock_now_us += 1000;
+    ENF_Poll(&dev);
+    check("cursor: a stale pack_pos is resynced (no 4.29e9 drop)",
+          dev.dropped == 0 && dev.pack_pos <= dev.produced);
+
     /* ---- 14. the six modes: MTU + flags ------------------------------------------- */
     {
         struct { uint8_t mode; uint16_t k; uint8_t res; } cases[] = {

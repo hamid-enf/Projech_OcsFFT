@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | **HARDWARE EPOCH P0 ✅ CLOSED on the board (2026-09-30): bench 12/12 across boots, µs-clock 1.00× on both probes, exact accounting, link 100 Mbps, clock tree 480/÷1/÷2 confirmed; ENF's bring-up DBG prints stay per his ruling (R244g — protocol-leakage remains the hard law)** · **P1 = the frontier: ADC1 single channel behind `sample_fn` (PA3 = INP15), timer-paced, DMA ring; acceptance = the 1 MHz bench on the 100M link** · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening (machine run 2590/0 owed) · 10 licensing pending ENF |
-| **What's next** | P1 mirror-first in the sandbox: the twin's ADC engine (timer-paced production + overrun path) → the C library contract → the port (ADC1/TIM/DMA) → stubs + benchsim scenario; the first P1 build for ENF's board will be `-p1a` (nothing owed this round). Owed: the machine run 2590/0 + MANUAL_TESTS rows 171-187. |
+| **Phase** | **HARDWARE EPOCH P0 ✅ closed on the board · machine run 2590/0 ✅ PAID (rows 171-187 only remain) · R245a fixed the multi-session freeze (C START forgot pack_pos — decoded number-for-number; probe-FAIL pinned; awaiting the `-p0f` flash: 3 bench runs on ONE boot must all be 12/12)** · **P1 = the frontier: ADC1 single channel behind `sample_fn` (PA3 = INP15), timer-paced, DMA ring; acceptance = the 1 MHz bench on the 100M link** · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening ✅ · 10 licensing pending ENF |
+| **What's next** | ENF: the `-p0f` flash (pull → replace `firmware/enf/` → main.c version `enf-hw 0.1.0-p0f`, prints stay) → **3 consecutive bench runs on one boot** (expect 12/12 ×3). Then P1 mirror-first in the sandbox (twin engine → C → port → stubs + benchsim); first P1 build `-p1a`. Owed: MANUAL_TESTS rows 171-187. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -3764,6 +3764,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.396 — 2026-09-30 — "R245a: the 11/12 freeze decoded to the last digit — the C START forgot pack_pos; and the machine-run debt is PAID"
+
+**First: the debt — ENF ran the machine self-test: `Passed: 2590 Failed: 0`.** The owed run is paid in full (slowest: hardening 10.6s, R204 3.1s, R201 1.8s, R196 1.6s, E3.7 scripting 1.6s). Only MANUAL_TESTS rows 171-187 remain owed.
+
+**Then the bench anomaly — decoded COMPLETELY, number for number.** On the same boot as the morning's 12/12 (session 1, produced=420,535), a later session 2 and the bench's session 3 froze: zero data, `produced=4,294,965,250` (= 2^32−2046) frozen, session 2's finals `dropped=4,294,544,715`, session 3's `dropped=0`, sent=0, STATS flowing, both clock probes 1.00×. ROOT CAUSE: **the C START handler never reset `pack_pos`** (the twin always did — a parity break invisible to the tests because no test advanced the clock across sessions). The arithmetic closes exactly: session 2's first poll (target=2) computed `backlog = u32(2 − 420,535)` → the R243j cut "dropped" 4,294,544,715 and advanced pack_pos to 4,294,965,250; `attempt=2048` then called StreamDataBatch whose `end = n_from + n_count` WRAPPED, so the packing loop never ran — and the `produced := n` writer froze produced at 4,294,965,250 forever (target never exceeds 4.29e9). Session 3 inherited the poisoned cursor: backlog = target+2,046 ≈ 2,048 → no cut (dropped=0 ✓), same wrapped no-op, same freeze. **Simulated in Python before the fix: all six observed numbers reproduced exactly.** The clock was never at fault — the probes said 1.00× and were right; my clock suspicion for this run is retracted. The first session after every boot is always clean (pack_pos=0 from memset) — which is why every earlier bench was green and only a multi-session boot exposed it.
+
+**The fix (R245a, mirror-first):** START resets `pack_pos` (parity restored) AND the poll resyncs `pack_pos ≤ produced` before the backlog math (a cursor may NEVER exceed the generation counter) — both sides, twin and C. Probe-FAIL verified: with the original library restored, the three new C tests fail (START-reset, session-2-clean, stale-resync). The benchsim grew a third scenario — an EXECUTABLE model of the pre-R245a bug (u32 semantics and all): the bench must FAIL its STREAM step and print the new wrap diagnostic ("counters at u32-WRAP scale — CURSOR POISONING"), which replaces the stale-library heuristic's wrong claim on this run (it fired at sent=0/received=0; it now requires st>0).
+
+**Battery:** static **95/95** · twin **118/118** (+4 cursor tests) · host C **95/95** (+5) · stubs **38/38** · **benchsim OK ×3 scenarios** · goldens in sync.
+
+**Next session should**
+1. ENF — the `-p0f` flash (the LAST P0 flash; the library is otherwise current): `git pull` → replace the WHOLE `firmware/enf/` in the Cube project → main.c version **`enf-hw 0.1.0-p0f`** (DBG prints stay per R244g) → build → flash → **three bench runs in a row on ONE boot, no power-cycle between them** (the exact scenario that broke — sessions 1, 2, 3): `bench --com COM5 --baud 1000000 --rate 200000` ×3. Expect 12/12 all three times.
+2. Then P1 opens properly (the ADC engine behind `sample_fn`: PA3 = ADC1_INP15, timer-paced, DMA ring) — first P1 build `-p1a`.
+3. Owed: MANUAL_TESTS rows 171-187 only.
 
 ## Session 3.395 — 2026-09-30 — "P0 CLOSED on the board — 12/12 across boots, link 100M, and the debug prints stay (his call)"
 

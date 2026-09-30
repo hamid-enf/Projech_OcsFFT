@@ -61,6 +61,14 @@ void ENF_Poll(ENF_Device *dev)
         uint64_t now = dev->port->now_us(dev->port->ctx);
         uint32_t target = (uint32_t)(((now - dev->t0_us) *
                                       (uint64_t)dev->cfg.rate) / 1000000ull);
+        if (dev->pack_pos > dev->produced) {
+            /* R245a: a packing cursor may NEVER exceed the generation
+             * counter — resync a stale/poisoned cursor instead of letting
+             * the u32 backlog arithmetic wrap (see the START handler for
+             * the board story). Belt and braces: the reset at START is
+             * the cure, this guard is the immunity. */
+            dev->pack_pos = dev->produced;
+        }
         if (target > dev->produced) {
             uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
             /* R243j/R243k: bound the BACKLOG (held tail + fresh deficit);

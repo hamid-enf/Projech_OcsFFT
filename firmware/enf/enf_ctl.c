@@ -260,6 +260,17 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         dev->sid = (dev->sid < 255) ? (uint8_t)(dev->sid + 1) : 1;
         dev->ses_dseq = 0;
         dev->produced = dev->sent = dev->dropped = 0;
+        dev->pack_pos = 0;                 /* R245a: the cursor is
+                                             * SESSION-SCOPED. The twin
+                                             * always reset it; the C
+                                             * forgot — and on the
+                                             * 2026-09-30 board the second
+                                             * session of a boot inherited
+                                             * the first's cursor, the u32
+                                             * backlog arithmetic wrapped
+                                             * (dropped = 4,294,544,715)
+                                             * and produced froze at
+                                             * 2^32 - 2046 with sent = 0. */
         dev->dma_overruns = 0;
         dev->overflow_evented = 0;
         dev->t0_us = dev->port->now_us(dev->port->ctx);
