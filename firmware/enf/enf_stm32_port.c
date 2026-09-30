@@ -607,6 +607,13 @@ static DMA_HandleTypeDef hdma_dac1c1;
 static DMA_HandleTypeDef hdma_dac1c2;
 static TIM_HandleTypeDef  htim7;
 static uint8_t            dac_tones_on;
+/* P1e: WHY a start is not running (0 = running/never refused) — the periodic
+ * diag reports it so "NOT STARTED" never hides a silent refusal again. */
+#define ENF_DAC_REFUSED_NONE 0u
+#define ENF_DAC_REFUSED_TABLES 1u
+#define ENF_DAC_REFUSED_DMA 2u
+#define ENF_DAC_REFUSED_DAC 3u
+static uint8_t dac_refused;
 
 int ENF_DAC_TestTones(void)
 {
@@ -627,6 +634,7 @@ int ENF_DAC_TestTones(void)
         dac_sine_100[100] != 2048 || dac_sine_100[150] != 298 ||
         sizeof(dac_sine_50) / sizeof(dac_sine_50[0]) != 400u ||
         sizeof(dac_sine_100) / sizeof(dac_sine_100[0]) != 200u) {
+        dac_refused = ENF_DAC_REFUSED_TABLES;
         printf("DBG dac: REFUSED - the table anchors are wrong\n");
         return -1;                            /* the tables are wrong — refuse */
     }
@@ -645,12 +653,14 @@ int ENF_DAC_TestTones(void)
      * CLOCKED registers only, and SAY so when they fire) */
     if ((DMA1_Stream2->CR & DMA_SxCR_EN) != 0u ||
         (DMA1_Stream3->CR & DMA_SxCR_EN) != 0u) {
+        dac_refused = ENF_DAC_REFUSED_DMA;
         printf("DBG dac: REFUSED - a DMA1 stream is owned (S2=%08lx S3=%08lx)\n",
                (unsigned long)DMA1_Stream2->CR,
                (unsigned long)DMA1_Stream3->CR);
         return -1;
     }
     if ((DAC1->CR & (DAC_CR_EN1 | (DAC_CR_EN1 << 16))) != 0u) {
+        dac_refused = ENF_DAC_REFUSED_DAC;
         printf("DBG dac: REFUSED - the DAC is owned (CR=%08lx)\n",
                (unsigned long)DAC1->CR);
         return -1;                            /* a DAC channel is in use */
@@ -735,6 +745,7 @@ int ENF_DAC_TestTones(void)
     }
 
     dac_tones_on = 1;
+    dac_refused = ENF_DAC_REFUSED_NONE;
 
     /* the boot self-report (debug TEXT, R244g): read it once with the
      * terminal open and the DAC question is settled —
@@ -792,6 +803,17 @@ static void dac_diag_line(void)
                (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c1),
                (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c2),
                (unsigned long)TIM7->CR1, (unsigned long)TIM7->CNT);
+    } else if (dac_refused == ENF_DAC_REFUSED_TABLES) {
+        printf("DBG dac: fw=%s START REFUSED - the table anchors are wrong\n",
+               ENF_DeviceInstance.fw_version);
+    } else if (dac_refused == ENF_DAC_REFUSED_DMA) {
+        printf("DBG dac: fw=%s START REFUSED - a DMA1 stream was owned at"
+               " start time (check the Cube project's DMA1 Stream2/3)\n",
+               ENF_DeviceInstance.fw_version);
+    } else if (dac_refused == ENF_DAC_REFUSED_DAC) {
+        printf("DBG dac: fw=%s START REFUSED - the DAC was owned at start"
+               " time (check the Cube project's DAC usage)\n",
+               ENF_DeviceInstance.fw_version);
     } else {
         printf("DBG dac: fw=%s NOT STARTED - ENF_DAC_TestTones() was never"
                " called (main.c USER CODE 2, right after ENF_Init)\n",
@@ -853,6 +875,15 @@ int ENF_STM32_Init(void)
         return -1;
     }
     /* no udp_recv — by law there is no data-plane back-channel */
+
+    /* P1e: the test tones AUTO-START here. The -p1b/-p1d board rounds spent
+     * three flashes on a missing main.c line ("ENF_DAC_TestTones() was
+     * never called") — bring-up scaffolding must not depend on a manual
+     * call. The explicit ENF_DAC_TestTones() stays valid (idempotent) and
+     * ENF_DAC_TestTones_Stop() still frees PA4/PA5; a refusal is REPORTED
+     * by the once-per-second diag with its reason code. Deleted with the
+     * scaffolding when the R211 protocol DAC lands. */
+    (void)ENF_DAC_TestTones();
 
     return 0;
 }

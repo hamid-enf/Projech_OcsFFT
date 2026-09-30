@@ -3765,6 +3765,24 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.401 — 2026-09-30 — "the -p1d diag named it in one run: the line was never there — so the line is GONE (P1e), and the pivot to C# is ON (R248 planned)"
+
+**ENF's `-p1d` round: the diagnostic earned its keep in exactly one run.** `device> DBG dac: fw=enf-hw 0.1.0-p1d NOT STARTED — ENF_DAC_TestTones() was never called` — the main.c line was missing (both DAC captures read a floating pin: means −28,532/−28,527 ≈ 0.15 V, "frequencies" 66 Hz/no-crossings = room noise on an antenna, different every run BY NATURE). The transport stayed perfect (received == produced == sent, 0 gaps, both sessions on one boot). His message carried the frustration openly ("یعنی یک اندازه‌گیری درست اینقدر سخته؟" last round, "چرا گیر دادی به سورس پایتون… چرا نمی‌ریم روی سی شارپ با اترنت" this round) — and the answer is now structural: **`-p1e` AUTO-STARTS the tones inside `ENF_STM32_Init()`** (bring-up scaffolding must not depend on a manual call — the same missing line cost three flashes); refusals carry reason codes (tables/DMA-owned/DAC-owned) in the once-per-second diag; the ONLY main.c edit left is the version string. The stub suite grew to **71/71** (the auto-start is pinned: it fires at init, is idempotent, stop/restart clean; reset_stubs now calls `ENF_DAC_TestTones_Stop()` first — the port's statics survive a stub-panel wipe, a trap the old suite never hit because nothing persisted).
+
+**The C# pivot (his call, and it is time — the firmware is proven):** the repo's `OcsFFT_Solution` already has the right seams: `IAcquisitionDevice` (Open/Configure/Start/Stop + DataAvailable in engineering units, gap accounting), `OscilloscopeWindow` (6501 lines, the unified R152-R170 stream engine), and an OLD R114 wire protocol (FrameCodec f64 chunks — NOT the ENF v1.1 protocol; the H7 board speaks ENF-CTL/ENF-STREAM). **R248 = the ENF backend for the scope window**, in the house discipline (the golden twin already exists — mirror_hw_proto IS the byte-exact mirror):
+1. `EnfProtocol` (pure C#): the CTL frame builder + CRC-16/MODBUS + TLV config encoder + the STREAM parser (the C# twin of the mirror's StreamParser — golden vectors lifted from the twin's generated fixtures, self-test counted like every core module).
+2. `EnfDevice : IAcquisitionDevice`: UDP :50000 receive thread + serial (COM, 1 Mbaud) command plane, GET_INFO → DeviceCapabilities, SET_ACQ_CONFIG/START/STOP, volts = (s+32768)/65535·Vref, dseq-gap accounting → the existing WireDevice semantics.
+3. Scope wiring: the device picker gains the ENF backend; the stream feeds the scope's engine; the bench's blind-STOP law applies on window close.
+4. Board acceptance: the app shows the 50 Hz DAC tone live; the Python tool retires to regression duty (benchsim stays).
+Also clarified for the record: the serial link carries COMMANDS ONLY (a few bytes); every sample rides Ethernet UDP — the "imprecision" he saw was a floating pin, not the transport (the rail test already proved the chain exact: −32768 at GND, +30719 at 3V3).
+
+**Verification:** twin **134/134** · goldens in sync · host C **105/105** · port stubs **71/71**. Labels: `-p1d` consumed (flashed, ran, diagnosed), the flash label is **`-p1e`**.
+
+**Next session should**
+1. ENF — the `-p1e` card (2 rows: flash → capture PA4→PA3 (~50 Hz) → PA5→PA3 (~100 Hz)). Green = **P1 firmware CLOSED**.
+2. **R248 — the C# ENF backend** per the four phases above (mirror-first: the twin's goldens are the C# fixtures); then the scope wiring.
+3. Owed: MANUAL_TESTS rows 171-187; the 12-step bench ×3 formality can ride the -p1e flash (10 minutes).
+
 ## Session 3.400 — 2026-09-30 — "the rail test PASSED on hardware; the tool learned to ask by itself (P1d)"
 
 **ENF's `-p1c` round: the ADC chain is PROVEN on real silicon.** PA3 → GND reads **0.000 V (min −32768, exact)**; PA3 → 3V3 reads **3.16–3.20 V (max +30719 = 96.9% FS)** — his rail is simply ~3.2 V (the tool assumes VREF 3.30; `--vref` recalibrates). Channel mapping, offset-binary→signed border, volts conversion: all correct on the board. The engine numbers stayed perfect (received == produced every run — the head fix works; ~200.0 kS/s; 0 gaps).

@@ -273,12 +273,11 @@ PA3 → 3V3 reads 3.16–3.20 V (max +30719)** — the ADC input chain, the
 channel mapping and the volts conversion are PROVEN on real silicon
 (the ~3.2 V reading is his rail being ~3.2 V; the tool assumes VREF
 3.30, `--vref` recalibrates). The DAC pins, however, still read dead
-(~0.21 V on PA4-wired AND PA5-wired captures) — and the round could
-not tell WHICH of the three suspects it was: a stale flash (was
-`-p1c` even on the chip?), a missing `ENF_DAC_TestTones()` call in
-main.c, or a genuine DAC register problem. A boot-time DBG line
-can't answer that — the terminal opens after boot (the bench needs
-the port closed).
+(~0.21 V on PA4-wired AND PA5-wired captures) — and the `-p1d` round
+then named the suspect in ONE run: `DBG dac: … NOT STARTED —
+ENF_DAC_TestTones() was never called` — the main.c line was missing
+(a floating pin reads room noise, which is why every "frequency"
+differed between runs).
 
 So `-p1d` makes the diagnosis self-service: (1) the port prints the
 DAC state **once per second from the poll path** (`DBG dac: fw=…
@@ -291,6 +290,18 @@ its report. One capture run answers all three questions by itself.
 (Side note from the round: PA5's periodic ~1 V spikes at ~1.8 Hz on a
 floating input = antenna pick-up, most plausibly the ~100 ms STATS/ETH
 transmit cadence — a driven pin will not show it.)
+
+### P1e (R247d): the tones AUTO-START — the missing-line failure mode is gone
+
+The `-p1d` diagnosis was right but the FIX still depended on a manual
+main.c line — the exact dependency that already cost three flashes. So
+`ENF_STM32_Init()` now starts the tones itself (bring-up scaffolding
+must not depend on a manual call); the explicit
+`ENF_DAC_TestTones()` stays valid (idempotent) and
+`ENF_DAC_TestTones_Stop()` still frees PA4/PA5. A refused start is
+REPORTED by the once-per-second diag with a reason code (tables /
+DMA-owned / DAC-owned) — "NOT STARTED" never hides a silent refusal
+again. The ONLY main.c edit from now on is the version string.
 
 ## The P0 pattern source
 

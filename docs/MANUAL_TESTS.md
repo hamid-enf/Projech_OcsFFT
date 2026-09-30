@@ -13,7 +13,20 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R247c/P1d (THE RAIL TEST PASSED — now one capture answers everything by itself) — the bench style
+## Current card — R247d/P1e (THE TONES AUTO-START — the missing main.c line is GONE; two captures and the analog loopback closes) — the bench style
+
+The `-p1d` round named the suspect in one run: `DBG dac: … NOT STARTED — ENF_DAC_TestTones() was never called` — the main.c line was missing (a floating pin reads room noise; that is why every run "measured" a different frequency). `-p1e` removes the dependency itself: **`ENF_STM32_Init()` starts the tones automatically** — no main.c line, nothing to forget. A refused start now reports its REASON in the diag line. After this card the firmware bring-up is DONE and the work moves to the C# scope (R248).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 1 | `git pull` → replace the WHOLE `firmware/enf/` folder (this round: `enf_stm32_port.c`, `enf_stm32_port.h`, `tools/mirrors/mirror_hw_proto.py`) → in main.c change ONLY the version string → `ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(), "enf-hw 0.1.0-p1e");` → build + flash | 0 errors; the ONLY main.c edit is the version string |
+| 2 | Wire **PA4 → PA3** → `python tools\mirrors\mirror_hw_proto.py capture --com COM5 --baud 1000000 --rate 200000 --seconds 1` → paste the report | `fw: enf-hw 0.1.0-p1e`; a `device> DBG dac:` line with `CR=101b101b`, `DOR1/DOR2` nonzero; **freq ~50 Hz**, Vpp ~2.8 V, a clean SINE in the zoom |
+| 3 | Move the wire: **PA5 → PA3** → capture again | **freq ~100 Hz**, same amplitude |
+| 4 | (optional) finger on the PA3 wire → capture | the 50 Hz mains hum, big and noisy |
+
+If row 2 still fails, the report itself now says which (reason codes: tables / DMA-owned / DAC-owned) — paste the `device>` line. Row 2 green = P1 firmware CLOSED → the C# scope wiring (R248) begins: the ENF stream into the app's oscilloscope window over Ethernet, the Python tool retired to regression duty.
+
+## Previous card — R247c/P1d (THE RAIL TEST PASSED) — CLOSED in one run: the diag named it — NOT STARTED, the main.c line was missing; the fix is structural (auto-start, P1e)
 
 The `-p1c` round verdict: **PA3 → GND reads 0.000 V (min −32768), PA3 → 3V3 reads 3.16–3.20 V (max +30719)** — the ADC chain is PROVEN on real silicon (your ~3.2 V reading is your rail; the tool assumes VREF 3.30). The DAC pins still read dead — and the round could not tell which of the three suspects: stale flash / missing `ENF_DAC_TestTones()` call / a register problem. `-p1d` makes the tool ask BY ITSELF: it PINGs first (the fw string prints in the report) and echoes the device's once-per-second `DBG dac:` lines. One run, all three answers.
 

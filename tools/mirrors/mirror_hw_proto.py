@@ -1920,7 +1920,7 @@ def serve(dest_ip, dest_port, serial_port_tcp, p0=False):
     # the port's EngineSource models. --p0 restores the legacy pattern.
     dev = Device(send=send_udp, now_us=now_us,
                  engine=None if p0 else EngineSource(),
-                 fw=FW_VERSION if p0 else "enf-hw 0.1.0-p1d")
+                 fw=FW_VERSION if p0 else "enf-hw 0.1.0-p1e")
 
     def poller():
         while True:
@@ -2037,7 +2037,7 @@ def benchsim(duration_s=2, rate=200000):
         cls = PoisonedStartDevice if poison else Device
         dev = cls(send=lambda d: udp_tx.sendto(d, ("127.0.0.1", port)),
                   now_us=lambda: int((time.time() - t0) * 1e6 * clock_mult),
-                  fw="enf-hw 0.1.0-p1d",   # the flashed build (R247c)
+                  fw="enf-hw 0.1.0-p1e",   # the flashed build (R247d)
                   engine=None if poison else EngineSource())
         stop_flag = threading.Event()
 
@@ -2252,12 +2252,11 @@ def bench(com_port, baud, listen_port, monitor, duration_s, rate=1000000):
               "divisor + cache-epoch fixes are NOT on this chip — the bench"
               " cannot validate them. Rebuild + re-flash per"
               " firmware/enf/README.md, and bump the version string.")
-    elif ok and b"-p1d" not in r[3][4:]:
-        print("    !! fw %s is not the -p1d build (the engine + the DAC test"
-              " tones + the cold-register guard fix + the once-per-second"
-              " DAC diag, R247c). -p1b/-p1c = earlier board rounds (the"
-              " tones could be refused / the state invisible); re-copy"
-              " firmware/enf/, bump the version, re-flash."
+    elif ok and b"-p1e" not in r[3][4:]:
+        print("    !! fw %s is not the -p1e build (the engine + the DAC test"
+              " tones AUTO-STARTED at init — no main.c line needed — plus"
+              " the refused-reason diag, R247d). -p1b..-p1d = earlier board"
+              " rounds; re-copy firmware/enf/, bump the version, re-flash."
               % r[3][4:].decode(errors="replace"))
 
     if not ok:
@@ -2737,8 +2736,8 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
         fw = r[3][4:].decode(errors="replace")
         print("  fw: %s, uptime %d ms" % (fw,
                                           int.from_bytes(r[3][:4], "little")))
-        if "-p1d" not in fw:
-            print("  !! NOT the -p1d build - if the analog reads dead, a"
+        if "-p1e" not in fw:
+            print("  !! NOT the -p1e build - if the analog reads dead, a"
                   " stale flash may be the whole story (re-copy"
                   " firmware/enf/, bump the version, re-flash)")
     else:

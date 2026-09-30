@@ -70,6 +70,10 @@ static ip4_addr_t octets(unsigned a, unsigned b, unsigned c, unsigned d)
 
 static void reset_stubs(void)
 {
+    /* P1e: the port's statics (dac_tones_on) survive a stub-panel wipe —
+     * stop the tones FIRST so every section starts from the same clean
+     * port state (the -p1d suite passed only because nothing persisted). */
+    ENF_DAC_TestTones_Stop();
     memset(&stub_coredebug, 0, sizeof(stub_coredebug));
     memset(&stub_dwt, 0, sizeof(stub_dwt));
     memset(&stub_netif, 0, sizeof(stub_netif));
@@ -372,14 +376,19 @@ int main(void)
               port->engine_start(NULL, 200000u) == 0);
         check("engine: TIM6 paced at 240 MHz/rate (ARR 1199, PSC 0)",
               stub_tim_period == 1199u && stub_tim_psc == 0u);
-        check("engine: PA3 set analog",
-              stub_gpio_init_calls == 1 &&
+        /* P1e: ENF_STM32_Init AUTO-STARTED the DAC tones (PA4/PA5) before
+         * the engine added PA3 — the counts include both. */
+        check("engine: PA3 set analog (after the auto-start's PA4/PA5)",
+              stub_gpio_init_calls == 2 &&
               stub_gpio_init_port == GPIOA &&
               stub_gpio_init_pin == GPIO_PIN_3 &&
-              stub_gpio_init_mode == GPIO_MODE_ANALOG);
-        check("engine: clocks on (GPIOA/DMA1/TIM6 macros + ADC12 via AHB1ENR)",
-              stub_rcc_enables == 0xDu &&
-              (stub_rcc.AHB1ENR & RCC_AHB1ENR_ADC12EN) != 0u);
+              stub_gpio_init_mode == GPIO_MODE_ANALOG &&
+              stub_gpioa_modes[4] == GPIO_MODE_ANALOG &&
+              stub_gpioa_modes[5] == GPIO_MODE_ANALOG);
+        check("engine: clocks on (GPIOA/DMA1/TIM6+TIM7 macros; ADC12+DAC12 registers)",
+              stub_rcc_enables == 0x1Du &&
+              (stub_rcc.AHB1ENR & RCC_AHB1ENR_ADC12EN) != 0u &&
+              (stub_rcc.APB1LENR & RCC_APB1LENR_DAC12EN) != 0u);
         check("engine: ADC kernel = PCLK2/4 (the 30 MHz law)",
               stub_adc_init.ClockPrescaler == ADC_CLOCK_SYNC_PCLK_DIV4);
         check("engine: TIM6_TRGO paced, DMA1_S1 circular halfwords",
@@ -426,11 +435,28 @@ int main(void)
               stub_tim_stop_calls >= 1 && stub_adc_stopdma_calls == 1);
     }
 
-    /* == 8. the DAC test tones (P1b, R247) ================================= */
+    /* == 8. the DAC test tones (P1b R247 / P1e auto-start) ================= */
     {
-        int tim_inits_before = stub_tim_init_calls;
-        int dma_inits_before = stub_dma_init_calls;
+        int tim_inits_before = stub_tim_init_calls;   /* 2: TIM7 auto + TIM6 */
+        int tim_starts_before = stub_tim_start_calls;
         int tim_stops_before = stub_tim_stop_calls;
+        int dma_inits_before = stub_dma_init_calls;   /* 3: S2, S3 auto + S1 */
+
+        /* P1e: ENF_STM32_Init AUTO-STARTS the tones — §7's init above must
+         * have left them running. NO main.c line is required anymore (the
+         * -p1b/-p1d board rounds died on exactly that). */
+        check("tones: AUTO-STARTED by ENF_STM32_Init (no main.c line)",
+              stub_dac1.CR != 0u &&
+              stub_dma_started[2] == 1 && stub_dma_started[3] == 1 &&
+              stub_gpioa_modes[4] == GPIO_MODE_ANALOG &&
+              stub_gpioa_modes[5] == GPIO_MODE_ANALOG);
+        check("tones: idempotent while running (a manual call is a no-op)",
+              ENF_DAC_TestTones() == 0 &&
+              stub_dma_init_calls == dma_inits_before);
+        ENF_DAC_TestTones_Stop();                 /* clean slate for the guards */
+        check("tones: stop clears the DAC + aborts both streams",
+              stub_dac1.CR == 0u && stub_dma_aborts == 2 &&
+              stub_tim_stop_calls == tim_stops_before + 1);
 
         /* the conflict guard fires BEFORE anything is touched */
         stub_dma1_stream2.CR = DMA_SxCR_EN;         /* pretend someone owns S2 */
@@ -444,7 +470,7 @@ int main(void)
               stub_tim_period == 11999u && stub_tim_psc == 0u &&
               stub_tim_trgo == TIM_TRGO_UPDATE &&
               stub_tim_init_calls == tim_inits_before + 1 &&
-              stub_tim_start_calls == 2);           /* TIM6 (engine) + TIM7 */
+              stub_tim_start_calls == tim_starts_before + 1);
         check("tones: DAC1 CR = TEN|TSEL(TIM7)|DMAEN|EN on BOTH channels",
               stub_dac1.CR ==
               ((DAC_CR_TSEL1_2 | DAC_CR_TSEL1_1 | DAC_CR_TEN1 |
@@ -465,7 +491,7 @@ int main(void)
               stub_dma_mode[2] == DMA_CIRCULAR && stub_dma_mode[3] == DMA_CIRCULAR &&
               stub_dma_dir[2] == DMA_MEMORY_TO_PERIPH &&
               stub_dma_dir[3] == DMA_MEMORY_TO_PERIPH &&
-              stub_dma_started[2] == 1 && stub_dma_started[3] == 1);
+              stub_dma_started[2] == 2 && stub_dma_started[3] == 2);
         check("tones: DMA destinations DHR12R1/DHR12R2, lengths 400/200",
               stub_dma_dst[2] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R1 &&
               stub_dma_dst[3] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R2 &&
@@ -489,8 +515,8 @@ int main(void)
 
         ENF_DAC_TestTones_Stop();
         check("tones: stop clears CR, aborts both streams, stops TIM7",
-              stub_dac1.CR == 0u && stub_dma_aborts == 2 &&
-              stub_tim_stop_calls == tim_stops_before + 1);
+              stub_dac1.CR == 0u && stub_dma_aborts == 4 &&
+              stub_tim_stop_calls == tim_stops_before + 2);
         check("tones: restart after stop arms again",
               ENF_DAC_TestTones() == 0 && stub_dac1.CR != 0u);
         ENF_DAC_TestTones_Stop();                   /* leave the panel clean */

@@ -502,7 +502,12 @@ These rulings are now THE contract (byte-pinned in
     once per SECOND from the poll path (a boot print is missed whenever
     the terminal opens after boot) and `capture` PINGs first (the fw
     string, in band) and echoes the DBG lines — one capture run answers
-    by itself: which build, was the call made, what the registers do. `ENF_DAC_TestTones_Stop()` frees
+    by itself: which build, was the call made, what the registers do.
+    From `-p1e` the tones AUTO-START inside `ENF_STM32_Init()` (the
+    -p1b/-p1d rounds lost three flashes to a missing main.c line —
+    bring-up scaffolding must not depend on a manual call); a refused
+    start carries a reason code in the diag line (tables / DMA-owned /
+    DAC-owned), so "NOT STARTED" never hides a silent refusal. `ENF_DAC_TestTones_Stop()` frees
     PA4/PA5 back. The analog
     loopback is one wire: PA4 → PA3, then `capture` must read
     ~50 Hz. The protocol DAC (R211: 2 DAC + 16 PWM/latch) replaces
