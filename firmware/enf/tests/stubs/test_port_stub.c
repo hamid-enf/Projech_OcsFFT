@@ -98,6 +98,20 @@ static void reset_stubs(void)
     stub_tick = 0;
     stub_gpio_writes = 0;
     memset(stub_tick_at_write, 0, sizeof(stub_tick_at_write));
+    /* the P1 engine panel */
+    stub_rcc_enables = 0;
+    stub_gpio_init_calls = 0;
+    stub_gpio_init_port = NULL;
+    stub_gpio_init_pin = 0;
+    stub_gpio_init_mode = 0;
+    stub_adc_init_calls = stub_adc_cal_calls = 0;
+    stub_adc_startdma_calls = stub_adc_stopdma_calls = 0;
+    stub_adc_chan = stub_adc_dma_len = 0;
+    memset(&stub_adc_init, 0, sizeof(stub_adc_init));
+    stub_last_dma = NULL;
+    stub_tim_init_calls = stub_tim_start_calls = stub_tim_stop_calls = 0;
+    stub_tim_period = stub_tim_psc = stub_tim_trgo = 0;
+    stub_dma1_stream1.NDTR = 0;
     /* the measured board topology: c_k 480 (SYSCLK 480, D1CPRE /1),
      * bus HCLK 240 — the variable carries the BUS value */
     stub_rcc.D1CFGR = 0x0u;
@@ -328,6 +342,69 @@ int main(void)
           stub_tick_at_write[1] >= 500);
     check("phy reset: >= 2000 ms boot wait after release (proven timing)",
           stub_gpio_writes == 2 && stub_tick >= stub_tick_at_write[1] + 2000);
+
+    /* == 7. the ADC engine (P1, R246) ========================================= */
+    reset_stubs();
+    netif_list = &stub_netif;
+    ENF_STM32_Init();
+    {
+        uint32_t lost = 99u;
+        check("engine: 2 MHz rejected (the P1a ceiling)",
+              port->engine_start(NULL, 2000000u) == -1);
+        check("engine: 200 kHz arms",
+              port->engine_start(NULL, 200000u) == 0);
+        check("engine: TIM6 paced at 240 MHz/rate (ARR 1199, PSC 0)",
+              stub_tim_period == 1199u && stub_tim_psc == 0u);
+        check("engine: PA3 set analog",
+              stub_gpio_init_calls == 1 &&
+              stub_gpio_init_port == GPIOA &&
+              stub_gpio_init_pin == GPIO_PIN_3 &&
+              stub_gpio_init_mode == GPIO_MODE_ANALOG);
+        check("engine: the four clocks enabled",
+              stub_rcc_enables == 0xFu);
+        check("engine: ADC kernel = PCLK2/4 (the 30 MHz law)",
+              stub_adc_init.ClockPrescaler == ADC_CLOCK_SYNC_PCLK_DIV4);
+        check("engine: TIM6_TRGO paced, DMA1_S1 circular halfwords",
+              stub_adc_init.ExternalTrigConv == ADC_EXTERNALTRIG_T6_TRGO &&
+              stub_last_dma != NULL &&
+              stub_last_dma->Init.Mode == DMA_CIRCULAR &&
+              stub_last_dma->Init.MemDataAlignment == DMA_MDATAALIGN_HALFWORD &&
+              stub_last_dma->Instance == DMA1_Stream1);
+        check("engine: channel 15 (PA3 = INP15)",
+              stub_adc_chan == ADC_CHANNEL_15);
+        check("engine: calibrated, then the DMA armed for the whole ring",
+              stub_adc_cal_calls == 1 && stub_adc_startdma_calls == 1 &&
+              stub_adc_dma_len == 16384u);
+
+        /* the write-cursor math: the DMA "wrote" 100 samples */
+        stub_dma1_stream1.NDTR = 16384u - 100u;
+        check("engine: status counts the DMA cursor (W=100, no loss)",
+              port->engine_status(NULL, 0u, &lost) == 100u && lost == 0u);
+        check("engine: NDTR movement gated the invalidate (R243h)",
+              stub_invalidate_calls > 0);
+
+        /* sample read: offset-binary -> signed; 8-bit shifts */
+        stub_adc_ring[0] = 0x8000u;         /* mid-scale -> 0 */
+        stub_adc_ring[1] = 0xFFFFu;         /* full-scale -> 32767 */
+        check("engine: sample = raw ^ 0x8000 (0 V -> 0)",
+              port->engine_sample(0, 0u, 16) == 0 &&
+              port->engine_sample(0, 1u, 16) == 32767);
+        check("engine: 8-bit resolution shifts",
+              port->engine_sample(0, 1u, 8) == 127);
+
+        /* the lap law: one near-full lap between polls (exact math) */
+        stub_dma1_stream1.NDTR = 16384u - 90u;   /* +16374: W = 16474 */
+        check("engine: the lap law (lost = oldest - read)",
+              port->engine_status(NULL, 50u, &lost) == 16474u && lost == 40u);
+
+        /* frozen after stop */
+        port->engine_stop(NULL);
+        stub_dma1_stream1.NDTR = 0u;
+        check("engine: status freezes after stop (finals readable)",
+              port->engine_status(NULL, 0u, &lost) == 16474u && lost == 0u);
+        check("engine: stop halted the timer + the DMA",
+              stub_tim_stop_calls >= 1 && stub_adc_stopdma_calls == 1);
+    }
 
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

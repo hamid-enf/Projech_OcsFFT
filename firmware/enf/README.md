@@ -109,7 +109,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 
 ## Testing
 
-- Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **95/95**.
+- Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **105/105**.
   (R243j/k pin the per-poll send budget 2048 + the 700-byte datagram emit
   threshold with hold/flush — the accounting invariant
   produced = sent + dropped + held holds at every step. R244a pins the
@@ -117,7 +117,9 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   after a boundary re-executes.)
 - Adapter stub tests (same run.sh): `enf_stm32_port.c` is compiled AND
   behaviour-tested on the host against the fake HAL/lwIP headers in
-  `tests/stubs/` — **38/38**. This is the R243a lesson made law: the
+  `tests/stubs/` — **54/54** (incl. the P1 ADC engine: the bring-up
+  sequence, the DMA-cursor math, the lap law, the freeze after STOP).
+  This is the R243a lesson made law: the
   adapter once referenced `gnetif` (a Cube-generated global no header
   declares) and only ENF's ARM build caught it. Now the netif discovery,
   the UDP send path (incl. the dual-stack-safe IP_ADDR4 build and the
@@ -133,7 +135,7 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
   and the stub tests model the real board topology (SYSCLK 480 / D1CPRE
   /1 / bus 240), so both the original bug and the first wrong fix fail
   them.
-- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **118/118**.
+- The twin: `python3 tools/mirrors/mirror_hw_proto.py selftest` — **128/128**.
   (R243j pins the per-poll send budget — 2048 samples/poll, excess
   generated-and-dropped — in both the twin and `ENF_POLL_BATCH_MAX`.)
 - Golden sync: `python3 tools/mirrors/mirror_hw_proto.py vectors --check`
@@ -168,6 +170,25 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 - Device simulator (for the future C# links, no hardware needed):
   `python3 tools/mirrors/mirror_hw_proto.py serve` — TCP :50002 stands in
   for the serial wire (commands in, nothing back), UDP streams out.
+
+## P1: the ADC engine (R246)
+
+`enf_stm32_port.c` now carries the real engine, SELF-CONTAINED by the
+runtime-config law (no CubeMX objects, no Cube edits — the same doctrine
+as the UDP socket): **ADC1 on PA3 (INP15)**, 16-bit, kernel clock
+PCLK2/4 = 30 MHz (the ≤36 MHz law), paced by **TIM6 TRGO** at exactly
+`cfg.rate` (ARR = 240 MHz/rate − 1), drained by **DMA1_Stream1**
+(Stream0 is the UART command plane) into a **16384-sample circular
+ring** in D2 SRAM at 0x3000C000 (past the lwIP descriptors and the heap
+pool — if the Cube memory map ever moves, move `ENF_ADC_RING_PTR` with
+it). The CPU never writes the ring, so invalidate-before-read is always
+line-safe and gated on NDTR movement (R243h). The engine surfaces
+through the port hooks (`engine_start/stop/status/sample`) and the
+library's poll consumes it under the same accounting as ever — see
+HW_PROTOCOLS §3.18. Values are raw codes, offset-binary → signed at the
+border (`raw ^ 0x8000`); the C# side converts to volts. The P1a rate
+ceiling is **1.6 MS/s** (the 36 MHz boost and the 3.6M+ ladder rungs
+are P2).
 
 ## The P0 pattern source
 

@@ -11,6 +11,114 @@
 #include "usart.h"
 #include "lwip.h"
 
+/* ---- P1: the ADC engine fakes (R246) — the shapes
+ * stm32h7xx_hal.h declares; the test panel records what the
+ * port did. */
+
+ADC_TypeDef        stub_adc1;
+DMA_Stream_TypeDef stub_dma1_stream1;
+TIM_TypeDef        stub_tim6;
+uint16_t           stub_adc_ring[16384];
+uint32_t           stub_rcc_enables;
+int                stub_gpio_init_calls;
+GPIO_TypeDef      *stub_gpio_init_port;
+uint16_t           stub_gpio_init_pin;
+uint32_t           stub_gpio_init_mode;
+int                stub_adc_init_calls, stub_adc_cal_calls;
+int                stub_adc_startdma_calls, stub_adc_stopdma_calls;
+uint32_t           stub_adc_chan, stub_adc_dma_len;
+ADC_InitTypeDef    stub_adc_init;
+DMA_HandleTypeDef *stub_last_dma;
+int                stub_tim_init_calls, stub_tim_start_calls, stub_tim_stop_calls;
+uint32_t           stub_tim_period, stub_tim_psc, stub_tim_trgo;
+
+void HAL_GPIO_Init(GPIO_TypeDef *port, GPIO_InitTypeDef *g)
+{
+    stub_gpio_init_calls++;
+    stub_gpio_init_port = port;
+    stub_gpio_init_pin = g->Pin;
+    stub_gpio_init_mode = g->Mode;
+}
+
+HAL_StatusTypeDef HAL_ADC_Init(ADC_HandleTypeDef *hadc)
+{
+    stub_adc_init_calls++;
+    stub_adc_init = hadc->Init;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_ADC_ConfigChannel(ADC_HandleTypeDef *hadc,
+                                        ADC_ChannelConfTypeDef *sConfig)
+{
+    (void)hadc;
+    stub_adc_chan = sConfig->Channel;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc,
+                                              uint32_t SingleDiff)
+{
+    (void)hadc; (void)SingleDiff;
+    stub_adc_cal_calls++;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_ADC_Start_DMA(ADC_HandleTypeDef *hadc, uint32_t *pData,
+                                    uint32_t Length)
+{
+    (void)pData;
+    stub_adc_startdma_calls++;
+    stub_adc_dma_len = Length;
+    if (hadc->DMA_Handle != NULL) {
+        ((DMA_HandleTypeDef *)hadc->DMA_Handle)->Instance->NDTR = Length;
+    }
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_ADC_Stop_DMA(ADC_HandleTypeDef *hadc)
+{
+    (void)hadc;
+    stub_adc_stopdma_calls++;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma)
+{
+    stub_last_dma = hdma;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_TIM_Base_Init(TIM_HandleTypeDef *htim)
+{
+    stub_tim_init_calls++;
+    stub_tim_period = htim->Init.Period;
+    stub_tim_psc = htim->Init.Prescaler;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_TIM_Base_Start(TIM_HandleTypeDef *htim)
+{
+    (void)htim;
+    stub_tim_start_calls++;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_TIM_Base_Stop(TIM_HandleTypeDef *htim)
+{
+    (void)htim;
+    stub_tim_stop_calls++;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_TIMEx_MasterConfigSynchronization(
+    TIM_HandleTypeDef *htim, TIM_MasterConfigTypeDef *sMasterConfig)
+{
+    (void)htim;
+    stub_tim_trgo = sMasterConfig->MasterOutputTrigger;
+    return HAL_OK;
+}
+
+
 /* ---- CMSIS / HAL globals ------------------------------------------------- */
 
 CoreDebug_Type stub_coredebug;
@@ -40,7 +148,7 @@ uint32_t HAL_RCC_GetHCLKFreq(void)
 
 UART_HandleTypeDef huart1;
 static DMA_Stream_TypeDef dma_stream;
-static DMA_HandleTypeDef  dma_handle = { &dma_stream };
+static DMA_HandleTypeDef  dma_handle = { .Instance = &dma_stream };
 
 uint8_t  *stub_uart_buf;          /* the DMA destination buffer */
 uint16_t  stub_uart_buf_size;

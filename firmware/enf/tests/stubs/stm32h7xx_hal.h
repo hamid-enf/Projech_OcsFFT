@@ -26,7 +26,15 @@ typedef enum {
 
 /* the real macro reads the stream's counter register (H7 DMA: NDTR) */
 typedef struct { volatile uint32_t NDTR; } DMA_Stream_TypeDef;
-typedef struct { DMA_Stream_TypeDef *Instance; } DMA_HandleTypeDef;
+typedef struct {
+    uint32_t Request, Direction, PeriphInc, MemInc, PeriphDataAlignment,
+             MemDataAlignment, Mode, Priority, FIFOMode;
+} DMA_InitTypeDef;
+typedef struct {
+    DMA_Stream_TypeDef *Instance;
+    DMA_InitTypeDef     Init;      /* P1: the ADC engine configures DMA itself */
+    void               *Parent;
+} DMA_HandleTypeDef;
 typedef struct { DMA_HandleTypeDef *hdmarx; } UART_HandleTypeDef;
 
 HAL_StatusTypeDef HAL_UART_Receive_DMA(UART_HandleTypeDef *huart,
@@ -87,6 +95,119 @@ extern DWT_Type       stub_dwt;
 #define DWT_CTRL_CYCCNTENA_Msk     (1UL << 0)
 
 extern uint32_t SystemCoreClock;   /* the test sets this (e.g. 480 MHz) */
+
+/* ---- P1: the ADC engine shapes (R246) -----------------------------------
+ * Signatures mirror the real H7 HAL; the behaviours are faked in
+ * stub_impl.c. The HOST build redirects the port's DMA ring to a real
+ * host array (the real ring lives at a fixed D2-SRAM address the host
+ * cannot map) — the port's #ifndef guards honour these overrides. */
+extern uint16_t stub_adc_ring[16384];    /* MUST equal ENF_ADC_RING */
+#define ENF_ADC_RING       16384u        /* the port's #ifndef keeps this */
+#define ENF_ADC_RING_PTR   ((volatile uint16_t *)stub_adc_ring)
+
+typedef struct { volatile uint32_t DR; } ADC_TypeDef;
+extern ADC_TypeDef stub_adc1;
+#define ADC1               (&stub_adc1)
+
+typedef struct {
+    uint32_t ClockPrescaler, Resolution, ScanConvMode, EOCSelection,
+             LowPowerAutoWait, ContinuousConvMode, NbrOfConversion,
+             DiscontinuousConvMode, ExternalTrigConv, ExternalTrigConvEdge,
+             ConversionDataManagement, Overrun, LeftBitShift, OversamplingMode;
+} ADC_InitTypeDef;
+typedef struct {
+    uint32_t Channel, Rank, SamplingTime, SingleDiff, OffsetNumber;
+    int32_t  Offset;
+} ADC_ChannelConfTypeDef;
+typedef struct { ADC_TypeDef *Instance; ADC_InitTypeDef Init; void *DMA_Handle; } ADC_HandleTypeDef;
+
+#define ADC_CLOCK_SYNC_PCLK_DIV4      0x1u
+#define ADC_RESOLUTION_16B            0x0u
+#define ADC_SCAN_DISABLE              0x0u
+#define ADC_EOC_SINGLE_CONV           0x1u
+#define ADC_EXTERNALTRIG_T6_TRGO      0x9u
+#define ADC_EXTERNALTRIGCONVEDGE_RISING 0x1u
+#define ADC_CONVERSIONDATA_DMA_CIRCULAR 0x3u
+#define ADC_OVR_DATA_OVERWRITTEN      0x1u
+#define ADC_LEFTBITSHIFT_NONE         0x0u
+#define ADC_CHANNEL_15                0xFu
+#define ADC_REGULAR_RANK_1            0x1u
+#define ADC_SAMPLETIME_6CYCLES_5      0x1u
+#define ADC_SINGLE_ENDED              0x0u
+#define ADC_OFFSET_NONE               0x0u
+#define DISABLE                       0u
+
+HAL_StatusTypeDef HAL_ADC_Init(ADC_HandleTypeDef *hadc);
+HAL_StatusTypeDef HAL_ADC_ConfigChannel(ADC_HandleTypeDef *hadc,
+                                        ADC_ChannelConfTypeDef *sConfig);
+HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc,
+                                              uint32_t SingleDiff);
+HAL_StatusTypeDef HAL_ADC_Start_DMA(ADC_HandleTypeDef *hadc, uint32_t *pData,
+                                    uint32_t Length);
+HAL_StatusTypeDef HAL_ADC_Stop_DMA(ADC_HandleTypeDef *hadc);
+
+extern DMA_Stream_TypeDef stub_dma1_stream1;
+#define DMA1_Stream1        (&stub_dma1_stream1)
+#define DMA_REQUEST_ADC1       9u
+#define DMA_PERIPH_TO_MEMORY   0x0u
+#define DMA_PINC_DISABLE       0x0u
+#define DMA_MINC_ENABLE        0x1u
+#define DMA_PDATAALIGN_HALFWORD 0x1u
+#define DMA_MDATAALIGN_HALFWORD 0x1u
+#define DMA_CIRCULAR           0x2u
+#define DMA_PRIORITY_HIGH      0x2u
+#define DMA_FIFOMODE_DISABLE   0x0u
+HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma);
+#define __HAL_LINKDMA(__HANDLE__, __PPP_DMA_FIELD__, __DMA_HANDLE__)          \
+    do {                                                                      \
+        (__HANDLE__)->__PPP_DMA_FIELD__ = &(__DMA_HANDLE__);                  \
+        (__DMA_HANDLE__).Parent = (__HANDLE__);                               \
+    } while (0)
+
+typedef struct { volatile uint32_t CR1, CR2, SMCR, DIER, SR, EGR, PSC, ARR, RCR; } TIM_TypeDef;
+extern TIM_TypeDef stub_tim6;
+#define TIM6                 (&stub_tim6)
+typedef struct {
+    uint32_t Prescaler, CounterMode, Period, ClockDivision, RepetitionCounter,
+             AutoReloadPreload;
+} TIM_Base_InitTypeDef;
+typedef struct { TIM_TypeDef *Instance; TIM_Base_InitTypeDef Init; } TIM_HandleTypeDef;
+typedef struct { uint32_t MasterOutputTrigger, MasterSlaveMode; } TIM_MasterConfigTypeDef;
+#define TIM_COUNTERMODE_UP          0x0u
+#define TIM_CLOCKDIVISION_DIV1      0x0u
+#define TIM_AUTORELOAD_PRELOAD_DISABLE 0x0u
+#define TIM_TRGO_UPDATE             0x0u
+#define TIM_MASTERSLAVEMODE_DISABLE 0x0u
+HAL_StatusTypeDef HAL_TIM_Base_Init(TIM_HandleTypeDef *htim);
+HAL_StatusTypeDef HAL_TIM_Base_Start(TIM_HandleTypeDef *htim);
+HAL_StatusTypeDef HAL_TIM_Base_Stop(TIM_HandleTypeDef *htim);
+HAL_StatusTypeDef HAL_TIMEx_MasterConfigSynchronization(
+    TIM_HandleTypeDef *htim, TIM_MasterConfigTypeDef *sMasterConfig);
+
+extern uint32_t stub_rcc_enables;      /* bit0 GPIOA | bit1 ADC | bit2 DMA1 | bit3 TIM6 */
+#define __HAL_RCC_GPIOA_CLK_ENABLE()   (stub_rcc_enables |= 1u)
+#define __HAL_RCC_ADC_CLK_ENABLE()     (stub_rcc_enables |= 2u)
+#define __HAL_RCC_DMA1_CLK_ENABLE()    (stub_rcc_enables |= 4u)
+#define __HAL_RCC_TIM6_CLK_ENABLE()    (stub_rcc_enables |= 8u)
+
+/* GPIO init (the PA3-analog path) */
+typedef struct { uint16_t Pin; uint32_t Mode, Pull; } GPIO_InitTypeDef;
+#define GPIO_MODE_ANALOG     0x3u
+#define GPIO_NOPULL          0x0u
+void HAL_GPIO_Init(GPIO_TypeDef *port, GPIO_InitTypeDef *g);
+extern int          stub_gpio_init_calls;
+extern GPIO_TypeDef *stub_gpio_init_port;
+extern uint16_t      stub_gpio_init_pin;
+extern uint32_t      stub_gpio_init_mode;
+
+/* the engine test panel (what the fakes observed) */
+extern int          stub_adc_init_calls, stub_adc_cal_calls;
+extern int          stub_adc_startdma_calls, stub_adc_stopdma_calls;
+extern uint32_t     stub_adc_chan, stub_adc_dma_len;
+extern ADC_InitTypeDef stub_adc_init;
+extern DMA_HandleTypeDef *stub_last_dma;
+extern int          stub_tim_init_calls, stub_tim_start_calls, stub_tim_stop_calls;
+extern uint32_t     stub_tim_period, stub_tim_psc, stub_tim_trgo;
 
 /* RCC — the real device header (stm32h743xx.h) declares the full RCC
  * block; the port only touches D1CFGR's D1CPRE field (the CPU prescaler).

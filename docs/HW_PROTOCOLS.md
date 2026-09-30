@@ -444,6 +444,33 @@ These rulings are now THE contract (byte-pinned in
     executable model of the old bug, which the bench must FAIL with
     the wrap diagnostic.
 
+18. **The P1 engine contract (R246):** the ADC engine lives in the PORT
+    (the only HAL file) and OWNS production; the library stays portable
+    and the protocol stays byte-identical. The port provides four
+    optional hooks: `engine_start(rate)` (may REJECT — the
+    single-channel law: the channels mask must be 0x01; and the rate
+    ceiling, which is real silicon: 16-bit at ADC kernel 30 MHz
+    (PCLK2/4 — the ≤36 MHz law) takes 15 cycles = 500 ns → 1.6 MS/s
+    with 25% margin; a rejection makes START answer ERR_PARAM),
+    `engine_stop` (freezes the cursor; the finals stay readable),
+    `engine_status` (returns the absolute DMA write cursor W and,
+    through `*lost`, the samples the pack cursor never consumed before
+    the ring lapped — each counted exactly once), and `engine_sample`
+    (feeds the SAME `sample_fn` hook the packer already pulls). In
+    engine mode W replaces the time-arithmetic target; ring laps are
+    honest loss (dropped AND dma_overruns, the cursor skips, one
+    overflow event per session); the per-poll budget caps the SEND
+    batch only — there is NO generate-and-drop in engine mode (the
+    backlog lives in the ring, bounded by it: 16384 samples = 16.4 ms
+    at 1 MHz; LAW: the main loop must poll faster than ring_time/2).
+    The accounting invariant produced = sent + dropped + held holds
+    unchanged. Values: raw 16-bit codes, offset-binary → signed at the
+    border (`raw ^ 0x8000`, 0 V reads 0); the PC converts to
+    engineering units. Pinned: twin §12e + host C §13d (probe-FAIL
+    verified on the loss accounting) + port stub §7 (the bring-up
+    sequence, the cursor math, the lap law, the freeze) + benchsim's
+    engine-mode scenarios.
+
 16. **Host-tool drains are TIME-bounded, not just count-bounded
     (R244e):** a receive loop capped only by a datagram COUNT waits
     for FUTURE arrivals to fill the cap — under a steady flood that is

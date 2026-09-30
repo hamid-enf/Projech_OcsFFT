@@ -256,6 +256,17 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (dev->streaming) {
             return ENF_ST_ORDER;
         }
+        if (dev->port->engine_start != NULL) {
+            /* P1 laws (R246): the engine is SINGLE-CHANNEL, and it may
+             * reject the rate (its ceiling is real silicon, not a wish) */
+            if (dev->cfg.channels != 0x01u) {
+                return ENF_ST_PARAM;
+            }
+            if (dev->port->engine_start(dev->port->ctx,
+                                        dev->cfg.rate) != 0) {
+                return ENF_ST_PARAM;
+            }
+        }
         dev->streaming = 1;
         dev->sid = (dev->sid < 255) ? (uint8_t)(dev->sid + 1) : 1;
         dev->ses_dseq = 0;
@@ -294,6 +305,9 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                                     dev->produced - dev->pack_pos, 1);
             }
             dev->streaming = 0;
+            if (dev->port->engine_stop != NULL) {
+                dev->port->engine_stop(dev->port->ctx);  /* freeze W */
+            }
             dev->eos_pending = 1;                /* emitted after the response */
             /* R244a: a session STOP clears the cache too (same epoch law) */
             dev->cache_valid = 0;

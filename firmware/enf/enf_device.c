@@ -31,6 +31,11 @@ void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version)
 
     ENF_ConfigDefaults(&dev->cfg);
     dev->sample_fn = ENF_P0Sample;
+    /* P1 (R246): an engine-bearing port swaps the sample source through
+     * the same hook — the packer and the protocol stay untouched. */
+    if (port->engine_status != NULL && port->engine_sample != NULL) {
+        dev->sample_fn = port->engine_sample;
+    }
 
     /* UDP destination default (HW_PROTOCOLS §2): 192.168.137.1:50000 */
     dev->dest_ip = ((uint32_t)192 << 24) | ((uint32_t)168 << 16) |
@@ -69,7 +74,39 @@ void ENF_Poll(ENF_Device *dev)
              * the cure, this guard is the immunity. */
             dev->pack_pos = dev->produced;
         }
-        if (target > dev->produced) {
+        if (dev->port->engine_status != NULL) {
+            /* P1 (R246): the engine OWNS production — W is the ADC/DMA
+             * write cursor, not time arithmetic. Ring laps are honest
+             * loss (dropped + dma_overruns, the cursor skips); the
+             * per-poll budget caps the SEND batch (there is no
+             * generate-and-drop here: the backlog lives in the ring,
+             * bounded by it). */
+            uint32_t lost = 0;
+            uint32_t w = dev->port->engine_status(dev->port->ctx,
+                                                  dev->pack_pos, &lost);
+            if (lost != 0u) {
+                dev->dropped += lost;
+                dev->dma_overruns += lost;
+                dev->pack_pos += lost;
+                if (!dev->overflow_evented) {
+                    dev->overflow_evented = 1;
+                    (void)ENF_EmitOverflowEvent(dev);
+                }
+            }
+            dev->produced = w;
+            {
+                uint16_t k = (dev->cfg.transfer != ENF_TM_RAW)
+                             ? dev->cfg.k : 1;
+                uint32_t avail = dev->produced - dev->pack_pos;
+                avail = (avail / k) * k;
+                if (avail > ENF_POLL_BATCH_MAX) {
+                    avail = (ENF_POLL_BATCH_MAX / k) * k;
+                }
+                if (avail != 0u) {
+                    ENF_StreamDataBatch(dev, dev->pack_pos, avail, 0);
+                }
+            }
+        } else if (target > dev->produced) {
             uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
             /* R243j/R243k: bound the BACKLOG (held tail + fresh deficit);
              * the excess is generated-and-dropped, the cursor skips it. */

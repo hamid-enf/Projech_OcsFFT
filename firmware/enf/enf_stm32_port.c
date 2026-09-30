@@ -237,6 +237,232 @@ static uint64_t port_now_us(void *ctx)
     return cyc_base / cyc_per_us;
 }
 
+/* ---- P1: the ADC engine — ADC1 on PA3 (INP15), TIM6-paced, DMA ring -----
+ *
+ * SELF-CONTAINED by the runtime-config law (the UDP socket is built the
+ * same way): no CubeMX objects, no Cube-generated handles — the engine
+ * configures its own GPIO/ADC/TIM/DMA at runtime, so the Cube project
+ * needs NOTHING but this folder. Facts (HARDWARE_EPOCH, RM0433, datasheet):
+ *
+ *   - PA3 = ADC1_INP15, genuinely free on this board.
+ *   - ADC kernel clock: ADC_CLOCK_SYNC_PCLK_DIV4 -> PCLK2 120 MHz / 4 =
+ *     30 MHz (the <= 36 MHz law; the async 75 MHz Cube default is NOT
+ *     used — sync mode needs no RCC clock-source surgery).
+ *   - 16-bit conversion 8.5 + 6.5 (sample) = 15 cycles = 500 ns ->
+ *     a 2.0 MHz hard ceiling; ENF_ADC_RATE_MAX keeps 25% margin. The
+ *     36 MHz boost + the 3.6M+ ladder rungs are P2.
+ *   - TIM6 (basic, APB1, 240 MHz timer clock) TRGO paces one conversion
+ *     per update: ARR = 240 MHz / rate - 1 (exact for the ladder rates).
+ *   - DMA1_Stream1 (Stream0 is the UART command plane), DMAMUX request
+ *     ADC1, PERIPH->MEMORY circular, halfwords, into the ring below.
+ *   - The ring lives in D2 SRAM (DMA1 cannot reach DTCM/.bss) at a fixed
+ *     address PAST the lwIP descriptors (0x30000000) and the heap pool
+ *     (0x30006000 + 16 KiB): 0x3000C000..0x30013FFF. If the Cube memory
+ *     map ever moves, move ENF_ADC_RING_BASE with it.
+ *   - The ring spans 16384 samples = 32 KiB: at 1 MHz that is 16.4 ms of
+ *     buffer — the NDTR cursor math is exact only while the poll cadence
+ *     stays under one lap, and the send path may legitimately block a few
+ *     ms per datagram (R243k), so the headroom is deliberate. LAW: the
+ *     main loop must poll faster than ring_time/2.
+ *   - D-cache: the CPU never writes the ring, so invalidate-before-read
+ *     is ALWAYS line-safe (R243h); invalidation is gated on NDTR movement
+ *     and covers only the newly written span.
+ */
+
+#ifndef ENF_ADC_RING
+#define ENF_ADC_RING 16384u                 /* samples = 8x the poll budget */
+#endif
+/* the ring's fixed home in D2 SRAM (see the block comment above); the
+ * HOST stub overrides this to its own array before we get here */
+#ifndef ENF_ADC_RING_PTR
+#define ENF_ADC_RING_PTR  ((volatile uint16_t *)0x3000C000u)
+#endif
+#define ENF_ADC_RATE_MAX  1600000u
+
+static ADC_HandleTypeDef hadc1;             /* ours, not Cube's */
+static DMA_HandleTypeDef hdma_adc1;
+static TIM_HandleTypeDef htim6;
+static volatile uint16_t *const adc_ring = ENF_ADC_RING_PTR;
+static uint32_t adc_w;                      /* absolute samples since START */
+static uint32_t adc_prev_pos;               /* ring position at last status */
+static uint8_t  adc_running;
+
+static void adc_invalidate_span(uint32_t from, uint32_t to)
+{
+    if (from == to) {
+        return;
+    }
+    if (to > from) {
+        SCB_InvalidateDCache_by_Addr((uint32_t *)(adc_ring + from),
+                                     (int32_t)(2u * (to - from)));
+    } else {                                /* wrapped: [from,RING) + [0,to) */
+        SCB_InvalidateDCache_by_Addr((uint32_t *)(adc_ring + from),
+                                     (int32_t)(2u * (ENF_ADC_RING - from)));
+        if (to != 0u) {
+            SCB_InvalidateDCache_by_Addr((uint32_t *)adc_ring,
+                                         (int32_t)(2u * to));
+        }
+    }
+}
+
+static int port_engine_start(void *ctx, uint32_t rate)
+{
+    GPIO_InitTypeDef gpio;
+    ADC_ChannelConfTypeDef ch;
+    TIM_MasterConfigTypeDef mc;
+
+    (void)ctx;
+    if (rate == 0u || rate > ENF_ADC_RATE_MAX) {
+        return -1;                          /* real silicon, not a wish */
+    }
+
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    __HAL_RCC_ADC_CLK_ENABLE();
+    __HAL_RCC_DMA1_CLK_ENABLE();
+    __HAL_RCC_TIM6_CLK_ENABLE();
+
+    /* PA3 -> analog (ADC1_INP15) */
+    gpio.Pin = GPIO_PIN_3;
+    gpio.Mode = GPIO_MODE_ANALOG;
+    gpio.Pull = GPIO_NOPULL;
+    HAL_GPIO_Init(GPIOA, &gpio);
+
+    /* the DMA: Stream1 (Stream0 = the UART command plane), circular */
+    memset(&hdma_adc1, 0, sizeof(hdma_adc1));
+    hdma_adc1.Instance = DMA1_Stream1;
+    hdma_adc1.Init.Request = DMA_REQUEST_ADC1;
+    hdma_adc1.Init.Direction = DMA_PERIPH_TO_MEMORY;
+    hdma_adc1.Init.PeriphInc = DMA_PINC_DISABLE;
+    hdma_adc1.Init.MemInc = DMA_MINC_ENABLE;
+    hdma_adc1.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
+    hdma_adc1.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
+    hdma_adc1.Init.Mode = DMA_CIRCULAR;
+    hdma_adc1.Init.Priority = DMA_PRIORITY_HIGH;
+    hdma_adc1.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(&hdma_adc1) != HAL_OK) {
+        return -1;
+    }
+
+    /* the ADC: 16-bit, single channel, TIM6-TRGO paced, DMA circular,
+     * overrun-tolerant (a stalled reader must not wedge the converter) */
+    memset(&hadc1, 0, sizeof(hadc1));
+    hadc1.Instance = ADC1;
+    hadc1.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV4;
+    hadc1.Init.Resolution = ADC_RESOLUTION_16B;
+    hadc1.Init.ScanConvMode = ADC_SCAN_DISABLE;
+    hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
+    hadc1.Init.LowPowerAutoWait = DISABLE;
+    hadc1.Init.ContinuousConvMode = DISABLE;
+    hadc1.Init.NbrOfConversion = 1;
+    hadc1.Init.DiscontinuousConvMode = DISABLE;
+    hadc1.Init.ExternalTrigConv = ADC_EXTERNALTRIG_T6_TRGO;
+    hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_RISING;
+    hadc1.Init.ConversionDataManagement = ADC_CONVERSIONDATA_DMA_CIRCULAR;
+    hadc1.Init.Overrun = ADC_OVR_DATA_OVERWRITTEN;
+    hadc1.Init.LeftBitShift = ADC_LEFTBITSHIFT_NONE;
+    hadc1.Init.OversamplingMode = DISABLE;
+    if (HAL_ADC_Init(&hadc1) != HAL_OK) {
+        return -1;
+    }
+    __HAL_LINKDMA(&hadc1, DMA_Handle, hdma_adc1);
+
+    ch.Channel = ADC_CHANNEL_15;            /* PA3 = ADC1_INP15 */
+    ch.Rank = ADC_REGULAR_RANK_1;
+    ch.SamplingTime = ADC_SAMPLETIME_6CYCLES_5;
+    ch.SingleDiff = ADC_SINGLE_ENDED;
+    ch.OffsetNumber = ADC_OFFSET_NONE;
+    ch.Offset = 0;
+    if (HAL_ADC_ConfigChannel(&hadc1, &ch) != HAL_OK) {
+        return -1;
+    }
+    if (HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED) != HAL_OK) {
+        return -1;
+    }
+
+    /* TIM6: one TRGO per sample period (APB1 timer clock = 240 MHz) */
+    memset(&htim6, 0, sizeof(htim6));
+    htim6.Instance = TIM6;
+    htim6.Init.Prescaler = 0;
+    htim6.Init.CounterMode = TIM_COUNTERMODE_UP;
+    htim6.Init.Period = (ENF_TIM_CLK / rate) - 1u;
+    htim6.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    htim6.Init.RepetitionCounter = 0;
+    htim6.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    if (HAL_TIM_Base_Init(&htim6) != HAL_OK) {
+        return -1;
+    }
+    mc.MasterOutputTrigger = TIM_TRGO_UPDATE;
+    mc.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+    if (HAL_TIMEx_MasterConfigSynchronization(&htim6, &mc) != HAL_OK) {
+        return -1;
+    }
+
+    adc_w = 0;
+    adc_prev_pos = 0;
+    if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)(uintptr_t)adc_ring,
+                          ENF_ADC_RING) != HAL_OK) {
+        return -1;
+    }
+    if (HAL_TIM_Base_Start(&htim6) != HAL_OK) {
+        return -1;
+    }
+    adc_running = 1;
+    return 0;
+}
+
+static void port_engine_stop(void *ctx)
+{
+    (void)ctx;
+    adc_running = 0;                        /* status freezes here */
+    (void)HAL_TIM_Base_Stop(&htim6);        /* stop the pacing first */
+    (void)HAL_ADC_Stop_DMA(&hadc1);
+}
+
+static uint32_t port_engine_status(void *ctx, uint32_t read_pos,
+                                   uint32_t *lost)
+{
+    uint32_t ndtr, pos;
+
+    (void)ctx;
+    if (lost == NULL) {
+        return adc_w;
+    }
+    *lost = 0u;
+    if (!adc_running) {
+        return adc_w;                       /* frozen (post-STOP finals) */
+    }
+    ndtr = __HAL_DMA_GET_COUNTER(&hdma_adc1);
+    pos = ENF_ADC_RING - ndtr;
+    if (pos >= ENF_ADC_RING) {
+        pos = 0u;                           /* the reload boundary */
+    }
+    if (pos != adc_prev_pos) {
+        adc_invalidate_span(adc_prev_pos, pos);   /* before ANY read (R243h) */
+        if (pos >= adc_prev_pos) {
+            adc_w += pos - adc_prev_pos;
+        } else {
+            adc_w += ENF_ADC_RING - adc_prev_pos + pos;
+        }
+        adc_prev_pos = pos;
+    }
+    /* the lap law (twin parity): samples the reader never consumed */
+    {
+        uint32_t oldest = (adc_w > ENF_ADC_RING) ? adc_w - ENF_ADC_RING : 0u;
+        if (oldest > read_pos) {
+            *lost = oldest - read_pos;
+        }
+    }
+    return adc_w;
+}
+
+static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
+{
+    uint16_t raw = adc_ring[n & (ENF_ADC_RING - 1u)];
+    int16_t v = (int16_t)((uint16_t)raw ^ 0x8000u);  /* offset binary -> signed */
+    (void)ch;    /* P1: single channel (the START gate enforces mask == 0x01) */
+    return (resolution == 8u) ? (int16_t)(v >> 8) : v;
+}
+
 /* ---- the port ------------------------------------------------------------ */
 
 static const ENF_Port stm32_port = {
@@ -244,7 +470,11 @@ static const ENF_Port stm32_port = {
     port_stream_send,
     port_set_dest,
     port_uart_rx,
-    port_now_us
+    port_now_us,
+    port_engine_start,
+    port_engine_stop,
+    port_engine_status,
+    port_engine_sample
 };
 
 const ENF_Port *ENF_STM32_Port(void)

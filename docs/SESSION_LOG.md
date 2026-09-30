@@ -11,8 +11,8 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | **HARDWARE EPOCH P0 ✅ closed on the board · machine run 2590/0 ✅ PAID (rows 171-187 only remain) · R245a fixed the multi-session freeze (C START forgot pack_pos — decoded number-for-number; probe-FAIL pinned; awaiting the `-p0f` flash: 3 bench runs on ONE boot must all be 12/12)** · **P1 = the frontier: ADC1 single channel behind `sample_fn` (PA3 = INP15), timer-paced, DMA ring; acceptance = the 1 MHz bench on the 100M link** · software 0–6 ✅ ALL ACCEPTED · 7 UX + 8 hardening ✅ · 10 licensing pending ENF |
-| **What's next** | ENF: the `-p0f` flash (pull → replace `firmware/enf/` → main.c version `enf-hw 0.1.0-p0f`, prints stay) → **3 consecutive bench runs on one boot** (expect 12/12 ×3). Then P1 mirror-first in the sandbox (twin engine → C → port → stubs + benchsim); first P1 build `-p1a`. Owed: MANUAL_TESTS rows 171-187. |
+| **Phase** | **HARDWARE EPOCH P1 🔶 the ADC engine BUILT (R246, mirror-first): port engine self-contained (ADC1 PA3/INP15 · TIM6-paced · DMA1_S1 ring 16384 · 30 MHz kernel · ceiling 1.6 MS/s) + library hooks + twin/host-C/stub/benchsim all green — awaiting the `-p1a` flash (which also carries the R245a pack_pos fix; 3 runs on one boot = the proof)** · P0 ✅ closed on the board (12/12 across boots) · machine run 2590/0 ✅ PAID · software 0–6 ✅ · 10 licensing pending ENF |
+| **What's next** | ENF: the `-p1a` flash (pull → replace `firmware/enf/` → main.c version `enf-hw 0.1.0-p1a`, prints stay) → **3 consecutive bench runs on one boot** (expect 12/12 ×3; samples are now whatever PA3 sees — jumper a voltage for the first real analog) → the 1 MHz acceptance run. Then the C# scope wiring. Owed: MANUAL_TESTS rows 171-187. |
 | **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
 | **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
 
@@ -3764,6 +3764,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.397 — 2026-09-30 — "P1 built mirror-first: the ADC engine is in — library, port, stubs, benchsim"
+
+**ENF's verdict: "بریم سراغ اصل پروژه" — and P1 (the real oscilloscope heart) is implemented end-to-end, mirror-first.** (His latest bench: another 12/12 on a fresh `-p0d` boot — session 1 of a boot is always clean; the R245a fix rides the next flash.)
+
+**The engine contract (R246, HW_PROTOCOLS §3.18):** the ADC engine lives in the PORT (the only HAL file) and OWNS production; the protocol stays byte-identical. Four optional `ENF_Port` hooks: `engine_start(rate)` (may REJECT — the single-channel law, mask==0x01, and the rate ceiling; START then answers ERR_PARAM), `engine_stop` (freezes the cursor), `engine_status` (the absolute DMA write cursor W + `*lost` — the samples the pack cursor never consumed before the ring lapped, each counted once), `engine_sample` (feeds the SAME `sample_fn` hook the packer already pulls). In engine mode W replaces the time-arithmetic target; ring laps are honest loss (dropped AND dma_overruns, cursor skips, one overflow event); the per-poll budget caps the SEND batch only — NO generate-and-drop (the backlog lives in the ring). The invariant produced = sent + dropped + held holds unchanged.
+
+**The port engine (self-contained, the runtime-config law — ZERO Cube edits):** ADC1 on PA3 (INP15), 16-bit, kernel clock ADC_CLOCK_SYNC_PCLK_DIV4 = 30 MHz (the ≤36 MHz pinned law; no RCC surgery — the async 75 MHz Cube default is simply not used), paced by TIM6 TRGO (ARR = 240 MHz/rate − 1, exact for the ladder rates), DMA1_Stream1 (Stream0 = the UART plane) circular into a 16384-sample ring in D2 SRAM at 0x3000C000 (past the lwIP pool+heap; documented + overridable). Invalidate-before-read gated on NDTR movement, line-safe because the CPU never writes the ring (R243h). Values: raw codes, offset-binary→signed at the border (`raw ^ 0x8000`, 0 V reads 0). **P1a ceiling 1.6 MS/s** (15 cycles @30 MHz = 500 ns → 2.0 MHz hard, 25% margin; the 36 MHz boost + 3.6M rungs = P2). LAW: the main loop must poll faster than ring_time/2 (16.4 ms @1 MHz — the loop is µs-fast).
+
+**Verification:** twin **128/128** (§12e: ceiling rejection, single-channel law, W==cursor, budget-capped send, sine values on the wire, the lap law with exact numbers, loss-counted-once, STOP freeze+reconcile) · host C **105/105** (§13d mirrored; probe-FAIL verified on the loss accounting) · port stubs **54/54** (§7: the whole bring-up sequence — PA3 analog, four clocks, 30 MHz prescaler, TIM6 TRGO, DMA1_S1 circular halfwords, channel 15, calibrate-then-arm, the NDTR cursor math, the lap law, the ^0x8000 border, the freeze) · **benchsim: the healthy + fast-clock scenarios now run ENGINE-mode** (the real bench against an engine twin — 12/12 healthy) · static 95/95 · goldens in sync.
+
+**Next session should**
+1. ENF — the **`-p1a`** flash (carries R245a + the engine; nothing else pending): `git pull` → replace the WHOLE `firmware/enf/` in the Cube project (enf.h, enf_device.c, enf_ctl.c, enf_stm32_port.c all changed) → main.c version **`enf-hw 0.1.0-p1a`** (DBG prints stay per R244g) → build → flash → close the terminal → **3 consecutive bench runs on ONE boot** (the R245a proof) — and for a first look at real analog, jumper PA3 to a voltage (even a battery + divider): `bench --com COM5 --baud 1000000 --rate 200000`. Expect 12/12 ×3; the samples are now whatever PA3 sees.
+2. Then the 1 MHz acceptance run on the 100M link (still under the 1.6M ceiling) — and the C# side wiring real samples into the scope window is the P1 UI step.
+3. Owed: MANUAL_TESTS rows 171-187 only.
 
 ## Session 3.396 — 2026-09-30 — "R245a: the 11/12 freeze decoded to the last digit — the C START forgot pack_pos; and the machine-run debt is PAID"
 

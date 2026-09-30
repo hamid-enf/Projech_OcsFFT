@@ -130,6 +130,21 @@ typedef struct ENF_Port {
     uint16_t (*uart_rx)(void *ctx, uint8_t *buf, uint16_t cap);
     /* Monotonic microseconds since boot. */
     uint64_t (*now_us)(void *ctx);
+    /* ---- P1 (R246): the ADC engine — optional; engine_status == NULL
+     * means the P0 pattern source drives the session. The engine OWNS
+     * production: engine_status returns the absolute samples written
+     * since the session START (the DMA write cursor W) and through *lost
+     * the samples the pack cursor never consumed before the ring lapped
+     * (each lost sample counted exactly once). engine_start may reject
+     * (the single-channel law, the rate ceiling — real silicon, not a
+     * wish) and START then answers ERR_PARAM. engine_sample feeds the
+     * SAME sample_fn hook the packer already pulls — no protocol byte
+     * changes (HARDWARE_EPOCH: "the ADC lands in P1 behind the same
+     * sample_fn port"). */
+    int      (*engine_start)(void *ctx, uint32_t rate_hz);  /* 0 ok, -1 no */
+    void     (*engine_stop)(void *ctx);
+    uint32_t (*engine_status)(void *ctx, uint32_t read_pos, uint32_t *lost);
+    int16_t  (*engine_sample)(uint8_t ch, uint32_t n, uint8_t resolution);
 } ENF_Port;
 
 /* ---- the effective acquisition config (echoed canonically) ------------ */

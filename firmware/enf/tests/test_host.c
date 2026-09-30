@@ -83,8 +83,64 @@ static uint64_t mock_now(void *ctx)
 }
 
 static ENF_Port mock_port = {
-    NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now
+    NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
+    NULL, NULL, NULL, NULL        /* P1 engine (set per-test, §13d) */
 };
+
+/* ---- the mock engine (P1, R246) ----------------------------------------- */
+
+static uint32_t eng_w, eng_lost_ret;
+static uint32_t eng_start_calls, eng_stop_calls, eng_start_rate;
+static int      eng_start_fail;
+
+static int16_t eng_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
+{
+    int32_t v = (int32_t)((n % 30000u) * 3);    /* 0, 3, 6, ... (not the ramp) */
+    (void)ch;
+    return (resolution == 8u) ? (int16_t)(v >> 8) : (int16_t)v;
+}
+
+static int eng_start_fn(void *ctx, uint32_t rate)
+{
+    (void)ctx;
+    if (eng_start_fail || rate == 0u || rate > 1600000u) {
+        return -1;
+    }
+    eng_start_calls++;
+    eng_start_rate = rate;
+    return 0;
+}
+
+static void eng_stop_fn(void *ctx)
+{
+    (void)ctx;
+    eng_stop_calls++;
+}
+
+static uint32_t eng_status_fn(void *ctx, uint32_t read_pos, uint32_t *lost)
+{
+    (void)ctx;
+    (void)read_pos;
+    *lost = eng_lost_ret;
+    eng_lost_ret = 0;                /* each loss counted exactly once */
+    return eng_w;
+}
+
+static void engine_attach(void)
+{
+    mock_port.engine_start = eng_start_fn;
+    mock_port.engine_stop = eng_stop_fn;
+    mock_port.engine_status = eng_status_fn;
+    mock_port.engine_sample = eng_sample_fn;
+}
+
+static void engine_detach(void)
+{
+    mock_port.engine_start = NULL;
+    mock_port.engine_stop = NULL;
+    mock_port.engine_status = NULL;
+    mock_port.engine_sample = NULL;
+}
 
 static void capture_reset(void)
 {
@@ -665,6 +721,126 @@ int main(void)
     ENF_Poll(&dev);
     check("cursor: a stale pack_pos is resynced (no 4.29e9 drop)",
           dev.dropped == 0 && dev.pack_pos <= dev.produced);
+
+    /* ---- 13d. P1 (R246): the engine mode — the ADC behind the same laws ------ */
+    engine_attach();
+    dev_reset();               /* ENF_Init wires sample_fn = engine_sample */
+    check("engine: the port's engine swaps the sample source",
+          dev.sample_fn == eng_sample_fn);
+    {
+        uint16_t m;
+        uint32_t pack_before, lost_expect;
+        int ev_count = 0, i;
+
+        /* the ceiling is real silicon: 2 MHz is REJECTED at START */
+        m = 0;
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_CHANNELS, 0x01));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_RESOLUTION, 16));
+        m = (uint16_t)(m + tlv_u32(payload + m, ENF_TAG_RATE, 2000000u));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_MODE, 0));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_TRANSFER, ENF_TM_RAW));
+        n = m;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1, payload, n);
+        eng_start_calls = 0;
+        feed_cmd(ENF_CMD_START, 2, NULL, 0);
+        check("engine: rate above the ceiling → ERR_PARAM, not armed",
+              dev.streaming == 0 && eng_start_calls == 0 &&
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+        /* P1 is single-channel: 2 channels arm nothing */
+        m = 0;
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_CHANNELS, 0x03));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_RESOLUTION, 16));
+        m = (uint16_t)(m + tlv_u32(payload + m, ENF_TAG_RATE, 200000u));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_MODE, 0));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_TRANSFER, ENF_TM_RAW));
+        n = m;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 3, payload, n);
+        feed_cmd(ENF_CMD_START, 4, NULL, 0);
+        check("engine: multi-channel → ERR_PARAM, not armed",
+              dev.streaming == 0 && eng_start_calls == 0 &&
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+        /* arm at 200 kHz, produce 5000, poll once */
+        m = 0;
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_CHANNELS, 0x01));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_RESOLUTION, 16));
+        m = (uint16_t)(m + tlv_u32(payload + m, ENF_TAG_RATE, 200000u));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_MODE, 0));
+        m = (uint16_t)(m + tlv_u8(payload + m, ENF_TAG_TRANSFER, ENF_TM_RAW));
+        n = m;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 5, payload, n);
+        feed_cmd(ENF_CMD_START, 6, NULL, 0);
+        check("engine: START arms the engine at the session rate",
+              dev.streaming == 1 && eng_start_calls == 1 &&
+              eng_start_rate == 200000u);
+        capture_reset();
+        eng_w = 5000;
+        eng_lost_ret = 0;
+        ENF_Poll(&dev);
+        check("engine: produced == the engine's write cursor (no time math)",
+              dev.produced == 5000u && dev.dropped == 0u);
+        check("engine: the send batch is budget-capped, the rest is held",
+              dev.sent >= 1600u && dev.sent <= 2048u &&
+              dev.pack_pos == dev.sent);
+        {
+            int found = 0;
+            for (i = 0; i < dg_count && !found; i++) {
+                if (dg_store[i][5] == dev.sid && dg_len[i] > 27 &&
+                    dg_store[i][20] == 0) {
+                    int16_t s0 = (int16_t)((uint16_t)dg_store[i][23] |
+                                           ((uint16_t)dg_store[i][24] << 8));
+                    int16_t s1 = (int16_t)((uint16_t)dg_store[i][25] |
+                                           ((uint16_t)dg_store[i][26] << 8));
+                    found = (s0 == eng_sample_fn(0, 0, 16) &&
+                             s1 == eng_sample_fn(0, 1, 16));
+                }
+            }
+            check("engine: the wire carries the ENGINE's samples", found);
+        }
+
+        /* the lap: the ring laps the reader — honest loss, counted once */
+        pack_before = dev.pack_pos;
+        eng_w = 25000u;
+        eng_lost_ret = (25000u - 8192u) - pack_before;
+        lost_expect = eng_lost_ret;
+        ENF_Poll(&dev);
+        ev_count = 0;
+        for (i = 0; i < dg_count; i++) {
+            if (dg_store[i][12] == ENF_CH_EVENT) {
+                ev_count++;
+            }
+        }
+        check("engine: a ring lap is honest loss (dropped + dma_overruns, skip)",
+              dev.dropped == lost_expect && dev.dma_overruns == lost_expect &&
+              dev.produced == 25000u && ev_count == 1);
+        eng_w = 25000u;             /* nothing new, nothing lost */
+        ENF_Poll(&dev);
+        ev_count = 0;
+        for (i = 0; i < dg_count; i++) {
+            if (dg_store[i][12] == ENF_CH_EVENT) {
+                ev_count++;
+            }
+        }
+        check("engine: loss counted once (no double-count on the next poll)",
+              dev.dma_overruns == lost_expect && ev_count == 1);
+
+        /* STOP: the engine disarms, the finals reconcile */
+        feed_cmd(ENF_CMD_STOP, 7, NULL, 0);
+        {
+            SParse sp;
+            memset(&sp, 0, sizeof(sp));
+            for (i = 0; i < dg_count; i++) {
+                sp_feed(&sp, dg_store[i], dg_len[i]);
+            }
+            check("engine: STOP disarms + finals reconcile",
+                  eng_stop_calls == 1 &&
+                  dev.produced == dev.sent + dev.dropped &&
+                  sp.eos_seen == 1 && sp.eos_sid == dev.sid &&
+                  sp.eos_produced == dev.produced);
+        }
+    }
+    engine_detach();
 
     /* ---- 14. the six modes: MTU + flags ------------------------------------------- */
     {

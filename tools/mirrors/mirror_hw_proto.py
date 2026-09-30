@@ -620,14 +620,81 @@ def make_p0_sample_fn(resolution):
 # The device core
 # ---------------------------------------------------------------------------
 
+class EngineSource:
+    """P1: the real engine is ADC1+TIM6+DMA on the port (enf_stm32_port.c);
+    this models its EXACT contract so the library semantics are pinned on
+    the PC first (the mirror-first law):
+
+      - start(rate, t0_us) arms production at the session rate; it may
+        REJECT (0, > RATE_MAX) — START then answers ERR_PARAM.
+      - W(t) = rate*(t - t0)/1e6 samples, produced into a bounded ring:
+        only the last RING samples survive.
+      - status(now, read_pos) -> (W, lost): the LAP LAW — samples the pack
+        cursor (read_pos) never consumed before the ring lapped are LOST,
+        reported once, never re-counted.
+      - stop(now) freezes W (the finals stay readable).
+    """
+
+    RING = 16384                      # 8x the per-poll budget — parity with
+                                      # the port's ENF_ADC_RING (16.4 ms @1 MHz)
+    RATE_MAX = 1_600_000              # P1a ceiling: ADC kernel 30 MHz (sync
+                                      # PCLK2/4), 16-bit conv 8.5+6.5 = 15
+                                      # cycles = 500 ns -> 2.0 MHz hard,
+                                      # 25% margin. The 36 MHz boost + the
+                                      # 3.6M ladder rungs land in P2.
+
+    def __init__(self, ring_len=RING):
+        self.ring_len = ring_len
+        self.rate = 0
+        self.t0_us = None
+        self.t_stop = None
+        self.start_calls = []
+        self.stop_calls = 0
+
+    def start(self, rate, t0_us):
+        if rate == 0 or rate > self.RATE_MAX:
+            return False
+        self.rate = rate
+        self.t0_us = t0_us
+        self.t_stop = None
+        self.start_calls.append(rate)
+        return True
+
+    def stop(self, now_us):
+        self.stop_calls += 1
+        if self.t_stop is None:
+            self.t_stop = now_us
+
+    def status(self, now_us, read_pos):
+        """-> (W absolute, lost_now). The reader cursor is read_pos at call
+        time; the lap law counts each lost sample exactly once."""
+        if self.t0_us is None:
+            return 0, 0
+        t = now_us if self.t_stop is None else self.t_stop
+        if t < self.t0_us:
+            return 0, 0
+        w = (t - self.t0_us) * self.rate // 1_000_000
+        oldest = w - self.ring_len
+        lost = oldest - read_pos if oldest > read_pos else 0
+        return w, lost
+
+    def sample(self, ch, n, resolution):
+        """A real-looking sine (P0's ramp stays the pattern source; the
+        engine delivers 'analog' — on -p1a this is a real signal on PA3)."""
+        half = 1 << (resolution - 1)
+        v = int(half * 0.8 * math.sin(2 * math.pi * n / 1000.0))
+        return max(-half, min(half - 1, v))
+
+
 class Device:
     """The full v1.1 device state machine. `send` receives datagram bytes
     (the UDP plane). The serial plane is receive-only on the device."""
 
-    def __init__(self, send, now_us=lambda: 0, fw=FW_VERSION):
+    def __init__(self, send, now_us=lambda: 0, fw=FW_VERSION, engine=None):
         self.send = send
         self.now_us = now_us
         self.fw = fw
+        self.engine = engine          # P1: the ADC engine (None = P0 pattern)
         self.cfg = Config()
         self.has_config = False
         self.streaming = False
@@ -770,6 +837,13 @@ class Device:
                 return ST_ORDER, b""
             if self.streaming:
                 return ST_ORDER, b""
+            if self.engine:
+                # P1 laws (R246): the engine is SINGLE-CHANNEL, and it may
+                # reject the rate (its ceiling is real silicon, not a wish)
+                if self.cfg.channels != 0x01:
+                    return ST_PARAM, b""
+                if not self.engine.start(self.cfg.rate, self.now_us()):
+                    return ST_PARAM, b""
             self.streaming = True
             self.sid = (self.sid + 1) if self.sid < 255 else 1
             self.ses_dseq = 0
@@ -790,6 +864,8 @@ class Device:
                 return ST_OK, self._stats_body()
             self._flush_tail()           # R243k: exact finals (held → wire)
             self.streaming = False
+            if self.engine:
+                self.engine.stop(self.now_us())   # freeze W (finals readable)
             self._eos_pending = True     # emitted after the response (_post_respond)
             # R244a: a session STOP clears the cache too (same epoch law)
             self.cache = None
@@ -871,7 +947,35 @@ class Device:
             # run reproduced exactly from this one missing reset.)
             self.pack_pos = self.produced
         n_from = self.produced
-        if target > self.produced:
+        if self.engine:
+            # P1 (R246): the engine OWNS production — W is the ADC/DMA
+            # write cursor, not time arithmetic. Ring laps are honest loss
+            # (dropped + dma_overruns, cursor skips); the per-poll budget
+            # caps the SEND batch (there is no generate-and-drop here:
+            # the backlog lives in the ring, bounded by it).
+            w, lost = self.engine.status(now, self.pack_pos)
+            if lost:
+                self.dropped += lost
+                self.dma_overruns += lost
+                self.pack_pos += lost
+                self._maybe_overflow_event()
+            self.produced = w
+            avail = self.produced - self.pack_pos
+            k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
+            avail = (avail // k) * k
+            if avail > POLL_BATCH_MAX:
+                avail = (POLL_BATCH_MAX // k) * k
+            if avail:
+                dgrams, consumed, self.ses_dseq = build_data_dgrams(
+                    self.cfg, self.sid, self.ses_dseq, self.pack_pos, avail,
+                    self.t0_us,
+                    lambda ch, n: self.engine.sample(ch, n,
+                                                     self.cfg.resolution))
+                for d in dgrams:
+                    self._tx(d)
+                    self.sent += self._dg_samples(d)
+                self.pack_pos += consumed
+        elif target > self.produced:
             k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
             # R243j/R243k: the BACKLOG (held tail + fresh deficit) is bounded
             # by POLL_BATCH_MAX; the excess is generated-and-dropped, honestly.
@@ -1375,6 +1479,69 @@ def selftest():
     check("cursor: a stale pack_pos is resynced, never trusted",
           d10.dropped == drop_before and d10.pack_pos <= d10.produced)
 
+    # ---- 12e. P1 (R246): the engine mode — the ADC behind the same laws ----
+    sent.clear()
+    eng = EngineSource()
+    clkw = {"us": 0}
+    dw = Device(send=sent.append, now_us=lambda: clkw["us"], engine=eng)
+    dw.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x60, cfg200k))
+    # the engine's ceiling is real silicon: 2 MHz is REJECTED at START
+    cfg2m = (tlv(TAG_CHANNELS, b"\x01") + tlv(TAG_RESOLUTION, b"\x10") +
+             tlv(TAG_RATE, struct.pack("<I", 2_000_000)) + tlv(TAG_MODE, b"\x00") +
+             tlv(TAG_TRANSFER, b"\x00"))
+    dw.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x61, cfg2m))
+    dw.ctl_feed(ctl_frame(CMD_START, 0x62))
+    check("engine: rate above the ceiling → ERR_PARAM, not armed",
+          sent[-1][17] == ST_PARAM and not dw.streaming and eng.start_calls == [])
+    # P1 is single-channel: a 2-channel config arms nothing
+    cfg2ch = (tlv(TAG_CHANNELS, b"\x03") + tlv(TAG_RESOLUTION, b"\x10") +
+              tlv(TAG_RATE, struct.pack("<I", 200000)) + tlv(TAG_MODE, b"\x00") +
+              tlv(TAG_TRANSFER, b"\x00"))
+    dw.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x63, cfg2ch))
+    dw.ctl_feed(ctl_frame(CMD_START, 0x64))
+    check("engine: multi-channel → ERR_PARAM, not armed",
+          sent[-1][17] == ST_PARAM and not dw.streaming and eng.start_calls == [])
+    # arm at 200 kHz and stream 25 ms
+    dw.ctl_feed(ctl_frame(CMD_SET_ACQ_CONFIG, 0x65, cfg200k))
+    dw.ctl_feed(ctl_frame(CMD_START, 0x66))
+    sid_e = dw.sid
+    check("engine: START arms the engine at the session rate",
+          dw.streaming and eng.start_calls == [200000])
+    clkw["us"] += 25_000                    # 25 ms @200 kHz = 5000 samples
+    dw.poll()
+    check("engine: produced == the engine's write cursor (no time math)",
+          dw.produced == 5000 and dw.dropped == 0)
+    check("engine: the send batch is budget-capped, the rest is held",
+          1600 <= dw.sent <= 2048 and dw.pack_pos == dw.sent)
+    de_dg = [d for d in sent if d[5] == sid_e and len(d) > 20 and d[20] == 0]
+    check("engine: the wire carries the ENGINE's samples (the sine)",
+          de_dg and struct.unpack("<h", de_dg[0][23:25])[0] == eng.sample(0, 0, 16)
+          and struct.unpack("<h", de_dg[0][25:27])[0] == eng.sample(0, 1, 16))
+    # the lap: stall 100 ms → the 8192-ring laps the reader
+    pack_before = dw.pack_pos
+    clkw["us"] += 100_000                   # +20,000 samples → W = 25,000
+    dw.poll()
+    lost_expect = (25_000 - EngineSource.RING) - pack_before
+    check("engine: a ring lap is honest loss (dropped + dma_overruns, skip)",
+          dw.dropped == lost_expect and dw.dma_overruns == lost_expect and
+          dw.produced == 25_000)
+    events = [d for d in sent if d[12] == CH_EVENT]
+    check("engine: ONE overflow event per session", len(events) == 1)
+    clkw["us"] += 1000
+    dw.poll()
+    check("engine: loss counted once (no double-count on the next poll)",
+          dw.dma_overruns == lost_expect and len(
+              [d for d in sent if d[12] == CH_EVENT]) == 1)
+    # STOP: engine disarmed, finals exact
+    sent.clear()
+    dw.ctl_feed(ctl_frame(CMD_STOP, 0x67))
+    spw = StreamParser()
+    for x in sent:
+        spw.feed(x)
+    check("engine: STOP disarms + finals reconcile",
+          eng.stop_calls == 1 and dw.produced == dw.sent + dw.dropped and
+          spw.end_of_session == (sid_e, dw.produced, dw.sent))
+
     # ---- 13. the six modes over the stream builder + MTU law ----------------
     for mode, k, res in [(TM_RAW, 1, 16), (TM_RAW, 1, 8), (TM_MINMAX, 4, 16),
                          (TM_AVG, 2, 16), (TM_SKIP, 5, 16), (TM_RMS, 2, 16),
@@ -1828,7 +1995,8 @@ def benchsim(duration_s=2, rate=200000):
         cls = PoisonedStartDevice if poison else Device
         dev = cls(send=lambda d: udp_tx.sendto(d, ("127.0.0.1", port)),
                   now_us=lambda: int((time.time() - t0) * 1e6 * clock_mult),
-                  fw="enf-hw 0.1.0-p0d")
+                  fw="enf-hw 0.1.0-p1a",
+                  engine=None if poison else EngineSource())
         stop_flag = threading.Event()
 
         def poller():
