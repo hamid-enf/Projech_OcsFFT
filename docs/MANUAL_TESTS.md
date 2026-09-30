@@ -19,15 +19,15 @@ The firmware round you gave GO to is in: **three ADC engines** (CH1 = PA3/TIM6 �
 
 | # | Action | Expected |
 |---|--------|----------|
-| 0 | Pull the branch in `D:\Projech_OcsFFT\git3` (Git Bash: `git fetch origin && git pull` on `arena/01a0aa09-projech-ocsfft`), then in CubeIDE: **the ONLY main.c edit** — the version string → `"enf-hw 0.1.0-p1f"` → Rebuild + flash | builds clean (the library files drop in over `-p1e`; no Cube/HAL file changes) |
-| 1 | Close every terminal → run **`tools\enf-allow-udp.bat`** once (the standing machine setup) | the firewall rules land; no error |
-| 2 | Wire the three jumpers: **PA4→PA3** · **PA5→PA6** · **PH10→PF7** | — |
-| 3 | `cd /d D:\Projech_OcsFFT\git3\tools\mirrors` then `python mirror_hw_proto.py capture --com COM5 --rate 200000 --channels 7` | fw **enf-hw 0.1.0-p1f**; **3 channels concurrent**: CH1 ~**50 Hz**, CH2 ~**100 Hz**, CH3 ~**1.00 kHz + duty ~30 %**; Vpp ~2.8 V (CH1/CH2), full-swing ~3.3 V (CH3); **dseq gaps 0, produced = sent, dropped 0**; a `DBG pwm: TIM5.CR1=… PSC=3 ARR=59999 CCR1=18000` line echoes |
+| 0 | Pull the branch in `D:\Projech_OcsFFT\git3` (Git Bash: `git fetch origin && git pull` on `arena/01a0aa09-projech-ocsfft`), then in CubeIDE: **the ONLY main.c edit** — the version string → `"enf-hw 0.1.0-p1f"` → Rebuild + flash | ✓ DONE — flashed; the device answers **enf-hw 0.1.0-p1f** |
+| 1 | Close every terminal → run **`tools\enf-allow-udp.bat`** once (the standing machine setup) | ✓ DONE — UDP (223,258 samples) and the serial DBG echo both flowed |
+| 2 | Wire the three jumpers: **PA4→PA3** · **PA5→PA6** · **PH10→PF7** | ✓ DONE — all three loops live (the signals are the proof) |
+| 3 | `cd /d D:\Projech_OcsFFT\git3\tools\mirrors` then `python mirror_hw_proto.py capture --com COM5 --rate 200000 --channels 7` | ✓ **GREEN (2026-09-30)**: **223,258 grid samples / 3 channels / dseq gaps 0, produced = sent = 223,258, dropped 0** · CH1 **49.7 Hz**, Vpp 2.836 V · CH2 **99.9 Hz**, Vpp 2.833 V · CH3 **1000.2 Hz / duty 30.0 %**, full-swing 0.000..3.195 V (the mean = 29.1 % of the swing — the independent duty cross-check) · `DBG pwm: TIM5.CR1=00000001 PSC=3 ARR=59999 CCR1=18000` echoed in band — the exact §9-pinned registers |
 | 4 | Same capture again with `--channels 3` | 2 channels (CH1 + CH2), the same 50/100 Hz numbers — the mask law |
 | 5 | Same capture with NO `--channels` | 1 channel (CH1, ~50 Hz) — the pre-P1f behaviour, unchanged |
 | 6 | `python mirror_hw_proto.py capture --com COM5 --rate 3000 --channels 7` | an honest refusal — START answers **ERR_PARAM** (below the new 3663 Hz ARR floor; the -p1e build would have silently truncated ARR), nothing streams |
 
-If every row matches, reply "card R250-a OK" (+ the three CH lines of row 3 if you can). If a row differs, reply the row number + what you saw. **The C# 3-channel mapping is deliberately NOT in this round** (the app stays single-channel; `EnfDevice.cs` gate untouched) — it opens the next round on top of this card.
+**Rows 0-3: GREEN on the board (2026-09-30).** Remaining: rows 4-6, ~2 minutes. If they match, reply "card R250-a OK". If a row differs, reply the row number + what you saw. **The C# 3-channel mapping is deliberately NOT in this round** (the app stays single-channel; `EnfDevice.cs` gate untouched) — it opens the next round on top of this card.
 
 ## Previous card — R249-c (the final wiring + «دو کانال همزمان + کانال سوم PWM»; the helper gate) — CLOSED GREEN by ENF's rulings
 

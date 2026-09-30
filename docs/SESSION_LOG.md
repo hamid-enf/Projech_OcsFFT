@@ -3765,6 +3765,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.416 — 2026-09-30 — the `-p1f` board round: ROW 3 GREEN — three engines + the PWM loop measured on real silicon, first flash
+
+**ENF flashed `-p1f` and ran the main capture (card R250-a row 3):** `capture --com COM5 --rate 200000 --channels 7` → **223,258 grid samples on 3 channels, dseq gaps 0, produced = sent = 223,258, dropped 0** — the three-engine front end, the intersection law and the grid-unit accounting all hold on the board, on the FIRST flash. Per channel: **CH1 49.7 Hz / Vpp 2.836 V** (the PA4→PA3 50 Hz tone), **CH2 99.9 Hz / Vpp 2.833 V** (the PA5→PA6 100 Hz tone), **CH3 1000.2 Hz / duty 30.0 %** (the PH10→PF7 PWM loop) swinging 0.000..3.195 V — his ~3.2 V rail, exactly as the -p1c round measured it.
+
+**The cross-checks that make it a proof, not a coincidence:** CH3's mean = −14,289 counts = **29.1 % of the actual swing** — an estimate INDEPENDENT of the above-mid duty fraction (30.0 %); both say 30 %. The `DBG pwm` line echoed the §9-pinned registers verbatim — `TIM5.CR1=00000001 PSC=3 ARR=59999 CCR1=18000` → 240M/4/60000 = **1.000 kHz**, 18000/60000 = **30.0 %** — so the waveform's source and the measurement agree register-for-register. The DAC line stayed healthy through the run (DOR walking, no underrun). **Level-1 simultaneity is PROVEN on hardware**: three ADCs, three pacing timers, three DMA streams (S1/S4/S5), one grid, zero loss at 600 kS/s aggregate. The 49.7 Hz (vs -p1e's 50.4) is the zero-crossing estimator's resolution at a 1.116 s window — the DAC table is 50 Hz by construction and the zoom plot shows the clean sine.
+
+**Card rows 0-2 confirmed by the same run** (the fw string answers -p1f; UDP and the serial DBG echo both flowed; all three jumper loops carry their signals). **Rows 4-6 remain** — mask 3, the default single-channel mask, and the 3000 Hz ERR_PARAM refusal (~2 minutes).
+
+**Docs only this session** (no code touched): card R250-a rows 0-3 ticked with the measured numbers; §12's "R250 — EXECUTED" paragraph carries the board result. Battery: static_checks 97/97 · struct_scan 283 balanced.
+
+**Next session should**
+1. ENF — card R250-a rows 4-6, then the card CLOSES.
+2. The **C# 3-channel mapping** round opens on a green card: the `EnfDevice.cs:416` single-channel gate, the app-side multi-channel display, per-channel metrology wiring (the firmware wire layer needs nothing — the chunks are already on the wire).
+
+
 ## Session 3.415 — 2026-09-30 — R250 EXECUTED: firmware `-p1f` — the 3-engine front end, the PWM generator, the grid law (twin-first, probe-FAIL-pinned, 81/81 + 112/112 + 148/148)
 
 **ENF's GO + the two rulings (card R249-c closed):** simultaneity **level 1 as wired** (TIM6/TIM8/TIM3, no DualMode — level 2 stays the one-row TRGO change), **ADC3 = DMA1_Stream5** (he fixed CubeMX off BDMA himself — the D3 trap dies before the bench), and **GO** for the implementation round. Executed in one pass, twin-first as always.
