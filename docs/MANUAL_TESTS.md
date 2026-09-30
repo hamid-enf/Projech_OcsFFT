@@ -13,7 +13,24 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-c (the zero-alloc slice law — the LOH/Gen2 churn is gone; ~8 minutes)
+## Current card — R251-d (R251-c actually ENGAGED — the interface fix + the tail fix; ~8 minutes)
+
+Your three failures were the round's diagnosis, exactly: (1) "DeviceStreamSource IS the buffered source — FAIL" meant the class carried the GenerateInto METHOD but not the INTERFACE declaration — the scope's cast returned null and **the whole zero-alloc slice path never ran; your board executed the old code**, which is why nothing improved. The declaration is fixed and now pinned by a static check (that class of omission can never ship again). (2)+(3) the slice-loop failures exposed a real second bug: the loop's probe DRAINED a short tail and dropped it (a silent data gap) — the loop now pulls only CERTAIN full slices (a BufferedCount gate); a sub-slice tail stays in the ring for the next tick, untouched. Same card as R251-c, really run this time:
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull the branch in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2669   Failed: 0` (your 2666+3 — the same 8 R251c checks, all passing now) |
+| 2 | Run the app → Tools → Run self-test… | `Failed: 0` |
+| 3 | Same wiring (PA4→PA3 · PA5→PA6 · PH10→PF7), close terminals → **CH1+CH2+CH3** on "ENF board (live)", Rate 200 kHz → Run, watch ~30 s | three stable traces; the status line's **"GC gen0 …/s · gen2 …/s" — gen2 must read 0/s**; FPS STEADY (no 9-45 see-saw); tick ms well under budget 33 ms |
+| 4 | Stop | **0 gaps, 0 dropped** on every channel |
+| 5 | The stress row: CH1+CH2+CH3 + **CH4 on a local source** (e.g. the 1 kHz demo sine) → Run ~20 s | four traces live; the three ENF channels stay steady |
+| 6 | (the mechanism proof) only CH1, 5 s | the GC readout and FPS behaviour IDENTICAL to the 3-channel run — the channel-count dependence is gone |
+
+If a row differs: the row number + what you saw — and if row 3 still see-saws WHILE gen2 reads 0/s and tick stays low, that combination would disprove the GC theory and point the next round at the renderer (the tick/FPS/GC triple is exactly the instrument for that call).
+
+
+## Previous card — R251-c (the zero-alloc slice law) — SHIPPED DEAD ON THE BOARD: the class forgot the interface declaration, the slice path never engaged (your battery caught it); fixed + a second real bug (the tail drain-drop) as R251-d
 
 Your "20-30% better" told me the drain law was right but not the whole story. The full audit of the hot path found the deeper culprit: **every pull allocated a fresh array, and at the drain-law budget (19 800 samples = 158 KB) every one of them landed on the Large Object Heap** — ~90 LOH allocations per second at three channels. The LOH is only reclaimed by **Gen2 garbage collections**, and every Gen2 collection is a UI freeze: the periodic freezes, the FPS see-saw, and it scales with the CHANNEL COUNT (which is exactly why CH1+CH3 and CH2+CH3 were equally bad — your pair tests disproved the different-frequencies theory and pointed at pure channel-count scaling). **The fix (R251c):** the live tick now drains in FIXED 4096-sample slices (32 KB — under the 85 KB LOH threshold by construction) through one REUSED caller-owned buffer per channel — zero allocation per tick in steady state, so nothing ever retires to the LOH. A new status-line readout makes the mechanism visible: **"GC gen0 X/s · gen2 Y/s"** — before the fix a live 3-channel run shows a non-zero gen2 rate; after it, gen2 must read **0/s**.
 

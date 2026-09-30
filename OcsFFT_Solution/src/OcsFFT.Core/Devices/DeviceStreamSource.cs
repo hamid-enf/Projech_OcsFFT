@@ -31,7 +31,13 @@ using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Devices
 {
-    public sealed class DeviceStreamSource : ISampleSource, IDisposable
+    /// <summary>R251c note: the interface list is LAW — the first R251c
+    /// build carried GenerateInto but NOT the IBufferedSampleSource
+    /// declaration, the scope's `as` cast returned null and the ENTIRE
+    /// zero-alloc slice path never engaged (the board ran the old code;
+    /// ENF's battery caught it with 'DeviceStreamSource IS the buffered
+    /// source' FAILING). The static check pins this line now.</summary>
+    public sealed class DeviceStreamSource : ISampleSource, IBufferedSampleSource, IDisposable
     {
         /// <summary>Default ring capacity: 256k samples per channel.</summary>
         public const int DefaultCapacity = 1 << 18;

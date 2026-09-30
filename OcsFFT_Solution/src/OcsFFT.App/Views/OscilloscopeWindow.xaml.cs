@@ -3307,10 +3307,21 @@ namespace Enf.OcsFFT.App.Views
                         double[] slice = _drainSlice[ch];
                         _tickMeas[ch].Reset();
                         int remaining = _pointsPerTick;
-                        while (remaining >= slice.Length)
+                        while (remaining >= slice.Length
+                               && bufferedSource.BufferedCount >= slice.Length)
                         {
+                            // R251c fix: only a CERTAIN full slice is pulled.
+                            // The first draft probed with a full-slice ask and
+                            // broke on a short return — but the probe had
+                            // already DRAINED the tail into the slice and the
+                            // break dropped it: a silent data gap (the
+                            // battery's slice test caught it on the board).
+                            // The BufferedCount gate leaves a sub-slice tail
+                            // in the ring for the next tick, untouched; only
+                            // pushes (never drains) happen between the two
+                            // lock holds, so a gated full ask always fills.
                             int got = bufferedSource.GenerateInto(slice, slice.Length);
-                            if (got < slice.Length) break;   // drained — the tail waits
+                            if (got != slice.Length) break;   // paranoia — impossible under the gate
                             double[] acquired = ProcessAcquiredChunk(ch, slice);
                             if (acquired.Length > 0) processedAny = true;
                             remaining -= slice.Length;

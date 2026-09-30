@@ -3765,6 +3765,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.421 — 2026-10-01 — R251-c shipped DEAD on the board — the battery caught it; R251-d: the interface fix + the tail fix
+
+**ENF's R251-c report: 2666/3 and "no improvement — a few good seconds at the start, then just as bad, maybe worse; FPS 9-45 at three channels."** The three failures were the diagnosis itself: `DeviceStreamSource IS the buffered source — FAIL` meant **I wrote the GenerateInto method but forgot the IBufferedSampleSource DECLARATION on the class** — the scope's `as` cast returned null, the entire zero-alloc slice path never engaged, and the board ran the exact R251b code (the LOH churn as before: hence "no change"; the FPS 9-45 range is the un-fixed state, not a regression). The sandbox has no .NET compiler, so the first execution of that check was ENF's build — it did its job.
+
+**The second catch (checks 2+3, a REAL data bug):** the slice loop's first draft pulled a full-slice ask, and on a short return BROKE — but the ask had already DRAINED the sub-slice tail into the buffer and the break dropped it: a silent data gap (the accounting even counted the dropped samples as emitted). The loop now pulls only CERTAIN full slices — a `BufferedCount >= slice.Length` gate before each ask (only pushes happen between the two lock holds, so a gated full ask always fills); a sub-slice tail stays in the ring for the next tick, untouched. The pinned test ("takes FULL slices and leaves the 100-sample tail buffered") now passes by construction.
+
+**Pinned so it cannot recur:** the static check's R251c entry now demands the interface DECLARATION verbatim on the class (the method-without-interface omission is a buildable, shippable dead-code class of bug — this one is closed forever). Static 98/98, struct 284.
+
+**Card R251-d** = R251-c's rows, actually engaged this time; the console expectation stays 2669/0 (the same 8 checks, now all passing). The card also names the decision rule if the see-saw survives: gen2 0/s + low tick + see-sawing FPS would DISPROVE the GC theory and aim the next round at the renderer.
+
+**Next session should**
+1. ENF — card **R251-d** (the GC gen2 = 0/s + steady FPS readout from row 3 is the proof either way).
+2. On green: the 3-channel epoch closes with stable rendering; the open ideas stand (level-2 sample sync, per-channel rates, the precision dial, records/P3).
+
+
 ## Session 3.420 — 2026-10-01 — R251-c: the zero-alloc slice law — the LOH/Gen2 churn behind the multi-channel FPS see-saw
 
 **ENF's R251-b report: 2661/0 green, ~20-30% better, "but still terrible; work on it seriously or we cannot proceed" — and two decisive experiments: CH1+CH3 and CH2+CH3 equally bad.** The pair tests killed the mixed-frequencies-rendering theory (the pairs differ in frequencies but not in behaviour) and pointed at pure channel-count scaling.

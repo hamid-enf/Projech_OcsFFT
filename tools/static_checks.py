@@ -7280,6 +7280,17 @@ def check_zero_alloc_drain():
     if "public int GenerateInto(double[] buffer, int maxCount)" not in tap:
         problems.append("DeviceStreamSource.cs must implement "
                         "GenerateInto(buffer, maxCount)")
+    # R251c board lesson: the method existed but the class FORGOT the
+    # interface declaration — the scope's cast returned null, the whole
+    # zero-alloc path never engaged, and the board ran the old code (the
+    # battery caught it: 'DeviceStreamSource IS the buffered source'
+    # FAILED on ENF's machine). The declaration is pinned verbatim.
+    if ("public sealed class DeviceStreamSource : ISampleSource, "
+            "IBufferedSampleSource, IDisposable") not in tap:
+        problems.append("DeviceStreamSource must DECLARE "
+                        "IBufferedSampleSource on the class (the first "
+                        "R251c build shipped the method without the "
+                        "interface — dead code on the board)")
     iface_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
                               "SignalGenerator.cs")
     iface = read_text(iface_path).decode("utf-8-sig")
