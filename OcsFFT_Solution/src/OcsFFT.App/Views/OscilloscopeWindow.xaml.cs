@@ -1559,7 +1559,10 @@ namespace Enf.OcsFFT.App.Views
                 else if (_acquireMode == AcquireMode.Average) chunk = _avgers[ch].Process(chunk);
                 else if (_acquireMode == AcquireMode.Envelope) chunk = _envelopes[ch].Process(chunk);
                 if (chunk == null || chunk.Length == 0) continue;
-                _measurements[ch].Reset();
+                // R256: the same continuous-edge law as DisplayTriggered —
+                // AUTO's per-sweep windows were starving freq/duty the
+                // same way (one cycle per sweep at 50 Hz).
+                _measurements[ch].ResetRecord();
                 _measurements[ch].Add(chunk);
                 _deepBuffer[ch].AddRange(chunk);
                 double[] view = Transform(ch, chunk);
@@ -1740,12 +1743,6 @@ namespace Enf.OcsFFT.App.Views
                 : couplingIndex == 3 ? TriggerCoupling.HfReject
                 : TriggerCoupling.DC;
             UpdateCouplingUnit();
-            if (_trigType == 0 && _trigCoupling == TriggerCoupling.AC)
-            {
-                // honest refusal: a live stream cannot know the capture mean
-                ConfigHint.Text = "AC trigger coupling needs the whole capture's mean — file replay only (the finite-array Find).";
-                return;
-            }
             if (_trigType == 0 && _trigCoupling == TriggerCoupling.NoiseReject)
             {
                 _trigBand = Parse(TrigRejectBox.Text, 0.05, ref error, "noise-reject band");
@@ -1914,6 +1911,24 @@ namespace Enf.OcsFFT.App.Views
             _captureCount = 0;
             _censusCaptureBase = 0;   // R255-a: the trigger census re-baselines with the run
             _censusDropBase = -1;     // R255-a: the drop meter re-baselines too (the census now runs in trigger mode)
+            // R256: the census instruments start with the run — before, the
+            // GC bases lived in StartRolling only, so a trigger run read the
+            // PREVIOUS run's collections (and the very first run, zeros from
+            // process start).
+            _fps.Reset();
+            _runStartTickMs = Environment.TickCount;
+            _gc0Base = GC.CollectionCount(0);
+            _gc1Base = GC.CollectionCount(1);
+            _gc2Base = GC.CollectionCount(2);
+            _gcBaseTickMs = Environment.TickCount;
+            _gc0Rate = 0;
+            _gc1Rate = 0;
+            _gc2Rate = 0;
+            for (int ch = 0; ch < _chanPulledTotal.Length; ch++)
+            {
+                _chanPulledTotal[ch] = 0;
+                _chanPulledBase[ch] = 0;
+            }
             _lastTriggerStatus = "armed";
             _streamTimer.Stop();
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
@@ -1998,12 +2013,15 @@ namespace Enf.OcsFFT.App.Views
                     {
                         // R180: the coupled edge rides the advanced path —
                         // ONE engine (CoupledEdgeDetector) with the file
-                        // replay and the array Find (AC never reaches here:
-                        // StartTriggered refuses it on the live stream)
+                        // replay and the array Find. R256: AC runs LIVE —
+                        // the 10 Hz DC-blocker is causal, so the stream
+                        // couples exactly like a bench scope (no more
+                        // whole-capture-mean refusal).
                         result = TriggeredAcquisition.CaptureMultiAdvanced(
                             _sources, _trigChannel,
                             new EdgeStreamTrigger(_trigLevel, _trigEdge,
-                                _trigCoupling, _trigBand, _trigStable),
+                                _trigCoupling, _trigBand, _trigStable,
+                                _sources[_trigChannel].SampleRateHz),
                             _preSamples, _postSamples, 4096,
                             delegate { return _stopTriggered; });
                     }
@@ -2148,7 +2166,16 @@ namespace Enf.OcsFFT.App.Views
                     persistWindows.Add(view);
                 }
 
-                _measurements[ch].Reset();
+                // R256 (BUG-018): the RECORD stats reset per capture (Vpp/
+                // mean/RMS describe THIS window — bench semantics), but the
+                // EDGE measurement (the crossing rings, the Schmitt
+                // reference, the absolute sample clock) is the RUN's — a
+                // 20 ms window at 50 Hz holds ONE cycle, so the old full
+                // Reset starved FrequencyHz/Duty to 0 capture after
+                // capture ("trigger freq/duty flickers between 0 and a
+                // real number" — ENF's log). The scope's frequency counter
+                // counts edges continuously; now so do we.
+                _measurements[ch].ResetRecord();
                 _measurements[ch].Add(window);
             }
 
@@ -2215,7 +2242,7 @@ namespace Enf.OcsFFT.App.Views
                 ? (_trigCoupling == TriggerCoupling.DC
                     ? new EdgeStreamTrigger(_trigLevel, _trigEdge)
                     : new EdgeStreamTrigger(_trigLevel, _trigEdge,
-                        _trigCoupling, _trigBand, _trigStable))
+                        _trigCoupling, _trigBand, _trigStable, fs))
                 : BuildAdvancedTrigger(fs);
             int pre = Math.Max(0, _preSamples);
             int post = Math.Max(1, _postSamples);
@@ -3311,6 +3338,14 @@ namespace Enf.OcsFFT.App.Views
                 catch (Exception) { }
             }
             try { device.Stop(); } catch (Exception) { }
+            // R256 (the settle beat): the last in-flight UDP datagrams can
+            // still be crossing the wire when Stop returns — reading
+            // SamplesEmitted immediately books them as "unaccounted" (the
+            // finals say produced; the receive thread has not parsed the
+            // last datagrams yet). A quarter-second settle lets the
+            // receive loop drain what the board actually sent; what
+            // remains unaccounted AFTER that is a real loss.
+            System.Threading.Thread.Sleep(250);
             // R248 (phase 3): the ENF board's own wire accounting — the
             // finals (produced/sent/dropped) arrive in the STOP response,
             // so they are read AFTER Stop and BEFORE Close/Dispose.
@@ -4332,7 +4367,7 @@ namespace Enf.OcsFFT.App.Views
                 // EdgeTrigger.Find by the self-test).
                 string parseError = null;
                 int t = -1;
-                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError, AcCouplingShift(samples));
+                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
                 if (fileTrigger != null && parseError == null)
                 {
                     for (int i = 0; i < samples.Length && t < 0; i++)
@@ -4396,21 +4431,11 @@ namespace Enf.OcsFFT.App.Views
             UpdateStatus();
         }
 
-        /// <summary>
-        /// Build the file-replay trigger from the trigger boxes (shared by
-        /// the in-memory path and the big-file chunked scan).
-        /// </summary>
+        /// <summary>R180/R256: the file path honours the coupling — and
+        /// since R256 AC is the SAME causal DC-blocker the live stream
+        /// uses (ONE engine, never two truths); the whole-file mean shift
+        /// is retired. fs sizes the AC pole.</summary>
         private IStreamTrigger BuildFileTrigger(double fs, ref string parseError)
-        {
-            return BuildFileTrigger(fs, ref parseError, 0.0);
-        }
-
-        /// <summary>R180: the file path honours the coupling — acMeanShift
-        /// is the AC-coupling level shift (the whole FILE's mean; 0 for
-        /// every other mode). The file is finite, so AC works here and
-        /// only here (the live stream refuses it).</summary>
-        private IStreamTrigger BuildFileTrigger(double fs, ref string parseError,
-            double acMeanShift)
         {
             int type = Math.Max(0, TrigTypeCombo.SelectedIndex);
             double level = Parse(TrigLevelBox.Text, 0, ref parseError, "trigger level");
@@ -4418,7 +4443,8 @@ namespace Enf.OcsFFT.App.Views
             TriggerEdge edge = edgeIndex == 1 ? TriggerEdge.Falling
                 : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
             int couplingIndex = Math.Max(0, TrigCouplingCombo.SelectedIndex);
-            TriggerCoupling coupling = couplingIndex == 2 ? TriggerCoupling.NoiseReject
+            TriggerCoupling coupling = couplingIndex == 1 ? TriggerCoupling.AC
+                : couplingIndex == 2 ? TriggerCoupling.NoiseReject
                 : couplingIndex == 3 ? TriggerCoupling.HfReject
                 : TriggerCoupling.DC;
             double band = 0.05;
@@ -4519,11 +4545,10 @@ namespace Enf.OcsFFT.App.Views
                     default:
                         if (coupling == TriggerCoupling.DC)
                         {
-                            // AC arrives here as a pre-shifted level (the
-                            // file's mean, applied by the caller)
-                            return new EdgeStreamTrigger(level + acMeanShift, edge);
+                            return new EdgeStreamTrigger(level, edge);
                         }
-                        return new EdgeStreamTrigger(level, edge, coupling, band, stable);
+                        // AC/NoiseReject/HfReject — the one coupled engine
+                        return new EdgeStreamTrigger(level, edge, coupling, band, stable, fs);
                 }
             }
             catch (ArgumentException ex)
@@ -4538,19 +4563,6 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>R180: the AC-coupling level shift for the FILE path —
         /// the whole file's mean (0 for every other coupling mode).</summary>
-        private double AcCouplingShift(double[] samples)
-        {
-            int couplingIndex = Math.Max(0, TrigCouplingCombo.SelectedIndex);
-            if (couplingIndex != 1 || samples == null || samples.Length == 0
-                || Math.Max(0, TrigTypeCombo.SelectedIndex) != 0)
-            {
-                return 0.0;
-            }
-            double sum = 0;
-            for (int i = 0; i < samples.Length; i++) sum += samples[i];
-            return sum / samples.Length;
-        }
-
         // ==================================================================
         // R255-b (ENF's ruling, said several times: "the trigger panel is
         // test-only junk - take the test stuff OUT"): the R172 proof pack
@@ -4572,9 +4584,9 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnSearchMarkAll(object sender, RoutedEventArgs e)
         {
-            if (_running)
+            if (_running && !_triggerMode)
             {
-                ConfigHint.Text = "Stop the acquisition to search.";
+                ConfigHint.Text = "Rolling has no fixed window to search - stop it, or switch to trigger mode (its window is stable while it runs).";
                 return;
             }
             if (DisplayMode != 0)
@@ -4595,7 +4607,7 @@ namespace Enf.OcsFFT.App.Views
             }
             double fs = _activeSampleRate;
             string parseError = null;
-            IStreamTrigger trigger = BuildFileTrigger(fs, ref parseError, AcCouplingShift(view));
+            IStreamTrigger trigger = BuildFileTrigger(fs, ref parseError);
             if (trigger == null || parseError != null)
             {
                 ConfigHint.Text = parseError ?? "The current trigger family could not be built.";
@@ -4678,6 +4690,14 @@ namespace Enf.OcsFFT.App.Views
                 + (vetoed > 0
                     ? " (" + vetoed.ToString(CultureInfo.InvariantCulture) + " vetoed by the zone)"
                     : "")
+                // R256: while the trigger loop runs, say WHICH capture the
+                // marks belong to — the window advances under them and the
+                // marks stay until re-marked or cleared (they are screen
+                // overlays, the scope's mask style).
+                + (_running && _triggerMode
+                    ? " (capture #" + _captureCount.ToString(CultureInfo.InvariantCulture)
+                      + "; marks stay until re-marked or cleared)"
+                    : "")
                 + ".";
         }
 
@@ -4712,19 +4732,10 @@ namespace Enf.OcsFFT.App.Views
             if (ModeCombo.SelectedIndex == 1 && count > 1)
             {
                 string parseError = null;
-                IStreamTrigger fileTrigger = null;
-                if (Math.Max(0, TrigCouplingCombo.SelectedIndex) == 1
-                    && Math.Max(0, TrigTypeCombo.SelectedIndex) == 0)
-                {
-                    // R180: AC coupling needs the WHOLE capture's mean; the
-                    // big-capture payload streams from disk in chunks —
-                    // refuse loudly, never a silent un-shifted trigger
-                    parseError = "AC trigger coupling needs the whole capture in memory - unavailable on big captures (header-only open).";
-                }
-                else
-                {
-                    fileTrigger = BuildFileTrigger(fs, ref parseError, 0.0);
-                }
+                // R256: AC needs no whole-capture mean anymore — the causal
+                // 10 Hz DC-blocker streams from disk chunks exactly like it
+                // runs live, so the big-capture refusal is retired too.
+                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
                 long t = -1;
                 if (fileTrigger != null && parseError == null)
                 {
@@ -5053,8 +5064,10 @@ namespace Enf.OcsFFT.App.Views
                     // the Vpp/duty stay flat, the drift is real data, not
                     // display noise). In TRIGGER mode these are the LAST
                     // CAPTURE's window (the static path resets the meters per
-                    // capture — a 50 ms window holds 2.5 cycles of 50 Hz, so
-                    // duty there wobbles with the window; mode=trg names it).
+                    // capture — Vpp/mean/RMS are the LAST CAPTURE's window;
+                    // R256: frequency/duty are the RUN's continuous edge
+                    // history (ResetRecord keeps the rings across captures),
+                    // so they converge instead of starving; mode=trg names it).
                     System.Text.StringBuilder meas =
                         new System.Text.StringBuilder("meas=");
                     for (int ch = 0; ch < _sources.Length; ch++)
@@ -5198,7 +5211,14 @@ namespace Enf.OcsFFT.App.Views
                     + "  |  window " + (_preSamples + _postSamples).ToString("N0", CultureInfo.InvariantCulture)
                     + " (pre " + _preSamples + " / post " + _postSamples + ")"
                     + "  |  capture #" + _captureCount
-                    + "  |  " + _lastTriggerStatus;
+                    + "  |  " + _lastTriggerStatus
+                    // R256: the census author now runs in BOTH regimes —
+                    // before, UpdateGcRates (the M->N census writer) was
+                    // called only on the rolling status branch, so trigger
+                    // runs printed NOTHING (ENF: "census is not printed in
+                    // trigger"). The call both feeds this line and writes
+                    // the per-second log.
+                    + "  |  GC " + UpdateGcRates();
             }
             else
             {
@@ -5240,12 +5260,24 @@ namespace Enf.OcsFFT.App.Views
                     continue;
                 }
                 // R75: the quick-measure chip (Vpp + frequency at a glance).
+                // R256: a HIDDEN channel still streams and still measures —
+                // its row said nothing before, and ENF read the numbers as
+                // phantom channels ("a channel that is off still gets
+                // measured"). Now the row names itself and dims; the
+                // numbers stay because the acquisition is real.
+                bool hidden = _chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch];
                 if (_quickChips != null)
                 {
                     _quickChips[ch].Visibility = Visibility.Visible;
+                    _quickChips[ch].Opacity = hidden ? 0.45 : 1.0;
                     _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                        + (hidden ? " (hidden \u2014 still streaming)" : "")
                         + "  Vpp " + FormatValue(m.Vpp)
                         + "  \u00b7  " + FormatFrequency(m.FrequencyHz(_activeSampleRate));
+                }
+                for (int metric = 0; metric < MetricCount; metric++)
+                {
+                    _cells[metric, ch].Opacity = hidden ? 0.45 : 1.0;
                 }
 
                 _cells[0, ch].Text = m.Count.ToString("N0", CultureInfo.InvariantCulture);
@@ -6455,6 +6487,17 @@ namespace Enf.OcsFFT.App.Views
             UpdateMaskParseStatus();
             if (MaskCheck.IsChecked == true)
             {
+                if (_running && !_triggerMode)
+                {
+                    // R256: the honest rolling state — the mask judges
+                    // TRIGGER-REFERENCED windows (segment times count from
+                    // the trigger point, t=0 = the trigger); rolling's axis
+                    // is ABSOLUTE run time, so the bands would land off the
+                    // window and the verdict would never run. Say so and
+                    // draw nothing, instead of a silent no-op.
+                    ClearMaskOverlay("the mask tests triggered windows (segment times count from the trigger point) \u2014 rolling's axis is absolute run time; stop, or run trigger mode");
+                    return;
+                }
                 if (DisplayMode == 0)
                 {
                     DrawMaskOverlay();
@@ -6737,6 +6780,11 @@ namespace Enf.OcsFFT.App.Views
                 ClearMaskOverlay("mask needs the YT (time) display");
                 return;
             }
+            if (_running && !_triggerMode)
+            {
+                ClearMaskOverlay("the mask tests triggered windows \u2014 rolling has no fixed, trigger-referenced window");
+                return;
+            }
             if (!_maskValid)
             {
                 MaskStatusText.Text = "INVALID — " + _maskParseError;
@@ -6759,7 +6807,11 @@ namespace Enf.OcsFFT.App.Views
                 {
                     MaskStatusText.Text = "PASS — " + result.PassCount + " in-mask samples"
                         + (result.OutsideCount > 0
-                            ? " · " + result.OutsideCount + " outside (not judged)" : "");
+                            ? " · " + result.OutsideCount + " outside (not judged)" : "")
+                        // R256: the origin note — segment times count from
+                        // the TRIGGER POINT (t=0 = the trigger, the band
+                        // edges at t\u22480 sit on it; pre-trigger is t<0).
+                        + " · t=0 is the trigger point";
                     MaskStatusText.Foreground = Brushes.MediumSeaGreen;
                 }
                 else

@@ -7989,7 +7989,7 @@ def check_r254a_controlsurface():
         ["R254-a (the duty EDGE law)",
          "_downCrossings",
          "the median high-time",
-         "_max == _min) return 1.0"],
+         "_refMax == _refMin) return 1.0"],   # R256: the flat-check rides the RUN-continuous reference
         "the duty edge law: RunningMeasurements must carry it")
     if "_aboveMidCount" in meas:
         problems.append("the duty edge law: the old fraction-of-samples state (_aboveMidCount) must be gone with the law")
@@ -8112,7 +8112,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R255-b"],   # R255-b: the round id advances with the round
+        ["R256"],   # R256: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8271,6 +8271,102 @@ def check_no_illegal_volatile_types():
     return problems
 
 
+def check_r256_continuity():
+    """R256 (the continuous-measurement round). Four laws, each pinned:
+
+    1. THE CONTINUOUS MEASUREMENT LAW (BUG-018): RunningMeasurements must
+       carry ResetRecord (the per-capture record reset that keeps the
+       crossing rings, the Schmitt reference and the absolute sample clock
+       alive across trigger captures), the crossings must stamp the
+       ABSOLUTE clock (_absIndex, never the per-record _count), and the
+       Schmitt mid/band must ride the RUN-CONTINUOUS reference (_refMin/
+       _refMax — the python twin caught a per-record rebuild minting an
+       up-crossing stamped at a FALLING edge, zero downs). The window must
+       call it in DisplayTriggered AND the AutoSweep path, and the self-test
+       must pin both the new law and the old law's starvation on record.
+    2. THE LIVE AC TRIGGER (one engine): CoupledEdgeDetector couples the
+       sample through the SAME 10 Hz corner the scope channel uses
+       (ScopeChannel.AcCornerHz), the stream ctor carries the sample rate,
+       the window's live constructions carry fs, and the whole-capture-mean
+       machinery (AcCouplingShift / acMeanShift / the refusal string) is
+       GONE from the window.
+    3. THE TRIGGER CENSUS: UpdateGcRates must run on the TRIGGERED status
+       branch too (before, the census writer only ever ran on the rolling
+       branch — ENF's log: "the census does not print in trigger"), and
+       StartTriggered must re-baseline the GC bases with the run (they
+       lived in StartRolling only).
+    4. THE HONEST EDGES: the rolling mask refusal + the trigger-point
+       origin note, the hidden-channel row naming, and the settle beat
+       before the wire accounting."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    window_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    code = read_text(window_cs).decode("utf-8-sig", errors="replace")
+    meas = read_text(os.path.join(core, "Signals", "RunningMeasurements.cs")).decode("utf-8-sig", errors="replace")
+    edge = read_text(os.path.join(core, "Signals", "EdgeTrigger.cs")).decode("utf-8-sig", errors="replace")
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    # (1) the continuous measurement law
+    pins("RunningMeasurements.cs", meas,
+        ["public void ResetRecord()",
+         "_crossings[_crossingHead] = _absIndex;",
+         "_downCrossings[_downHead] = _absIndex;",
+         "_refMin", "_refMax",
+         "double mid = 0.5 * (_refMin + _refMax);"],
+        "the record resets, the absolute clock, the continuous Schmitt reference")
+    if code.count("ResetRecord()") < 2:
+        problems.append("OscilloscopeWindow must call ResetRecord() in BOTH DisplayTriggered and the AutoSweep path (found %d)" % code.count("ResetRecord()"))
+    if "_measurements[ch].Reset();" in code and "ResetRecord" not in code:
+        problems.append("the window regressed to the per-capture full Reset")
+    pins("SelfTestCases.cs", tests,
+        ["the continuous measurement law: one-cycle windows",
+         "the OLD law starved",
+         "the real trigger geometry",
+         "the AC end-to-end: one-cycle windows"],
+        "the R256 self-tests must pin the law on record")
+
+    # (2) the live AC trigger — one engine, no mean-shift residue
+    pins("EdgeTrigger.cs", edge,
+        ["_acA = Math.Exp(-2.0 * Math.PI * ScopeChannel.AcCornerHz / sampleRateHz);",
+         "_acY = _acA * (_acY + sample - _acPrevX);"],
+        "the 10 Hz DC-blocker on the trigger signal")
+    if "whole capture's mean" in edge:
+        problems.append("EdgeTrigger.cs still refuses AC with the whole-capture-mean message (AC is live since R256)")
+    for residue in ("AcCouplingShift", "acMeanShift"):
+        if residue in code:
+            problems.append("OscilloscopeWindow still carries the mean-shift symbol '%s' (retired in R256)" % residue)
+    if "AC trigger coupling needs the whole capture" in code:
+        problems.append("the live-AC refusal is still in the window (R256 runs AC live)")
+    if code.count("new EdgeStreamTrigger(_trigLevel, _trigEdge,") < 2:
+        problems.append("the live coupled EdgeStreamTrigger constructions must exist (trigger loop + segmented)")
+    pins("SelfTestCases.cs", tests,
+        ["coupling AC (R256): the 10 Hz DC-blocker",
+         "AC constructs and runs LIVE"],
+        "the AC-coupling self-tests must pin the new semantics")
+
+    # (3) the trigger census
+    if code.count("UpdateGcRates()") < 2:
+        problems.append("UpdateGcRates must run on BOTH status branches (the trigger census was blind)")
+    if '"  |  GC " + UpdateGcRates();' not in code:
+        problems.append("the TRIGGERED status line lost its GC/census segment")
+    if "_gc0Base = GC.CollectionCount(0);" not in code[code.index("private void StartTriggered"):code.index("private long WindowSamples")]:
+        problems.append("StartTriggered must re-baseline the GC bases with the run (they were StartRolling-only)")
+
+    # (4) the honest edges
+    pins("OscilloscopeWindow.xaml.cs", code,
+        ["still streaming)",
+         "the mask tests triggered windows",
+         "t=0 is the trigger point",
+         "System.Threading.Thread.Sleep(250);"],
+        "the hidden-channel naming, the rolling mask refusal, the origin note, the settle beat")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -8294,6 +8390,7 @@ CHECKS.extend([
     ("R255b the real-data trigger panel (proof bench retired from the UI, coverage kept in the console self-test)", check_r255b_trigger_realdata),
     ("R255b the math time-alignment law (anchored appends only — BUG-016)", check_r255b_math_anchor),
     ("R255b the stop-path freeze law (background teardown + coalesced display)", check_r255b_stop_path),
+    ("R256 the continuous-measurement round (ResetRecord + live AC trigger + the trigger census)", check_r256_continuity),
     ("no volatile double/long/ulong/decimal fields anywhere under src/ (CS0677 — the sandbox cannot compile, so the check must)", check_no_illegal_volatile_types),
     ("the manual-history guard (exactly one current card + the previous-card archive + the session-log depth)", check_manual_history_guard),
     ("no all-null implicitly-typed arrays anywhere under src/ (CS0826 — the sandbox cannot compile, so the check must)", check_no_all_null_implicit_arrays),

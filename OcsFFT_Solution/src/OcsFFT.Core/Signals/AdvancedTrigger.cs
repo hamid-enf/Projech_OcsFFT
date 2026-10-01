@@ -372,15 +372,20 @@ namespace Enf.OcsFFT.Core.Signals
             _edge = edge;
         }
 
-        /// <summary>R180: the coupling ctor — DC/NoiseReject/HfReject ride
-        /// the CoupledEdgeDetector (ONE engine with the array Find); AC is
-        /// refused by the detector (a stream cannot know the capture
-        /// mean — the finite-array Find only).</summary>
+        /// <summary>R180/R256: the coupling ctor — DC/NoiseReject/HfReject/AC
+        /// ride the CoupledEdgeDetector (ONE engine with the array Find);
+        /// sampleRateHz sizes the AC DC-blocker pole (10 Hz, the scope
+        /// channel's corner). AC runs LIVE here since R256: the filter is
+        /// causal, so a stream can couple exactly as a bench scope does —
+        /// the old whole-capture-mean re-reference (file replay only, the
+        /// live path refused) is retired.</summary>
         public EdgeStreamTrigger(double level, TriggerEdge edge,
-            TriggerCoupling coupling, double band, int stableSamples)
+            TriggerCoupling coupling, double band, int stableSamples,
+            double sampleRateHz)
             : this(level, edge)
         {
-            _coupled = new CoupledEdgeDetector(level, edge, coupling, band, stableSamples);
+            _coupled = new CoupledEdgeDetector(level, edge, coupling, band,
+                stableSamples, sampleRateHz);
         }
 
         public void Reset()

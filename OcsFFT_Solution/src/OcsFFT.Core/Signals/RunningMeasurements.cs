@@ -13,6 +13,19 @@
 // identical no matter how the stream was chunked (the Signals/ house
 // rule — verified by self-test).
 //
+// R256 (BUG-018, the continuous-measurement law): the RECORD statistics
+// (count/min/max/sum/sumSquares — Vpp/mean/RMS) and the EDGE measurement
+// (crossing rings, Schmitt state, absolute sample clock, run-continuous
+// min/max reference) are now SEPARATE. ResetRecord() clears the record —
+// the trigger loop calls it per captured window so Vpp/mean/RMS describe
+// THIS acquisition, bench-style — while the edges survive the run: a 20 ms
+// window at 50 Hz holds one cycle, and the old full Reset() starved
+// FrequencyHz/Duty to 0 capture after capture («trigger freq/duty jumps
+// between 0 and a number»). The Schmitt reference is deliberately
+// RUN-continuous too: a per-record rebuild parks mid ON the opening
+// phase's level and mints false up-crossings (the python twin caught an
+// up stamped at a FALLING edge, zero downs).
+//
 // Honest-metrology notes (shown to users, not hidden): the mid-level
 // reference is (min+max)/2 of everything seen so far, so the first cycle
 // of a run contributes a small startup error; frequency accuracy is
@@ -79,6 +92,24 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly long[] _downCrossings = new long[CrossingRing];
         private int _downCount;
         private int _downHead;
+        // R256 (the continuous-measurement law, BUG-018): the trigger loop
+        // measures ONE WINDOW per capture, and a window can hold a single
+        // cycle of the signal — the OLD per-capture Reset() wiped the
+        // crossing rings with every window, so frequency needed two ups and
+        // duty a full pair INSIDE one 20 ms record: at 50 Hz the census
+        // read freq/duty = 0 most captures and a real number on the odd
+        // phase-aligned one (ENF: «بین صفر و یک عددی مدام جابه‌جا می‌شه»).
+        // Now the RECORD statistics (count/min/max/sum/sumSquares — Vpp,
+        // mean, RMS: what a scope measures per acquisition) reset per
+        // capture via ResetRecord(), while the EDGE MEASUREMENTS (the
+        // crossing rings, the Schmitt state, the chatter floor, the
+        // absolute sample clock and the run-continuous min/max REFERENCE)
+        // survive the whole run — a scope's frequency counter counts edges
+        // continuously, whatever the record length.
+        private long _absIndex;           // the absolute sample clock (crossing indices)
+        private double _refMin;           // the RUN-CONTINUOUS min/max — the Schmitt's reference
+        private double _refMax;
+        private bool _refHas;
 
         /// <summary>Samples measured since the last Reset.</summary>
         public long Count
@@ -137,7 +168,7 @@ namespace Enf.OcsFFT.Core.Signals
             get
             {
                 if (_count == 0) return 0.0;
-                if (_max == _min) return 1.0;   // flat: the level IS the high
+                if (!_refHas || _refMax == _refMin) return 1.0;   // flat RUN: the level IS the high
                 if (_crossingCount < 2 || _downCount < 1) return 0.0;   // no complete cycle yet
 
                 // Walk both rings oldest -> newest (they are in stream
@@ -195,6 +226,28 @@ namespace Enf.OcsFFT.Core.Signals
             _crossingHead = 0;
             _downCount = 0;
             _downHead = 0;
+            _absIndex = 0;      // R256: the whole instrument starts over
+            _refMin = 0;
+            _refMax = 0;
+            _refHas = false;
+        }
+
+        /// <summary>
+        /// R256 (BUG-018): reset the RECORD statistics only — count, min/max,
+        /// sum, sumSquares (so Vpp/mean/RMS describe THIS capture, what a
+        /// scope measures per acquisition) — while the EDGE MEASUREMENTS
+        /// survive: the crossing rings, the Schmitt state, the chatter floor
+        /// and the absolute sample clock. The trigger loop calls this per
+        /// captured window; FrequencyHz/Duty then read the run's continuous
+        /// edge history instead of starving on single-cycle windows.
+        /// </summary>
+        public void ResetRecord()
+        {
+            _count = 0;
+            _min = 0;
+            _max = 0;
+            _sum = 0;
+            _sumSquares = 0;
         }
 
         /// <summary>Measure a chunk of the stream (in stream order).</summary>
@@ -262,10 +315,31 @@ namespace Enf.OcsFFT.Core.Signals
             _sumSquares += sample * sample;
             _count++;
 
-            // Reference level = mid of everything seen so far (a pure
+            // R256: the run-continuous reference. The RECORD min/max above
+            // reset per capture (Vpp/mean/RMS per window — bench semantics);
+            // the Schmitt's mid/band must NOT — a window that opens on the
+            // low phase would otherwise rebuild the reference FROM the low
+            // phase, park mid ON the low level and mint a FALSE up-crossing
+            // mid-phase (the python mirror caught ups stamped at a FALLING
+            // edge and zero downs with the per-record rebuild). The rings,
+            // the Schmitt state and this reference are the RUN's edge
+            // measurement — one continuous instrument.
+            if (!_refHas)
+            {
+                _refMin = sample;
+                _refMax = sample;
+                _refHas = true;
+            }
+            else
+            {
+                if (sample < _refMin) _refMin = sample;
+                if (sample > _refMax) _refMax = sample;
+            }
+
+            // Reference level = mid of everything seen this RUN (a pure
             // function of the sample sequence, so chunking cannot change
             // any decision below).
-            double mid = 0.5 * (_min + _max);
+            double mid = 0.5 * (_refMin + _refMax);
 
             // R248-3: the reversal tracker — the smaller of the in-step and
             // the out-step around the previous sample. A noise wobble is
@@ -291,25 +365,26 @@ namespace Enf.OcsFFT.Core.Signals
             // with the chatter floor 2 x the largest reversal — no wobble
             // can bridge the hysteresis gap, so a counted crossing is a
             // real excursion. Flat streams (no Vpp) never cross.
-            if (_max > _min)
+            if (_refMax > _refMin)
             {
-                double band = 0.05 * (_max - _min);
+                double band = 0.05 * (_refMax - _refMin);
                 if (2.0 * _maxReversal > band) band = 2.0 * _maxReversal;
                 if (!_aboveBand && sample >= mid + band)
                 {
                     _aboveBand = true;
-                    _crossings[_crossingHead] = _count - 1;   // this sample's stream index
+                    _crossings[_crossingHead] = _absIndex;   // the ABSOLUTE stream index (R256)
                     _crossingHead = (_crossingHead + 1) % CrossingRing;
                     if (_crossingCount < CrossingRing) _crossingCount++;
                 }
                 else if (_aboveBand && sample < mid - band)
                 {
                     _aboveBand = false;
-                    _downCrossings[_downHead] = _count - 1;   // R254-a: the duty law's other half
+                    _downCrossings[_downHead] = _absIndex;   // R254-a: the duty law's other half
                     _downHead = (_downHead + 1) % CrossingRing;
                     if (_downCount < CrossingRing) _downCount++;
                 }
             }
+            _absIndex++;   // the sample clock never runs backwards within a run
         }
     }
 }

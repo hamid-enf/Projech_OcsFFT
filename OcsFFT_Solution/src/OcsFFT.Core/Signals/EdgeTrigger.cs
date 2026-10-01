@@ -90,34 +90,38 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>
-        /// R180: the coupled Find. DC = the classic rule; AC = the level
-        /// re-referenced by the whole capture's mean (finite arrays only);
-        /// NoiseReject / HfReject run the CoupledEdgeDetector state machine
-        /// over the window and return its first hit. band is the hysteresis
-        /// in volts (> 0); stableSamples is the sustained width (>= 1).
+        /// R180/R256: the coupled Find. DC = the classic rule; AC = the
+        /// 10 Hz DC-blocker on the signal before the rule (R256 — the
+        /// whole-capture mean re-reference is retired);
+        /// NoiseReject / HfReject / AC run the CoupledEdgeDetector state
+        /// machine over the window and return its first hit. band is the
+        /// hysteresis in volts (> 0); stableSamples is the sustained width
+        /// (>= 1); sampleRateHz is the stream's rate (the AC coupling's
+        /// high-pass pole needs it). R256: AC is now the SAME 10 Hz
+        /// DC-blocker the scope channel uses — one engine, one truth; the
+        /// old level-plus-capture-mean re-reference is retired.
         /// </summary>
         public static int Find(double[] samples, int fromIndex, double level,
-            TriggerEdge edge, TriggerCoupling coupling, double band, int stableSamples)
+            TriggerEdge edge, TriggerCoupling coupling, double band, int stableSamples,
+            double sampleRateHz)
         {
             if (samples == null) throw new ArgumentNullException("samples");
             if (band <= 0) throw new ArgumentOutOfRangeException("band",
                 "The coupling hysteresis band must be > 0.");
             if (stableSamples < 1) throw new ArgumentOutOfRangeException("stableSamples",
                 "The sustained width must be >= 1 sample.");
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz",
+                "The sample rate must be > 0.");
             switch (coupling)
             {
                 case TriggerCoupling.DC:
                     return Find(samples, fromIndex, level, edge);
                 case TriggerCoupling.AC:
-                    double sum = 0;
-                    for (int i = 0; i < samples.Length; i++) sum += samples[i];
-                    double mean = samples.Length == 0 ? 0.0 : sum / samples.Length;
-                    return Find(samples, fromIndex, level + mean, edge);
                 case TriggerCoupling.NoiseReject:
                 case TriggerCoupling.HfReject:
                 {
                     var detector = new CoupledEdgeDetector(level, edge, coupling,
-                        band, stableSamples);
+                        band, stableSamples, sampleRateHz);
                     if (fromIndex < 1) fromIndex = 1;
                     // prime with the sample BEFORE the window: the first
                     // Feed only arms the run state (it can never fire)
@@ -142,13 +146,14 @@ namespace Enf.OcsFFT.Core.Signals
     }
 
     /// <summary>R180: the trigger coupling mode (the A-row's noise/HF
-    /// reject). AC needs the whole capture — the finite-array Find only;
-    /// the live stream ctor refuses it honestly.</summary>
+    /// reject). R256: AC is the scope-style high-pass — the same 10 Hz
+    /// corner the scope channel couples at, live and replay alike.</summary>
     public enum TriggerCoupling
     {
         /// <summary>The classic rule (default).</summary>
         DC = 0,
-        /// <summary>The level re-referenced by the capture mean.</summary>
+        /// <summary>The trigger signal high-passed at the AC corner
+        /// (10 Hz) before the edge rule — a real scope's AC coupling.</summary>
         AC = 1,
         /// <summary>Armed hysteresis (the band).</summary>
         NoiseReject = 2,
@@ -159,13 +164,17 @@ namespace Enf.OcsFFT.Core.Signals
     /// <summary>R180: the stateful coupling engine — one instance per
     /// stream, Feed(sample) returns the firing index or -1. The same
     /// machine serves the array Find and EdgeStreamTrigger (ONE engine,
-    /// never two truths). AC is refused at construction (a stream cannot
-    /// know the whole-capture mean). HfReject CANNOT look forward on a
-    /// stream: a crossing becomes a CANDIDATE that is confirmed only
-    /// after the near-side run reaches the stable width — it then
-    /// reports the CROSSING index (the same answer the forward-looking
-    /// array rule gives), and a candidate broken early was a glitch:
-    /// dropped, never fired.</summary>
+    /// never two truths). R256: coupling AC is the scope channel's exact
+    /// DC-blocker (y = a(y + x - x_prev), a = e^(-2*pi*fc*dt), fc = the
+    /// ScopeChannel AC corner) applied to the trigger signal BEFORE the
+    /// edge rule — what AC trigger coupling physically IS on a bench
+    /// scope: the level rides the coupled trace, and a stream can run it
+    /// live because the filter is causal (the old whole-capture mean was
+    /// not). HfReject CANNOT look forward on a stream: a crossing becomes
+    /// a CANDIDATE that is confirmed only after the near-side run reaches
+    /// the stable width — it then reports the CROSSING index (the same
+    /// answer the forward-looking array rule gives), and a candidate
+    /// broken early was a glitch: dropped, never fired.</summary>
     public sealed class CoupledEdgeDetector
     {
         private readonly double _level;
@@ -181,23 +190,25 @@ namespace Enf.OcsFFT.Core.Signals
         private int _runLength;       // HfReject: consecutive run length
         private long _candidate;      // HfReject: the crossing index, -1 none
         private int _nearRun;         // HfReject: the candidate's near run
+        // R256 (AC): the DC-blocker state — identical to ScopeChannel's.
+        private readonly double _acA; // a = e^(-2*pi*fc*dt), fc = 10 Hz
+        private double _acY;
+        private double _acPrevX;
 
         public CoupledEdgeDetector(double level, TriggerEdge edge,
-            TriggerCoupling coupling, double band, int stableSamples)
+            TriggerCoupling coupling, double band, int stableSamples,
+            double sampleRateHz)
         {
             if (band <= 0) throw new ArgumentOutOfRangeException("band",
                 "The coupling hysteresis band must be > 0.");
             if (stableSamples < 1) throw new ArgumentOutOfRangeException("stableSamples",
                 "The sustained width must be >= 1 sample.");
-            if (coupling == TriggerCoupling.AC)
-            {
-                throw new ArgumentException("AC trigger coupling needs the "
-                    + "whole capture's mean - it exists on the finite-array "
-                    + "Find only, never on a live stream.");
-            }
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz",
+                "The sample rate must be > 0.");
             if (coupling != TriggerCoupling.NoiseReject
                 && coupling != TriggerCoupling.HfReject
-                && coupling != TriggerCoupling.DC)
+                && coupling != TriggerCoupling.DC
+                && coupling != TriggerCoupling.AC)
             {
                 throw new ArgumentOutOfRangeException("coupling",
                     "Unknown trigger coupling: " + coupling + ".");
@@ -208,12 +219,24 @@ namespace Enf.OcsFFT.Core.Signals
             _band = band;
             _stableSamples = stableSamples;
             _candidate = -1;
+            // The AC pole: the SAME corner the scope channel couples at —
+            // the trigger and the trace must agree on what "AC" means.
+            _acA = Math.Exp(-2.0 * Math.PI * ScopeChannel.AcCornerHz / sampleRateHz);
         }
 
-        /// <summary>Feed one sample; the firing (crossing) index, or -1.</summary>
+        /// <summary>Feed one sample; the firing (crossing) index, or -1.
+        /// R256: under AC coupling the sample passes the DC-blocker FIRST
+        /// — the edge rule then judges the COUPLED signal, exactly as a
+        /// bench scope's trigger path does.</summary>
         public long Feed(long index, double sample)
         {
             long result = -1;
+            if (_coupling == TriggerCoupling.AC)
+            {
+                _acY = _acA * (_acY + sample - _acPrevX);
+                _acPrevX = sample;
+                sample = _acY;
+            }
             if (!_hasPrev)
             {
                 // the priming sample: arm the run state only
@@ -232,7 +255,7 @@ namespace Enf.OcsFFT.Core.Signals
                 }
                 else if (EdgeTrigger.IsCrossing(_prev, sample, _level, _edge))
                 {
-                    result = index;      // DC on the stream path
+                    result = index;      // DC — and AC (the sample is already coupled above)
                 }
                 TrackRun(sample);
             }
@@ -245,7 +268,10 @@ namespace Enf.OcsFFT.Core.Signals
             return result;
         }
 
-        /// <summary>Back to the newborn state (after a fire).</summary>
+        /// <summary>Back to the newborn state (after a fire). The AC
+        /// DC-blocker state SURVIVES — it is the front end, not the rule:
+        /// the coupled signal must stay continuous across fires (a scope's
+        /// AC coupling never recharges per trigger).</summary>
         public void Reset()
         {
             _hasPrev = false;

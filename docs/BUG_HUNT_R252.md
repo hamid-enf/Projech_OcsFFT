@@ -11,7 +11,9 @@
 > KILLED by the first transient tick and forced both channels off the slice
 > law; the channel-enable toggle STOPPED the whole run; math was time-
 > compressed 2x under the reshaping modes; static check #116).
-> **BUG-009 and BUG-015 OPEN** (see below). The rest of the list below is OPEN.
+> **BUG-009, BUG-015 and BUG-019 OPEN** (see below). **BUG-017 + BUG-018
+> FOUND+FIXED in R256** (the trigger census blindness + the trigger 0↔1
+> starvation; static check #123). The rest of the list below is OPEN.
 
 Method: after the rival study (R252-a, docs/COMPETITOR_STUDY.md), systematic
 passes over the codebase, each finding verified by reading the code before it is
@@ -65,6 +67,55 @@ instruments it — `meas=` now carries mean and RMS per second, and the built-in
 is the mode split (rolling's meters are since-run-start; triggered's reset per fresh
 capture). If triggered's rms decays over minutes too, the source droops; if only rolling's
 does, the app. The next paste decides. NOT "fixed" — honesty over closure.
+
+### BUG-017 · MED · the trigger-mode census printed NOTHING — **FOUND+FIXED (R256)**
+ENF (R255-b log): «census در تریگر چاپ نمی‌شه» — every R255-a log line was rolling-only. Root: the census
+writer lives INSIDE `UpdateGcRates()`, and its ONLY call site was the ROLLING status branch
+(UpdateStatusInner); the TRIGGERED branch built its own status string and never called it — the
+R255-a `mode=trg` census line existed but could never execute. Bonus root: the census instruments
+(GC bases, `_fps`, per-channel pull meters, `_runStartTickMs`) were re-baselined in StartRolling
+ONLY, so even a called census in trigger mode would have read the previous run's collections. Fix
+(R256): the TRIGGERED status line carries `" | GC " + UpdateGcRates()` (the call feeds the line AND
+writes the per-second census), and StartTriggered re-baselines every instrument with the run.
+
+### BUG-018 · HIGH · trigger freq/duty flickered between 0 and a number — **FOUND+FIXED (R256)**
+ENF (R255-b log): trigger mode's duty+freq «بین صفر و یک عددی مدام جابه‌جا می‌شه» while rolling read them
+fine. Root (OscilloscopeWindow 2148): DisplayTriggered did `_measurements[ch].Reset(); Add(window)` PER
+CAPTURE — a 20 ms window at 50 Hz holds ONE cycle; FrequencyHz needs two up-crossings and Duty a complete
+up/down pair, so most captures read 0/0 and the odd phase-aligned window read a real number. SECOND root
+(caught by the python twin INSIDE the fix): a per-record rebuild of the Schmitt reference parks mid ON the
+opening phase's level — a window opening on the LOW phase mints a FALSE up-crossing mid-phase (the twin's
+ring held an up stamped at a FALLING edge, zero downs). Fix: `RunningMeasurements.ResetRecord()` — the
+record stats (Vpp/mean/RMS per capture, bench semantics) reset while the crossing rings, the Schmitt state,
+the absolute sample clock and a RUN-CONTINUOUS min/max reference survive the run (the scope's frequency
+counter counts edges continuously). AutoSweep rides the same law; file views keep the full Reset. Pinned:
+one-cycle windows read freq 50 Hz / duty 32% after five captures; the OLD law reads 0/0 on the same input
+(both are self-tests now).
+
+### BUG-019 · OPEN (bench row written) · the AC rolling rms/Vpp riddle — **the engine exonerated by measurement**
+ENF (R255-b log, four AC runs): mean=0.982/rms≈0.977 pinned while Vpp wandered 3.63-4.45 V and duty
+28.7-41.3% — rms=0.977 with Vpp=4.24 is mathematically impossible for one stationary signal. R256's python
+mirror (`tools/mirror_r256_ac.py`) re-implements the shipped DC-blocker + the full measurement law: it
+reproduces the self-test pins exactly (step drain, 1 kHz passes 0.99925), then sweeps generator states at
+the coded 10 Hz corner — NO square input reproduces the logged lines (best-fit errors 13-30%; the
+pipeline's Vpp/rms ratio at 10 Hz never reaches his), and at 50 Hz the coded corner reads duty/frequency
+EXACT (the Schmitt rides the edges; the «duty<50% = droop physics» story is dead) with Vpp honestly
+inflated by the coupling transient (a 4.00 Vpp square reads 5.36 Vpp — the since-start min/max never
+forgets the run-in; BUG-015's family). So the code is honest and the input is not a plain square. **THE LEADING THEORY, WITH TWO-TOOL
+EVIDENCE — IT WAS A SINE:** the R249 scratch `tools/verify_ac_coupling_vpp.py` models the ENF board
+tone as a 50 Hz SINE (0.237..3.069 V, mid 1.653, amp 1.416 — the R248 BENCH CAPTURE) through the
+app's exact 10 Hz HPF + running measurements, and its output — Vpp 3.62-3.80 (transient-inflated:
+the coupling pedestal's first crest lands in the since-start max forever), mean ≈ +0.015, rms
+0.985 (the settled sine, 1.416/√2 = 1.00 diluted by the pedestal seconds), freq 50.00 exact, DUTY
+38.9-41.0% (the pedestal skews the since-start min/max, the Schmitt mid sits off-center, and a
+symmetric sine then reads a duty that is honest-but-meaningless) — MATCHES ENF's R255-b logged AC
+lines (Vpp 3.63/rms 0.982/duty 40.0; the spread to 4.45 V/28.7% fits pedestal phase/length
+variation). No engine defect: a since-start meter meets a sine after a coupling transient. The
+remaining debts: Vpp never forgets the transient (BUG-015's family — a sliding-window min/max is a
+design round), and the signal needs its NAME from the bench. The R256 card closes it: row 6 (a
+KNOWN square at 200 Hz through AC — the corner is transparent there, gain 0.999) validates the
+engine, row 7 (the generator's exact settings — the R255-a question never answered) names the
+signal.
 
 ### BUG-016 · HIGH · the rolling math trace drew in its own TIME PHASE — **FOUND+FIXED (R255-b)**
 ENF (R255-a on the bench): in ROLLING the math line «برای خودشه و چنل‌های دیگه برای

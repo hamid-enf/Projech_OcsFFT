@@ -2842,6 +2842,133 @@ namespace Enf.OcsFFT.Core
                     rampedStats.Duty.ToString("F4", CultureInfo.InvariantCulture));
 
                 // --------------------------------------------------------------
+                // R256 (BUG-018, the continuous-measurement law): the trigger
+                // loop measures ONE WINDOW per capture, and at 50 Hz a 20 ms
+                // window holds a SINGLE cycle — the OLD per-capture Reset()
+                // wiped the crossing rings every window, so FrequencyHz read
+                // 0 (needs two ups) and Duty read 0 (needs a complete pair)
+                // capture after capture, flickering to a real number only on
+                // the odd phase-aligned window (ENF: «trigger duty+freq
+                // jumps between 0 and a number»). The NEW law: ResetRecord()
+                // clears the per-capture statistics (Vpp/mean/RMS describe
+                // THIS window - bench semantics) while the rings, the Schmitt
+                // reference and the absolute sample clock survive the RUN.
+                // All numbers below were PINNED in tools/mirror_r256_ac.py
+                // (the twin law: never quote un-computed numbers) — and the
+                // twin ALSO caught the second half of the bug: a per-record
+                // rebuild of the Schmitt reference mints FALSE up-crossings
+                // on a window that opens on the low phase (the reference
+                // parks ON the low level; the mirror's up-ring held a
+                // crossing stamped at a FALLING edge and zero downs).
+                // --------------------------------------------------------------
+                {
+                    // one captured window = exactly one 50 Hz cycle at
+                    // 500 kS/s: 6800 low + 3200 high (duty 32%), 0..4.24 V
+                    // (the generator state ENF's log described).
+                    var one = new double[10000];
+                    for (int i = 0; i < one.Length; i++) one[i] = i < 6800 ? 0.0 : 4.24;
+
+                    // (a) the NEW law: 5 captures, ResetRecord between them.
+                    var cont = new RunningMeasurements();
+                    for (int w = 0; w < 5; w++)
+                    {
+                        cont.ResetRecord();
+                        cont.Add(one);
+                    }
+                    SelfTest.Check(Math.Abs(cont.FrequencyHz(500000.0) - 50.0) < 0.5
+                        && Math.Abs(cont.Duty - 0.32) < 0.005,
+                        "the continuous measurement law: one-cycle windows (20 ms at 50 Hz) still read freq 50 Hz / duty 32% - the crossing rings survive ResetRecord, the scope's frequency counter counts edges continuously",
+                        cont.FrequencyHz(500000.0).ToString("F1", CultureInfo.InvariantCulture)
+                            + " Hz / " + (cont.Duty * 100).ToString("F1",
+                                CultureInfo.InvariantCulture) + "%");
+
+                    // (b) the OLD law's failure, on record: the same five
+                    // windows under a per-capture FULL Reset starve both
+                    // meters to 0 — the regression story this law closes.
+                    var starved = new RunningMeasurements();
+                    for (int w = 0; w < 5; w++)
+                    {
+                        starved.Reset();
+                        starved.Add(one);
+                    }
+                    SelfTest.Check(starved.FrequencyHz(500000.0) == 0.0
+                        && starved.Duty == 0.0,
+                        "the OLD law starved: per-capture Reset() read freq 0 / duty 0 on every one-cycle window (the bug ENF's log caught)",
+                        starved.FrequencyHz(500000.0).ToString("F1", CultureInfo.InvariantCulture)
+                            + " Hz / " + (starved.Duty * 100).ToString("F1",
+                                CultureInfo.InvariantCulture) + "%");
+
+                    // (c) the per-RECORD statistics stay per-capture: after
+                    // the 5th ResetRecord the record is the LAST window
+                    // alone (Vpp 4.24, mean 1.357, 10000 samples), while
+                    // the edge history above stayed run-wide.
+                    SelfTest.Check(cont.Count == 10000
+                        && Math.Abs(cont.Vpp - 4.24) < 1e-9
+                        && Math.Abs(cont.Mean - 1.3568) < 0.001,
+                        "the continuous measurement law: the RECORD stats reset per capture - Vpp/mean/RMS describe THIS window while freq/duty carry the run's edges",
+                        "count " + cont.Count.ToString(CultureInfo.InvariantCulture)
+                            + " Vpp " + cont.Vpp.ToString("F2", CultureInfo.InvariantCulture)
+                            + " mean " + cont.Mean.ToString("F3", CultureInfo.InvariantCulture));
+
+                    // (d) the REAL trigger geometry: the window is
+                    // TRIGGER-ALIGNED (pre-trigger low, the edge, the high,
+                    // post-trigger low) - low(3600) + high(3200) + low(3200):
+                    // ONE up and ONE down per window, the next rising edge
+                    // lives in the NEXT capture. The old law read 0/0 on
+                    // this exact geometry; the continuous law pairs the up
+                    // with the next capture's up and reads true. The window
+                    // also OPENS low - a per-record Schmitt rebuild would
+                    // park the reference ON the low level and mint false
+                    // up-crossings (the twin caught exactly that).
+                    var trigWin = new double[10000];
+                    for (int i = 0; i < trigWin.Length; i++)
+                    {
+                        trigWin[i] = ((i + 3200) % 10000) < 6800 ? 0.0 : 4.24;
+                    }
+                    var trigStats = new RunningMeasurements();
+                    for (int w = 0; w < 5; w++)
+                    {
+                        trigStats.ResetRecord();
+                        trigStats.Add(trigWin);
+                    }
+                    SelfTest.Check(Math.Abs(trigStats.FrequencyHz(500000.0) - 50.0) < 0.5
+                        && Math.Abs(trigStats.Duty - 0.32) < 0.005,
+                        "the real trigger geometry: one edge per window (pre-trigger low, the edge, post-trigger low) reads freq 50 Hz / duty 32% across captures - and the low-opening window mints no false crossings",
+                        trigStats.FrequencyHz(500000.0).ToString("F1", CultureInfo.InvariantCulture)
+                            + " Hz / " + (trigStats.Duty * 100).ToString("F1",
+                                CultureInfo.InvariantCulture) + "%");
+
+                    // (e) the E2E AC story: the same one-cycle windows
+                    // through a REAL ScopeChannel in AC coupling (the 10 Hz
+                    // corner, continuous across captures — the channel state
+                    // survives the trigger loop's windows). The twin pinned
+                    // the fifth record: Vpp 5.36 (the coupling transient +
+                    // tilt span), mean +0.007, RMS 1.948, freq 50 Hz, duty
+                    // 32.0% — the duty read TRUE even at 50 Hz, which is
+                    // the discriminator row on the bench card.
+                    var acCh = new ScopeChannel();
+                    acCh.SetSampleRate(500000.0);
+                    acCh.Configure(1.0, ChannelCoupling.AC, false, false);
+                    var acCont = new RunningMeasurements();
+                    for (int w = 0; w < 5; w++)
+                    {
+                        double[] coupled = acCh.Process((double[])one.Clone());
+                        acCont.ResetRecord();
+                        acCont.Add(coupled);
+                    }
+                    SelfTest.Check(Math.Abs(acCont.FrequencyHz(500000.0) - 50.0) < 0.5
+                        && Math.Abs(acCont.Duty - 0.32) < 0.005
+                        && Math.Abs(acCont.Rms - 1.948) < 0.01
+                        && Math.Abs(acCont.Vpp - 5.36) < 0.05,
+                        "the AC end-to-end: one-cycle windows through a real AC-coupled ScopeChannel still read freq 50 Hz / duty 32% (duty TRUE even at 50 Hz), RMS 1.948 and Vpp 5.36 (the coupling span) on the fifth record - the twin's pinned numbers",
+                        acCont.FrequencyHz(500000.0).ToString("F1", CultureInfo.InvariantCulture)
+                            + " Hz / " + (acCont.Duty * 100).ToString("F1",
+                                CultureInfo.InvariantCulture) + "% / RMS "
+                            + acCont.Rms.ToString("F3", CultureInfo.InvariantCulture)
+                            + " / Vpp " + acCont.Vpp.ToString("F2", CultureInfo.InvariantCulture));
+                }
+
+                // --------------------------------------------------------------
                 // R255-a (the math continuity law, BUG-012): the live rolling
                 // tick feeds the math engine whatever the fair drain actually
                 // acquired — a channel can be ABSENT for a tick (null/empty,
@@ -21806,14 +21933,27 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && EdgeTrigger.Find(square, 1, 0.5, TriggerEdge.Falling) == 4,
                 "coupling DC: the classic first-crossing rule (rising 2, falling 4) - unchanged");
 
-            // ---- AC: the level re-referenced by the capture mean ---------
-            // mean = 18/7 = 2.571; effective level 0.2 + 2.571 = 2.771
-            double[] offsetSquare = { 2.0, 2.0, 3.0, 3.0, 2.0, 3.0, 3.0 };
+            // ---- AC (R256): the SCOPE-style coupling — the trigger signal
+            // passes the SAME 10 Hz DC-blocker the vertical channel uses,
+            // then the edge rule judges the coupled samples. A 1..5 V
+            // square (mean 3 V) at 1 kS/s, 20 samples/period, duty 50%:
+            // the coupled signal settles symmetric about 0, so level 1.0
+            // rising FIRES at every rising edge (first at 10); DC at 1.0
+            // can never fire (the signal never dips below its own minimum).
+            // Numbers PINNED by tools/mirror_r256_ac.py (the twin law).
+            double[] offsetSquare = new double[200];
+            for (int i = 0; i < offsetSquare.Length; i++)
+            {
+                offsetSquare[i] = (i % 20) < 10 ? 1.0 : 5.0;   // low 10, high 10
+            }
             SelfTest.Check(
-                EdgeTrigger.Find(offsetSquare, 1, 0.2, TriggerEdge.Rising,
-                    TriggerCoupling.AC, 0.05, 2) == 2
-                && EdgeTrigger.Find(offsetSquare, 1, 0.2, TriggerEdge.Rising) == -1,
-                "coupling AC: the whole-capture mean shifts the effective level (2.771 finds the edge at 2; DC at 0.2 finds nothing)");
+                EdgeTrigger.Find(offsetSquare, 1, 1.0, TriggerEdge.Rising,
+                    TriggerCoupling.AC, 0.05, 2, 1000.0) == 10
+                && EdgeTrigger.Find(offsetSquare, 1, 1.0, TriggerEdge.Rising) == -1,
+                "coupling AC (R256): the 10 Hz DC-blocker on the trigger signal - the offset square couples symmetric and level 1.0 fires at 10 where DC cannot fire at all",
+                EdgeTrigger.Find(offsetSquare, 1, 1.0, TriggerEdge.Rising,
+                    TriggerCoupling.AC, 0.05, 2, 1000.0).ToString(
+                        CultureInfo.InvariantCulture));
 
             // ---- NoiseReject: the armed hysteresis ------------------------
             double[] noisy = { 0.6, 0.48, 0.52, 0.48, 0.52, 0.0, 1.0, 1.0 };
@@ -21855,23 +21995,35 @@ VAL_ 300 Bbb 0 ""x"" ;
 
             // ---- ONE engine: the stream == the array ---------------------
             SelfTest.Check(StreamFirstHit(noisy, 0.5, TriggerEdge.Rising,
-                    TriggerCoupling.NoiseReject, 0.05, 2) == 6
+                    TriggerCoupling.NoiseReject, 0.05, 2, 48000.0) == 6
                 && StreamFirstHit(glitchy, 0.5, TriggerEdge.Rising,
-                    TriggerCoupling.HfReject, 0.05, 2) == 5
+                    TriggerCoupling.HfReject, 0.05, 2, 48000.0) == 5
                 && StreamFirstHit(square, 0.5, TriggerEdge.Rising,
-                    TriggerCoupling.DC, 0.05, 2) == 2,
-                "coupling one engine: EdgeStreamTrigger (the live/file paths) and the array Find give the SAME indices for every mode - the HF candidate fires late but reports the crossing");
+                    TriggerCoupling.DC, 0.05, 2, 48000.0) == 2
+                && StreamFirstHit(offsetSquare, 1.0, TriggerEdge.Rising,
+                    TriggerCoupling.AC, 0.05, 2, 1000.0) == 10,
+                "coupling one engine: EdgeStreamTrigger (the live/file paths) and the array Find give the SAME indices for every mode - DC/noise/HF, and R256's AC: the LIVE stream fires at 10 exactly like the array (the whole-capture-mean refusal is retired)");
 
-            // ---- the honest refusals --------------------------------------
+            // ---- the honest refusals (R256: AC no longer refuses - the
+            // DC-blocker is causal, a stream runs it live; a zero RATE
+            // refuses in its place) -------------------------------
             int refusals = 0;
-            try { new CoupledEdgeDetector(0.5, TriggerEdge.Rising, TriggerCoupling.AC, 0.05, 2); }
-            catch (ArgumentException) { refusals++; }
-            try { new CoupledEdgeDetector(0.5, TriggerEdge.Rising, TriggerCoupling.NoiseReject, 0.0, 2); }
+            bool acLive = false;
+            try
+            {
+                new CoupledEdgeDetector(0.5, TriggerEdge.Rising,
+                    TriggerCoupling.AC, 0.05, 2, 48000.0);
+                acLive = true;   // R256: the live AC coupling constructs and runs
+            }
+            catch (Exception) { }
+            try { new CoupledEdgeDetector(0.5, TriggerEdge.Rising, TriggerCoupling.AC, 0.05, 2, 0.0); }
             catch (ArgumentOutOfRangeException) { refusals++; }
-            try { new CoupledEdgeDetector(0.5, TriggerEdge.Rising, TriggerCoupling.HfReject, 0.05, 0); }
+            try { new CoupledEdgeDetector(0.5, TriggerEdge.Rising, TriggerCoupling.NoiseReject, 0.0, 2, 48000.0); }
             catch (ArgumentOutOfRangeException) { refusals++; }
-            SelfTest.Check(refusals == 3,
-                "coupling refusals: AC on a stream (no whole-capture mean), a zero band, a zero width - three loud refusals");
+            try { new CoupledEdgeDetector(0.5, TriggerEdge.Rising, TriggerCoupling.HfReject, 0.05, 0, 48000.0); }
+            catch (ArgumentOutOfRangeException) { refusals++; }
+            SelfTest.Check(refusals == 3 && acLive,
+                "coupling refusals (R256): AC constructs and runs LIVE (the causal 10 Hz blocker), while a zero rate, a zero band and a zero width still refuse loudly");
 
             // ---- the Both edge with noise reject ---------------------------
             double[] bothWiggle = { 0.6, 0.52, 0.48, 0.52, 0.48, 0.0, 1.0, 0.0 };
@@ -21884,9 +22036,10 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
 
         private static long StreamFirstHit(double[] samples, double level,
-            TriggerEdge edge, TriggerCoupling coupling, double band, int stable)
+            TriggerEdge edge, TriggerCoupling coupling, double band, int stable,
+            double sampleRateHz)
         {
-            var trigger = new EdgeStreamTrigger(level, edge, coupling, band, stable);
+            var trigger = new EdgeStreamTrigger(level, edge, coupling, band, stable, sampleRateHz);
             for (int i = 0; i < samples.Length; i++)
             {
                 long hit = trigger.Feed(i, samples[i]);
