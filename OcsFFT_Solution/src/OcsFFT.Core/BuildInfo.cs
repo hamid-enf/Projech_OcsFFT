@@ -24,9 +24,16 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R191 · 2026-09-25 · the harvest begins: the FRA/Bode gain-phase analyzer and the measurement trend join the workbench";
+        public const string Tag = "R251-i · 2026-10-01 · the traceable build — the render-density epoch: the census names the dip's owner";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
+
+        /// <summary>R251i: the ROUND ID (the short machine-readable form of
+        /// the tag) — every census line and the startup log carry it, so a
+        /// performance report that names its own build can never silently
+        /// be from a stale build (the R251h A/B might have predated the
+        /// distribution law; this closes that class of doubt).</summary>
+        public const string Id = "R251-i";
     }
 }

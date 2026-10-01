@@ -3765,6 +3765,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.427 — 2026-10-01 — R251i: the traceable build — no number without a name
+
+**ENF's report: the standalone (Ctrl+F5) run still reads fps 10-35, still see-sawing — and he could not tell what the "maxima small + fmax high" sentence asked of him. The report contained no census lines and no build id — the number could predate the distribution law entirely.**
+
+**The fix is process, not performance:** (1) `BuildInfo.Id` (R251-i) — every census line now opens with `build=R251-i`, the startup log names the build, and the long-stale `BuildInfo.Tag` (last bumped R191!) is bumped again (the file's own documented convention, lapsed for sixty rounds). (2) **Tools → "Copy performance census (last 64 s)"** — one click puts the last 64 per-second census lines on the clipboard; the menu item's existence is itself proof of the build. (3) The card carries the column dictionary and the one-line verdict rule (whichever maximum is big when fmax is big — that is the dip's owner; all small + fmax big = inside SciChart's render internals). (4) Power hygiene joins the protocol (a strong CPU on a balanced/battery plan oscillates its clocks on its own).
+
+**The near-miss this round:** writing the new BuildInfo OVERWROTE the existing one (Tag + Stage, asserted by the HTML-report suite and R153a's HTML-safety check) — caught by the battery itself (1 of 101 failed), restored from git, and the Tag is now bumped instead. The lesson re-learned: the checks catch us too.
+
+**Console 2682/0 unchanged. Static 101/101 (the R251i check pins the id, the ring, the copy path, the menu), struct 285.**
+
+**Next session should**
+1. ENF — card **R251-i**: rebuild, untick software render, power hygiene, Ctrl+F5, worst state 30 s, one click → paste the census lines.
+2. The lines name the dip's owner — or (if all maxima are small with fmax high) the next round goes inside SciChart's render settings.
+
+
 ## Session 3.426 — 2026-10-01 — R251h: the A/B verdict + the distribution law — the renderer question closed the honest way
 
 **ENF's A/B: console 2682/0; WITHOUT the tick (GPU) it was better — WITH the tick (software renderer) it got SLOWER.** The switch itself worked (the second log shows no GPU capability test at all — VisualXccelerator never initialized). **The verdict: the frame time is NOT in the GPU — the GPU renderer stays.** The software-render option remains in Settings as a diagnostic.

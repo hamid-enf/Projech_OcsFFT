@@ -157,6 +157,11 @@ namespace Enf.OcsFFT.App.Views
         // a non-zero Gen2 rate during a stutter is the LOH theory proven
         // on the spot).
         private long _runStartTickMs;   // R251f: the flow census t=0
+        /// <summary>R251i: the last ~64 census lines (one per second of a
+        /// rolling run) — Tools > Copy performance census puts them on the
+        /// clipboard. A report that carries its own build id can never
+        /// silently be from a stale build.</summary>
+        private readonly Queue<string> _censusLines = new Queue<string>();
         private int _gc0Base, _gc1Base, _gc2Base;
         private long _gcBaseTickMs;
         private double _gc0Rate, _gc1Rate, _gc2Rate;
@@ -4648,8 +4653,8 @@ namespace Enf.OcsFFT.App.Views
                     // status refresh / overview envelope), gen1 = the
                     // mid-generation GC pauses. Healthy: fmax near the
                     // frame period, all maxima small, gen1 0.
-                    Log.Info("census t="
-                        + ((now - _runStartTickMs) / 1000.0).ToString("0", CultureInfo.InvariantCulture)
+                    string census = "census build=" + Enf.OcsFFT.Core.BuildInfo.Id
+                        + " t=" + ((now - _runStartTickMs) / 1000.0).ToString("0", CultureInfo.InvariantCulture)
                         + "s fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
                         + " fmax=" + _fps.MaxGapMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
                         + " tick=" + _tickMs.ToString("F1", CultureInfo.InvariantCulture)
@@ -4663,7 +4668,10 @@ namespace Enf.OcsFFT.App.Views
                         + " vis=" + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch"
                         + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen1=" + _gc1Rate.ToString("0", CultureInfo.InvariantCulture)
-                        + "/s gen2=" + _gc2Rate.ToString("0", CultureInfo.InvariantCulture) + "/s");
+                        + "/s gen2=" + _gc2Rate.ToString("0", CultureInfo.InvariantCulture) + "/s";
+                    Log.Info(census);
+                    _censusLines.Enqueue(census);   // R251i: the one-click record
+                    if (_censusLines.Count > 64) _censusLines.Dequeue();
                     _secTickMax = 0;   // the next second's maxima start clean
                     _secReadMax = 0;
                     _secStatMax = 0;
@@ -4673,6 +4681,29 @@ namespace Enf.OcsFFT.App.Views
                 + "/s · gen1 " + _gc1Rate.ToString("0", CultureInfo.InvariantCulture)
                 + "/s · gen2 " + _gc2Rate.ToString("0", CultureInfo.InvariantCulture)
                 + "/s";
+        }
+
+        /// <summary>R251i: the last ~64 seconds of census lines, one per
+        /// line — and onto the clipboard. Tools > Copy performance census
+        /// calls this; the paste carries its own build id, so a number can
+        /// never silently come from a stale build. Returns the same text
+        /// (the caller previews it even when the clipboard is locked by
+        /// another process).</summary>
+        public string CopyCensusToClipboard()
+        {
+            string text = _censusLines.Count == 0
+                ? "no census lines yet — start a rolling run and wait a few seconds"
+                : string.Join(Environment.NewLine, _censusLines.ToArray());
+            try
+            {
+                Clipboard.SetText(text);
+            }
+            catch (Exception)
+            {
+                // the clipboard is locked by another process — the return
+                // value still carries the text (the preview shows it)
+            }
+            return text;
         }
 
         private void UpdateStatus()

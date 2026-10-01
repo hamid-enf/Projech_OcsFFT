@@ -789,6 +789,25 @@ namespace Enf.OcsFFT.App
             OpenFolderInExplorer(AppPaths.LogDir());
         }
 
+        private void OnCopyCensus(object sender, RoutedEventArgs e)
+        {
+            // R251i: the one-click M->N record — the oscilloscope's last
+            // ~64 census lines onto the clipboard. The paste carries its
+            // own build id, so a performance report can never silently be
+            // from a stale build.
+            ShowInstrument(WorkbenchInstruments.Oscilloscope);
+            Window window;
+            if (!_instrumentWindows.TryGetValue(WorkbenchInstruments.Oscilloscope, out window)) return;
+            var scope = window as Enf.OcsFFT.App.Views.OscilloscopeWindow;
+            if (scope == null) return;
+            string text = scope.CopyCensusToClipboard();
+            MessageBox.Show(this,
+                "The last ~64 seconds of the performance census are on the clipboard"
+                + "\n(ready to paste into the chat). Preview:\n\n"
+                + (text.Length > 600 ? text.Substring(0, 600) + "\n…" : text),
+                "Performance census", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
         private void OnOpenConfigFolder(object sender, RoutedEventArgs e)
         {
             OpenFolderInExplorer(AppPaths.AppDataDir());

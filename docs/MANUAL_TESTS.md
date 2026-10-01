@@ -13,7 +13,28 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-h (the distribution law + the honest-numbers round; ~15 minutes)
+## Current card — R251-i (the traceable build + the one-click census; ~15 minutes)
+
+Your standalone run read **fps 10-35** — but nothing in that number says WHICH build it ran (the distribution law might not even have been in it — the law was shipped in the same round you tested). This round ends that class of doubt forever:
+
+1. **Every census line now carries its build id** (`census build=R251-i t=3s fps=…`), the startup log names the build, and the self-test header tag is bumped (it had been stale since R191!).
+2. **Tools → "Copy performance census (last 64 s)"** — one click puts the last 64 census lines on the clipboard, ready to paste into the chat. That menu item exists ONLY in this build — seeing it is itself the proof you are on the new build.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2682   Failed: 0` (unchanged — app-side round) |
+| 2 | Settings → Performance → Software renderer **unticked** (the A/B verdict) | GPU stays |
+| 3 | **Power hygiene** (a strong CPU on a Balanced/battery plan oscillates its clocks all by itself): plugged in, Windows power plan = High performance | — |
+| 4 | Start WITHOUT the debugger (**Ctrl+F5**), worst state (3ch, 200 kS/s, the same s/div), 30 s | fps higher and steadier — or not; either way row 5 decides |
+| 5 | **Tools → Copy performance census (last 64 s)** → paste the lines into the chat | ~30 lines, each starting `census build=R251-i` — THE data. fmax names the dips' depth; tmax/rmax/smax/ovmax/gen1 name their owner; whatever still dips gets the next round |
+
+**What the census columns mean (one read):** `fps` = frames/s average · `fmax` = the WORST gap between two frames that second (the dip's depth — the average hides it) · `tick/tmax` = the drain tick's typical/worst time · `rmax/smax/ovmax` = the worst readout/status/overview phase · `buf` = the tap backlog · `ser` = the render series depth (must stay ≤ ~16k) · `vis` = visible samples/ch · `gen0/gen1/gen2` = GC collections per second. **The verdict rule: whichever maximum is big when fmax is big — that is the dip's owner. All maxima small + fmax big = inside SciChart's render internals → the next round goes there.**
+
+No F5 numbers anymore — the debugger's first-chance notifications alone can halve a frame rate.
+
+
+## Previous card — R251-h (the distribution law) — shipped; the standalone run still read 10-35 WITHOUT a build id → R251-i makes every report name its build
 
 **Your A/B was the verdict we needed: WITH the tick (software renderer) it got SLOWER → the frame time is NOT in the GPU.** Keep the renderer on GPU (untick the box — the setting persists). Two more things came out of this round:
 

@@ -95,7 +95,8 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTest.RegisterExternal(
                 "Transport/ENF device (R248)", "Platform & system",
                 Enf.OcsFFT.Transport.EnfDeviceSelfTest.Run);
-            Log.Info("OcsFFT starting. " + LicenseManager.Describe());
+            Log.Info("OcsFFT starting. build " + Enf.OcsFFT.Core.BuildInfo.Id
+                + ". " + LicenseManager.Describe());   // R251i: the traceable build
 
             // SciChart runtime licence (Phase 2+): must be applied before the
             // first chart surface is created. The key is resolved from the

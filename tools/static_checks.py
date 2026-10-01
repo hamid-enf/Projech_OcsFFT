@@ -7434,10 +7434,45 @@ def check_r251h_distribution():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R251i: the traceable build — every census line carries its build id, and
+# Tools > Copy performance census puts the last ~64 s on the clipboard (a
+# report that names its own build can never silently be from a stale
+# build — the R251h verdict might have predated the distribution law).
+# ---------------------------------------------------------------------------
+def check_r251i_traceable():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+
+    pins("src/OcsFFT.Core/BuildInfo.cs",
+         ["public const string Id = ", "namespace Enf.OcsFFT.Core"],
+         "BuildInfo must exist with the round id")
+    pins("src/OcsFFT.App/App.xaml.cs",
+         ["BuildInfo.Id"],
+         "the startup log must name the build")
+    pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+         ["census build=", "_censusLines",
+          "public string CopyCensusToClipboard()", "Clipboard.SetText"],
+         "the census must be traceable and copyable")
+    pins("src/OcsFFT.App/MainWindow.xaml",
+         ['Click="OnCopyCensus"'],
+         "the Tools menu must carry the census item")
+    pins("src/OcsFFT.App/MainWindow.xaml.cs",
+         ["private void OnCopyCensus"],
+         "MainWindow must wire the census copy")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
     ("R251h the distribution law (the sorted declaration, both sites)", check_r251h_distribution),
+    ("R251i the traceable build (build id + the one-click census)", check_r251i_traceable),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

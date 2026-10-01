@@ -86,6 +86,8 @@
                 <MenuItem Header="Open in _Python — generate a notebook…" Click="OnPythonNotebook" />
                 <Separator />
                 <MenuItem Header="Open _logs folder" Click="OnOpenLogs" />
+                <MenuItem Header="Copy performance _census (last 64 s)" Click="OnCopyCensus"
+                          ToolTip="R251i: the per-second flow census of the oscilloscope's rolling run — fps, the worst frame gap (fmax), every phase's worst cost (tmax/rmax/smax/ovmax), the pull rate, buf/ser/vis and the GC rates — onto the clipboard, ready to paste. Each line carries its build id." />
                 <MenuItem Header="Open _config folder" Click="OnOpenConfigFolder" />
             </MenuItem>
             <MenuItem Header="_Help">
