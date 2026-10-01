@@ -60,11 +60,14 @@ test · ⏸ restart-by-design (changing it renegotiates the device; the run rest
 
 | Option | Control | Live? | Status | Notes |
 |---|---|---|---|---|
-| Trigger type (edge/pulse/band/window/runt/glitch/timeout/nth/rise-fall/combo/video/holdoff) | `TrigTypeCombo` + panels | ⏸ stops the run | ⚠ **OPEN continuity debt** | Changing ANY trigger setting calls ConfigChanged → Stop — even while ROLLING, where the trigger has no effect on the run at all. By the continuity law this is wrong for rolling (harmless for the next triggered run). Candidate fix next round: trigger settings apply at the next triggered run without stopping a live rolling one |
+| Trigger type (edge/pulse/band/window/runt/glitch/timeout/nth/rise-fall/combo/video/holdoff) | `TrigTypeCombo` + panels | ⏸ stops the run | ⚠ open debt (unchanged) | Changing ANY trigger setting calls ConfigChanged → Stop — even while ROLLING, where the trigger has no effect on the run at all. Still open (this round was ENF's four rulings; the rolling-side stop-free apply stays the candidate fix) |
 | Source channel / edge / level | `TrigChannelCombo` etc. | ⏸ | 🔲 | Level/edge verified working in his trigger session (captures fire) |
 | Coupling / reject | `TrigCouplingCombo`/`TrigRejectBox` | ⏸ | 🔲 | |
 | Segmented (sequence) | `SegmentedCheck`/`SegmentCountBox` | ⏸ | 🔲 | |
 | Zone qualify / search marks | `ZoneQualifyCheck` etc. | 🟢 | 🔲 | |
+| ~~Proof bench (Load signal / Run check)~~ | ~~`ProofLoadButton`/`ProofCheckButton`~~ | — | ✅ **RETIRED (R255-b)** | ENF's ruling (said several times): the panel is a real-data surface — the synthetic 300 ms reference + 13-family golden table left the UI. Coverage kept in the console self-test (TriggerProofTests); pinned by static check #119 |
+| Time/Div (in a triggered run) | `SdivSlider` | 🟢 **LIVE per capture (R255-b)** | 🔧 FIXED | Was: window frozen at Run; the knob only re-armed 400 ms after a drag-settle (Stop + full device re-open per change). Now the capture task recomputes pre/post from the cached knob before EVERY capture (RefreshTriggerWindow) — segmented alone still re-arms (its windows are fixed per collector) |
+| Math's rolling time phase | — | — | 🔧 FIXED (BUG-016, R255-b) | The rolling math trace drew in its own time region (line 5 rode its OWN sample counter, which paused with every dropped prefix and re-zeroed on formula re-apply). Now: pending queues with absolute indices + AppendStreamAnchored — math draws ON the channels' grid; a lagging operand pairs next tick instead of dropping its partner's samples |
 
 ## 5. The Measure tab
 
@@ -96,7 +99,7 @@ test · ⏸ restart-by-design (changing it renegotiates the device; the run rest
 | Control | Behavior | Law |
 |---|---|---|
 | CH1/CH2 enable | **LIVE (display-only)** — 🔧 fixed this round | the channel keeps streaming/measuring; renegotiated at next Run |
-| Rate, Mode, every trigger-tab setting, V/div-of-a-disabled-run edge cases | `ConfigChanged()` → Stop("press Run") | ⏸ by design for Rate/Mode (device renegotiation); **⚠ wrong for trigger settings during a ROLLING run** (they cannot affect it) — open debt |
+| Rate, Mode, every trigger-tab setting, V/div-of-a-disabled-run edge cases | `ConfigChanged()` → Stop("press Run") | ⏸ by design for Rate/Mode (device renegotiation); **⚠ wrong for trigger settings during a ROLLING run** (they cannot affect it) — open debt (R255-b closed the panel's TEST debt instead: the proof bench is retired, the trigger tab is real-data only) |
 | Memory depth, timebase, V/div, position, coupling/probe/BW/invert/skew, acquire mode, sinc, display mode, cursors, math | live | ✅ |
 
 ## 8. Confirmed-benign observations from his logs

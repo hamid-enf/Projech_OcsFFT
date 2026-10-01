@@ -8112,7 +8112,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R255-a"],
+        ["R255-b"],   # R255-b: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8166,6 +8166,82 @@ def check_no_all_null_implicit_arrays():
                                 % (os.path.relpath(path, SOLUTION), line))
     return problems
 
+def check_r255b_trigger_realdata():
+    """R255-b: ENF's ruling (said several times): the trigger panel is a
+    REAL-DATA surface — the synthetic proof bench (Load signal / Run
+    check / its status text) is retired from the UI, while its coverage
+    stays in Core + the console self-test. This pins BOTH sides of that
+    law: the UI elements and handlers must be gone from the window (XAML
+    + code-behind), and the self-test coverage must NOT have been retired
+    with it (TriggerProofTests still sweeps the golden table)."""
+    problems = []
+    window_xaml = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml")
+    window_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    selftest = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    xaml = read_text(window_xaml).decode("utf-8-sig", errors="replace")
+    code = read_text(window_cs).decode("utf-8-sig", errors="replace")
+    tests = read_text(selftest).decode("utf-8-sig", errors="replace")
+    for needle in ("ProofLoadButton", "ProofCheckButton", "ProofStatusText",
+                   "OnProofLoadSignal", "OnProofRunCheck", "LoadProofSignal",
+                   "IsProofSignalLoaded", "ProofSourceType"):
+        if needle in xaml:
+            problems.append("OscilloscopeWindow.xaml still carries the proof-bench element '%s' (the trigger panel is a real-data surface)" % needle)
+        if needle in code:
+            problems.append("OscilloscopeWindow.xaml.cs still carries the proof-bench symbol '%s'" % needle)
+    if "TriggerProofTests" not in tests:
+        problems.append("SelfTestCases.cs lost TriggerProofTests — the proof coverage was retired WITH the bench (it must stay in the console self-test)")
+    if "TriggerProof" not in tests:
+        problems.append("SelfTestCases.cs lost its TriggerProof reference (Core coverage)")
+    return problems
+
+
+def check_r255b_math_anchor():
+    """R255-b (BUG-016, the math time-alignment law): the rolling math
+    channel must be appended at the CHANNELS' absolute sample index —
+    AppendStreamAnchored — never on line 5's own counter (AppendStream):
+    every math pause used to leave the counter behind the channels', and
+    the trace drifted into its own time region (ENF's board round). This
+    pins the anchored call, bans the unanchored one for line 5 in the
+    window, and requires the chart to expose the anchored entry point."""
+    problems = []
+    window_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    chart_cs = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "SimpleLineChart.xaml.cs")
+    code = read_text(window_cs).decode("utf-8-sig", errors="replace")
+    chart = read_text(chart_cs).decode("utf-8-sig", errors="replace")
+    if "AppendStreamAnchored(5," not in code:
+        problems.append("OscilloscopeWindow.xaml.cs lost the ANCHORED math append (AppendStreamAnchored(5, ...) — BUG-016 regresses")
+    if re.search(r"AppendStream\s*\(\s*5\s*,", code):
+        problems.append("OscilloscopeWindow.xaml.cs appends math line 5 on its OWN counter again (AppendStream(5, ...) — the time-phase drift, BUG-016)")
+    if "public void AppendStreamAnchored(" not in chart:
+        problems.append("SimpleLineChart lost the AppendStreamAnchored entry point")
+    return problems
+
+
+def check_r255b_stop_path():
+    """R255-b (the stop-path freeze law): ENF's freeze log caught the Stop
+    path blocking the UI thread for seconds — the device wire calls (Stop
+    with up to 5 retries, Close, Dispose, the finals read) ran inline.
+    This pins the three laws of the fix: the teardown is a background
+    task, the UI never Waits the capture task at Stop, and a rebuild
+    waits (bounded) for the previous teardown before opening the board's
+    ONE session again."""
+    problems = []
+    window_cs = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+    code = read_text(window_cs).decode("utf-8-sig", errors="replace")
+    if "private void TeardownDevice(" not in code:
+        problems.append("OscilloscopeWindow.xaml.cs lost TeardownDevice — the device teardown is back on the UI thread")
+    if "Task.Run(delegate" not in code.split("private string StopRunDevice()")[1].split("\n        private")[0]:
+        problems.append("StopRunDevice no longer hands the teardown to a background task")
+    stop_body = code.split("private void Stop(string reason)")[1].split("\n        private")[0]
+    if re.search(r"task\.Wait\(", stop_body):
+        problems.append("Stop(string) still Waits the capture task on the UI thread (the 1.5 s freeze opener)")
+    if "_deviceTeardown.Wait(3000)" not in code:
+        problems.append("TryBuildSources lost its bounded wait for the previous device teardown (two board sessions could overlap)")
+    if "System.Threading.Interlocked.CompareExchange(ref _displayQueued" not in code:
+        problems.append("the triggered display lost its coalescing gate (the freeze storm's drowning half)")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -8186,6 +8262,9 @@ CHECKS.extend([
     ("R253c the real-data law + the FPS forensics instruments (g50/g95/g99/gN + upd/rnd)", check_r253c_realdata),
     ("R254a the control surface (clean mode switch + math clear + duty edge law + meas census)", check_r254a_controlsurface),
     ("R255a the continuity laws (math rides the slices + live channel toggles + both-mode census)", check_r255a_continuity),
+    ("R255b the real-data trigger panel (proof bench retired from the UI, coverage kept in the console self-test)", check_r255b_trigger_realdata),
+    ("R255b the math time-alignment law (anchored appends only — BUG-016)", check_r255b_math_anchor),
+    ("R255b the stop-path freeze law (background teardown + coalesced display)", check_r255b_stop_path),
     ("the manual-history guard (exactly one current card + the previous-card archive + the session-log depth)", check_manual_history_guard),
     ("no all-null implicitly-typed arrays anywhere under src/ (CS0826 — the sandbox cannot compile, so the check must)", check_no_all_null_implicit_arrays),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),

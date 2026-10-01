@@ -780,23 +780,15 @@
                     <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
 
-                <!-- R172 (E4.7): THE TRIGGER PROOF PACK - ENF's evaluation
-                     concern answered: a designed reference waveform whose
-                     every family's fire positions are KNOWN, loadable into
-                     this chart, plus a one-click verdict. -->
-                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                    <TextBlock Text="Proof:" FontWeight="SemiBold" VerticalAlignment="Center"
-                               ToolTip="The evaluation harness: a designed 300 ms reference waveform (1 kS/s) in which every trigger family's fire positions were computed by an independent mirror and pinned in Core. Load it onto the chart, then run the check." />
-                    <Button x:Name="ProofLoadButton" Content="Load signal" MinWidth="80" Margin="8,0,0,0"
-                            Click="OnProofLoadSignal"
-                            ToolTip="Loads the designed reference waveform as a static full view (rolling-style, no trigger alignment). 300 ms @ 1 kS/s: a 31 ms pulse, a 1 ms glitch, 20 ms slow rise/fall crossing 3/5/7 V exactly on-sample, a 6 ms runt at 6 V, a 24 ms quiet stretch and a 10/10/10/20 ms pulse train." />
-                    <Button x:Name="ProofCheckButton" Content="Run check" MinWidth="80" Margin="6,0,0,0"
-                            Click="OnProofRunCheck"
-                            ToolTip="Runs all 13 pinned proof cases (one per trigger family, holdoff variant included) over the reference waveform and reports PASS/FAIL per the golden fire table - then marks the CURRENT family's fires on the chart. This is the same engine the live acquisition uses." />
-                </StackPanel>
-                <TextBlock x:Name="ProofStatusText" TextWrapping="Wrap" FontSize="10.5" Margin="0,4,0,0"
-                           Foreground="{DynamicResource Brush.TextDim}"
-                           Text="The comparison data: load the designed reference waveform, then run the check - every family is judged against known fire positions, no hardware needed." />
+                <!-- R255-b (ENF's ruling, said several times): the trigger
+                     panel is a REAL-DATA surface. The synthetic proof bench
+                     (Load signal / Run check — a designed 300 ms reference
+                     waveform and its 13-family golden table) is RETIRED
+                     from the UI: the comparison data still lives in Core
+                     (TriggerProof) and in the console self-test
+                     (TriggerProofTests), so the coverage is kept where it
+                     belongs — off the instrument's front panel. Everything
+                     on this tab now works on the shown REAL data. -->
 
                 <!-- R173 (E4.7): SEARCH & MARK + THE ZONE TOGGLE - the last
                      piece of the trigger-UI adoption. -->

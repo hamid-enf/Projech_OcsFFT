@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R255-a · 2026-10-01 · the continuity round — the rolling math channel rides the slice law and never dies on a transient (the common-prefix law; the old path killed the formula the moment one channel gave no slice — the sum appeared for a moment and went), channel toggles are live (a trace hides without stopping the run; the channel still streams and measures), and the census covers BOTH modes (mode=roll/trg, trg= captures/s, meas= gains mean/RMS — the RMS-drift report becomes a per-second curve)";
+        public const string Tag = "R255-b · 2026-10-01 · the real-data trigger round — the synthetic proof bench is retired from the trigger panel (its coverage stays in the console self-test), the rolling math channel draws ON the channels (anchored appends at the channels' absolute sample index — its own time phase is gone, BUG-016), Time/Div is live per capture in trigger mode (no stop/re-arm restart), and the Stop path is off the UI thread (background device teardown + a coalesced latest-wins display — the freeze storm's anatomy, fixed at both ends)";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R255-a";
+        public const string Id = "R255-b";
     }
 }

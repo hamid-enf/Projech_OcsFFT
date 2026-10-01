@@ -366,6 +366,48 @@ namespace Enf.OcsFFT.Charting.Views
             // staleness is bounded by the repaint it already had.
         }
 
+        /// <summary>R255-b (BUG-016, the math time-alignment law): append at
+        /// an ABSOLUTE stream index — the caller's sample numbers, not this
+        /// line's own append count. The rolling math channel is a DERIVED
+        /// stream: its samples sit at the CHANNELS' sample positions (the
+        /// same instant grid), and every math pause — an operand channel
+        /// that gave no slice this tick, a formula re-applied mid-run —
+        /// used to leave line 5's own counter behind the channels', so the
+        /// math trace drifted into its own time region and drew NEXT TO the
+        /// channels instead of ON them (ENF's board round: "math is on its
+        /// own, the channels are on their own, in a separate time phase").
+        /// The anchored append lands every math sample at x =
+        /// baseIndex/rate — the channel grid — and the line's own position
+        /// tracks the anchor so the window logic and the mirror stay
+        /// coherent. Gaps where math had no data are simply not drawn (an
+        /// honest hole, never a compression).</summary>
+        public void AppendStreamAnchored(int line, double[] samples,
+            double sampleRateHz, long baseIndex)
+        {
+            _appendCount++;   // the update side of the update:render ratio
+            CheckLine(line);
+            if (samples == null || samples.Length == 0) return;
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (baseIndex < 0) baseIndex = 0;   // the run origin
+
+            var series = EnsureStreamSeries(line);
+            double t0 = baseIndex / sampleRateHz;   // the channel grid (the caller's absolute sample number)
+            double dt = 1.0 / sampleRateHz;
+            double[] x = _streamScratchX[line];
+            if (x == null || x.Length != samples.Length)
+            {
+                x = new double[samples.Length];
+                _streamScratchX[line] = x;
+            }
+            for (int i = 0; i < samples.Length; i++)
+            {
+                x[i] = t0 + i * dt;
+            }
+            series.Append(x, samples);
+            _streamPosition[line] = baseIndex + samples.Length;   // the anchor, not the old counter
+            MirrorAppend(line, samples, x[0], dt);
+        }
+
         private XyDataSeries<double, double> EnsureStreamSeries(int line)
         {
             var series = _lines[line].DataSeries as XyDataSeries<double, double>;

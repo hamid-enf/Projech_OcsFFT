@@ -66,6 +66,21 @@ is the mode split (rolling's meters are since-run-start; triggered's reset per f
 capture). If triggered's rms decays over minutes too, the source droops; if only rolling's
 does, the app. The next paste decides. NOT "fixed" — honesty over closure.
 
+### BUG-016 · HIGH · the rolling math trace drew in its own TIME PHASE — **FOUND+FIXED (R255-b)**
+ENF (R255-a on the bench): in ROLLING the math line «برای خودشه و چنل‌های دیگه برای
+خودشون توی فاز زمانی جدا» — its own region of the time axis, next to the channels, not
+on them; in TRIGGER mode math was correct. Root cause: `AppendStream(5, ...)` positioned
+every math append on line 5's OWN sample counter, which (a) fell behind the channels'
+absolute position every time the common-prefix evaluation dropped samples (an operand
+channel one slice behind), and (b) re-zeroed on every mid-run formula re-apply (ClearLine)
+— a DERIVED stream was numbering itself instead of carrying its parents' sample numbers.
+Fix (R255-b): per-channel pending queues with ABSOLUTE indices (a lagging operand's data
+now WAITS and pairs next tick instead of dropping its partner's samples; a 512k starvation
+cap bounds a queue whose operand never arrives) + the chart's new `AppendStreamAnchored`
+(x = the caller's absolute sample index / rate — the channel grid). Gaps that remain are
+honest holes, never compressions. Scale-consistent with the reshaping modes (both sides
+count reshaped units at the halved rate — the BUG-014 law).
+
 ## Confirmed (batch 3 — 2026-10-01, the R254-a control-surface round)
 
 ### BUG-010 · HIGH · the display-mode switch kept the old mode's series alive — **FOUND+FIXED (R254-a)**

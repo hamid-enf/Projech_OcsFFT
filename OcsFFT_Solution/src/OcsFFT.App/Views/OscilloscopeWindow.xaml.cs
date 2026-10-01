@@ -104,6 +104,13 @@ namespace Enf.OcsFFT.App.Views
         // run: rebuilt on every Start, closed on Stop/window-close — the
         // border lifecycle, driven by the UI.
         private IAcquisitionDevice _runDevice;
+        // R255-b (the stop-path freeze law): the CURRENT run's device
+        // teardown task — device.Stop (a wire roundtrip with retries), the
+        // finals log, Close and Dispose all run OFF the UI thread, chained
+        // one-after-another (a single device lifecycle in flight). The UI
+        // thread used to run the whole sequence inline; ENF's freeze log
+        // caught it blocking for seconds at every Stop.
+        private Task _deviceTeardown;
         private readonly List<DeviceStreamSource> _runDeviceTaps = new List<DeviceStreamSource>();
         // R251m (the stall wall): the rolling run's pump — a dedicated
         // thread draining the device taps into staging rings, so a
@@ -225,6 +232,15 @@ namespace Enf.OcsFFT.App.Views
         private volatile bool _stopTriggered;
         private volatile int _triggerGeneration;
         private Task _triggerTask;
+        // R255-b (the display-coalescing gate): the LATEST capture the task
+        // produced, shown by the ONE display callback allowed in flight —
+        // a queued backlog can never grow past a single frame.
+        private volatile TriggeredCaptureResult _latestCapture;
+        private int _displayQueued;   // 0 = free, 1 = a display callback is queued
+        // R255-b: the run's trigger task, handed to the background device
+        // teardown (the UI thread no longer Waits it at Stop — the teardown
+        // task joins it before it closes the device border).
+        private Task _stoppingTriggerTask;
 
         // R106 (E1.5): history ring + segmented acquisition state. The two
         // dictionaries carry per-entry provenance that the dense Core entry
@@ -370,6 +386,27 @@ namespace Enf.OcsFFT.App.Views
         private int[] _mathTickLen;             // the filled prefix length per channel
         private string[] _mathTickNames;        // "CH1"/"CH2", parallel to the buffers
         private int _mathFailStreak;            // consecutive failed evaluates (240 ticks ~ 2 s disables)
+        // R255-b (BUG-016, the math time-alignment law): the math channel is
+        // fed through per-channel PENDING QUEUES with ABSOLUTE sample numbers
+        // (the run origin — the same origin the chart's stream positions
+        // zero at). The old per-tick buffers were reset every tick, so a
+        // channel that finished its slices one round later had its extra
+        // samples DROPPED and the evaluated prefix never spanned a tick
+        // boundary — and line 5 was appended on its OWN sample counter,
+        // which paused with every drop and re-zeroed with every formula
+        // re-apply: the math trace drifted into its own time region. Now
+        // every fed sample waits for its partner (an unpaired tail stays
+        // queued and pairs next tick), the evaluation runs over the ALIGNED
+        // OVERLAP of the queues (the latest channel's start; earlier samples
+        // of the others have no partner and are consumed as stale), and the
+        // result is appended at the channels' absolute index
+        // (AppendStreamAnchored) — math draws ON the channels, and its gaps
+        // are honest holes, never compressions.
+        private double[][] _mathPendBuf;        // per channel: the pending (unpaired) samples
+        private int[] _mathPendLen;             // the filled length per channel
+        private long[] _mathPendStart;          // absolute index of [0] (valid while len > 0)
+        private long[] _mathFedTotal;           // absolute fed count — the anchor source
+        private const int MathPendingCap = 1 << 19;   // 512k samples/channel: a starved operand cannot grow its partner's queue forever
         // R255-a (the channel continuity law, BUG-013): toggling a channel is
         // DISPLAY-ONLY while a run is live — the trace hides instantly; the
         // acquisition, the measurements and the census keep running (the
@@ -438,6 +475,10 @@ namespace Enf.OcsFFT.App.Views
 
         // R67: the rolling live window = 10 x s/div (the knob is LIVE now).
         private double _rollingWindowSeconds = 2e-3;
+        // R255-b: the capture task's LIVE copy of the s/div knob (a WPF
+        // slider cannot be read from another thread — the trigger loop
+        // recomputes its window from this before every capture).
+        private volatile double _sdivSeconds = 2e-4;
         // R69: rolling per-tick work (ms, EMA); -1 = no sample yet.
         private double _tickMs = -1;
         // R75 (stage 7.1): quick-measure chips + drag-dock + keyboard map.
@@ -490,8 +531,11 @@ namespace Enf.OcsFFT.App.Views
             // R199 (wave 2): the scope's spectrogram panel gets SI ticks too
             ScopeHeatmap.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
 
-            // R67: turning the timebase while Triggered-runs re-arms once the
-            // drag settles (400 ms) instead of stopping and waiting for Run.
+            // R67/R255-b: turning the timebase while a SEGMENTED run is
+            // live re-arms once the drag settles (400 ms — its windows are
+            // fixed at collector construction). Plain trigger runs need no
+            // re-arm: the window recomputes from the cached knob before
+            // every capture (RefreshTriggerWindow).
             _rearmTimer.Interval = TimeSpan.FromMilliseconds(400);
             _rearmTimer.Tick += delegate
             {
@@ -799,6 +843,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (SdivSlider == null) return;   // during InitializeComponent
             UpdateTimebaseReadout();
+            _sdivSeconds = TimebaseSeconds;   // R255-b: the capture task's live copy (the slider is UI-thread-only)
             _rollingWindowSeconds = 10.0 * TimebaseSeconds;
             _displayWindowSamples = (int)WindowSamples(_activeSampleRate);
             if (_viewLocked)
@@ -810,8 +855,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_triggerMode)
                 {
-                    _rearmTimer.Stop();
-                    _rearmTimer.Start();
+                    // R255-b: plain trigger windows recompute from the cache
+                    // before every capture (RefreshTriggerWindow) — the knob
+                    // is live with NO restart. Only SEGMENTED runs re-arm:
+                    // their windows are fixed at collector construction, so
+                    // a settled drag rebuilds the run.
+                    if (_segmented)
+                    {
+                        _rearmTimer.Stop();
+                        _rearmTimer.Start();
+                    }
                 }
                 else
                 {
@@ -1542,6 +1595,12 @@ namespace Enf.OcsFFT.App.Views
             }
             AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
+            // R255-b: the pending queues and their absolute anchors are
+            // PER-RUN — the chart's BeginStream re-zeros its stream positions
+            // for the new run, and the math anchor shares that origin (a
+            // survivor from the previous run would anchor the math trace at
+            // a phantom index).
+            MathTickStop();
             if (_mathFormula != null) MathTickEnsure();   // R255-a: a config-restored formula is live from tick one
 
             for (int ch = 0; ch < _measurements.Length; ch++)
@@ -1820,6 +1879,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _activeSampleRate = SelectedSampleRate();
+            _sdivSeconds = TimebaseSeconds;   // R255-b: the capture task's live copy, seeded before the task starts
             long window = WindowSamples(_activeSampleRate);
             _postSamples = (int)(window / 2);
             _preSamples = (int)(window - _postSamples);
@@ -1862,11 +1922,38 @@ namespace Enf.OcsFFT.App.Views
 
         private long WindowSamples(double sampleRateHz)
         {
-            double sdiv = TimebaseSeconds;   // R69: the s/div slider (ladder index -> seconds)
+            // R69: the s/div slider (ladder index -> seconds) — UI-thread callers.
+            return WindowSamplesAt(TimebaseSeconds, sampleRateHz);
+        }
+
+        /// <summary>R255-b: the window from an EXPLICIT s/div. The trigger
+        /// loop runs on the capture task and cannot touch the slider — it
+        /// reads the cached knob, so Time/Div is live PER CAPTURE in trigger
+        /// mode: the next window after a drag is the new one, no
+        /// stop/re-arm restart, no wire churn.</summary>
+        private static long WindowSamplesAt(double sdiv, double sampleRateHz)
+        {
             long window = (long)Math.Round(10.0 * sdiv * sampleRateHz);
             if (window < MinWindowSamples) window = MinWindowSamples;
             if (window > MaxWindowSamples) window = MaxWindowSamples;
             return window;
+        }
+
+        /// <summary>R255-b (ENF's ruling: "Time Division in trigger mode is
+        /// not complete"): the capture window follows the knob LIVE —
+        /// recomputed from the cached s/div before EVERY capture. The old
+        /// _preSamples/_postSamples were frozen at Run, and the knob only
+        /// took effect through a 400 ms debounced stop/re-arm restart (a
+        /// full device stop + open on the UI thread per drag-settle).
+        /// Called on the capture task; the UI status reads the fields — int
+        /// writes are atomic, a torn pre/post pair is a cosmetic flicker at
+        /// worst.</summary>
+        private void RefreshTriggerWindow()
+        {
+            long window = WindowSamplesAt(_sdivSeconds, _activeSampleRate);
+            int post = (int)(window / 2);
+            _postSamples = post;
+            _preSamples = (int)(window - post);
         }
 
         private void TriggerLoop(int generation)
@@ -1889,6 +1976,7 @@ namespace Enf.OcsFFT.App.Views
         {
             while (!_stopTriggered)
             {
+                RefreshTriggerWindow();   // R255-b: the window follows the s/div knob live (per capture)
                 TriggeredCaptureResult result = null;
                 try
                 {
@@ -1935,14 +2023,39 @@ namespace Enf.OcsFFT.App.Views
                 TriggeredCaptureResult captured = result;
                 int capturedGeneration = generation;
                 PushCaptureHistory(result);   // R106: every triggered window lands in history
-                Dispatcher.BeginInvoke(new Action(delegate
+                // R255-b (the display-coalescing law — the freeze storm's
+                // drowning half): the loop USED to BeginInvoke a full
+                // DisplayTriggered (SetLineData + measurements + history
+                // list) for EVERY capture; the moment anything stalled the
+                // UI thread once, the queued frames — each a frame's worth
+                // of work — piled up faster than they drained, and the
+                // backlog only cleared when the run stopped: ENF's freeze
+                // log caught exactly that (multi-second "unresponsive"
+                // stretches ending with a run's finals line). A scope shows
+                // the LATEST window: the gate below keeps ONE display
+                // callback queued at most, and every callback shows
+                // whichever capture arrived LAST — the backlog is one
+                // frame, ever.
+                _latestCapture = captured;
+                if (System.Threading.Interlocked.CompareExchange(ref _displayQueued, 1, 0) == 0)
                 {
-                    if (capturedGeneration == _triggerGeneration)
+                    Dispatcher.BeginInvoke(new Action(delegate
                     {
-                        DisplayTriggered(captured, true);
-                        RefreshHistoryList();
-                    }
-                }));
+                        // free the gate FIRST, then read: a capture that lands
+                        // in between queues its own callback and overwrites
+                        // _latestCapture — nulling it here could EAT a frame
+                        // that was never shown (the race caught in review).
+                        // Reading the same capture twice is harmless; losing
+                        // one is not.
+                        _displayQueued = 0;
+                        TriggeredCaptureResult latest = _latestCapture;
+                        if (latest != null && capturedGeneration == _triggerGeneration)
+                        {
+                            DisplayTriggered(latest, true);
+                            RefreshHistoryList();
+                        }
+                    }));
+                }
 
                 if (_singleShot)
                 {
@@ -2079,6 +2192,10 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         private void RunSegmentedCapture(int generation)
         {
+            // R255-b: the segmented run's windows are fixed at collector
+            // construction — read the CURRENT knob once (a mid-run drag
+            // re-arms the run through the debounce timer, as before).
+            RefreshTriggerWindow();
             double fs = _sources[_trigChannel].SampleRateHz;
             IStreamTrigger trigger = _trigType == 0
                 ? (_trigCoupling == TriggerCoupling.DC
@@ -2824,6 +2941,16 @@ namespace Enf.OcsFFT.App.Views
         {
             error = null;
             StopRunDevice();   // R115: a rebuild closes the previous run's device
+            // R255-b: the previous teardown runs on a background task now —
+            // the board carries ONE session, so the next open waits for it
+            // (bounded at 3 s; a healthy teardown is a single STOP
+            // roundtrip, and this only waits when a rebuild immediately
+            // follows a stop).
+            if (_deviceTeardown != null && !_deviceTeardown.IsCompleted)
+            {
+                try { _deviceTeardown.Wait(3000); }
+                catch (Exception) { }
+            }
             _enabledCount = 0;
             double fs = SelectedSampleRate();
 
@@ -3106,7 +3233,14 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>R115: close the run's device border and release the taps.
         /// Returns a one-line honesty account when anything was lost ("" when
-        /// clean or no device ran) — losses are never silent.</summary>
+        /// clean or no device ran) — losses are never silent.
+        /// R255-b (the stop-path freeze law): everything WIRE — device.Stop
+        /// (a STOP roundtrip, up to 5 retries / 2.65 s worst case), the ENF
+        /// finals read, Close and Dispose — moved to a background task
+        /// (TeardownDevice below); this method now only detaches the pump,
+        /// harvests the tap counters and returns. The UI thread stays free;
+        /// the board's wire verdict lands in the log from the teardown task
+        /// exactly as before, and a wire loss surfaces in the hint.</summary>
         private string StopRunDevice()
         {
             long stagingDropped = DetachPump();   // R251m: the pump stops before the border closes
@@ -3125,12 +3259,49 @@ namespace Enf.OcsFFT.App.Views
             }
             dropped += stagingDropped;   // R251m: staging losses are the run's losses (the account names one number)
             _runDeviceTaps.Clear();
+            // R255-b: one device lifecycle in flight — the teardown chains
+            // after any previous teardown (a quick Stop/Run never opens a
+            // second session while the first is still closing; the board
+            // carries ONE session) and joins the run's capture task first
+            // (stop consuming, then close the border).
+            Task previous = _deviceTeardown;
+            Task stopTask = _stoppingTriggerTask;
+            _stoppingTriggerTask = null;
+            _deviceTeardown = Task.Run(delegate
+            {
+                TeardownDevice(device, previous, stopTask);
+            });
+            if (gaps == 0 && dropped == 0 && duplicates == 0) return "";
+            return "Device stream accounting — " + gaps + " gap(s) / " + gapSamples
+                + " sample(s) lost, " + dropped + " overflow-dropped, " + duplicates
+                + " duplicate frame(s) skipped (the ENF wire verdict is in the log).";
+        }
+
+        /// <summary>R255-b: the device border teardown, OFF the UI thread.
+        /// Joins the run's capture task (bounded — a healthy task exits on
+        /// its stop flag within a capture), joins the previous teardown
+        /// (serialization), then Stop (the finals roundtrip), the wire
+        /// accounting log, Close and Dispose. Every piece of this used to
+        /// run inline on the UI thread at Stop — the freeze storm's
+        /// opener.</summary>
+        private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask)
+        {
+            if (triggerTask != null)
+            {
+                try { triggerTask.Wait(1500); }
+                catch (Exception) { }
+            }
+            if (previous != null)
+            {
+                try { previous.Wait(8000); }
+                catch (Exception) { }
+            }
             try { device.Stop(); } catch (Exception) { }
             // R248 (phase 3): the ENF board's own wire accounting — the
             // finals (produced/sent/dropped) arrive in the STOP response,
             // so they are read AFTER Stop and BEFORE Close/Dispose.
-            // Logged every run (the bench habit); folded into the account
-            // line only when something was lost.
+            // Logged every run (the bench habit); folded into the hint
+            // only when the wire itself lost something.
             int enfWireGaps = 0, enfGarbage = 0;
             long enfUnaccounted = 0;
             Enf.OcsFFT.Transport.EnfDevice enfBoard =
@@ -3168,25 +3339,25 @@ namespace Enf.OcsFFT.App.Views
                     + " sample(s) unaccounted, "
                     + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
                     + " sample(s) emitted");
+                // R255-b: a wire loss is never silent — the log line above
+                // always lands; a REAL loss (dseq gap, unaccounted samples)
+                // also surfaces in the hint from here (the UI thread is
+                // free; the garbage-datagram count stays log-only — one
+                // benign datagram per run is the documented steady state).
+                if (enfWireGaps > 0 || enfUnaccounted > 0)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        ConfigHint.Text = "ENF wire (run just closed): "
+                            + enfWireGaps.ToString(CultureInfo.InvariantCulture)
+                            + " dseq gap(s), "
+                            + enfUnaccounted.ToString(CultureInfo.InvariantCulture)
+                            + " sample(s) unaccounted — details in the log.";
+                    }));
+                }
             }
             try { device.Close(); } catch (Exception) { }
             device.Dispose();
-            if (gaps == 0 && dropped == 0 && duplicates == 0
-                && enfWireGaps == 0 && enfGarbage == 0 && enfUnaccounted == 0) return "";
-            string account = "Device stream accounting — " + gaps + " gap(s) / " + gapSamples
-                + " sample(s) lost, " + dropped + " overflow-dropped, " + duplicates
-                + " duplicate frame(s) skipped"
-                + ((enfWireGaps > 0 || enfGarbage > 0 || enfUnaccounted > 0)
-                    ? "; ENF wire: " + enfWireGaps.ToString(CultureInfo.InvariantCulture)
-                        + " dseq gap(s), "
-                        + enfGarbage.ToString(CultureInfo.InvariantCulture)
-                        + " garbage datagram(s), "
-                        + enfUnaccounted.ToString(CultureInfo.InvariantCulture)
-                        + " sample(s) unaccounted"
-                    : "")
-                + ".";
-            Log.Info(account);
-            return account;
         }
 
         // ==================================================================
@@ -3326,13 +3497,15 @@ namespace Enf.OcsFFT.App.Views
             if (_autoTimer != null) _autoTimer.Stop();   // R236: AUTO's watchdog dies with the run
             _stopTriggered = true;
             _triggerGeneration++; // invalidate any queued callbacks from the task
-            if (_triggerTask != null)
-            {
-                Task task = _triggerTask;
-                _triggerTask = null;
-                try { task.Wait(1500); }
-                catch (Exception) { }
-            }
+            // R255-b (the stop-path freeze law): the UI thread no longer
+            // WAITS the capture task (it used to block up to 1.5 s here) —
+            // the task is handed to the background device teardown, which
+            // joins it BEFORE the border closes (stop consuming, then
+            // close). The coalescing gate guarantees the task can leave at
+            // most ONE stale display callback behind, and the generation
+            // guard above drops it.
+            _stoppingTriggerTask = _triggerTask;
+            _triggerTask = null;
             _running = false;
             string deviceAccounting = StopRunDevice();   // R115: the border closes with the run
             RunButton.Content = "Run";
@@ -3356,13 +3529,16 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_running || _triggerMode) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            // R255-a (the math continuity law): the per-channel tick buffers
-            // start EMPTY each tick (the lengths reset; the storage is
-            // reused) — every ProcessAcquiredChunk return below accumulates
-            // into them, so the math channel is fed by the SAME slice law
-            // everyone else rides (the R251c legacy whole-chunk pulls are
-            // gone: math no longer abandons the zero-alloc law, and the
-            // render-density/envelope law stays armed with math live).
+            // R255-a (the math continuity law) / R255-b (BUG-016): the math
+            // channel is fed by the SAME slice law everyone else rides (the
+            // R251c legacy whole-chunk pulls are gone: math never abandons
+            // the zero-alloc law, and the render-density/envelope law stays
+            // armed with math live). R255-b: the feeds land in PER-CHANNEL
+            // PENDING QUEUES that persist across ticks (MathTickAdd; a
+            // lagging operand's samples wait and pair next tick — nothing is
+            // dropped for arriving one round late); MathTickReset below only
+            // clears the EVALUATION scratch (the aligned windows copied for
+            // EvaluateMathAligned, later this tick).
             MathTickReset();
 
             // R251p (the fair share): the demand-aware time box for THIS
@@ -3679,8 +3855,15 @@ namespace Enf.OcsFFT.App.Views
                         || _acquireMode == AcquireMode.HighRes
                         || _acquireMode == AcquireMode.Envelope
                         ? _activeSampleRate * 0.5 : _activeSampleRate;
-                    double[] mathRaw = MathEngine.EvaluateCommonPrefix(_mathFormula,
-                        _mathTickNames, _mathTickBuf, _mathTickLen, mathRate);
+                    // R255-b (BUG-016): the aligned-overlap evaluation returns
+                    // the ABSOLUTE sample index the result starts at — the
+                    // append lands on the CHANNELS' time grid (their sample
+                    // numbers), so the math trace draws ON the channels
+                    // instead of in its own phase (the old AppendStream rode
+                    // line 5's own counter, which paused with every dropped
+                    // prefix and re-zeroed with every formula re-apply).
+                    long mathAnchor;
+                    double[] mathRaw = EvaluateMathAligned(mathRate, out mathAnchor);
                     if (mathRaw.Length > 0)
                     {
                         double vdiv = VdivOf(0);
@@ -3689,7 +3872,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             mathView[i] = mathRaw[i] / vdiv;
                         }
-                        ScopeChart.AppendStream(5, mathView, mathRate);
+                        ScopeChart.AppendStreamAnchored(5, mathView, mathRate, mathAnchor);
                     }
                     _mathFailStreak = 0;
                 }
@@ -4355,168 +4538,13 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // R172 (E4.7): THE TRIGGER PROOF PACK - the evaluation harness.
-        // ENF's concern: on a free-running demo signal the trigger
-        // reactions cannot be judged. The proof pack is the comparison
-        // data: a designed reference waveform (Core/TriggerProof.cs)
-        // whose every family's fire positions were computed by an
-        // independent mirror and pinned - loadable onto this chart and
-        // checkable in one click. No hardware needed.
-        // ==================================================================
-        private const string ProofSourceType = "trigger-proof";
-
-        private bool IsProofSignalLoaded()
-        {
-            return _loadedCapture != null && _loadedCapture.Samples != null
-                && ProofSourceType.Equals(_loadedCapture.SourceType, StringComparison.Ordinal);
-        }
-
-        /// <summary>Load the reference waveform through the standard
-        /// loaded-capture pipeline (full static view, t0 = 0 - the fire
-        /// markers then land at index/fs on the chart's X axis).</summary>
-        private void LoadProofSignal()
-        {
-            if (_running)
-            {
-                ConfigHint.Text = "Stop the acquisition to load the proof signal.";
-                return;
-            }
-            ModeCombo.SelectedIndex = 0;   // the full view, not trigger-aligned
-            _loadedCapture = new CaptureData
-            {
-                SampleRateHz = TriggerProof.SampleRateHz,
-                Samples = TriggerProof.BuildWaveform(),
-                CreatedUtc = DateTime.UtcNow,
-                SourceType = ProofSourceType,
-                SourceParams = null,
-                SchemaVersion = CaptureFile.SchemaVersion
-            };
-            _loadedFileName = "the trigger proof signal (built in)";
-            _loadedBigPath = null;
-            _loadedBigCount = 0;
-            DisplayLoadedCapture();
-            ConfigHint.Text = "Trigger proof: the designed reference waveform (300 ms @ 1 kS/s) - "
-                + TriggerProof.Spec;
-        }
-
-        private void OnProofLoadSignal(object sender, RoutedEventArgs e)
-        {
-            LoadProofSignal();
-        }
-
-        private void OnProofRunCheck(object sender, RoutedEventArgs e)
-        {
-            if (_running)
-            {
-                ConfigHint.Text = "Stop the acquisition to run the proof check.";
-                return;
-            }
-            if (!IsProofSignalLoaded())
-            {
-                LoadProofSignal();   // the check needs the reference on screen for the markers
-            }
-
-            double[] x = TriggerProof.BuildWaveform();
-            int pass = 0;
-            int total = 0;
-            string firstFail = null;
-            foreach (TriggerProofCase proofCase in TriggerProof.BuildCases())
-            {
-                total++;
-                IStreamTrigger trigger = proofCase.Build();
-                var got = new List<long>();
-                for (long i = 0; i < x.Length; i++)
-                {
-                    long f = trigger.Feed(i, x[(int)i]);
-                    if (f >= 0) got.Add(f);
-                }
-                bool ok = got.Count == proofCase.ExpectedFires.Length;
-                if (ok)
-                {
-                    for (int k = 0; k < got.Count; k++)
-                    {
-                        if (got[k] != proofCase.ExpectedFires[k])
-                        {
-                            ok = false;
-                            break;
-                        }
-                    }
-                }
-                if (ok)
-                {
-                    pass++;
-                }
-                else if (firstFail == null)
-                {
-                    firstFail = proofCase.Name + ": expected [" + JoinInts(proofCase.ExpectedFires)
-                        + "], got [" + JoinLongs(got) + "]";
-                }
-            }
-
-            // Also mark the CURRENT family's fires on the reference - the
-            // same factory path the live acquisition and replay use.
-            string familyNote = "";
-            string parseError = null;
-            IStreamTrigger current = BuildFileTrigger(TriggerProof.SampleRateHz, ref parseError);
-            if (current != null && parseError == null)
-            {
-                var times = new List<double>();
-                for (long i = 0; i < x.Length; i++)
-                {
-                    if (current.Feed(i, x[(int)i]) >= 0)
-                    {
-                        times.Add(i / TriggerProof.SampleRateHz);
-                    }
-                }
-                familyNote = " Current family (" + TriggerFamilyName(Math.Max(0, TrigTypeCombo.SelectedIndex))
-                    + "): " + times.Count.ToString(CultureInfo.InvariantCulture) + " fire(s) marked on the chart.";
-                ScopeChart.ClearMarkers();
-                if (times.Count > 0)
-                {
-                    var labels = new string[times.Count];
-                    for (int k = 0; k < labels.Length; k++)
-                    {
-                        labels[k] = "\u25B2";   // the fire mark
-                    }
-                    ScopeChart.SetPointMarkers(times.ToArray(), labels);
-                }
-                RestoreMaskCursors();
-            }
-            else if (parseError != null)
-            {
-                familyNote = " Current family not marked: " + parseError;
-            }
-
-            ProofStatusText.Foreground = pass == total
-                ? Brushes.MediumSeaGreen : Brushes.IndianRed;
-            ProofStatusText.Text = pass == total
-                ? "PROOF PASS - " + pass.ToString(CultureInfo.InvariantCulture) + "/" + total.ToString(CultureInfo.InvariantCulture)
-                    + " families fired at exactly the pinned samples." + familyNote
-                : "PROOF FAIL - " + pass.ToString(CultureInfo.InvariantCulture) + "/" + total.ToString(CultureInfo.InvariantCulture)
-                    + " passed. First mismatch: " + firstFail + familyNote;
-        }
-
-        private static string JoinInts(int[] values)
-        {
-            var text = new System.Text.StringBuilder();
-            for (int i = 0; i < values.Length; i++)
-            {
-                if (i > 0) text.Append(",");
-                text.Append(values[i].ToString(CultureInfo.InvariantCulture));
-            }
-            return text.ToString();
-        }
-
-        private static string JoinLongs(List<long> values)
-        {
-            var text = new System.Text.StringBuilder();
-            for (int i = 0; i < values.Count; i++)
-            {
-                if (i > 0) text.Append(",");
-                text.Append(values[i].ToString(CultureInfo.InvariantCulture));
-            }
-            return text.ToString();
-        }
+        // R255-b (ENF's ruling, said several times: "the trigger panel is
+        // test-only junk - take the test stuff OUT"): the R172 proof pack
+        // (the synthetic 300 ms reference waveform, its 13-family golden
+        // table, Load signal / Run check) is RETIRED from this window —
+        // the panel is a REAL-DATA surface now. The comparison data and
+        // its coverage still live in Core (TriggerProof) and in the
+        // console self-test (TriggerProofTests, 19335), untouched.
 
         // ==================================================================
         // R173 (E4.7): SEARCH & MARK + THE ZONE TOGGLE - the last piece of
@@ -5974,8 +6002,12 @@ namespace Enf.OcsFFT.App.Views
             // mid-run left line 5 carrying the OLD formula's history while
             // the new appends continued at the live stream position — the
             // trace's tail broke where the two met. The formula change now
-            // starts the line CLEAN; the next rolling tick re-anchors it
-            // (the chart re-anchors every append onto its own position).
+            // starts the line CLEAN. R255-b (BUG-016): the next rolling
+            // tick re-anchors it at the CHANNELS' absolute sample index
+            // (AppendStreamAnchored — never line 5's own counter, which is
+            // how the trace used to drift into its own time phase); the
+            // pending queues SURVIVE the formula change, so the anchor
+            // carries over without a reset.
             if (_running && !_triggerMode && DisplayMode == 0)
             {
                 ScopeChart.ClearLine(5);
@@ -7324,19 +7356,22 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ------------------------------------------------------------------
-        // R255-a (the math continuity law, BUG-012): the per-channel tick
-        // buffers. Ensure() allocates lazily (a math-off run pays nothing),
-        // Reset() clears the lengths at the tick head, Add() copies a
-        // processed slice into reused storage (grown geometrically — steady
-        // state allocates nothing). The tick's math append then evaluates
-        // the COMMON PREFIX of whatever actually arrived (see
-        // MathEngine.EvaluateCommonPrefix).
+        // R255-a (the math continuity law, BUG-012) / R255-b (BUG-016, the
+        // time-alignment law): the math channel's feed. Ensure() allocates
+        // lazily (a math-off run pays nothing), Reset() clears the
+        // evaluation scratch at the tick head, Add() copies a processed
+        // slice into the per-channel PENDING QUEUE (reused storage, grown
+        // geometrically — steady state allocates nothing), and the tick's
+        // math append evaluates the ALIGNED OVERLAP of the queues
+        // (EvaluateMathAligned below, over MathEngine.EvaluateCommonPrefix)
+        // at the channels' ABSOLUTE sample index.
         // ------------------------------------------------------------------
         private void MathTickEnsure()
         {
             int n = _sources.Length;
             if (_mathTickBuf != null && _mathTickBuf.Length == n
-                && _mathTickNames != null && _mathTickNames.Length == n)
+                && _mathTickNames != null && _mathTickNames.Length == n
+                && _mathPendBuf != null && _mathPendBuf.Length == n)
             {
                 return;
             }
@@ -7344,6 +7379,12 @@ namespace Enf.OcsFFT.App.Views
             _mathTickLen = new int[n];
             _mathTickNames = new string[n];
             for (int ch = 0; ch < n; ch++) _mathTickNames[ch] = "CH" + (ch + 1);
+            // R255-b: the pending queues and their ABSOLUTE anchors are born
+            // together with the tick buffers — both share the run origin.
+            _mathPendBuf = new double[n][];
+            _mathPendLen = new int[n];
+            _mathPendStart = new long[n];
+            _mathFedTotal = new long[n];
         }
 
         private void MathTickReset()
@@ -7358,25 +7399,143 @@ namespace Enf.OcsFFT.App.Views
             // the formula (the buffers are re-ensured by the next Apply).
             _mathTickBuf = null;
             _mathTickLen = null;
+            // R255-b: the pending queues and their absolute anchors die with
+            // the tick state — the next Ensure is born at the next run's
+            // origin (the chart's BeginStream re-zeros its positions there;
+            // the origins must match or the anchor is a lie).
+            _mathPendBuf = null;
+            _mathPendLen = null;
+            _mathPendStart = null;
+            _mathFedTotal = null;
         }
 
         private void MathTickAdd(int ch, double[] chunk)
         {
             if (chunk == null || chunk.Length == 0) return;
-            int len = _mathTickLen[ch];
+            // R255-b: feeds the PENDING queue (absolute-anchored), not the
+            // per-tick scratch — an unpaired tail survives the tick boundary
+            // and pairs with its partner's next slice.
+            int len = _mathPendLen[ch];
+            if (len == 0) _mathPendStart[ch] = _mathFedTotal[ch];
             int need = len + chunk.Length;
-            double[] buf = _mathTickBuf[ch];
+            double[] buf = _mathPendBuf[ch];
             if (buf == null || buf.Length < need)
             {
                 int cap = buf == null ? 4096 : buf.Length;
                 while (cap < need) cap *= 2;
                 var grown = new double[cap];
                 if (len > 0) Array.Copy(buf, grown, len);
-                _mathTickBuf[ch] = grown;
+                _mathPendBuf[ch] = grown;
                 buf = grown;
             }
             Array.Copy(chunk, 0, buf, len, chunk.Length);
-            _mathTickLen[ch] = need;
+            _mathPendLen[ch] = need;
+            _mathFedTotal[ch] += chunk.Length;
+            // R255-b (the starvation cap): a formula operand that never
+            // arrives (CH2 named but disabled) must not grow its partner's
+            // queue without bound — past the cap the OLDEST half is dropped
+            // (those samples can never pair with anything; the hole is
+            // honest) and the anchor moves with the drop.
+            if (need > MathPendingCap)
+            {
+                int drop = need - (MathPendingCap >> 1);
+                Array.Copy(buf, drop, buf, 0, need - drop);
+                _mathPendLen[ch] = need - drop;
+                _mathPendStart[ch] += drop;
+            }
+        }
+
+        private static readonly double[] NoMathSamples = new double[0];
+
+        /// <summary>R255-b (BUG-016): evaluate the math formula over the
+        /// ALIGNED OVERLAP of the pending queues. The common start is the
+        /// LATEST channel's start — a sample earlier than that has no
+        /// partner in every live channel and is consumed as stale; the
+        /// windows are copied into the reused tick scratch (steady state
+        /// allocates nothing) and evaluated by the same self-tested
+        /// common-prefix engine; what was evaluated (plus the stale skips)
+        /// is consumed, the unpaired tails stay queued for the next tick.
+        /// Returns the math samples and, by reference, the ABSOLUTE sample
+        /// index they start at — the caller appends them THERE.</summary>
+        private double[] EvaluateMathAligned(double mathRate, out long baseIndex)
+        {
+            baseIndex = 0;
+            int[] pendLen = _mathPendLen;
+            if (pendLen == null || _mathFormula == null) return NoMathSamples;
+
+            long start = long.MinValue;
+            for (int ch = 0; ch < pendLen.Length; ch++)
+            {
+                if (pendLen[ch] > 0 && _mathPendStart[ch] > start)
+                {
+                    start = _mathPendStart[ch];
+                }
+            }
+            if (start == long.MinValue) return NoMathSamples;   // nobody has data
+
+            int common = int.MaxValue;
+            for (int ch = 0; ch < pendLen.Length; ch++)
+            {
+                if (pendLen[ch] <= 0) continue;
+                long skip = start - _mathPendStart[ch];
+                if (skip >= pendLen[ch]) continue;   // entirely stale — dropped below
+                int avail = pendLen[ch] - (int)skip;
+                if (avail < common) common = avail;
+            }
+            if (common == int.MaxValue || common <= 0)
+            {
+                // nothing pairable yet: retire the queues that are entirely
+                // older than the common start (they can never pair)
+                for (int ch = 0; ch < pendLen.Length; ch++)
+                {
+                    if (pendLen[ch] > 0 && start - _mathPendStart[ch] >= pendLen[ch])
+                    {
+                        pendLen[ch] = 0;
+                    }
+                }
+                return NoMathSamples;
+            }
+
+            // the aligned windows into the scratch buffers (reused storage)
+            for (int ch = 0; ch < _mathTickBuf.Length; ch++)
+            {
+                if (pendLen[ch] <= 0) { _mathTickLen[ch] = 0; continue; }
+                long skip = start - _mathPendStart[ch];
+                if (skip >= pendLen[ch]) { _mathTickLen[ch] = 0; pendLen[ch] = 0; continue; }
+                double[] scratch = _mathTickBuf[ch];
+                if (scratch == null || scratch.Length < common)
+                {
+                    int cap = scratch == null ? 4096 : scratch.Length;
+                    while (cap < common) cap *= 2;
+                    scratch = new double[cap];
+                    _mathTickBuf[ch] = scratch;
+                }
+                Array.Copy(_mathPendBuf[ch], (int)skip, scratch, 0, common);
+                _mathTickLen[ch] = common;
+            }
+
+            double[] result = MathEngine.EvaluateCommonPrefix(_mathFormula,
+                _mathTickNames, _mathTickBuf, _mathTickLen, mathRate);
+
+            // consume the evaluated windows (+ the stale skips); tails stay
+            for (int ch = 0; ch < pendLen.Length; ch++)
+            {
+                if (pendLen[ch] <= 0) continue;
+                long skip = start - _mathPendStart[ch];
+                int eat = (int)Math.Min(skip, pendLen[ch]) + common;
+                if (eat >= pendLen[ch])
+                {
+                    pendLen[ch] = 0;
+                }
+                else
+                {
+                    Array.Copy(_mathPendBuf[ch], eat, _mathPendBuf[ch], 0, pendLen[ch] - eat);
+                    pendLen[ch] -= eat;
+                    _mathPendStart[ch] = start + common;
+                }
+            }
+            baseIndex = start;
+            return result;
         }
 
 
@@ -7696,6 +7855,15 @@ namespace Enf.OcsFFT.App.Views
         {
             FinalizeRecording();   // stage 4.7: never lose a recording on close
             StopRunDevice();       // R115: never leak a device on close
+            // R255-b (the closing law): the teardown is async now, but the
+            // blind-STOP MUST go out before the process exits — a leftover
+            // session must not outlive the app. A bounded wait here is
+            // invisible to the bench (the window is already closing).
+            if (_deviceTeardown != null)
+            {
+                try { _deviceTeardown.Wait(5000); }
+                catch (Exception) { }
+            }
             StopDmmLogger();       // R192: never leak the CSV logger on close
             _running = false;
             _stopTriggered = true;
