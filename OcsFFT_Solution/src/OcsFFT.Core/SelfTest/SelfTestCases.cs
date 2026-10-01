@@ -2545,11 +2545,11 @@ namespace Enf.OcsFFT.Core
             SelfTest.Section("Channels + digital sources + recipes");
 
             // --- Channel catalog: the ENF instrument architecture.
-            SelfTest.CheckEqual(4, ChannelCatalog.AnalogInputCount, "4 analog inputs");
+            SelfTest.CheckEqual(2, ChannelCatalog.AnalogInputCount, "2 analog inputs (the R253 law: ENF's 2026-10-01 decision — the two-channel front end holds the fps target with margin; CH3/CH4 retired)");
             SelfTest.CheckEqual(16, ChannelCatalog.DigitalInputCount, "16 digital inputs");
             SelfTest.CheckEqual(16, ChannelCatalog.DigitalOutputCount, "16 digital outputs");
-            SelfTest.Check(ChannelCatalog.AnalogInputName(0) == "CH1" && ChannelCatalog.AnalogInputName(3) == "CH4",
-                "analog names CH1..CH4");
+            SelfTest.Check(ChannelCatalog.AnalogInputName(0) == "CH1" && ChannelCatalog.AnalogInputName(1) == "CH2",
+                "analog names CH1..CH2 (the R253 law)");
             SelfTest.Check(ChannelCatalog.DigitalInputName(15) == "D15" && ChannelCatalog.DigitalOutputName(0) == "OUT0",
                 "digital names D0..D15 / OUT0..OUT15");
             SelfTest.Check(!ChannelCatalog.IsValidAnalogInput(4) && ChannelCatalog.IsValidDigitalInput(9),
@@ -4894,7 +4894,7 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(WorkbenchInstruments.IsKnown(WorkbenchInstruments.SignalLab)
                 && !WorkbenchInstruments.IsKnown("nonexistent"),
                 "IsKnown accepts registered ids only");
-            SelfTest.Check(WorkbenchInstruments.LabelOf(WorkbenchInstruments.Oscilloscope) == "Oscilloscope CH1..CH4"
+            SelfTest.Check(WorkbenchInstruments.LabelOf(WorkbenchInstruments.Oscilloscope) == "Oscilloscope CH1..CH2"
                 && WorkbenchInstruments.LabelOf("nonexistent") == null,
                 "LabelOf resolves labels, null on unknown");
 

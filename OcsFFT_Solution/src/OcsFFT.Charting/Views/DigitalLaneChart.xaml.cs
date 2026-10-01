@@ -169,6 +169,25 @@ namespace Enf.OcsFFT.Charting.Views
             _bandLodTimer.Interval = TimeSpan.FromMilliseconds(120);
             _bandLodTimer.Tick += OnBandLodTick;
             Loaded += delegate { RedrawOverview(); };
+            // R253 (the chart lifecycle — the R252-c law, ported to the
+            // digital chart): a DispatcherTimer's Tick holds its owner
+            // alive, so a timer without an unload stop is a SELF-LEAK —
+            // a closed window's chart kept ticking forever (both timers:
+            // the 250 ms overview and the 120 ms band-LOD). Unloaded
+            // fires on window close AND on tab switches; IsVisibleChanged
+            // re-arms the overview when the chart shows again.
+            Unloaded += delegate
+            {
+                _overviewTimer.Stop();
+                _bandLodTimer.Stop();
+            };
+            // R253 (the R251l frame-cap law, ported): the same
+            // performance.render_max_fps config the scope chart obeys —
+            // 0 = unlimited (default), 30 = the DSO refresh.
+            if (ChartingBoot.FrameCap > 0)
+            {
+                Chart.MaxFrameRate = ChartingBoot.FrameCap;
+            }
         }
 
         /// <summary>R237: build the lane rail — sixteen star-sized rows

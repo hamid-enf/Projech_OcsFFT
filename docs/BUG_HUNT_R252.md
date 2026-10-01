@@ -3,7 +3,10 @@
 > **FIX LOG:** BUG-001 + BUG-002 **FIXED in R252-c** (shipped 2026-10-01, the chart
 > lifecycle round: the static render hook and the overview timer now ride the
 > chart's Loaded/Unloaded; static check #112 pins the law "every subscribe path
-> has its unsubscribe"). The rest of the list below is OPEN.
+> has its unsubscribe"). **BUG-008 FOUND+FIXED in R253-a** (the same law ported
+> to DigitalLaneChart: its two DispatcherTimers self-leaked every closed
+> window — a timer's Tick holds its owner alive — and it missed the R251l
+> frame cap; static check #113 pins both). The rest of the list below is OPEN.
 
 Method: after the rival study (R252-a, docs/COMPETITOR_STUDY.md), systematic
 passes over the codebase, each finding verified by reading the code before it is
@@ -15,6 +18,9 @@ Status: **batch 1 of the hunt — 7 confirmed.** The pass queue for the next
 batches is at the bottom; the hunt continues until the count is honest or 100.
 
 ## Confirmed (batch 1 — 2026-10-01)
+
+### BUG-008 · MED-HIGH · DigitalLaneChart: two never-stopped timers self-leak every closed window — **FOUND+FIXED (R253-a)**
+`DigitalLaneChart.xaml.cs` — the 250 ms overview timer was IsVisible-gated (R220, good) but `IsVisibleChanged` never fires false on window CLOSE (the control stays "visible" until the HWND dies — which never happens because the timer's Tick handler keeps the chart alive: a DispatcherTimer holds its target). The 120 ms band-LOD timer had no stop path outside its own schedule. Net: every DigitalScope/MixedSignal/PatternOut/SignalLab window ever closed leaked its chart at 4 Hz + 8 Hz forever — the digital-chart twin of BUG-001/002, discovered while porting the lifecycle law. Fix (R253-a): Unloaded stops BOTH timers (close AND tab switches); the frame cap (ChartingBoot.FrameCap) rides the chart now too. Pinned by static check #113.
 
 ### BUG-001 · HIGH · SimpleLineChart leaks into the static render event — every analysis window — **FIXED (R252-c)**
 `OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:105` —

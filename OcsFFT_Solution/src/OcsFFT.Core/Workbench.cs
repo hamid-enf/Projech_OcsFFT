@@ -81,7 +81,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(Dashboard, "Serial Dashboard"),
             new Instrument(SignalLab, "Signal Lab"),
             new Instrument(ArbEditor, "Arb Waveform Editor"),
-            new Instrument(Oscilloscope, "Oscilloscope CH1..CH4"),
+            new Instrument(Oscilloscope, "Oscilloscope CH1..CH2"),
             // R237 (ENF: the name was BACKWARDS): this instrument GENERATES
             // the D-bus patterns (per-line PWM / counter / walking-one /
             // random) — it is the OUTPUT side. The inputs live in the Logic

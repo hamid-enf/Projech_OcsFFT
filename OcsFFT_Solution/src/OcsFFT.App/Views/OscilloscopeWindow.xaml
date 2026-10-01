@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
-        Title="Oscilloscope — CH1..CH4"
+        Title="Oscilloscope — CH1..CH2"
         Width="1240" Height="800" MinWidth="1024" MinHeight="640"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
@@ -17,7 +17,7 @@
          signals until the hardware transport exists (Phase 7, last).
 
          Chart line colours are fixed in SimpleLineChart (CH1 orange,
-         CH2 cyan, CH3 green, CH4 magenta). Source config edits while
+         CH2 cyan — the R253 two-channel law)). Source config edits while
          running restart acquisition (probe-rewire semantics); V/div and
          position apply live. -->
     <DockPanel Margin="10">
@@ -145,8 +145,6 @@
                               ToolTip="The channel menu: pick a channel, then set its front end below. The changes apply live.">
                             <ComboBoxItem Content="CH1" />
                             <ComboBoxItem Content="CH2" />
-                            <ComboBoxItem Content="CH3" />
-                            <ComboBoxItem Content="CH4" />
                         </ComboBox>
                         <ComboBox x:Name="CouplingCombo" MinWidth="54" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
                               ToolTip="The input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
@@ -184,10 +182,10 @@
                             <ComboBoxItem Content="Persistence" />
                         </ComboBox>
                         <ComboBox x:Name="XyXCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
-                            <ComboBoxItem Content="CH1 →" /><ComboBoxItem Content="CH2 →" /><ComboBoxItem Content="CH3 →" /><ComboBoxItem Content="CH4 →" />
+                            <ComboBoxItem Content="CH1 →" /><ComboBoxItem Content="CH2 →" />
                         </ComboBox>
                         <ComboBox x:Name="XyYCombo" MinWidth="60" Margin="4,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
-                            <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" /><ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
+                            <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
                         </ComboBox>
                         <ComboBox x:Name="PersistDecayCombo" MinWidth="110" Margin="8,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged">
                             <ComboBoxItem Content="Decay: short" />
@@ -204,7 +202,6 @@
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <ComboBox x:Name="RecChannelCombo" MinWidth="60" SelectedIndex="0">
                             <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
-                            <ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
                         </ComboBox>
                         <Button x:Name="RecordButton" Content="Record…" MinWidth="84" Margin="6,0,0,0" Click="OnRecordDisk" />
                     </WrapPanel>
@@ -519,194 +516,8 @@
                     </StackPanel>
                 </GroupBox>
 
-                <GroupBox Header="CH3" Margin="0,10,0,0">
-                    <StackPanel>
-                        <CheckBox x:Name="Ch3Enable" Content="Enabled" IsChecked="True"
-                                  Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Waveform" />
-                            <ComboBox Grid.Column="1" x:Name="Ch3Shape" SelectedIndex="2" SelectionChanged="OnSourceSelectionChanged">
-                                <ComboBoxItem Content="Sine" />
-                                <ComboBoxItem Content="Square" />
-                                <ComboBoxItem Content="Triangle" />
-                                <ComboBoxItem Content="Sawtooth" />
-                                <ComboBoxItem Content="Noise" />
-                                <ComboBoxItem Content="DC" />
-                                <ComboBoxItem Content="Serial tap (text)" />
-                                <ComboBoxItem Content="Serial tap (hex)" />
-                                <ComboBoxItem Content="Device stream" />
-                                <ComboBoxItem Content="PAL video (demo)" />
-                                <ComboBoxItem Content="ENF board (live)" />
-                            </ComboBox>
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Frequency (Hz)" />
-                            <TextBox Grid.Column="1" x:Name="Ch3Freq" Text="25000" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Amplitude" />
-                            <TextBox Grid.Column="1" x:Name="Ch3Amp" Text="0.5" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Offset" />
-                            <TextBox Grid.Column="1" x:Name="Ch3Offset" Text="0" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Duty (square)" />
-                            <TextBox Grid.Column="1" x:Name="Ch3Duty" Text="0.5" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Noise RMS" />
-                            <TextBox Grid.Column="1" x:Name="Ch3Noise" Text="0" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <DockPanel Margin="0,6,0,0">
-                            <Grid DockPanel.Dock="Top">
-                                <TextBlock Text="V/div" FontSize="11"
-                                           Foreground="{DynamicResource Brush.TextDim}" />
-                                <TextBlock x:Name="Ch3VdivReadout" Text="500 mV" FontSize="11"
-                                           FontFamily="Consolas" HorizontalAlignment="Right"
-                                           Foreground="{DynamicResource Brush.Text}" />
-                            </Grid>
-                            <!-- R69: FULL-WIDTH V/div slider (1-2-5 ladder, snap-to-tick). -->
-                            <Slider x:Name="Ch3Vdiv" Minimum="0" Maximum="20" Value="8"
-                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
-                                    Margin="0,4,0,0" />
-                            </DockPanel>
-                        <DockPanel Margin="0,6,0,0">
-                            <Grid DockPanel.Dock="Top">
-                                <TextBlock Text="Position (V)" FontSize="11"
-                                           Foreground="{DynamicResource Brush.TextDim}" />
-                                <TextBlock x:Name="Ch3PositionReadout" Text="0.00 V" FontSize="11"
-                                           FontFamily="Consolas" HorizontalAlignment="Right"
-                                           Foreground="{DynamicResource Brush.Text}" />
-                            </Grid>
-                            <!-- R69: FULL-WIDTH position slider (+/-5 V, 50 mV steps). -->
-                            <Slider x:Name="Ch3Position" Minimum="-5" Maximum="5" Value="0"
-                                    TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
-                                    Margin="0,4,0,0" />
-                            </DockPanel>
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="CH4" Margin="0,10,0,0">
-                    <StackPanel>
-                        <CheckBox x:Name="Ch4Enable" Content="Enabled"
-                                  Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Waveform" />
-                            <ComboBox Grid.Column="1" x:Name="Ch4Shape" SelectedIndex="3" SelectionChanged="OnSourceSelectionChanged">
-                                <ComboBoxItem Content="Sine" />
-                                <ComboBoxItem Content="Square" />
-                                <ComboBoxItem Content="Triangle" />
-                                <ComboBoxItem Content="Sawtooth" />
-                                <ComboBoxItem Content="Noise" />
-                                <ComboBoxItem Content="DC" />
-                                <ComboBoxItem Content="Serial tap (text)" />
-                                <ComboBoxItem Content="Serial tap (hex)" />
-                                <ComboBoxItem Content="Device stream" />
-                                <ComboBoxItem Content="PAL video (demo)" />
-                                <ComboBoxItem Content="ENF board (live)" />
-                            </ComboBox>
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Frequency (Hz)" />
-                            <TextBox Grid.Column="1" x:Name="Ch4Freq" Text="10000" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Amplitude" />
-                            <TextBox Grid.Column="1" x:Name="Ch4Amp" Text="0.3" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Offset" />
-                            <TextBox Grid.Column="1" x:Name="Ch4Offset" Text="0" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Duty (square)" />
-                            <TextBox Grid.Column="1" x:Name="Ch4Duty" Text="0.5" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Noise RMS" />
-                            <TextBox Grid.Column="1" x:Name="Ch4Noise" Text="0" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <DockPanel Margin="0,6,0,0">
-                            <Grid DockPanel.Dock="Top">
-                                <TextBlock Text="V/div" FontSize="11"
-                                           Foreground="{DynamicResource Brush.TextDim}" />
-                                <TextBlock x:Name="Ch4VdivReadout" Text="500 mV" FontSize="11"
-                                           FontFamily="Consolas" HorizontalAlignment="Right"
-                                           Foreground="{DynamicResource Brush.Text}" />
-                            </Grid>
-                            <!-- R69: FULL-WIDTH V/div slider (1-2-5 ladder, snap-to-tick). -->
-                            <Slider x:Name="Ch4Vdiv" Minimum="0" Maximum="20" Value="8"
-                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
-                                    Margin="0,4,0,0" />
-                            </DockPanel>
-                        <DockPanel Margin="0,6,0,0">
-                            <Grid DockPanel.Dock="Top">
-                                <TextBlock Text="Position (V)" FontSize="11"
-                                           Foreground="{DynamicResource Brush.TextDim}" />
-                                <TextBlock x:Name="Ch4PositionReadout" Text="0.00 V" FontSize="11"
-                                           FontFamily="Consolas" HorizontalAlignment="Right"
-                                           Foreground="{DynamicResource Brush.Text}" />
-                            </Grid>
-                            <!-- R69: FULL-WIDTH position slider (+/-5 V, 50 mV steps). -->
-                            <Slider x:Name="Ch4Position" Minimum="-5" Maximum="5" Value="0"
-                                    TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
-                                    Margin="0,4,0,0" />
-                            </DockPanel>
-                    </StackPanel>
-                </GroupBox>
-
                 <!-- R104 (E1.3/E1.4 UI): the MATH channel + the gated STATISTICS
-                     panel. Math runs on the R100 engine over RAW volts (CH1..CH4
+                     panel. Math runs on the R100 engine over RAW volts (CH1..CH2
                      identifiers, t/n/fs) and is drawn on line 5 at CH1's V/div;
                      statistics run on the R101 engine over the A/B cursor gate. -->
                 <GroupBox Header="{DynamicResource Str.MathStats}" Margin="0,10,0,0">
@@ -741,12 +552,10 @@
                             <!-- R190 (the R187 debt ledger): the preset's channel —
                                  was a hardcoded CH1 (the R185 "cheap form"). -->
                             <ComboBox x:Name="FilterChannelCombo" MinWidth="60" Margin="6,0,0,0" SelectedIndex="0"
-                                      ToolTip="The channel the preset composes into the formula (CH1..CH4 — the composed text stays editable).">
+                                      ToolTip="The channel the preset composes into the formula (CH1..CH2 — the composed text stays editable).">
                                 <ComboBoxItem Content="CH1" />
                                 <ComboBoxItem Content="CH2" />
-                                <ComboBoxItem Content="CH3" />
-                                <ComboBoxItem Content="CH4" />
-                            </ComboBox>
+                                                            </ComboBox>
                             <TextBox x:Name="FilterParamBox" Width="96" Margin="6,0,0,0" Text="16"
                                      ToolTip="The preset's parameter: N samples (moving avg / envelope), fc in Hz (low/high-pass), or 'lo, hi' in Hz (band-pass)." />
                             <Button x:Name="FilterPresetButton" Content="{DynamicResource Str.FilterPreset}"
@@ -784,9 +593,7 @@
                                       ToolTip="The meter reads the A/B gate over this channel's window (the statistics panel's gate).">
                                 <ComboBoxItem Content="CH1" />
                                 <ComboBoxItem Content="CH2" />
-                                <ComboBoxItem Content="CH3" />
-                                <ComboBoxItem Content="CH4" />
-                            </ComboBox>
+                                                            </ComboBox>
                             <TextBlock x:Name="DmmGateText" Text="gate —" FontFamily="Consolas"
                                        FontSize="10.5" Margin="12,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
@@ -826,9 +633,7 @@
                             <ComboBox x:Name="MaskChannelCombo" MinWidth="68" SelectedIndex="0" SelectionChanged="OnMaskChanged">
                                 <ComboBoxItem Content="CH1" />
                                 <ComboBoxItem Content="CH2" />
-                                <ComboBoxItem Content="CH3" />
-                                <ComboBoxItem Content="CH4" />
-                            </ComboBox>
+                                                            </ComboBox>
                         </StackPanel>
                         <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,6,0,0"
                                    Foreground="{DynamicResource Brush.TextDim}"
@@ -939,8 +744,6 @@
                     <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="CH1" />
                         <ComboBoxItem Content="CH2" />
-                        <ComboBoxItem Content="CH3" />
-                        <ComboBoxItem Content="CH4" />
                     </ComboBox>
                     <ComboBox x:Name="TrigEdgeCombo" MinWidth="84" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="Rising" />
@@ -1165,7 +968,6 @@
                     <TextBlock Text="DeepMeasure:" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <ComboBox x:Name="DeepChannelCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0">
                         <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
-                        <ComboBoxItem Content="CH3" /><ComboBoxItem Content="CH4" />
                     </ComboBox>
                     <Button Content="Analyze" MinWidth="80" Margin="8,0,0,0" Click="OnDeepMeasure" />
                 </StackPanel>
@@ -1280,16 +1082,6 @@
                         BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Cursor="Hand"
                         MouseLeftButtonUp="OnQuickMeasureClick" Visibility="Collapsed">
                     <TextBlock x:Name="QuickCh2Text" FontFamily="Consolas" FontSize="11" Foreground="#FF00C8D8" />
-                </Border>
-                <Border x:Name="QuickChip3" CornerRadius="3" Background="#CC232329" BorderBrush="#FF3A3A42"
-                        BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Cursor="Hand"
-                        MouseLeftButtonUp="OnQuickMeasureClick" Visibility="Collapsed">
-                    <TextBlock x:Name="QuickCh3Text" FontFamily="Consolas" FontSize="11" Foreground="#FF7AC820" />
-                </Border>
-                <Border x:Name="QuickChip4" CornerRadius="3" Background="#CC232329" BorderBrush="#FF3A3A42"
-                        BorderThickness="1" Padding="8,3" Cursor="Hand"
-                        MouseLeftButtonUp="OnQuickMeasureClick" Visibility="Collapsed">
-                    <TextBlock x:Name="QuickCh4Text" FontFamily="Consolas" FontSize="11" Foreground="#FFFF3DA8" />
                 </Border>
             </StackPanel>
             <!-- R66: LIVE / ZOOMED state — click to resume the live window. -->

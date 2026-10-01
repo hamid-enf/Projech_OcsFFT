@@ -368,7 +368,7 @@ namespace Enf.OcsFFT.App.Views
         private int _readoutTickMs;   // the live readout throttle (66 ms = ~15 Hz)
         // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
         // would be a double[4] (four doubles!), not four double[] slots.
-        private readonly double[][] _deepWindow = new double[4][];
+        private readonly double[][] _deepWindow = new double[ChannelCatalog.AnalogInputCount][];   // R253: the two-channel law
         private bool _deepWindowFullRate;   // R173: false on the decimated full view (the search must not feed strided samples at the true rate)
         private int _deepGeneration;   // guards async DeepMeasure results
 
@@ -407,7 +407,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _refSamples;
         // R104 (E1.3/E1.4 UI): the math channel + the gated statistics panel.
         private string _mathFormula;                       // null = math off
-        private readonly TextBlock[][] _statsCells = new TextBlock[4][];
+        private readonly TextBlock[][] _statsCells = new TextBlock[ChannelCatalog.AnalogInputCount][];   // R253: the two-channel law
         private double _refFs;
         private string _refName;
 
@@ -470,8 +470,8 @@ namespace Enf.OcsFFT.App.Views
             UpdateTimebaseReadout();
 
             // R75: quick-measure chips (stage 7.1) + the keyboard map.
-            _quickChips = new Border[] { QuickChip1, QuickChip2, QuickChip3, QuickChip4 };
-            _quickChipText = new TextBlock[] { QuickCh1Text, QuickCh2Text, QuickCh3Text, QuickCh4Text };
+            _quickChips = new Border[] { QuickChip1, QuickChip2 };   // R253: the two-channel law
+            _quickChipText = new TextBlock[] { QuickCh1Text, QuickCh2Text };   // R253: the two-channel law
             PreviewKeyDown += OnWindowPreviewKeyDown;
             ScopeZoomBar.Target = ScopeChart;
             // R199 (wave 2): the scope's spectrogram panel gets SI ticks too
@@ -515,19 +515,19 @@ namespace Enf.OcsFFT.App.Views
             SetOptionsPanelOpen(true);
             SelectOptionsTab(2);
 
-            _enable = new[] { Ch1Enable, Ch2Enable, Ch3Enable, Ch4Enable };
-            _shape = new[] { Ch1Shape, Ch2Shape, Ch3Shape, Ch4Shape };
-            _freq = new[] { Ch1Freq, Ch2Freq, Ch3Freq, Ch4Freq };
-            _amp = new[] { Ch1Amp, Ch2Amp, Ch3Amp, Ch4Amp };
-            _offset = new[] { Ch1Offset, Ch2Offset, Ch3Offset, Ch4Offset };
-            _duty = new[] { Ch1Duty, Ch2Duty, Ch3Duty, Ch4Duty };
-            _noise = new[] { Ch1Noise, Ch2Noise, Ch3Noise, Ch4Noise };
-            _vdiv = new[] { Ch1Vdiv, Ch2Vdiv, Ch3Vdiv, Ch4Vdiv };
-            _position = new[] { Ch1Position, Ch2Position, Ch3Position, Ch4Position };
-            _vdivReadouts = new[] { Ch1VdivReadout, Ch2VdivReadout, Ch3VdivReadout, Ch4VdivReadout };
-            _positionReadouts = new[] { Ch1PositionReadout, Ch2PositionReadout, Ch3PositionReadout, Ch4PositionReadout };
+            _enable = new[] { Ch1Enable, Ch2Enable };   // R253: the two-channel law
+            _shape = new[] { Ch1Shape, Ch2Shape };
+            _freq = new[] { Ch1Freq, Ch2Freq };
+            _amp = new[] { Ch1Amp, Ch2Amp };
+            _offset = new[] { Ch1Offset, Ch2Offset };
+            _duty = new[] { Ch1Duty, Ch2Duty };
+            _noise = new[] { Ch1Noise, Ch2Noise };
+            _vdiv = new[] { Ch1Vdiv, Ch2Vdiv };
+            _position = new[] { Ch1Position, Ch2Position };
+            _vdivReadouts = new[] { Ch1VdivReadout, Ch2VdivReadout };
+            _positionReadouts = new[] { Ch1PositionReadout, Ch2PositionReadout };
             UpdateChannelFieldStates();   // R248-3: the initial grey-out (a restored shape raises the event too)
-            for (int ch = 0; ch < 4; ch++)
+            for (int ch = 0; ch < _vdiv.Length; ch++)   // R253: the two-channel law rides the arrays
             {
                 int captured = ch;
                 _vdiv[captured].ValueChanged += delegate
@@ -673,8 +673,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateVerticalReadouts()
         {
-            if (_vdiv == null || _vdiv.Length < 4 || _vdiv[0] == null) return;   // during InitializeComponent
-            for (int ch = 0; ch < 4; ch++)
+            if (_vdiv == null || _vdiv.Length < 2 || _vdiv[0] == null) return;   // during InitializeComponent
+            for (int ch = 0; ch < _vdiv.Length; ch++)   // R253: the two-channel law rides the arrays
             {
                 int index = (int)Math.Round(_vdiv[ch].Value);
                 double vdiv = (index >= 0 && index < VdivValues.Length) ? VdivValues[index] : 0.5;
@@ -1142,7 +1142,7 @@ namespace Enf.OcsFFT.App.Views
             if (_chanCfg == null || ChanCombo == null || CouplingCombo == null
                 || BwLimitCheck == null || InvertCheck == null || ProbeCombo == null
                 || SkewBox == null) return;
-            int ch = Math.Max(0, Math.Min(3, ChanCombo.SelectedIndex));
+            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, ChanCombo.SelectedIndex));   // R253: rides the arrays
             if (_channelUiLoading) return;
 
             ScopeChannel cfg = _chanCfg[ch];
@@ -2460,8 +2460,6 @@ namespace Enf.OcsFFT.App.Views
             var config = document.Config;
             SaveChannelConfig(config, 1, Ch1Enable, Ch1Shape, Ch1Freq, Ch1Amp, Ch1Offset, Ch1Duty, Ch1Noise, Ch1Vdiv, Ch1Position);
             SaveChannelConfig(config, 2, Ch2Enable, Ch2Shape, Ch2Freq, Ch2Amp, Ch2Offset, Ch2Duty, Ch2Noise, Ch2Vdiv, Ch2Position);
-            SaveChannelConfig(config, 3, Ch3Enable, Ch3Shape, Ch3Freq, Ch3Amp, Ch3Offset, Ch3Duty, Ch3Noise, Ch3Vdiv, Ch3Position);
-            SaveChannelConfig(config, 4, Ch4Enable, Ch4Shape, Ch4Freq, Ch4Amp, Ch4Offset, Ch4Duty, Ch4Noise, Ch4Vdiv, Ch4Position);
             config["sdiv"] = (int)Math.Round(SdivSlider.Value);
             config["mode"] = ModeCombo.SelectedIndex;
             // R248-3: save the VALUE, not the index — the ladder grew three
@@ -2526,7 +2524,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             // Captures, OLDEST FIRST (the ring is newest-first; the file is a
-            // timeline). Provenance rides the channel names (CH1..CH4) and
+            // timeline). Provenance rides the channel names (CH1..CH2 — R253) and
             // the trigger index — the container was designed for this.
             List<HistoryEntry> entries = _history.Entries();
             for (int i = entries.Count - 1; i >= 0; i--)
@@ -2585,8 +2583,6 @@ namespace Enf.OcsFFT.App.Views
         {
             RestoreChannelConfig(config, 1, Ch1Enable, Ch1Shape, Ch1Freq, Ch1Amp, Ch1Offset, Ch1Duty, Ch1Noise, Ch1Vdiv, Ch1Position);
             RestoreChannelConfig(config, 2, Ch2Enable, Ch2Shape, Ch2Freq, Ch2Amp, Ch2Offset, Ch2Duty, Ch2Noise, Ch2Vdiv, Ch2Position);
-            RestoreChannelConfig(config, 3, Ch3Enable, Ch3Shape, Ch3Freq, Ch3Amp, Ch3Offset, Ch3Duty, Ch3Noise, Ch3Vdiv, Ch3Position);
-            RestoreChannelConfig(config, 4, Ch4Enable, Ch4Shape, Ch4Freq, Ch4Amp, Ch4Offset, Ch4Duty, Ch4Noise, Ch4Vdiv, Ch4Position);
             if (config.ContainsKey("sdiv")) SdivSlider.Value = CfgDouble(config, "sdiv", 7);
             if (config.ContainsKey("mode")) ModeCombo.SelectedIndex = (int)CfgDouble(config, "mode", 0);
             if (config.ContainsKey("rate"))
@@ -2613,7 +2609,13 @@ namespace Enf.OcsFFT.App.Views
             }
             if (config.ContainsKey("autoscale")) AutoScaleCheck.IsChecked = CfgBool(config, "autoscale", false);
             if (config.ContainsKey("trig.type")) TrigTypeCombo.SelectedIndex = (int)CfgDouble(config, "trig.type", 0);
-            if (config.ContainsKey("trig.channel")) TrigChannelCombo.SelectedIndex = (int)CfgDouble(config, "trig.channel", 0);
+            // R253: the two-channel law — a pre-R253 config may name CH3/CH4
+            // (trig.channel 2/3); clamp to the combo's own item count so a
+            // stale save can never throw on restore (it lands on CH2, the
+            // honest nearest).
+            if (config.ContainsKey("trig.channel")) TrigChannelCombo.SelectedIndex =
+                Math.Max(0, Math.Min(TrigChannelCombo.Items.Count - 1,
+                    (int)CfgDouble(config, "trig.channel", 0)));
             if (config.ContainsKey("trig.edge")) TrigEdgeCombo.SelectedIndex = (int)CfgDouble(config, "trig.edge", 0);
             if (config.ContainsKey("trig.level")) TrigLevelBox.Text = CfgDouble(config, "trig.level", 0).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("trig.pulsecond")) PulseCondCombo.SelectedIndex = (int)CfgDouble(config, "trig.pulsecond", 0);
@@ -3824,7 +3826,7 @@ namespace Enf.OcsFFT.App.Views
             if (DisplayMode == 0 && _mathFormula != null)
             {
                 // R232: one prebuilt dictionary, reused every tick (the keys
-                // are fixed CH1..CH4 — the old per-tick build was pure churn)
+                // are fixed CH1..CH2 (the R253 two-channel law) — the old per-tick build was pure churn)
                 Dictionary<string, double[]> mathChannels = _mathChannels;
                 for (int ch = 0; ch < rawTick.Length; ch++)
                 {
@@ -4982,7 +4984,7 @@ namespace Enf.OcsFFT.App.Views
                 if (!_running) return;   // start failed — hint already shown
             }
 
-            _recChannel = Math.Max(0, Math.Min(3, RecChannelCombo.SelectedIndex));
+            _recChannel = Math.Max(0, Math.Min(ChannelCatalog.AnalogInputCount - 1, RecChannelCombo.SelectedIndex));   // R253
             try
             {
                 _recorder = new DeepRecorder(dialog.FileName, _activeSampleRate,
@@ -5316,7 +5318,7 @@ namespace Enf.OcsFFT.App.Views
 
         private int SelectedXyYChannel()
         {
-            return XyYCombo == null ? 1 : Math.Max(0, Math.Min(3, XyYCombo.SelectedIndex));
+            return XyYCombo == null ? 1 : Math.Max(0, Math.Min(ChannelCatalog.AnalogInputCount - 1, XyYCombo.SelectedIndex));   // R253
         }
 
         private double DecayFactorFromCombo()
@@ -5446,7 +5448,7 @@ namespace Enf.OcsFFT.App.Views
         {
             int cap = Math.Max(1, _displayWindowSamples);
             if (_xyRings != null && _xyRingCap == cap) return;
-            var rings = new ScopeAcquisition.DeepRing[4];
+            var rings = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];   // R253: the two-channel law
             for (int i = 0; i < rings.Length; i++)
             {
                 rings[i] = new ScopeAcquisition.DeepRing(cap);
@@ -5484,7 +5486,7 @@ namespace Enf.OcsFFT.App.Views
             }
             int cap = Math.Max(4096, _displayWindowSamples + _pointsPerTick + 1024);
             if (_persistRings != null && _persistRingCap == cap) return;
-            var rings = new ScopeAcquisition.DeepRing[4];
+            var rings = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];   // R253: the two-channel law
             for (int i = 0; i < rings.Length; i++)
             {
                 rings[i] = new ScopeAcquisition.DeepRing(cap);
@@ -5594,7 +5596,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnDeepMeasure(object sender, RoutedEventArgs e)
         {
-            int ch = Math.Max(0, Math.Min(3, DeepChannelCombo.SelectedIndex));
+            int ch = Math.Max(0, Math.Min(_deepBuffer.Length - 1,   // R253: the two-channel law — the clamp rides the arrays, not a hard-coded 4
+                DeepChannelCombo.SelectedIndex));
 
             double[] data;
             double fs = _activeSampleRate;
@@ -6050,7 +6053,7 @@ namespace Enf.OcsFFT.App.Views
             // R190 (the R187 debt ledger): the channel is the COMBO's pick,
             // not a hardcoded CH1 (the R185 "cheap form" closed).
             int channel = 1 + (FilterChannelCombo != null
-                ? Math.Max(0, Math.Min(3, FilterChannelCombo.SelectedIndex)) : 0);
+                ? Math.Max(0, Math.Min(ChannelCatalog.AnalogInputCount - 1, FilterChannelCombo.SelectedIndex)) : 0);   // R253
             string source = "CH" + channel.ToString(CultureInfo.InvariantCulture);
             string formula;
             switch (preset)
@@ -6147,7 +6150,7 @@ namespace Enf.OcsFFT.App.Views
                 header.Children.Add(cell);
             }
             StatsRows.Children.Add(header);
-            for (int ch = 0; ch < 4; ch++)
+            for (int ch = 0; ch < _statsCells.Length; ch++)   // R253: the two-channel law
             {
                 var row = new Grid { Margin = new Thickness(0, 2, 0, 0) };
                 for (int c = 0; c < widths.Length; c++)
@@ -6376,7 +6379,7 @@ namespace Enf.OcsFFT.App.Views
             if (_statsCells[0] == null) return;   // panel not built yet
             if (DisplayMode != 0)
             {
-                for (int ch = 0; ch < 4; ch++) BlankStatsRow(ch);
+                for (int ch = 0; ch < _statsCells.Length; ch++) BlankStatsRow(ch);   // R253
                 StatsGateText.Text = "gate — (Y-T only)";
                 return;
             }
@@ -6384,7 +6387,7 @@ namespace Enf.OcsFFT.App.Views
             double b = Math.Max(_cursorTimeA, _cursorTimeB);
             StatsGateText.Text = "gate " + a.ToString("0.######", CultureInfo.InvariantCulture)
                 + " .. " + b.ToString("0.######", CultureInfo.InvariantCulture) + " s";
-            for (int ch = 0; ch < 4; ch++)
+            for (int ch = 0; ch < _deepWindow.Length; ch++)   // R253: the two-channel law
             {
                 double[] window = _deepWindow[ch];
                 if (window == null || window.Length == 0)
@@ -6428,7 +6431,7 @@ namespace Enf.OcsFFT.App.Views
         // every triggered window in display units; segment times are
         // seconds from the TRIGGER point. Fixes over the first round
         // (catch #27 — ENF's freeze + RAM climb): (1) the envelope rides
-        // the DEDICATED chart line 6 — lines 2/3 are CH3/CH4's traces;
+        // the DEDICATED chart line 6 (lines 2/3 retired with CH3/CH4 — R253);
         // (2) the static overlay redraws ONLY when the segment text
         // changes (signature-guarded) — per-window work is evaluate +
         // verdict text; (3) band/fail annotations refresh at most 4x/s and

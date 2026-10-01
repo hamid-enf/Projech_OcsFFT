@@ -7914,6 +7914,55 @@ def check_r252c_chartlifecycle():
     return problems
 
 
+def check_r253a_twochannel():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    pins("src/OcsFFT.Core/Channels/ChannelCatalog.cs",
+        ["AMENDED by ENF decision (2026-10-01, the R253 two-channel law)",
+         "public const int AnalogInputCount = 2;"],
+        "the two-channel law: the catalog must carry the decision (2 analog inputs)")
+
+    win_cs = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["_enable = new[] { Ch1Enable, Ch2Enable };",
+         "R253: the two-channel law"],
+        "the two-channel law: the scope's control arrays ride the law")
+    for stale in ("Ch3Enable", "Ch4Enable", "Ch3Vdiv", "Ch4Position", "_vdiv.Length < 4"):
+        if stale in win_cs:
+            problems.append("the two-channel law: stale CH3/CH4 reference '%s' remains in the code-behind" % stale)
+
+    win_xaml = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml",
+        ['Title="Oscilloscope — CH1..CH2"'],
+        "the two-channel law: the window title names the two channels")
+    for stale in ('Content="CH3"', 'Content="CH4"', 'Header="CH3"', 'Header="CH4"', 'QuickChip3', 'QuickChip4'):
+        if stale in win_xaml:
+            problems.append("the two-channel law: stale UI element '%s' remains in the XAML" % stale)
+
+    pins("src/OcsFFT.Core/Workbench.cs",
+        ['"Oscilloscope CH1..CH2"'],
+        "the two-channel law: the workbench label follows the catalog")
+
+    pins("src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
+        ["2 analog inputs (the R253 law"],
+        "the two-channel law: the catalog self-test asserts the decision")
+
+    # the chart lifecycle ported to the digital chart (the R252-c law)
+    lane = pins("src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs",
+        ["Unloaded += delegate",
+         "_overviewTimer.Stop();",
+         "_bandLodTimer.Stop();",
+         "Chart.MaxFrameRate = ChartingBoot.FrameCap;"],
+        "the chart lifecycle: the digital chart must stop BOTH timers on Unloaded and ride the frame cap")
+    # (the build id is NOT pinned here — check_r251i guards its shape)
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -7930,6 +7979,7 @@ CHECKS.extend([
     ("R251r the honest refusal (the sender ceiling: 2.0M stream samples/s)", check_r251r_senderceiling),
     ("R251s the lockstep ledger (no trace may lead the least-drained channel)", check_r251s_lockstepledger),
     ("R252c the chart lifecycle (the static render hook + overview timer ride Loaded/Unloaded)", check_r252c_chartlifecycle),
+    ("R253a the two-channel law (2 analog inputs everywhere: catalog, UI, run config, math preset)", check_r253a_twochannel),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),
