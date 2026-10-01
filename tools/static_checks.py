@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -8112,7 +8112,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R257"],   # R257: the round id advances with the round
+        ["R258"],   # R258: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8524,6 +8524,101 @@ def check_r257_live_tap():
     return problems
 
 
+def check_r258_fft_live_render():
+    """R258 (the readability round, ENF's bench verdict: «خلاصه ریز به ریز
+    بررسیشون کن با دقت تمام»). The scope's render law comes to the FFT
+    window (the measure rides the worker; the UI thread only pushes), the
+    live cadence follows the block size, a live session HOLDS the user's
+    spectrum edit instead of discarding it a quarter-second later, the X
+    span gets the FIT/FULL modes, the peak markers declutter through
+    Core's separation-ruled DominantPeaks, the STFT options panel's
+    three-controls-one-cell overlap is repaired, and the live waterfall's
+    color ceiling rides the data."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    fft_cs = os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")
+    fft_xaml = os.path.join(app, "Views", "FftAnalyzerWindow.xaml")
+    spec_cs = os.path.join(app, "Views", "SpectrogramWindow.xaml.cs")
+    spec_xaml = os.path.join(app, "Views", "SpectrogramWindow.xaml")
+    core_fft = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft", "SpectrumAnalyzer.cs")
+    core_tests = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["private void ApplySpectrumRender(SpectrumResult m)",
+         "result.Re, result.Im, samples, fs, window, 8,",   # the WORKER measure (inside Task.Run)
+         "private void EnsureEditorArrays()",
+         "private static int LiveIntervalMs(int blockSamples)",
+         "LiveIntervalMs(SelectedBlock())",
+         "_liveTimer.Interval != TimeSpan.FromMilliseconds(interval)",   # the mid-live re-arm
+         "_livePausedAnnounced",                     # the edit-hold is announced once
+         "_editor != null && _editor.IsModified",    # the live tick WAITS while the editor holds an edit
+         "private double SpectrumSpanFitHz(SpectrumResult m)",
+         "SetSpanMode(true)",                        # a live session starts in fit-span mode
+         "private void OnSpanFit(object sender, RoutedEventArgs e)",
+         "private void OnSpanFull(object sender, RoutedEventArgs e)",
+         "_spectrumSpanFit",                         # the span mode owns the X axis
+         "SpectrumAnalyzer.DominantPeaks(m.Db, 5, minSepBins)",   # the decluttered marker fallback
+         "_originalFrame = null;",                   # the lazy editor arrays
+         "_editedFrame = null;",
+         "minSepBins = Math.Max(2, (int)Math.Ceiling(spanRight / 25.0 / binHz))"],
+        "the R258 render law: the worker owns the measure, the span modes own the axis, the edit holds the live refresh")
+
+    # the edit-hold guard must sit in the TICK (before the snapshot pull),
+    # and EnsureEditorArrays must guard every mutating handler
+    if fft_code.count("EnsureEditorArrays();") < 6:
+        problems.append("EnsureEditorArrays must guard the six mutating handlers (ApplyMask/SetBin/ZeroBin/Undo/Redo/Reset) - found %d"
+                        % fft_code.count("EnsureEditorArrays();"))
+    tick_at = fft_code.find("private void OnLiveTick")
+    if tick_at < 0 or fft_code.find("_editor != null && _editor.IsModified", tick_at) > fft_code.find("private void PullLiveSnapshot()", tick_at):
+        problems.append("OnLiveTick must check the edit-hold BEFORE pulling the snapshot")
+
+    fftx = read_text(fft_xaml).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fftx,
+        ['x:Name="SpanFitButton"', 'x:Name="SpanFullButton"', 'Content="Fit signal"', 'Content="Full (fs/2)"'],
+        "the span buttons (the X axis's two owned modes)")
+
+    specx = read_text(spec_xaml).decode("utf-8-sig", errors="replace")
+    pins("SpectrogramWindow.xaml", specx,
+        ['Grid.Row="0" Grid.Column="1" x:Name="WindowCombo"',
+         'Grid.Row="1" Grid.Column="1" Margin="0,6,0,0"',   # the beta/sigma row in its OWN cell
+         'Grid.Row="2" Grid.Column="1" Margin="0,6,0,0"'],  # the Remove-DC checkbox in its OWN cell
+        "the R240 three-controls-one-cell overlap repair (ENF: a checkbox fell on the others)")
+    # no element may share the window-combo's cell: exactly one element per row/column
+    if specx.count('Grid.Row="0" Grid.Column="1"') != 1 or specx.count('Grid.Row="1" Grid.Column="1"') != 1 \
+            or specx.count('Grid.Row="2" Grid.Column="1"') != 1:
+        problems.append("the STFT window grid must keep EXACTLY one element per cell (the overlap bug's class)")
+
+    spec_code = read_text(spec_cs).decode("utf-8-sig", errors="replace")
+    pins("SpectrogramWindow.xaml.cs", spec_code,
+        ["private double _liveCeilingDb",
+         "_liveFloorDb = floor;",
+         "AppendLiveRows(rows, frameMax)",           # the worker's frame max rides the callback
+         "frameMax != double.NegativeInfinity",
+         "ApplyColorRange(_liveFloorDb, _liveCeilingDb);"],
+        "the data-riding color ceiling (the old fixed 0 dB clipped a 1.4 V sine at +2.9 dB)")
+
+    core = read_text(core_fft).decode("utf-8-sig", errors="replace")
+    pins("SpectrumAnalyzer.cs", core,
+        ["public static int[] DominantPeaks(double[] db, int maxCount, int minSeparationBins)",
+         "bool strict = (k > 0 && db[k] > db[k - 1])"],
+        "the separation-ruled, plateau-excluding dominant peaks (Core, tested)")
+
+    tests = read_text(core_tests).decode("utf-8-sig", errors="replace")
+    for label in ("dominant peaks: no separation rule",
+                  "dominant peaks: separation 8 bins",
+                  "dominant peaks: the count cap",
+                  "dominant peaks: the empty trace yields nothing"):
+        if label not in tests:
+            problems.append("SelfTestCases lost the DominantPeaks test '%s'" % label)
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -8550,6 +8645,7 @@ CHECKS.extend([
     ("R256 the continuous-measurement round (ResetRecord + live AC trigger + the trigger census)", check_r256_continuity),
     ("every EdgeTrigger.Find call carries 4 or 8 arguments (CS7036 stand-in - the multi-line call grep miss, generalized)", check_edge_find_arity),
     ("R257 the live FFT/STFT law (the ScopeTapHub + the demo retired from both windows)", check_r257_live_tap),
+    ("R258 the readability round (worker-owned FFT render + edit-hold + span modes + marker declutter + the STFT overlap repair + the data-riding ceiling)", check_r258_fft_live_render),
     ("no volatile double/long/ulong/decimal fields anywhere under src/ (CS0677 — the sandbox cannot compile, so the check must)", check_no_illegal_volatile_types),
     ("the manual-history guard (exactly one current card + the previous-card archive + the session-log depth)", check_manual_history_guard),
     ("no all-null implicitly-typed arrays anywhere under src/ (CS0826 — the sandbox cannot compile, so the check must)", check_no_all_null_implicit_arrays),

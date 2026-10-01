@@ -104,6 +104,16 @@ namespace Enf.OcsFFT.App.Views
         private int _colormapIndex;
         private double _colorMin = -120.0;   // R81: the slice's Y axis = the colormap range
         private double _colorMax = 0.0;
+        // R258 (ENF's "the STFT display was not compelling" verdict): the
+        // live waterfall's color CEILING used to be pinned at 0 dB — but
+        // this spectrogram's dB is the CG-compensated AMPLITUDE dB, so a
+        // 1.4 V-amplitude sine peaks at +2.9 dB: the top of the signal was
+        // CLIPPED into the ceiling color, and any smaller signal rendered
+        // all-dark. The ceiling now RIDES the data: it starts at
+        // floor+80 and only RISES (frame max + 6 dB, monotone — no color
+        // flicker), recomputed on the worker alongside the frames.
+        private double _liveFloorDb = -110.0;
+        private double _liveCeilingDb = -30.0;
 
         public SpectrogramWindow(PerformanceProfile profile)
         {
@@ -320,7 +330,9 @@ namespace Enf.OcsFFT.App.Views
 
             SpectrogramChart.BeginStream(LiveCapacityFrames, n / 2 + 1,
                 hop / _liveFs, _liveFs / n);
-            ApplyColorRange(floor, 0.0);   // stable ceiling: no color flicker
+            _liveFloorDb = floor;
+            _liveCeilingDb = floor + 80.0;   // R258: the data-driven ceiling's start
+            ApplyColorRange(floor, _liveCeilingDb);
             SpectrogramChart.SetAxisRanges(0.0, LiveCapacityFrames * hop / _liveFs, 0.0, _liveFs / 2);
             SpectrogramChart.ShowLegend(true);
             if (MarkerCheck.IsChecked == true)
@@ -400,17 +412,38 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.Tasks.Task.Run(delegate
             {
                 System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got);
+                // R258: the batch's loudest bin — the worker scans the rows
+                // so the UI thread never does (the ceiling rides it).
+                double frameMax = double.NegativeInfinity;
+                if (rows != null)
+                {
+                    for (int i = 0; i < rows.Count; i++)
+                    {
+                        double[] row = rows[i];
+                        for (int k = 0; k < row.Length; k++)
+                        {
+                            if (row[k] > frameMax) frameMax = row[k];
+                        }
+                    }
+                }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _liveBusy = false;
                     if (!_liveRunning || rows == null) return;
-                    AppendLiveRows(rows);
+                    AppendLiveRows(rows, frameMax);
                 }));
             });
         }
 
-        private void AppendLiveRows(System.Collections.Generic.List<double[]> rows)
+        private void AppendLiveRows(System.Collections.Generic.List<double[]> rows, double frameMax)
         {
+            // R258: the ceiling only RISES (+6 dB over the loudest frame so
+            // far) — monotone, so the palette never flickers frame to frame.
+            if (frameMax != double.NegativeInfinity && frameMax + 6.0 > _liveCeilingDb)
+            {
+                _liveCeilingDb = Math.Ceiling(frameMax + 6.0);
+                ApplyColorRange(_liveFloorDb, _liveCeilingDb);
+            }
             if (rows.Count > 0)
             {
                 _liveRows.AddRange(rows);

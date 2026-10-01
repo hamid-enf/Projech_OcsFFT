@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R257 \u00b7 2026-10-02 \u00b7 the live-spectrum round \u2014 the FFT Analyzer and the STFT Spectrogram leave the demo behind and run on REAL data: the scope's live stream through the ScopeTapHub (the SerialTapHub pattern \u2014 the board carries one session, the scope owns the wire, the analyzers tap it; the feed costs one volatile read when nobody listens), rolling feeds the channel-processed acquired stream, triggered feeds the raw captured windows (BUG-020, open: the trigger path bypasses the channel config), the demo generators and buttons are retired from both windows, the DeepRing grows the skip/count cursor copy, and every live spectrum/waterfall frame is the SAME engine the file path uses";
+        public const string Tag = "R258 \u00b7 2026-10-02 \u00b7 the readability round \u2014 the bench verdict on the live analyzers, fixed one by one: the FFT render law moves the measure to the worker (the UI thread only pushes; the 1702/2007 ms freezes were the edit path's IFFT + copies + re-measure running on every 250 ms tick), the live cadence follows the block size (the sweep-time law), a live session holds the user's spectrum edit instead of silently discarding it a quarter-second later, the X span gets FIT-to-signal vs FULL modes (50 Hz on a 250 kHz axis was unreadable), the peak markers declutter through Core's separation-ruled DominantPeaks, the STFT options panel's three-controls-one-cell overlap is repaired, and the live waterfall's color ceiling rides the data instead of clipping at 0 dB";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R257";
+        public const string Id = "R258";
     }
 }

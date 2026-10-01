@@ -80,6 +80,22 @@
                               ToolTip="The live tap's channel." />
                     <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
                 </StackPanel>
+                <!-- R258 (the span law — ENF's "CH1 = 50 Hz but the axis runs
+                     to 250 kHz" verdict): the X span's two owned modes. FIT
+                     auto-zooms to the signal's band (re-applied every live
+                     frame, so the zoom follows the signal); FULL returns to
+                     the whole 0..fs/2 band. The active mode's button presses
+                     in (disabled). -->
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <TextBlock Text="X span:" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <Button x:Name="SpanFitButton" Content="Fit signal" MinWidth="80" Margin="6,0,0,0"
+                            Click="OnSpanFit"
+                            ToolTip="Zoom the X axis to the signal's band: 0 .. 1.25x the strongest non-DC peak (at least 20 bins wide). Re-applied on every render — the zoom follows the signal. A live session starts in this mode." />
+                    <Button x:Name="SpanFullButton" Content="Full (fs/2)" MinWidth="84" Margin="6,0,0,0"
+                            Click="OnSpanFull"
+                            ToolTip="The whole band 0 .. fs/2 (the honest full span)." />
+                </StackPanel>
                 <!-- R78 (stage 7.3): the GRAPHICAL window selector — one-click
                      chips (built in code from the WindowKinds catalogue) with
                      instant re-analysis. -->

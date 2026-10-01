@@ -78,13 +78,23 @@
                                 <StackPanel Orientation="Horizontal">
                                     <Button Content="Open .enfcap…" MinWidth="104" Click="OnOpenCapture" />
                                 </StackPanel>
+                                <!-- R258 (ENF's "a checkbox fell on the others" verdict):
+                                     the R240 insert put the β/σ row AND the Remove-DC
+                                     checkbox in the SAME cell as the window combo (three
+                                     elements, no Grid.Row — they rendered on top of each
+                                     other). Proper rows now: one element per cell. -->
                                 <Grid Margin="0,8,0,0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="88" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Window:" VerticalAlignment="Center" />
-                                    <ComboBox Grid.Column="1" x:Name="WindowCombo" SelectedIndex="1">
+                                    <TextBlock Text="Window:" VerticalAlignment="Center" Grid.Row="0" />
+                                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="WindowCombo" SelectedIndex="1">
                                         <ComboBoxItem Content="Rect (none)" />
                                         <ComboBoxItem Content="Hann" />
                                         <ComboBoxItem Content="Hamming" />
@@ -96,7 +106,7 @@
                                     </ComboBox>
                                     <!-- R240: the parametric windows + FFTA's per-frame
                                          removeDc + the N/8 hop (87.5% overlap). -->
-                                    <StackPanel Orientation="Horizontal" Grid.Column="1" Margin="0,6,0,0">
+                                    <StackPanel Orientation="Horizontal" Grid.Row="1" Grid.Column="1" Margin="0,6,0,0">
                                         <TextBlock Text="β:" VerticalAlignment="Center" />
                                         <TextBox x:Name="KaiserBetaBox" Width="44" Margin="4,0,0,0" Text="8.6"
                                                  ToolTip="The Kaiser window's beta (FFTA's common range 5..14)." />
@@ -104,8 +114,8 @@
                                         <TextBox x:Name="GaussianSigmaBox" Width="44" Text="0.5"
                                                  ToolTip="The Gaussian window's sigma (FFTA's typical range 0.3..0.5)." />
                                     </StackPanel>
-                                    <CheckBox x:Name="RemoveDcCheck" Content="Remove DC per frame" Grid.Column="1"
-                                              Margin="0,6,0,0"
+                                    <CheckBox x:Name="RemoveDcCheck" Content="Remove DC per frame"
+                                              Grid.Row="2" Grid.Column="1" Margin="0,6,0,0"
                                               ToolTip="FFTA's cfg.removeDc: subtract each frame's mean BEFORE the window (default OFF — DC is displayed, never silently removed)." />
                                 </Grid>
                                 <Grid Margin="0,6,0,0">

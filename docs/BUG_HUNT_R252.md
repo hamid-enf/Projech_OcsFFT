@@ -1,4 +1,4 @@
-﻿# The Bug Hunt — R252-b (up to 100 bugs, visible and hidden)
+# The Bug Hunt — R252-b (up to 100 bugs, visible and hidden)
 
 > **FIX LOG:** BUG-001 + BUG-002 **FIXED in R252-c** (the chart lifecycle round;
 > static check #112). **BUG-008 FOUND+FIXED in R253-a** (DigitalLaneChart's two
@@ -13,7 +13,12 @@
 > compressed 2x under the reshaping modes; static check #116).
 > **BUG-009, BUG-015, BUG-019 and BUG-020 OPEN** (see below). **BUG-017 +
 > BUG-018 FOUND+FIXED in R256** (the trigger census blindness + the
-> trigger 0↔1 starvation; static check #123). The rest of the list is OPEN.
+> trigger 0↔1 starvation; static check #123). **BUG-021 + BUG-022
+> FOUND+FIXED in R258** (the readability round: the STFT options panel
+> stacked three controls in one grid cell — a checkbox literally fell on
+> the window combo; and every 250 ms live FFT refresh silently DISCARDED
+> the user's spectrum edit, so Apply-mask looked like a no-op; static
+> check #126). The rest of the list is OPEN.
 
 Method: after the rival study (R252-a, docs/COMPETITOR_STUDY.md), systematic
 passes over the codebase, each finding verified by reading the code before it is
@@ -78,6 +83,27 @@ shows the coupled one; a 10x probe reads 10x in trigger mode; the mask/search/ex
 windows all judge raw volts. Never reported because the trigger bench rounds measured time-domain
 numbers that matched either way (frequency/duty are scale-invariant). Found while designing the R257
 live tap (what should the tap feed in trigger mode? — the answer: the raw windows, honestly labelled).
+
+### BUG-021 · LOW-MED · the STFT options panel stacked THREE controls in ONE grid cell — **FIXED in R258 (found on ENF's bench: «توی قسمت آپشن‌ها یک تیک افتاده روی بقیه»)**
+The R240 insert into SpectrogramWindow.xaml's Window row put the Kaiser-β/Gaussian-σ box row AND the
+"Remove DC per frame" checkbox in `Grid.Column="1"` with NO `Grid.Row` — the same cell as the Window
+ComboBox. WPF stacks same-cell children on top of each other: the combo's dropdown, the β/σ boxes and
+the checkbox all rendered overlapped (the checkbox's box fell onto the combo). Nobody noticed for
+eighteen rounds because the FFT Analyzer's panel (a plain StackPanel) never had the bug and the STFT
+panel is a narrow dock that hides its bottom rows behind the scroll. FIX: proper RowDefinitions — one
+element per cell, pinned by static check #126 (exactly one element per row/column in that grid). The
+CLASS lesson: WPF Grid + insert-without-Row is a silent overlap; the check now guards it.
+
+### BUG-022 · MED · every live FFT refresh silently DISCARDED the user's spectrum edit — **FIXED in R258 (found on ENF's bench: «aplay mask … کار ظاهری نمی‌کنه»)**
+The editor law says "every analysis opens a FRESH editor (editing the previous analysis is discarded)"
+— honest for a deliberate Analyze click, catastrophic for LIVE: the 250 ms tick called RunAnalysis on
+every frame, so an Apply-mask (or zero-bin, or set-bin) edit was ERASED a quarter-second after it was
+made. The edit worked; the next frame threw it away — on the bench that reads as "the button does
+nothing". FIX (the edit-hold law): while `_editor.IsModified` the live tick WAITS (announced once in
+the hint — «Live refresh is HOLDING your spectrum edit — Undo / Reset editor releases it»); the edit
+stays on screen until the user releases it. Pinned by static check #126 (the tick must check the hold
+BEFORE pulling the snapshot). The freeze report's sibling fix in the same round: the render path's
+measure moved to the worker (the UI thread only pushes), and the live cadence follows the block size.
 NOT fixed in R257: applying the channel config on the trigger path changes mask/search/export
 semantics (the whole trigger UI judges raw today) — it is a round of its own. Instrumented meanwhile:
 the ScopeTapHub header's Mode="triggered" says RAW, and the FFT Analyzer's live hint warns that

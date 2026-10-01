@@ -56,6 +56,21 @@ namespace Enf.OcsFFT.App.Views
         private double[] _liveBlock;      // the newest snapshot (cloned — the worker reads it async)
         private long _liveFrameCount;
         private long _liveSkippedTicks;
+        // R258 (ENF's freeze report: 1702/2007 ms with the analyzers open —
+        // the scope's render law comes to the FFT window): while the editor
+        // HOLDS a modification, the live refresh WAITS — every analysis
+        // opens a fresh editor, so a tick would silently discard the user's
+        // edit a quarter-second after it was made (the "Apply mask does
+        // nothing" report: it worked, then the next frame erased it).
+        private bool _livePausedAnnounced;
+        // R258 (the "CH1 = 50 Hz but the axis runs to 250 kHz" verdict): the
+        // spectrum X span has TWO owned modes — FULL (0 .. fs/2, the honest
+        // whole band) and FIT (auto-zoom to the signal: 0 .. 1.25 x the
+        // strongest non-DC peak, at least 20 bins wide). The span buttons
+        // own the axis; every render re-applies the CHOSEN mode (a manual
+        // zoom always survived only until the next 250 ms tick — the pin
+        // raced the user).
+        private bool _spectrumSpanFit;
         private SpectrumZoneMaskResult _lastMaskResult;      // R207: the campaign's verdict feed
         private bool _maskCampaignLooping;                   // R207
         private bool _maskCampaignStopRequested;             // R207
@@ -273,13 +288,24 @@ namespace Enf.OcsFFT.App.Views
             _liveBlock = null;
             _liveFrameCount = 0;
             _liveSkippedTicks = 0;
+            _livePausedAnnounced = false;
+            // R258 (the "50 Hz on a 250 kHz axis" verdict): a live session
+            // STARTS in fit-span mode — the X axis zooms to the signal's
+            // band instead of stretching a 50 Hz line across 0.1 percent of
+            // the full band. Full span stays one click away.
+            SetSpanMode(true);
             _liveRunning = true;
             LiveButton.Content = "Live scope ■";
             LiveChannelCombo.IsEnabled = false;
             AnalyzeButton.IsEnabled = true;
             _liveTimer = new System.Windows.Threading.DispatcherTimer
             {
-                Interval = TimeSpan.FromMilliseconds(250)   // 4 refreshes/s — a spectrum analyzer's cadence, the worker owns the compute
+                // R258: the CADENCE follows the block size (the scope's
+                // sweep-time law): a small block refreshes 4x a second, a
+                // 131072-point block sweeps once a second — the big block's
+                // per-tick allocations (result + editor + measure, several
+                // MB of doubles) were GC-storming the UI at 4 Hz.
+                Interval = TimeSpan.FromMilliseconds(LiveIntervalMs(SelectedBlock()))
             };
             _liveTimer.Tick += OnLiveTick;
             _liveTimer.Start();
@@ -288,6 +314,17 @@ namespace Enf.OcsFFT.App.Views
                 + "S/s — analyzing the newest block as it arrives"
                 + (header.Mode == "triggered" ? " (triggered windows are RAW, pre-coupling — Remove DC is the honest answer)" : "")
                 + ".";
+        }
+
+        /// <summary>R258: the live cadence for a block size — the sweep
+        /// time grows with N (250 ms up to 32k, 500 ms at 64k, 1 s at
+        /// 128k) so a big block never floods the GC with per-tick
+        /// result/editor/measure allocations.</summary>
+        private static int LiveIntervalMs(int blockSamples)
+        {
+            if (blockSamples <= 32768) return 250;
+            if (blockSamples <= 65536) return 500;
+            return 1000;
         }
 
         /// <summary>One refresh: snapshot the newest block and re-run the
@@ -301,9 +338,33 @@ namespace Enf.OcsFFT.App.Views
                 _liveSkippedTicks++;   // the coalescing law: drop the frame, keep the newest
                 return;
             }
+            // R258 (the "Apply mask does nothing on live" verdict): while
+            // the editor holds a modification the refresh WAITS — the next
+            // analysis would open a FRESH editor and discard the edit. The
+            // hold is announced ONCE, not per tick.
+            if (_editor != null && _editor.IsModified)
+            {
+                if (!_livePausedAnnounced)
+                {
+                    _livePausedAnnounced = true;
+                    HintText.Text = "Live refresh is HOLDING your spectrum edit — Undo / Reset editor releases it (or stop live; the last spectrum stays).";
+                }
+                return;
+            }
+            _livePausedAnnounced = false;
             PullLiveSnapshot();
             if (_liveBlock != null)
             {
+                // R258: the cadence follows the block the user picked (the
+                // sweep-time law — a mid-live block change re-arms it).
+                if (_liveTimer != null)
+                {
+                    int interval = LiveIntervalMs(SelectedBlock());
+                    if (_liveTimer.Interval != TimeSpan.FromMilliseconds(interval))
+                    {
+                        _liveTimer.Interval = TimeSpan.FromMilliseconds(interval);
+                    }
+                }
                 RunAnalysis();
             }
         }
@@ -355,6 +416,7 @@ namespace Enf.OcsFFT.App.Views
             }
             if (!_liveRunning) return;
             _liveRunning = false;
+            _livePausedAnnounced = false;
             LiveButton.Content = "Live scope ▶";
             LiveChannelCombo.IsEnabled = true;
             HintText.Text = "Live stopped — frame " + _liveFrameCount.ToString("N0", CultureInfo.InvariantCulture)
@@ -493,7 +555,19 @@ namespace Enf.OcsFFT.App.Views
                 // forward transform (editing the previous analysis is discarded).
                 SpectrumEditor editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs);
                 double[] originalDb = (double[])result.Db.Clone();
-                double[] originalFrame = editor.OriginalWaveform();
+                // R258 (ENF's freeze verdict — the scope's render law comes
+                // to the FFT window): the MEASURE runs on the WORKER too.
+                // RenderEdited used to recompute ToWaveform (an IFFT), two
+                // spectrum copies and the full measure ON THE UI THREAD on
+                // every 250 ms tick — that stack was the 1702/2007 ms
+                // freezes with the analyzers open. The unmodified case
+                // needs none of it: the fresh analysis IS the edited
+                // spectrum, so the worker measures once and the UI thread
+                // only PUSHES. The editor's frame/spectrum copies became
+                // LAZY — an edit path pays for them exactly when it edits.
+                SpectrumResult m = SpectrumAnalyzer.MeasureFromSpectrum(
+                    result.Re, result.Im, samples, fs, window, 8,
+                    windowParams, interpolation, true);
 
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -506,14 +580,17 @@ namespace Enf.OcsFFT.App.Views
                     _rawVpp = rawVpp;
                     _editor = editor;
                     _originalDb = originalDb;
-                    _originalFrame = originalFrame;
+                    _originalFrame = null;   // R258: lazy (the editor computes it on demand)
+                    _editedFrame = null;     // R258: lazy (unmodified renders never read them;
+                    _editedRe = null;        // the first edit re-derives them from the editor)
+                    _editedIm = null;
                     _lastMaskGain = null;
                     _lastMaskSummary = null;
                     _maskRegionStarts = null;
                     _maskRegionEnds = null;
                     _maskRegionLabels = null;
                     HintText.Text = hint;
-                    RenderEdited();
+                    ApplySpectrumRender(m);
                     _analyzing = false;
                     AnalyzeButton.IsEnabled = true;
                 }));
@@ -591,6 +668,34 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Rendering (current = edited spectrum, reference = original)
         // ==================================================================
+        /// <summary>R258: the editor's frame/spectrum arrays are LAZY. A
+        /// live-fresh analysis leaves them null (the fast render path never
+        /// reads them); the FIRST edit re-derives them from the editor.
+        /// Call at the top of a mutating handler BEFORE the mutation (the
+        /// pre-mutation re/im are the honest "original"), and inside
+        /// RenderEdited where they must REFRESH after each edit.</summary>
+        private void EnsureEditorArrays()
+        {
+            if (_editor == null) return;
+            if (_editedRe == null || _editedIm == null)
+            {
+                _editedRe = _editor.CopySpectrumRe();
+                _editedIm = _editor.CopySpectrumIm();
+            }
+            if (_editedFrame == null)
+            {
+                _editedFrame = _editor.ToWaveform();
+            }
+            if (_originalFrame == null)
+            {
+                _originalFrame = _editor.OriginalWaveform();
+            }
+        }
+
+        /// <summary>The EDIT path's render: re-derive the edited arrays,
+        /// re-measure (the edit changed the spectrum), then push. The
+        /// ANALYSIS path skips this entirely — its measure already ran on
+        /// the worker (ApplySpectrumRender takes the result directly).</summary>
         private void RenderEdited()
         {
             if (_editor == null) return;
@@ -598,19 +703,33 @@ namespace Enf.OcsFFT.App.Views
             _editedFrame = _editor.ToWaveform();
             _editedRe = _editor.CopySpectrumRe();
             _editedIm = _editor.CopySpectrumIm();
+            EnsureEditorArrays();   // fills _originalFrame once (it never changes after the analysis)
 
             // Metrology domain: the RAW analyzed block while unmodified (the
             // 5.1 readings — RMS 0.7081 for the demo, not the windowed frame's
             // 0.4336); once edited, the edited IFFT frame (as documented).
             double[] metrologyWaveform = _editor.IsModified ? _editedFrame : _rawBlock;
             SpectrumResult m = SpectrumAnalyzer.MeasureFromSpectrum(
-                _editedRe, _editedIm, metrologyWaveform, _analysisFs, _analysisWindow, 8);
+                _editedRe, _editedIm, metrologyWaveform, _analysisFs, _analysisWindow, 8,
+                _analysisWindowParams, SelectedInterpolation(), true);
 
-            // Spectrum: X pinned to 0..fs/2; Y pinned to a tight, data-hugging
-            // window — 6 dB above the strongest bin, 6 dB below the noise
-            // floor, span bounded to 20..160 dB and never below -240. Pure
-            // auto-range would stretch to the -240 dB floor whenever an edit
-            // zeroes bins (the R22 squash); zoom modifiers remain available.
+            ApplySpectrumRender(m);
+        }
+
+        /// <summary>R258: the UI thread's ONLY job — push a finished
+        /// measure to the charts and readouts. Everything heavier (the
+        /// FFT, the IFFT, the measure) runs on the worker. Called by the
+        /// analysis callback (the precomputed worker measure) and by
+        /// RenderEdited (the edit path's re-measure).</summary>
+        private void ApplySpectrumRender(SpectrumResult m)
+        {
+            if (m == null || _editor == null) return;
+
+            // Spectrum: Y pinned to a tight, data-hugging window — 6 dB
+            // above the strongest bin, 6 dB below the noise floor, span
+            // bounded to 20..160 dB and never below -240. Pure auto-range
+            // would stretch to the -240 dB floor whenever an edit zeroes
+            // bins (the R22 squash); zoom modifiers remain available.
             double dataMaxDb = SpectrumAnalyzer.DbFloor;
             for (int k = 0; k < m.Db.Length; k++)
             {
@@ -625,7 +744,13 @@ namespace Enf.OcsFFT.App.Views
             _lastSpectrumYMin = yMin;
             _lastSpectrumYMax = yMax;
             SpectrumChart.SetAxisAutoRange(false, false);
-            SpectrumChart.SetXRange(0, _analysisFs / 2);
+            // R258 (the span law — ENF's "CH1 = 50 Hz but the axis runs to
+            // 250 kHz" verdict): FULL = the whole band; FIT = auto-zoom to
+            // the signal. The chosen mode is RE-APPLIED every render (the
+            // old code re-pinned 0..fs/2 on every 250 ms tick, so a manual
+            // zoom or a fit never survived the next frame).
+            double spanRight = _spectrumSpanFit ? SpectrumSpanFitHz(m) : _analysisFs / 2;
+            SpectrumChart.SetXRange(0, spanRight);
             SpectrumChart.SetYRange(yMin, yMax);
             SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, AnalyzerPointBudget);
             if (_editor.IsModified)
@@ -798,6 +923,78 @@ namespace Enf.OcsFFT.App.Views
                 if (mask != null) ApplySpectrumZoneMask(mask, m, true);
             }
             ExportButton.IsEnabled = true;
+        }
+
+        /// <summary>R258: the FIT span's right edge — 1.25x the strongest
+        /// NON-DC peak (DC is an offset, not a signal frequency; an
+        /// un-removed DC tower must not pin the zoom to the left edge), at
+        /// least 20 bins wide, never past fs/2.</summary>
+        private double SpectrumSpanFitHz(SpectrumResult m)
+        {
+            double binHz = _analysisFs / m.Length;
+            double strongestHz = 0;
+            double strongestDb = SpectrumAnalyzer.DbFloor;
+            int start = Math.Min(1, m.Db.Length);   // skip bin 0 (DC)
+            for (int k = start; k < m.Db.Length; k++)
+            {
+                if (m.Db[k] > strongestDb)
+                {
+                    strongestDb = m.Db[k];
+                    strongestHz = k * binHz;
+                }
+            }
+            double right = strongestHz * 1.25;
+            if (right < 20 * binHz) right = 20 * binHz;
+            if (right > _analysisFs / 2) right = _analysisFs / 2;
+            return right;
+        }
+
+        /// <summary>R258: set the span mode + refresh the buttons (the
+        /// active one presses in). Called by the live start (fit) and the
+        /// two buttons.</summary>
+        private void SetSpanMode(bool fit)
+        {
+            _spectrumSpanFit = fit;
+            if (SpanFitButton != null) SpanFitButton.IsEnabled = !fit;
+            if (SpanFullButton != null) SpanFullButton.IsEnabled = fit;
+            if (fit && _lastMeasure != null)
+            {
+                double right = SpectrumSpanFitHz(_lastMeasure);
+                SpectrumChart.SetXRange(0, right);
+                // R258: the A/B cursor pair was placed at 30/70 percent of the
+                // FULL band — in fit mode both sat far outside the visible
+                // span (a 50 Hz fit leaves 75 kHz cursors off-screen). If
+                // they fall outside the new span, they follow it in.
+                if (_spectrumCursorSet
+                    && (_spectrumCursorA > right || _spectrumCursorB > right))
+                {
+                    _spectrumCursorA = 0.30 * right;
+                    _spectrumCursorB = 0.70 * right;
+                    SpectrumChart.SetCursors(true, false, _spectrumCursorA, _spectrumCursorB, 0, 0);
+                    UpdateCursorReadout();
+                }
+            }
+            else if (!fit && _analysisFs > 0)
+            {
+                SpectrumChart.SetXRange(0, _analysisFs / 2);
+            }
+        }
+
+        private void OnSpanFit(object sender, RoutedEventArgs e)
+        {
+            if (_lastMeasure == null)
+            {
+                HintText.Text = "Analyze a source first — the fit span zooms to the measured signal.";
+                return;
+            }
+            SetSpanMode(true);
+            HintText.Text = "X span: FIT — zoomed to the signal's band (re-applied every live frame; Full returns to 0..fs/2).";
+        }
+
+        private void OnSpanFull(object sender, RoutedEventArgs e)
+        {
+            SetSpanMode(false);
+            HintText.Text = "X span: FULL — the whole band 0..fs/2.";
         }
 
         // ==================================================================
@@ -1401,20 +1598,21 @@ namespace Enf.OcsFFT.App.Views
                 MarkerReadout.Text = string.Join("\r\n", lines.ToArray());
                 return;
             }
-            // the R78 fallback (unchanged): local maxima, strongest five
-            List<int> maxima = new List<int>();
-            for (int k = 1; k < m.Db.Length - 1; k++)
+            // the R78 fallback, R258-decluttered (ENF's "the dB numbers
+            // pile on top of each other" verdict): the strongest local
+            // maxima with a MINIMUM SEPARATION of a 25th of the VISIBLE
+            // span — close peaks' label chips used to stack on the same
+            // x, unreadable. Core's DominantPeaks owns the rule (tested).
+            double binHz = _analysisFs / m.Length;
+            double spanRight = _spectrumSpanFit ? SpectrumSpanFitHz(m) : _analysisFs / 2;
+            int minSepBins = Math.Max(2, (int)Math.Ceiling(spanRight / 25.0 / binHz));
+            int[] peaks = SpectrumAnalyzer.DominantPeaks(m.Db, 5, minSepBins);
+            double[] peakXs = new double[peaks.Length];
+            string[] peakLabels = new string[peaks.Length];
+            for (int i = 0; i < peaks.Length; i++)
             {
-                if (m.Db[k] >= m.Db[k - 1] && m.Db[k] >= m.Db[k + 1]) maxima.Add(k);
-            }
-            maxima.Sort(delegate(int x, int y) { return m.Db[y].CompareTo(m.Db[x]); });
-            int peakCount = Math.Min(5, maxima.Count);
-            double[] peakXs = new double[peakCount];
-            string[] peakLabels = new string[peakCount];
-            for (int i = 0; i < peakCount; i++)
-            {
-                int k = maxima[i];
-                double hz = (double)k * _analysisFs / m.Length;
+                int k = peaks[i];
+                double hz = (double)k * binHz;
                 peakXs[i] = hz;
                 peakLabels[i] = FormatFreqHz(hz) + " "
                     + m.Db[k].ToString("0.0", CultureInfo.InvariantCulture) + "dB";
@@ -1774,6 +1972,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            EnsureEditorArrays();   // R258: the lazy arrays exist before the first edit reads/mutates them
+
             double transition = ParseField(TransitionBox.Text);
             if (double.IsNaN(transition) || transition < 0)
             {
@@ -1911,6 +2111,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            EnsureEditorArrays();   // R258: the lazy arrays exist before the first edit reads/mutates them
+
             double freq = ParseField(BinFreqBox.Text);
             if (double.IsNaN(freq) || freq < 0)
             {
@@ -1994,6 +2196,8 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Analyze a source first — the editor works on the analyzed spectrum.";
                 return;
             }
+
+            EnsureEditorArrays();   // R258: the lazy arrays exist before the first edit reads/mutates them
             double freq = ParseField(BinFreqBox.Text);
             if (double.IsNaN(freq) || freq < 0)
             {
@@ -2028,12 +2232,14 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnUndo(object sender, RoutedEventArgs e)
         {
+            EnsureEditorArrays();   // R258: lazy arrays before the edit path
             if (_editor == null || !_editor.Undo()) return;
             RenderEdited();
         }
 
         private void OnRedo(object sender, RoutedEventArgs e)
         {
+            EnsureEditorArrays();   // R258: lazy arrays before the edit path
             if (_editor == null || !_editor.Redo()) return;
             RenderEdited();
         }
@@ -2041,6 +2247,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnResetEditor(object sender, RoutedEventArgs e)
         {
             if (_editor == null) return;
+            EnsureEditorArrays();   // R258: the diff panel reads the pre-reset arrays
             _editor.Reset();
             _lastMaskGain = null;
             _lastMaskSummary = null;

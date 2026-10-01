@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — Session Log (continuity file)
+# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3764,6 +3764,26 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.447 — 2026-10-02 — the readability round: ENF's item-by-item bench verdict on the live analyzers — R258 ships
+
+**His report (R257 on his machine):** «در کل بهتر شد ولی هنوز مشکل زیاده» + the itemized verdict + the new ruling «خلاصه ریز به ریز بررسیشون کن با دقت تمام». The bench positives first: the trg census printed (BUG-017 bench-closed), trigger freq/duty read 50 Hz/50.0% steady (BUG-018 bench-closed), the AC run's 3.73V/0.025/0.986/50Hz/38.8% census line is the SINE signature (BUG-019's prediction confirmed — verify_ac_coupling_vpp.py reproduces it), and both live analyzers ran on real data. The console read 2732/1 — the 1 was MY OWN DeepRing test (it demanded 1000 samples from an 8-slot dest while CopyTail honestly clamps to dest.Length; fixed this session, assert-guarded in python). The verdict's seven complaints, each root-caused this round:
+
+① **The FFT freeze (1702/2007 ms with the analyzers open, trg 2ch/500k/50ms):** the analysis ran on the worker, but EVERY 250 ms tick the UI thread re-ran RenderEdited — an IFFT (ToWaveform), two spectrum copies, the FULL MeasureFromSpectrum, the window compensation. FIX: the scope's render law arrives at the FFT window — the worker measures ONCE (the fresh analysis IS the edited spectrum), the UI thread only PUSHES (the new `ApplySpectrumRender(m)`); the editor's frame/spectrum arrays went LAZY (the first edit re-derives them; `EnsureEditorArrays()` guards the six mutating handlers). The live cadence now follows the block size (`LiveIntervalMs`: 250 ms ≤32k, 500 ms at 64k, 1 s at 128k — the sweep-time law; the big block's per-tick MB-scale allocations were GC-storming).
+
+② **«CH1 = 50 Hz but the axis runs to 250 kHz» (information extraction impossible):** the X axis was pinned to 0..fs/2 every render — a 50 Hz line in the first 0.1% of the span, AND a manual zoom never survived the next tick (the pin raced the user). FIX: the span law — two OWNED modes. FIT (a live session STARTS here): 0..1.25× the strongest NON-DC peak, at least 20 bins wide, re-applied every frame so the zoom FOLLOWS the signal; FULL: the whole band. Two buttons own it (`SpanFitButton`/`SpanFullButton`, the active one presses in).
+
+③ **«توی قسمت آپشن‌ها یک تیک افتاده روی بقیه» — BUG-021 (FIXED):** the R240 insert put the window ComboBox, the β/σ row AND the Remove-DC checkbox in the SAME grid cell (no Grid.Row) — three controls rendered on top of each other. Proper RowDefinitions now; check #126 pins one-element-per-cell.
+
+④ **«The DAC output looks discontinuous in the FFT» (PWM ch3 fine):** no engine change — the FFT is honestly showing spectral structure; two known contributors are documented on the card: (a) the DAC's own buffer seams (real hardware truth — a Hann window + the fit span are the inspection tools), (b) BUG-020's raw triggered windows (seams at capture boundaries). The card's row 9 asks for the skirt's behavior under windowing — the answer decides if anything display-side remains.
+
+⑤ **«اعداد dB چندتایی و روی‌هم‌افتاده» (the marker labels pile up):** with the 50 Hz family crammed at the span's left edge, all five label chips landed on the same x. FIX (two layers): the span fit (②) spreads them, and Core's new `SpectrumAnalyzer.DominantPeaks(db, maxCount, minSeparationBins)` (the marker fallback's rule, now tested — +4 console tests) drops any peak within a 25th of the VISIBLE span of a stronger kept peak. The plateau law came out of the python twin: a FLAT noise floor is all "local maxima" under >= — plateau interiors and edge-equal bins never qualify now (the cap can never fill with floor bins).
+
+⑥ **«aplay mask کار ظاهری نمی‌کنه» — BUG-022 (FIXED):** the edit-hold law (see BUG_HUNT). While the editor holds a modification the live tick WAITS (announced once); Undo/Reset releases it.
+
+⑦ **«STFT جالب نبود» + the accuracy doubt:** the live waterfall's color ceiling was pinned at 0 dB — but this spectrogram's dB is CG-compensated AMPLITUDE dB, so a 1.4 V-amplitude sine peaks at +2.9 dB: his signal's top was CLIPPED into the ceiling color (and any smaller signal rendered all-dark). FIX: the ceiling RIDES the data (starts floor+80, only RISES to frameMax+6, monotone — no flicker; the frame max is computed on the WORKER next to Feed). The accuracy cross-check itself (marker readout vs the FFT's number on the same tone) is card row 8 — the engines share one truth (the same Db convention), the row verifies it end-to-end on the bench.
+
+**Shipped:** static checks **126/126** (new #126 `check_r258_fft_live_render`), struct 287, BuildInfo R258, console expectation **2737/0** (2733 + 4 DominantPeaks tests). Card: R258 (the R257 card demoted with its bench verdict; the still-pending R256/R257 rows ride).
 
 ## Session 3.446 — 2026-10-02 — the live-spectrum round: FFT and STFT leave the demo — R257 ships (after the CS7036 hotfix)
 

@@ -1486,9 +1486,12 @@ namespace Enf.OcsFFT.Core
                 "the deep ring: the skip/count tail copy reads a window that ends before the newest (the live tap's cursor primitive, seam-safe)",
                 acqCursor[0].ToString(CultureInfo.InvariantCulture) + ".."
                     + acqCursor[7].ToString(CultureInfo.InvariantCulture));
+            var acqGreedy = new double[1000];
             SelfTest.Check(acqRing.CopyTail(acqCursor, 1000, 8) == 0
-                && acqRing.CopyTail(acqCursor, 0, 1000) == 1000,
-                "the deep ring: the skip/count tail copy refuses the empty side and clamps the greedy side");
+                && acqRing.CopyTail(acqGreedy, 0, 1000) == 1000
+                && acqGreedy[0] == acqStream[1500] && acqGreedy[999] == acqStream[2499]
+                && acqRing.CopyTail(acqCursor, 0, 1000) == 8,
+                "the deep ring: the skip/count tail copy refuses the empty side, clamps the greedy side to the DEST length (an 8-slot dest serves 8), and a full dest serves the whole ring");
 
             // --- R251b: THE DRAIN LAW (ENF's board round: three channels
             //     at 200 kHz made the render FPS see-saw and the traces
@@ -30341,6 +30344,40 @@ steps:
             double nf = SpectrumAnalyzer.EstimateNoiseFloorMean(nfMag, nfMask);
             SelfTest.Check(Math.Abs(nf - 2.0) < 1e-12,
                 "the mean noise floor: the excluded bin (10.0) drops, the mean of the rest (1, 2, 3) = 2.0");
+
+            // (12) R258 (ENF's "the dB numbers pile on top of each other"
+            //      verdict): DOMINANT PEAKS WITH MINIMUM SEPARATION — the
+            //      marker fallback's declutter rule, in Core where it is
+            //      testable. A peak within minSeparationBins of an
+            //      already-kept STRONGER peak drops (its label chip would
+            //      land on the stronger one's).
+            var dpDb = new double[512];
+            for (int i = 0; i < dpDb.Length; i++) dpDb[i] = -80.0;
+            dpDb[0] = -20.0;    // DC (eligible as a maximum; the CALLER skips it for span fits)
+            dpDb[40] = -6.0;    // the fundamental — strongest non-DC
+            dpDb[43] = -30.0;   // a weak neighbour, 3 bins from the fundamental
+            dpDb[80] = -12.0;   // the second harmonic, well separated
+            dpDb[120] = -18.0;  // the third
+            dpDb[300] = -24.0;  // a far spur
+            int[] dpAll = SpectrumAnalyzer.DominantPeaks(dpDb, 6, 0);
+            SelfTest.Check(dpAll.Length == 6 && dpAll[0] == 40 && dpAll[1] == 80
+                && dpAll[2] == 120 && dpAll[3] == 0 && dpAll[4] == 300 && dpAll[5] == 43,
+                "dominant peaks: no separation rule -> every local maximum, strongest first (40, 80, 120, DC, 300, then the weak neighbour at 43)",
+                string.Join<int>(",", dpAll));
+            int[] dpSep = SpectrumAnalyzer.DominantPeaks(dpDb, 6, 8);
+            SelfTest.Check(dpSep.Length == 5 && dpSep[0] == 40 && dpSep[1] == 80
+                && dpSep[2] == 120 && dpSep[3] == 0 && dpSep[4] == 300,
+                "dominant peaks: separation 8 bins drops ONLY the weak neighbour at 43 (3 bins from the stronger 40) and keeps every separated peak — close labels can never land on each other",
+                string.Join<int>(",", dpSep));
+            int[] dpCap = SpectrumAnalyzer.DominantPeaks(dpDb, 2, 8);
+            SelfTest.Check(dpCap.Length == 2 && dpCap[0] == 40 && dpCap[1] == 80,
+                "dominant peaks: the count cap keeps only the strongest two");
+            int[] dpEmpty = SpectrumAnalyzer.DominantPeaks(new double[0], 5, 0);
+            int[] dpSingle = SpectrumAnalyzer.DominantPeaks(new double[] { -3.0 }, 5, 0);
+            int[] dpFlat = SpectrumAnalyzer.DominantPeaks(new double[64], 5, 8);
+            SelfTest.Check(dpEmpty.Length == 0 && dpSingle.Length == 1 && dpSingle[0] == 0
+                && dpFlat.Length == 0,
+                "dominant peaks: the empty trace yields nothing, the one-bin trace yields its only bin, and a FLAT trace yields nothing (plateau interiors and edge-equal bins are not peaks — the cap can never fill with noise-floor bins)");
         }
     }
 

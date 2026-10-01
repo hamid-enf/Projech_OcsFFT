@@ -22,6 +22,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Fft
 {
@@ -94,6 +95,72 @@ namespace Enf.OcsFFT.Core.Fft
     {
         /// <summary> dB floor for display (amplitude 0 maps here).</summary>
         public const double DbFloor = -240.0;
+
+        /// <summary>
+        /// R258 (ENF's bench verdict: "the dB numbers pile on top of each
+        /// other"): the strongest LOCAL maxima of a one-sided dB trace,
+        /// strongest-first, with a MINIMUM SEPARATION — a peak within
+        /// minSeparationBins of an already-kept STRONGER peak is dropped
+        /// (its label would land on the stronger one's chip). PLATEAU
+        /// interiors never qualify (a flat noise floor is not a row of
+        /// peaks), and an array-edge bin qualifies only by STRICTLY beating
+        /// its single neighbour. The CALLER decides whether DC belongs on a
+        /// marker (the span fit skips it — DC is not a signal frequency).
+        /// </summary>
+        /// <param name="db">One-sided dB trace (bin 0 = DC).</param>
+        /// <param name="maxCount">At most this many peaks (strongest first).</param>
+        /// <param name="minSeparationBins">Kept peaks differ by at least
+        /// this many bins (0 = no separation rule).</param>
+        public static int[] DominantPeaks(double[] db, int maxCount, int minSeparationBins)
+        {
+            if (db == null) throw new ArgumentNullException("db");
+            if (db.Length == 0 || maxCount <= 0) return new int[0];
+            if (minSeparationBins < 0) minSeparationBins = 0;
+
+            // Pass 1: the local maxima, strongest-first. PLATEAU INTERIORS
+            // are excluded (a flat noise floor satisfies >= on both sides
+            // at every bin — without the STRICT edge the cap would fill
+            // with floor bins once the real peaks ran out): a maximum must
+            // STRICTLY beat at least one neighbour — an array-edge bin
+            // qualifies only by beating its single neighbour (a flat trace
+            // has no peaks at all, which is the honest answer).
+            var maxima = new List<int>();
+            if (db.Length == 1)
+            {
+                maxima.Add(0);
+            }
+            else
+            {
+                for (int k = 0; k < db.Length; k++)
+                {
+                    bool leftOk = k == 0 || db[k] >= db[k - 1];
+                    bool rightOk = k == db.Length - 1 || db[k] >= db[k + 1];
+                    bool strict = (k > 0 && db[k] > db[k - 1])
+                        || (k < db.Length - 1 && db[k] > db[k + 1]);
+                    if (leftOk && rightOk && strict) maxima.Add(k);
+                }
+            }
+            maxima.Sort(delegate(int x, int y) { return db[y].CompareTo(db[x]); });
+
+            // Pass 2: keep strongest-first, drop anything too close to an
+            // already-kept peak (the weaker neighbour loses, always).
+            var kept = new List<int>();
+            for (int i = 0; i < maxima.Count && kept.Count < maxCount; i++)
+            {
+                int k = maxima[i];
+                bool separated = true;
+                for (int j = 0; j < kept.Count; j++)
+                {
+                    if (Math.Abs(k - kept[j]) < minSeparationBins)
+                    {
+                        separated = false;
+                        break;
+                    }
+                }
+                if (separated) kept.Add(k);
+            }
+            return kept.ToArray();
+        }
 
         // ------------------------------------------------------------------
         // R241: the FFTA spectrum-helpers parity.
