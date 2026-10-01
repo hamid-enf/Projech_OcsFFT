@@ -1564,25 +1564,25 @@ namespace Enf.OcsFFT.Core
                 for (int t = 0; t < fairTicks; t++)
                 {
                     int boxLeft = fairBoxSlices;
-                    for (int c = 0; c < fairN; c++)
+                    for (int fc = 0; fc < fairN; fc++)
                     {
                         int remaining = fairBudgetSlices;   // the OLD law: CH1 while-loops first
                         while (remaining > 0 && boxLeft > 0)
                         {
-                            oldPull[c] += fairSlice;
+                            oldPull[fc] += fairSlice;
                             remaining--;
                             boxLeft--;
                         }
                     }
                     boxLeft = fairBoxSlices;
                     int[] budget = new int[fairN];
-                    for (int c = 0; c < fairN; c++) budget[c] = fairBudgetSlices;
-                    for (int c = 0; c < fairN; c++)
+                    for (int fc = 0; fc < fairN; fc++) budget[fc] = fairBudgetSlices;
+                    for (int fc = 0; fc < fairN; fc++)
                     {
                         // PASS 1 — the fair share: unboxed, one per channel
-                        if (budget[c] <= 0) continue;
-                        newPull[c] += fairSlice;
-                        budget[c]--;
+                        if (budget[fc] <= 0) continue;
+                        newPull[fc] += fairSlice;
+                        budget[fc]--;
                         boxLeft--;
                     }
                     bool fairProgress = true;
@@ -1590,11 +1590,11 @@ namespace Enf.OcsFFT.Core
                     {
                         // PASS 2 — the continuation: box-gated round-robin
                         fairProgress = false;
-                        for (int c = 0; c < fairN; c++)
+                        for (int fc = 0; fc < fairN; fc++)
                         {
-                            if (budget[c] <= 0 || boxLeft <= 0) continue;
-                            newPull[c] += fairSlice;
-                            budget[c]--;
+                            if (budget[fc] <= 0 || boxLeft <= 0) continue;
+                            newPull[fc] += fairSlice;
+                            budget[fc]--;
                             boxLeft--;
                             fairProgress = true;
                         }
