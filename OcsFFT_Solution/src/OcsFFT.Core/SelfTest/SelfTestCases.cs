@@ -21959,19 +21959,19 @@ VAL_ 300 Bbb 0 ""x"" ;
             double[] noisy = { 0.6, 0.48, 0.52, 0.48, 0.52, 0.0, 1.0, 1.0 };
             SelfTest.Check(
                 EdgeTrigger.Find(noisy, 1, 0.5, TriggerEdge.Rising,
-                    TriggerCoupling.NoiseReject, 0.05, 2) == 6
+                    TriggerCoupling.NoiseReject, 0.05, 2, 48000.0) == 6
                 && EdgeTrigger.Find(noisy, 1, 0.5, TriggerEdge.Rising) == 2,
                 "coupling noise reject: hair crossings that never leave the band cannot ARM the trigger - the deep excursion arms it and the real edge fires at 6 (DC fires the hair at 2)");
 
             double[] wiggleOnly = { 0.6, 0.48, 0.52, 0.48, 0.52, 0.48 };
             SelfTest.Check(EdgeTrigger.Find(wiggleOnly, 1, 0.5, TriggerEdge.Rising,
-                    TriggerCoupling.NoiseReject, 0.05, 2) == -1,
+                    TriggerCoupling.NoiseReject, 0.05, 2, 48000.0) == -1,
                 "coupling noise reject: a wiggle-only signal stays silent forever");
 
             double[] noisyFall = { 0.4, 0.52, 0.48, 0.52, 0.48, 1.0, 0.0, 0.0 };
             SelfTest.Check(
                 EdgeTrigger.Find(noisyFall, 1, 0.5, TriggerEdge.Falling,
-                    TriggerCoupling.NoiseReject, 0.05, 2) == 6
+                    TriggerCoupling.NoiseReject, 0.05, 2, 48000.0) == 6
                 && EdgeTrigger.Find(noisyFall, 1, 0.5, TriggerEdge.Falling) == 2,
                 "coupling noise reject: the falling mirror (armed by the deep high, fires at 6)");
 
@@ -21979,18 +21979,18 @@ VAL_ 300 Bbb 0 ""x"" ;
             double[] glitchy = { 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 };
             SelfTest.Check(
                 EdgeTrigger.Find(glitchy, 1, 0.5, TriggerEdge.Rising,
-                    TriggerCoupling.HfReject, 0.05, 2) == 5
+                    TriggerCoupling.HfReject, 0.05, 2, 48000.0) == 5
                 && EdgeTrigger.Find(glitchy, 1, 0.5, TriggerEdge.Rising) == 2,
                 "coupling HF reject: a one-sample glitch never fires - the sustained edge fires at 5 (DC fires the glitch itself at 2)");
 
             double[] tailGlitch = { 0.0, 0.0, 0.0, 1.0 };
             SelfTest.Check(EdgeTrigger.Find(tailGlitch, 1, 0.5, TriggerEdge.Rising,
-                    TriggerCoupling.HfReject, 0.05, 2) == -1,
+                    TriggerCoupling.HfReject, 0.05, 2, 48000.0) == -1,
                 "coupling HF reject: a glitch at the tail (no room to sustain) never fires");
 
             double[] fallGlitchy = { 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0 };
             SelfTest.Check(EdgeTrigger.Find(fallGlitchy, 1, 0.5, TriggerEdge.Falling,
-                    TriggerCoupling.HfReject, 0.05, 2) == 5,
+                    TriggerCoupling.HfReject, 0.05, 2, 48000.0) == 5,
                 "coupling HF reject: the falling mirror");
 
             // ---- ONE engine: the stream == the array ---------------------
@@ -22028,10 +22028,10 @@ VAL_ 300 Bbb 0 ""x"" ;
             // ---- the Both edge with noise reject ---------------------------
             double[] bothWiggle = { 0.6, 0.52, 0.48, 0.52, 0.48, 0.0, 1.0, 0.0 };
             SelfTest.Check(EdgeTrigger.Find(bothWiggle, 1, 0.5, TriggerEdge.Both,
-                    TriggerCoupling.NoiseReject, 0.05, 2) == 6,
+                    TriggerCoupling.NoiseReject, 0.05, 2, 48000.0) == 6,
                 "coupling noise reject (both edges): either side's deep excursion arms its own machine - the first armed crossing fires",
                 EdgeTrigger.Find(bothWiggle, 1, 0.5, TriggerEdge.Both,
-                    TriggerCoupling.NoiseReject, 0.05, 2).ToString(
+                    TriggerCoupling.NoiseReject, 0.05, 2, 48000.0).ToString(
                         CultureInfo.InvariantCulture));
         }
 

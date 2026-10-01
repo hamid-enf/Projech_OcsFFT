@@ -8271,6 +8271,71 @@ def check_no_illegal_volatile_types():
     return problems
 
 
+def _walk_call_arity(path, call_name):
+    """CS7036 stand-in: walk every `call_name(` occurrence (string/comment
+    aware) and yield (line, top-level-arg-count). The sandbox cannot
+    compile; this is the compiler's shape-check for call arity."""
+    text = read_text(path).decode("utf-8-sig", errors="replace")
+    results = []
+    i, n = 0, len(text)
+    needle = call_name + "("
+    while True:
+        k = text.find(needle, i)
+        if k < 0:
+            break
+        j = k + len(needle)
+        depth, args, line = 1, 1, text.count("\n", 0, k) + 1
+        while j < n and depth > 0:
+            c = text[j]
+            if c == '"':
+                j += 1
+                while j < n and text[j] != '"':
+                    if text[j] == "\\":
+                        j += 1
+                    j += 1
+            elif c == "'":
+                j += 1
+                while j < n and text[j] != "'":
+                    if text[j] == "\\":
+                        j += 1
+                    j += 1
+            elif c == "/" and j + 1 < n and text[j + 1] == "/":
+                while j < n and text[j] != "\n":
+                    j += 1
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+            elif c == "," and depth == 1:
+                args += 1
+            j += 1
+        results.append((line, args))
+        i = j
+    return results
+
+
+def check_edge_find_arity():
+    """R256 hotfix (ENF's build, CS7036 x8): the coupled EdgeTrigger.Find
+    gained sampleRateHz as its 8th argument — eight multi-line call sites
+    in the coupling self-tests were missed by the round's own single-line
+    grep (the coupling sat on the NEXT line) and only his compiler caught
+    them. The stand-in law: every EdgeTrigger.Find call under src/ must
+    carry EXACTLY 4 args (the plain array rule) or EXACTLY 8 (the coupled
+    rule with its rate) — any other arity is a compile break this sandbox
+    cannot see."""
+    problems = []
+    for root, _dirs, files in os.walk(os.path.join(SOLUTION, "src")):
+        for name in files:
+            if not name.endswith(".cs"):
+                continue
+            path = os.path.join(root, name)
+            for line, args in _walk_call_arity(path, "EdgeTrigger.Find"):
+                if args != 4 and args != 8:
+                    problems.append("%s:%d EdgeTrigger.Find carries %d arguments (CS7036 - the plain rule takes 4, the coupled rule takes 8 with its sample rate)"
+                                    % (os.path.relpath(path, SOLUTION), line, args))
+    return problems
+
+
 def check_r256_continuity():
     """R256 (the continuous-measurement round). Four laws, each pinned:
 
@@ -8391,6 +8456,7 @@ CHECKS.extend([
     ("R255b the math time-alignment law (anchored appends only — BUG-016)", check_r255b_math_anchor),
     ("R255b the stop-path freeze law (background teardown + coalesced display)", check_r255b_stop_path),
     ("R256 the continuous-measurement round (ResetRecord + live AC trigger + the trigger census)", check_r256_continuity),
+    ("every EdgeTrigger.Find call carries 4 or 8 arguments (CS7036 stand-in - the multi-line call grep miss, generalized)", check_edge_find_arity),
     ("no volatile double/long/ulong/decimal fields anywhere under src/ (CS0677 — the sandbox cannot compile, so the check must)", check_no_illegal_volatile_types),
     ("the manual-history guard (exactly one current card + the previous-card archive + the session-log depth)", check_manual_history_guard),
     ("no all-null implicitly-typed arrays anywhere under src/ (CS0826 — the sandbox cannot compile, so the check must)", check_no_all_null_implicit_arrays),
