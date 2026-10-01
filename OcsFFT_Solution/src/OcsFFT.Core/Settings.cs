@@ -286,6 +286,24 @@ namespace Enf.OcsFFT.Core
         /// (the engine initializes before the first chart surface).</summary>
         public bool SoftwareRender = false;
 
+        /// <summary>R251k: which DirectX backend the GPU renderer uses —
+        /// "auto" (the engine's own detection; the board machine lands on
+        /// D3D11), "d3d9" or "d3d11". The R251-j census PROVED the stall
+        /// is the chart draw itself (dmax 443-506 ms on a 9.4k-point
+        /// series — absurd for SciChart; the frame gap IS the draw), on an
+        /// Intel HD 530 with 128 MB VRAM whose D3D11 driver path is the
+        /// prime suspect. The engine restarts at startup with the chosen
+        /// mode (the official API, verified against the repo's own
+        /// SciChart DLLs). "auto" leaves the engine untouched.</summary>
+        public string RenderDirectX = "auto";
+
+        /// <summary>R251k: the engine's force-wait-for-GPU switch — the
+        /// documented lever for drivers that report GPU idle wrongly (a
+        /// classic Intel iGPU stutter class). Slower per frame in
+        /// exchange for determinism; the dmax census decides whether it
+        /// is needed on this machine.</summary>
+        public bool RenderForceGpuWait = false;
+
         public PerformanceSettings Clone()
         {
             return (PerformanceSettings)MemberwiseClone();
@@ -296,7 +314,9 @@ namespace Enf.OcsFFT.Core
             return new Dictionary<string, object>
             {
                 { "tier", Tier.ConfigValue() },
-                { "software_render", SoftwareRender }
+                { "software_render", SoftwareRender },
+                { "render_directx", RenderDirectX ?? "auto" },
+                { "render_force_gpu_wait", RenderForceGpuWait }
             };
         }
 
@@ -307,6 +327,10 @@ namespace Enf.OcsFFT.Core
             if (dict == null) return p;
             p.Tier = PerformanceTierExtensions.Coerce(Dicts.Get(dict, "tier"), PerformanceTier.Auto);
             p.SoftwareRender = Dicts.AsBool(dict, "software_render", false);
+            string dx = (Dicts.AsString(dict, "render_directx", "auto") ?? "auto").Trim().ToLowerInvariant();
+            if (dx != "d3d9" && dx != "d3d11") dx = "auto";   // repairs, never rejects
+            p.RenderDirectX = dx;
+            p.RenderForceGpuWait = Dicts.AsBool(dict, "render_force_gpu_wait", false);
             return p;
         }
     }

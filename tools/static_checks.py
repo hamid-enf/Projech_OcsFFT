@@ -7501,12 +7501,58 @@ def check_r251j_separator():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R251k: the engine A/B. The R251-j board census PROVED the stall is the
+# chart draw itself (chart visible: dmax 443-506 ms, fps 11-31; chart
+# hidden: dmax 8-11 ms, fps 48-60 — on a 9.4k-point series, absurd for
+# SciChart) on an Intel HD 530 (128 MB VRAM). The levers, all verified
+# against the repo's own SciChart 8.0.0.27737 DLLs by a metadata walk:
+# VisualXcceleratorEngine.RestartEngine(VxRenderSettings) public static;
+# VxRenderSettings.DirectXMode setter public; the enum
+# None/AutoDetect/DirectX9c/DirectX11; the engine's EnableForceWaitForGPU
+# and IsUsingD3D9 probes public static.
+# ---------------------------------------------------------------------------
+def check_r251k_engine():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+
+    pins("src/OcsFFT.Charting/ChartingBoot.cs",
+         ["public static bool ApplyEngineTuning(string directXMode, bool forceWaitForGpu)",
+          "DirectXMode.DirectX9c",
+          "DirectXMode.DirectX11",
+          "RestartEngine(settings)",
+          "EnableForceWaitForGPU = true",
+          "public static string DescribeEngineBackend()",
+          "IsUsingD3D9"],
+         "ChartingBoot must carry the engine A/B (the verified API)")
+    pins("src/OcsFFT.Core/Settings.cs",
+         ['"render_directx"', '"render_force_gpu_wait"',
+          'public string RenderDirectX = "auto";', "public bool RenderForceGpuWait = false;"],
+         "PerformanceSettings must persist the engine A/B")
+    pins("src/OcsFFT.App/App.xaml.cs",
+         ["ApplyEngineTuning(", "DescribeEngineBackend()"],
+         "App must apply the engine tuning and log the backend")
+    pins("src/OcsFFT.App/Dialogs/SettingsDialog.xaml",
+         ['x:Name="RenderDirectXCombo"', 'x:Name="ForceGpuWaitCheck"', "DirectX 9c"],
+         "the Settings dialog must expose the engine A/B")
+    pins("src/OcsFFT.App/Dialogs/SettingsDialog.xaml.cs",
+         ["RenderDirectXCombo.SelectedIndex", "ForceGpuWaitCheck"],
+         "the dialog code-behind must load/save the engine A/B")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
     ("R251h the distribution law (the sorted declaration, both sites)", check_r251h_distribution),
     ("R251i the traceable build (build id + the one-click census)", check_r251i_traceable),
     ("R251j the render-pass separator (dmax, F9, self-describing census)", check_r251j_separator),
+    ("R251k the engine A/B (D3D9/D3D11/force-wait, verified API)", check_r251k_engine),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

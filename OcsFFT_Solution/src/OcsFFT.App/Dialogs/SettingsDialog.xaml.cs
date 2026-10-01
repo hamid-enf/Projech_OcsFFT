@@ -81,6 +81,9 @@ namespace Enf.OcsFFT.App.Dialogs
 
             // ---- Performance ----
             SoftwareRenderCheck.IsChecked = config.Performance.SoftwareRender;
+            RenderDirectXCombo.SelectedIndex = config.Performance.RenderDirectX == "d3d9" ? 1
+                : config.Performance.RenderDirectX == "d3d11" ? 2 : 0;
+            ForceGpuWaitCheck.IsChecked = config.Performance.RenderForceGpuWait;
             HardwareText.Text = _hardware.Describe();
             SelectPerfRadio(config.Performance.Tier);
             UpdatePerfDescription();
@@ -159,6 +162,9 @@ namespace Enf.OcsFFT.App.Dialogs
 
             _config.Performance.Tier = SelectedTier();
             _config.Performance.SoftwareRender = SoftwareRenderCheck.IsChecked == true;
+            _config.Performance.RenderDirectX = RenderDirectXCombo.SelectedIndex == 1 ? "d3d9"
+                : RenderDirectXCombo.SelectedIndex == 2 ? "d3d11" : "auto";
+            _config.Performance.RenderForceGpuWait = ForceGpuWaitCheck.IsChecked == true;
 
             bool devUnlockChanged = DevUnlockCheck.IsChecked != _config.License.DevUnlockAll;
             _config.License.DevUnlockAll = DevUnlockCheck.IsChecked == true;

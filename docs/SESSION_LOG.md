@@ -3765,6 +3765,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.429 — 2026-10-01 — R251k: the F9 verdict — the chart DRAW itself stalls; the DirectX 9c lever ships
+
+**ENF's R251-j census: the decisive experiment.** Chart visible: fps 11-31, fmax 90-557 ms, **dmax 443-506 ms** — every big frame gap is a big chart draw, on a series of only ~9.4k points/channel (ser = the render law's cap at his plot width) — a draw SciChart does in single-digit milliseconds on a healthy machine. Chart hidden (F9): **fps 48-60, fmax 46-64 ms, dmax 8-11 ms** within one second, the backlog drained (buf → ~5k), 0 overflow drops all run, pull stabilized at arrival. Every app phase stayed innocent throughout (tmax ≤ 6.5, rmax ≤ 4.0, smax ≤ 3.1, ovmax ≤ 11.7 ms; GC ≈ 0). Also notable: a 2.6 s UI freeze at startup (the freeze watchdog caught it — the first surface's engine init), and his profile log confirms 8 logical processors / 31.9 GB RAM — the machine is strong; the stall is the GPU/driver draw path (the HD 530 with 128 MB VRAM runs SciChart on DirectX 11 — "Use Direct3D9 - False").
+
+**R251k (the engine A/B):** the official levers, every one verified against the repo's own SciChart 8.0.0.27737 DLLs by a metadata walk (all PUBLIC): `VisualXcceleratorEngine.RestartEngine(VxRenderSettings)` (static), `VxRenderSettings.DirectXMode` (setter), the enum `DirectXMode { None, AutoDetect, DirectX9c, DirectX11 }` in SciChart.Drawing.VisualXcceleratorRasterizer, `VisualXcceleratorEngine.EnableForceWaitForGPU` and `IsUsingD3D9` (static probes). Config: `performance.render_directx` (auto/d3d9/d3d11, repairs-never-rejects) + `render_force_gpu_wait`; dialog: a backend combo + the force-wait checkbox in the CHART RENDERER group; applied at startup before the first surface; the startup log reads back the actual backend honestly.
+
+**Console 2682/0 unchanged. Static 103/103 (the R251k check pins the verified API across all five files), struct 285. Build id R251-k.**
+
+**Next session should**
+1. ENF — card **R251-k**: DirectX 9c first (30 s + census paste), force-wait second if needed.
+2. D3D9 cures it → the epoch closes with his setting persisted. Neither → the SciChart render-quality/resampling settings round, with dmax still watching.
+
+
 ## Session 3.428 — 2026-10-01 — R251j: the census spoke — every app phase innocent; the render pass itself is split
 
 **ENF's first census paste (R251-i build): the breakthrough.** The numbers: fps 9-28, fmax 90-557 ms (quantized near 500), tick 2.5-3.4 ms, **tmax ≤ 7.3 · rmax ≤ 0.2 · smax ≤ 2.1 · ovmax ≤ 11.6 ms** — every app phase cheap; gen0 2-5/s, gen1 ≈ 0, gen2 once. **pull 40-148 kS/s/ch against a 512k budget** — the ticks starve because the UI thread is ~70-85% consumed by rendering; **buf climbed to 262,144 and pinned** (= the tap ring's full 1<<18 capacity) and the stop accounting showed **1,020,729 overflow-dropped samples**. The device delivered ~103 kS/s aggregate over 38 s (3.93M samples, 0 wire gaps) — the wire was clean; the app under-pulled. CONCLUSION: the time lives INSIDE the render pass — between two Rendering callbacks — in one of three layers: SciChart's draw, WPF's layout/render of the window tree, or the DWM/GPU present. The ~500 ms quantization smells like driver/compositor behavior.

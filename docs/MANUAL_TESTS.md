@@ -13,7 +13,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-j (the render-pass separator — one run, three segments; ~10 minutes)
+## Current card — R251-k (the engine A/B — DirectX 9c vs 11 on the HD 530; ~15 minutes)
+
+**Your F9 test ended the investigation: the chart's own DRAW is the stall.** With the chart visible the draw ran up to **506 ms** (dmax — on a series of only ~9.4k points per channel, which SciChart draws in single-digit milliseconds on a healthy machine); hidden, the app instantly sat at **55-60 FPS with 8-11 ms draws** and the backlog drained. Every app phase stayed innocent the whole time. That leaves the GPU/driver path — and your machine's iGPU (HD 530, 128 MB VRAM) is running SciChart on **DirectX 11** (the log said "Use Direct3D9 - False").
+
+This build adds the official engine levers (Settings → Performance → CHART RENDERER, effect after restart — the startup log line `SciChart engine backend —` names what actually engaged):
+
+- **DirectX backend:** Auto-detect / **DirectX 9c** / DirectX 11
+- **Force wait for GPU** — the documented lever for drivers that report GPU idle wrongly (the classic Intel iGPU stutter class)
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2682   Failed: 0` (unchanged — engine round) |
+| 2 | Settings → Performance → DirectX backend = **DirectX 9c** → OK → restart | the startup log: `SciChart engine backend — GPU (DirectX 9c).` |
+| 3 | Ctrl+F5, the same state (3ch, 100 kS/s, 20 ms), 30 s | **the moment of truth: dmax stays small (no 400-500 ms draws) and fps holds 40-60** |
+| 4 | Tools → Copy performance census → paste | the D3D9 census |
+| 5 | If D3D9 did NOT cure it: Settings → also tick **Force wait for GPU** → restart → 30 s → paste | the deterministic-submission census |
+| 6 | Whichever mode wins, leave it — and note it in your reply | the config persists; "auto" stays the default for other machines |
+
+**The decision table:** D3D9 cures it → the HD 530's D3D11 driver path was the staller (a known iGPU class — we ship with your setting persisted). D3D9 no better + force-wait cures it → the driver's idle reporting. Neither → the next round goes deeper into SciChart's own render settings (quality/anti-aliasing/resampling modes) with dmax still watching.
+
+
+## Previous card — R251-j (the render-pass separator) — the verdict landed: chart visible = dmax 443-506 ms, fps 11-31 · chart hidden = dmax 8-11 ms, fps 48-60 → the chart DRAW itself stalls → R251-k attacks the draw path
 
 **Your census was the breakthrough — thank you.** What it proved: every phase of OUR code is innocent (tmax ≤ 7.3 ms, rmax ≤ 0.2, smax ≤ 2.1, ovmax ≤ 11.6, GC ≈ 0) while the frame gaps ran **90-557 ms** — so the time is spent INSIDE the render pass itself. It also showed the tap ring pinned at capacity (buf = 262k) with **1,020,729 samples overflow-dropped** — the render stalls starve the ticks, the ticks under-pull, the ring bleeds. The stalls are even quantized (~500 ms), which smells like driver/compositor behavior.
 

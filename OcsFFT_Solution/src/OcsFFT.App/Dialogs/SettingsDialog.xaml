@@ -159,9 +159,19 @@
                                 <CheckBox x:Name="SoftwareRenderCheck" VerticalAlignment="Center" Margin="0,0,0,6"
                                           Content="Software renderer (GPU / VisualXccelerator off) — takes effect after restart"
                                           ToolTip="The A/B switch for a marginal GPU: SciChart's HighQuality software renderer draws the charts on the CPU with consistent frame times. The startup log line 'SciChart renderer —' names the active mode." />
+                                <TextBlock Text="DirectX backend (GPU renderer):" Margin="0,4,0,2" />
+                                <ComboBox x:Name="RenderDirectXCombo" MinWidth="160" HorizontalAlignment="Left"
+                                          ToolTip="R251k: the engine A/B. The R251-j census proved the stall is the chart draw itself (dmax up to 506 ms); this picks the GPU backend — the Intel HD 530's D3D11 driver path is the prime suspect. Takes effect after restart; the startup log line 'SciChart engine backend —' names the actual mode.">
+                                    <ComboBoxItem Content="Auto-detect (default)" />
+                                    <ComboBoxItem Content="DirectX 9c" />
+                                    <ComboBoxItem Content="DirectX 11" />
+                                </ComboBox>
+                                <CheckBox x:Name="ForceGpuWaitCheck" VerticalAlignment="Center" Margin="0,8,0,6"
+                                          Content="Force wait for GPU (deterministic frame submission)"
+                                          ToolTip="The engine's documented lever for drivers that report GPU idle wrongly — a classic Intel iGPU stutter class. Slower per frame in exchange for determinism; the census's dmax decides whether this machine needs it. Takes effect after restart." />
                                 <TextBlock TextWrapping="Wrap" FontSize="11.5"
                                            Foreground="{DynamicResource Brush.TextDim}"
-                                           Text="Use this to A/B the GPU renderer: if the FPS dips vanish with the software renderer, the frame time lives in the GPU/driver — not in the data path (the per-second census lines in the log decide it). The change takes effect at the next start." />
+                                           Text="The R251-j verdict: with the chart visible the draw itself ran up to 506 ms (dmax) while every app phase stayed small; with the chart hidden the app sat at 55-60 FPS instantly. These switches attack the draw path itself — try DirectX 9c first." />
                             </StackPanel>
                         </GroupBox>
 

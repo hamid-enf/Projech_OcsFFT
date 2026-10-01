@@ -128,6 +128,19 @@ namespace Enf.OcsFFT.App
             }
             Log.Info("SciChart renderer — "
                 + Enf.OcsFFT.Charting.ChartingBoot.DescribeRenderer() + ".");
+            // R251k (the engine A/B): the backend choice rides the same
+            // startup — the R251-j census proved the stall is the chart
+            // draw (dmax up to 506 ms); the D3D9-vs-D3D11 A/B on the HD
+            // 530 is the next verdict, read back honestly below.
+            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyEngineTuning(
+                    Config.Performance.RenderDirectX,
+                    Config.Performance.RenderForceGpuWait))
+            {
+                Log.Warn("SciChart engine tuning could not be applied ("
+                    + Enf.OcsFFT.Charting.ChartingBoot.LastEngineError + ").");
+            }
+            Log.Info("SciChart engine backend — "
+                + Enf.OcsFFT.Charting.ChartingBoot.DescribeEngineBackend() + ".");
 
             try
             {
