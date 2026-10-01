@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R251-n · 2026-10-01 · the sharpness tax — the wall held (drop=0 through every stall); the AA switches attack the steady-state fps";
+        public const string Tag = "R251-o · 2026-10-01 · the verdict round — the AA tax read zero and the ceiling is the present itself; the warm splash covers the first-surface freeze";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R251-n";
+        public const string Id = "R251-o";
     }
 }

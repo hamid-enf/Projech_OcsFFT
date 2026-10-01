@@ -171,6 +171,22 @@ namespace Enf.OcsFFT.App
                         System.Globalization.CultureInfo.InvariantCulture) + " FPS"
                     : "unlimited") + ".");
 
+            // R251o (the warm start): the 1.6-3.2 s startup freeze is the
+            // FIRST chart surface's engine/shader init on the UI thread
+            // (present in every round's log since R251-j; the R251-n paste
+            // froze 2.7 s WITH the engine already restarted — the cost is
+            // per-SURFACE, not per-engine, so no pre-warm can remove it).
+            // WPF surface creation cannot leave the UI thread, but the
+            // freeze can stop LOOKING like a dead app: this splash is an
+            // OS-drawn bitmap (zero UI-thread dependency), on screen within
+            // milliseconds and VISIBLE through the whole freeze — loading,
+            // not hung. It fades once the real window is up; the freeze
+            // watchdog's lines stay honest either way (the freeze is real
+            // and keeps being reported — the splash only changes what the
+            // USER sees during it).
+            SplashScreen splash = new SplashScreen("splash.png");
+            splash.Show(false);
+
             try
             {
                 var window = new MainWindow();
@@ -180,9 +196,11 @@ namespace Enf.OcsFFT.App
                 }
                 MainWindow = window;
                 window.Show();
+                splash.Close(TimeSpan.FromMilliseconds(400));   // R251o: the real UI is up — fade
             }
             catch (Exception ex)
             {
+                try { splash.Close(TimeSpan.Zero); } catch (Exception) { }   // R251o: never a splash over an error box
                 Log.Error("Fatal startup failure", ex);
                 MessageBox.Show(
                     "The application failed to start:\n\n" + ex.Message +

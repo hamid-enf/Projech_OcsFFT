@@ -7697,6 +7697,42 @@ def check_r251n_sharpness():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R251o: the warm start. The R251-n A/B closed the AA question (both arms
+# read the same steady 21-39 fps with the chart visible — no effect), and
+# the paste added the decisive datum: the fps is POINT-COUNT-independent
+# too (a 500-point window drew at 21-30, same as 20k) — the cost is a
+# FIXED per-present tax on the HD 530's driver path, not per-work. The
+# one remaining app-side wart is the 1.6-3.2 s startup freeze (the first
+# chart surface's engine/shader init; per-SURFACE, so no engine pre-warm
+# removes it — the R251-n paste froze 2.7 s with the engine already
+# restarted). The warm splash: an OS-drawn bitmap, visible through the
+# freeze — loading, not hung.
+# ---------------------------------------------------------------------------
+def check_r251o_warmsplash():
+    problems = []
+    splash_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "splash.png")
+    if not os.path.exists(splash_path):
+        problems.append("the warm-start splash bitmap must exist (src/OcsFFT.App/splash.png)")
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+
+    pins("src/OcsFFT.App/OcsFFT.App.csproj",
+         ['<Resource Include="splash.png" />'],
+         "the csproj must embed the splash as a WPF resource")
+    pins("src/OcsFFT.App/App.xaml.cs",
+         ['new SplashScreen("splash.png")',
+          "splash.Show(false)",
+          "splash.Close(TimeSpan.FromMilliseconds(400))",
+          "splash.Close(TimeSpan.Zero)"],
+         "App must show the splash before the MainWindow construction and close it on BOTH exits")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -7707,6 +7743,7 @@ CHECKS.extend([
     ("R251l the frame cap (MaxFrameRate, verified API)", check_r251l_framecap),
     ("R251m the stall wall (the stream pump + staging rings)", check_r251m_pump),
     ("R251n the sharpness tax (fullscreen MSAA + series AA, verified API)", check_r251n_sharpness),
+    ("R251o the warm start (the startup splash over the first-surface freeze)", check_r251o_warmsplash),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

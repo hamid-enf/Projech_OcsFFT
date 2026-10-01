@@ -25,6 +25,15 @@
     <ProjectReference Include="..\OcsFFT.Charting\OcsFFT.Charting.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- R251o (the warm start): the OS-drawn startup splash — a bitmap on
+         screen within milliseconds that stays VISIBLE through the
+         1.6-3.2 s first-chart-surface engine init freeze (the freeze
+         itself is UI-thread-bound and cannot move; the splash makes it
+         read as "loading" instead of a dead window). See App.xaml.cs. -->
+    <Resource Include="splash.png" />
+  </ItemGroup>
+
 
 
   <!-- SciChart runtime payload (SharpDX + natives + optional add-ons) copied
