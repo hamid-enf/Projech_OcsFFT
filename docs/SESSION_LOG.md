@@ -3765,7 +3765,22 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
-## Session 3.440 — 2026-10-01 — ENF's two-channel decision + the platform questions — R253-a/b ship
+## Session 3.441 — 2026-10-01 — ENF's real-data ruling + the FPS forensics mandate — R253-c ships
+
+**Two rulings in one session.** ① "The scope's capabilities must serve REAL data — remove the fake/test sources entirely." ② The FPS investigation mandate: stop proposing optimizations; explain why the pipeline cannot hold frame cadence with multiple channels; go one layer deeper; every claim measured; deliver ruled-out/open/under-examined lists + the strongest hypothesis with the decisive experiment.
+
+**R253-c part 1 (the real-data law):** the synthetic sources are RETIRED from the scope window — UI and code both. Gone: the Waveform selector and the Frequency/Amplitude/Offset/Duty/Noise fields (they configured the generators), and every fabricating path in TryBuildSources (sine/square/triangle/sawtooth/noise/DC SignalGenerators, the serial taps, the PAL demo, the local SimulationBackend — ~150 lines of dispatch). Now: every enabled channel IS a board channel (the same-name law), wired through the ENF block unchanged; real .enfcap capture replay stays; Save/RestoreChannelConfig shrank to the real front-end keys (enable/vdiv/position — old configs' generator keys ignored silently); the rate selector got a small dedicated handler (it borrowed the dead one). Static check #114 pins the law: no SignalGenerator/SerialTapSource/PalVideoSource/SimulationBackend may ever appear in the scope's code-behind again, and no generator control in the XAML.
+
+**R253-c part 2 (the FPS forensics — docs/FPS_FORENSICS.md):** the full path re-walked (socket → taps → pump rings → tick → per-slice appends → SciChart FIFO → render → DWM), every stage tagged with what is MEASURED there. The closed list (never re-test): our phases (tmax/rmax/smax/ovmax), the healthy draw (dmax 6-13 ms + the F9 test), the backend (D3D9 A/B), AA, point count, the pipeline's integrity (drop=0 through stall clusters), alignment (0.05%), GC (single-digit-ms dips vs 300-900 ms gaps). The honest gaps found: **the frame-gap DISTRIBUTION was never measured** (avg + fmax cannot distinguish bimodal from jitter — exactly ENF's 16/17/16/80/120 pattern), **the update:render ratio was never counted** (per-slice appends ≈ 244/s at 2x500k with no SuspendUpdates batch — coalescing assumed, never verified), **SetXRange-per-tick never isolated**, and **the 1→2→3 "nonlinearity" rests on cross-session comparisons** (contaminated by environment state). Two instruments ship: FpsMeter now keeps a preallocated 240-slot gap ring and prints g50/g95/g99/gN (>50 ms count) per second; SimpleLineChart counts AppendStream calls (upd=) and actual Rendered events (rnd=); the census carries all five. Zero allocation per frame (the design law — the instrument must not disturb the timing it measures). Strongest hypothesis: BIMODAL (steady pipeline + environmental composition gaps), with evidence for/against/missing written out; the decisive experiment is the card's back-to-back 1ch/2ch 60 s run reading the new fields — four readings, four verdicts, no guessing left.
+
+Count unchanged (**2720/0** — the instruments are counters, not self-tests). Static **114/114**. Struct 286. Build id R253-c.
+
+**Next session should**
+1. ENF — card **R253-c**: the lean-UI sweep + THE decisive run (1ch then 2ch, 60 s each, same session, census copied) — the pasted g50/g95/g99/gN/upd/rnd numbers decide the FPS front's direction (driver A/B vs a batching law round).
+2. If bimodal confirmed → the IGCC driver fix becomes the closing experiment of the whole FPS saga; if cadence failure → the SuspendUpdates batch law is designed and waiting.
+3. Watch list: the open-WARN after close (firmware re-arm timing); the 1 garbage datagram per open (constant artifact).
+
+
 
 **ENF's ruling (his words: "I don't need four channels… the commercial two-channel instruments set the precedent… fix it on two, analog… maximum optimization… port what we learned to the other real-time charts"):** the analog scope becomes a TWO-CHANNEL instrument. The evidence was his own runs — 2 x 100k held fps 38-46 with drop=0 and zero gaps while the third channel consumed the whole margin.
 

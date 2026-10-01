@@ -7963,6 +7963,49 @@ def check_r253a_twochannel():
     return problems
 
 
+def check_r253c_realdata():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    win_cs = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["R253-c (the real-data law"],
+        "the real-data law: the scope must document the decision")
+    for stale in ("SignalGenerator", "SerialTapSource", "PalVideoSource",
+                  "SimulationBackend", "_shape[", "_freq[", "_amp[", "_duty[", "_noise["):
+        if stale in win_cs:
+            problems.append("the real-data law: '%s' remains in the scope's code-behind — no path may fabricate samples" % stale)
+
+    win_xaml = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml",
+        ['Title="Oscilloscope — CH1..CH2"'],
+        "the real-data law: the scope window")
+    for stale in ('x:Name="Ch1Shape"', 'x:Name="Ch2Shape"', 'x:Name="Ch1Freq"',
+                  'x:Name="Ch1Amp"', 'x:Name="Ch1Noise"', 'x:Name="Ch1Duty"', 'x:Name="Ch1Offset"'):
+        if stale in win_xaml:
+            problems.append("the real-data law: the synthetic generator control '%s' remains in the UI" % stale)
+
+    fps = pins("src/OcsFFT.Charting/FpsMeter.cs",
+        ["GapRingSize", "GapP50Ms", "GapP95Ms", "GapP99Ms", "BigGapCount", "PercentileIndex"],
+        "the FPS forensics: the gap distribution must live in FpsMeter")
+    if "new double[GapRingSize]" not in fps:
+        problems.append("the FPS forensics: the gap ring must be PREALLOCATED (a per-frame allocation would disturb the timing it measures)")
+
+    chart = pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
+        ["_appendCount++", "_renderCount++", "TakeAppendCount", "TakeRenderCount"],
+        "the FPS forensics: the update:render counters must live in the chart")
+
+    pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ['" g50=" + _fps.GapP50Ms', '" upd=" + ScopeChart.TakeAppendCount()'],
+        "the FPS forensics: the census must print the distribution + the ratio")
+    # (the build id is NOT pinned here — check_r251i guards its shape)
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -7980,6 +8023,7 @@ CHECKS.extend([
     ("R251s the lockstep ledger (no trace may lead the least-drained channel)", check_r251s_lockstepledger),
     ("R252c the chart lifecycle (the static render hook + overview timer ride Loaded/Unloaded)", check_r252c_chartlifecycle),
     ("R253a the two-channel law (2 analog inputs everywhere: catalog, UI, run config, math preset)", check_r253a_twochannel),
+    ("R253c the real-data law + the FPS forensics instruments (g50/g95/g99/gN + upd/rnd)", check_r253c_realdata),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

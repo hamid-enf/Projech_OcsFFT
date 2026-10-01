@@ -335,6 +335,7 @@ namespace Enf.OcsFFT.Charting.Views
         /// This is the classic channel-deskew calibration.</summary>
         public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)
         {
+            _appendCount++;   // R253-c: the UPDATE side of the update:render ratio
             CheckLine(line);
             if (samples == null || samples.Length == 0) return;
             if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
@@ -1618,10 +1619,40 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void OnChartRendered(object sender, EventArgs e)
         {
+            _renderCount++;   // R253-c: the RENDER side of the update:render ratio
             if (_frameStartTicks == 0) return;
             double ms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - _frameStartTicks)
                 / System.Diagnostics.Stopwatch.Frequency;
             if (ms > _drawMaxMs) _drawMaxMs = ms;
+        }
+
+        // R253-c (the FPS forensics round): the update:render ratio meters.
+        // _appendCount ticks once per AppendStream CALL (one per line per
+        // slice — the drain's per-slice appends); _renderCount ticks once
+        // per actual chart RENDER (the surface's Rendered event). Their
+        // per-second ratio answers the round's central redundancy
+        // question: how much update work the renderer COALESCES versus how
+        // much it repeats. Both are plain int counters on the UI thread —
+        // zero allocation, zero timing disturbance.
+        private int _appendCount;
+        private int _renderCount;
+
+        /// <summary>R253-c: AppendStream calls since the last read
+        /// (read-and-reset by the census heartbeat).</summary>
+        public int TakeAppendCount()
+        {
+            int v = _appendCount;
+            _appendCount = 0;
+            return v;
+        }
+
+        /// <summary>R253-c: actual chart renders since the last read
+        /// (read-and-reset by the census heartbeat).</summary>
+        public int TakeRenderCount()
+        {
+            int v = _renderCount;
+            _renderCount = 0;
+            return v;
         }
 
         /// <summary>R251j: the worst CHART DRAW (Rendering -> Rendered) in

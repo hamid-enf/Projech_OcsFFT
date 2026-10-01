@@ -92,12 +92,6 @@ namespace Enf.OcsFFT.App.Views
         private readonly DispatcherTimer _statusTimer;
 
         private readonly CheckBox[] _enable;
-        private readonly ComboBox[] _shape;
-        private readonly TextBox[] _freq;
-        private readonly TextBox[] _amp;
-        private readonly TextBox[] _offset;
-        private readonly TextBox[] _duty;
-        private readonly TextBox[] _noise;
         private readonly Slider[] _vdiv;       // R68: V/div = stepped slider over the 1-2-5 ladder
         private readonly Slider[] _position;   // R68: position = +/-5 V slider
         private readonly TextBlock[] _vdivReadouts;
@@ -516,17 +510,10 @@ namespace Enf.OcsFFT.App.Views
             SelectOptionsTab(2);
 
             _enable = new[] { Ch1Enable, Ch2Enable };   // R253: the two-channel law
-            _shape = new[] { Ch1Shape, Ch2Shape };
-            _freq = new[] { Ch1Freq, Ch2Freq };
-            _amp = new[] { Ch1Amp, Ch2Amp };
-            _offset = new[] { Ch1Offset, Ch2Offset };
-            _duty = new[] { Ch1Duty, Ch2Duty };
-            _noise = new[] { Ch1Noise, Ch2Noise };
             _vdiv = new[] { Ch1Vdiv, Ch2Vdiv };
             _position = new[] { Ch1Position, Ch2Position };
             _vdivReadouts = new[] { Ch1VdivReadout, Ch2VdivReadout };
             _positionReadouts = new[] { Ch1PositionReadout, Ch2PositionReadout };
-            UpdateChannelFieldStates();   // R248-3: the initial grey-out (a restored shape raises the event too)
             for (int ch = 0; ch < _vdiv.Length; ch++)   // R253: the two-channel law rides the arrays
             {
                 int captured = ch;
@@ -2458,8 +2445,8 @@ namespace Enf.OcsFFT.App.Views
                 AppTag = BuildInfo.Tag ?? ""
             };
             var config = document.Config;
-            SaveChannelConfig(config, 1, Ch1Enable, Ch1Shape, Ch1Freq, Ch1Amp, Ch1Offset, Ch1Duty, Ch1Noise, Ch1Vdiv, Ch1Position);
-            SaveChannelConfig(config, 2, Ch2Enable, Ch2Shape, Ch2Freq, Ch2Amp, Ch2Offset, Ch2Duty, Ch2Noise, Ch2Vdiv, Ch2Position);
+            SaveChannelConfig(config, 1, Ch1Enable, Ch1Vdiv, Ch1Position);   // R253-c: the real-data law — the generator fields are gone
+            SaveChannelConfig(config, 2, Ch2Enable, Ch2Vdiv, Ch2Position);
             config["sdiv"] = (int)Math.Round(SdivSlider.Value);
             config["mode"] = ModeCombo.SelectedIndex;
             // R248-3: save the VALUE, not the index — the ladder grew three
@@ -2581,8 +2568,8 @@ namespace Enf.OcsFFT.App.Views
         /// keys leave the defaults untouched — forward compatibility).</summary>
         private void ApplySessionConfig(Dictionary<string, object> config)
         {
-            RestoreChannelConfig(config, 1, Ch1Enable, Ch1Shape, Ch1Freq, Ch1Amp, Ch1Offset, Ch1Duty, Ch1Noise, Ch1Vdiv, Ch1Position);
-            RestoreChannelConfig(config, 2, Ch2Enable, Ch2Shape, Ch2Freq, Ch2Amp, Ch2Offset, Ch2Duty, Ch2Noise, Ch2Vdiv, Ch2Position);
+            RestoreChannelConfig(config, 1, Ch1Enable, Ch1Vdiv, Ch1Position);   // R253-c: old configs' generator keys are simply ignored
+            RestoreChannelConfig(config, 2, Ch2Enable, Ch2Vdiv, Ch2Position);
             if (config.ContainsKey("sdiv")) SdivSlider.Value = CfgDouble(config, "sdiv", 7);
             if (config.ContainsKey("mode")) ModeCombo.SelectedIndex = (int)CfgDouble(config, "mode", 0);
             if (config.ContainsKey("rate"))
@@ -2718,34 +2705,27 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private static void SaveChannelConfig(Dictionary<string, object> config, int ch,
-            CheckBox enable, ComboBox shape, TextBox freq, TextBox amp, TextBox offset,
-            TextBox duty, TextBox noise, Slider vdiv, Slider position)
+            CheckBox enable, Slider vdiv, Slider position)
         {
+            // R253-c (the real-data law): only the REAL front-end controls
+            // persist — enable, V/div, position. The generator fields
+            // (shape/freq/amp/offset/duty/noise) are retired with the
+            // synthetic sources themselves.
             string p = "ch" + ch.ToString(CultureInfo.InvariantCulture) + ".";
             config[p + "enable"] = enable.IsChecked == true;
-            config[p + "shape"] = shape.SelectedIndex;
-            config[p + "freq"] = ParseScalar(freq.Text);
-            config[p + "amp"] = ParseScalar(amp.Text);
-            config[p + "offset"] = ParseScalar(offset.Text);
-            config[p + "duty"] = ParseScalar(duty.Text);
-            config[p + "noise"] = ParseScalar(noise.Text);
             config[p + "vdiv"] = (int)Math.Round(vdiv.Value);
             config[p + "position"] = position.Value;
         }
 
         private static void RestoreChannelConfig(Dictionary<string, object> config, int ch,
-            CheckBox enable, ComboBox shape, TextBox freq, TextBox amp, TextBox offset,
-            TextBox duty, TextBox noise, Slider vdiv, Slider position)
+            CheckBox enable, Slider vdiv, Slider position)
         {
+            // R253-c (the real-data law): a pre-R253-c config's generator
+            // keys (shape/freq/amp/...) are ignored silently — the live
+            // board measures what it sees, and the view settings survive.
             string p = "ch" + ch.ToString(CultureInfo.InvariantCulture) + ".";
             if (!config.ContainsKey(p + "enable")) return;   // partial session: keep defaults
             enable.IsChecked = CfgBool(config, p + "enable", true);
-            shape.SelectedIndex = (int)CfgDouble(config, p + "shape", 0);
-            freq.Text = CfgDouble(config, p + "freq", 1000000).ToString("R", CultureInfo.InvariantCulture);
-            amp.Text = CfgDouble(config, p + "amp", 1.0).ToString("R", CultureInfo.InvariantCulture);
-            offset.Text = CfgDouble(config, p + "offset", 0).ToString("R", CultureInfo.InvariantCulture);
-            duty.Text = CfgDouble(config, p + "duty", 0.5).ToString("R", CultureInfo.InvariantCulture);
-            noise.Text = CfgDouble(config, p + "noise", 0.02).ToString("R", CultureInfo.InvariantCulture);
             vdiv.Value = CfgDouble(config, p + "vdiv", 8);
             position.Value = CfgDouble(config, p + "position", 0);
         }
@@ -2816,14 +2796,15 @@ namespace Enf.OcsFFT.App.Views
             _enabledCount = 0;
             double fs = SelectedSampleRate();
 
-            // R115: the channels this run serves through the device border.
-            var deviceChannels = new List<DeviceChannel>();
-            var deviceSources = new Dictionary<string, ISampleSource>();
-            var deviceChannelIds = new string[_sources.Length];
-            // R251: the scope channels served by the REAL ENF board
-            // (shape 10) — collected here, wired after the loop (the board
-            // needs the whole-run view). Up to three (the same-name law:
-            // scope CHn -> board CHn, CH1/CH2/CH3).
+            // R253-c (the real-data law, ENF's decision 2026-10-01): the
+            // scope is a REAL-DATA instrument. Every enabled channel is
+            // served by the REAL ENF board through the official device
+            // border (the same-name law: scope CHn -> board CHn) — the
+            // synthetic generators (sine/square/noise/DC/serial taps/PAL
+            // demo) and the local simulation backend are RETIRED from this
+            // window, UI and code both: no path here may fabricate samples
+            // anymore. Loaded .enfcap captures (real recorded data) still
+            // replay honestly.
             var enfChannels = new List<int>();
 
             for (int ch = 0; ch < _sources.Length; ch++)
@@ -2832,114 +2813,9 @@ namespace Enf.OcsFFT.App.Views
                 if (_enable[ch].IsChecked != true) continue;
                 string name = ChannelCatalog.AnalogInputName(ch);
 
-                double freq = Parse(_freq[ch].Text, 0, ref error, name + " frequency");
-                double amp = Parse(_amp[ch].Text, 0, ref error, name + " amplitude");
-                double off = Parse(_offset[ch].Text, 0, ref error, name + " offset");
-                double duty = Parse(_duty[ch].Text, 0.5, ref error, name + " duty");
-                double noise = Parse(_noise[ch].Text, 0, ref error, name + " noise");
-                if (error != null) return false;
-
-                if (amp < 0 || noise < 0)
-                {
-                    error = name + ": amplitude and noise must be >= 0.";
-                    return false;
-                }
-
-                int shape = _shape[ch].SelectedIndex;
-                if (shape >= 0 && shape <= 3)
-                {
-                    if (freq <= 0 || freq >= fs / 2)
-                    {
-                        error = name + ": frequency must be > 0 and < " +
-                            (fs / 2).ToString("F0", CultureInfo.InvariantCulture) + " Hz at this sample rate.";
-                        return false;
-                    }
-                    if (duty <= 0 || duty >= 1)
-                    {
-                        error = name + ": duty must be between 0 and 1 (exclusive).";
-                        return false;
-                    }
-                    var tone = new Tone(freq, amp, 0, (WaveShape)shape, duty);
-                    _sources[ch] = new SignalGenerator(fs, new[] { tone }, noise, off, 0x454E46 + ch);
-                }
-                else if (shape == 4)
-                {
-                    // Noise: the amplitude field is the RMS of the noise.
-                    _sources[ch] = new SignalGenerator(fs, null, amp, off, 0x454E46 + ch);
-                }
-                else if (shape == 6 || shape == 7)
-                {
-                    // Stage 4.8: serial console tap — the channel plots the
-                    // LIVE RX stream (one numeric line per sample). freq/
-                    // amp/duty/noise do not apply; X = sample index at the
-                    // selected nominal fs (the status line shows the real
-                    // achieved rate). V/div + Position still scale the view.
-                    _sources[ch] = new SerialTapSource(
-                        shape == 6 ? SerialTapHub.Text : SerialTapHub.Hex, fs);
-                }
-                else if (shape == 9)
-                {
-                    // R182b: the demo composite-video source — an endless
-                    // PAL-style field the video trigger locks on. freq/amp/
-                    // duty/noise do not apply (the pattern is absolute-time
-                    // video); the trigger's own validation refuses rates
-                    // too low for the 4.7 us H sync.
-                    _sources[ch] = new PalVideoSource(fs);
-                }
-                else if (shape == 8)
-                {
-                    // R115 (E2 App adoption): this channel is served by the
-                    // OFFICIAL DEVICE BORDER — a local SimulationBackend,
-                    // policy-gated, streamed through DeviceStreamSource. The
-                    // freq/amplitude/offset/noise fields keep their meaning
-                    // (the device generates what they describe).
-                    if (freq <= 0 || freq >= fs / 2)
-                    {
-                        error = name + ": frequency must be > 0 and < " +
-                            (fs / 2).ToString("F0", CultureInfo.InvariantCulture) + " Hz at this sample rate.";
-                        return false;
-                    }
-                    if (duty <= 0 || duty >= 1)
-                    {
-                        error = name + ": duty must be between 0 and 1 (exclusive).";
-                        return false;
-                    }
-                    string deviceId = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
-                    deviceChannels.Add(new DeviceChannel
-                    {
-                        Id = deviceId,
-                        Name = name,
-                        MinRateHz = 1,
-                        MaxRateHz = 1e10,
-                        Profile = SensorProfile.Volts()
-                    });
-                    deviceSources[deviceId] = new SignalGenerator(
-                        fs, new[] { new Tone(freq, amp, 0, WaveShape.Sine, duty) }, noise, off, 0x454E46 + ch);
-                    deviceChannelIds[ch] = deviceId;
-                }
-                else if (shape == 10)
-                {
-                    // R248 (phase 3) / R251: this channel is served by the
-                    // REAL ENF board through the official device border —
-                    // serial commands out, the UDP stream back, volts frames
-                    // in FirstSampleIndex order. The freq/amplitude/offset/
-                    // duty/noise fields do NOT apply (the board measures
-                    // what it sees, like the serial tap); the sample rate
-                    // comes from the Rate selector. The board now has THREE
-                    // channels and the mapping is the SAME-NAME law: scope
-                    // channel CHn -> board channel CHn (CH1/CH2/CH3 = PA3/
-                    // PA6/PF7). Every ENF-enabled scope channel is collected
-                    // here; the wiring block after the loop maps them by
-                    // name against the board's real capabilities and refuses
-                    // honestly when a name has no board channel (a scope CH4
-                    // on ENF is a wiring mistake, not a feature).
-                    enfChannels.Add(ch);
-                }
-                else
-                {
-                    // DC level from the offset field.
-                    _sources[ch] = new SignalGenerator(fs, null, 0, off, 0x454E46 + ch);
-                }
+                // R253-c: no shape dispatch, no fabricated sources — the
+                // channel list IS the board channel list (wiring below).
+                enfChannels.Add(ch);
                 _enabledCount++;
             }
 
@@ -2947,63 +2823,6 @@ namespace Enf.OcsFFT.App.Views
             {
                 error = "Enable at least one channel.";
                 return false;
-            }
-
-            if (deviceChannels.Count > 0 && enfChannels.Count > 0)
-            {
-                error = "A run serves one device backend: 'Device stream' (local "
-                    + "simulation) and 'ENF board (live)' cannot mix.";
-                return false;
-            }
-
-            if (deviceChannels.Count > 0)
-            {
-                // R115: the acquisition-policy seam (E2.2) — the same pure
-                // decision every acquisition path asks; a refusal names the
-                // exact limit and the feature that lifts it.
-                var caps = new DeviceCapabilities
-                {
-                    DeviceId = "sim:scope",
-                    Model = "ENF Simulation Backend (local)",
-                    Firmware = BuildInfo.Tag,
-                    MaxSampleRateHz = 1e10,
-                    MemorySamples = 1L << 30
-                };
-                caps.Channels.AddRange(deviceChannels);
-                var request = new AcquisitionRequest { SampleRateHz = fs, Trigger = new TriggerRequest() };
-                foreach (DeviceChannel deviceChannel in deviceChannels)
-                {
-                    request.Channels.Add(new ChannelRequest { ChannelId = deviceChannel.Id });
-                }
-                PolicyDecision decision = AcquisitionPolicy.Check(
-                    LicenseManager.CurrentEdition, caps, request);
-                if (!decision.Allowed)
-                {
-                    error = "Device stream: " + decision.Reason;
-                    return false;
-                }
-
-                var device = new SimulationBackend(caps, deviceSources, 2048, 30.0);
-                device.Error += delegate(object sender, DeviceErrorEventArgs ev)
-                {
-                    Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        ConfigHint.Text = "Device stream error: " + ev.Message;
-                    }));
-                };
-                device.Open();
-                device.Configure(request);
-                device.Start();
-                _runDevice = device;
-                _runDeviceTaps.Clear();
-                for (int ch = 0; ch < deviceChannelIds.Length; ch++)
-                {
-                    if (deviceChannelIds[ch] == null) continue;
-                    var tap = new DeviceStreamSource(device, deviceChannelIds[ch], fs,
-                        DeviceStreamSource.DefaultCapacity);
-                    _runDeviceTaps.Add(tap);
-                    _sources[ch] = tap;
-                }
             }
 
             if (enfChannels.Count > 0)
@@ -5139,6 +4958,21 @@ namespace Enf.OcsFFT.App.Views
                         + (ScopeChart.Visibility != Visibility.Visible ? " chart=off" : "")
                         + " fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
                         + " fmax=" + _fps.MaxGapMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                        // R253-c (the frame-gap distribution): the SHAPE of
+                        // the second, not just its worst moment — g50/g95/g99
+                        // are the gap percentiles and gN counts the > 50 ms
+                        // mega-gaps. A bimodal second (steady 16 ms frames +
+                        // rare environmental stalls) reads gN small with a
+                        // huge g99; a cadence problem reads gN large with a
+                        // moderate g99. upd=/rnd= is the update:render ratio
+                        // (AppendStream calls vs actual chart renders) — how
+                        // much update work the renderer coalesces vs repeats.
+                        + " g50=" + _fps.GapP50Ms.ToString("F0", CultureInfo.InvariantCulture)
+                        + "/g95=" + _fps.GapP95Ms.ToString("F0", CultureInfo.InvariantCulture)
+                        + "/g99=" + _fps.GapP99Ms.ToString("F0", CultureInfo.InvariantCulture)
+                        + "ms gN=" + _fps.BigGapCount.ToString(CultureInfo.InvariantCulture)
+                        + " upd=" + ScopeChart.TakeAppendCount().ToString(CultureInfo.InvariantCulture)
+                        + " rnd=" + ScopeChart.TakeRenderCount().ToString(CultureInfo.InvariantCulture)
                         + " dmax=" + ScopeChart.TakeDrawMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " tick=" + _tickMs.ToString("F1", CultureInfo.InvariantCulture)
                         + "ms tmax=" + _secTickMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
@@ -7323,39 +7157,13 @@ namespace Enf.OcsFFT.App.Views
         // Config edits (restart acquisition, like rewiring a probe).
         // V/div and Position apply LIVE (read on the UI thread per frame).
         // ==================================================================
-        private void OnParameterTextChanged(object sender, TextChangedEventArgs e)
+        /// <summary>R253-c: the run-shaping controls' shared handler (the
+        /// rate selector). The retired generator controls' old handler is
+        /// gone with them; a rate change still restarts the run honestly
+        /// (ConfigChanged), exactly as before.</summary>
+        private void OnRunParameterChanged(object sender, SelectionChangedEventArgs e)
         {
             ConfigChanged();
-        }
-
-        private void OnSourceSelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            UpdateChannelFieldStates();
-            ConfigChanged();
-        }
-
-        /// <summary>R248-3: grey the generator parameter fields (freq/amp/
-        /// offset/duty/noise) for the source shapes that ignore them — the
-        /// serial taps (6/7), the PAL demo (9) and the live ENF board (10).
-        /// Two birds: the semantics stay honest (a live channel measures
-        /// what it sees), and a stray edit can no longer RESTART a run
-        /// (every text change rebuilds the sources — the live board would
-        /// re-open and the measurements reset; this was reported on the
-        /// hardware as "the frequency field affects the ENF channel").
-        /// V/div and Position always apply (they scale the VIEW).</summary>
-        private void UpdateChannelFieldStates()
-        {
-            if (_shape == null || _freq == null) return;   // arrays not built yet
-            for (int ch = 0; ch < _shape.Length; ch++)
-            {
-                int shape = _shape[ch].SelectedIndex;
-                bool fieldsApply = (shape >= 0 && shape <= 5) || shape == 8;
-                _freq[ch].IsEnabled = fieldsApply;
-                _amp[ch].IsEnabled = fieldsApply;
-                _offset[ch].IsEnabled = fieldsApply;
-                _duty[ch].IsEnabled = fieldsApply;
-                _noise[ch].IsEnabled = fieldsApply;
-            }
         }
 
         private void OnEnableToggled(object sender, RoutedEventArgs e)

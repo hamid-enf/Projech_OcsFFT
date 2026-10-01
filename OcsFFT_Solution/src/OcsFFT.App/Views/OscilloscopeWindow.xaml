@@ -111,7 +111,7 @@
                             <ComboBoxItem Content="×8" />
                         </ComboBox>
                         <TextBlock Text="Rate:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                        <ComboBox x:Name="RateCombo" MinWidth="96" SelectedIndex="6" SelectionChanged="OnSourceSelectionChanged"
+                        <ComboBox x:Name="RateCombo" MinWidth="96" SelectedIndex="6" SelectionChanged="OnRunParameterChanged"
                                   ToolTip="The full bench ladder 10 kHz..10 GS/s (R248-3: the low rungs serve slow live signals — a 50 Hz tone needs them; R251f adds 10k/50k for the render-density sweep — the SET payload carries the VALUE, the board needs no protocol change). The simulator keeps its fixed budget per tick; the rate scales the time axis (and the capture path stays honest about what was actually generated).">
                             <ComboBoxItem Content="10 kS/s" />
                             <ComboBoxItem Content="50 kS/s" />
@@ -334,66 +334,12 @@
                     <StackPanel>
                         <CheckBox x:Name="Ch1Enable" Content="Enabled" IsChecked="True"
                                   Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Waveform" />
-                            <ComboBox Grid.Column="1" x:Name="Ch1Shape" SelectedIndex="0" SelectionChanged="OnSourceSelectionChanged">
-                                <ComboBoxItem Content="Sine" />
-                                <ComboBoxItem Content="Square" />
-                                <ComboBoxItem Content="Triangle" />
-                                <ComboBoxItem Content="Sawtooth" />
-                                <ComboBoxItem Content="Noise" />
-                                <ComboBoxItem Content="DC" />
-                                <ComboBoxItem Content="Serial tap (text)" />
-                                <ComboBoxItem Content="Serial tap (hex)" />
-                                <ComboBoxItem Content="Device stream" />
-                                <ComboBoxItem Content="PAL video (demo)" />
-                                <ComboBoxItem Content="ENF board (live)" />
-                            </ComboBox>
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Frequency (Hz)" />
-                            <TextBox Grid.Column="1" x:Name="Ch1Freq" Text="1000000" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Amplitude" />
-                            <TextBox Grid.Column="1" x:Name="Ch1Amp" Text="1.0" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Offset" />
-                            <TextBox Grid.Column="1" x:Name="Ch1Offset" Text="0" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Duty (square)" />
-                            <TextBox Grid.Column="1" x:Name="Ch1Duty" Text="0.5" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Noise RMS" />
-                            <TextBox Grid.Column="1" x:Name="Ch1Noise" Text="0.02" TextChanged="OnParameterTextChanged" />
-                        </Grid>
+                        
+                        
+                        
+                        
+                        
+                        
                         <DockPanel Margin="0,6,0,0">
                             <Grid DockPanel.Dock="Top">
                                 <TextBlock Text="V/div" FontSize="11"
@@ -427,66 +373,12 @@
                     <StackPanel>
                         <CheckBox x:Name="Ch2Enable" Content="Enabled" IsChecked="True"
                                   Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Waveform" />
-                            <ComboBox Grid.Column="1" x:Name="Ch2Shape" SelectedIndex="1" SelectionChanged="OnSourceSelectionChanged">
-                                <ComboBoxItem Content="Sine" />
-                                <ComboBoxItem Content="Square" />
-                                <ComboBoxItem Content="Triangle" />
-                                <ComboBoxItem Content="Sawtooth" />
-                                <ComboBoxItem Content="Noise" />
-                                <ComboBoxItem Content="DC" />
-                                <ComboBoxItem Content="Serial tap (text)" />
-                                <ComboBoxItem Content="Serial tap (hex)" />
-                                <ComboBoxItem Content="Device stream" />
-                                <ComboBoxItem Content="PAL video (demo)" />
-                                <ComboBoxItem Content="ENF board (live)" />
-                            </ComboBox>
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Frequency (Hz)" />
-                            <TextBox Grid.Column="1" x:Name="Ch2Freq" Text="100000" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Amplitude" />
-                            <TextBox Grid.Column="1" x:Name="Ch2Amp" Text="0.8" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Offset" />
-                            <TextBox Grid.Column="1" x:Name="Ch2Offset" Text="0" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Duty (square)" />
-                            <TextBox Grid.Column="1" x:Name="Ch2Duty" Text="0.25" TextChanged="OnParameterTextChanged" />
-                        </Grid>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Label Content="Noise RMS" />
-                            <TextBox Grid.Column="1" x:Name="Ch2Noise" Text="0" TextChanged="OnParameterTextChanged" />
-                        </Grid>
+                        
+                        
+                        
+                        
+                        
+                        
                         <DockPanel Margin="0,6,0,0">
                             <Grid DockPanel.Dock="Top">
                                 <TextBlock Text="V/div" FontSize="11"
