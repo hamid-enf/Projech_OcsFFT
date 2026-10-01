@@ -2840,6 +2840,50 @@ namespace Enf.OcsFFT.Core
                 SelfTest.Check(Math.Abs(rampedStats.Duty - 0.5) < 0.02,
                     "the duty edge law: a startup ramp ahead of a clean square cannot bend the reading (the up/down ring pairing survives a garbage prefix; the median of complete cycles outvotes it)",
                     rampedStats.Duty.ToString("F4", CultureInfo.InvariantCulture));
+
+                // --------------------------------------------------------------
+                // R255-a (the math continuity law, BUG-012): the live rolling
+                // tick feeds the math engine whatever the fair drain actually
+                // acquired — a channel can be ABSENT for a tick (null/empty,
+                // its slice never completed) or hold a different slice count
+                // than its partner. The strict Evaluate threw on both, and a
+                // thrown formula was KILLED ("appeared for a moment and
+                // went"). EvaluateCommonPrefix must never throw for missing
+                // data: absent channels drop out, unequal channels share the
+                // shortest prefix.
+                // --------------------------------------------------------------
+                var tickNames = new[] { "CH1", "CH2" };
+                var sumA = new double[] { 1, 2, 3, 4 };
+                var sumB = new double[] { 10, 20, 30, 40 };
+                var aligned = MathEngine.EvaluateCommonPrefix("CH1+CH2", tickNames,
+                    new[] { sumA, sumB }, new[] { 4, 4 }, 500000.0);
+                SelfTest.Check(aligned.Length == 4 && aligned[0] == 11 && aligned[3] == 44,
+                    "the math continuity law: equal-length tick channels sum sample-for-sample (the strict path, unchanged)",
+                    aligned.Length.ToString(CultureInfo.InvariantCulture) + " samples");
+
+                var longer = new double[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+                var truncated = MathEngine.EvaluateCommonPrefix("CH1+CH2", tickNames,
+                    new[] { longer, sumB }, new[] { 8, 4 }, 500000.0);
+                bool prefixOk = truncated.Length == 4;
+                for (int i = 0; prefixOk && i < 4; i++)
+                {
+                    prefixOk = truncated[i] == longer[i] + sumB[i];
+                }
+                SelfTest.Check(prefixOk,
+                    "the math continuity law: unequal tick channels evaluate over the common prefix (a channel a slice ahead never kills the formula)",
+                    truncated.Length.ToString(CultureInfo.InvariantCulture) + " samples");
+
+                var solo = MathEngine.EvaluateCommonPrefix("CH1*2", tickNames,
+                    new[] { sumA, null }, new[] { 4, 0 }, 500000.0);
+                SelfTest.Check(solo.Length == 4 && solo[2] == 6,
+                    "the math continuity law: a channel with no samples this tick is dropped, not fatal (a formula that never names it runs on)",
+                    solo.Length.ToString(CultureInfo.InvariantCulture) + " samples");
+
+                var none = MathEngine.EvaluateCommonPrefix("CH1+CH2", tickNames,
+                    new[] { null, null }, new[] { 0, 0 }, 500000.0);
+                SelfTest.Check(none.Length == 0,
+                    "the math continuity law: an empty tick returns an empty result (the caller skips the append — the line pauses, it never dies)",
+                    none.Length.ToString(CultureInfo.InvariantCulture) + " samples");
             }
 
             // --------------------------------------------------------------

@@ -514,6 +514,19 @@ namespace Enf.OcsFFT.Charting.Views
             UpdateNavRegion();
         }
 
+        /// <summary>R255-a (the channel continuity law, BUG-013): show or
+        /// hide one line WITHOUT touching its data — the mid-run channel
+        /// toggle is display-only (the series keeps its FIFO; the channel
+        /// keeps streaming into the measurements and the census). Verified
+        /// against the shipped SciChart build: IsVisible lives on
+        /// BaseRenderableSeries (get/set in the DLL's metadata), inherited
+        /// by every FastLineRenderableSeries here.</summary>
+        public void SetLineVisible(int line, bool visible)
+        {
+            CheckLine(line);
+            _lines[line].IsVisible = visible;
+        }
+
         /// <summary>Detach all data (chart goes blank; nothing is retained).</summary>
         public void ClearAll()
         {

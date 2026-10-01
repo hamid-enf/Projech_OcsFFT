@@ -5536,11 +5536,14 @@ def check_r232_scope_perf_and_acquisition():
     hires_branch = ("else if (_acquireMode == AcquireMode.HighRes)\n            {\n"
                     "                chunk = ScopeAcquisition.HighRes(chunk);\n"
                     "                rate *= 0.5;\n            }")
+    # R255-a: the prebuilt _mathChannels dictionary retired with the
+    # common-prefix law (the math channel now rides the slice law through
+    # the per-channel tick buffers) — the hot-path pin follows the new law.
     for token in ("private void OnDetectModeChanged",
                   "_avgers[ch].Process(chunk)",
                   "_transformScratch[ch]", "Environment.TickCount - _readoutTickMs >= 66",
                   "new ScopeAcquisition.DeepRing(DeepBufferCap)", "CopyTail(_statsTail)",
-                  "_mathChannels["):
+                  "MathTickAdd(ch, chunk);"):
         if token not in cs:
             problems.append("the scope hot path must carry '" + token + "'")
     if peak_branch not in cs or hires_branch not in cs:
@@ -8046,6 +8049,93 @@ def check_r253c_realdata():
     return problems
 
 
+
+def check_r255a_continuity():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["R255-a (the math continuity law, BUG-012)",
+         "MathTickEnsure();",
+         "MathTickReset();",
+         "MathTickAdd(ch, chunk);",
+         "MathEngine.EvaluateCommonPrefix(",
+         "_mathFailStreak >= 240",
+         "R255-a (the channel continuity law, BUG-013)",
+         "SyncChannelVisibility();",
+         "ScopeChart.SetLineVisible(ch, _chanVisible[ch]);",
+         'new System.Text.StringBuilder("trg=")',
+         '" mode=trg"',
+         '" mode=roll"',
+         "_censusCaptureBase = 0;",
+         "m.Mean.ToString(\"F3\"",
+         "m.Rms.ToString(\"F3\""],
+        "the continuity laws: math rides the slices and survives transients, channel toggles are live, the census covers both modes with mean/RMS")
+    for stale in ("_rawTick", "mathLive", "_mathChannels"):
+        if stale in win:
+            problems.append("the continuity laws: '%s' remains in the scope's code-behind — the legacy math pull path must be gone with the law" % stale)
+    handler = re.search(r"private void OnEnableToggled\(object sender, RoutedEventArgs e\)\s*\{(.*?)\n        \}", win, re.S)
+    if handler is None:
+        problems.append("the continuity laws: OnEnableToggled not found")
+    elif "ConfigChanged();" in handler.group(1):
+        problems.append("the continuity laws: OnEnableToggled still routes to ConfigChanged — a channel toggle must never stop a live run")
+
+    pins("src/OcsFFT.Core/Signals/MathEngine.cs",
+        ["R255-a (the math continuity law)",
+         "public static double[] EvaluateCommonPrefix"],
+        "the common-prefix law: MathEngine must carry it")
+
+    pins("src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
+        ["the math continuity law: equal-length tick channels sum sample-for-sample",
+         "the math continuity law: unequal tick channels evaluate over the common prefix",
+         "the math continuity law: a channel with no samples this tick is dropped, not fatal",
+         "the math continuity law: an empty tick returns an empty result"],
+        "the common-prefix law: the self-tests must pin it")
+
+    pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
+        ["public void SetLineVisible(int line, bool visible)",
+         "_lines[line].IsVisible = visible;"],
+        "the channel continuity law: the chart must be able to hide a line without dropping its data")
+
+    pins("src/OcsFFT.Core/BuildInfo.cs",
+        ["R255-a"],
+        "the build id must name the round")
+    return problems
+
+
+def check_manual_history_guard():
+    """R255-a: the MANUAL_TESTS history massacre. While replacing the current
+    card, a card write sliced the file at the wrong anchor and silently
+    deleted ~1700 lines of previous-card history (the R254-a commit's 1744
+    deletions). A doc this long must be guarded like code: the archive of
+    previous cards and the session log's depth are structural invariants."""
+    problems = []
+    path = os.path.join(ROOT, "docs/MANUAL_TESTS.md")
+    text = read_text(path).decode("utf-8-sig")
+    current = text.count("## Current card")
+    previous = text.count("## Previous card")
+    if current != 1:
+        problems.append("MANUAL_TESTS.md must carry EXACTLY one '## Current card' header (found %d)" % current)
+    if previous < 100:
+        problems.append("MANUAL_TESTS.md's previous-card archive is too shallow (%d headers — the history was eaten again)" % previous)
+    for sentinel in ("## Previous card — R253-c", "## Previous card — R251-r"):
+        if sentinel not in text:
+            problems.append("MANUAL_TESTS.md lost the deep-history sentinel '%s'" % sentinel)
+    log_path = os.path.join(ROOT, "docs/SESSION_LOG.md")
+    log_text = read_text(log_path).decode("utf-8-sig")
+    sessions = log_text.count("\n## Session ")
+    if sessions < 400:
+        problems.append("SESSION_LOG.md is too shallow (%d sessions — the log was eaten)" % sessions)
+    if "## Session 3.0\n" not in log_text and "\n## Session 3.0 " not in log_text:
+        problems.append("SESSION_LOG.md lost its origin sentinel '## Session 3.0'")
+    return problems
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -8065,6 +8155,8 @@ CHECKS.extend([
     ("R253a the two-channel law (2 analog inputs everywhere: catalog, UI, run config, math preset)", check_r253a_twochannel),
     ("R253c the real-data law + the FPS forensics instruments (g50/g95/g99/gN + upd/rnd)", check_r253c_realdata),
     ("R254a the control surface (clean mode switch + math clear + duty edge law + meas census)", check_r254a_controlsurface),
+    ("R255a the continuity laws (math rides the slices + live channel toggles + both-mode census)", check_r255a_continuity),
+    ("the manual-history guard (exactly one current card + the previous-card archive + the session-log depth)", check_manual_history_guard),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

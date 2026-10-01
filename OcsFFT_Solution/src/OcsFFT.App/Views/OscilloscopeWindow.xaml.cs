@@ -204,6 +204,7 @@ namespace Enf.OcsFFT.App.Views
         // PINNED at capacity and 1,020,729 samples overflow-dropped while
         // every app phase read small). Reported per second as drop=.
         private long _censusDropBase = -1;
+        private int _censusCaptureBase;   // R255-a: the trigger census's per-second capture meter
         private int _gc0Base, _gc1Base, _gc2Base;
         private long _gcBaseTickMs;
         private double _gc0Rate, _gc1Rate, _gc2Rate;
@@ -356,8 +357,26 @@ namespace Enf.OcsFFT.App.Views
         private int _lastWindowAt;                      // AUTO's watchdog clock
         private DispatcherTimer _autoTimer;
         private double[][] _transformScratch;
-        private readonly Dictionary<string, double[]> _mathChannels = new Dictionary<string, double[]>(8);
-        private double[][] _rawTick;
+        // R255-a (the math continuity law, BUG-012): the rolling math channel
+        // rides the SLICE law — every ProcessAcquiredChunk return this tick
+        // lands in a per-channel REUSED buffer (no legacy whole-chunk pulls,
+        // no per-tick dictionary churn), and the tick's append evaluates the
+        // COMMON PREFIX (MathEngine.EvaluateCommonPrefix): a channel whose
+        // ring held no complete slice this tick PAUSES the line instead of
+        // throwing, and a thrown formula is no longer killed by a transient
+        // (only a persistent 2-second failure streak disables it — ENF's
+        // "the sum appears for a moment and goes").
+        private double[][] _mathTickBuf;        // per channel, grown geometrically, reused
+        private int[] _mathTickLen;             // the filled prefix length per channel
+        private string[] _mathTickNames;        // "CH1"/"CH2", parallel to the buffers
+        private int _mathFailStreak;            // consecutive failed evaluates (240 ticks ~ 2 s disables)
+        // R255-a (the channel continuity law, BUG-013): toggling a channel is
+        // DISPLAY-ONLY while a run is live — the trace hides instantly; the
+        // acquisition, the measurements and the census keep running (the
+        // channel still streams — hiding it must not lie about the wire, and
+        // it must never STOP the run). The DEVICE channel set is fixed at Run
+        // and renegotiated at the next Run.
+        private bool[] _chanVisible;
         private double[] _statsTail = new double[4096];
         private int _readoutTickMs;   // the live readout throttle (66 ms = ~15 Hz)
         // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
@@ -548,11 +567,12 @@ namespace Enf.OcsFFT.App.Views
             _chanSkew = new double[ChannelCatalog.AnalogInputCount];
             for (int ch = 0; ch < _acqStats.Length; ch++) _acqStats[ch] = new AcquisitionStats();
             _transformScratch = new double[ChannelCatalog.AnalogInputCount][];
+            _chanVisible = new bool[ChannelCatalog.AnalogInputCount];   // R255-a: default visible — synced from the checkboxes on every run and toggle
+            for (int ch = 0; ch < _chanVisible.Length; ch++) _chanVisible[ch] = true;
             for (int ch = 0; ch < _deepBuffer.Length; ch++)
             {
                 _deepBuffer[ch] = new ScopeAcquisition.DeepRing(DeepBufferCap);
                 _avgers[ch] = new ScopeAcquisition.Averager(_avgCount);
-                _mathChannels["CH" + (ch + 1)] = null;   // prebuilt keys — no per-tick strings
                 _chanCfg[ch] = new ScopeChannel();       // R235: the front end (DC, 1X, no limit — the canon defaults)
                 _envelopes[ch] = new ScopeAcquisition.Envelope(_avgCount);
                 _tickMeas[ch] = new RunningMeasurements();   // R236: this acquisition's own numbers
@@ -1521,6 +1541,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
+            SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
+            if (_mathFormula != null) MathTickEnsure();   // R255-a: a config-restored formula is live from tick one
 
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
@@ -1610,6 +1632,8 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = error;
                 return;
             }
+            SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
+            if (_mathFormula != null) MathTickEnsure();   // R255-a: the static math path (DrawMath) needs no tick buffers, but a later switch to rolling must not stall
 
             _autoMode = ModeCombo.SelectedIndex == 2 && !single;   // R236: AUTO = trigger priority, free-run fallback
 
@@ -1814,6 +1838,8 @@ namespace Enf.OcsFFT.App.Views
             _singleShot = single;
             _stopTriggered = false;
             _captureCount = 0;
+            _censusCaptureBase = 0;   // R255-a: the trigger census re-baselines with the run
+            _censusDropBase = -1;     // R255-a: the drop meter re-baselines too (the census now runs in trigger mode)
             _lastTriggerStatus = "armed";
             _streamTimer.Stop();
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
@@ -1972,20 +1998,25 @@ namespace Enf.OcsFFT.App.Views
                 _deepWindow[ch] = window;   // stage 4.6: raw window for DeepMeasure
                 _deepWindowFullRate = true;   // R173: the triggered window is full-rate
 
-                double[] view = Transform(ch, window);
-                if (display == 0)
+                // R255-a (the channel continuity law): a channel toggled off
+                // mid-run is not DRAWN here either — it is still measured
+                // (the window is real; the census and the stats panel keep
+                // its numbers).
+                bool draw = _chanVisible == null || _chanVisible[ch];
+                double[] view = draw ? Transform(ch, window) : null;
+                if (draw && display == 0)
                 {
                     int pre = result.Triggered ? result.TriggerIndexInWindow : 0;
                     double t0 = -pre / _activeSampleRate;
                     ScopeChart.SetLineData(ch, view, _activeSampleRate, t0,
                         _profile.ScopeMaxPointsPerRender);
                 }
-                else if (display == 1)
+                else if (draw && display == 1)
                 {
                     if (ch == xch) xyX = view;
                     if (ch == ych) xyY = view;
                 }
-                else if (display == 2)
+                else if (draw && display == 2)
                 {
                     persistWindows.Add(view);
                 }
@@ -3325,19 +3356,14 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_running || _triggerMode) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            // R232: the raw-tick jagged is REUSED (no per-tick allocation)
-            if (_rawTick == null || _rawTick.Length != _sources.Length)
-            {
-                _rawTick = new double[_sources.Length][];
-            }
-            double[][] rawTick = _rawTick;   // R104: this tick's acquired volts, for the math channel
-
-            // R251c: the math channel needs this tick's FULL raw arrays
-            // (it is fed per channel, not per slice) — when a formula is
-            // live the tick keeps the legacy whole-chunk pulls (the
-            // allocation tradeoff is the math user's; every other run
-            // rides the zero-alloc slice law).
-            bool mathLive = DisplayMode == 0 && _mathFormula != null;
+            // R255-a (the math continuity law): the per-channel tick buffers
+            // start EMPTY each tick (the lengths reset; the storage is
+            // reused) — every ProcessAcquiredChunk return below accumulates
+            // into them, so the math channel is fed by the SAME slice law
+            // everyone else rides (the R251c legacy whole-chunk pulls are
+            // gone: math no longer abandons the zero-alloc law, and the
+            // render-density/envelope law stays armed with math live).
+            MathTickReset();
 
             // R251p (the fair share): the demand-aware time box for THIS
             // tick (R251g's 0.5 anti-oscillator while the backlog is
@@ -3364,17 +3390,6 @@ namespace Enf.OcsFFT.App.Views
                 _chanCfg[ch].SetSampleRate(_activeSampleRate);
                 _drainSliceLen = -1;   // R251f: the envelope gate resets per channel — only the slice branch arms it
                 bool processedAny = false;
-                if (mathLive)
-                {
-                    double[] chunk = source.Generate(_pointsPerTick);
-                    if (chunk.Length == 0) continue;
-                    _tickMeas[ch].Reset();
-                    _chanPulledTotal[ch] += chunk.Length;   // R251p: the per-channel census meter
-                    double[] acquired = ProcessAcquiredChunk(ch, chunk);
-                    rawTick[ch] = acquired;   // R104: the math channel's input
-                    processedAny = acquired.Length > 0;
-                }
-                else
                 {
                     // R251c (the zero-alloc drain law): in the regime where
                     // the pull budget reaches a slice, the tick drains in
@@ -3386,10 +3401,11 @@ namespace Enf.OcsFFT.App.Views
                     // ticks at the drain law's 3x rate, never in one
                     // giant tick) and a tail shorter than a slice stays
                     // buffered for the next tick (at most one slice, one
-                    // tick of latency). Non-buffered sources — and a live
-                    // MATH channel, which needs whole ticks (the branch
-                    // above) — take the legacy path; its arrays are
-                    // <= 32 KB by construction, Gen0, never the LOH.
+                    // tick of latency). Non-buffered sources take the
+                    // legacy path; their arrays are <= 32 KB by
+                    // construction, Gen0, never the LOH. (R255-a: a live
+                    // MATH channel no longer forces the legacy path — it
+                    // rides these slices too; see MathTickAdd.)
                     var bufferedSource = source as IBufferedSampleSource;
                     if (bufferedSource != null)
                     {
@@ -3639,37 +3655,54 @@ namespace Enf.OcsFFT.App.Views
             }
 
             // R104 (E1.3 UI): the math channel rides the rolling stream —
-            // this tick's raw chunks feed the engine; the result is drawn on
-            // line 5 at CH1's V/div. A bad formula disables itself ONCE
-            // (per Apply) instead of erroring on every tick.
-            if (DisplayMode == 0 && _mathFormula != null)
+            // this tick's accumulated slices feed the engine; the result is
+            // drawn on line 5 at CH1's V/div.
+            // R255-a (the math continuity law, BUG-012): the strict Evaluate
+            // threw the moment one channel's ring gave no slice this tick
+            // (or a different slice count than its partner), and the catch
+            // KILLED the formula — ENF's sum "appeared for a moment and
+            // went". The common-prefix entry point never throws for missing
+            // data (the line just pauses for that tick), and only a
+            // PERSISTENT failure streak (240 ticks ~ 2 s) disables a formula
+            // — a genuinely bad formula still dies, with its message; a
+            // transient never does.
+            if (DisplayMode == 0 && _mathFormula != null && _mathTickBuf != null)
             {
-                // R232: one prebuilt dictionary, reused every tick (the keys
-                // are fixed CH1..CH2 (the R253 two-channel law) — the old per-tick build was pure churn)
-                Dictionary<string, double[]> mathChannels = _mathChannels;
-                for (int ch = 0; ch < rawTick.Length; ch++)
-                {
-                    if (ch < mathChannels.Count) mathChannels["CH" + (ch + 1)] = rawTick[ch];
-                }
                 try
                 {
-                    double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels,
-                        _acquireMode == AcquireMode.PeakDetect || _acquireMode == AcquireMode.HighRes
-                            || _acquireMode == AcquireMode.Envelope
-                            ? _activeSampleRate * 0.5 : _activeSampleRate);
-                    double vdiv = VdivOf(0);
-                    var mathView = new double[mathRaw.Length];
-                    for (int i = 0; i < mathRaw.Length; i++)
+                    // R255-a (BUG-014, found in review): the reshaping modes
+                    // (peak/hi-res/envelope) halve the interval rate — the
+                    // math result holds HALF the samples of a raw tick, and
+                    // appending it at the FULL rate compressed its time axis
+                    // 2x against the channels. One rate, both uses.
+                    double mathRate = _acquireMode == AcquireMode.PeakDetect
+                        || _acquireMode == AcquireMode.HighRes
+                        || _acquireMode == AcquireMode.Envelope
+                        ? _activeSampleRate * 0.5 : _activeSampleRate;
+                    double[] mathRaw = MathEngine.EvaluateCommonPrefix(_mathFormula,
+                        _mathTickNames, _mathTickBuf, _mathTickLen, mathRate);
+                    if (mathRaw.Length > 0)
                     {
-                        mathView[i] = mathRaw[i] / vdiv;
+                        double vdiv = VdivOf(0);
+                        var mathView = new double[mathRaw.Length];
+                        for (int i = 0; i < mathRaw.Length; i++)
+                        {
+                            mathView[i] = mathRaw[i] / vdiv;
+                        }
+                        ScopeChart.AppendStream(5, mathView, mathRate);
                     }
-                    ScopeChart.AppendStream(5, mathView, _activeSampleRate);
+                    _mathFailStreak = 0;
                 }
                 catch (Exception mathEx)
                 {
-                    _mathFormula = null;
-                    ScopeChart.ClearLine(5);
-                    ConfigHint.Text = "MATH: " + mathEx.Message;
+                    if (++_mathFailStreak >= 240)
+                    {
+                        _mathFormula = null;
+                        _mathFailStreak = 0;
+                        MathTickStop();   // R255-a: the per-slice accumulation stops with the formula
+                        ScopeChart.ClearLine(5);
+                        ConfigHint.Text = "MATH: " + mathEx.Message;
+                    }
                 }
             }
 
@@ -3875,8 +3908,14 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            double[] view = Transform(ch, chunk);
-            if (DisplayMode == 0)
+            // R255-a (the channel continuity law, BUG-013): a channel the
+            // user toggled OFF mid-run is NOT DRAWN — but it is still
+            // acquired, measured and counted (the channel really streams;
+            // hiding it must not lie about the wire, and it must never stop
+            // the run). The draw branches below all sit behind the flag.
+            bool draw = _chanVisible == null || _chanVisible[ch];
+            double[] view = draw ? Transform(ch, chunk) : null;
+            if (draw && DisplayMode == 0)
             {
                 // R236: the sin(x)/x DISPLAY reconstruction (display-only
                 // by law — the measurements, cursors and the recorder
@@ -3960,18 +3999,19 @@ namespace Enf.OcsFFT.App.Views
                     ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
                 }
             }
-            else if (DisplayMode == 1)
+            else if (draw && DisplayMode == 1)
             {
                 if (ch == SelectedXyXChannel() || ch == SelectedXyYChannel())
                 {
                     AppendXyBuffer(ch, view);
                 }
             }
-            else if (DisplayMode == 2)
+            else if (draw && DisplayMode == 2)
             {
                 AppendPersistCarry(ch, view);   // all enabled channels paint the phosphor
             }
             _measurements[ch].Add(chunk);
+            if (_mathTickBuf != null) MathTickAdd(ch, chunk);   // R255-a: the math channel rides the same slices
             _deepBuffer[ch].AddRange(chunk);   // stage 4.6: DeepMeasure input (the R232 ring — O(1))
             // R236: the per-tick measurement accumulator — Reset once per
             // channel per tick (the slice law), every slice adds, the Vpp
@@ -4885,16 +4925,18 @@ namespace Enf.OcsFFT.App.Views
                 _gc2Base = GC.CollectionCount(2);
                 _gcBaseTickMs = now;
                 // R251f (the flow census): the M->N record — one line per
-                // second of a rolling run, every growth/health number on
-                // one line. The board report ("good the first second,
-                // slowing onto a ~15 FPS floor by ~7 s") is a data
+                // second of a live run (R255-a: ROLLING and TRIGGERED —
+                // trigger runs were blind before, so "trigger mode performs
+                // much better" carried no numbers), every growth/health
+                // number on one line. The board report ("good the first
+                // second, slowing onto a ~15 FPS floor by ~7 s") is a data
                 // structure filling: ser (the render series depth) names
                 // it live — if the FPS floor tracks ser climbing toward
                 // the FIFO capacity, the per-frame cost scales with the
                 // series DEPTH; if ser stays flat while the FPS floors,
                 // the renderer itself is on trial. The log file carries
                 // the whole M->N curve for every state of the sweep.
-                if (_running && !_triggerMode)
+                if (_running)
                 {
                     // R251g: the audit line — the dip's owner has a name.
                     // fmax = the worst frame gap (the see-saw's depth),
@@ -4921,27 +4963,54 @@ namespace Enf.OcsFFT.App.Views
                     // wire= names the run-cumulative dseq gaps on the ENF
                     // wire (0 = none SEEN — see StopRunDevice's finals
                     // cross-check for the ones dseq cannot see).
-                    System.Text.StringBuilder pulls =
-                        new System.Text.StringBuilder("pull=");
-                    for (int ch = 0; ch < _sources.Length; ch++)
+                    System.Text.StringBuilder pulls;
+                    if (_triggerMode)
                     {
-                        if (_sources[ch] == null) continue;
-                        if (pulls.Length > "pull=".Length) pulls.Append('/');
-                        double rate = (_chanPulledTotal[ch] - _chanPulledBase[ch]) / seconds;
-                        _chanPulledBase[ch] = _chanPulledTotal[ch];
-                        if (rate >= 1e6) pulls.Append((rate / 1e6).ToString("F2",
-                            CultureInfo.InvariantCulture)).Append('M');
-                        else if (rate >= 1e3) pulls.Append((rate / 1e3).ToString("F0",
-                            CultureInfo.InvariantCulture)).Append('k');
-                        else pulls.Append(((int)rate).ToString(
-                            CultureInfo.InvariantCulture));
+                        // R255-a: the trigger census — captures per second
+                        // (pull= reads 0 here BY DESIGN: the trigger loop
+                        // pulls its windows straight from the sources, not
+                        // through the rolling drain). The rolling-only
+                        // meters below (tick/tmax/box/lock) read their
+                        // frozen values — mode=trg says which regime the
+                        // line belongs to.
+                        int capRate = (int)Math.Round((_captureCount - _censusCaptureBase) / seconds);
+                        _censusCaptureBase = _captureCount;
+                        pulls = new System.Text.StringBuilder("trg=")
+                            .Append(capRate.ToString(CultureInfo.InvariantCulture)).Append("/s");
+                    }
+                    else
+                    {
+                        pulls = new System.Text.StringBuilder("pull=");
+                        for (int ch = 0; ch < _sources.Length; ch++)
+                        {
+                            if (_sources[ch] == null) continue;
+                            if (pulls.Length > "pull=".Length) pulls.Append('/');
+                            double rate = (_chanPulledTotal[ch] - _chanPulledBase[ch]) / seconds;
+                            _chanPulledBase[ch] = _chanPulledTotal[ch];
+                            if (rate >= 1e6) pulls.Append((rate / 1e6).ToString("F2",
+                                CultureInfo.InvariantCulture)).Append('M');
+                            else if (rate >= 1e3) pulls.Append((rate / 1e3).ToString("F0",
+                                CultureInfo.InvariantCulture)).Append('k');
+                            else pulls.Append(((int)rate).ToString(
+                                CultureInfo.InvariantCulture));
+                        }
+                        pulls.Append("S/s");
                     }
                     // R254-a (the measurement census — ENF's ask: "extend the
-                    // log to whether sampling is right"): Vpp / frequency /
-                    // duty per channel, per second, from the same running
-                    // meters the stats panel shows — the measurement front's
-                    // own numbers beside the pipeline's, so a wobble (the
-                    // duty 32%/36% jumping) is DATA, not a screenshot.
+                    // log to whether sampling is right"): Vpp / mean / RMS /
+                    // frequency / duty per channel, per second, from the same
+                    // running meters the stats panel shows — the measurement
+                    // front's own numbers beside the pipeline's, so a wobble
+                    // (the duty 32%/36% jumping) is DATA, not a screenshot.
+                    // R255-a: mean/RMS join the line — ENF's report "RMS and
+                    // mean creep down as the run ages" becomes a per-second
+                    // curve (a stationary signal's since-start mean/RMS is
+                    // mathematically frozen; if the census curve decays while
+                    // the Vpp/duty stay flat, the drift is real data, not
+                    // display noise). In TRIGGER mode these are the LAST
+                    // CAPTURE's window (the static path resets the meters per
+                    // capture — a 50 ms window holds 2.5 cycles of 50 Hz, so
+                    // duty there wobbles with the window; mode=trg names it).
                     System.Text.StringBuilder meas =
                         new System.Text.StringBuilder("meas=");
                     for (int ch = 0; ch < _sources.Length; ch++)
@@ -4951,6 +5020,8 @@ namespace Enf.OcsFFT.App.Views
                         RunningMeasurements m = _measurements[ch];
                         if (m.Count == 0) { meas.Append("-"); continue; }
                         meas.Append(m.Vpp.ToString("F2", CultureInfo.InvariantCulture)).Append("V/")
+                            .Append(m.Mean.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
+                            .Append(m.Rms.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
                             .Append(m.FrequencyHz(_activeSampleRate).ToString("F0", CultureInfo.InvariantCulture)).Append("Hz/")
                             .Append((m.Duty * 100.0).ToString("F1", CultureInfo.InvariantCulture)).Append("%");
                     }
@@ -4973,6 +5044,13 @@ namespace Enf.OcsFFT.App.Views
                         + "s cfg=" + _enabledCount.ToString(CultureInfo.InvariantCulture) + "ch/"
                         + (_activeSampleRate / 1000.0).ToString("0", CultureInfo.InvariantCulture) + "k/"
                         + (_rollingWindowSeconds * 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + "ms"
+                        // R255-a: the regime tag — a census line must never be
+                        // mistakable for the other mode's semantics (rolling
+                        // = since-run-start meters + the drain; triggered =
+                        // last-capture meters + the capture loop).
+                        + (_triggerMode
+                            ? " mode=trg" + (_singleShot ? "/single" : "")
+                            : " mode=roll")
                         + (ScopeChart.Visibility != Visibility.Visible ? " chart=off" : "")
                         + " fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
                         + " fmax=" + _fps.MaxGapMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
@@ -4997,7 +5075,7 @@ namespace Enf.OcsFFT.App.Views
                         + " rmax=" + _secReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " smax=" + _secStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
-                        + " " + pulls.ToString() + "S/s"
+                        + " " + pulls.ToString()
                         + " " + meas.ToString()
                         // R251s: the ledger's own number — the run-cumulative
                         // lockstep spread (see LockstepSpread). The drift
@@ -5882,11 +5960,14 @@ namespace Enf.OcsFFT.App.Views
             if (formula.Length == 0)
             {
                 _mathFormula = null;
+                MathTickStop();   // R255-a: the per-slice accumulation stops with the formula
                 ScopeChart.ClearLine(5);
                 ConfigHint.Text = "MATH: empty formula — math off.";
                 return;
             }
             _mathFormula = formula;
+            MathTickEnsure();   // R255-a: the tick buffers exist before the first live tick
+            _mathFailStreak = 0;   // R255-a: a fresh apply starts with a clean failure slate
             // R254-a (ENF's board round: switching the math preset CH1->CH2
             // mid-run left line 5 carrying the OLD formula's history while
             // the new appends continued at the live stream position — the
@@ -5948,6 +6029,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnMathOff(object sender, RoutedEventArgs e)
         {
             _mathFormula = null;
+            MathTickStop();   // R255-a: the per-slice accumulation stops with the formula
             ScopeChart.ClearLine(5);
             ConfigHint.Text = "MATH: off.";
         }
@@ -7207,8 +7289,94 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnEnableToggled(object sender, RoutedEventArgs e)
         {
-            ConfigChanged();
+            if (_enable == null || _chanVisible == null) return;   // ctor/config-load order guard
+            // R255-a (the channel continuity law, BUG-013): the toggle is
+            // DISPLAY-ONLY while a run is live — the trace hides/shows
+            // instantly and the run KEEPS RUNNING (the old ConfigChanged()
+            // here stopped the whole scope: "I turn a channel off and must
+            // press Run again"). The channel is still acquired, measured
+            // and counted — hiding it must not lie about the wire. The
+            // DEVICE channel set is fixed at Run and renegotiated at the
+            // next Run (a channel unchecked at Run start simply does not
+            // stream — that is TryBuildSources' existing contract).
+            SyncChannelVisibility();
+            if (_running)
+            {
+                DisplayHint.Text = "Channel toggles are live: the trace hides, the run keeps running (the device channel set is renegotiated at the next Run).";
+            }
         }
+
+        /// <summary>R255-a (the channel continuity law): the chart's line
+        /// visibility must mirror the enable checkboxes — called on every
+        /// toggle (live, mid-run) and at every run start (the checkboxes
+        /// that built the run's device set decide which lines carry data;
+        /// the lines match them).</summary>
+        private void SyncChannelVisibility()
+        {
+            if (_enable == null || _chanVisible == null) return;
+            for (int ch = 0; ch < _chanVisible.Length && ch < _enable.Length; ch++)
+            {
+                _chanVisible[ch] = _enable[ch].IsChecked == true;
+                ScopeChart.SetLineVisible(ch, _chanVisible[ch]);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // R255-a (the math continuity law, BUG-012): the per-channel tick
+        // buffers. Ensure() allocates lazily (a math-off run pays nothing),
+        // Reset() clears the lengths at the tick head, Add() copies a
+        // processed slice into reused storage (grown geometrically — steady
+        // state allocates nothing). The tick's math append then evaluates
+        // the COMMON PREFIX of whatever actually arrived (see
+        // MathEngine.EvaluateCommonPrefix).
+        // ------------------------------------------------------------------
+        private void MathTickEnsure()
+        {
+            int n = _sources.Length;
+            if (_mathTickBuf != null && _mathTickBuf.Length == n
+                && _mathTickNames != null && _mathTickNames.Length == n)
+            {
+                return;
+            }
+            _mathTickBuf = new double[n][];
+            _mathTickLen = new int[n];
+            _mathTickNames = new string[n];
+            for (int ch = 0; ch < n; ch++) _mathTickNames[ch] = "CH" + (ch + 1);
+        }
+
+        private void MathTickReset()
+        {
+            if (_mathTickLen == null) return;
+            for (int ch = 0; ch < _mathTickLen.Length; ch++) _mathTickLen[ch] = 0;
+        }
+
+        private void MathTickStop()
+        {
+            // R255-a: math off pays nothing — the per-slice copies stop with
+            // the formula (the buffers are re-ensured by the next Apply).
+            _mathTickBuf = null;
+            _mathTickLen = null;
+        }
+
+        private void MathTickAdd(int ch, double[] chunk)
+        {
+            if (chunk == null || chunk.Length == 0) return;
+            int len = _mathTickLen[ch];
+            int need = len + chunk.Length;
+            double[] buf = _mathTickBuf[ch];
+            if (buf == null || buf.Length < need)
+            {
+                int cap = buf == null ? 4096 : buf.Length;
+                while (cap < need) cap *= 2;
+                var grown = new double[cap];
+                if (len > 0) Array.Copy(buf, grown, len);
+                _mathTickBuf[ch] = grown;
+                buf = grown;
+            }
+            Array.Copy(chunk, 0, buf, len, chunk.Length);
+            _mathTickLen[ch] = need;
+        }
+
 
         private void OnAcquisitionConfigChanged(object sender, RoutedEventArgs e)
         {

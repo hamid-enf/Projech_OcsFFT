@@ -132,6 +132,64 @@ namespace Enf.OcsFFT.Core.Signals
                 rows.ToArray(), sampleRateHz, length);
         }
 
+        /// <summary>R255-a (the math continuity law): evaluate over the
+        /// COMMON PREFIX of whatever the live tick actually acquired.
+        /// The strict Evaluate demands every channel present with ONE
+        /// shared length — correct for static windows, fatal for a live
+        /// rolling tick, where a channel's ring can be empty for a tick
+        /// (its turn under the fair drain simply held no complete slice)
+        /// or hold a different slice count than its partner. The rolling
+        /// math channel used to feed those raw (null / unequal) arrays
+        /// straight into Evaluate, and the thrown ArgumentException was
+        /// caught by a handler that KILLED the formula — the user's math
+        /// trace "appeared for a moment and went" (BUG-012). This entry
+        /// point never throws for missing data: channels with no samples
+        /// this tick are DROPPED (a formula that never names them does
+        /// not miss them; a formula that does still throws its ordinary
+        /// unknown-variable error, which the caller treats as transient),
+        /// and the remaining channels are truncated to the shortest
+        /// length so the sum CH1+CH2 is always the honest same-instant
+        /// prefix. Returns an empty array when no channel has data.</summary>
+        public static double[] EvaluateCommonPrefix(string expression,
+            string[] names, double[][] buffers, int[] lengths, double sampleRateHz)
+        {
+            if (names == null) throw new ArgumentNullException("names");
+            if (buffers == null) throw new ArgumentNullException("buffers");
+            if (lengths == null) throw new ArgumentNullException("lengths");
+            if (names.Length != buffers.Length || buffers.Length != lengths.Length)
+            {
+                throw new ArgumentException("names, buffers and lengths must be parallel.");
+            }
+            int live = 0;
+            int common = int.MaxValue;
+            for (int i = 0; i < lengths.Length; i++)
+            {
+                if (names[i] == null) continue;
+                if (buffers[i] == null || lengths[i] <= 0) continue;   // absent this tick
+                live++;
+                if (lengths[i] < common) common = lengths[i];
+            }
+            if (live == 0) return new double[0];
+            var channels = new Dictionary<string, double[]>(live,
+                StringComparer.Ordinal);
+            for (int i = 0; i < lengths.Length; i++)
+            {
+                if (names[i] == null) continue;
+                if (buffers[i] == null || lengths[i] <= 0) continue;
+                if (lengths[i] == common)
+                {
+                    channels[names[i]] = buffers[i];   // the common case: zero copies
+                }
+                else
+                {
+                    var prefix = new double[common];
+                    Array.Copy(buffers[i], prefix, common);
+                    channels[names[i]] = prefix;
+                }
+            }
+            return Evaluate(expression, channels, sampleRateHz);
+        }
+
         // ------------------------------------------------------------------
         // Filters (pure array transforms — chain by calling in sequence)
         // ------------------------------------------------------------------

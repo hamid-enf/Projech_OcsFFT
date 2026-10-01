@@ -6,8 +6,12 @@
 > **BUG-010 + BUG-011 FOUND+FIXED in R254-a** (the display-mode switch left the
 > Y-T series attached — X-Y drew over stale traces and auto-ranged them into
 > 150-160 ms tick ovens; the math line kept the old formula's history on
-> preset change; static check #115). **BUG-009 OPEN** (see below). The rest of
-> the list below is OPEN.
+> preset change; static check #115). **BUG-012 + BUG-013 + BUG-014
+> FOUND+FIXED in R255-a** (the continuity round: the rolling math channel was
+> KILLED by the first transient tick and forced both channels off the slice
+> law; the channel-enable toggle STOPPED the whole run; math was time-
+> compressed 2x under the reshaping modes; static check #116).
+> **BUG-009 and BUG-015 OPEN** (see below). The rest of the list below is OPEN.
 
 Method: after the rival study (R252-a, docs/COMPETITOR_STUDY.md), systematic
 passes over the codebase, each finding verified by reading the code before it is
@@ -17,6 +21,50 @@ MED (leak / hidden failure / perf rot), LOW (hygiene with a real failure mode).
 
 Status: **batch 1 of the hunt — 7 confirmed.** The pass queue for the next
 batches is at the bottom; the hunt continues until the count is honest or 100.
+
+## Confirmed (batch 4 — 2026-10-01, the R255-a continuity round)
+
+### BUG-012 · HIGH · the rolling math channel was killed by the first transient tick — **FOUND+FIXED (R255-a)**
+ENF: «بخش mathematical که چنل‌ها رو با هم جمع می‌کنم چیزی نمایش داده نمی‌شه — یه لحظه
+چیزی میاد و می‌ره» (the CH1+CH2 sum appears for a moment and goes). Root, two halves:
+(a) the rolling tick fed this tick's raw channel arrays into the STRICT MathEngine.Evaluate —
+which throws the moment one channel's ring gave no slice this tick (its fair-drain turn held
+no complete slice) or a different slice count than its partner — and the catch handler set
+`_mathFormula = null` and cleared line 5: the formula was DEAD until re-applied. (b) While a
+formula was live, BOTH channels were forced off the zero-alloc slice law onto legacy
+whole-chunk pulls (the envelope/render-density law silently disabled — the "math causes
+disruption" half of his report). Fix: the COMMON-PREFIX law — `MathEngine.EvaluateCommonPrefix`
+(absent channels drop out, unequal channels share the shortest prefix, an empty tick appends
+nothing and kills nothing), the math channel now rides the same slices everyone else drains
+(MathTickAdd/Reset/Ensure/Stop), and a formula dies only after a 240-tick (~2 s) PERSISTENT
+failure streak. +4 Core self-tests pin the prefix law (expected console count 2726/0).
+
+### BUG-013 · HIGH · the channel-enable toggle stopped the whole run — **FOUND+FIXED (R255-a)**
+ENF: «زمانی که چنل 1 یا 2 رو خاموش می‌کنم اسکوپ استاپ می‌کنه و باید دوباره رانش کنم» —
+`OnEnableToggled → ConfigChanged() → Stop("press Run")`. His log shows the exact sequence
+(the 2ch run stops the moment he unchecks; his next Run comes up 1ch). Fix: the toggle is
+DISPLAY-ONLY mid-run — `SetLineVisible` hides the trace without touching its data; the
+channel keeps streaming, measuring and counting (hiding it must not lie about the wire), and
+the run keeps running. The device channel set is renegotiated at the next Run, unchanged.
+
+### BUG-014 · MED · the math trace was time-compressed 2x under the reshaping modes — **FOUND+FIXED (R255-a)**
+Found in review while porting math onto the slice law: in PeakDetect/HiRes/Envelope the
+channels' chunks hold HALF the samples (the interval rate halves), but line 5 was appended
+at the FULL rate — a math trace running 2x fast against its own inputs. One rate now serves
+the evaluator and the append both.
+
+### BUG-015 · OPEN (instrumented) · RMS and mean creep down as a run ages — **root not yet determined**
+ENF: «هرچقدر زمان بیشتری بگذره RMS کاهش پیدا می‌کنه، با ضریب مثلاً یک ده‌هزارم؛ میانگین
+هم به همین شکل» — while Vpp, frequency and duty stay put. The since-start accumulators are
+plain `sum/count` (mathematically frozen on a stationary signal), and his own steady
+frequency rules out zero-dilution (a zero in the feed would mint Schmitt crossings and
+explode the frequency reading). Vpp CANNOT decay by construction (a running min/max never
+forgets the extremes) — so the decay pattern is exactly what a slowly drooping SOURCE looks
+like through since-start meters. But that is a hypothesis, not a verdict: this round
+instruments it — `meas=` now carries mean and RMS per second, and the built-in discriminator
+is the mode split (rolling's meters are since-run-start; triggered's reset per fresh
+capture). If triggered's rms decays over minutes too, the source droops; if only rolling's
+does, the app. The next paste decides. NOT "fixed" — honesty over closure.
 
 ## Confirmed (batch 3 — 2026-10-01, the R254-a control-surface round)
 
