@@ -7776,10 +7776,36 @@ def check_r251p_fairshare():
         ["R251p: THE FAIR SHARE",
          "the fair share: with a five-pull box and CH1 first"],
         "the fair share: the law + the starvation counterfactual must be self-tested")
+    # note: the build id is NOT pinned to a round here — check_r251i guards
+    # its shape; pinning the value would break every later bump (learned at
+    # the R251q bump, when this check failed on R251-p's own stale pin)
+    return problems
 
-    pins("src/OcsFFT.Core/BuildInfo.cs",
-        ['public const string Id = "R251-p";'],
-        "the fair share: the build id must name the round")
+
+def check_r251q_rotatinghead():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["_drainRoundHead",
+         "the DENIED channel leads the next tick",
+         "a completed round owes no one",
+         "R251q (the rotating head)"],
+        "the rotating head: PASS 2 must resume the round where the box cut it")
+    if "while (roundProgress && !boxSpent)" not in win:
+        problems.append("the rotating head: PASS 2's loop must stop when the box is spent (the head is set at the cut)")
+
+    pins("src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
+        ["R251q: THE ROTATING HEAD",
+         "the rotating head: the cure"],
+        "the rotating head: the tail-cut vs head models must be self-tested")
+    # (the build id is intentionally not pinned — see the R251p note above)
     return problems
 
 
@@ -7795,6 +7821,7 @@ CHECKS.extend([
     ("R251n the sharpness tax (fullscreen MSAA + series AA, verified API)", check_r251n_sharpness),
     ("R251o the warm start (the startup splash over the first-surface freeze)", check_r251o_warmsplash),
     ("R251p the fair share (round-robin drain + the debt box + per-channel census)", check_r251p_fairshare),
+    ("R251q the rotating head (PASS 2 resumes where the box cut it)", check_r251q_rotatinghead),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

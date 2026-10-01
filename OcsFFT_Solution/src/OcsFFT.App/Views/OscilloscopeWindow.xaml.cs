@@ -144,6 +144,11 @@ namespace Enf.OcsFFT.App.Views
         private bool[] _drainRoundHadData;
         private int[] _drainStuckTicks;
         private int _drainRoundSliceLen;
+        // R251q (the rotating head): PASS 2's resume index into
+        // _drainRoundChannels — the channel the box DENIED leads the next
+        // tick's continuation round. Persists across ticks; reset to 0 when
+        // a round completes naturally (a completed round owes no one).
+        private int _drainRoundHead;
         private readonly long[] _chanPulledTotal = new long[ChannelCatalog.AnalogInputCount];
         private readonly long[] _chanPulledBase = new long[ChannelCatalog.AnalogInputCount];
         private double _lastTimeBoxFraction = StreamDrain.BaseTimeBoxFraction;
@@ -1586,6 +1591,7 @@ namespace Enf.OcsFFT.App.Views
                 _chanPulledBase[ch] = 0;
             }
             _lastTimeBoxFraction = StreamDrain.BaseTimeBoxFraction;
+            _drainRoundHead = 0;   // R251q: the round starts at the front with the run
             _gc0Base = GC.CollectionCount(0);   // R251c: the GC readout starts with the run
             _gc1Base = GC.CollectionCount(1);   // R251g: Gen1 pauses (5-15 ms) are a real dip source
             _gc2Base = GC.CollectionCount(2);
@@ -3594,6 +3600,7 @@ namespace Enf.OcsFFT.App.Views
                         if (_drainStuckTicks[ch] > 0)
                         {
                             _drainRoundChannels.Insert(0, ch);
+                            _drainRoundHead = 0;   // R251q: the insert shifted the indices — the head re-anchors
                         }
                         else
                         {
@@ -3668,14 +3675,30 @@ namespace Enf.OcsFFT.App.Views
                     _chanPulledTotal[fairCh] += _drainRoundSliceLen;   // R251p: the per-channel census meter
                 }
                 // PASS 2 — the continuation: box-gated, until the budget,
-                // the data, or the box ends.
+                // the data, or the box ends. R251q (the rotating head): the
+                // round RESUMES where the box cut it. The box-expiry break
+                // used to cut the rotation's TAIL every tick — always the
+                // same channels (registration order: CH1 first, CH3 last) —
+                // a small per-tick bias that COMPOUNDED: ENF's 3 x 1M round
+                // pulled 693k/625k/605k per channel, CH1 running ~88k
+                // samples/s ahead of CH3 until, 16 s in, the two traces
+                // stood ~1.4 s apart on the time axis (each series is drawn
+                // at its OWN stream position; the lockstep grid aligns them
+                // only while the drains track). The head makes the denial
+                // ROTATE — what CH1 took first this tick, CH3 takes first
+                // the next — and the bias cancels tick-to-tick; the
+                // per-channel census (pull=) watches it live.
+                int roundCount = _drainRoundChannels.Count;
+                if (_drainRoundHead >= roundCount) _drainRoundHead = 0;
                 double boxMs = _lastTimeBoxFraction * TickIntervalMs;
                 bool roundProgress = true;
-                while (roundProgress)
+                bool boxSpent = false;
+                while (roundProgress && !boxSpent)
                 {
                     roundProgress = false;
-                    for (int r = 0; r < _drainRoundChannels.Count; r++)
+                    for (int rr = 0; rr < roundCount; rr++)
                     {
+                        int r = (_drainRoundHead + rr) % roundCount;
                         int roundCh = _drainRoundChannels[r];
                         if (_drainRoundBudget[roundCh] < _drainRoundSliceLen) continue;
                         var roundSource = _sources[roundCh] as IBufferedSampleSource;
@@ -3684,12 +3707,18 @@ namespace Enf.OcsFFT.App.Views
                         if (1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
                                 / System.Diagnostics.Stopwatch.Frequency >= boxMs)
                         {
-                            roundProgress = false;   // the box is spent — the rest waits for the next tick
+                            _drainRoundHead = r;   // R251q: the DENIED channel leads the next tick
+                            boxSpent = true;       // the box is spent — the rest waits for the next tick
+                            roundProgress = false;
                             break;
                         }
                         int got = roundSource.GenerateInto(_drainSlice[roundCh],
                             _drainRoundSliceLen);
-                        if (got != _drainRoundSliceLen) break;   // paranoia — impossible under the gate
+                        if (got != _drainRoundSliceLen)
+                        {
+                            _drainRoundHead = r;   // paranoia — same courtesy
+                            break;
+                        }
                         double[] roundAcquired = ProcessAcquiredChunk(roundCh,
                             _drainSlice[roundCh]);
                         if (roundAcquired.Length > 0) _drainRoundProgress[roundCh] = true;
@@ -3698,6 +3727,7 @@ namespace Enf.OcsFFT.App.Views
                         roundProgress = true;
                     }
                 }
+                if (!boxSpent) _drainRoundHead = 0;   // R251q: a completed round owes no one
                 // The stuck counters — the parachute. A registered channel
                 // that HAD a complete slice but pulled nothing (impossible
                 // under the fair-share pass; reachable only if a paranoid

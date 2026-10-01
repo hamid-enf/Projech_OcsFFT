@@ -1610,6 +1610,89 @@ namespace Enf.OcsFFT.Core
                     "the fair share: with a five-pull box and CH1 first, the OLD sequential law starves CH2/CH3 to ZERO every tick (the board round's CH3, rendered at the far left, findable only in the capture) — the NEW law advances ALL THREE every tick (CH3 >= 1 slice/tick for 10 ticks) inside the same five-pull box");
             }
 
+            // --- R251q: THE ROTATING HEAD (ENF's R251-p board round: the
+            //     fair share equalized the HEALTHY seconds — pull=
+            //     565k/561k/561k at 3 x 500 kS/s, CH3's starvation dead —
+            //     but the over-capacity seconds still read 693k/625k/605k at
+            //     3 x 1M: PASS 2's box-expiry break cut the rotation's TAIL
+            //     every tick, always the same channels (CH1 first, CH3
+            //     last), a small per-tick bias that COMPOUNDED — ~88k
+            //     samples/s x 16 s and CH1's trace stood ~1.4 s ahead of
+            //     CH3's on the time axis (each series is drawn at its OWN
+            //     stream position; the lockstep grid aligns them only while
+            //     the drains track). The cure: the round RESUMES where the
+            //     box cut it — the denial rotates, the bias cancels
+            //     tick-to-tick.)
+            {
+                const int qN = 3;
+                const int qSlice = 4096;
+                const int qBudgetSlices = 5;   // per channel per tick
+                const int qBoxSlices = 5;      // PASS 2's continuation box: five pulls
+                const int qTicks = 10;
+                long[] tailPull = new long[qN];   // R251p as shipped: the tail-cut round
+                long[] headPull = new long[qN];   // R251q: the rotating head
+                int qHead = 0;
+                for (int t = 0; t < qTicks; t++)
+                {
+                    int[] tailBud = new int[qN];
+                    int[] headBud = new int[qN];
+                    for (int qc = 0; qc < qN; qc++)
+                    {
+                        tailBud[qc] = qBudgetSlices;
+                        headBud[qc] = qBudgetSlices;
+                        // PASS 1 — the fair share: unboxed, one per channel
+                        tailPull[qc] += qSlice; tailBud[qc]--;
+                        headPull[qc] += qSlice; headBud[qc]--;
+                    }
+                    // the tail-cut continuation: fixed order, the box cuts the tail
+                    int tailBox = qBoxSlices;
+                    bool tailProgress = true;
+                    while (tailProgress)
+                    {
+                        tailProgress = false;
+                        for (int qc = 0; qc < qN; qc++)
+                        {
+                            if (tailBud[qc] <= 0 || tailBox <= 0) continue;
+                            tailPull[qc] += qSlice; tailBud[qc]--; tailBox--;
+                            tailProgress = true;
+                        }
+                    }
+                    // the rotating-head continuation: the round resumes at the denied
+                    int headBox = qBoxSlices;
+                    bool headSpent = false;
+                    while (!headSpent)
+                    {
+                        bool headProgress = false;
+                        for (int qr = 0; qr < qN; qr++)
+                        {
+                            int qc = (qHead + qr) % qN;
+                            if (headBud[qc] <= 0) continue;
+                            if (headBox <= 0)
+                            {
+                                qHead = qc;      // the DENIED channel leads the next tick
+                                headSpent = true;
+                                break;
+                            }
+                            headPull[qc] += qSlice; headBud[qc]--; headBox--;
+                            headProgress = true;
+                        }
+                        if (!headProgress) break;
+                    }
+                    if (!headSpent) qHead = 0;   // a completed round owes no one
+                }
+                long tailSpread = Math.Max(tailPull[0], Math.Max(tailPull[1], tailPull[2]))
+                    - Math.Min(tailPull[0], Math.Min(tailPull[1], tailPull[2]));
+                SelfTest.Check(tailSpread >= 8L * qSlice,
+                    "the rotating head: the disease first — the tail-cut round COMPOUNDS (a " + (tailSpread / qSlice) + "-slice spread after " + qTicks + " ticks: CH1 systematically ahead of CH3 — ENF's 693k/625k/605k at 3 x 1M and the ~1.4 s trace gap)");
+                long headSpread = Math.Max(headPull[0], Math.Max(headPull[1], headPull[2]))
+                    - Math.Min(headPull[0], Math.Min(headPull[1], headPull[2]));
+                SelfTest.Check(headSpread <= qSlice
+                    && headPull[0] >= (long)qTicks * qSlice
+                    && headPull[1] >= (long)qTicks * qSlice
+                    && headPull[2] >= (long)qTicks * qSlice,
+                    "the rotating head: the cure — the same five-pull box, the same budgets, but the denial ROTATES: the spread stays within ONE slice for the whole run (" + (headSpread / qSlice).ToString(CultureInfo.InvariantCulture) + ") and every channel still advances every tick (the fair-share floor holds)");
+            }
+
             // --- R251e: THE RENDER-DENSITY LAW (the R251 board round's
             //     second half: even with the drain and the zero-alloc laws
             //     green, the render frames ran 30-90 ms at a wide timebase —

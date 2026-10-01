@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R251-p · 2026-10-01 · the fair share — the round-robin drain starves no channel, the debt box (0.8) pays the wall the 0.5 box bled, and the per-channel census + the finals cross-check name any loss honestly";
+        public const string Tag = "R251-q · 2026-10-01 · the rotating head — the round resumes where the box cut it; the drain's last bias (the compounding CH1-ahead trace gap ENF photographed) cancels tick-to-tick";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R251-p";
+        public const string Id = "R251-q";
     }
 }
