@@ -7352,8 +7352,59 @@ def check_zero_alloc_drain():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R251g: the audit round — the see-saw decomposed. fmax (the worst frame
+# gap) + the per-second phase maxima name the dip's owner in ONE census
+# line; the time box kills the 3x catch-up overshoot amplifier; the
+# renderer A/B switch (the official SciChart API, verified against the
+# v6.6 release notes + the Startup Performance docs) settles the
+# marginal-GPU question on the board machine (Intel HD 530, 128 MB).
+# ---------------------------------------------------------------------------
+def check_r251g_audit():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+
+    pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+         ["fmax=", "_fps.MaxGapMs", "tmax=", "rmax=", "smax=", "ovmax=",
+          "TakeOverviewEnvelopeMaxMs()", "TickIntervalMs",
+          "0.5 * TickIntervalMs", "_secTickMax", "gen1=",
+          "UpdateStatusInner", "GC.CollectionCount(1)"],
+         "OscilloscopeWindow must carry the phase profiler + the time box")
+    pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
+         ["RedrawOverviewEnvelopeInner", "public double TakeOverviewEnvelopeMaxMs()",
+          "_overviewEnvelopeMaxMs"],
+         "SimpleLineChart must time the overview envelope phase")
+    pins("src/OcsFFT.Charting/FpsMeter.cs",
+         ["public double MaxGapMs", "_maxGapMs"],
+         "FpsMeter must expose the worst inter-frame gap")
+    pins("src/OcsFFT.Charting/ChartingBoot.cs",
+         ["public static bool ApplyRendererPreference(bool softwareRender)",
+          "VisualXcceleratorEngine.IsEnabledByDefault = false",
+          "public static string DescribeRenderer()"],
+         "ChartingBoot must carry the renderer A/B switch (the official API)")
+    pins("src/OcsFFT.App/App.xaml.cs",
+         ["ApplyRendererPreference(", "DescribeRenderer()"],
+         "App must apply the renderer preference before the first surface")
+    pins("src/OcsFFT.Core/Settings.cs",
+         ['"software_render"', "public bool SoftwareRender = false;"],
+         "PerformanceSettings must persist software_render")
+    pins("src/OcsFFT.App/Dialogs/SettingsDialog.xaml.cs",
+         ["SoftwareRenderCheck"],
+         "the Settings dialog must expose the renderer switch")
+    pins("src/OcsFFT.App/Dialogs/SettingsDialog.xaml",
+         ['x:Name="SoftwareRenderCheck"'],
+         "the Settings dialog XAML must carry the renderer checkbox")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
+    ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

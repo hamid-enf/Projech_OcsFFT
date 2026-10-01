@@ -1485,6 +1485,31 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void RedrawOverviewEnvelope()
         {
+            // R251g (the census's phase maximum): the overview envelope is
+            // a PERIODIC GUEST on the UI thread (a canvas rebuild every
+            // >= 200 ms per line) — its per-second worst cost lands in the
+            // census line (ovmax), so a dip with fmax high and ovmax high
+            // names this guest in one read.
+            long phase0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            RedrawOverviewEnvelopeInner();
+            double phaseMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - phase0)
+                / System.Diagnostics.Stopwatch.Frequency;
+            if (phaseMs > _overviewEnvelopeMaxMs) _overviewEnvelopeMaxMs = phaseMs;
+        }
+
+        private double _overviewEnvelopeMaxMs;
+
+        /// <summary>R251g: the worst overview-envelope redraw in the last
+        /// second (ms) — read-and-reset by the window's census heartbeat.</summary>
+        public double TakeOverviewEnvelopeMaxMs()
+        {
+            double v = _overviewEnvelopeMaxMs;
+            _overviewEnvelopeMaxMs = 0;
+            return v;
+        }
+
+        private void RedrawOverviewEnvelopeInner()
+        {
             var canvas = OverviewCanvas;
             canvas.Children.Clear();
             _viewportRect = null;

@@ -80,6 +80,7 @@ namespace Enf.OcsFFT.App.Dialogs
             TouchCheck.IsChecked = config.Appearance.TouchMode;
 
             // ---- Performance ----
+            SoftwareRenderCheck.IsChecked = config.Performance.SoftwareRender;
             HardwareText.Text = _hardware.Describe();
             SelectPerfRadio(config.Performance.Tier);
             UpdatePerfDescription();
@@ -157,6 +158,7 @@ namespace Enf.OcsFFT.App.Dialogs
             _config.Appearance.TouchMode = TouchCheck.IsChecked == true;
 
             _config.Performance.Tier = SelectedTier();
+            _config.Performance.SoftwareRender = SoftwareRenderCheck.IsChecked == true;
 
             bool devUnlockChanged = DevUnlockCheck.IsChecked != _config.License.DevUnlockAll;
             _config.License.DevUnlockAll = DevUnlockCheck.IsChecked == true;

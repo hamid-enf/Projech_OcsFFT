@@ -3765,6 +3765,25 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.425 — 2026-10-01 — R251g: the maximum-skepticism audit — the see-saw decomposed
+
+**ENF's report: console 2682/0, and the FPS still see-saws 15-50 (biased high after every round). His order: attack from every angle, maximum doubt, "why would FPS be high one moment and low another AT ALL? It is not logical — unless the buffers have a problem or the method itself." Below 30 FPS is unacceptable on his machine.**
+
+**The audit read every UI-thread phase end-to-end:** FpsMeter (honest 1 s average — but BLIND to intra-second gaps: one 200 ms stall reads as "48 FPS"), SlideRollingCursors (cheap — plain WPF Line writes, not SciChart annotations), the 15 Hz readout + overlays (bounded, trend ring 512), the overview envelope (a canvas rebuild every ≥200 ms/line, ≤ ~2 points/pixel — bounded), the status refresh (1 Hz), the per-tick axis push (a VisibleRange write + one rect move — small), the render FIFO (law-capped R251f). No single phase is 20 ms. **The answer is structural: everything shares ONE UI thread** — and three amplifiers sat on top of it:
+
+1. **THE OVERSHOOT AMPLIFIER:** the drain budget = 3× arrival (CatchUpTicks). After every render stall, one tick pulled TRIPLE — a long tick delays the next tick, the backlog grows, the next tick pulls triple again: a self-sustaining oscillation on a saturated thread. THE see-saw generator. **Fix: the time box** — the tick's pull phase is capped at half the interval; no tick can ever hog the thread; a backlog repays over ticks and `buf` shows it live.
+2. **THE CADENCE:** the tick fired every 8 ms (125 Hz) on the Maximum tier — double the per-second fixed cost (dispatcher entries, drain loops, axis pushes, rect updates) and double the tick/render collisions, for a 60 Hz display. **Fix: the demand law** — the tick never fires faster than 16 ms; the drain budget derives from the actual interval.
+3. **THE GPU:** the board log carried SciChart's own warning (Intel HD 530, 128 MB VRAM — "please upgrade, I'm feeling constrained"). GPU frame times can see-saw on their own (driver texture management in 128 MB). **Fix: the A/B switch** — Settings → Performance → "Software renderer", the official SciChart API (`VisualXcceleratorEngine.IsEnabledByDefault = false`, verified against the v6.6 release notes and the Startup Performance docs), applied at startup before the first surface; the startup log names the active mode.
+
+**The instruments (one run names the dip's owner):** FpsMeter grew `MaxGapMs` (the worst inter-frame gap per second — the see-saw's DEPTH, hidden by the average); the census line grew `fmax` + the phase maxima `tmax/rmax/smax/ovmax` (the per-second worst of the drain tick / the 15 Hz readout / the status refresh / the overview envelope — the chart exposes TakeOverviewEnvelopeMaxMs) + `gen1` (Gen1 pauses, 5-15 ms each, a real dip source the old readout never showed). The verdict table: fmax high + tmax high → the tick; + smax → the status; + ovmax → the overview; + gen1 > 0 → GC; all maxima small + fmax high → the renderer itself, and the software-render A/B decides GPU vs software.
+
+**Console unchanged (2682/0 — the round is window/chart-side; the battery's census states already cover the drain shape). Static 99/99** (the new R251g check pins the phase profiler, the time box, the demand law, the renderer switch across all seven files), **struct 285.** Config: `performance.software_render` (default false) — persisted, dialog-exposed, takes effect at startup.
+
+**Next session should**
+1. ENF — card **R251-g**: the two 30 s runs (GPU + software renderer) and their census lines — every theory now has a number; the two blocks end the investigation.
+2. On a verdict: the 3-channel epoch closes, or the named phase gets its dedicated round (the renderer settings / the GPU).
+
+
 ## Session 3.424 — 2026-10-01 — R251f: the flow census — the ~15 FPS floor after seconds, root-caused as a filling structure
 
 **ENF's R251-e report: console 2678/0, the app runs — but "everything is good within the first second; after ~7 s it slows onto a boundary, minimum 15 FPS; switching display mode (X-Y, hysteresis…) instantly raises FPS." His orders: investigate the data flow from ARRIVAL to DISPLAY to EVICTION, M→N over 5+ seconds, across 1/2/3/4 channels in every combination ("16 states"), add 10 kS/s and 50 kS/s to the ladder, and find why a strong CPU/RAM/SSD machine degrades at all.** (The sandbox workspace had been reset to the base commit overnight — recovered by fetch + reset --hard FETCH_HEAD; nothing was lost, everything was pushed.)

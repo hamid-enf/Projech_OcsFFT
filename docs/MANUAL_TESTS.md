@@ -13,7 +13,26 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-f (the flow census — the full M→N investigation you ordered; ~30-40 minutes)
+## Current card — R251-g (the maximum-skepticism audit — the see-saw decomposed; two runs, ~20 minutes)
+
+You asked the right question: **why would FPS oscillate AT ALL when everything is bounded?** The audit read every UI-thread phase end-to-end with fresh eyes and the answer is structural: **everything shares ONE thread.** The drain tick, the chart append, the axis push, the overview, the readouts, the status refresh, the rendering itself — and three amplifiers sat on top: (1) the drain budget pulled up to 3× after every stall — a long tick delays the next tick, the backlog grows, the next tick pulls triple again (a self-sustaining oscillation — THE see-saw generator); (2) the tick fired at 8 ms (125 Hz) for a 60 Hz display — double the fixed cost and double the tick/render collisions for nothing; (3) the GPU: SciChart itself warned your Intel HD 530 (128 MB VRAM) is marginal — GPU frame times can see-saw on their own.
+
+**This build:** the tick never fires faster than 16 ms (the demand law); the drain's pull phase is time-boxed at half the interval (no tick can ever hog the thread — a backlog repays gradually, `buf` shows it); and the census line now names the dip's owner every second: `fmax` (the worst frame gap — the see-saw's DEPTH, which the FPS average hides), `tmax/rmax/smax/ovmax` (the worst cost of each phase: drain tick / 15 Hz readout / status / overview), and `gen1` (the mid-generation GC pauses). Plus the **renderer A/B switch**: Settings → Performance → "Software renderer" (restart) — the official SciChart switch; the startup log line `SciChart renderer —` names the active mode.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2682   Failed: 0` (unchanged — this round is window/chart-side) |
+| 2 | Run the app → Tools → Run self-test… | `Failed: 0` |
+| 3 | **The naming run:** your WORST state (3 channels, 200 kS/s, the same s/div), 30 s — then Stop → open the log (Tools → Open log folder) → copy the `census` lines | **fps steadier already** (the demand law + the time box). The census lines are the verdict — see row 5 |
+| 4 | **The A/B run:** Settings → Performance → tick "Software renderer" → OK → restart → the SAME state 30 s → the census lines again | if the dips VANISH with the software renderer → the frame time lives in the GPU/driver (the HD 530 verdict); if UNCHANGED → the renderer is exonerated and tmax names the phase |
+| 5 | The verdict table (one read) | fmax high + tmax high → the tick; + smax → the status; + ovmax → the overview; + gen1 > 0 → GC pauses; **all maxima small + fmax high → the renderer itself (row 4 decides GPU vs software)** |
+| 6 | Your mode-switch test mid-run | the fps holds (the cap + the box bound what a restart used to reset) |
+
+Send: the census lines from BOTH runs (rows 3 and 4). Those two blocks of ~30 lines each end the investigation — every path is now instrumented, every theory has a number.
+
+
+## Previous card — R251-f (the flow census) — the instruments shipped; the board still see-saws 15-50 → R251-g decomposes it
 
 Your report drew a precise signature: **good the first second, slowing onto a ~15 FPS floor by ~7 s, and a display-mode switch instantly restoring FPS.** That is a data structure FILLING — the cost grows with accumulated stream state until the structure is full, then it stands on the boundary (your word). Two structural finds came out of the reading, both fixed in this build:
 

@@ -154,6 +154,17 @@
                             </StackPanel>
                         </GroupBox>
 
+                        <GroupBox Header="CHART RENDERER" Margin="0,10,0,0">
+                            <StackPanel>
+                                <CheckBox x:Name="SoftwareRenderCheck" VerticalAlignment="Center" Margin="0,0,0,6"
+                                          Content="Software renderer (GPU / VisualXccelerator off) — takes effect after restart"
+                                          ToolTip="The A/B switch for a marginal GPU: SciChart's HighQuality software renderer draws the charts on the CPU with consistent frame times. The startup log line 'SciChart renderer —' names the active mode." />
+                                <TextBlock TextWrapping="Wrap" FontSize="11.5"
+                                           Foreground="{DynamicResource Brush.TextDim}"
+                                           Text="Use this to A/B the GPU renderer: if the FPS dips vanish with the software renderer, the frame time lives in the GPU/driver — not in the data path (the per-second census lines in the log decide it). The change takes effect at the next start." />
+                            </StackPanel>
+                        </GroupBox>
+
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

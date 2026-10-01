@@ -276,6 +276,16 @@ namespace Enf.OcsFFT.Core
         /// </summary>
         public PerformanceTier Tier = PerformanceTier.Auto;
 
+        /// <summary>R251g: render the charts with the SOFTWARE renderer
+        /// (SciChart's HighQuality) instead of the GPU/VisualXccelerator
+        /// engine — the one-run A/B for a marginal GPU (the board
+        /// machine's iGPU has 128 MB of VRAM; SciChart itself warns it is
+        /// constrained). The census's fmax instrument decides: if the FPS
+        /// dips vanish with the software renderer, the frame time lives in
+        /// the GPU/driver, not in the data path. Takes effect at STARTUP
+        /// (the engine initializes before the first chart surface).</summary>
+        public bool SoftwareRender = false;
+
         public PerformanceSettings Clone()
         {
             return (PerformanceSettings)MemberwiseClone();
@@ -285,7 +295,8 @@ namespace Enf.OcsFFT.Core
         {
             return new Dictionary<string, object>
             {
-                { "tier", Tier.ConfigValue() }
+                { "tier", Tier.ConfigValue() },
+                { "software_render", SoftwareRender }
             };
         }
 
@@ -295,6 +306,7 @@ namespace Enf.OcsFFT.Core
             var dict = raw as IDictionary<string, object>;
             if (dict == null) return p;
             p.Tier = PerformanceTierExtensions.Coerce(Dicts.Get(dict, "tier"), PerformanceTier.Auto);
+            p.SoftwareRender = Dicts.AsBool(dict, "software_render", false);
             return p;
         }
     }

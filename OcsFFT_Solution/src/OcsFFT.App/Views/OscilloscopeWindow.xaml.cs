@@ -157,9 +157,16 @@ namespace Enf.OcsFFT.App.Views
         // a non-zero Gen2 rate during a stutter is the LOH theory proven
         // on the spot).
         private long _runStartTickMs;   // R251f: the flow census t=0
-        private int _gc0Base, _gc2Base;
+        private int _gc0Base, _gc1Base, _gc2Base;
         private long _gcBaseTickMs;
-        private double _gc0Rate, _gc2Rate;
+        private double _gc0Rate, _gc1Rate, _gc2Rate;
+        // R251g (the phase profiler): the per-second WORST cost of every
+        // named UI-thread phase. The FPS average hides the dips (one 200 ms
+        // stall reads as "48 FPS"); the census line prints these maxima
+        // beside fmax (the worst frame gap) — one run, and the dip's owner
+        // has a name: tmax = the drain tick, rmax = the 15 Hz readout,
+        // smax = the status refresh, ovmax = the overview envelope.
+        private double _secTickMax, _secReadMax, _secStatMax;
         private int _enabledCount;
         private double _activeSampleRate;
 
@@ -514,7 +521,8 @@ namespace Enf.OcsFFT.App.Views
 
             _streamTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
-                Interval = TimeSpan.FromMilliseconds(Math.Max(4.0, _profile.FrameIntervalMs))
+                // R251g: the demand law — see TickIntervalMs
+                Interval = TimeSpan.FromMilliseconds(TickIntervalMs)
             };
             _streamTimer.Tick += OnStreamTick;
 
@@ -1486,7 +1494,7 @@ namespace Enf.OcsFFT.App.Views
             // see-sawed. The law now lives in Core (StreamDrain) with its
             // own self-test: rate * interval * CatchUpTicks, clamped.
             _pointsPerTick = StreamDrain.PointsPerTick(SelectedSampleRate(),
-                Math.Max(4.0, _profile.FrameIntervalMs));
+                TickIntervalMs);   // R251g: the demand law — the budget derives from the ACTUAL interval
             ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity, RenderFifoCapacity());   // R66 scrollback (mirror) + R251f: the render series rides the law cap
             PrepareDisplayForRun();
             if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);
@@ -1505,10 +1513,15 @@ namespace Enf.OcsFFT.App.Views
             _displayStrideRate = -1;
             _runStartTickMs = Environment.TickCount;   // R251f: the flow census t=0
             _gc0Base = GC.CollectionCount(0);   // R251c: the GC readout starts with the run
+            _gc1Base = GC.CollectionCount(1);   // R251g: Gen1 pauses (5-15 ms) are a real dip source
             _gc2Base = GC.CollectionCount(2);
             _gcBaseTickMs = Environment.TickCount;
             _gc0Rate = 0;
+            _gc1Rate = 0;
             _gc2Rate = 0;
+            _secTickMax = 0;   // R251g: the phase maxima start with the run
+            _secReadMax = 0;
+            _secStatMax = 0;
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
             _running = true;
@@ -3366,8 +3379,21 @@ namespace Enf.OcsFFT.App.Views
                         double[] slice = _drainSlice[ch];
                         _tickMeas[ch].Reset();
                         int remaining = _pointsPerTick;
+                        // R251g (the time box — the anti-oscillator): the
+                        // 3x catch-up budget could dump TRIPLE work into one
+                        // tick after every render stall — the overshoot
+                        // amplifier behind the FPS see-saw (a long tick
+                        // delays the next tick, the backlog grows, the next
+                        // tick pulls 3x again: a self-sustaining oscillation
+                        // on a saturated UI thread). The box caps the tick's
+                        // PULL phase at half the interval; a backlog repays
+                        // over ticks at the box's pace, and buf shows it
+                        // live. No single tick can ever hog the UI thread.
                         while (remaining >= sliceLen
-                               && bufferedSource.BufferedCount >= sliceLen)
+                               && bufferedSource.BufferedCount >= sliceLen
+                               && 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
+                                    / System.Diagnostics.Stopwatch.Frequency
+                                    < 0.5 * TickIntervalMs)
                         {
                             // R251c fix: only a CERTAIN full slice is pulled.
                             // The first draft probed with a full-slice ask and
@@ -3468,8 +3494,12 @@ namespace Enf.OcsFFT.App.Views
             // — they call UpdateCursorReadout directly)
             if (Environment.TickCount - _readoutTickMs >= 66)
             {
+                long read0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 UpdateCursorReadout();   // stage 4.4: values track the live stream
                 UpdateAnalysisOverlays();   // R236: stats/trend/RefA/zoom ride the same throttle
+                double readMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - read0)
+                    / System.Diagnostics.Stopwatch.Frequency;
+                if (readMs > _secReadMax) _secReadMax = readMs;
                 _readoutTickMs = Environment.TickCount;
             }
 
@@ -3479,6 +3509,20 @@ namespace Enf.OcsFFT.App.Views
             double ms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
                 / System.Diagnostics.Stopwatch.Frequency;
             _tickMs = _tickMs < 0 ? ms : 0.9 * _tickMs + 0.1 * ms;
+            if (ms > _secTickMax) _secTickMax = ms;   // R251g: the census's tmax
+        }
+
+        /// <summary>R251g (the UI-thread demand law): the stream tick's
+        /// ACTUAL interval — never faster than 16 ms (a 60 Hz display).
+        /// Ticking at 8 ms doubled the per-second fixed cost (dispatcher
+        /// entries, drain loops, axis pushes, overview-rect updates) and
+        /// doubled the tick/render collisions on the ONE UI thread, for
+        /// zero visible gain — the chart paints at most once per frame.
+        /// The drain budget (StartRolling) and the tick's time box both
+        /// derive from THIS number.</summary>
+        private double TickIntervalMs
+        {
+            get { return Math.Max(16.0, _profile.FrameIntervalMs); }
         }
 
         /// <summary>R251e: the display stride for the render-density law —
@@ -4579,8 +4623,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 double seconds = elapsed / 1000.0;
                 _gc0Rate = (GC.CollectionCount(0) - _gc0Base) / seconds;
+                _gc1Rate = (GC.CollectionCount(1) - _gc1Base) / seconds;
                 _gc2Rate = (GC.CollectionCount(2) - _gc2Base) / seconds;
                 _gc0Base = GC.CollectionCount(0);
+                _gc1Base = GC.CollectionCount(1);
                 _gc2Base = GC.CollectionCount(2);
                 _gcBaseTickMs = now;
                 // R251f (the flow census): the M->N record — one line per
@@ -4595,24 +4641,52 @@ namespace Enf.OcsFFT.App.Views
                 // the whole M->N curve for every state of the sweep.
                 if (_running && !_triggerMode)
                 {
+                    // R251g: the audit line — the dip's owner has a name.
+                    // fmax = the worst frame gap (the see-saw's depth),
+                    // tmax/rmax/smax/ovmax = the per-second worst cost of
+                    // each UI-thread phase (drain tick / 15 Hz readout /
+                    // status refresh / overview envelope), gen1 = the
+                    // mid-generation GC pauses. Healthy: fmax near the
+                    // frame period, all maxima small, gen1 0.
                     Log.Info("census t="
                         + ((now - _runStartTickMs) / 1000.0).ToString("0", CultureInfo.InvariantCulture)
                         + "s fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
-                        + " tick=" + _tickMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " fmax=" + _fps.MaxGapMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                        + " tick=" + _tickMs.ToString("F1", CultureInfo.InvariantCulture)
+                        + "ms tmax=" + _secTickMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " rmax=" + _secReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " smax=" + _secStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " pull=" + FormatRate(_fps.PointsPerSecond / Math.Max(1, _enabledCount)) + "S/s/ch"
                         + " buf=" + FormatRate(LiveBacklog())
                         + " ser=" + FormatRate(ScopeChart.MaxStreamPoints()) + "/ch"
                         + " vis=" + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch"
                         + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
+                        + "/s gen1=" + _gc1Rate.ToString("0", CultureInfo.InvariantCulture)
                         + "/s gen2=" + _gc2Rate.ToString("0", CultureInfo.InvariantCulture) + "/s");
+                    _secTickMax = 0;   // the next second's maxima start clean
+                    _secReadMax = 0;
+                    _secStatMax = 0;
                 }
             }
             return "gen0 " + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
+                + "/s · gen1 " + _gc1Rate.ToString("0", CultureInfo.InvariantCulture)
                 + "/s · gen2 " + _gc2Rate.ToString("0", CultureInfo.InvariantCulture)
                 + "/s";
         }
 
         private void UpdateStatus()
+        {
+            // R251g: the status refresh is a periodic UI-thread guest — its
+            // per-second worst cost lands in the census (smax)
+            long stat0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            UpdateStatusInner();
+            double statMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - stat0)
+                / System.Diagnostics.Stopwatch.Frequency;
+            if (statMs > _secStatMax) _secStatMax = statMs;
+        }
+
+        private void UpdateStatusInner()
         {
             string tier = _profile.Tier.Label();
             if (_running && _triggerMode)
@@ -4640,7 +4714,7 @@ namespace Enf.OcsFFT.App.Views
                         ? _fps.Fps.ToString("F0", CultureInfo.InvariantCulture) + " FPS"
                           + (!_triggerMode && _tickMs >= 0
                               ? " (tick " + _tickMs.ToString("F1", CultureInfo.InvariantCulture)
-                                + " ms / budget " + _profile.FrameIntervalMs.ToString("0",
+                                + " ms / budget " + TickIntervalMs.ToString("0",
                                     CultureInfo.InvariantCulture) + " ms)"
                               : "")
                           + "  |  GC " + UpdateGcRates()

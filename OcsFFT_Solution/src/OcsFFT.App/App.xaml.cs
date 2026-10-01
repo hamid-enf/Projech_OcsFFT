@@ -112,6 +112,22 @@ namespace Enf.OcsFFT.App
                     + ") — charts run with the trial watermark.");
             }
 
+            // R251g: the renderer A/B switch (config: Performance tab /
+            // software_render) — applied BEFORE the first chart surface
+            // exists. The board machine's iGPU (128 MB VRAM) is marginal
+            // (SciChart itself warns); if the census shows flat phase
+            // maxima while fps still dips, the frame time lives in the
+            // GPU/driver — and this switch is the one-run A/B that
+            // settles it.
+            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyRendererPreference(
+                    Config.Performance.SoftwareRender))
+            {
+                Log.Warn("SciChart software-render preference could not be applied ("
+                    + Enf.OcsFFT.Charting.ChartingBoot.LastRendererError + ").");
+            }
+            Log.Info("SciChart renderer — "
+                + Enf.OcsFFT.Charting.ChartingBoot.DescribeRenderer() + ".");
+
             try
             {
                 var window = new MainWindow();
