@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R251-r · 2026-10-01 · the honest refusal — the sender ceiling (2.0M stream samples/s) refuses 3 x 1 MS/s before the board is ever opened; the rotating head held the traces aligned through every deficit second";
+        public const string Tag = "R251-s · 2026-10-01 · the lockstep ledger — the drain mirrors the board’s own grid law: no trace may lead the least-drained channel by more than one standing slice, so the deficit seconds can never compound into drift; the census prints lock= every second";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R251-r";
+        public const string Id = "R251-s";
     }
 }

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -7837,8 +7837,45 @@ def check_r251r_senderceiling():
         "the sender ceiling: the boundary table must be self-tested")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ['public const string Id = "R251-r";'],
+        ['public const string Id = "R251-'],
         "the sender ceiling: the build id must name the round")
+    # (pin loosened to the R251- prefix at the R251-s bump — pinning the
+    # exact value broke on every later bump; see the R251p note above)
+    return problems
+
+
+def check_r251s_lockstepledger():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["R251s (the lockstep ledger)",
+         "_drainRoundLockstep",
+         "private long LockstepMinPulled()",
+         "private long LockstepSpread()",
+         "&& _chanPulledTotal[fairCh] - LockstepMinPulled()",
+         "&& _chanPulledTotal[roundCh] - LockstepMinPulled()",
+         'int fairIdx = (_drainRoundHead + fr) % roundCount;',
+         'if (!boxSpent) _drainRoundHead = (_drainRoundHead + 1) % roundCount;',
+         '+ " lock=" + FormatRate(LockstepSpread()) + "S"'],
+        "the lockstep ledger: both passes must gate on the least-drained lockstep channel, rotate from the head, and print lock=")
+    if "if (!boxSpent) _drainRoundHead = 0;" in win:
+        problems.append("the lockstep ledger: the head's STATIC reset-to-CH1 must be gone (it re-created the CH1-first order every data-scarce tick)")
+    if "int fairCh = _drainRoundChannels[r];" in win:
+        problems.append("the lockstep ledger: PASS 1's static registration order must be gone (the last static order in the drain)")
+
+    pins("src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
+        ["R251s: THE LOCKSTEP LEDGER",
+         "the lockstep ledger: the disease first",
+         "the lockstep ledger: the cure"],
+        "the lockstep ledger: the compounding deficit vs the capped ledger must be self-tested")
+    # (the build id is NOT pinned here — check_r251i guards its shape)
     return problems
 
 
@@ -7856,6 +7893,7 @@ CHECKS.extend([
     ("R251p the fair share (round-robin drain + the debt box + per-channel census)", check_r251p_fairshare),
     ("R251q the rotating head (PASS 2 resumes where the box cut it)", check_r251q_rotatinghead),
     ("R251r the honest refusal (the sender ceiling: 2.0M stream samples/s)", check_r251r_senderceiling),
+    ("R251s the lockstep ledger (no trace may lead the least-drained channel)", check_r251s_lockstepledger),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

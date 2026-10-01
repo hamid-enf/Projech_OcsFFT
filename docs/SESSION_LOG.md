@@ -1,4 +1,4 @@
-# ENF OcsFFT — Session Log (continuity file)
+﻿# ENF OcsFFT — Session Log (continuity file)
 
 > **خلاصه (فارسی):** این فایل دفترچه‌ی انتقال بین سشن‌هاست. هر سشن یک ورودی می‌گیرد: چه کرد، چه تصمیمی گرفت، چه چیزی ناقص ماند و سشن بعدی باید از کجا شروع کند. **قبل از شروع هر سشن این فایل و `ROADMAP.md` را بخوانید.**
 
@@ -3764,6 +3764,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 1. ENF: the only two Cube changes left — PLL2 **M5/N72/P10/R2** and FMC kernel source **→ PLL2R** — then re-run the same SDRAM test: clean read-back at SDCLK 90 closes the round and **P0 opens**.
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
+
+## Session 3.437 — 2026-10-01 — R251r on the board: the triple confirmation + the residue named — R251s: the lockstep ledger ships
+
+**ENF's R251-r round (5 runs, 18:31-18:44) — a triple confirmation.** ① Console **2718/0**. ② The honest refusal works: 3 x 1M refused before the board opened. ③ The 117 s 3 x 500k run: produced = sent = 58,718,406 with phase-2 fps 43-56 (t≥98: 53-85, drop=0 stretches) — the machine does the target regime when the environment is quiet. The nails: even 3 x 100k stalled 490-968 ms (the stall is RATE-INDEPENDENT — environmental, final); both GPU-load runs first bled (drop 760-900k/s at t=6-19) then rescued to fps 83 → power management "more or less convicted". The run's costs: the pump overflowed **20.0M (≈34% of the run)** + 10 wire gaps + 26k unaccounted — all in the stall seconds; and the residue: **CH1 ≥ CH2 ≥ CH3 in almost every deficit second** (0-4.7%, worst 476k/464k/456k at t=112; perfectly equal 606k/606k/606k in the healthiest seconds — the bias tracks the stall degree).
+
+**The diagnosis (the drift's last accomplice):** the rotating head made the ORDER fair, but two static orders survived — PASS 1 always started at registration order (CH1 first), and a completed round reset the head to 0 — so in data-scarce ticks CH1 systematically ate first; worse, a channel whose ring held no complete slice for a tick pulled NOTHING while its neighbors spent the tick's budget: the miss was never repaid (the budget is per-tick, not cumulative), the deficits COMPOUNDED. The board samples all channels on ONE grid; the UI drain didn't.
+
+**R251s (the lockstep ledger):** the drain now mirrors the board's own law. `_drainRoundLockstep[]` marks every channel riding a lockstep source (pump stages + device taps — synthetics exempt); before EVERY slice decision both passes compare against `LockstepMinPulled()` (the least-drained lockstep channel's cumulative pull, computed live) — **a channel more than one standing slice (4096) ahead WAITS**; the ring holds its data and the 3x catch-up budget (CatchUpTicks = 3.0) repays the laggard the moment its producer returns, so the deficit is capped at two slices (8192 samples ≈ 16 µs at 500k) FOREVER, never compounding. PASS 1 now starts at the rotating head too, and a completed round ADVANCES the head (+1, never the static reset) — no static order exists anywhere in the drain. The census prints the law's own number every second: **`lock=`** (`LockstepSpread()` — the run-cumulative max-min over the lockstep meters; healthy: 0-8.2k, never growing). +2 self-tests (the disease: no ledger → a 40-slice / 163,840-sample / ~0.33 s spread in 30 modelled ticks, pull 120/120/80 — ENF's compounding; the cure: capped at 2 slices for the whole run, pull 82/82/80 — the starving channel keeps every slice it was owed, simulated in Python before writing) → console expected **2720/0**. Static **111/111** (check_r251s_lockstepledger: both gates pinned, both static orders pinned GONE, lock= pinned; and the R251r id pin loosened to the `R251-` prefix — it pinned `Id = "R251-r"` verbatim and WOULD have broken this bump, the R251q lesson re-learned in time). Struct 286. Build id R251-s.
+
+**Next session should**
+1. ENF — card **R251-s** rows 2-4: the 2-minute 3 x 500k headline run — traces overlaid the whole way, `lock=` between 0 and 8.2k EVERY second (a growing lock= is a bug report), long-term `pull=` within 1% (per-second dips of 3-5% in stall seconds are the ring doing its job, not a failure).
+2. The driver fix (IGCC → Power → Maximum Performance + Display Power Saving OFF → restart) stays recommended for the drop=/fps front — but this round's law must hold WITHOUT it; the two fronts are now independent.
+3. Watch list: the pump's 20.0M overflow class (expected to die with the stall fix — the staging rings were full of the leaders' yielded slices by design this round, watch lock= + drop= together); the splash visual check (one word, still outstanding).
 
 ## Session 3.436 — 2026-10-01 — R251q on the board: alignment PERFECT + the 71 s run's healthy half IS the target — R251r: the honest refusal ships
 

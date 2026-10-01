@@ -1,4 +1,4 @@
-# ENF OcsFFT — Manual Test Protocol
+﻿# ENF OcsFFT — Manual Test Protocol
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -13,32 +13,28 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-r (the honest refusal + THE experiment, explained properly; ~15 minutes)
+## Current card — R251-s (the lockstep ledger — the traces cannot walk apart anymore; ~15 minutes)
 
-**First — your question "is this the best we can have?" Your own 71-second run ANSWERED it: NO. Look at what happened at t=28:** the stalls simply STOPPED — and from there to t=71 the run read **fps 44-52** (spikes 69-70), **drop=0 every second**, and the wall **drained from 914k all the way down to 108k**. Forty-three seconds of PERFECT 3 x 500 kS/s — the target behavior, on your machine, unaided. The first ~27 seconds were the old enemy (the recurring 350-740 ms draws) pinning the wall and bleeding ~3% over the whole run. So the capability is PROVEN; what's missing is making phase-2 constant. That is a DRIVER question, not an app question — and the experiment below decides it. (The rotating head, by the way, passed completely: `pull=` stayed equal in EVERY second of both runs, even the worst deficit seconds — the trace-gap bug is dead.)
+**First, what your 117-second run taught us (the good news first):** from t=12 to t=117 the machine did EXACTLY what we built it for — fps 43-56 (even 53-85 in the last 20 s), the board delivered **produced = sent = 58,718,406** with zero protocol loss, and 3 x 1M was refused before the board opened (the honest refusal works). The WebGL experiment also "more or less convicted" power management: with the GPU loaded, the first phase still bled (drop 760-900k/s at t=6-19) but then the run RESCUED itself to fps 83. The machine you have IS the machine we targeted.
 
-**What this build ships — the honest refusal:** 3 x 1 MS/s is now refused BEFORE the board is opened (your run today: the board itself dropped 6,910,845 at the source — its sender tops out ~2.4M samples/s; 3 x 1M is 3M). The refusal message names the limit and the rungs that ship losslessly (3 x 500k, 2 x 1M). No more sessions that bleed for 40 seconds to tell us what we already know.
+**The remaining disease — and it is small but real:** in the deficit seconds the census still read a systematic **CH1 ≥ CH2 ≥ CH3** pull bias (worst seconds: 476k/464k/456k — up to 4.7%). Why: when a channel's ring holds no complete slice for one tick (a gapped arrival), that tick's budget is spent on its NEIGHBORS — and the miss is never repaid. Each deficit second leaves a little debt; the debts COMPOUND; after a long run the traces stand visibly apart on the time axis (you photographed this yourself in the 3 x 1M round). The rotating head made the ORDER fair; it could not stop the COMPOUNDING.
 
-**THE EXPERIMENT — step by step (this is the "WebGL browser" thing, explained):**
+**What this build ships — the lockstep ledger:** your board samples all three channels on ONE time grid — grid position N is the SAME instant on CH1, CH2 and CH3. The drain now enforces exactly that law: **no channel may hold more than one slice (4096 samples) of lead over the least-drained channel.** A channel that gets ahead WAITS (its data sits in the ring — the ring is the buffer, the 3x catch-up budget repays it the moment the laggard's producer returns). The deficit can no longer compound: it is capped at two slices (8192 samples ≈ 16 µs at 500 kS/s) FOREVER, whatever the stall pattern does. And the census prints the law's own number every second: **`lock=`** — the current spread. Healthy: 0 to 8.2k, never growing.
 
-The idea: your graphics card (HD 530) downclocks when it thinks it is idle, and waking it up costs 300-700 ms — THAT is the stall. If we keep it busy, it stays at full speed and the stalls should vanish. Your own 1M runs already showed this by accident (heavy load = zero big stalls = 44-62 fps). Now we do it deliberately:
-
-1. Open Chrome or Edge. Go to any heavy WebGL demo — for example **webglsamples.org** (click "Aquarium" or "Particles"), or search "WebGL demo fullscreen". A YouTube 4K video or any GPU stress tool works too.
-2. Leave it playing in the background — switch back to the scope (the browser keeps loading the GPU behind your window).
-3. Run **3ch / 500 kS/s / 50 ms for 20 seconds**. Write down the fps and whether the picture freezes.
-4. Close the browser tab. Run the same 20 seconds again.
-5. Compare the two.
+**Important — what this law does NOT fix (honesty):** the environmental stalls themselves (the 350-970 ms draws) are still yours until the driver fix lands (Intel Graphics Command Center → Power → Maximum Performance + Display Power Saving OFF → restart — from the last card, still recommended, still not required for THIS round). In a hard stall second the total drain may dip and `drop=` may appear — but the three traces must stay ON TOP OF EACH OTHER while it happens. That is the law being tested: alignment does not depend on the machine having a good second.
 
 | # | Action | Expected |
 |---|--------|----------|
 | 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
-| 1 | `tests\run-tests.bat` | `Passed: 2718   Failed: 0` (2717 + the sender-ceiling boundary table; a different number → report only the number) |
-| 2 | Try **3ch / 1 MS/s** → Run | **REFUSED before anything opens** — the message names the 2.0 MS/s sender ceiling and suggests 2 channels or a lower rung. This refusal is the feature; a run that starts would be a bug report |
-| 3 | The 5-step experiment above | **WITH the GPU load: fps jumps toward 40-60 and the long freezes collapse** → power management CONVICTED. No change → report it; DWM is the next and last road |
-| 4 | If convicted: **Intel Graphics Command Center** (or Intel Graphics Software) → **Power** → set both "On Battery" and "On Plugged In" to **Maximum Performance**, and DISABLE **Display Power Saving** → restart the PC | the setting persists |
-| 5 | Re-run **3ch / 500 kS/s / 50 ms, 60 s** | **THE headline run of the whole saga:** phase-2 behavior for the WHOLE minute — fps 44-52, drop=0, the wall never pinning, the three traces overlaid. That is the machine you already have |
+| 1 | `tests\run-tests.bat` | `Passed: 2720   Failed: 0` (2718 + the lockstep-ledger disease/cure pair; a different number → report only the number) |
+| 2 | **THE headline run: 3ch / 500 kS/s / 50 ms, 2 minutes** (the same regime as your 117 s run) | The three traces stay overlaid for the WHOLE run — zoom out once at the end and LOOK: no trace walking away, no trace at the far left |
+| 3 | While it runs, read the census (Tools → Copy performance census) | **`lock=` between 0 and 8.2k EVERY second — a growing lock= is a bug report.** In the healthy seconds `pull=` reads three near-equal numbers; in a stall second they may differ — that is the ring doing its job, NOT a failure |
+| 4 | After the run, sum the `pull=` column (or read the finals) | **Long-term: the three channels within 1% of each other** — per-second dips of 3-5% are fine and expected; only the TOTAL is the verdict |
+| 5 | (Optional, only if you did the driver fix) same 2-minute run | same law holds — and if the stalls are gone, `drop=0` and fps 44+ the whole way |
 
-**Acceptance for this round:** row 3's verdict either way, and — if convicted — row 5's 60-second clean run. (Still waiting on that one word: does the splash show through the startup freeze?)
+**Acceptance for this round:** rows 2-4 — two minutes, traces overlaid, `lock=` never growing, long-term `pull=` within 1%. (And still, whenever you have one word to spare: does the splash show through the startup freeze?)
+
+## Previous card — R251-r (the honest refusal + the WebGL experiment) — the verdict: **a triple confirmation** — console 2718/0; 3 x 1M REFUSED before the board opened (the guard works); the 117 s run produced = sent = 58.7M with phase-2 fps 43-56 (53-85 late), and even 3 x 100k stalled 490-968 ms (the stall is rate-independent, environmental — the final nail); WebGL load "more or less" convicted power management (first phase bled, then fps 83) → but the pump overflowed 20.0M (~34% of the run) and the deficit seconds still biased CH1 ≥ CH2 ≥ CH3 (worst 476k/464k/456k) → R251-s: the lockstep ledger
 
 ## Previous card — R251-q (the rotating head) — the verdict: **PASSED COMPLETELY — pull= stayed equal in EVERY second of both runs (even 272k/269k/269k in the worst deficit seconds), the ~1.4 s trace gap is dead; and the 71 s run's second half (t=28-71) was the target itself: fps 44-52, drop=0, the wall draining 914k → 108k** → the only remaining obstacle is the stall pattern, and R251-r's experiment decides it
 

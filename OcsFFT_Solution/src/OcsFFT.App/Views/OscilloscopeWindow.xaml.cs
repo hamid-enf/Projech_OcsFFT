@@ -136,6 +136,16 @@ namespace Enf.OcsFFT.App.Views
         private bool[] _drainRoundHadData;
         private int[] _drainStuckTicks;
         private int _drainRoundSliceLen;
+        // R251s (the lockstep ledger): per-tick flags — which registered
+        // channel rides a LOCKSTEP source (the ENF board's pump stages and
+        // device taps: one grid position = one instant of EVERY channel).
+        // For those channels the drain enforces the board's own law: no
+        // channel's trace may lead the least-drained lockstep channel by
+        // more than one slice — the drift ENF photographed (traces walking
+        // apart second by second until they left the screen, ~2%/s of
+        // compounding pull bias in the deficit seconds) is structurally
+        // impossible when the UI mirrors the grid it is drawing.
+        private bool[] _drainRoundLockstep;
         // R251q (the rotating head): PASS 2's resume index into
         // _drainRoundChannels — the channel the box DENIED leads the next
         // tick's continuation round. Persists across ticks; reset to 0 when
@@ -3522,6 +3532,7 @@ namespace Enf.OcsFFT.App.Views
                 _drainRoundProgress = new bool[_sources.Length];
                 _drainRoundHadData = new bool[_sources.Length];
                 _drainStuckTicks = new int[_sources.Length];
+                _drainRoundLockstep = new bool[_sources.Length];
             }
 
             for (int ch = 0; ch < _sources.Length; ch++)
@@ -3603,6 +3614,14 @@ namespace Enf.OcsFFT.App.Views
                         // by position is impossible by construction, at any
                         // rate, under any load.
                         _drainRoundSliceLen = sliceLen;
+                        // R251s: the lockstep flag — the ENF board's stages
+                        // and taps ride ONE grid (one position = one instant
+                        // of every channel); their drains must mirror that
+                        // law (see LockstepMinPulled). Synthetic sources are
+                        // independent and exempt.
+                        _drainRoundLockstep[ch] =
+                            bufferedSource is PumpedSampleSource
+                            || bufferedSource is DeviceStreamSource;
                         // R251p: registration — the had-data flag feeds the
                         // stuck counter (a channel whose ring held a
                         // complete slice MUST advance this tick; the
@@ -3670,11 +3689,28 @@ namespace Enf.OcsFFT.App.Views
             // rendering).
             if (_drainRoundChannels.Count > 0)
             {
-                // PASS 1 — the fair share: unboxed, one slice per channel.
-                for (int r = 0; r < _drainRoundChannels.Count; r++)
+                // PASS 1 — the fair share: one slice per channel. R251s: the
+                // pass STARTS AT THE ROTATING HEAD too (R251q rotated only
+                // PASS 2 — PASS 1's static CH1-first order survived, and in
+                // the data-scarce deficit seconds it fed ENF's drift: the
+                // census showed a systematic 0-4% CH1>=CH2>=CH3 pull bias,
+                // compounding to over a second of trace separation in a
+                // 117 s run). No static order exists anywhere in the drain.
+                // The LOCKSTEP LEDGER (R251s) gates both passes: a lockstep
+                // channel more than one slice ahead of the least-drained
+                // lockstep channel waits — the UI mirrors the board's own
+                // grid law, so the traces CANNOT walk apart, whatever the
+                // stall pattern does to the pull order.
+                int roundCount = _drainRoundChannels.Count;
+                if (_drainRoundHead >= roundCount) _drainRoundHead = 0;
+                for (int fr = 0; fr < roundCount; fr++)
                 {
-                    int fairCh = _drainRoundChannels[r];
+                    int fairIdx = (_drainRoundHead + fr) % roundCount;
+                    int fairCh = _drainRoundChannels[fairIdx];
                     if (_drainRoundBudget[fairCh] < _drainRoundSliceLen) continue;
+                    if (_drainRoundLockstep[fairCh]
+                        && _chanPulledTotal[fairCh] - LockstepMinPulled()
+                            > _drainRoundSliceLen) continue;   // R251s: the ledger — too far ahead, let the others catch up
                     var fairSource = _sources[fairCh] as IBufferedSampleSource;
                     if (fairSource == null
                         || fairSource.BufferedCount < _drainRoundSliceLen) continue;
@@ -3703,9 +3739,11 @@ namespace Enf.OcsFFT.App.Views
                 // only while the drains track). The head makes the denial
                 // ROTATE — what CH1 took first this tick, CH3 takes first
                 // the next — and the bias cancels tick-to-tick; the
-                // per-channel census (pull=) watches it live.
-                int roundCount = _drainRoundChannels.Count;
-                if (_drainRoundHead >= roundCount) _drainRoundHead = 0;
+                // per-channel census (pull=) watches it live. R251s: the
+                // ledger rides here too, and a completed round ADVANCES the
+                // head (the old reset-to-CH1 re-created a static order in
+                // every data-scarce tick — the last static order in the
+                // drain, and the drift's accomplice).
                 double boxMs = _lastTimeBoxFraction * TickIntervalMs;
                 bool roundProgress = true;
                 bool boxSpent = false;
@@ -3717,6 +3755,9 @@ namespace Enf.OcsFFT.App.Views
                         int r = (_drainRoundHead + rr) % roundCount;
                         int roundCh = _drainRoundChannels[r];
                         if (_drainRoundBudget[roundCh] < _drainRoundSliceLen) continue;
+                        if (_drainRoundLockstep[roundCh]
+                            && _chanPulledTotal[roundCh] - LockstepMinPulled()
+                                > _drainRoundSliceLen) continue;   // R251s: the ledger
                         var roundSource = _sources[roundCh] as IBufferedSampleSource;
                         if (roundSource == null
                             || roundSource.BufferedCount < _drainRoundSliceLen) continue;
@@ -3743,7 +3784,11 @@ namespace Enf.OcsFFT.App.Views
                         roundProgress = true;
                     }
                 }
-                if (!boxSpent) _drainRoundHead = 0;   // R251q: a completed round owes no one
+                // R251s: the head never returns to a STATIC start — a
+                // completed round advances by one (the denial pin above
+                // overrides when the box cut someone). Every tick begins at
+                // a different channel; no positional advantage can exist.
+                if (!boxSpent) _drainRoundHead = (_drainRoundHead + 1) % roundCount;
                 // The stuck counters — the parachute. A registered channel
                 // that HAD a complete slice but pulled nothing (impossible
                 // under the fair-share pass; reachable only if a paranoid
@@ -3851,6 +3896,46 @@ namespace Enf.OcsFFT.App.Views
                 / System.Diagnostics.Stopwatch.Frequency;
             _tickMs = _tickMs < 0 ? ms : 0.9 * _tickMs + 0.1 * ms;
             if (ms > _secTickMax) _secTickMax = ms;   // R251g: the census's tmax
+        }
+
+        /// <summary>R251s (the lockstep ledger): the least-drained LOCKSTEP
+        /// channel's cumulative pull — the floor the ledger gate compares
+        /// against. Called once per slice decision over the registered
+        /// lockstep channels only (typically 3): a few compares, no
+        /// allocation. The board's own law, mirrored: one grid position is
+        /// one instant of EVERY channel, so no trace may lead the slowest
+        /// by more than the one slice the deficit tick already owes
+        /// it.</summary>
+        private long LockstepMinPulled()
+        {
+            long min = long.MaxValue;
+            for (int r = 0; r < _drainRoundChannels.Count; r++)
+            {
+                int ch = _drainRoundChannels[r];
+                if (!_drainRoundLockstep[ch]) continue;
+                if (_chanPulledTotal[ch] < min) min = _chanPulledTotal[ch];
+            }
+            return min == long.MaxValue ? 0 : min;
+        }
+
+        /// <summary>R251s: the run-cumulative spread across the lockstep
+        /// channels (max minus min of the census meters) — the drift's own
+        /// number, printed as lock= every second. Healthy: 0 or one slice
+        /// (the deficit tick's owed pull); the pre-ledger code accumulated
+        /// to ~1.4 s of trace separation in a 16 s round. Non-lockstep
+        /// sources are exempt (a synthetic channel owns its own
+        /// timeline).</summary>
+        private long LockstepSpread()
+        {
+            long min = long.MaxValue, max = long.MinValue;
+            for (int r = 0; r < _drainRoundChannels.Count; r++)
+            {
+                int ch = _drainRoundChannels[r];
+                if (!_drainRoundLockstep[ch]) continue;
+                if (_chanPulledTotal[ch] < min) min = _chanPulledTotal[ch];
+                if (_chanPulledTotal[ch] > max) max = _chanPulledTotal[ch];
+            }
+            return min == long.MaxValue ? 0 : max - min;
         }
 
         /// <summary>R251g (the UI-thread demand law): the stream tick's
@@ -5059,6 +5144,11 @@ namespace Enf.OcsFFT.App.Views
                         + " smax=" + _secStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " " + pulls.ToString() + "S/s"
+                        // R251s: the ledger's own number — the run-cumulative
+                        // lockstep spread (see LockstepSpread). The drift
+                        // ENF photographed IS this number growing; the law
+                        // keeps it at 0 or one slice forever.
+                        + " lock=" + FormatRate(LockstepSpread()) + "S"
                         + " box=" + _lastTimeBoxFraction.ToString("F1", CultureInfo.InvariantCulture)
                         + " buf=" + FormatRate(LiveBacklog())
                         + " drop=" + FormatRate(dropRate) + "S/s"

@@ -1693,6 +1693,71 @@ namespace Enf.OcsFFT.Core
                     "the rotating head: the cure — the same five-pull box, the same budgets, but the denial ROTATES: the spread stays within ONE slice for the whole run (" + (headSpread / qSlice).ToString(CultureInfo.InvariantCulture) + ") and every channel still advances every tick (the fair-share floor holds)");
             }
 
+            // --- R251s: THE LOCKSTEP LEDGER (ENF's R251-r board round: the
+            //     rotating head killed the tail-cut bias, but the census
+            //     still read CH1>=CH2>=CH3 in almost every deficit second
+            //     of the 117 s run — worst 476k/464k/456k — because a
+            //     channel whose producer missed a tick pulls NOTHING that
+            //     tick while its neighbors drain on: the miss is never
+            //     repaid (the budget spends elsewhere), the deficit
+            //     COMPOUNDS, and the traces walk apart on the shared time
+            //     grid until they stand seconds apart. ENF photographed
+            //     exactly that. The cure mirrors the board's own law — one
+            //     grid position is one instant of EVERY channel — so no
+            //     lockstep channel may hold more than one standing slice
+            //     of lead over the least-drained one: the leaders WAIT
+            //     until the laggard's producer returns (the ring holds the
+            //     data; the 3x catch-up budget repays it). The deficit is
+            //     capped at two slices FOREVER, whatever the stall pattern
+            //     does; the starving channel never loses a slice.)
+            {
+                const int sN = 3;
+                const int sSlice = 4096;
+                const int sBudgetSlices = 4;   // per channel per tick (the 3x catch-up law)
+                const int sTicks = 30;         // CH3's producer dies every third tick
+                long[] oldPull = new long[sN];   // R251q as shipped: no ledger
+                long[] newPull = new long[sN];   // R251s: the lockstep ledger
+                long newMaxSpread = 0;
+                for (int t = 0; t < sTicks; t++)
+                {
+                    bool ch3Data = t % 3 != 0;   // the deficit second: CH3's ring holds no full slice
+                    // OLD — everyone with data drains the full budget; CH3's miss is spent elsewhere
+                    for (int c = 0; c < sN; c++)
+                    {
+                        if (c == 2 && !ch3Data) continue;
+                        oldPull[c] += sBudgetSlices;
+                    }
+                    // NEW — one slice per rotation, gated by the LIVE ledger
+                    // (the least-drained lockstep total, recomputed before
+                    // every decision, exactly like LockstepMinPulled)
+                    int[] bud = new int[sN];
+                    for (int c = 0; c < sN; c++) bud[c] = sBudgetSlices;
+                    bool progress = true;
+                    while (progress)
+                    {
+                        progress = false;
+                        for (int c = 0; c < sN; c++)
+                        {
+                            if (bud[c] <= 0) continue;
+                            if (c == 2 && !ch3Data) continue;
+                            long min = Math.Min(newPull[0], Math.Min(newPull[1], newPull[2]));
+                            if (newPull[c] - min > 1) continue;   // the ledger: too far ahead — wait
+                            newPull[c]++; bud[c]--; progress = true;
+                        }
+                    }
+                    long spread = Math.Max(newPull[0], Math.Max(newPull[1], newPull[2]))
+                        - Math.Min(newPull[0], Math.Min(newPull[1], newPull[2]));
+                    if (spread > newMaxSpread) newMaxSpread = spread;
+                }
+                long oldSpread = Math.Max(oldPull[0], Math.Max(oldPull[1], oldPull[2]))
+                    - Math.Min(oldPull[0], Math.Min(oldPull[1], oldPull[2]));
+                SelfTest.Check(oldSpread >= 10L,
+                    "the lockstep ledger: the disease first — without the ledger every deficit tick spends the laggard's budget elsewhere and the miss is NEVER repaid (a " + oldSpread.ToString(CultureInfo.InvariantCulture) + "-slice spread, " + ((long)oldSpread * sSlice).ToString(CultureInfo.InvariantCulture) + " samples = ~0.33 s of trace separation after " + sTicks + " ticks — ENF's 117 s run compounded it to seconds)");
+                SelfTest.Check(newMaxSpread <= 2L
+                    && newPull[2] == oldPull[2],
+                    "the lockstep ledger: the cure — the same stalls, the same budgets, but the leaders may hold at most ONE standing slice over the least-drained channel: the deficit caps at " + newMaxSpread.ToString(CultureInfo.InvariantCulture) + " slices for the whole run (never compounds) and the starving channel keeps every slice it was owed (" + newPull[2].ToString(CultureInfo.InvariantCulture) + " slices — the fair-share floor holds)");
+            }
+
             // --- R251e: THE RENDER-DENSITY LAW (the R251 board round's
             //     second half: even with the drain and the zero-alloc laws
             //     green, the render frames ran 30-90 ms at a wide timebase —
