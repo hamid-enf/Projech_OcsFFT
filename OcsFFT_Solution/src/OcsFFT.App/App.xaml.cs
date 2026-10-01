@@ -128,6 +128,12 @@ namespace Enf.OcsFFT.App
             }
             Log.Info("SciChart renderer — "
                 + Enf.OcsFFT.Charting.ChartingBoot.DescribeRenderer() + ".");
+            // R251n (the sharpness tax): the anti-aliasing switches — set
+            // BEFORE the engine tuning (the fullscreen shutoff rides the
+            // same restart) and before any chart is constructed (the
+            // series switch is applied at chart construction).
+            Enf.OcsFFT.Charting.ChartingBoot.FullscreenAa = Config.Performance.RenderFullscreenAa;
+            Enf.OcsFFT.Charting.ChartingBoot.SeriesAa = Config.Performance.RenderSeriesAa;
             // R251k (the engine A/B): the backend choice rides the same
             // startup — the R251-j census proved the stall is the chart
             // draw (dmax up to 506 ms); the D3D9-vs-D3D11 A/B on the HD
@@ -148,6 +154,15 @@ namespace Enf.OcsFFT.App
             // just consumed, read back.
             Log.Info("SciChart engine force-wait for GPU — "
                 + (Config.Performance.RenderForceGpuWait ? "on" : "off") + ".");
+            // R251n: the anti-aliasing verdict line — the engine's actual
+            // fullscreen mode (the public static probe, read back honestly)
+            // beside the series switch. The R251-m census showed the frame
+            // budget is GPU-side (chart visible 19-37 fps at dmax 8-12 ms,
+            // hidden 49-63) — MSAA on an HD 530 is the prime suspect.
+            Log.Info("SciChart anti-aliasing — fullscreen "
+                + Enf.OcsFFT.Charting.ChartingBoot.DescribeEngineAntiAliasing()
+                + " · series smoothing "
+                + (Config.Performance.RenderSeriesAa ? "on" : "off") + ".");
             // R251l: the chart frame cap (per-machine; 0 = unlimited)
             Enf.OcsFFT.Charting.ChartingBoot.FrameCap = Config.Performance.RenderMaxFps;
             Log.Info("SciChart chart frame cap — "

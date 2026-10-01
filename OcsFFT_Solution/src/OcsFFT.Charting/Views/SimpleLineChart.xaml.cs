@@ -113,6 +113,19 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 Chart.MaxFrameRate = ChartingBoot.FrameCap;
             }
+            // R251n (the sharpness tax): the per-series line smoothing off
+            // switch — the public series property, verified in the repo's
+            // own SciChart DLL. Applied once at construction to EVERY line
+            // (the channels, the reference, math and the mask envelope ride
+            // the same law); false = the DSO look, crisp thin traces. The
+            // default (true) path touches nothing.
+            if (!ChartingBoot.SeriesAa)
+            {
+                for (int i = 0; i < _lines.Length; i++)
+                {
+                    _lines[i].AntiAliasing = false;
+                }
+            }
         }
 
         // ------------------------------------------------------------------

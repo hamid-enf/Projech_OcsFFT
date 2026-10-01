@@ -7644,6 +7644,59 @@ def check_r251m_pump():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R251n: the sharpness tax. The R251-m census closed the data-integrity
+# front (the wall: drop=0 through every stall, including full pull=0
+# seconds and a 15-second stall cluster) — the one open front is the
+# STEADY-STATE fps with the chart visible: 19-37 fps at dmax only 8-12
+# ms while hidden reads 49-63 on the same run. The frame budget is
+# GPU-side, and the prime suspect is anti-aliasing: fullscreen MSAA
+# multiplies the fragment load of every frame on the HD 530. The
+# verified levers (metadata walk on the repo's own SciChart DLLs, all
+# PUBLIC): the render-settings object's fullscreen-AA property
+# (enum None/MSAA2x/MSAA4x/MSAA8x, set at engine restart), the engine's
+# public static AA probe (the honest readback), and the per-series
+# AntiAliasing property on the series base type.
+# ---------------------------------------------------------------------------
+def check_r251n_sharpness():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+
+    pins("src/OcsFFT.Charting/ChartingBoot.cs",
+         ["public static bool FullscreenAa = true;",
+          "public static bool SeriesAa = true;",
+          "FullScreenAntiAliasingMode.None",
+          "public static string DescribeEngineAntiAliasing()",
+          "VisualXcceleratorEngine.AntiAliasingMode",
+          "explicitBackend || !FullscreenAa"],
+         "ChartingBoot must carry the AA switches + the honest readback (the verified API)")
+    pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
+         ["ChartingBoot.SeriesAa",
+          "_lines[i].AntiAliasing = false;"],
+         "SimpleLineChart must apply the series AA switch at construction")
+    pins("src/OcsFFT.Core/Settings.cs",
+         ['"render_fullscreen_aa"', '"render_series_aa"',
+          "public bool RenderFullscreenAa = true;", "public bool RenderSeriesAa = true;"],
+         "PerformanceSettings must persist the AA switches")
+    pins("src/OcsFFT.App/App.xaml.cs",
+         ["ChartingBoot.FullscreenAa = Config.Performance.RenderFullscreenAa",
+          "ChartingBoot.SeriesAa = Config.Performance.RenderSeriesAa",
+          "SciChart anti-aliasing — fullscreen"],
+         "App must set the switches before the engine tuning + log the verdict line")
+    pins("src/OcsFFT.App/Dialogs/SettingsDialog.xaml",
+         ['x:Name="FullscreenAaCheck"', 'x:Name="SeriesAaCheck"', "Fullscreen anti-aliasing (MSAA)"],
+         "the dialog must expose the AA switches")
+    pins("src/OcsFFT.App/Dialogs/SettingsDialog.xaml.cs",
+         ["FullscreenAaCheck.IsChecked", "SeriesAaCheck.IsChecked"],
+         "the dialog code-behind must load/save the AA switches")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -7653,6 +7706,7 @@ CHECKS.extend([
     ("R251k the engine A/B (D3D9/D3D11/force-wait, verified API)", check_r251k_engine),
     ("R251l the frame cap (MaxFrameRate, verified API)", check_r251l_framecap),
     ("R251m the stall wall (the stream pump + staging rings)", check_r251m_pump),
+    ("R251n the sharpness tax (fullscreen MSAA + series AA, verified API)", check_r251n_sharpness),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

@@ -315,6 +315,26 @@ namespace Enf.OcsFFT.Core
         /// setting; 0 (unlimited) stays the default.</summary>
         public double RenderMaxFps = 0;
 
+        /// <summary>R251n (the sharpness tax): the engine-level FULLSCREEN
+        /// anti-aliasing (MSAA) — the GPU multi-samples every pixel of the
+        /// whole render target. On a discrete GPU this is nearly free; on
+        /// the board machine's HD 530 (128 MB VRAM) it multiplies the
+        /// fragment/bandwidth load of EVERY frame the chart draws. The
+        /// R251-m census proved the steady-state cost is real: chart
+        /// visible = fps 19-37 with dmax only 8-12 ms (the frame budget
+        /// is spent in the GPU/composition, not in our code); chart
+        /// hidden = fps 49-63 on the SAME run. false = the engine
+        /// restarts at startup with fullscreen AA OFF (the DSO look —
+        /// crisp thin traces, exactly what a real scope paints). Default
+        /// true = SciChart's own default, untouched.</summary>
+        public bool RenderFullscreenAa = true;
+
+        /// <summary>R251n: the per-SERIES anti-aliasing (line smoothing on
+        /// the renderable series). Same trade as the fullscreen switch at
+        /// the series level; both can be A/B'd independently so the census
+        /// can name which tax the iGPU actually pays. Default true.</summary>
+        public bool RenderSeriesAa = true;
+
         public PerformanceSettings Clone()
         {
             return (PerformanceSettings)MemberwiseClone();
@@ -328,7 +348,9 @@ namespace Enf.OcsFFT.Core
                 { "software_render", SoftwareRender },
                 { "render_directx", RenderDirectX ?? "auto" },
                 { "render_force_gpu_wait", RenderForceGpuWait },
-                { "render_max_fps", RenderMaxFps }
+                { "render_max_fps", RenderMaxFps },
+                { "render_fullscreen_aa", RenderFullscreenAa },
+                { "render_series_aa", RenderSeriesAa }
             };
         }
 
@@ -349,6 +371,8 @@ namespace Enf.OcsFFT.Core
             else if (cap < 25) p.RenderMaxFps = 20;
             else if (cap < 45) p.RenderMaxFps = 30;
             else p.RenderMaxFps = 60;
+            p.RenderFullscreenAa = Dicts.AsBool(dict, "render_fullscreen_aa", true);
+            p.RenderSeriesAa = Dicts.AsBool(dict, "render_series_aa", true);
             return p;
         }
     }

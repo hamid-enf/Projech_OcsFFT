@@ -43,6 +43,29 @@ namespace Enf.OcsFFT.Charting
         /// the stall opportunities and the per-second GPU load.</summary>
         public static double FrameCap;
 
+        /// <summary>R251n (the sharpness tax): the engine-level fullscreen
+        /// anti-aliasing switch. Set by the App at startup BEFORE
+        /// ApplyEngineTuning — when false, the engine restarts with
+        /// fullscreen MSAA OFF (the render settings object's public
+        /// fullscreen-AA property, verified against the repo's own
+        /// SciChart DLL by a metadata walk: get/set public, the enum is
+        /// None/MSAA2x/MSAA4x/MSAA8x). The engine's own current mode is
+        /// readable back via its public static probe, so the startup log
+        /// can name what actually engaged (DescribeEngineAntiAliasing).
+        /// Default true = SciChart's own default, untouched (no restart
+        /// happens for it — the "auto" config path stays byte-identical
+        /// to the R251-m behavior).</summary>
+        public static bool FullscreenAa = true;
+
+        /// <summary>R251n: the per-series anti-aliasing switch (line
+        /// smoothing on every line series; the property is public on the
+        /// series base type — verified in the repo's own SciChart DLL).
+        /// Set by the App at startup before any chart is constructed;
+        /// SimpleLineChart reads it once at construction and, when false,
+        /// turns the smoothing off on every line (the DSO look: crisp
+        /// thin traces). Default true = untouched.</summary>
+        public static bool SeriesAa = true;
+
         /// <summary>
         /// Apply the SciChart runtime licence. Call once at application
         /// startup, before the first SciChartSurface is created.
@@ -120,15 +143,31 @@ namespace Enf.OcsFFT.Charting
                 {
                     SciChart.Charting.VisualXcceleratorEngine.EnableForceWaitForGPU = true;
                 }
-                if (directXMode == "d3d9" || directXMode == "d3d11")
+                // R251n (the sharpness tax): the engine restart now serves
+                // TWO masters — an explicit backend choice OR a fullscreen-MSAA
+                // shutoff (the R251-m census proved the frame budget is GPU-side:
+                // chart visible = 19-37 fps with dmax only 8-12 ms, hidden =
+                // 49-63 on the same run). The restart is the only way to change
+                // the fullscreen AA mode, so "auto" + FullscreenAa=false
+                // restarts with AutoDetect + AA None — everything else about
+                // the engine's own detection stays untouched.
+                bool explicitBackend = directXMode == "d3d9" || directXMode == "d3d11";
+                if (explicitBackend || !FullscreenAa)
                 {
                     var mode = directXMode == "d3d9"
                         ? SciChart.Drawing.VisualXcceleratorRasterizer.DirectXMode.DirectX9c
-                        : SciChart.Drawing.VisualXcceleratorRasterizer.DirectXMode.DirectX11;
+                        : directXMode == "d3d11"
+                            ? SciChart.Drawing.VisualXcceleratorRasterizer.DirectXMode.DirectX11
+                            : SciChart.Drawing.VisualXcceleratorRasterizer.DirectXMode.AutoDetect;
                     var settings = new SciChart.Drawing.VisualXcceleratorRasterizer.VxRenderSettings
                     {
                         DirectXMode = mode
                     };
+                    if (!FullscreenAa)
+                    {
+                        settings.FullScreenAntiAliasingMode =
+                            SciChart.Drawing.VisualXcceleratorRasterizer.FullScreenAntiAliasingMode.None;
+                    }
                     SciChart.Charting.VisualXcceleratorEngine.RestartEngine(settings);
                 }
                 return true;
@@ -137,6 +176,26 @@ namespace Enf.OcsFFT.Charting
             {
                 LastEngineError = ex.Message;
                 return false;
+            }
+        }
+
+        /// <summary>R251n: the engine's ACTUAL fullscreen anti-aliasing
+        /// mode, for the startup log — the public static probe read back
+        /// honestly (None/MSAA2x/MSAA4x/MSAA8x), so a verdict line can
+        /// always name its own state (the R251-l A/B pastes could not
+        /// prove which arm ran; that class of doubt dies here).</summary>
+        public static string DescribeEngineAntiAliasing()
+        {
+            try
+            {
+                var mode = SciChart.Charting.VisualXcceleratorEngine.AntiAliasingMode;
+                if (mode == SciChart.Drawing.VisualXcceleratorRasterizer.FullScreenAntiAliasingMode.None)
+                    return "off";
+                return mode.ToString();   // MSAA2x / MSAA4x / MSAA8x
+            }
+            catch (Exception)
+            {
+                return "unreported";
             }
         }
 

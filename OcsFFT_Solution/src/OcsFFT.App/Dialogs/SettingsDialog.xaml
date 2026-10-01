@@ -177,6 +177,13 @@
                                     <ComboBoxItem Content="30 FPS" />
                                     <ComboBoxItem Content="20 FPS" />
                                 </ComboBox>
+                                <TextBlock Text="Anti-aliasing:" Margin="0,8,0,2" />
+                                <CheckBox x:Name="FullscreenAaCheck" VerticalAlignment="Center" Margin="0,2,0,2"
+                                          Content="Fullscreen anti-aliasing (MSAA)"
+                                          ToolTip="R251n (the sharpness tax): the GPU multi-samples every pixel of the whole render target. On the HD 530 this multiplies the fragment load of every frame. Off = the DSO look, crisp thin traces. Takes effect after restart; the startup log line 'SciChart anti-aliasing —' names the engine's actual mode." />
+                                <CheckBox x:Name="SeriesAaCheck" VerticalAlignment="Center" Margin="0,2,0,6"
+                                          Content="Series anti-aliasing (line smoothing)"
+                                          ToolTip="R251n: the per-series line smoothing. Off = crisp, slightly jagged traces — exactly what a real DSO paints. Takes effect after restart." />
                                 <TextBlock TextWrapping="Wrap" FontSize="11.5"
                                            Foreground="{DynamicResource Brush.TextDim}"
                                            Text="The R251-j verdict: with the chart visible the draw itself ran up to 506 ms (dmax) while every app phase stayed small; with the chart hidden the app sat at 55-60 FPS instantly. These switches attack the draw path itself — try DirectX 9c first." />
