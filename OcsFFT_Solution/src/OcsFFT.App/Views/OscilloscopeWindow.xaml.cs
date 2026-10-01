@@ -81,9 +81,19 @@ namespace Enf.OcsFFT.App.Views
             get
             {
                 if (SdivSlider == null) return 2e-4;   // during InitializeComponent
-                int index = (int)Math.Round(SdivSlider.Value);
-                return (index >= 0 && index < SdivLadderValues.Length) ? SdivLadderValues[index] : 2e-4;
+                return SdivSecondsAtIndex((int)Math.Round(SdivSlider.Value));
             }
+        }
+
+        /// <summary>R255-b: a ladder index -> seconds, shared by the UI read
+        /// (TimebaseSeconds) and the capture task (RefreshTriggerWindow reads
+        /// the volatile _sdivIndex — the only thread-safe shape a WPF slider's
+        /// value can take across threads: an int rung, never a volatile
+        /// double, which C# forbids on a field).</summary>
+        private static double SdivSecondsAtIndex(int index)
+        {
+            return (index >= 0 && index < SdivLadderValues.Length)
+                ? SdivLadderValues[index] : 2e-4;
         }
 
         private readonly PerformanceProfile _profile;
@@ -476,9 +486,13 @@ namespace Enf.OcsFFT.App.Views
         // R67: the rolling live window = 10 x s/div (the knob is LIVE now).
         private double _rollingWindowSeconds = 2e-3;
         // R255-b: the capture task's LIVE copy of the s/div knob (a WPF
-        // slider cannot be read from another thread — the trigger loop
-        // recomputes its window from this before every capture).
-        private volatile double _sdivSeconds = 2e-4;
+        // slider cannot be read from another thread). It rides the ladder
+        // INDEX, not the seconds: CS0677 forbids volatile double/long/decimal
+        // fields in C# (only bool/byte/sbyte/short/ushort/int/uint/char/float
+        // and reference types may be volatile — this sandbox has no compiler,
+        // and his build caught the law the hard way). Index 7 = 2e-4, the
+        // ladder rung TimebaseSeconds falls back to and the config default.
+        private volatile int _sdivIndex = 7;
         // R69: rolling per-tick work (ms, EMA); -1 = no sample yet.
         private double _tickMs = -1;
         // R75 (stage 7.1): quick-measure chips + drag-dock + keyboard map.
@@ -843,7 +857,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (SdivSlider == null) return;   // during InitializeComponent
             UpdateTimebaseReadout();
-            _sdivSeconds = TimebaseSeconds;   // R255-b: the capture task's live copy (the slider is UI-thread-only)
+            _sdivIndex = (int)Math.Round(SdivSlider.Value);   // R255-b: the capture task's live copy (the slider is UI-thread-only; the INDEX is the thread-safe shape)
             _rollingWindowSeconds = 10.0 * TimebaseSeconds;
             _displayWindowSamples = (int)WindowSamples(_activeSampleRate);
             if (_viewLocked)
@@ -1879,7 +1893,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _activeSampleRate = SelectedSampleRate();
-            _sdivSeconds = TimebaseSeconds;   // R255-b: the capture task's live copy, seeded before the task starts
+            _sdivIndex = (int)Math.Round(SdivSlider.Value);   // R255-b: the capture task's live copy, seeded before the task starts
             long window = WindowSamples(_activeSampleRate);
             _postSamples = (int)(window / 2);
             _preSamples = (int)(window - _postSamples);
@@ -1950,7 +1964,7 @@ namespace Enf.OcsFFT.App.Views
         /// worst.</summary>
         private void RefreshTriggerWindow()
         {
-            long window = WindowSamplesAt(_sdivSeconds, _activeSampleRate);
+            long window = WindowSamplesAt(SdivSecondsAtIndex(_sdivIndex), _activeSampleRate);
             int post = (int)(window / 2);
             _postSamples = post;
             _preSamples = (int)(window - post);

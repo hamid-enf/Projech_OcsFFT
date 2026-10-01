@@ -8242,6 +8242,35 @@ def check_r255b_stop_path():
     return problems
 
 
+def check_no_illegal_volatile_types():
+    """R255-b hotfix: his build died on CS0677 (OscilloscopeWindow 481) —
+    'a volatile field cannot be of the type double'. C# only allows
+    volatile on bool/byte/sbyte/short/ushort/int/uint/char/float, enum
+    types with those underlying types, pointer types and reference types;
+    double/long/ulong/decimal are ALWAYS illegal on a field. This sandbox
+    has no compiler, so the check is the compiler's stand-in: every .cs
+    file under src/ is swept for a volatile FIELD DECLARATION of an
+    illegal primitive type (declaration-shaped: an identifier then ; or =,
+    so prose in comments does not trip it). HONEST LIMITATION (the CS0136
+    lesson): a volatile field of a user-defined STRUCT type is the same
+    error, but class-vs-struct cannot be resolved without compilation —
+    the primitives are what this guard can promise."""
+    problems = []
+    pattern = re.compile(
+        r"\bvolatile\s+(?:double|long|ulong|decimal|Double|Int64|UInt64|Decimal)\s+\w+\s*(?:[;=])")
+    for root, _dirs, files in os.walk(os.path.join(SOLUTION, "src")):
+        for name in files:
+            if not name.endswith(".cs"):
+                continue
+            path = os.path.join(root, name)
+            text = read_text(path).decode("utf-8-sig", errors="replace")
+            for match in pattern.finditer(text):
+                line = text.count("\n", 0, match.start()) + 1
+                problems.append("%s:%d declares a volatile double/long/ulong/decimal field (CS0677 — volatile only fits bool/byte/short/int/char/float and reference types)"
+                                % (os.path.relpath(path, SOLUTION), line))
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -8265,6 +8294,7 @@ CHECKS.extend([
     ("R255b the real-data trigger panel (proof bench retired from the UI, coverage kept in the console self-test)", check_r255b_trigger_realdata),
     ("R255b the math time-alignment law (anchored appends only — BUG-016)", check_r255b_math_anchor),
     ("R255b the stop-path freeze law (background teardown + coalesced display)", check_r255b_stop_path),
+    ("no volatile double/long/ulong/decimal fields anywhere under src/ (CS0677 — the sandbox cannot compile, so the check must)", check_no_illegal_volatile_types),
     ("the manual-history guard (exactly one current card + the previous-card archive + the session-log depth)", check_manual_history_guard),
     ("no all-null implicitly-typed arrays anywhere under src/ (CS0826 — the sandbox cannot compile, so the check must)", check_no_all_null_implicit_arrays),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
