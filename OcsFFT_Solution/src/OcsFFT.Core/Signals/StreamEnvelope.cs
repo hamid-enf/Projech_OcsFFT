@@ -42,9 +42,10 @@
 //      hypothetical — can ever bend the time axis backward.
 //
 // THE ZERO-ALLOC CONTRACT: buckets restart at each call's start, so a
-// call over a FIXED chunk size (the live path only processes full
-// 4096-sample slices — the BufferedCount gate guarantees it) completes
-// a CONSTANT number of pairs per stride. The caller sizes its pair
+// call over a FIXED chunk size (the live path only processes gated
+// FIXED-SIZE slices — the length is the tick-budget-adaptive per-run
+// constant, min(4096, budget), so the law engages at EVERY rate)
+// completes a CONSTANT number of pairs per stride. The caller sizes its pair
 // arrays EXACTLY (once per stride, reallocated only when the timebase
 // or the rate moves the stride) and the chart appends WHOLE arrays —
 // no per-call allocation, no partial-packet lag, verified API shapes.

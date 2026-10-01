@@ -7268,7 +7268,7 @@ def check_zero_alloc_drain():
     scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                               "OscilloscopeWindow.xaml.cs")
     scope = read_text(scope_path).decode("utf-8-sig")
-    for token in ("GenerateInto(slice, slice.Length)",
+    for token in ("GenerateInto(slice, sliceLen)",
                   "StreamDrain.SlicePointsPerPull",
                   "IBufferedSampleSource",
                   "StreamEnvelope",
@@ -7278,10 +7278,28 @@ def check_zero_alloc_drain():
                   # the chart's OWN stream position every call
                   "_env[ch].StreamIndex",
                   "_env[ch].Append(view, chunk.Length",
-                  "new StreamEnvelope(stride, 0)"):
+                  "new StreamEnvelope(stride, 0)",
+                  # R251f: the budget-adaptive slice law (the envelope engages
+                  # at EVERY rate, not just budget >= 4096) + the census
+                  "int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull",
+                  "_drainSliceLen",
+                  "RenderFifoCapacity()",
+                  "MaxStreamPoints()",
+                  "census t=",
+                  # R251f: the ladder's two new rungs (value-saved config; the
+                  # SET payload carries the VALUE so the board needs nothing)
+                  "1e4, 5e4, 1e5, 2e5, 5e5,",
+                  "RateLadderLegacyIndexShift = 5"):
         if token not in scope:
             problems.append("OscilloscopeWindow.xaml.cs must carry the zero-alloc "
                             "drain + render-density laws (missing '%s')" % token)
+    xaml_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                             "OscilloscopeWindow.xaml")
+    xaml = read_text(xaml_path).decode("utf-8-sig")
+    for token in ('Content="10 kS/s"', 'Content="50 kS/s"', 'SelectedIndex="6"'):
+        if token not in xaml:
+            problems.append("OscilloscopeWindow.xaml must carry the R251f "
+                            "ladder rungs (missing '%s')" % token)
     # R251e fix: the parallel chart-stream counter must NOT exist — the
     # board round's one SciChart "unsorted in the X-Direction" throw was a
     # counter divorce landing a pair behind the series' last X
@@ -7317,7 +7335,10 @@ def check_zero_alloc_drain():
     # OWN stream position every call — a parallel-counter divorce can never
     # land a pair behind the series' last X
     for token in ("long baseIndex",
-                  "StreamEnvelope.AnchorXs(pairXs, baseIndex"):
+                  "StreamEnvelope.AnchorXs(pairXs, baseIndex",
+                  # R251f: the render-depth law + the census instrument
+                  "public void BeginStream(int fifoCapacity, int renderFifoCapacity)",
+                  "public int MaxStreamPoints()"):
         if token not in chart:
             problems.append("SimpleLineChart's AppendStreamEnvelope must "
                             "re-anchor the pairs onto the chart's own grid "

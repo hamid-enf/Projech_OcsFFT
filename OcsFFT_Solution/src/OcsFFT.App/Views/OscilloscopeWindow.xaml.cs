@@ -126,11 +126,19 @@ namespace Enf.OcsFFT.App.Views
         /// the LOH only reclaims in Gen2 — the periodic GC freezes that
         /// made the render FPS see-saw.</summary>
         private double[][] _drainSlice;
+        /// <summary>R251f: the CURRENT run's fixed slice length (the tick
+        /// budget adapted: min(4096, budget)) — the envelope's constant-
+        /// chunk gate matches THIS, not a hard-coded 4096 (the low rates
+        /// drain in smaller fixed slices; the pair count per call stays
+        /// constant, the zero-alloc whole-array contract holds). -1 = the
+        /// legacy/variable path (the envelope must not match).</summary>
+        private int _drainSliceLen = -1;
         /// <summary>R251e (the render-density law): the per-channel display
-        /// decimators + their EXACT-LENGTH pair buffers. A full 4096-sample
-        /// slice completes a constant pair count per stride, so the pair
-        /// arrays are whole-appended (zero per-call allocation, verified
-        /// API shapes); they are rebuilt only when the timebase or the rate
+        /// decimators + their EXACT-LENGTH pair buffers. A gated FIXED
+        /// slice (the budget-adaptive per-run constant) completes a
+        /// constant pair count per stride, so the pair arrays are
+        /// whole-appended (zero per-call allocation, verified API
+        /// shapes); they are rebuilt only when the timebase or the rate
         /// moves the stride.</summary>
         private StreamEnvelope[] _env;
         private double[][] _envX;
@@ -148,6 +156,7 @@ namespace Enf.OcsFFT.App.Views
         // R251c: the GC readout baselines (the confirmation instrument —
         // a non-zero Gen2 rate during a stutter is the LOH theory proven
         // on the spot).
+        private long _runStartTickMs;   // R251f: the flow census t=0
         private int _gc0Base, _gc2Base;
         private long _gcBaseTickMs;
         private double _gc0Rate, _gc2Rate;
@@ -1478,7 +1487,7 @@ namespace Enf.OcsFFT.App.Views
             // own self-test: rate * interval * CatchUpTicks, clamped.
             _pointsPerTick = StreamDrain.PointsPerTick(SelectedSampleRate(),
                 Math.Max(4.0, _profile.FrameIntervalMs));
-            ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity);   // R66: full scrollback depth
+            ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity, RenderFifoCapacity());   // R66 scrollback (mirror) + R251f: the render series rides the law cap
             PrepareDisplayForRun();
             if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);
             ApplyGraticule();
@@ -1494,6 +1503,7 @@ namespace Enf.OcsFFT.App.Views
                 for (int ch = 0; ch < _env.Length; ch++) _env[ch] = null;   // R251e: a new run restarts the decimators
             }
             _displayStrideRate = -1;
+            _runStartTickMs = Environment.TickCount;   // R251f: the flow census t=0
             _gc0Base = GC.CollectionCount(0);   // R251c: the GC readout starts with the run
             _gc2Base = GC.CollectionCount(2);
             _gcBaseTickMs = Environment.TickCount;
@@ -3214,19 +3224,26 @@ namespace Enf.OcsFFT.App.Views
         // R70: the full 1-2.5-5 sample-rate ladder (index -> Hz), 1 MHz..10 GS/s.
         private static readonly double[] RateLadderValues =
         {
-            // R248-3: the three low rungs serve slow LIVE signals — a 50 Hz
+            // R248-3: the low rungs serve slow LIVE signals — a 50 Hz
             // board tone at 1 MS/s spans 20k samples/period and the
             // measurement window cannot see it; 200 kS/s is the bench
             // wiring's proven rate for it.
-            1e5, 2e5, 5e5,
+            // R251f: 10k + 50k join the ladder — ENF's render-density
+            // sweep. The signals run <= 1 kHz while the display ran
+            // 100-200 kS/s: the VISIBLE sample density (and with it the
+            // render cost) scales with the rate, and the two rungs make
+            // the law measurable on the board (the SET payload carries
+            // the VALUE, so the device needs no protocol change).
+            1e4, 5e4, 1e5, 2e5, 5e5,
             1e6, 2.5e6, 5e6, 1e7, 2.5e7, 5e7, 1e8, 2.5e8, 5e8,
             1e9, 2.5e9, 5e9, 1e10
         };
 
         /// <summary>Legacy rate-ladder indices (sessions saved before the
-        /// three low rungs) shift by this much; new sessions save the VALUE
+        /// low rungs) shift by this much (3 for R248-3's three rungs, 5
+        /// after R251f added 10k + 50k); new sessions save the VALUE
         /// (see SaveSessionConfig) so reordering can never bite again.</summary>
-        private const int RateLadderLegacyIndexShift = 3;
+        private const int RateLadderLegacyIndexShift = 5;
 
         private double SelectedSampleRate()
         {
@@ -3290,6 +3307,7 @@ namespace Enf.OcsFFT.App.Views
                 if (source == null) continue;
 
                 _chanCfg[ch].SetSampleRate(_activeSampleRate);
+                _drainSliceLen = -1;   // R251f: the envelope gate resets per channel — only the slice branch arms it
                 bool processedAny = false;
                 if (mathLive)
                 {
@@ -3311,28 +3329,45 @@ namespace Enf.OcsFFT.App.Views
                     // tick's work (a post-stall backlog is repaid over
                     // ticks at the drain law's 3x rate, never in one
                     // giant tick) and a tail shorter than a slice stays
-                    // buffered for the next tick (< 4096 samples, <= 1
-                    // tick of latency). Below a slice of budget (the low
-                    // rates) the legacy path runs — its arrays are
+                    // buffered for the next tick (at most one slice, one
+                    // tick of latency). Non-buffered sources — and a live
+                    // MATH channel, which needs whole ticks (the branch
+                    // above) — take the legacy path; its arrays are
                     // <= 32 KB by construction, Gen0, never the LOH.
                     var bufferedSource = source as IBufferedSampleSource;
-                    if (bufferedSource != null
-                        && _pointsPerTick >= StreamDrain.SlicePointsPerPull)
+                    if (bufferedSource != null)
                     {
+                        // R251f: EVERY buffered source drains in FIXED-SIZE
+                        // slices — the length adapts to the tick budget
+                        // (min(4096, budget)). The old >= 4096 gate left the
+                        // low end (100 kS/s on an 8 ms tier: budget 2400;
+                        // 10 kS/s anywhere: budget 1000) on the legacy path,
+                        // where the variable chunks could never match the
+                        // envelope's constant-length gate — the render-
+                        // density law silently did not run and every sample
+                        // was rendered raw. A per-run-constant slice length
+                        // keeps the law at EVERY rate and preserves the
+                        // zero-alloc whole-array contract (a constant pair
+                        // count per call). The sub-slice tail waits in the
+                        // ring (at most one slice of latency) exactly as
+                        // before.
+                        int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull,
+                            _pointsPerTick);
+                        _drainSliceLen = sliceLen;
                         if (_drainSlice == null || _drainSlice.Length != _sources.Length)
                         {
                             _drainSlice = new double[_sources.Length][];
                         }
                         if (_drainSlice[ch] == null
-                            || _drainSlice[ch].Length != StreamDrain.SlicePointsPerPull)
+                            || _drainSlice[ch].Length != sliceLen)
                         {
-                            _drainSlice[ch] = new double[StreamDrain.SlicePointsPerPull];
+                            _drainSlice[ch] = new double[sliceLen];
                         }
                         double[] slice = _drainSlice[ch];
                         _tickMeas[ch].Reset();
                         int remaining = _pointsPerTick;
-                        while (remaining >= slice.Length
-                               && bufferedSource.BufferedCount >= slice.Length)
+                        while (remaining >= sliceLen
+                               && bufferedSource.BufferedCount >= sliceLen)
                         {
                             // R251c fix: only a CERTAIN full slice is pulled.
                             // The first draft probed with a full-slice ask and
@@ -3344,11 +3379,11 @@ namespace Enf.OcsFFT.App.Views
                             // in the ring for the next tick, untouched; only
                             // pushes (never drains) happen between the two
                             // lock holds, so a gated full ask always fills.
-                            int got = bufferedSource.GenerateInto(slice, slice.Length);
-                            if (got != slice.Length) break;   // paranoia — impossible under the gate
+                            int got = bufferedSource.GenerateInto(slice, sliceLen);
+                            if (got != sliceLen) break;   // paranoia — impossible under the gate
                             double[] acquired = ProcessAcquiredChunk(ch, slice);
                             if (acquired.Length > 0) processedAny = true;
-                            remaining -= slice.Length;
+                            remaining -= sliceLen;
                         }
                     }
                     else
@@ -3474,6 +3509,27 @@ namespace Enf.OcsFFT.App.Views
             return _displayStride;
         }
 
+        /// <summary>R251f (the render-depth law): the RENDER series' FIFO
+        /// capacity — 4x the display budget (floor 8192, ceiling the
+        /// mirror's 131072). The visible window never holds more than the
+        /// budget (the stride law), so four budgets of trace history is
+        /// generous; the MIRROR (131072, untouched) keeps the full
+        /// scrollback for the cursors, the overview and the nav. The old
+        /// flat-131072 RENDER FIFO filled over seconds at the envelope's
+        /// append rate (budget/window values per second — ~6 s at a 0.2 s
+        /// window), and the board round's FPS floor tracked the fill:
+        /// good the first second, on the floor by ~7 s. Bounded here, any
+        /// depth-proportional per-frame cost is bounded with it — and the
+        /// census line (ser) watches the depth live either way.</summary>
+        private int RenderFifoCapacity()
+        {
+            double budget = Math.Max(2048.0, 2.0 * Math.Max(100, (int)ScopeChart.PlotWidth));
+            int cap = (int)Math.Ceiling(4.0 * budget);
+            if (cap < 8192) cap = 8192;
+            if (cap > SimpleLineChart.StreamMirrorCapacity) cap = SimpleLineChart.StreamMirrorCapacity;
+            return cap;
+        }
+
         /// <summary>R251c: one acquired chunk through the whole live
         /// pipeline — the per-channel steps the tick used to inline. The
         /// chunk may be the caller's REUSED slice buffer (the zero-alloc
@@ -3543,7 +3599,8 @@ namespace Enf.OcsFFT.App.Views
                     drawRate = rate * _sincFactor;   // the SAME time span, denser points
                     ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
                 }
-                else if (chunk.Length == StreamDrain.SlicePointsPerPull
+                else if (chunk.Length == _drainSliceLen
+                         && _drainSliceLen > 0
                          && (_acquireMode == AcquireMode.Sample
                              || _acquireMode == AcquireMode.Average))
                 {
@@ -3571,7 +3628,7 @@ namespace Enf.OcsFFT.App.Views
                         }
                         if (_env[ch] == null || _env[ch].Stride != stride)
                         {
-                            int pairs = 2 * ((StreamDrain.SlicePointsPerPull + stride - 1) / stride);
+                            int pairs = 2 * ((_drainSliceLen + stride - 1) / stride);
                             // R251e fix: the seed is the numbering ORIGIN
                             // only — the chart re-anchors every call onto
                             // its own stream position, so no parallel
@@ -4526,6 +4583,29 @@ namespace Enf.OcsFFT.App.Views
                 _gc0Base = GC.CollectionCount(0);
                 _gc2Base = GC.CollectionCount(2);
                 _gcBaseTickMs = now;
+                // R251f (the flow census): the M->N record — one line per
+                // second of a rolling run, every growth/health number on
+                // one line. The board report ("good the first second,
+                // slowing onto a ~15 FPS floor by ~7 s") is a data
+                // structure filling: ser (the render series depth) names
+                // it live — if the FPS floor tracks ser climbing toward
+                // the FIFO capacity, the per-frame cost scales with the
+                // series DEPTH; if ser stays flat while the FPS floors,
+                // the renderer itself is on trial. The log file carries
+                // the whole M->N curve for every state of the sweep.
+                if (_running && !_triggerMode)
+                {
+                    Log.Info("census t="
+                        + ((now - _runStartTickMs) / 1000.0).ToString("0", CultureInfo.InvariantCulture)
+                        + "s fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
+                        + " tick=" + _tickMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " pull=" + FormatRate(_fps.PointsPerSecond / Math.Max(1, _enabledCount)) + "S/s/ch"
+                        + " buf=" + FormatRate(LiveBacklog())
+                        + " ser=" + FormatRate(ScopeChart.MaxStreamPoints()) + "/ch"
+                        + " vis=" + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch"
+                        + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
+                        + "/s gen2=" + _gc2Rate.ToString("0", CultureInfo.InvariantCulture) + "/s");
+                }
             }
             return "gen0 " + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
                 + "/s · gen2 " + _gc2Rate.ToString("0", CultureInfo.InvariantCulture)
@@ -4564,7 +4644,7 @@ namespace Enf.OcsFFT.App.Views
                                     CultureInfo.InvariantCulture) + " ms)"
                               : "")
                           + "  |  GC " + UpdateGcRates()
-                          + "  |  buf " + FormatRate(LiveBacklog()) + " · vis " + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch"
+                          + "  |  buf " + FormatRate(LiveBacklog()) + " · vis " + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch · ser " + FormatRate(ScopeChart.MaxStreamPoints()) + "/ch"
                         : "idle")
                     + ((_lastTriggerStatus.Length > 0 && !_running) ? "  |  " + _lastTriggerStatus : "")
                     + (_recorder != null
@@ -4717,7 +4797,7 @@ namespace Enf.OcsFFT.App.Views
             if (mode == 0 && _running && !_triggerMode)
             {
                 // Returning to Y-T mid-run: restart the rolling trace cleanly.
-                ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity);   // R66: full scrollback depth
+                ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity, RenderFifoCapacity());   // R66 scrollback (mirror) + R251f: the render series rides the law cap
                 ApplyGraticule();
             }
         }
@@ -6447,7 +6527,7 @@ namespace Enf.OcsFFT.App.Views
                 // Rolling: the FIFO holds OLD-scaled points — restart the
                 // trace so everything draws with the new scaling (the raw
                 // buffers are untouched; only the view resets).
-                ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity);   // R66: full scrollback depth
+                ScopeChart.BeginStream(SimpleLineChart.StreamMirrorCapacity, RenderFifoCapacity());   // R66 scrollback (mirror) + R251f: the render series rides the law cap
             }
             ConfigHint.Text = any
                 ? "Auto-set: V/div + position fitted to the live values"

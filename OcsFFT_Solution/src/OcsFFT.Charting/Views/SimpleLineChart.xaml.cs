@@ -229,13 +229,31 @@ namespace Enf.OcsFFT.Charting.Views
         /// </summary>
         public void BeginStream(int fifoCapacity)
         {
+            BeginStream(fifoCapacity, fifoCapacity);
+        }
+
+        /// <summary>R251f (the render-depth law): the render series' FIFO
+        /// rides its OWN capacity. The mirror/grid bookkeeping keeps the
+        /// full scrollback depth (fifoCapacity — the mirror ring, the
+        /// overview's history, the nav span), while the RENDER series is
+        /// bounded by the display law (renderFifoCapacity = 4x the
+        /// budget): the visible window never holds more than the budget
+        /// (the stride law), and a depth-proportional per-frame cost —
+        /// the R251 board round's FPS floor tracking the old flat-131072
+        /// FIFO as it filled over seconds — is bounded with it. Both
+        /// capacities are set at CONSTRUCTION (fresh series, no live
+        /// property swap, no in-flight render surprise).</summary>
+        public void BeginStream(int fifoCapacity, int renderFifoCapacity)
+        {
             if (fifoCapacity < 100) fifoCapacity = 100;
+            if (renderFifoCapacity < 100) renderFifoCapacity = 100;
+            _renderFifoSeed = renderFifoCapacity;
             for (int i = 0; i < LineCount; i++)
             {
                 _streamPosition[i] = 0;
                 var series = new XyDataSeries<double, double>
                 {
-                    FifoCapacity = fifoCapacity
+                    FifoCapacity = renderFifoCapacity
                 };
                 _lines[i].DataSeries = series;
                 _gridUniform[i] = false;   // grid starts at the first AppendStream
@@ -301,13 +319,14 @@ namespace Enf.OcsFFT.Charting.Views
                 // BeginStream, which swapped EVERY line's series mid-stream —
                 // the channels lost their FIFOs and scrollback, and SciChart's
                 // in-flight render pass saw the six-series swap and threw
-                // (the one-shot "first Apply" error). Inherit a streaming
-                // sibling's capacity from the chart's own bookkeeping.
-                int capacity = 100000;
-                if (line != 0 && _gridFifoCap[0] > 0) capacity = _gridFifoCap[0];
-                series = new XyDataSeries<double, double> { FifoCapacity = capacity };
+                // (the one-shot "first Apply" error). R251f: the SERIES rides
+                // the render law's cap, while the grid bookkeeping (the nav/
+                // overview history depth) stays at the MIRROR depth — the
+                // scrollback the user pans through is the mirror's, not the
+                // render series'.
+                series = new XyDataSeries<double, double> { FifoCapacity = _renderFifoSeed };
                 _lines[line].DataSeries = series;
-                _gridFifoCap[line] = capacity;
+                _gridFifoCap[line] = StreamMirrorCapacity;
             }
             return series;
         }
@@ -370,6 +389,22 @@ namespace Enf.OcsFFT.Charting.Views
         public double PlotWidth
         {
             get { return Chart.ActualWidth; }
+        }
+
+        /// <summary>R251f (the flow census): the deepest live render
+        /// series — the growth instrument. If the per-frame cost scales
+        /// with the series depth (the board round's ~15 FPS floor), this
+        /// number climbing toward the FIFO capacity is the smoking gun
+        /// the census line and the status readout (ser) watch live.</summary>
+        public int MaxStreamPoints()
+        {
+            int max = 0;
+            for (int i = 0; i < LineCount; i++)
+            {
+                var s = _lines[i].DataSeries as XyDataSeries<double, double>;
+                if (s != null && s.Count > max) max = s.Count;
+            }
+            return max;
         }
 
         /// <summary>Leave stream mode (lines keep their last data until replaced/cleared).</summary>
@@ -1747,6 +1782,7 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly double[] _gridDx = new double[LineCount];
         private readonly long[] _gridTotal = new long[LineCount];
         private readonly int[] _gridFifoCap = new int[LineCount];        // stream: visible = newest min(total, cap)
+        private int _renderFifoSeed = 100000;   // R251f: the render series' capacity seed (the law cap after BeginStream)
         private readonly double[][] _mirrorY = new double[LineCount][];
         private readonly int[] _mirrorHead = new int[LineCount];
         private readonly int[] _mirrorCount = new int[LineCount];

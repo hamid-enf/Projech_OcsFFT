@@ -13,7 +13,31 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-e (the render-density law — the chart stops walking every sample every frame; ~10 minutes)
+## Current card — R251-f (the flow census — the full M→N investigation you ordered; ~30-40 minutes)
+
+Your report drew a precise signature: **good the first second, slowing onto a ~15 FPS floor by ~7 s, and a display-mode switch instantly restoring FPS.** That is a data structure FILLING — the cost grows with accumulated stream state until the structure is full, then it stands on the boundary (your word). Two structural finds came out of the reading, both fixed in this build:
+
+1. **The render-density law was not running at 100 kS/s on your machine.** The slice path only engaged when the tick budget reached 4096 — on an 8 ms tier, 100 kS/s budgets 2400 → the old legacy path ran → every sample rendered raw. The slice length is now budget-adaptive (min(4096, budget)) — the law engages at EVERY rate including the new 10k/50k rungs.
+2. **The render series' FIFO was the filling structure.** 131072 points of render-series history, fed at the envelope's pace (budget/window values per second ≈ 6.5 s to fill at a 0.2 s window) — matching your 3-7 s decline onto the floor. The render series now rides a law cap (4× the display budget, ~16k points); the MIRROR keeps the full 131072-point scrollback for cursors/overview — only the render series shrank.
+
+**The instruments you asked for:** the status line grew **ser** (the render series depth per channel), and the app now writes a **per-second census line** to the log — the M→N record: `census t=3s fps=.. tick=..ms pull=.. buf=.. ser=.. vis=.. gen0=.. gen2=..`. The console battery grew the 16-state headless census (your 1/2/3/4-channel × rate matrix, 5 simulated seconds each, every structural invariant asserted).
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2682   Failed: 0` (2678 + 4 census states) |
+| 2 | Run the app → Tools → Run self-test… | `Failed: 0` |
+| 3 | **The sweep** — same wiring, close terminals. For each state in **{1ch, 2ch, 3ch, 4ch} × {10 kS/s, 50 kS/s, 100 kS/s, 200 kS/s}** (the RateCombo has the two new rungs): run 12-15 s at the SAME s/div every time; note the status line at t≈1 s, 3 s, 7 s, 12 s (fps · ser · buf · vis · gen2) — or paste the `census` lines from the log | the 16-row table. `ser` should stay ≤ ~16k (the law cap) and **fps should HOLD instead of flooring**. If a rate is refused by the board (its own rate table), write "refused" for that row — that is a firmware-side answer, not a bug |
+| 4 | The smoking-gun read | if fps still floors **with ser flat and buf ~0 and gen2 0**, the data path is proven innocent and the renderer itself (SciChart's resampler settings) is the next round's target |
+| 5 | Your mode-switch test: mid-run at the worst state, switch display X-Y → back to Y-T | the trace restarts fresh — and this time the fps should STAY high for 15+ s (the cap bounds what a restart used to reset) |
+| 6 | Stop at the worst state | 0 gaps, 0 dropped on every channel |
+
+Your two theories, answered by the reading: (a) **different frequencies do not change the render cost** — the chart is paid per SAMPLE, and every channel pushes the same samples/s whatever its tone; the CH2+CH3 pair anomaly stays a device-side question until your census table says otherwise. (b) **rate >> signal frequency is real** — that is exactly the visible density (`vis`): the new 10k/50k rungs make the law measurable on the board (the SET payload carries the VALUE — the board needs no protocol change, but its firmware may have its own rate table; a refusal is an honest error we want to see).
+
+If a row differs: the row + the four snapshots (t=1/3/7/12) + the s/div — that names the stage.
+
+
+## Previous card — R251-e (the render-density law + the anti-backward redesign) — shipped green; the board then reported the ~15 FPS floor after seconds → R251-f
 
 Your numbers drew the map: FPS 15-32 (dips to 11), combos taking 3-4 s to open, 100 kS/s running 5-10% better than 200 kS/s. That is the renderer, not the data path: at a timebase wide enough to see 50 Hz the window holds TENS OF THOUSANDS of visible samples per channel, and the chart walks EVERY one of them EVERY render frame (30-90 ms frames). And because WPF schedules input BELOW render priority, a saturated renderer starves the UI — that is why a combo took seconds. **The fix (R251e):** over the display budget the chart now receives ONE MIN/MAX PAIR PER PIXEL-WIDE BUCKET instead of every sample (the honest scope display — nothing can hide between the pair; the raw stream still feeds the cursors/overview/scrollback exactly). The renderer's per-frame work stops scaling with the sample rate and the timebase. The status line grew the decision instruments: **buf** (the live tap backlog) and **vis** (visible samples per channel).
 

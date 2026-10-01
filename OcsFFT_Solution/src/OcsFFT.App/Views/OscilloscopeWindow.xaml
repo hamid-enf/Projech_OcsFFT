@@ -111,8 +111,10 @@
                             <ComboBoxItem Content="×8" />
                         </ComboBox>
                         <TextBlock Text="Rate:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                        <ComboBox x:Name="RateCombo" MinWidth="96" SelectedIndex="4" SelectionChanged="OnSourceSelectionChanged"
-                                  ToolTip="The full bench ladder 100 kHz..10 GS/s (R248-3: the low rungs serve slow live signals — a 50 Hz tone needs them). The simulator keeps its fixed budget per tick; the rate scales the time axis (and the capture path stays honest about what was actually generated).">
+                        <ComboBox x:Name="RateCombo" MinWidth="96" SelectedIndex="6" SelectionChanged="OnSourceSelectionChanged"
+                                  ToolTip="The full bench ladder 10 kHz..10 GS/s (R248-3: the low rungs serve slow live signals — a 50 Hz tone needs them; R251f adds 10k/50k for the render-density sweep — the SET payload carries the VALUE, the board needs no protocol change). The simulator keeps its fixed budget per tick; the rate scales the time axis (and the capture path stays honest about what was actually generated).">
+                            <ComboBoxItem Content="10 kS/s" />
+                            <ComboBoxItem Content="50 kS/s" />
                             <ComboBoxItem Content="100 kS/s" />
                             <ComboBoxItem Content="200 kS/s" />
                             <ComboBoxItem Content="500 kS/s" />

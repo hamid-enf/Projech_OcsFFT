@@ -3765,6 +3765,27 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.424 — 2026-10-01 — R251f: the flow census — the ~15 FPS floor after seconds, root-caused as a filling structure
+
+**ENF's R251-e report: console 2678/0, the app runs — but "everything is good within the first second; after ~7 s it slows onto a boundary, minimum 15 FPS; switching display mode (X-Y, hysteresis…) instantly raises FPS." His orders: investigate the data flow from ARRIVAL to DISPLAY to EVICTION, M→N over 5+ seconds, across 1/2/3/4 channels in every combination ("16 states"), add 10 kS/s and 50 kS/s to the ladder, and find why a strong CPU/RAM/SSD machine degrades at all.** (The sandbox workspace had been reset to the base commit overnight — recovered by fetch + reset --hard FETCH_HEAD; nothing was lost, everything was pushed.)
+
+**The signature decoded: a filling structure.** Good-the-first-second + gradual decline + a hard floor + instant recovery on any restart (display-mode switch, re-Run) = a cost that scales with accumulated stream state until the structure caps. The full read of the pipeline (arrival → drain → envelope → series/mirror → nav/overview → deep ring → measurements) found the suspects:
+
+1. **THE LEGACY BYPASS (a real bug, fixed):** the slice path gated on `_pointsPerTick >= 4096` — on an 8 ms tier, 100 kS/s budgets 2400 and 10 kS/s budgets 1000, so those runs took the legacy whole-chunk path where the envelope's constant-length gate could never match: **the render-density law silently did not run and every sample was rendered raw.** Fix: the slice length is budget-adaptive (`min(4096, budget)`, a per-run constant — the zero-alloc constant-pair contract holds at every length); every buffered source drains in fixed slices at every rate.
+2. **THE RENDER FIFO (the filling structure, bounded):** the render series' FifoCapacity was 131072 (the "full scrollback" number). At the envelope's append pace (budget/window values per second — ≈6.5 s to fill 131072 at a 0.2 s window, right inside his 3-7 s window) the series depth grows for seconds; his FPS floor tracking that fill says the per-frame cost scales with the series DEPTH (the envelope series is NOT evenly spaced — SciChart's fast index math is off the table for it). Fix: the render series rides a law cap (4× the display budget, floor 8192, ceiling 131072 — set at construction, no live property risk); the MIRROR keeps the full 131072 scrollback (the grid/nav bookkeeping stays at the mirror depth — the chart's BeginStream now takes both capacities).
+3. **The instruments (his explicit ask):** the status line grew **ser** (the render series depth); the app writes a per-second **census** line to the log (fps · tick · pull · buf · ser · vis · gen0/gen2) — the M→N record for every state of his sweep; and the console battery grew the **16-state headless census** (channels 1..4 × 10k/50k/100k/200k, five simulated seconds each through the REAL drain shape: per-tick pushes, gated fixed slices, envelope decimation at the law stride, anchored pairs) asserting every structural invariant at stream scale: full pulls only, constant pair count, X strictly ascending across the WHOLE stream, conservation pushed == pulled + tail, the density bound, Gen2 == 0 (the census ring is hoisted — the harness's one LOH allocation is not the stream's churn).
+
+**The ladder:** 10 kS/s and 50 kS/s rungs added (values 1e4/5e4; config saves VALUES so no migration; the legacy index shift 3→5; XAML items + default index 6 = 2.5 MS/s unchanged). The SET payload carries the rate as a VALUE (TlvU32) — no protocol change; the board's own rate table may refuse the new rungs, and that refusal is an honest answer we want to see.
+
+**His two theories, answered:** (a) different signal frequencies do not change render cost — the chart is paid per sample, every channel pushes the same samples/s; the CH2+CH3 pair anomaly remains device-side until the census table says otherwise. (b) rate >> signal frequency is real — that IS the visible density (`vis`), and the new rungs make it measurable.
+
+**Counts:** console 2682/0 expected (2678 + 4 census states); 2043 SelfTest.Check occurrences; static 98/98 (the new pins: sliceLen, RenderFifoCapacity, MaxStreamPoints, census t=, the ladder tokens, the XAML rungs, the chart's two-capacity BeginStream); struct 285.
+
+**Next session should**
+1. ENF — card **R251-f**: the 16-row sweep table with the four snapshots per row (t=1/3/7/12 s).
+2. If fps holds everywhere: the 3-channel epoch closes. If fps still floors with ser flat + buf 0 + gen2 0: the data path is innocent — the next round attacks the renderer itself (SciChart resampling settings, DataDistributionCalculator hints, VisualXccelerator options).
+
+
 ## Session 3.423 — 2026-10-01 — the R251e board throw: SciChart "unsorted in the X-Direction" — the anti-backward redesign
 
 **ENF's R251-e run: the app showed SciChart's "Data has been Appended to a DataSeries which is unsorted in the X-Direction" — exactly ONE InvalidOperationException in the whole debug session, mid-run, with the runs before and after clean.** The debugger's first-chance exception storm was the self-test's intentional throws (noise); the GPU message (Intel HD 530, 128 MB VRAM) is informational — VisualXccelerator initialized D3D11 fine.

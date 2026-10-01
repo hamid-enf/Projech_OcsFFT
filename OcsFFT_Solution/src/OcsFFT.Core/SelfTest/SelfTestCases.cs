@@ -1518,7 +1518,9 @@ namespace Enf.OcsFFT.Core
             //     green, the render frames ran 30-90 ms at a wide timebase —
             //     the chart walked EVERY visible sample EVERY frame, the
             //     FPS see-sawed and WPF input (scheduled BELOW render)
-            //     starved: combos took seconds to open). The law: over the
+            //     starved: combos took seconds to open). The law (R251f:
+            //     the slice length is the budget-adaptive per-run constant,
+            //     not a hard-coded 4096 — the low rates ride it too): over the
             //     display budget the chart gets ONE MIN/MAX PAIR PER BUCKET
             //     (the R71 display canon, live); the raw stream still feeds
             //     the mirror, cursors and overview exactly.
@@ -1598,6 +1600,165 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(anchorXs[1] - 5.00025) < 1e-12
                 && Math.Abs(anchorXs[2] - 5.0004) < 1e-12,
                 "the anchor law: AnchorXs re-bases the pairs onto the CHART'S OWN grid every call (x = t0 + (idx - base)*dt) — the decimator's numbering only orders the chunk, so no counter divorce can bend the axis backward (the R251e board throw)");
+
+            // --- R251f: THE FLOW CENSUS — ENF's board report was "good
+            //     the first second, slowing onto a ~15 FPS floor by ~7 s"
+            //     and his order was a full M->N investigation (arrival ->
+            //     display -> eviction) across the channel counts and
+            //     rates, not a single-moment snapshot. This is the
+            //     headless half: 16 states (channels 1..4 x rates
+            //     10k/50k/100k/200k), five SIMULATED seconds each,
+            //     through the REAL drain shape — pushes arrive per 8 ms
+            //     tick, pulls are gated FIXED slices (the budget-adaptive
+            //     law: min(4096, budget)), each slice decimates through
+            //     the envelope at the law stride and anchors onto the
+            //     chart-position grid. Every structural invariant the
+            //     renderer's cheapness depends on is asserted over the
+            //     WHOLE stream; the renderer-side growth (the render
+            //     series depth) is the APP census's job (the per-second
+            //     census line + ser in the status line).
+            double[] censusRates = { 1e4, 5e4, 1e5, 2e5 };
+            double censusWindow = 1.0;     // s — every census rate strides > 1
+            int censusBudget = 4000;       // a typical plot's display budget
+            // the ONE Large-Object allocation of the census (the tap's
+            // ring), reused by every state — the Gen2 == 0 assert measures
+            // the stream's churn, not the harness's
+            double[] censusRing = new double[65536];
+            for (int censusCh = 1; censusCh <= 4; censusCh++)
+            {
+                string censusFail = null;
+                string censusWhere = "";
+                for (int censusRi = 0; censusRi < censusRates.Length; censusRi++)
+                {
+                    if (censusFail != null) break;
+                    double censusRate = censusRates[censusRi];
+                    int censusSliceLen = Math.Min(StreamDrain.SlicePointsPerPull,
+                        StreamDrain.PointsPerTick(censusRate, 8.0));
+                    int censusStride = (int)Math.Ceiling(2.0 * censusRate * censusWindow / censusBudget);
+                    if (censusStride < 2) censusStride = 2;
+                    int censusPairsPerSlice = 2 * ((censusSliceLen + censusStride - 1) / censusStride);
+                    // the buffered ring (the tap's shape): pushes arrive
+                    // per tick, pulls are gated full slices — the ring is
+                    // the hoisted reused buffer; only the cursors reset
+                    int censusRingHead = 0, censusRingCount = 0;
+                    var censusGen = SignalGenerator.Sine(censusRate, 50.0, 1.0, 0,
+                        0x454E46 + censusRi * 31 + censusCh * 7);
+                    var censusEnv = new StreamEnvelope(censusStride, 0);
+                    var censusEnvX = new double[censusPairsPerSlice];
+                    var censusEnvY = new double[censusPairsPerSlice];
+                    var censusSlice = new double[censusSliceLen];
+                    double censusDt = 1.0 / censusRate;
+                    double censusT0 = 0;                 // the chart's stream position (s)
+                    double censusLastX = double.NegativeInfinity;
+                    long censusPushed = 0, censusPulled = 0, censusValues = 0, censusPulls = 0;
+                    int censusGc2Before = GC.CollectionCount(2);
+                    int censusTicks = (int)Math.Ceiling(5.0 / 0.008);
+                    for (int censusTick = 0; censusTick < censusTicks && censusFail == null; censusTick++)
+                    {
+                        // the arrival: this 8 ms tick's samples enter the ring
+                        int censusArriving = (int)Math.Ceiling(censusRate * 0.008);
+                        double[] censusFresh = censusGen.Generate(censusArriving);
+                        for (int i = 0; i < censusArriving; i++)
+                        {
+                            censusRing[(censusRingHead + censusRingCount) % censusRing.Length] = censusFresh[i];
+                            if (censusRingCount == censusRing.Length) censusRingHead = (censusRingHead + 1) % censusRing.Length;
+                            else censusRingCount++;
+                        }
+                        censusPushed += censusArriving;
+                        // the drain: the app's exact loop shape — gated
+                        // fixed slices under the tick budget
+                        int censusRemaining = StreamDrain.PointsPerTick(censusRate, 8.0);
+                        while (censusFail == null
+                               && censusRemaining >= censusSliceLen
+                               && censusRingCount >= censusSliceLen)
+                        {
+                            int censusGot = Math.Min(censusSliceLen, censusRingCount);
+                            for (int i = 0; i < censusGot; i++)
+                            {
+                                censusSlice[i] = censusRing[(censusRingHead + i) % censusRing.Length];
+                            }
+                            censusRingHead = (censusRingHead + censusGot) % censusRing.Length;
+                            censusRingCount -= censusGot;
+                            if (censusGot != censusSliceLen)
+                            {
+                                censusFail = "an ungated short pull (" + censusGot + ")";
+                                censusWhere = "rate " + censusRate.ToString("0", CultureInfo.InvariantCulture)
+                                    + " Hz, tick " + censusTick;
+                                break;
+                            }
+                            long censusBaseIndex = censusEnv.StreamIndex;
+                            int censusValuesWritten = censusEnv.Append(censusSlice, censusSliceLen,
+                                censusEnvX, censusEnvY);
+                            if (censusValuesWritten != censusPairsPerSlice)
+                            {
+                                censusFail = "the pair count left the constant law ("
+                                    + censusValuesWritten + " vs " + censusPairsPerSlice + ")";
+                                censusWhere = "rate " + censusRate.ToString("0", CultureInfo.InvariantCulture)
+                                    + " Hz, tick " + censusTick;
+                                break;
+                            }
+                            StreamEnvelope.AnchorXs(censusEnvX, censusBaseIndex, censusT0, censusDt);
+                            for (int censusV = 0; censusV < censusValuesWritten; censusV++)
+                            {
+                                if (!(censusEnvX[censusV] > censusLastX))
+                                {
+                                    censusFail = "X broke the strict ascent at value "
+                                        + censusV + " of tick " + censusTick + " ("
+                                        + censusEnvX[censusV].ToString("R", CultureInfo.InvariantCulture)
+                                        + " after " + censusLastX.ToString("R", CultureInfo.InvariantCulture) + ")";
+                                    censusWhere = "rate " + censusRate.ToString("0", CultureInfo.InvariantCulture) + " Hz";
+                                    break;
+                                }
+                                censusLastX = censusEnvX[censusV];
+                            }
+                            if (censusFail != null) break;
+                            censusT0 += censusSliceLen * censusDt;   // the chart position advances by the RAW count
+                            censusPulled += censusSliceLen;
+                            censusPulls++;
+                            censusValues += censusValuesWritten;
+                            censusRemaining -= censusSliceLen;
+                        }
+                    }
+                    if (censusFail == null)
+                    {
+                        // conservation: everything pushed was pulled or waits
+                        // as the gated tail (< one slice)
+                        if (censusPushed != censusPulled + censusRingCount)
+                        {
+                            censusFail = "conservation broke (pushed " + censusPushed
+                                + ", pulled " + censusPulled + ", tail " + censusRingCount + ")";
+                            censusWhere = "rate " + censusRate.ToString("0", CultureInfo.InvariantCulture) + " Hz";
+                        }
+                    }
+                    if (censusFail == null)
+                    {
+                        // the render-density bound: the values fed to the
+                        // chart over 5 s are the law's, never the raw rate
+                        // (2*ceil(len/stride) per slice <= 2*len/stride + 2)
+                        long censusBound = (long)(2.0 * censusPulled / censusStride) + 2 * censusPulls;
+                        if (censusValues > censusBound)
+                        {
+                            censusFail = "the render series grew past the law ("
+                                + censusValues + " values vs the bound " + censusBound + ")";
+                            censusWhere = "rate " + censusRate.ToString("0", CultureInfo.InvariantCulture) + " Hz";
+                        }
+                    }
+                    if (censusFail == null)
+                    {
+                        // the zero-churn law: five simulated seconds at
+                        // stream scale never trigger a Gen2 collection
+                        if (GC.CollectionCount(2) != censusGc2Before)
+                        {
+                            censusFail = "Gen2 moved during the 5 s stream ("
+                                + (GC.CollectionCount(2) - censusGc2Before) + " collections)";
+                            censusWhere = "rate " + censusRate.ToString("0", CultureInfo.InvariantCulture) + " Hz";
+                        }
+                    }
+                }
+                SelfTest.Check(censusFail == null,
+                    "the flow census: " + censusCh + " channel(s) x {10k,50k,100k,200k} x 5 simulated seconds — every pull a full gated slice (the budget-adaptive law), the pair count constant, X strictly ascending across the WHOLE stream (the anti-backward law at stream scale), conservation pushed == pulled + tail, the render series inside the density law, Gen2 == 0"
+                    + (censusFail == null ? "" : " — FAILED at " + censusWhere + ": " + censusFail));
+            }
 
             // --- R234 (the industrial-perf law, wave 2): the X-Y frame is
             //     built DIRECTLY from the rings (no window materialization)
