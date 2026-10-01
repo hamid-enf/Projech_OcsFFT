@@ -7268,9 +7268,12 @@ def check_zero_alloc_drain():
     scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                               "OscilloscopeWindow.xaml.cs")
     scope = read_text(scope_path).decode("utf-8-sig")
-    for token in ("GenerateInto(slice, sliceLen)",
-                  "StreamDrain.SlicePointsPerPull",
+    for token in ("StreamDrain.SlicePointsPerPull",
                   "IBufferedSampleSource",
+                  # R251p: the slice pulls moved into the round-robin's
+                  # passes (fair share + continuation) — the zero-alloc
+                  # law itself is unchanged (reused _drainSlice buffers)
+                  "GenerateInto(_drainSlice[roundCh],",
                   "StreamEnvelope",
                   "AppendStreamEnvelope(",
                   "DisplayStride(",
@@ -7372,7 +7375,9 @@ def check_r251g_audit():
     pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
          ["fmax=", "_fps.MaxGapMs", "tmax=", "rmax=", "smax=", "ovmax=",
           "TakeOverviewEnvelopeMaxMs()", "TickIntervalMs",
-          "0.5 * TickIntervalMs", "_secTickMax", "gen1=",
+          # R251p: the box is now DEMAND-AWARE (0.5 healthy / 0.8 debt —
+          # StreamDrain.TimeBoxFraction); the anti-oscillator cap persists
+          "_lastTimeBoxFraction * TickIntervalMs", "_secTickMax", "gen1=",
           "UpdateStatusInner", "GC.CollectionCount(1)"],
          "OscilloscopeWindow must carry the phase profiler + the time box")
     pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
@@ -7733,6 +7738,51 @@ def check_r251o_warmsplash():
     return problems
 
 
+def check_r251p_fairshare():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    drain = pins("src/OcsFFT.Core/Signals/StreamDrain.cs",
+        ["BaseTimeBoxFraction = 0.5",
+         "DebtTimeBoxFraction = 0.8",
+         "DebtBacklogTicks = 4.0",
+         "public static double TimeBoxFraction(long backlogSamples, int pointsPerTick)"],
+        "the fair share: StreamDrain must carry the demand-aware box law")
+    if "throw" in drain.split("TimeBoxFraction(long backlogSamples", 1)[1].split("}", 1)[0]:
+        problems.append("the fair share: TimeBoxFraction must NEVER throw mid-stream (degenerate inputs keep the base box)")
+
+    win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["StreamDrain.TimeBoxFraction(LiveBacklog(), _pointsPerTick)",
+         "PASS 1 — the fair share",
+         "PASS 2 — the continuation",
+         "_drainRoundHadData",
+         "_drainStuckTicks",
+         "_chanPulledTotal[",
+         'new System.Text.StringBuilder("pull=")',
+         '" box=" + _lastTimeBoxFraction',
+         '" wire=" + wireGaps',
+         "sample(s) unaccounted"],
+        "the fair share: the tick must carry the round-robin drain, the per-channel census meters, and the finals cross-check")
+    if "while (remaining >= sliceLen" in win:
+        problems.append("the fair share: the OLD sequential per-channel while-loop (the CH3 starvation) must be gone from the tick")
+
+    pins("src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
+        ["R251p: THE FAIR SHARE",
+         "the fair share: with a five-pull box and CH1 first"],
+        "the fair share: the law + the starvation counterfactual must be self-tested")
+
+    pins("src/OcsFFT.Core/BuildInfo.cs",
+        ['public const string Id = "R251-p";'],
+        "the fair share: the build id must name the round")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -7744,6 +7794,7 @@ CHECKS.extend([
     ("R251m the stall wall (the stream pump + staging rings)", check_r251m_pump),
     ("R251n the sharpness tax (fullscreen MSAA + series AA, verified API)", check_r251n_sharpness),
     ("R251o the warm start (the startup splash over the first-surface freeze)", check_r251o_warmsplash),
+    ("R251p the fair share (round-robin drain + the debt box + per-channel census)", check_r251p_fairshare),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

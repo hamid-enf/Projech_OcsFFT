@@ -1513,6 +1513,99 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(drainThrew,
                 "the drain law: a non-positive rate is refused honestly");
 
+            // --- R251p: THE FAIR SHARE (the R251-o board round: the 0.5
+            //     time box was shared SEQUENTIALLY — CH1's catch-up loop
+            //     first, CH3 last — so at over-capacity rates the early
+            //     channels exhausted the box and CH3 starved for seconds
+            //     at a time, its trace walking off the left edge of the
+            //     pinned window; the same box capped the whole drain at
+            //     ~1.4 M/s against 1.5 M/s of arrival at 3 x 500 kS/s —
+            //     the sustained deficit that bled the 1M-sample wall
+            //     100-350 kS/s for whole runs. The law: one slice per
+            //     registered channel BEFORE the box can speak (the fair
+            //     share), the box governs only the catch-up, and the box
+            //     deepens to 0.8 while a multi-tick debt stands).
+            SelfTest.Check(StreamDrain.BaseTimeBoxFraction == 0.5
+                && StreamDrain.DebtTimeBoxFraction == 0.8
+                && StreamDrain.DebtTimeBoxFraction > StreamDrain.BaseTimeBoxFraction
+                && StreamDrain.BaseTimeBoxFraction > 0
+                && StreamDrain.DebtTimeBoxFraction <= 1.0,
+                "the fair share: the box constants — base 0.5 (R251g's anti-oscillator), debt 0.8, strictly deeper, never beyond the whole interval");
+            SelfTest.Check(StreamDrain.TimeBoxFraction(0, 24000) == 0.5
+                && StreamDrain.TimeBoxFraction(24000, 24000) == 0.5
+                && StreamDrain.TimeBoxFraction(96000, 24000) == 0.5,
+                "the fair share: a healthy backlog keeps the base box (empty, one budget, and EXACTLY the 4x debt threshold — the spike of a one-tick stall never deepens the box)");
+            SelfTest.Check(StreamDrain.TimeBoxFraction(96001, 24000) == 0.8,
+                "the fair share: a debt deeper than 4 budgets deepens the box to 0.8 (only a SUSTAINED deficit — arrival above the base ceiling for seconds — ever crosses it)");
+            SelfTest.Check(StreamDrain.TimeBoxFraction(-5000, 24000) == 0.5
+                && StreamDrain.TimeBoxFraction(96000, 0) == 0.5
+                && StreamDrain.TimeBoxFraction(96000, -24000) == 0.5,
+                "the fair share: degenerate inputs (negative backlog, non-positive budget) keep the safe base — the box law NEVER throws mid-stream");
+            double fairPipeline = 2800.0 * 1000.0;   // samples/s per ms of box (the R251-o census measurement)
+            double fairBaseCeiling = fairPipeline * StreamDrain.BaseTimeBoxFraction * 16.0;
+            double fairDebtCeiling = fairPipeline * StreamDrain.DebtTimeBoxFraction * 16.0;
+            SelfTest.Check(fairBaseCeiling < 1.5e6 && fairDebtCeiling > 1.5e6,
+                "the fair share: at the measured 2.8k samples/ms the 0.5 box caps the drain BELOW 3 x 500 kS/s of arrival (the deficit that bled the wall) and the 0.8 debt box lifts it ABOVE it — the debt engagement is what makes the regime sustainable");
+            // THE STARVATION COUNTERFACTUAL — the drain loop itself, both
+            // laws, one model: three channels, a box that fits only five
+            // slice-pulls per tick, budgets of five slices per channel.
+            // The OLD law (sequential while-loops, CH1 first) spends all
+            // five on CH1 every tick; the NEW law (a fair-share pass,
+            // then the box-gated round-robin) advances ALL THREE every
+            // tick within the same five-pull box.
+            {
+                const int fairN = 3;
+                const int fairSlice = 4096;
+                const int fairBudgetSlices = 5;   // per channel per tick
+                const int fairBoxSlices = 5;      // the whole tick's box: five pulls
+                const int fairTicks = 10;
+                long[] oldPull = new long[fairN];
+                long[] newPull = new long[fairN];
+                for (int t = 0; t < fairTicks; t++)
+                {
+                    int boxLeft = fairBoxSlices;
+                    for (int c = 0; c < fairN; c++)
+                    {
+                        int remaining = fairBudgetSlices;   // the OLD law: CH1 while-loops first
+                        while (remaining > 0 && boxLeft > 0)
+                        {
+                            oldPull[c] += fairSlice;
+                            remaining--;
+                            boxLeft--;
+                        }
+                    }
+                    boxLeft = fairBoxSlices;
+                    int[] budget = new int[fairN];
+                    for (int c = 0; c < fairN; c++) budget[c] = fairBudgetSlices;
+                    for (int c = 0; c < fairN; c++)
+                    {
+                        // PASS 1 — the fair share: unboxed, one per channel
+                        if (budget[c] <= 0) continue;
+                        newPull[c] += fairSlice;
+                        budget[c]--;
+                        boxLeft--;
+                    }
+                    bool fairProgress = true;
+                    while (fairProgress)
+                    {
+                        // PASS 2 — the continuation: box-gated round-robin
+                        fairProgress = false;
+                        for (int c = 0; c < fairN; c++)
+                        {
+                            if (budget[c] <= 0 || boxLeft <= 0) continue;
+                            newPull[c] += fairSlice;
+                            budget[c]--;
+                            boxLeft--;
+                            fairProgress = true;
+                        }
+                    }
+                }
+                SelfTest.Check(newPull[0] > 0 && newPull[1] > 0 && newPull[2] > 0
+                    && newPull[2] >= (long)fairTicks * fairSlice
+                    && oldPull[1] == 0 && oldPull[2] == 0,
+                    "the fair share: with a five-pull box and CH1 first, the OLD sequential law starves CH2/CH3 to ZERO every tick (the board round's CH3, rendered at the far left, findable only in the capture) — the NEW law advances ALL THREE every tick (CH3 >= 1 slice/tick for 10 ticks) inside the same five-pull box");
+            }
+
             // --- R251e: THE RENDER-DENSITY LAW (the R251 board round's
             //     second half: even with the drain and the zero-alloc laws
             //     green, the render frames ran 30-90 ms at a wide timebase —

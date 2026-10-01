@@ -105,5 +105,49 @@ namespace Enf.OcsFFT.Core.Signals
             }
             return pointsPerTick / (tickIntervalMs / 1000.0);
         }
+
+        /// <summary>R251p (the fair share): the time box's BASE fraction —
+        /// R251g's anti-oscillator cap. The tick's PULL phase may use at
+        /// most this fraction of the interval, leaving the rest for
+        /// rendering — no single tick can hog the UI thread, and a
+        /// post-stall backlog repays over ticks, never in one giant
+        /// pull.</summary>
+        public const double BaseTimeBoxFraction = 0.5;
+
+        /// <summary>R251p: the DEEPENED fraction — engaged only while the
+        /// live backlog carries a multi-tick DEBT (see TimeBoxFraction).
+        /// The R251-o census measured the pipeline at ~2.8k samples/ms, so
+        /// the 0.5 box caps the drain at ~1.4 M samples/s while 3 x 500
+        /// kS/s arrives at 1.5 M/s: a sustained deficit that bled the
+        /// 1M-sample wall 100-350 kS/s for whole runs. At 0.8 the ceiling
+        /// rises ~60% (~2.2 M/s) — the 3 x 500 kS/s regime becomes
+        /// sustainable, and 20% of the interval still belongs to the
+        /// renderer.</summary>
+        public const double DebtTimeBoxFraction = 0.8;
+
+        /// <summary>R251p: how many FULL per-tick budgets of backlog
+        /// constitute a debt. Four: a one-tick stall spike (one budget of
+        /// arrival, repaid at the 3x catch-up rate in a tick or two) can
+        /// never trigger the deepened box; only a SUSTAINED deficit —
+        /// arrival above the box ceiling for several seconds — does. When
+        /// the debt is repaid the box returns to base, and the backlog
+        /// saw-tooths around the threshold by design (never a drop: the
+        /// wall holds ~10x the threshold at 100 kS/s).</summary>
+        public const double DebtBacklogTicks = 4.0;
+
+        /// <summary>R251p (the fair share): the DEMAND-AWARE time box.
+        /// backlogSamples = the deepest live ring's pending count;
+        /// pointsPerTick = the per-channel pull budget. Healthy backlog
+        /// (including one-tick stall spikes) keeps the base box; a debt
+        /// deeper than DebtBacklogTicks budgets deepens it while the debt
+        /// lasts. Degenerate inputs keep the safe base — never throws.</summary>
+        public static double TimeBoxFraction(long backlogSamples, int pointsPerTick)
+        {
+            if (pointsPerTick <= 0) return BaseTimeBoxFraction;
+            if (backlogSamples < 0) return BaseTimeBoxFraction;
+            return backlogSamples > (long)(DebtBacklogTicks * pointsPerTick)
+                ? DebtTimeBoxFraction
+                : BaseTimeBoxFraction;
+        }
     }
 }

@@ -13,22 +13,37 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-o (the verdict round — the warm splash + YOUR decision; ~10 minutes)
+## Current card — R251-p (the fair share — the drain rebuilt; ~15 minutes)
 
-**Your R251-n A/B closed the AA question — and added the decisive datum.** Both arms read the SAME: AA both-off steady = 21-39 fps with the chart visible; fullscreen-off/series-on steady = 23-31; the R251-m defaults = 25-34. **The anti-aliasing tax on this machine is ZERO.** And your own sweep added the proof that settles the whole FPS front: the fps is **point-count-independent too** — the 5 ms window (500 visible points!) drew at 21-30, identical to the 20k-point window. A cost that ignores pixel count (AA off changed nothing), ignores point count, ignores backend, ignores cap, ignores force-wait = a **fixed per-PRESENT tax** in the HD 530's driver/composition path (~15-30 ms every time the chart's surface is put on screen). One more signature: the second after you un-hid the chart (run 1, t=49) read **58 fps** — then decayed back to 25-39. That burst is the GPU clock boosting after the F9 rest, then settling low: **power management**. Meanwhile the wall kept a perfect book across all four runs — including a **979 ms freeze** (t=11, the worst yet) and a 485k-undrained stress run — with drop=0 everywhere, finals clean every time.
+**First, a correction I owe you: the R251-o verdict was WRONG, and YOUR paste is what killed it.** I had told you the machine's ceiling was ~25-35 fps (a "fixed per-present tax"). Your 19 runs then drew **41-107 fps at 2ch/100 kS/s** (peak 107!), 54-62 at 1ch, 49-99 at 3ch — same machine, same chart, same session. There is no such ceiling. What your paste actually exposed was the real bottleneck, twice:
 
-So the honest statement is: **with the chart visible, this machine's ceiling is ~25-35 fps, and no software lever we or SciChart expose lifts it.** With the chart hidden the same app does 60. Your data path is perfect. What ships now: the **warm splash** — the 1.6-3.2 s startup freeze (the first chart surface's engine/shader init; your paste proved it is per-SURFACE, so no pre-warm removes it) is UI-thread-bound and cannot move, but an OS-drawn bitmap stays on screen through it: the app now says **loading**, not dead.
+1. **CH3 starvation.** The drain's old per-channel while-loop shared ONE time box SEQUENTIALLY — CH1's catch-up loop ran first, CH3's last. At 3 channels the box ran out before CH3 ever got a slice: CH3's trace stopped advancing and sat at the far left of the window while CH1/CH2 pulled up to 2x their own arrival. The census hid it — one averaged `pull=` number divided by the channel count.
+2. **The 0.5-box deficit.** Your census put the pipeline at ~2.8k samples/ms, so the 0.5 box capped the drain at ~1.4 M samples/s — while 3 x 500 kS/s ARRIVES at 1.5 M/s. A structural deficit: the wall bled 100-350 kS/s for whole runs (the "35% drop" runs; drop 169-236k with the wall pinned). The "0 gap" stamp also lied once — 2x1M lost 6,174 samples the dseq counter could not see (produced 25,652,851 vs emitted 25,646,677).
+
+**This build rebuilds the drain as the fair share:**
+
+- **Round-robin, two passes.** PASS 1 (unboxed): one slice per channel, every tick, before the box can speak — no channel can be starved by another's backlog, at any rate. PASS 2 (the continuation): the box-gated round-robin pays the catch-up budgets.
+- **The demand-aware box.** 0.5 while the backlog is healthy (R251g's anti-oscillator, unchanged), **0.8 while a real debt stands** (backlog > 4 per-tick budgets) — the ceiling rises to ~2.2 M/s and 3 x 500 kS/s becomes sustainable, with 20% of the interval still reserved for rendering. The census names which box each second ran under: `box=0.5` / `box=0.8`.
+- **The honest census.** `pull=` is now PER CHANNEL (`pull=480k/470k/0` would name a starved CH3 on its own line), plus `wire=N` (run-cumulative dseq gaps) and `stuck=` (only if the parachute ever opens — silent when healthy).
+- **The honest finals.** At Stop the account now cross-checks the board's own finals: `produced - dropped - emitted` is named **unaccounted** — "0 gap" is claimed only when nothing was seen AND nothing is missing.
 
 | # | Action | Expected |
 |---|--------|----------|
 | 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
-| 1 | `tests\run-tests.bat` | `Passed: 2709   Failed: 0` (unchanged — a splash + docs round; a different number → report only the number) |
-| 2 | Launch | the **ENF splash bitmap** appears within a moment and stays VISIBLE through the startup freeze, fading ~0.4 s after the main window appears (the watchdog's freeze lines stay — the freeze is real; only what you SEE during it changed) |
-| 3 | Settings → Performance: re-tick **both** anti-aliasing boxes (back to the shipped defaults — the A/B proved neither helps nor hurts) → OK | the config persists; the startup AA log line reads `fullscreen MSAA…/… · series smoothing on` |
-| 4 | **The 2-minute experiment (no build):** start ANY GPU load in the background (a full-screen WebGL demo in a browser, or a GPU stress tool), then Run 3ch/100 kS/s/50 ms and watch the fps readout ~20 s; then close the load and watch again | fps **jumps toward 50-60 under load** → the ceiling-setter is confirmed as the driver's power management (environment; case closed with your config as-is). No change → report it — one road remains (DWM), and we take it together |
-| 5 | **The decision:** accept ~30 fps steady (chart visible) as THIS machine's DSO refresh — data integrity is perfect (drop=0 through everything, now structural), the dips are environmental and cost only display latency — or name the bar you want next | your call decides whether the FPS front closes or the next round opens |
+| 1 | `tests\run-tests.bat` | `Passed: 2715   Failed: 0` (2709 + 6 new fair-share checks; a different number → report only the number) |
+| 2 | Run **3ch / 100 kS/s / 50 ms**, ~30 s → Tools → Copy performance census → paste | `pull=` shows THREE numbers, all roughly equal (~100k each) · `box=0.5` · `drop=0` · no `stuck=` · CH3's trace advances with CH1/CH2 |
+| 3 | Run **3ch / 500 kS/s / 50 ms**, **60 s** → census → paste | **THE headline run:** three `pull=` numbers all ~500k · `box=0.8` while the debt stands (it may saw-tooth 0.5/0.8 — by design) · `drop=0` (or a trickle < 5%) · the wall NOT pinned (buf stays below ~1M and drains back) |
+| 4 | Same run, watch the FPS readout | the honest re-measure of the FPS front on the fair drain — whatever it reads now IS the drain path's true cost |
+| 5 | The frequencies (FFT/metrology) at 100k / 200k / 500 kS/s | the same tones as always (accuracy unchanged; 200k keeps its constant ~-0.03 Hz) |
+| 6 | 2ch / 100 kS/s, ~30 s | the 40-107 fps class from your paste — the per-present verdict's counter-test |
 
-**Where this leaves the saga:** the ring-bleed class is dead (the wall), the wire is clean (0 dseq gaps every run), the app phases are innocent (measured), the stall is environmental (proven 6 ways), and the steady ceiling is the present path itself. The one untried road is row 4's experiment — it either closes the file or names the next suspect.
+**Standing rules that do not change:** nothing above 1 MS/s (the ladder jumps to 2.5M and the board's own queue drops — 3x1M lost 4.1M at the SOURCE); 200k/500k/1M are the valid rungs; a wrong frequency at 1M is a drop signature, not a rate bug. If you have not yet said: does the splash show through the startup freeze? One word is enough.
+
+**Acceptance for this round:** 3ch/500k stable for 60 s with no wall bleed (or < 5%), CH3's pull equal to CH1/CH2's, frequencies right at 100k/200k/500k — and the FPS number from row 4, whatever it is.
+
+## Previous card — R251-o (the verdict round + the warm splash) — the verdict: **the per-present ceiling was OVERTURNED by your own 19-run paste** — 2ch/100k drew 41-107 fps (peak 107), 1ch 54-62, 3ch 49-99: no 25-35 ceiling exists, the drain path (CH3 starvation + the 0.5-box deficit) was the real bottleneck → R251-p: the fair share. The warm splash shipped and stays; the AA defaults (both on) stay
+
+The 19 runs (16:20-16:31): consecutive 2ch/100k sweeps 39-80 → 63 → 41-56 → 42-80 → 49-64 → 76-107 fps; 1ch/100k 54-62; a 3ch run 49-99. Environmental ~500 ms stalls persist (one 1114 ms) but no ceiling. The same paste carried the two drain bugs (CH3 at 20-50% of CH1/CH2's pull; the 1.4 M/s box vs 1.5 M/s arrival at 3 x 500k) and the dishonest "0 gap" (6,174 unaccounted at 2x1M) — all fixed by R251-p. Rates re-verified from the same paste: 240 MHz divides exactly at 1M/500k; 200k keeps a constant ~-0.03 Hz; nothing above 1M runs.
 
 ## Previous card — R251-n (the sharpness tax) — the verdict: **ZERO EFFECT** — both AA arms read the same steady 21-39 fps (chart visible); the fps is point-count-independent too (500 points = 20k points), so the cost is a FIXED per-present tax on the HD 530's driver path; the post-F9 second read 58 fps (the GPU clock burst) = the power-management signature → R251-o: the verdict + the warm splash
 

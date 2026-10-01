@@ -122,6 +122,31 @@ namespace Enf.OcsFFT.App.Views
         // is rolling on the pump.
         private StreamPump _runPump;
         private readonly List<PumpedSampleSource> _runPumpStages = new List<PumpedSampleSource>();
+        // R251p (the wire ceiling): ENF's own board data — 3 x 1 MS/s =
+        // 96 Mbps and the board's finals reported dropped 499,111 then
+        // 4,126,497 (its own output queue cannot keep the wire fed); 2 x
+        // 1 MS/s = 64 Mbps and 3 x 500 kS/s = 48 Mbps both shipped
+        // produced = sent. The pre-flight guard refuses above 80 Mbps —
+        // an honest refusal beats a silently lossy run the finals would
+        // name only at Stop.
+        private const double EnfWireCeilingBitsPerSecond = 80.0e6;
+        // R251p (the fair share): the round-robin drain's per-tick state —
+        // the channels registered for the slice law this tick, their
+        // remaining per-channel budget, the per-channel "processed
+        // anything" flags (the R236 stats ride the phase-2 loop), the
+        // common slice length, and the per-channel samples-drained meters
+        // (the census's pull= reads the per-second DELTA — a starved
+        // channel names itself: pull=480/470/0). Reused — zero per-tick
+        // allocation.
+        private readonly List<int> _drainRoundChannels = new List<int>();
+        private int[] _drainRoundBudget;
+        private bool[] _drainRoundProgress;
+        private bool[] _drainRoundHadData;
+        private int[] _drainStuckTicks;
+        private int _drainRoundSliceLen;
+        private readonly long[] _chanPulledTotal = new long[ChannelCatalog.AnalogInputCount];
+        private readonly long[] _chanPulledBase = new long[ChannelCatalog.AnalogInputCount];
+        private double _lastTimeBoxFraction = StreamDrain.BaseTimeBoxFraction;
         private readonly RunningMeasurements[] _measurements = new RunningMeasurements[ChannelCatalog.AnalogInputCount];
         private readonly TextBlock[,] _cells = new TextBlock[MetricCount, ChannelCatalog.AnalogInputCount];
 
@@ -1552,6 +1577,15 @@ namespace Enf.OcsFFT.App.Views
             _displayStrideRate = -1;
             _runStartTickMs = Environment.TickCount;   // R251f: the flow census t=0
             _censusDropBase = -1;   // R251j: the drop rate re-baselines with the run's own taps
+            // R251p: the per-channel pull meters start with the run — the
+            // first census line's deltas are the run's own, not the
+            // previous run's tail.
+            for (int ch = 0; ch < _chanPulledTotal.Length; ch++)
+            {
+                _chanPulledTotal[ch] = 0;
+                _chanPulledBase[ch] = 0;
+            }
+            _lastTimeBoxFraction = StreamDrain.BaseTimeBoxFraction;
             _gc0Base = GC.CollectionCount(0);   // R251c: the GC readout starts with the run
             _gc1Base = GC.CollectionCount(1);   // R251g: Gen1 pauses (5-15 ms) are a real dip source
             _gc2Base = GC.CollectionCount(2);
@@ -3214,12 +3248,30 @@ namespace Enf.OcsFFT.App.Views
             // Logged every run (the bench habit); folded into the account
             // line only when something was lost.
             int enfWireGaps = 0, enfGarbage = 0;
+            long enfUnaccounted = 0;
             Enf.OcsFFT.Transport.EnfDevice enfBoard =
                 device as Enf.OcsFFT.Transport.EnfDevice;
             if (enfBoard != null)
             {
                 enfWireGaps = enfBoard.DseqGaps;
                 enfGarbage = enfBoard.GarbageDatagrams;
+                // R251p (the wire guard — the honest finals cross-check):
+                // the dseq counter can only see losses of FRAMED datagrams
+                // that carried sequential numbers. The board's own finals
+                // see more: every sample it PRODUCED minus the ones it
+                // names as dropped must arrive at this host — when finals
+                // are valid, produced != emitted is a real loss even with
+                // a spotless dseq (the 2x1M round: produced 25,652,851 vs
+                // emitted 25,646,677 — 6,174 gone, wire stamped
+                // "0 gap"). "0 gap" is only ever claimed for losses no
+                // instrument can see; this difference IS an instrument.
+                if (enfBoard.LastFinals.Valid)
+                {
+                    enfUnaccounted = (long)enfBoard.LastFinals.Produced
+                        - enfBoard.LastFinals.Dropped
+                        - enfBoard.SamplesEmitted;
+                    if (enfUnaccounted < 0) enfUnaccounted = 0;   // a hot-started finals read cannot invent loss
+                }
                 Log.Info("ENF board finals — produced "
                     + enfBoard.LastFinals.Produced.ToString(CultureInfo.InvariantCulture)
                     + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
@@ -3228,21 +3280,25 @@ namespace Enf.OcsFFT.App.Views
                     + "); wire: " + enfWireGaps.ToString(CultureInfo.InvariantCulture)
                     + " dseq gap(s), " + enfGarbage.ToString(CultureInfo.InvariantCulture)
                     + " garbage datagram(s), "
+                    + enfUnaccounted.ToString(CultureInfo.InvariantCulture)
+                    + " sample(s) unaccounted, "
                     + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
                     + " sample(s) emitted");
             }
             try { device.Close(); } catch (Exception) { }
             device.Dispose();
             if (gaps == 0 && dropped == 0 && duplicates == 0
-                && enfWireGaps == 0 && enfGarbage == 0) return "";
+                && enfWireGaps == 0 && enfGarbage == 0 && enfUnaccounted == 0) return "";
             string account = "Device stream accounting — " + gaps + " gap(s) / " + gapSamples
                 + " sample(s) lost, " + dropped + " overflow-dropped, " + duplicates
                 + " duplicate frame(s) skipped"
-                + ((enfWireGaps > 0 || enfGarbage > 0)
+                + ((enfWireGaps > 0 || enfGarbage > 0 || enfUnaccounted > 0)
                     ? "; ENF wire: " + enfWireGaps.ToString(CultureInfo.InvariantCulture)
                         + " dseq gap(s), "
                         + enfGarbage.ToString(CultureInfo.InvariantCulture)
-                        + " garbage datagram(s)"
+                        + " garbage datagram(s), "
+                        + enfUnaccounted.ToString(CultureInfo.InvariantCulture)
+                        + " sample(s) unaccounted"
                     : "")
                 + ".";
             Log.Info(account);
@@ -3430,6 +3486,22 @@ namespace Enf.OcsFFT.App.Views
             // rides the zero-alloc slice law).
             bool mathLive = DisplayMode == 0 && _mathFormula != null;
 
+            // R251p (the fair share): the demand-aware time box for THIS
+            // tick (R251g's 0.5 anti-oscillator while the backlog is
+            // healthy; 0.8 only while a multi-tick DEBT stands — see
+            // StreamDrain.TimeBoxFraction) + the round-robin registration
+            // reset. The box is read from the deepest live ring BEFORE any
+            // pull this tick.
+            _lastTimeBoxFraction = StreamDrain.TimeBoxFraction(LiveBacklog(), _pointsPerTick);
+            _drainRoundChannels.Clear();
+            if (_drainRoundBudget == null || _drainRoundBudget.Length != _sources.Length)
+            {
+                _drainRoundBudget = new int[_sources.Length];
+                _drainRoundProgress = new bool[_sources.Length];
+                _drainRoundHadData = new bool[_sources.Length];
+                _drainStuckTicks = new int[_sources.Length];
+            }
+
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 ISampleSource source = _sources[ch];
@@ -3443,6 +3515,7 @@ namespace Enf.OcsFFT.App.Views
                     double[] chunk = source.Generate(_pointsPerTick);
                     if (chunk.Length == 0) continue;
                     _tickMeas[ch].Reset();
+                    _chanPulledTotal[ch] += chunk.Length;   // R251p: the per-channel census meter
                     double[] acquired = ProcessAcquiredChunk(ch, chunk);
                     rawTick[ch] = acquired;   // R104: the math channel's input
                     processedAny = acquired.Length > 0;
@@ -3494,45 +3567,47 @@ namespace Enf.OcsFFT.App.Views
                         }
                         double[] slice = _drainSlice[ch];
                         _tickMeas[ch].Reset();
-                        int remaining = _pointsPerTick;
-                        // R251g (the time box — the anti-oscillator): the
-                        // 3x catch-up budget could dump TRIPLE work into one
-                        // tick after every render stall — the overshoot
-                        // amplifier behind the FPS see-saw (a long tick
-                        // delays the next tick, the backlog grows, the next
-                        // tick pulls 3x again: a self-sustaining oscillation
-                        // on a saturated UI thread). The box caps the tick's
-                        // PULL phase at half the interval; a backlog repays
-                        // over ticks at the box's pace, and buf shows it
-                        // live. No single tick can ever hog the UI thread.
-                        while (remaining >= sliceLen
-                               && bufferedSource.BufferedCount >= sliceLen
-                               && 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
-                                    / System.Diagnostics.Stopwatch.Frequency
-                                    < 0.5 * TickIntervalMs)
+                        // R251p (the fair share): the per-channel while-loop
+                        // is GONE — it shared ONE time box SEQUENTIALLY (CH1
+                        // first, CH3 last), so at over-capacity rates the
+                        // early channels' catch-up loops exhausted the box
+                        // and the LAST channel starved for seconds at a
+                        // time: its trace stopped advancing and walked off
+                        // the left edge of the pinned window (ENF's
+                        // 3 x 500 kS/s report — CH3 "rendered at the far
+                        // left, only findable in the capture"). The channel
+                        // REGISTERS here; the round-robin phase below pulls
+                        // ONE slice per channel per rotation — starvation
+                        // by position is impossible by construction, at any
+                        // rate, under any load.
+                        _drainRoundSliceLen = sliceLen;
+                        // R251p: registration — the had-data flag feeds the
+                        // stuck counter (a channel whose ring held a
+                        // complete slice MUST advance this tick; the
+                        // wire-starved never count), and a channel that
+                        // counted stuck jumps to the FRONT of the round
+                        // (the rescue — unreachable under the fair-share
+                        // pass, but self-healing if a paranoid guard ever
+                        // fires).
+                        _drainRoundHadData[ch] =
+                            bufferedSource.BufferedCount >= sliceLen;
+                        if (_drainStuckTicks[ch] > 0)
                         {
-                            // R251c fix: only a CERTAIN full slice is pulled.
-                            // The first draft probed with a full-slice ask and
-                            // broke on a short return — but the probe had
-                            // already DRAINED the tail into the slice and the
-                            // break dropped it: a silent data gap (the
-                            // battery's slice test caught it on the board).
-                            // The BufferedCount gate leaves a sub-slice tail
-                            // in the ring for the next tick, untouched; only
-                            // pushes (never drains) happen between the two
-                            // lock holds, so a gated full ask always fills.
-                            int got = bufferedSource.GenerateInto(slice, sliceLen);
-                            if (got != sliceLen) break;   // paranoia — impossible under the gate
-                            double[] acquired = ProcessAcquiredChunk(ch, slice);
-                            if (acquired.Length > 0) processedAny = true;
-                            remaining -= sliceLen;
+                            _drainRoundChannels.Insert(0, ch);
                         }
+                        else
+                        {
+                            _drainRoundChannels.Add(ch);
+                        }
+                        _drainRoundBudget[ch] = _pointsPerTick;
+                        _drainRoundProgress[ch] = false;
                     }
                     else
                     {
                         double[] chunk = source.Generate(_pointsPerTick);
                         if (chunk.Length == 0) continue;
                         _tickMeas[ch].Reset();
+                        _chanPulledTotal[ch] += chunk.Length;   // R251p: the per-channel census meter
                         double[] acquired = ProcessAcquiredChunk(ch, chunk);
                         processedAny = acquired.Length > 0;
                     }
@@ -3544,6 +3619,110 @@ namespace Enf.OcsFFT.App.Views
                     double tickVpp = _tickMeas[ch].Vpp;
                     _acqStats[ch].Add(tickVpp);
                     _trendRing[ch].Add(tickVpp);
+                }
+            }
+
+            // R251p (the fair share — phase 2): the ROUND-ROBIN drain, in
+            // two passes. PASS 1 (the fair share): one slice per
+            // registered channel BEFORE the box can speak — every channel
+            // with a complete slice advances EVERY tick, by construction;
+            // starvation by position is impossible at any rate, under any
+            // load (the R251-o board round: the OLD per-channel while-loop
+            // shared one box SEQUENTIALLY, CH1 first, CH3 last — the early
+            // channels' catch-up loops exhausted the box and CH3 starved
+            // for seconds at a time, its trace walking off the left edge
+            // of the pinned window). The pass is bounded: at most
+            // 4 channels x 4096 samples (~6 ms at the measured 2.8k
+            // samples/ms) — the box governs the CATCH-UP, never the fair
+            // share. PASS 2 (the continuation): the box-gated round-robin
+            // pays the remaining per-channel budget — R251g's
+            // anti-oscillator cap, kept at 0.5 while the backlog is
+            // healthy and deepened to 0.8 only while a multi-tick DEBT
+            // stands (the R251-o census measured the pipeline at ~2.8k
+            // samples/ms: the 0.5 box caps the drain at ~1.4 M/s while
+            // 3 x 500 kS/s arrives at 1.5 M/s — the sustained deficit
+            // that bled the 1M-sample wall 100-350 kS/s for whole runs;
+            // at 0.8 the ceiling rises to ~2.2 M/s and the regime becomes
+            // sustainable, with 20% of the interval still reserved for
+            // rendering).
+            if (_drainRoundChannels.Count > 0)
+            {
+                // PASS 1 — the fair share: unboxed, one slice per channel.
+                for (int r = 0; r < _drainRoundChannels.Count; r++)
+                {
+                    int fairCh = _drainRoundChannels[r];
+                    if (_drainRoundBudget[fairCh] < _drainRoundSliceLen) continue;
+                    var fairSource = _sources[fairCh] as IBufferedSampleSource;
+                    if (fairSource == null
+                        || fairSource.BufferedCount < _drainRoundSliceLen) continue;
+                    // R251c fix (unchanged law): only a CERTAIN full slice
+                    // is pulled — the BufferedCount gate leaves the
+                    // sub-slice tail in the ring, untouched.
+                    int fairGot = fairSource.GenerateInto(_drainSlice[fairCh],
+                        _drainRoundSliceLen);
+                    if (fairGot != _drainRoundSliceLen) break;   // paranoia — impossible under the gate
+                    double[] fairAcquired = ProcessAcquiredChunk(fairCh,
+                        _drainSlice[fairCh]);
+                    if (fairAcquired.Length > 0) _drainRoundProgress[fairCh] = true;
+                    _drainRoundBudget[fairCh] -= _drainRoundSliceLen;
+                    _chanPulledTotal[fairCh] += _drainRoundSliceLen;   // R251p: the per-channel census meter
+                }
+                // PASS 2 — the continuation: box-gated, until the budget,
+                // the data, or the box ends.
+                double boxMs = _lastTimeBoxFraction * TickIntervalMs;
+                bool roundProgress = true;
+                while (roundProgress)
+                {
+                    roundProgress = false;
+                    for (int r = 0; r < _drainRoundChannels.Count; r++)
+                    {
+                        int roundCh = _drainRoundChannels[r];
+                        if (_drainRoundBudget[roundCh] < _drainRoundSliceLen) continue;
+                        var roundSource = _sources[roundCh] as IBufferedSampleSource;
+                        if (roundSource == null
+                            || roundSource.BufferedCount < _drainRoundSliceLen) continue;
+                        if (1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
+                                / System.Diagnostics.Stopwatch.Frequency >= boxMs)
+                        {
+                            roundProgress = false;   // the box is spent — the rest waits for the next tick
+                            break;
+                        }
+                        int got = roundSource.GenerateInto(_drainSlice[roundCh],
+                            _drainRoundSliceLen);
+                        if (got != _drainRoundSliceLen) break;   // paranoia — impossible under the gate
+                        double[] roundAcquired = ProcessAcquiredChunk(roundCh,
+                            _drainSlice[roundCh]);
+                        if (roundAcquired.Length > 0) _drainRoundProgress[roundCh] = true;
+                        _drainRoundBudget[roundCh] -= _drainRoundSliceLen;
+                        _chanPulledTotal[roundCh] += _drainRoundSliceLen;   // R251p: the per-channel census meter
+                        roundProgress = true;
+                    }
+                }
+                // The stuck counters — the parachute. A registered channel
+                // that HAD a complete slice but pulled nothing (impossible
+                // under the fair-share pass; reachable only if a paranoid
+                // guard ever fires) counts up; a stuck channel jumps to
+                // the FRONT of the next tick's round, and the census names
+                // it. The wire-starved (no complete slice) never count —
+                // that is the producer's stall, not the drain's.
+                for (int r = 0; r < _drainRoundChannels.Count; r++)
+                {
+                    int stuckCh = _drainRoundChannels[r];
+                    if (_drainRoundProgress[stuckCh] || !_drainRoundHadData[stuckCh])
+                    {
+                        _drainStuckTicks[stuckCh] = 0;
+                    }
+                    else
+                    {
+                        _drainStuckTicks[stuckCh]++;
+                    }
+                    if (_drainRoundProgress[stuckCh])
+                    {
+                        // R236 rides the fair drain: one Vpp per tick per channel
+                        double tickVpp = _tickMeas[stuckCh].Vpp;
+                        _acqStats[stuckCh].Add(tickVpp);
+                        _trendRing[stuckCh].Add(tickVpp);
+                    }
                 }
             }
 
@@ -4778,6 +4957,47 @@ namespace Enf.OcsFFT.App.Views
                     if (_censusDropBase < 0) _censusDropBase = dropNow;
                     double dropRate = (dropNow - _censusDropBase) / seconds;
                     _censusDropBase = dropNow;
+                    // R251p (the per-channel census): pull= names EVERY
+                    // channel's drain this second (CH1/CH2/.../CHn, in
+                    // order) — a starved channel names itself
+                    // (pull=480k/470k/0 means CH3's ring gave up nothing:
+                    // the old single number divided the total by the
+                    // channel count and HID the starvation ENF's board
+                    // round exposed). box= names the time box the last
+                    // tick drained under (0.5 healthy / 0.8 debt — a
+                    // chronic 0.8 means the pipeline is over capacity).
+                    // wire= names the run-cumulative dseq gaps on the ENF
+                    // wire (0 = none SEEN — see StopRunDevice's finals
+                    // cross-check for the ones dseq cannot see).
+                    System.Text.StringBuilder pulls =
+                        new System.Text.StringBuilder("pull=");
+                    for (int ch = 0; ch < _sources.Length; ch++)
+                    {
+                        if (_sources[ch] == null) continue;
+                        if (pulls.Length > "pull=".Length) pulls.Append('/');
+                        double rate = (_chanPulledTotal[ch] - _chanPulledBase[ch]) / seconds;
+                        _chanPulledBase[ch] = _chanPulledTotal[ch];
+                        if (rate >= 1e6) pulls.Append((rate / 1e6).ToString("F2",
+                            CultureInfo.InvariantCulture)).Append('M');
+                        else if (rate >= 1e3) pulls.Append((rate / 1e3).ToString("F0",
+                            CultureInfo.InvariantCulture)).Append('k');
+                        else pulls.Append(((int)rate).ToString(
+                            CultureInfo.InvariantCulture));
+                    }
+                    Enf.OcsFFT.Transport.EnfDevice censusBoard =
+                        _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+                    int wireGaps = censusBoard != null ? censusBoard.DseqGaps : 0;
+                    // R251p: the stuck census — SILENT when healthy (the
+                    // fair-share pass makes a stuck tick unreachable; a
+                    // number > 0 here is the parachute saying it opened).
+                    int stuckMax = 0;
+                    if (_drainStuckTicks != null)
+                    {
+                        for (int ch = 0; ch < _drainStuckTicks.Length; ch++)
+                        {
+                            if (_drainStuckTicks[ch] > stuckMax) stuckMax = _drainStuckTicks[ch];
+                        }
+                    }
                     string census = "census build=" + Enf.OcsFFT.Core.BuildInfo.Id
                         + " t=" + ((now - _runStartTickMs) / 1000.0).ToString("0", CultureInfo.InvariantCulture)
                         + "s cfg=" + _enabledCount.ToString(CultureInfo.InvariantCulture) + "ch/"
@@ -4792,9 +5012,14 @@ namespace Enf.OcsFFT.App.Views
                         + " rmax=" + _secReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " smax=" + _secStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
-                        + " pull=" + FormatRate(_fps.PointsPerSecond / Math.Max(1, _enabledCount)) + "S/s/ch"
+                        + " " + pulls.ToString() + "S/s"
+                        + " box=" + _lastTimeBoxFraction.ToString("F1", CultureInfo.InvariantCulture)
                         + " buf=" + FormatRate(LiveBacklog())
                         + " drop=" + FormatRate(dropRate) + "S/s"
+                        + " wire=" + wireGaps.ToString(CultureInfo.InvariantCulture) + "g"
+                        + (stuckMax > 0
+                            ? " stuck=" + stuckMax.ToString(CultureInfo.InvariantCulture)
+                            : "")
                         + " ser=" + FormatRate(ScopeChart.MaxStreamPoints()) + "/ch"
                         + " vis=" + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch"
                         + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
