@@ -25,7 +25,7 @@ and what appeared instead.
 
 | # | Action | Expected |
 |---|--------|----------|
-| 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean — **if your Error List showed ~24 errors (CS0136 + MC3074 + CS0006): that was ONE bug (a loop-variable collision inside the new self-test), already fixed and pushed — pull again and the whole list disappears together** |
 | 1 | `tests\run-tests.bat` | `Passed: 2720   Failed: 0` (2718 + the lockstep-ledger disease/cure pair; a different number → report only the number) |
 | 2 | **THE headline run: 3ch / 500 kS/s / 50 ms, 2 minutes** (the same regime as your 117 s run) | The three traces stay overlaid for the WHOLE run — zoom out once at the end and LOOK: no trace walking away, no trace at the far left |
 | 3 | While it runs, read the census (Tools → Copy performance census) | **`lock=` between 0 and 8.2k EVERY second — a growing lock= is a bug report.** In the healthy seconds `pull=` reads three near-equal numbers; in a stall second they may differ — that is the ring doing its job, NOT a failure |

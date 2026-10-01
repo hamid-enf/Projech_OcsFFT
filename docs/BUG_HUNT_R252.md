@@ -1,0 +1,134 @@
+﻿# The Bug Hunt — R252-b (up to 100 bugs, visible and hidden)
+
+Method: after the rival study (R252-a, docs/COMPETITOR_STUDY.md), systematic
+passes over the codebase, each finding verified by reading the code before it is
+recorded. NO speculative entries — every line below names a file and line and the
+mechanism of failure. Severity: HIGH (data loss / wrong measurement / crash),
+MED (leak / hidden failure / perf rot), LOW (hygiene with a real failure mode).
+
+Status: **batch 1 of the hunt — 7 confirmed.** The pass queue for the next
+batches is at the bottom; the hunt continues until the count is honest or 100.
+
+## Confirmed (batch 1 — 2026-10-01)
+
+### BUG-001 · HIGH · SimpleLineChart leaks into the static render event — every analysis window
+`OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:105` —
+`CompositionTarget.Rendering += OnFrameStartForDraw;` in the constructor, and
+**no `-=` anywhere in the file** (the other three chart hosts —
+OscilloscopeWindow:7684, DigitalScopeWindow:723, ScopeDemoWindow:212 — all
+unhook; SimpleLineChart is the one that forgot). `CompositionTarget.Rendering`
+is a STATIC event: every SimpleLineChart ever constructed is kept alive forever,
+and WPF calls its `OnFrameStartForDraw` on EVERY frame of the whole app, forever.
+SimpleLineChart is hosted by **15 windows** (FFT, correlation, filter designer,
+measurement suite, audio, power, modulation, FRA, signal lab, dashboard,
+impedance, mixed signal, ARB editor, pattern out, logic analyzer's zoom bar…).
+Mechanism of harm: open-and-close a few analysis windows in a session → the
+whole visual trees (SciChart surfaces + series with up to millions of points
+each) become un-collectable garbage → RAM climbs, Gen2 pressure grows, FPS sags
+as dead handlers ride every frame. This is the classic "the app gets slower the
+longer you use it" — and ENF's long sessions are exactly that pattern. Fix:
+unhook in Unloaded (and guard double-construct), like the other three do.
+
+### BUG-002 · MED-HIGH · the same chart's 250 ms timer never stops
+`SimpleLineChart.xaml.cs:88-90` — `_overviewTimer.Start()` in the constructor;
+`_overviewTimer.Stop()` appears NOWHERE (the file's only `.Stop()` calls are on
+other objects — none exist for this timer). Even with BUG-001 fixed, a closed
+SimpleLineChart keeps ticking every 250 ms and redrawing its overview envelope
+(`RedrawOverviewEnvelopeInner` walks every line and rebuilds the canvas).
+Combined with BUG-001 the pair is self-reinforcing: the static event keeps the
+control alive, the live timer keeps the control working — a permanent leak with
+a permanent 4 Hz render cost per closed window. Fix: stop (and restart on
+Loaded) alongside the BUG-001 unhook.
+
+### BUG-003 · MED · 31 fully-empty catch blocks, five of them hiding TASK failures
+Automated pass over `src/` found **31 `catch … { }` with neither body nor
+comment**. Most are deliberate in SelfTestCases (exception-behavior tests), but
+the production ones remove diagnostics exactly where they hurt:
+- `OscilloscopeWindow.xaml.cs:1458` and `:3482` — `task.Wait(250/1500)` then
+  `catch (Exception) { }`: if the TRIGGER TASK ever faults, the fault is
+  swallowed at BOTH the cooperative-stop and the teardown sites — the scope
+  would silently lose triggering for the rest of the run with no census line,
+  no log, nothing. (Task exceptions MUST be observed or at least logged.)
+- `OscilloscopeWindow.xaml.cs:3276/3320` — `device.Stop()/Close()` blind-catch:
+  acceptable as "best effort on the way out," but the swallowed exception is the
+  ONLY place the board's stop-failure (a half-closed socket keeps the board
+  streaming into nobody) would ever have surfaced.
+- `ConfigStore.cs:155,158`, `Logging.cs:108,114`, `App.xaml.cs:203`,
+  `AboutDialog.xaml.cs:18`, `DeepRecorder.cs:151` — config/log failures vanish
+  silently (a scope that "loses" its settings on one corrupt line without a word
+  is a support case we cannot diagnose remotely).
+Fix: one `Log.Warn` line each (the logger exists), or a justification comment
+where silence is truly the policy.
+
+### BUG-004 · LOW-MED · MHz parser falls back to culture parse and accepts garbage
+`FftAnalyzerWindow.xaml.cs:1529-1534` — `TryParseMHz`: InvariantCulture first,
+then `return double.TryParse(text, out mhz);` as a "fallback." On a German
+locale `1,5` parses as **15** (the comma is a group separator in the fallback
+culture), so a typo/mixed-locale input silently becomes a 15 MHz mask edge
+instead of being rejected. On fa-IR the fallback also accepts Persian digits the
+invariant path rejects — two users, two different accepted grammars, no warning.
+Fix: try invariant, then CURRENT-culture with `NumberStyles.Float` ONLY (no
+group separators: `AllowDecimalPoint|AllowLeadingSign|AllowLeadingWhite|AllowTrailingWhite`)
+— or better, reject anything with a comma.
+
+### BUG-005 · HIGH (measurement honesty) · live FFT frames cannot see window-edge transients — no overlap
+Every rival with an analyzer states the POI rule (Anritsu white paper:
+"transient signal events occurring at the edges of a windowed sample frame will
+be lost"; POI = (1/Fs)·(N + W − 1 − P)). Our FFT path (FftAnalyzerWindow /
+SpectrumAnalyzer) computes single-shot frames with **zero overlap**: a burst
+that straddles a frame boundary is attenuated by the window (Hanning tapers both
+edges to ~0) — up to INVISIBLE, and we cannot state the minimum-length glitch
+we guarantee to display. VIRTINS ships 0-99.9% overlap for exactly this reason.
+Fix (algorithm): 50% overlap on the live path, and print the POI number next to
+RBW so the guarantee is visible. (From R252-a lesson #5/#8.)
+
+### BUG-006 · MED (measurement honesty) · no coherence check on live spectra
+ARTA's contract: DFT is exact only when the tone is PERIODIC IN THE WINDOW;
+otherwise leakage — and ARTA tells the user. Our live analyzer windows the data
+and never checks: at 500 kS/s with 16384-point frames, a 50 Hz tone sits at
+819.2 cycles per frame (non-integer) — side lobes in every reading, THD/OBW
+numbers drift with phase, and nothing in the UI says so. Fix (algorithm): detect
+integer-mismatch (bin fraction) and either pick the nearest coherent frame size
+or mark the reading "leakage ≈ n dB." (R252-a lesson #6.)
+
+### BUG-007 · HIGH (performance) · one envelope level: every zoom re-walks the raw stream on the UI thread
+PulseView keeps MULTI-LEVEL envelope mips (min/max per 1k, 8k, … samples) built
+incrementally as data arrives, so any zoom renders from a precomputed level —
+"O(log N) at all zoom levels." We keep exactly ONE envelope sized for the
+current viewport; on every zoom/pan the chart re-walks the raw stream (at
+3×500 kS/s rolling, millions of samples) — on the UI thread, in the same
+budget that must survive the DWM stalls. This is the residual zoom hitch and a
+standing stall amplifier. Fix (algorithm): second envelope level (per-8192
+min/max) appended in the same pass that builds level 0; zoom-out reads it.
+(R252-a lesson #1.)
+
+## Not bugs (checked and cleared, batch 1 — so nobody re-hunts them)
+
+- `Convert.ToDouble(VisibleRange.Min)` etc. in Charting — object unboxing, not
+  culture parsing. Clean.
+- `Json.Read` + `Convert.ToDouble(analysis[...])` — JavaScriptSerializer +
+  NormalizeNumbers return real doubles; no string parsing happens. Clean.
+- DeviceStreamSource / PumpedSampleSource cross-thread state — every property
+  and mutator takes `_gate`; the pump trio is properly locked. Clean.
+- The 111 NaN/Infinity guards in Charting/Signals — the guard habit is real.
+
+## Hunt queue (next batches — where the remaining bugs will come from)
+
+Batch 2 (UI/threading): DispatcherTimer discipline across all 15+ windows;
+event `+=` on long-lived objects without `-=` (same class as BUG-001); window
+close paths that stop the run but not the timers; the `_triggerTask`
+cooperative-stop race (BUG-003's cousin: who wins when the user re-runs while
+a stop is pending).
+Batch 3 (lifecycle/IO): DeepRecorder file error paths; ConfigStore corruption
+recovery; socket half-close on error; Log file rotation/size.
+Batch 4 (numeric): FFT window normalizations; dB references (dBV/dBu/dBFS)
+consistency; RMS/Vpp on gap-crossing slices; envelope min/max on NaN input;
+cursors reading across the rolling boundary.
+Batch 5 (protocol/firmware): dseq wrap at 2^32; TLV length edge cases (0, odd,
+>MTU); CRC path on fragmented datagrams;enf_ctl error returns ignored by callers.
+Batch 6 (render/data): the render-density law's bucket arithmetic at extreme
+aspect ratios; overview envelope columns vs ActualWidth<24; XY mode's
+decimation; persistence roll's accumulation window.
+Batch 7 (tests that don't test): SelfTest.Check calls whose condition is
+constant-true (typos like `a == a`); assertions on the wrong variable (the
+R251p fix-2 lesson, generalized).
