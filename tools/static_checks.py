@@ -8080,6 +8080,14 @@ def check_r255a_continuity():
     for stale in ("_rawTick", "mathLive", "_mathChannels"):
         if stale in win:
             problems.append("the continuity laws: '%s' remains in the scope's code-behind — the legacy math pull path must be gone with the law" % stale)
+    # R255-a hotfix 2 (his build's CS0136): the visibility flag is showCh —
+    # the sinc branch has owned the name 'draw' since R236, and a same-named
+    # bool at method scope is a compile error (this sandbox has no compiler;
+    # the pin keeps the rename from silently regressing).
+    if "bool showCh = _chanVisible" not in win:
+        problems.append("the continuity laws: the channel-visibility flag must be 'bool showCh = _chanVisible' (renamed off the R236 'draw')")
+    if "bool draw =" in win:
+        problems.append("the continuity laws: 'bool draw =' collides with the sinc branch's R236 'double[] draw' (CS0136) — use showCh")
     handler = re.search(r"private void OnEnableToggled\(object sender, RoutedEventArgs e\)\s*\{(.*?)\n        \}", win, re.S)
     if handler is None:
         problems.append("the continuity laws: OnEnableToggled not found")

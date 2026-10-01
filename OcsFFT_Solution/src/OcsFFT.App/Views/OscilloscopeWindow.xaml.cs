@@ -2002,21 +2002,21 @@ namespace Enf.OcsFFT.App.Views
                 // mid-run is not DRAWN here either — it is still measured
                 // (the window is real; the census and the stats panel keep
                 // its numbers).
-                bool draw = _chanVisible == null || _chanVisible[ch];
-                double[] view = draw ? Transform(ch, window) : null;
-                if (draw && display == 0)
+                bool showCh = _chanVisible == null || _chanVisible[ch];
+                double[] view = showCh ? Transform(ch, window) : null;
+                if (showCh && display == 0)
                 {
                     int pre = result.Triggered ? result.TriggerIndexInWindow : 0;
                     double t0 = -pre / _activeSampleRate;
                     ScopeChart.SetLineData(ch, view, _activeSampleRate, t0,
                         _profile.ScopeMaxPointsPerRender);
                 }
-                else if (draw && display == 1)
+                else if (showCh && display == 1)
                 {
                     if (ch == xch) xyX = view;
                     if (ch == ych) xyY = view;
                 }
-                else if (draw && display == 2)
+                else if (showCh && display == 2)
                 {
                     persistWindows.Add(view);
                 }
@@ -3913,9 +3913,11 @@ namespace Enf.OcsFFT.App.Views
             // acquired, measured and counted (the channel really streams;
             // hiding it must not lie about the wire, and it must never stop
             // the run). The draw branches below all sit behind the flag.
-            bool draw = _chanVisible == null || _chanVisible[ch];
-            double[] view = draw ? Transform(ch, chunk) : null;
-            if (draw && DisplayMode == 0)
+            // (named showCh, NOT draw — the sinc branch below has declared
+            // 'double[] draw' since R236; a same-named flag here is CS0136.)
+            bool showCh = _chanVisible == null || _chanVisible[ch];
+            double[] view = showCh ? Transform(ch, chunk) : null;
+            if (showCh && DisplayMode == 0)
             {
                 // R236: the sin(x)/x DISPLAY reconstruction (display-only
                 // by law — the measurements, cursors and the recorder
@@ -3999,14 +4001,14 @@ namespace Enf.OcsFFT.App.Views
                     ScopeChart.AppendStream(ch, draw, drawRate, _chanSkew[ch]);
                 }
             }
-            else if (draw && DisplayMode == 1)
+            else if (showCh && DisplayMode == 1)
             {
                 if (ch == SelectedXyXChannel() || ch == SelectedXyYChannel())
                 {
                     AppendXyBuffer(ch, view);
                 }
             }
-            else if (draw && DisplayMode == 2)
+            else if (showCh && DisplayMode == 2)
             {
                 AppendPersistCarry(ch, view);   // all enabled channels paint the phosphor
             }
