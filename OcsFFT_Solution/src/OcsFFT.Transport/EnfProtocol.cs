@@ -608,4 +608,37 @@ namespace Enf.OcsFFT.Transport
             return (raw + 32768.0) / 65535.0 * vref;
         }
     }
+
+    /// <summary>
+    /// R251r (the honest refusal): the board's SENDER ceiling, in total
+    /// stream samples per second (rate x channels). The engines sample
+    /// fine well past it — the two board rounds PROVED the loss is in the
+    /// board's own TX queue, named by its own finals: at 3 x 1 MS/s it
+    /// produced everything and DROPPED at the source (2,897,827 in the
+    /// R251-p round, 6,910,845 in the R251-q round — 82% delivered both
+    /// times, the sender tops out ~2.4M samples/s), while 2 x 1 MS/s and
+    /// 3 x 500 kS/s shipped produced = sent both rounds. The app refuses
+    /// a stream ABOVE the ceiling BEFORE opening the board — an honest
+    /// refusal beats a silently lossy run the finals would name only at
+    /// Stop (and the host wall would bleed for the whole session).
+    /// </summary>
+    public static class EnfStreamLimits
+    {
+        /// <summary>The last total stream rate the board shipped losslessly
+        /// (2 x 1 MS/s); above it the board's own queue starts dropping.
+        /// The per-ENGINE rate ceiling (ENF_ADC_RATE_MAX, 2.0 MS/s) is a
+        /// separate law the board enforces itself.</summary>
+        public const double MaxTotalStreamSamplesPerSecond = 2.0e6;
+
+        /// <summary>Does a stream of channelCount channels at sampleRateHz
+        /// fit the board's sender? Degenerate asks (no channels, a
+        /// non-positive rate) are refused — a refusal is always honest,
+        /// never an exception.</summary>
+        public static bool TotalStreamRateFits(double sampleRateHz, int channelCount)
+        {
+            if (channelCount <= 0) return false;
+            if (!(sampleRateHz > 0)) return false;
+            return sampleRateHz * channelCount <= MaxTotalStreamSamplesPerSecond;
+        }
+    }
 }

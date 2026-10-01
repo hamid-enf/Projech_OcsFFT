@@ -7809,6 +7809,39 @@ def check_r251q_rotatinghead():
     return problems
 
 
+def check_r251r_senderceiling():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    pins("src/OcsFFT.Transport/EnfProtocol.cs",
+        ["public static class EnfStreamLimits",
+         "public const double MaxTotalStreamSamplesPerSecond = 2.0e6",
+         "public static bool TotalStreamRateFits(double sampleRateHz, int channelCount)"],
+        "the sender ceiling: Transport must carry the law (2.0M stream samples/s)")
+
+    win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["EnfStreamLimits.TotalStreamRateFits(",
+         "above the board's own sender ceiling"],
+        "the sender ceiling: the pre-flight refusal must fire before the board is opened")
+    if "EnfWireCeilingBitsPerSecond" in win:
+        problems.append("the sender ceiling: the dangling bits-based constant (R251p's unused draft — wrong arithmetic, never a real guard) must be gone")
+
+    pins("src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
+        ["the sender ceiling: the board's proven boundary"],
+        "the sender ceiling: the boundary table must be self-tested")
+
+    pins("src/OcsFFT.Core/BuildInfo.cs",
+        ['public const string Id = "R251-r";'],
+        "the sender ceiling: the build id must name the round")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -7822,6 +7855,7 @@ CHECKS.extend([
     ("R251o the warm start (the startup splash over the first-surface freeze)", check_r251o_warmsplash),
     ("R251p the fair share (round-robin drain + the debt box + per-channel census)", check_r251p_fairshare),
     ("R251q the rotating head (PASS 2 resumes where the box cut it)", check_r251q_rotatinghead),
+    ("R251r the honest refusal (the sender ceiling: 2.0M stream samples/s)", check_r251r_senderceiling),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

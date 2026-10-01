@@ -391,6 +391,22 @@ namespace Enf.OcsFFT.Transport
                     && fakeWindow.CommandCount(EnfProtocol.CmdSetAcqConfig) == 0,
                     "the refusals never touched the wire (no SET_ACQ_CONFIG sent)");
             }
+
+            // ---- R251r: the sender ceiling — the pre-flight refusal's law
+            //      (rate x channels > 2.0M samples/s: the board's own finals
+            //      dropped 2.9M then 6.9M at the source at 3 x 1 MS/s, while
+            //      2 x 1 MS/s and 3 x 500 kS/s shipped produced = sent) ----
+            SelfTest.Check(
+                EnfStreamLimits.TotalStreamRateFits(500000.0, 3)
+                && EnfStreamLimits.TotalStreamRateFits(1000000.0, 2)
+                && EnfStreamLimits.TotalStreamRateFits(2000000.0, 1)
+                && EnfStreamLimits.TotalStreamRateFits(100000.0, 4)
+                && !EnfStreamLimits.TotalStreamRateFits(1000000.0, 3)
+                && !EnfStreamLimits.TotalStreamRateFits(500000.0, 5)
+                && !EnfStreamLimits.TotalStreamRateFits(1000000.0, 0)
+                && !EnfStreamLimits.TotalStreamRateFits(0.0, 2)
+                && EnfStreamLimits.MaxTotalStreamSamplesPerSecond == 2.0e6,
+                "the sender ceiling: the board's proven boundary — 3 x 500k, 2 x 1M, 1 x 2M and 4 x 100k all FIT (<= 2.0M stream samples/s), 3 x 1M and 5 x 500k are REFUSED (the board dropped 2.9M then 6.9M at the source at 3 x 1M — its own finals), and degenerate asks (no channels, no rate) are refused, never thrown");
         }
 
         // ------------------------------------------------------------------

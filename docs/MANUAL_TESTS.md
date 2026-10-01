@@ -13,24 +13,36 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-q (the rotating head — the drain's last bias; ~20 minutes)
+## Current card — R251-r (the honest refusal + THE experiment, explained properly; ~15 minutes)
 
-**Your R251-p round did its job and named the next bug — thank you.** The fair share worked where it was built to work: healthy seconds read `pull=565k/561k/561k` at 3 x 500 kS/s (CH3's starvation is dead — R251-o had it at 20-50% of the others), **3 x 200 kS/s ran 35 s with drop=0**, and the honesty instruments all fired correctly on day one: the finals cross-check counted **13 real wire gaps + 47,643 unaccounted** at 3 x 500k (the old build stamped "0 gap"; both correlate with the pinned-wall phase — a symptom, not a cause), and at 3 x 1M the board itself dropped **2,897,827 at the source** — that rung is beyond the board's own queue; no host fix can save it (standing rule: the 3-channel ceiling is 500k).
+**First — your question "is this the best we can have?" Your own 71-second run ANSWERED it: NO. Look at what happened at t=28:** the stalls simply STOPPED — and from there to t=71 the run read **fps 44-52** (spikes 69-70), **drop=0 every second**, and the wall **drained from 914k all the way down to 108k**. Forty-three seconds of PERFECT 3 x 500 kS/s — the target behavior, on your machine, unaided. The first ~27 seconds were the old enemy (the recurring 350-740 ms draws) pinning the wall and bleeding ~3% over the whole run. So the capability is PROVEN; what's missing is making phase-2 constant. That is a DRIVER question, not an app question — and the experiment below decides it. (The rotating head, by the way, passed completely: `pull=` stayed equal in EVERY second of both runs, even the worst deficit seconds — the trace-gap bug is dead.)
 
-**And your photos found the residue I missed:** at over-capacity rates PASS 2's box-expiry cut the rotation's TAIL every tick — always CH1 first, CH3 last: `pull=693k/625k/605k` at 3 x 1M. A small bias, but it COMPOUNDS: ~88k samples/s x 16 s = **the ~1.4 s time gap you saw between the traces** (each series is drawn at its own stream position; the lockstep grid keeps them aligned only while the drains track; at 500k the same bias accumulated ~0.23 s). **This build makes the denial ROTATE — the round resumes where the box cut it, and the bias cancels tick-to-tick.**
+**What this build ships — the honest refusal:** 3 x 1 MS/s is now refused BEFORE the board is opened (your run today: the board itself dropped 6,910,845 at the source — its sender tops out ~2.4M samples/s; 3 x 1M is 3M). The refusal message names the limit and the rungs that ship losslessly (3 x 500k, 2 x 1M). No more sessions that bleed for 40 seconds to tell us what we already know.
+
+**THE EXPERIMENT — step by step (this is the "WebGL browser" thing, explained):**
+
+The idea: your graphics card (HD 530) downclocks when it thinks it is idle, and waking it up costs 300-700 ms — THAT is the stall. If we keep it busy, it stays at full speed and the stalls should vanish. Your own 1M runs already showed this by accident (heavy load = zero big stalls = 44-62 fps). Now we do it deliberately:
+
+1. Open Chrome or Edge. Go to any heavy WebGL demo — for example **webglsamples.org** (click "Aquarium" or "Particles"), or search "WebGL demo fullscreen". A YouTube 4K video or any GPU stress tool works too.
+2. Leave it playing in the background — switch back to the scope (the browser keeps loading the GPU behind your window).
+3. Run **3ch / 500 kS/s / 50 ms for 20 seconds**. Write down the fps and whether the picture freezes.
+4. Close the browser tab. Run the same 20 seconds again.
+5. Compare the two.
 
 | # | Action | Expected |
 |---|--------|----------|
 | 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
-| 1 | `tests\run-tests.bat` | `Passed: 2717   Failed: 0` (2715 + 2 rotating-head checks; a different number → report only the number) |
-| 2 | **3ch / 500 kS/s / 50 ms, 60 s** → census → paste | the three `pull=` numbers within a few percent of each other in EVERY second (deficit seconds too) · the three traces stay overlaid on screen (no left-edge drift) · `box=0.8` under debt (saw-tooth is by design) · drop honestly reported — it may still pin late (~t=18-20): that number is the STALL bill, not a drain fault |
-| 3 | **3ch / 1 MS/s / 50 ms, 15 s** (the gap re-test) | the traces stay overlaid now (before: ~1.4 s apart) · `pull=` roughly equal · drop large and frequencies wrong at 1M — expected: the board drops at the source (gap signature, known) |
-| 4 | **The decisive FPS experiment (2 minutes):** 3ch/500k for 20 s (note fps + fmax), then start a GPU load (a full-screen WebGL demo in a browser) and run the same 20 s again, then close it | **your 1M runs today already ran half of this by accident:** heavy load = ZERO 400-700 ms draws and 44-62 fps, while every ≤500k run ate a ~700 ms draw every ~2 s (fps 12-24) — the load keeps the HD 530's clocks up (power management). If the GPU-load arm jumps to 40+ fps with collapsed fmax → convicted → then Intel Graphics Command Center → Power → disable Display Power Saving / Maximum Performance, restart, re-run. No change → DWM is the next and last road |
-| 5 | 3ch / 200 kS/s, 30 s | the clean rung: drop=0, equal pulls, fps whatever today's stalls allow |
+| 1 | `tests\run-tests.bat` | `Passed: 2718   Failed: 0` (2717 + the sender-ceiling boundary table; a different number → report only the number) |
+| 2 | Try **3ch / 1 MS/s** → Run | **REFUSED before anything opens** — the message names the 2.0 MS/s sender ceiling and suggests 2 channels or a lower rung. This refusal is the feature; a run that starts would be a bug report |
+| 3 | The 5-step experiment above | **WITH the GPU load: fps jumps toward 40-60 and the long freezes collapse** → power management CONVICTED. No change → report it; DWM is the next and last road |
+| 4 | If convicted: **Intel Graphics Command Center** (or Intel Graphics Software) → **Power** → set both "On Battery" and "On Plugged In" to **Maximum Performance**, and DISABLE **Display Power Saving** → restart the PC | the setting persists |
+| 5 | Re-run **3ch / 500 kS/s / 50 ms, 60 s** | **THE headline run of the whole saga:** phase-2 behavior for the WHOLE minute — fps 44-52, drop=0, the wall never pinning, the three traces overlaid. That is the machine you already have |
 
-**The short answers to your questions (the long ones are in the chat):** the rate knob IS the ADC's rate (exact at 500k/1M; 200k keeps its constant ~-0.03 Hz); the display is decoupled from it (a 20 ms window, decimated to ~9.4k points/ch, refreshed 20-60x/s — the ADC never waits for the screen); frequency precision is window-limited, not rate-limited — for your tones 500k/ch gives the same frequency accuracy, the higher rungs buy bandwidth and time resolution. And yes — 500k is the right 3-channel rung; the FPS drop at ≤500k today was the stall pattern, not the rate (1M ran FASTER today, which is the clue). Still waiting on one word: does the splash show through the startup freeze?
+**Acceptance for this round:** row 3's verdict either way, and — if convicted — row 5's 60-second clean run. (Still waiting on that one word: does the splash show through the startup freeze?)
 
-**Acceptance for this round:** row 2's three pulls equal (within a few %) for 60 s with overlaid traces; row 4's verdict either way.
+## Previous card — R251-q (the rotating head) — the verdict: **PASSED COMPLETELY — pull= stayed equal in EVERY second of both runs (even 272k/269k/269k in the worst deficit seconds), the ~1.4 s trace gap is dead; and the 71 s run's second half (t=28-71) was the target itself: fps 44-52, drop=0, the wall draining 914k → 108k** → the only remaining obstacle is the stall pattern, and R251-r's experiment decides it
+
+Two runs. Run 1 (3 x 500k, 71 s): two phases — t=1-27 the stall pattern (fmax 350-741 ms, wall pinned at 1.05M, bled 280-675 kS/s in the stall seconds; 3.49M total ≈ 3.2% over the run, all of it in phase 1; 23 wire gaps + 66,680 unaccounted, all accumulated during the pinned phase — socket backpressure, the wall's symptom); t=28-71 PERFECT (fps 44-52, drop=0, buf 914k → 108k monotonic — the 0.8 debt box repaying ~18k/s net once the stalls stopped; box saw-toothed to 0.5 at t=65-67 when the debt cleared). Run 2 (3 x 1M, 38 s): alignment held everywhere (629k/625k/625k at the worst) but structurally over capacity — the board itself dropped 6.9M at the source (sender ~2.4M samples/s), the host wall bled 1.5-1.8 M/s in stall seconds; fps 7-35. The startup freeze watchdog fired once (1,569 ms — the known first-surface freeze, now covered by the splash).
 
 ## Previous card — R251-p (the fair share) — the verdict: **WORKED as designed, and named the next bug** — healthy seconds read pull=565k/561k/561k at 3 x 500k (CH3's starvation dead), 3 x 200k ran 35 s drop=0, the finals cross-check counted 13 real gaps + 47,643 unaccounted the old build stamped "0 gap", and 3 x 1M proved beyond the board itself (2.9M dropped at the source) — but the tail-cut residue biased CH1 ~88k/s over CH3 at over-capacity rates, compounding into the ~1.4 s trace gap ENF photographed → R251-q: the rotating head
 

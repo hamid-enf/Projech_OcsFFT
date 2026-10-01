@@ -122,14 +122,6 @@ namespace Enf.OcsFFT.App.Views
         // is rolling on the pump.
         private StreamPump _runPump;
         private readonly List<PumpedSampleSource> _runPumpStages = new List<PumpedSampleSource>();
-        // R251p (the wire ceiling): ENF's own board data — 3 x 1 MS/s =
-        // 96 Mbps and the board's finals reported dropped 499,111 then
-        // 4,126,497 (its own output queue cannot keep the wire fed); 2 x
-        // 1 MS/s = 64 Mbps and 3 x 500 kS/s = 48 Mbps both shipped
-        // produced = sent. The pre-flight guard refuses above 80 Mbps —
-        // an honest refusal beats a silently lossy run the finals would
-        // name only at Stop.
-        private const double EnfWireCeilingBitsPerSecond = 80.0e6;
         // R251p (the fair share): the round-robin drain's per-tick state —
         // the channels registered for the slice law this tick, their
         // remaining per-channel budget, the per-channel "processed
@@ -3004,6 +2996,30 @@ namespace Enf.OcsFFT.App.Views
 
             if (enfChannels.Count > 0)
             {
+                // R251r (the honest refusal — the sender ceiling): refuse a
+                // stream the board's own TX queue cannot ship, BEFORE any
+                // hardware is touched. Two board rounds proved the boundary
+                // with the board's own finals: at 3 x 1 MS/s it produced
+                // everything and DROPPED at the source (2,897,827 then
+                // 6,910,845 — its sender tops out ~2.4M samples/s), while
+                // 2 x 1 MS/s and 3 x 500 kS/s shipped produced = sent. The
+                // law lives in Transport (EnfStreamLimits) and is self-tested
+                // there; this is the same acquisition-policy seam every live
+                // source passes — a refusal names the limit and the rung
+                // that lifts it, instead of a session the finals would
+                // convict only at Stop.
+                if (!Enf.OcsFFT.Transport.EnfStreamLimits.TotalStreamRateFits(
+                        fs, enfChannels.Count))
+                {
+                    error = "ENF board: " + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
+                        + " channel(s) at "
+                        + FormatRate(fs) + "S/s = "
+                        + FormatRate(fs * enfChannels.Count) + "S/s of stream — above the board's own sender ceiling ("
+                        + FormatRate(Enf.OcsFFT.Transport.EnfStreamLimits.MaxTotalStreamSamplesPerSecond)
+                        + "S/s; its finals dropped 2.9M then 6.9M samples at the source at 3 x 1 MS/s). "
+                        + "Drop to 2 channels or a lower rate rung (3 x 500 kS/s and 2 x 1 MS/s both ship losslessly).";
+                    return false;
+                }
                 // R248 (phase 3) / R251: the REAL board on the same official
                 // device border the simulation rides — EnfDevice over the
                 // two planes (serial commands out, UDP everything back),
