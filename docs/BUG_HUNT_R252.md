@@ -11,9 +11,9 @@
 > KILLED by the first transient tick and forced both channels off the slice
 > law; the channel-enable toggle STOPPED the whole run; math was time-
 > compressed 2x under the reshaping modes; static check #116).
-> **BUG-009, BUG-015 and BUG-019 OPEN** (see below). **BUG-017 + BUG-018
-> FOUND+FIXED in R256** (the trigger census blindness + the trigger 0↔1
-> starvation; static check #123). The rest of the list below is OPEN.
+> **BUG-009, BUG-015, BUG-019 and BUG-020 OPEN** (see below). **BUG-017 +
+> BUG-018 FOUND+FIXED in R256** (the trigger census blindness + the
+> trigger 0↔1 starvation; static check #123). The rest of the list is OPEN.
 
 Method: after the rival study (R252-a, docs/COMPETITOR_STUDY.md), systematic
 passes over the codebase, each finding verified by reading the code before it is
@@ -67,6 +67,21 @@ instruments it — `meas=` now carries mean and RMS per second, and the built-in
 is the mode split (rolling's meters are since-run-start; triggered's reset per fresh
 capture). If triggered's rms decays over minutes too, the source droops; if only rolling's
 does, the app. The next paste decides. NOT "fixed" — honesty over closure.
+
+### BUG-020 · MED · the TRIGGER path bypasses the vertical channel config — **OPEN (found R257, designing the live tap)**
+The scope's vertical channel engine (`ScopeChannel`: coupling AC/DC, probe attenuation, BW limit, invert)
+runs in exactly TWO places: the rolling drain (ProcessAcquiredChunk) and AutoSweep. The TRIGGER path
+(`TriggeredAcquisition.CaptureMulti*` → `DisplayTriggered`) pulls RAW windows from the sources and
+displays/measures them untouched — no coupling, no probe scaling, no invert. Consequences: in trigger
+mode with AC channel coupling the trace shows the UNCOUPLED signal (mean ≠ 0, Vpp full) while rolling
+shows the coupled one; a 10x probe reads 10x in trigger mode; the mask/search/export on triggered
+windows all judge raw volts. Never reported because the trigger bench rounds measured time-domain
+numbers that matched either way (frequency/duty are scale-invariant). Found while designing the R257
+live tap (what should the tap feed in trigger mode? — the answer: the raw windows, honestly labelled).
+NOT fixed in R257: applying the channel config on the trigger path changes mask/search/export
+semantics (the whole trigger UI judges raw today) — it is a round of its own. Instrumented meanwhile:
+the ScopeTapHub header's Mode="triggered" says RAW, and the FFT Analyzer's live hint warns that
+Remove-DC is the honest answer for triggered windows.
 
 ### BUG-017 · MED · the trigger-mode census printed NOTHING — **FOUND+FIXED (R256)**
 ENF (R255-b log): «census در تریگر چاپ نمی‌شه» — every R255-a log line was rolling-only. Root: the census

@@ -1559,6 +1559,12 @@ namespace Enf.OcsFFT.App.Views
                 else if (_acquireMode == AcquireMode.Average) chunk = _avgers[ch].Process(chunk);
                 else if (_acquireMode == AcquireMode.Envelope) chunk = _envelopes[ch].Process(chunk);
                 if (chunk == null || chunk.Length == 0) continue;
+                // R257: AUTO free-runs through the same tap as the rolling
+                // drain (the FFT/STFT windows see the sweep's chunks).
+                if (ScopeTapHub.HasSubscribers)
+                {
+                    ScopeTapHub.FeedChunk(ch, chunk);
+                }
                 // R256: the same continuous-edge law as DisplayTriggered —
                 // AUTO's per-sweep windows were starving freq/duty the
                 // same way (one cycle per sweep at 50 Hz).
@@ -1669,6 +1675,11 @@ namespace Enf.OcsFFT.App.Views
             _displayStrideRate = -1;
             _runStartTickMs = Environment.TickCount;   // R251f: the flow census t=0
             _censusDropBase = -1;   // R251j: the drop rate re-baselines with the run's own taps
+            // R257: the run is LIVE on the tap hub — the analyzer windows
+            // (FFT/STFT) read the stream from the first sample; the header
+            // carries the rate and the regime (rolling = the coupled,
+            // channel-processed acquired stream).
+            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "rolling");
             // R251p: the per-channel pull meters start with the run — the
             // first census line's deltas are the run's own, not the
             // previous run's tail.
@@ -1909,6 +1920,9 @@ namespace Enf.OcsFFT.App.Views
             _singleShot = single;
             _stopTriggered = false;
             _captureCount = 0;
+            // R257: the run is LIVE on the tap hub (the triggered side
+            // feeds the captured windows; the header names the regime).
+            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered");
             _censusCaptureBase = 0;   // R255-a: the trigger census re-baselines with the run
             _censusDropBase = -1;     // R255-a: the drop meter re-baselines too (the census now runs in trigger mode)
             // R256: the census instruments start with the run — before, the
@@ -2142,6 +2156,16 @@ namespace Enf.OcsFFT.App.Views
 
                 _deepWindow[ch] = window;   // stage 4.6: raw window for DeepMeasure
                 _deepWindowFullRate = true;   // R173: the triggered window is full-rate
+
+                // R257 (the live tap, triggered side): the captured windows
+                // feed the hub RAW — the trigger path bypasses the channel
+                // config (BUG-020, open: no coupling/probe here yet), and
+                // the hub's header Mode="triggered" says so. One window per
+                // capture: the analyzer's live view steps with the run.
+                if (ScopeTapHub.HasSubscribers)
+                {
+                    ScopeTapHub.FeedChunk(ch, window);
+                }
 
                 // R255-a (the channel continuity law): a channel toggled off
                 // mid-run is not DRAWN here either — it is still measured
@@ -3284,6 +3308,12 @@ namespace Enf.OcsFFT.App.Views
         /// exactly as before, and a wire loss surfaces in the hint.</summary>
         private string StopRunDevice()
         {
+            // R257: the tap hub's run ends with the device — the analyzer
+            // windows see Running=false (their live loops stop asking),
+            // but the rings KEEP the last block (analyzable after Stop —
+            // the next RunStarted clears them).
+            ScopeTapHub.RunStopped();
+
             long stagingDropped = DetachPump();   // R251m: the pump stops before the border closes
             if (_runDevice == null) return "";
             IAcquisitionDevice device = _runDevice;
@@ -4138,6 +4168,16 @@ namespace Enf.OcsFFT.App.Views
                     FinalizeRecording();      // ceiling/disk full: keep what we have
                     ConfigHint.Text = "Recording stopped: " + recEx.Message;
                 }
+            }
+
+            // R257 (the live tap): the analyzer windows (FFT/STFT) read the
+            // scope's live stream through the ScopeTapHub — with no taker
+            // this costs one volatile bool read (the drain law untouched);
+            // with a taker it is one memcpy of the slice. This is the same
+            // ACQUIRED data the measurements and the recorder see.
+            if (ScopeTapHub.HasSubscribers)
+            {
+                ScopeTapHub.FeedChunk(ch, chunk);
             }
 
             // R255-a (the channel continuity law, BUG-013): a channel the

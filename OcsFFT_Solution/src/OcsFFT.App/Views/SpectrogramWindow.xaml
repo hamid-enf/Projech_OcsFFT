@@ -72,9 +72,11 @@
                     <StackPanel Margin="8">
                         <GroupBox Header="SOURCE / ANALYSIS">
                             <StackPanel>
+                                <!-- R257 (the live law): the demo chirp is RETIRED —
+                                     the sources are the scope's live tap and a recorded
+                                     .enfcap. -->
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Content="Demo chirp" MinWidth="104" Click="OnDemo" />
-                                    <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
+                                    <Button Content="Open .enfcap…" MinWidth="104" Click="OnOpenCapture" />
                                 </StackPanel>
                                 <Grid Margin="0,8,0,0">
                                     <Grid.ColumnDefinitions>
@@ -149,12 +151,17 @@
                                     <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
                                             IsEnabled="False" Click="OnExport" />
                                 </StackPanel>
-                                <!-- Stage 5.7: live waterfall + draggable markers. -->
-                                <Button x:Name="LiveButton" Content="Run live demo" MinWidth="104" Margin="0,8,0,0" Click="OnLiveToggle" />
+                                <!-- Stage 5.7 / R257: live waterfall + draggable markers. -->
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="LiveButton" Content="Run live" MinWidth="104" Margin="0,8,0,0" Click="OnLiveToggle"
+                                            ToolTip="The live waterfall on the scope's LIVE stream (through the tap hub — start a run on the oscilloscope first; rolling or triggered)." />
+                                    <ComboBox x:Name="LiveChannelCombo" MinWidth="72" Margin="8,8,0,0" VerticalAlignment="Center"
+                                              ToolTip="The live tap's channel." />
+                                </StackPanel>
                                 <CheckBox x:Name="MarkerCheck" Content="markers" VerticalAlignment="Center" Margin="0,8,0,0"
                                           IsChecked="True" Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
                                           ToolTip="Draggable time (amber) and frequency (cyan) markers with a live dB readout at their intersection." />
-                                <TextBlock Text="live demo: a tone sweeping 200…4200 Hz and back every 10 s + noise — Phase 7 replaces this with hardware input."
+                                <TextBlock Text="live: the oscilloscope's live stream, one STFT frame per hop — start a run on the scope (rolling or triggered) and press Run live."
                                            FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"
                                            Foreground="{DynamicResource Brush.TextDim}" />
                                 <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"

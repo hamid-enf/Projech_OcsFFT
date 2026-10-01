@@ -3,10 +3,10 @@
 // ---------------------------------------------------------------------------
 // Phase 5 stage 5.4: the STFT spectrogram view — a time-frequency heatmap
 // over the FFTA-aligned host engine (Core/Fft/StftAnalyzer; frame k covers
-// [k·hop, k·hop+N), the FFTA scheduler). Sources: a declared demo chirp
-// (SweepGenerator: 200 Hz -> 15 kHz linear, 1 s @ 48 kS/s) or a .enfcap
-// capture. The chart is the SimpleHeatmapChart façade — this file never
-// touches SciChart.
+// [k·hop, k·hop+N), the FFTA scheduler). Sources (R257, the live law): the
+// scope's LIVE stream through the ScopeTapHub (the demo chirp is retired)
+// or a .enfcap capture. The chart is the SimpleHeatmapChart façade — this
+// file never touches SciChart.
 // =====================================================================
 
 using System;
@@ -30,18 +30,25 @@ namespace Enf.OcsFFT.App.Views
     {
         private CaptureData _loadedCapture;
         private string _loadedFileName;
-        private double[] _demoSamples;
-        private double _demoRate;
+
         private StftResult _lastResult;
         private string _lastSourceKind;
         private string _lastSourceName;
 
-        // Stage 5.7: live waterfall + markers.
+        // Stage 5.7 / R257: live waterfall + markers — on the scope's REAL
+        // stream (the demo wobble is retired). One tap handle, one cursor
+        // into the ring (only what is NEW feeds the streamer — the frames
+        // stay continuous), one reused read buffer.
         private System.Windows.Threading.DispatcherTimer _liveTimer;
         private StftStreamer _liveStreamer;
         private double _liveFs;
-        private double _livePhase;
-        private Random _liveRandom;
+        private Enf.OcsFFT.App.Services.ScopeTapHub.Tap _liveTap;
+        private int _liveChannel;
+        private long _liveReadPosition;   // the ring cursor: only NEW samples feed the streamer
+        private double[] _liveBuffer;     // the reused read buffer (sized to one tick's load)
+        private long _liveDropped;        // samples the reader fell behind on (ring wrapped past them)
+        private long _liveRunId;          // the run the cursor belongs to (a new run re-zeros it)
+        private volatile bool _liveBusy;  // a Feed is running on the worker (coalescing: newest stays in the ring)
         private readonly System.Collections.Generic.List<double[]> _liveRows =
             new System.Collections.Generic.List<double[]>();
         private long _liveFirstFrame;
@@ -124,27 +131,18 @@ namespace Enf.OcsFFT.App.Views
             SpectrogramChart.ViewChanged += OnHeatmapViewChanged;
             SliceZoomBar.Target = SliceChart;
             BuildColormapChips();
+            for (int ch = 0; ch < Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount; ch++)
+            {
+                LiveChannelCombo.Items.Add("CH" + (ch + 1).ToString(
+                    CultureInfo.InvariantCulture));
+            }
+            LiveChannelCombo.SelectedIndex = 0;
+            Closed += delegate { StopLive(); };   // the tap dies with the window
         }
 
         // ==================================================================
         // Sources
         // ==================================================================
-        private void OnDemo(object sender, RoutedEventArgs e)
-        {
-            _loadedCapture = null;
-            _loadedFileName = null;
-
-            const double fs = 48000;
-            var generator = new SweepGenerator(
-                fs, 200, 15000, 1.0, 1.0, 0, SweepMode.Linear);
-            _demoSamples = generator.Generate(48000);
-            _demoRate = fs;
-
-            HintText.Text = "Demo source (declared): linear chirp 200 Hz -> 15 kHz, A=1.0, "
-                + "1.0 s @ 48 kS/s (48,000 samples).";
-            AnalyzeButton.IsEnabled = true;
-        }
-
         private void OnOpenCapture(object sender, RoutedEventArgs e)
         {
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -164,7 +162,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            _demoSamples = null;
+            StopLive();   // a file pick ends the live session
             _loadedCapture = loaded;
             _loadedFileName = System.IO.Path.GetFileName(dialog.FileName);
             HintText.Text = "File: " + _loadedFileName
@@ -187,14 +185,9 @@ namespace Enf.OcsFFT.App.Views
                 fs = _loadedCapture.SampleRateHz;
                 samples = _loadedCapture.Samples;
             }
-            else if (_demoSamples != null && _demoSamples.Length > 0)
-            {
-                fs = _demoRate;
-                samples = _demoSamples;
-            }
             else
             {
-                HintText.Text = "Pick a source first: Demo chirp or Open .enfcap…";
+                HintText.Text = "Open a .enfcap to analyze, or press Run live (the oscilloscope must be running).";
                 return;
             }
 
@@ -223,10 +216,10 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            _lastSourceKind = _loadedCapture != null ? "file" : "demo";
+            _lastSourceKind = _loadedCapture != null ? "file" : "live";
             _lastSourceName = _loadedCapture != null
                 ? (_loadedFileName ?? "capture")
-                : "demo chirp: 200 Hz -> 15 kHz linear, 1.0 s @ 48 kS/s";
+                : "live CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture);
             Render(result, fs, floor);
         }
 
@@ -294,15 +287,36 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            _liveFs = 48000;
+            // R257: the REAL live source — the scope's stream through the
+            // tap hub (the board carries one session; this window taps the
+            // scope, never the wire). Rolling feeds the channel-processed
+            // acquired stream; triggered feeds the raw captured windows
+            // (the header's Mode says which).
+            Enf.OcsFFT.App.Services.ScopeTapRunHeader header =
+                Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+            _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
+            if (!header.Running || header.Channels <= _liveChannel || header.SampleRateHz <= 0)
+            {
+                HintText.Text = "No live run to tap — start the oscilloscope first (rolling or triggered).";
+                return;
+            }
+            _liveFs = header.SampleRateHz;
             int n = SelectedSize();
             int hop = SelectedHop(n);
             _liveStreamer = new StftStreamer(n, hop, SelectedWindow(), _liveFs,
                 BuildWindowParams(), RemoveDcCheck != null && RemoveDcCheck.IsChecked == true);
             _liveRows.Clear();
             _liveFirstFrame = 0;
-            _livePhase = 0;
-            _liveRandom = new Random(20260917);
+            _liveDropped = 0;
+            _liveRunId = header.RunId;
+            // the buffer holds ONE TICK'S LOAD (fs x interval + headroom)
+            // so the clamp below only fires on a genuine UI stall, never as
+            // a way of life at high rates
+            _liveBuffer = new double[(int)Math.Ceiling(_liveFs * 0.1) + 4096];
+            // the cursor starts at the ring's NOW — the waterfall begins
+            // with the frames that arrive from this moment on
+            _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[_liveChannel].Written;
+            _liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();
 
             SpectrogramChart.BeginStream(LiveCapacityFrames, n / 2 + 1,
                 hop / _liveFs, _liveFs / n);
@@ -318,6 +332,7 @@ namespace Enf.OcsFFT.App.Views
             // The analysis controls would invalidate the stream mid-run.
             AnalyzeButton.IsEnabled = false;
             ExportButton.IsEnabled = false;
+            LiveChannelCombo.IsEnabled = false;
             WindowCombo.IsEnabled = false;
             SizeCombo.IsEnabled = false;
             HopCombo.IsEnabled = false;
@@ -331,27 +346,71 @@ namespace Enf.OcsFFT.App.Views
             _liveTimer.Tick += OnLiveTick;
             _liveRunning = true;
             _liveTimer.Start();
-            HintText.Text = "Live waterfall running — simulated real time (100 ms ticks, 48 kS/s). "
-                + "Drag the amber time marker and the cyan frequency marker; the readout follows. Phase 7 replaces the demo source with hardware.";
+            HintText.Text = "Live waterfall · CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+                + " · " + (header.Mode ?? "?") + " · " + FormatRate(_liveFs) + "S/s — one frame per "
+                + (hop / _liveFs * 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " ms of signal. "
+                + "Drag the amber time marker and the cyan frequency marker; the readout follows.";
             UpdateMarkerReadout();
         }
 
         private void OnLiveTick(object sender, EventArgs e)
         {
-            // One tick = 100 ms of simulated signal time.
-            const int samplesPerTick = 4800;
-            var block = new double[samplesPerTick];
-            double t0 = (double)_liveStreamer.SamplesConsumed / _liveFs;
-            for (int i = 0; i < samplesPerTick; i++)
+            // R257: one tick = whatever is NEW on the tap ring since the
+            // last tick. Only the new samples feed the streamer (the
+            // frames stay continuous); a reader that fell behind is clamped
+            // to the ring's oldest and the dropped count says so (never a
+            // silent hole). A NEW RUN re-zeros the cursor (the rings were
+            // cleared — an old position would point past the new data and
+            // starve the waterfall). The Feed runs on a WORKER: at high
+            // rates one tick holds hundreds of frames, and the UI thread
+            // must never pay for them (the coalescing law: while the
+            // worker is busy the tick drops out — the newest data stays in
+            // the ring, nothing queues).
+            if (_liveBusy) return;
+            Enf.OcsFFT.App.Services.ScopeTapRunHeader header =
+                Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+            if (header.RunId != _liveRunId)
             {
-                double t = t0 + i / _liveFs;
-                double f = 2200.0 - 2000.0 * Math.Cos(2.0 * Math.PI * t / 10.0);   // 200..4200 Hz and back
-                double v = 0.8 * Math.Sin(_livePhase) + 0.02 * (_liveRandom.NextDouble() * 2.0 - 1.0);
-                _livePhase += 2.0 * Math.PI * f / _liveFs;
-                block[i] = v;
+                _liveRunId = header.RunId;
+                _liveDropped = 0;
+                _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub
+                    .Channels[_liveChannel].Written;
             }
+            Enf.OcsFFT.App.Services.ScopeTapChannel ring =
+                Enf.OcsFFT.App.Services.ScopeTapHub.Channels[_liveChannel];
+            long written = ring.Written;
+            long available = written - _liveReadPosition;
+            if (available <= 0) return;
+            if (available > _liveBuffer.Length)
+            {
+                // the reader fell behind the ring: keep the newest the
+                // buffer can hold, count the sacrifice honestly
+                long drop = available - _liveBuffer.Length;
+                _liveDropped += drop;
+                _liveReadPosition += drop;
+                available = _liveBuffer.Length;
+            }
+            int got = ring.ReadNew(_liveReadPosition, _liveBuffer);
+            if (got <= 0) return;
+            _liveReadPosition += got;
+            _liveBusy = true;
+            double[] buffer = _liveBuffer;
+            StftStreamer streamer = _liveStreamer;
+            if (streamer == null) { _liveBusy = false; return; }
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _liveBusy = false;
+                    if (!_liveRunning || rows == null) return;
+                    AppendLiveRows(rows);
+                }));
+            });
+        }
 
-            System.Collections.Generic.List<double[]> rows = _liveStreamer.Feed(block, 0, block.Length);
+        private void AppendLiveRows(System.Collections.Generic.List<double[]> rows)
+        {
             if (rows.Count > 0)
             {
                 _liveRows.AddRange(rows);
@@ -373,16 +432,32 @@ namespace Enf.OcsFFT.App.Views
 
         private void StopLive()
         {
-            _liveTimer.Stop();
+            if (_liveTimer != null)
+            {
+                _liveTimer.Stop();
+                _liveTimer = null;
+            }
+            if (_liveTap != null)
+            {
+                _liveTap.Dispose();
+                _liveTap = null;
+            }
+            if (!_liveRunning) return;
             _liveRunning = false;
-            LiveButton.Content = "Run live demo";
+            LiveButton.Content = "Run live";
             AnalyzeButton.IsEnabled = true;
+            LiveChannelCombo.IsEnabled = true;
             WindowCombo.IsEnabled = true;
             SizeCombo.IsEnabled = true;
             HopCombo.IsEnabled = true;
             FloorBox.IsEnabled = true;
             HintText.Text = "Live stopped — the last " + _liveRows.Count.ToString("N0", CultureInfo.InvariantCulture)
-                + " frames stay on screen (Analyze returns to the static view).";
+                + " frames stay on screen (Analyze returns to the static view)"
+                + (_liveDropped > 0
+                    ? " (" + _liveDropped.ToString("N0", CultureInfo.InvariantCulture)
+                      + " sample(s) dropped — the reader fell behind the ring; a larger hop keeps up)"
+                    : "")
+                + ".";
         }
 
         private void OnMarkersChanged(object sender, RoutedEventArgs e)

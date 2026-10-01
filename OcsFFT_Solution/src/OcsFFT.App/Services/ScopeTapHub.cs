@@ -1,0 +1,241 @@
+﻿// =====================================================================
+// ENF OcsFFT — App / Services / ScopeTapHub.cs
+// ---------------------------------------------------------------------------
+// R257 (the live FFT/STFT law, ENF's ruling: «بخش‌های fft and stft رو هم از
+// حالت تست بیار بیرون و ببرشون روی داده‌های واقعی»): the oscilloscope owns
+// the device session (the board carries ONE session — a second window must
+// never open its own), so the analyzer windows tap the SCOPE's live stream
+// through this hub — the SerialTapHub pattern (the console feeds, the
+// dashboard taps; here the scope feeds, the FFT/STFT windows tap).
+//
+// Contract (documented, honest):
+//   * the scope feeds ONLY when a window holds a Tap (HasSubscribers) —
+//     with no takers the hot path pays one volatile bool read, nothing
+//     else (the R251c zero-alloc drain law is untouched);
+//   * one RING per channel (524288 samples = 4 MB): the feed is a memcpy
+//     under a short lock, the read is a memcpy under the same lock — no
+//     per-sample work, no allocation on either side (the reader reuses
+//     its buffer);
+//   * the run HEADER (rate, channel count, mode) is an immutable class
+//     swapped by reference — a reader either sees the old run or the new
+//     one, never a torn pair. RunStarted clears the rings (a new run is a
+//     new signal); RunStopped keeps them (the last block stays analyzable
+//     after Stop — the bench habit);
+//   * MODE TRUTH: in ROLLING the feed is the channel-processed ACQUIRED
+//     stream (post coupling/probe/acquisition-mode — what the scope's own
+//     measurements see); in TRIGGERED the feed is the RAW captured windows
+//     (the trigger path bypasses the channel config — BUG-020, open) —
+//     the header's Mode says which regime the data came from, and the
+//     analyzer windows show it. Never a silent mismatch.
+// =====================================================================
+
+using System;
+using System.Threading;
+using Enf.OcsFFT.Core.Channels;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.App.Services
+{
+    /// <summary>One channel's live ring: what the scope acquired, newest last.</summary>
+    public sealed class ScopeTapChannel
+    {
+        /// <summary>524288 samples (4 MB) per channel — the FFT's largest
+        /// block is 2^18, and the ring must hold it plus the arrival during
+        /// one analysis.</summary>
+        public const int RingCapacity = 1 << 19;
+
+        private readonly object _gate = new object();
+        private readonly ScopeAcquisition.DeepRing _ring = new ScopeAcquisition.DeepRing(RingCapacity);
+        private long _written;     // total samples fed this run (the absolute clock)
+
+        /// <summary>Total samples fed since the run started (the reader's cursor base).</summary>
+        public long Written
+        {
+            get { lock (_gate) { return _written; } }
+        }
+
+        /// <summary>The oldest sample position still retained (the wrap frontier).</summary>
+        public long Oldest
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    long held = _written < RingCapacity ? _written : RingCapacity;
+                    return _written - held;
+                }
+            }
+        }
+
+        internal void Clear()
+        {
+            lock (_gate)
+            {
+                _ring.RemoveHead(int.MaxValue);
+                _written = 0;
+            }
+        }
+
+        /// <summary>Feed one acquired chunk (a memcpy under the lock; the
+        /// scope calls this only when a tap is held).</summary>
+        public void CopyIn(double[] chunk)
+        {
+            if (chunk == null || chunk.Length == 0) return;
+            lock (_gate)
+            {
+                _ring.AddRange(chunk);
+                _written += chunk.Length;
+            }
+        }
+
+        /// <summary>Read the samples NEW since absolute position `from`
+        /// (up to dest.Length) into dest[0..n). Returns n; the caller
+        /// advances its cursor by n. A position the ring has already
+        /// wrapped past is clamped to the oldest retained (the gap is
+        /// honest: the reader fell behind, the data is gone).</summary>
+        public int ReadNew(long from, double[] dest)
+        {
+            if (dest == null || dest.Length == 0) return 0;
+            lock (_gate)
+            {
+                long held = _written < RingCapacity ? _written : RingCapacity;
+                long oldest = _written - held;
+                if (from < oldest) from = oldest;
+                long available = _written - from;
+                if (available <= 0) return 0;
+                long want = available < dest.Length ? available : dest.Length;
+                int skipTail = (int)(available - want);
+                return _ring.CopyTail(dest, skipTail, (int)want);
+            }
+        }
+
+        /// <summary>Copy the NEWEST min(count, held) samples into dest.
+        /// Returns the count copied (0 when the ring is empty). The live
+        /// FFT's per-refresh block — a spectrum analyzer re-analyzes the
+        /// newest window every refresh, overlapping is its nature.</summary>
+        public int SnapshotLatest(double[] dest)
+        {
+            if (dest == null || dest.Length == 0) return 0;
+            lock (_gate)
+            {
+                int n = _ring.CopyTail(dest, 0, dest.Length);
+                return n;
+            }
+        }
+    }
+
+    /// <summary>The immutable run header — swapped by reference, never mutated.</summary>
+    public sealed class ScopeTapRunHeader
+    {
+        public readonly long RunId;
+        public readonly int Channels;
+        public readonly double SampleRateHz;
+        public readonly string Mode;      // "rolling" | "triggered"
+        public readonly bool Running;
+
+        internal ScopeTapRunHeader(long runId, int channels, double sampleRateHz,
+            string mode, bool running)
+        {
+            RunId = runId;
+            Channels = channels;
+            SampleRateHz = sampleRateHz;
+            Mode = mode ?? "";
+            Running = running;
+        }
+    }
+
+    /// <summary>The scope's live-stream hub. The scope window is the ONLY
+    /// feeder; the analyzer windows hold Taps and read the rings.</summary>
+    public static class ScopeTapHub
+    {
+        private static readonly ScopeTapChannel[] _channels = BuildChannels();
+
+        private static ScopeTapChannel[] BuildChannels()
+        {
+            var rings = new ScopeTapChannel[ChannelCatalog.AnalogInputCount];
+            for (int ch = 0; ch < rings.Length; ch++) rings[ch] = new ScopeTapChannel();
+            return rings;
+        }
+
+        /// <summary>One ring per analog input channel.</summary>
+        public static ScopeTapChannel[] Channels
+        {
+            get { return _channels; }
+        }
+
+        private static int _subscribers;
+
+        /// <summary>True while at least one window holds a Tap — the scope's
+        /// feed gate (no takers, no copies, the hot path untouched).</summary>
+        public static bool HasSubscribers
+        {
+            get { return Volatile.Read(ref _subscribers) > 0; }
+        }
+
+        /// <summary>A subscription handle. Dispose releases it — the scope
+        /// stops copying the moment the last handle dies.</summary>
+        public sealed class Tap : IDisposable
+        {
+            private int _released;
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _released, 1) == 0)
+                {
+                    Interlocked.Decrement(ref _subscribers);
+                }
+            }
+        }
+
+        /// <summary>Hold a Tap for as long as you read the stream.</summary>
+        public static Tap Subscribe()
+        {
+            Interlocked.Increment(ref _subscribers);
+            return new Tap();
+        }
+
+        private static ScopeTapRunHeader _header =
+            new ScopeTapRunHeader(0, 0, 0.0, "", false);
+
+        /// <summary>The current run's header (an atomic reference read —
+        /// old run or new run, never a torn pair).</summary>
+        public static ScopeTapRunHeader Current
+        {
+            get { return Volatile.Read(ref _header); }
+        }
+
+        private static long _runId;
+
+        /// <summary>The scope calls this when a run starts (rolling or
+        /// triggered alike). Clears the rings — a new run is a new signal;
+        /// stale history must never leak into a new analysis.</summary>
+        public static void RunStarted(int channels, double sampleRateHz, string mode)
+        {
+            if (channels < 0) throw new ArgumentOutOfRangeException("channels");
+            if (sampleRateHz <= 0) throw new ArgumentOutOfRangeException("sampleRateHz");
+            for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear();
+            long id = Interlocked.Increment(ref _runId);
+            Volatile.Write(ref _header,
+                new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true));
+        }
+
+        /// <summary>The scope calls this when the run stops. The rings KEEP
+        /// their data — the last block stays analyzable after Stop (the
+        /// bench habit); the next RunStarted clears them.</summary>
+        public static void RunStopped()
+        {
+            ScopeTapRunHeader now = Volatile.Read(ref _header);
+            Volatile.Write(ref _header,
+                new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
+                    now.Mode, false));
+        }
+
+        /// <summary>Feed one channel's acquired chunk (the scope calls this
+        /// per drained slice / captured window, gated by HasSubscribers).</summary>
+        public static void FeedChunk(int channel, double[] chunk)
+        {
+            if (channel < 0 || channel >= _channels.Length) return;
+            _channels[channel].CopyIn(chunk);
+        }
+    }
+}

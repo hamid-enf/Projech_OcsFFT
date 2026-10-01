@@ -269,9 +269,33 @@ namespace Enf.OcsFFT.Core.Signals
             /// buffer may hold fewer). The stats-window scan's reader.</summary>
             public int CopyTail(double[] dest)
             {
-                int n = Math.Min(dest.Length, _count);
-                int start = _count - n;
-                for (int i = 0; i < n; i++) dest[i] = this[start + i];
+                return CopyTail(dest, 0, dest.Length);
+            }
+
+            /// <summary>R257 (the live tap law): copy `count` samples that
+            /// end `skipTail` samples before the NEWEST (skipTail 0 = the
+            /// newest run) into dest[0..count). Returns the number actually
+            /// copied (the ring may hold fewer). Two memcpys, no per-sample
+            /// modulo — the live FFT/STFT windows pull their blocks through
+            /// this on their UI ticks. The cursor readers' primitive.</summary>
+            public int CopyTail(double[] dest, int skipTail, int count)
+            {
+                if (dest == null) throw new ArgumentNullException("dest");
+                if (skipTail < 0) throw new ArgumentOutOfRangeException("skipTail");
+                if (count < 0) throw new ArgumentOutOfRangeException("count");
+                if (count > dest.Length) count = dest.Length;
+                int available = _count - skipTail;
+                if (available <= 0 || count == 0) return 0;
+                int n = count < available ? count : available;
+                int logicalStart = _count - skipTail - n;
+                int physicalStart = (_head - _count + logicalStart + _capacity) % _capacity;
+                int first = _capacity - physicalStart;
+                if (first > n) first = n;
+                Array.Copy(_buffer, physicalStart, dest, 0, first);
+                if (first < n)
+                {
+                    Array.Copy(_buffer, 0, dest, first, n - first);   // the seam
+                }
                 return n;
             }
 

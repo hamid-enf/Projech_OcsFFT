@@ -23,6 +23,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Channels;
+using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Automation;
 using Enf.OcsFFT.Core.Capture;
 using System.IO;
@@ -43,8 +45,17 @@ namespace Enf.OcsFFT.App.Views
 
         private CaptureData _loadedCapture;
         private string _loadedFileName;
-        private double[] _demoSamples;
-        private double _demoRate;
+        // R257 (the live law): the demo generator is retired — the sources
+        // are the scope's LIVE tap and a loaded .enfcap. One tap handle, one
+        // refresh timer, one reusable snapshot buffer; the analysis itself
+        // is the SAME RunAnalysis path (one engine, never two truths).
+        private ScopeTapHub.Tap _liveTap;
+        private System.Windows.Threading.DispatcherTimer _liveTimer;
+        private bool _liveRunning;
+        private int _liveChannel;
+        private double[] _liveBlock;      // the newest snapshot (cloned — the worker reads it async)
+        private long _liveFrameCount;
+        private long _liveSkippedTicks;
         private SpectrumZoneMaskResult _lastMaskResult;      // R207: the campaign's verdict feed
         private bool _maskCampaignLooping;                   // R207
         private bool _maskCampaignStopRequested;             // R207
@@ -221,48 +232,136 @@ namespace Enf.OcsFFT.App.Views
             SetOptionsDock(OptionsDockSide.Right);
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced,
                 HardwareCapabilities.Detect());
+            for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
+            {
+                LiveChannelCombo.Items.Add("CH" + (ch + 1).ToString(
+                    CultureInfo.InvariantCulture));
+            }
+            LiveChannelCombo.SelectedIndex = 0;
+            Closed += delegate { StopLive(); };   // the tap dies with the window
             HintText.Text = "build " + BuildInfo.Tag
-                + " — pick a source: Demo signal or Open .enfcap…, then Analyze.";
+                + " — pick a source: Live scope (start a run on the oscilloscope first) or Open .enfcap…, then Analyze.";
 
         }
 
         // ==================================================================
         // Sources
         // ==================================================================
-        private void OnDemo(object sender, RoutedEventArgs e)
+        // ==================================================================
+        // R257: the LIVE source — the scope's stream through the tap hub.
+        // The board carries ONE session (the scope owns the wire), so this
+        // window TAPS the scope: rolling feeds the channel-processed
+        // acquired stream; triggered feeds the raw captured windows (the
+        // header's Mode says which — a raw window carries its DC, the
+        // Remove-Dc option is the honest answer there).
+        // ==================================================================
+        private void OnLiveToggle(object sender, RoutedEventArgs e)
         {
-            _loadedCapture = null;
-            _loadedFileName = null;
-
-            int n = GenerateDemoSource(0x454E46);   // "ENF" - every single-shot demo is identical
-
-            HintText.Text = "Demo source (declared): 1 kHz A=1.0 + 2 kHz A=0.02 + 3 kHz A=0.05 + noise RMS 0.001, fs = 48 kS/s, N = "
-                + n.ToString("N0", CultureInfo.InvariantCulture) + ".";
+            if (_liveRunning)
+            {
+                StopLive();
+                return;
+            }
+            ScopeTapRunHeader header = ScopeTapHub.Current;
+            _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
+            if (!header.Running || header.Channels <= _liveChannel || header.SampleRateHz <= 0)
+            {
+                HintText.Text = "No live run to tap — start the oscilloscope first (rolling or triggered; this window reads its stream, it never opens the board itself).";
+                return;
+            }
+            _liveTap = ScopeTapHub.Subscribe();
+            _liveBlock = null;
+            _liveFrameCount = 0;
+            _liveSkippedTicks = 0;
+            _liveRunning = true;
+            LiveButton.Content = "Live scope ■";
+            LiveChannelCombo.IsEnabled = false;
             AnalyzeButton.IsEnabled = true;
+            _liveTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(250)   // 4 refreshes/s — a spectrum analyzer's cadence, the worker owns the compute
+            };
+            _liveTimer.Tick += OnLiveTick;
+            _liveTimer.Start();
+            HintText.Text = "Live · CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+                + " · " + (header.Mode ?? "?") + " · " + FormatRate(header.SampleRateHz)
+                + "S/s — analyzing the newest block as it arrives"
+                + (header.Mode == "triggered" ? " (triggered windows are RAW, pre-coupling — Remove DC is the honest answer)" : "")
+                + ".";
         }
 
-        // R207: the demo source builder. The single-shot Analyze keeps
-        // the fixed ENF seed (deterministic); the CAMPAIGN draws a fresh
-        // seed per run - a production line samples fresh units, and the
-        // run-until verdicts must be able to differ.
-        private int GenerateDemoSource(int seed)
+        /// <summary>One refresh: snapshot the newest block and re-run the
+        /// SAME analysis. A busy worker skips the tick (latest-wins — the
+        /// backlog can never exceed one analysis).</summary>
+        private void OnLiveTick(object sender, EventArgs e)
         {
-            int n = SelectedBlock();
-            double fs = 48000;
-            var generator = new SignalGenerator(
-                fs,
-                new[]
-                {
-                    new Tone(1000, 1.0, 0),
-                    new Tone(2000, 0.02, 0),
-                    new Tone(3000, 0.05, 0)
-                },
-                noiseRms: 0.001,
-                dcOffset: 0,
-                seed: seed);
-            _demoSamples = generator.Generate(n);
-            _demoRate = fs;
-            return n;
+            if (!_liveRunning) return;
+            if (_analyzing)
+            {
+                _liveSkippedTicks++;   // the coalescing law: drop the frame, keep the newest
+                return;
+            }
+            PullLiveSnapshot();
+            if (_liveBlock != null)
+            {
+                RunAnalysis();
+            }
+        }
+
+        private double[] _liveRead;     // the snapshot working buffer (the double-buffer's back)
+
+        /// <summary>Snapshot the newest SelectedBlock() samples off the tap
+        /// ring. Double-buffered: the ring writes the BACK buffer, the
+        /// analysis reads the FRONT — in steady state (the ring holds a full
+        /// block) the two swap with ZERO allocation; during warm-up the
+        /// front is sized to what actually arrived (SelectBlock reads
+        /// .Length — a stale tail must never ride along).</summary>
+        private void PullLiveSnapshot()
+        {
+            ScopeTapRunHeader header = ScopeTapHub.Current;
+            if (!header.Running || header.Channels <= _liveChannel) return;
+            int wanted = SelectedBlock();
+            if (_liveRead == null || _liveRead.Length != wanted)
+            {
+                _liveRead = new double[wanted];
+            }
+            int got = ScopeTapHub.Channels[_liveChannel].SnapshotLatest(_liveRead);
+            if (got < 16) return;   // not enough signal yet — wait for the next tick
+            _liveFrameCount++;
+            if (got == _liveRead.Length)
+            {
+                double[] swap = _liveBlock;
+                _liveBlock = _liveRead;
+                _liveRead = swap;   // the old front becomes the next back
+            }
+            else
+            {
+                _liveBlock = new double[got];
+                Array.Copy(_liveRead, _liveBlock, got);
+            }
+        }
+
+        private void StopLive()
+        {
+            if (_liveTimer != null)
+            {
+                _liveTimer.Stop();
+                _liveTimer = null;
+            }
+            if (_liveTap != null)
+            {
+                _liveTap.Dispose();
+                _liveTap = null;
+            }
+            if (!_liveRunning) return;
+            _liveRunning = false;
+            LiveButton.Content = "Live scope ▶";
+            LiveChannelCombo.IsEnabled = true;
+            HintText.Text = "Live stopped — frame " + _liveFrameCount.ToString("N0", CultureInfo.InvariantCulture)
+                + (_liveSkippedTicks > 0
+                    ? " (" + _liveSkippedTicks.ToString("N0", CultureInfo.InvariantCulture) + " tick(s) coalesced away while the worker was busy)"
+                    : "")
+                + ". The last spectrum stays; Analyze re-runs on it.";
         }
 
         private void OnOpenCapture(object sender, RoutedEventArgs e)
@@ -284,7 +383,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            _demoSamples = null;
+            StopLive();   // a file pick ends the live session (the file becomes the source)
             _loadedCapture = loaded;
             _loadedFileName = System.IO.Path.GetFileName(dialog.FileName);
             HintText.Text = "File: " + _loadedFileName
@@ -317,14 +416,16 @@ namespace Enf.OcsFFT.App.Views
                 fs = _loadedCapture.SampleRateHz;
                 samples = SelectBlock(_loadedCapture.Samples);
             }
-            else if (_demoSamples != null && _demoSamples.Length > 0)
+            else if (_liveRunning && _liveBlock != null && _liveBlock.Length > 0)
             {
-                fs = _demoRate;
-                samples = SelectBlock(_demoSamples);
+                // R257: the live tap — the newest block off the scope's
+                // stream, at the run's OWN rate (the header never lies).
+                fs = ScopeTapHub.Current.SampleRateHz;
+                samples = SelectBlock(_liveBlock);
             }
             else
             {
-                HintText.Text = "Pick a source first: Demo signal or Open .enfcap…";
+                HintText.Text = "Pick a source first: Live scope (the oscilloscope must be running) or Open .enfcap…";
                 return;
             }
 
@@ -343,10 +444,14 @@ namespace Enf.OcsFFT.App.Views
             // 262144-point block froze the UI for the whole compute (the
             // "heavy after Analyze" report). Only the final render + state
             // commit marshal back to the UI thread.
-            string lastSourceKind = _loadedCapture != null ? "file" : "demo";
+            ScopeTapRunHeader liveHeader = ScopeTapHub.Current;
+            string lastSourceKind = _loadedCapture != null ? "file" : "live";
             string lastSourceName = _loadedCapture != null
                 ? (_loadedFileName ?? "capture")
-                : "demo: 1 kHz A=1.0 + 2 kHz A=0.02 + 3 kHz A=0.05 + noise RMS 0.001 @ 48 kS/s";
+                : "live CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+                  + " · " + (liveHeader.Mode ?? "?") + " · "
+                  + FormatRate(liveHeader.SampleRateHz) + "S/s · frame "
+                  + _liveFrameCount.ToString(CultureInfo.InvariantCulture);
             _analyzing = true;
             AnalyzeButton.IsEnabled = false;
             HintText.Text = "Analyzing…";
@@ -984,11 +1089,11 @@ namespace Enf.OcsFFT.App.Views
             bool haveSource = (_loadedCapture != null
                 && _loadedCapture.Samples != null
                 && _loadedCapture.Samples.Length > 0)
-                || (_demoSamples != null && _demoSamples.Length > 0);
+                || (_liveRunning && ScopeTapHub.Current.Running);
             if (!haveSource)
             {
-                HintText.Text = "Pick a source first: Demo signal or "
-                    + "Open .enfcap…";
+                HintText.Text = "Pick a source first: Live scope (the "
+                    + "oscilloscope must be running) or Open .enfcap…";
                 return;
             }
             bool staticSource = _loadedCapture != null;
@@ -1004,7 +1109,10 @@ namespace Enf.OcsFFT.App.Views
                     if (_maskCampaignStopRequested) break;
                     if (!staticSource)
                     {
-                        GenerateDemoSource(unchecked(0x454E46 + runIndex));
+                        // R257: the production line samples FRESH units —
+                        // on live data that is a FRESH snapshot per verdict
+                        // (the demo's per-run seed is retired with the demo).
+                        PullLiveSnapshot();
                     }
                     runIndex++;
                     _lastMaskResult = null;

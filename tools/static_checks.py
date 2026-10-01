@@ -8112,7 +8112,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R256"],   # R256: the round id advances with the round
+        ["R257"],   # R257: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8432,6 +8432,98 @@ def check_r256_continuity():
     return problems
 
 
+def check_r257_live_tap():
+    """R257 (the live FFT/STFT law, ENF's ruling: «بخش‌های fft and stft رو
+    هم از حالت تست بیار بیرون و ببرشون روی داده‌های واقعی»). The demo
+    scenarios are RETIRED from both analyzer windows and the REAL source is
+    the scope's live stream through the ScopeTapHub (the SerialTapHub
+    pattern: the scope owns the board's ONE session, the windows tap it).
+    Pins: the hub exists with the subscriber gate + the run header; the
+    scope feeds from BOTH regimes and announces run start/stop; the feed is
+    GATED (HasSubscribers — the drain law untouched); the FFT window runs
+    the live snapshots through the SAME RunAnalysis with the double
+    buffer; the spectrogram feeds only NEW samples through the cursor; the
+    demo generators/buttons are GONE from both windows."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    scope_cs = os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")
+    fft_cs = os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")
+    fft_xaml = os.path.join(app, "Views", "FftAnalyzerWindow.xaml")
+    spec_cs = os.path.join(app, "Views", "SpectrogramWindow.xaml.cs")
+    spec_xaml = os.path.join(app, "Views", "SpectrogramWindow.xaml")
+    hub_cs = os.path.join(app, "Services", "ScopeTapHub.cs")
+    core_acq = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "ScopeAcquisition.cs")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    if not os.path.exists(hub_cs):
+        return ["Services/ScopeTapHub.cs is missing (the live tap hub)"]
+    hub = read_text(hub_cs).decode("utf-8-sig", errors="replace")
+    pins("ScopeTapHub.cs", hub,
+        ["public static bool HasSubscribers",
+         "public static Tap Subscribe()",
+         "public static void RunStarted(",
+         "public static void RunStopped()",
+         "public static void FeedChunk(",
+         "public int ReadNew(long from, double[] dest)",
+         "public int SnapshotLatest(double[] dest)",
+         "public sealed class ScopeTapRunHeader"],
+        "the hub contract: the subscriber gate, the run header, the cursor/snapshot readers")
+
+    scope = read_text(scope_cs).decode("utf-8-sig", errors="replace")
+    if scope.count("if (ScopeTapHub.HasSubscribers)") < 3:
+        problems.append("the scope must gate-feed the hub from THREE sites (the drain, AUTO, the triggered windows) - found %d"
+                        % scope.count("if (ScopeTapHub.HasSubscribers)"))
+    if scope.count("ScopeTapHub.RunStarted(") != 2:
+        problems.append("both run starts (rolling + triggered) must announce RunStarted")
+    if "ScopeTapHub.RunStopped();" not in scope:
+        problems.append("StopRunDevice must announce RunStopped (the rings keep their data)")
+    if "using Enf.OcsFFT.App.Services;" not in scope:
+        problems.append("the scope window lost its Services using (the hub namespace)")
+
+    fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
+    fftx = read_text(fft_xaml).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["private void OnLiveToggle(object sender, RoutedEventArgs e)",
+         "private void PullLiveSnapshot()",
+         "private void StopLive()",
+         "ScopeTapHub.Channels[_liveChannel].SnapshotLatest(_liveRead);",
+         "_liveBlock = _liveRead;"],   # the double-buffer swap
+        "the live toggle, the snapshot, the double-buffer swap")
+    for gone in ("GenerateDemoSource", "0x454E46", "_demoSamples"):
+        if gone in fft_code:
+            problems.append("FftAnalyzerWindow still carries the demo symbol '%s' (retired in R257)" % gone)
+    if 'Content="Demo signal"' in fftx or "Click=\"OnDemo\"" in fftx:
+        problems.append("the FFT XAML still carries the Demo button")
+    if 'x:Name="LiveButton"' not in fftx or 'x:Name="LiveChannelCombo"' not in fftx:
+        problems.append("the FFT XAML lost the Live button or the channel combo")
+
+    spec_code = read_text(spec_cs).decode("utf-8-sig", errors="replace")
+    specx = read_text(spec_xaml).decode("utf-8-sig", errors="replace")
+    pins("SpectrogramWindow.xaml.cs", spec_code,
+        ["ScopeTapHub.Channels[_liveChannel].Written;",
+         "ring.ReadNew(_liveReadPosition, _liveBuffer)",
+         "streamer.Feed(buffer, 0, got)",   # the WORKER feed (UI-thread freeze law at high rates)
+         "header.RunId != _liveRunId",      # a new run re-zeros the cursor
+         "_liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();"],
+        "the cursor law: only NEW samples feed the streamer")
+    for gone in ("SweepGenerator", "_demoSamples", "2200.0 - 2000.0", "new Random(20260917)", "_livePhase"):
+        if gone in spec_code:
+            problems.append("SpectrogramWindow still carries the demo symbol '%s' (retired in R257)" % gone)
+    if 'Content="Demo chirp"' in specx:
+        problems.append("the spectrogram XAML still carries the Demo chirp button")
+    if 'x:Name="LiveChannelCombo"' not in specx:
+        problems.append("the spectrogram XAML lost the live channel combo")
+
+    acq = read_text(core_acq).decode("utf-8-sig", errors="replace")
+    if "public int CopyTail(double[] dest, int skipTail, int count)" not in acq:
+        problems.append("DeepRing must carry the skip/count tail copy (the tap's cursor primitive)")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -8457,6 +8549,7 @@ CHECKS.extend([
     ("R255b the stop-path freeze law (background teardown + coalesced display)", check_r255b_stop_path),
     ("R256 the continuous-measurement round (ResetRecord + live AC trigger + the trigger census)", check_r256_continuity),
     ("every EdgeTrigger.Find call carries 4 or 8 arguments (CS7036 stand-in - the multi-line call grep miss, generalized)", check_edge_find_arity),
+    ("R257 the live FFT/STFT law (the ScopeTapHub + the demo retired from both windows)", check_r257_live_tap),
     ("no volatile double/long/ulong/decimal fields anywhere under src/ (CS0677 — the sandbox cannot compile, so the check must)", check_no_illegal_volatile_types),
     ("the manual-history guard (exactly one current card + the previous-card archive + the session-log depth)", check_manual_history_guard),
     ("no all-null implicitly-typed arrays anywhere under src/ (CS0826 — the sandbox cannot compile, so the check must)", check_no_all_null_implicit_arrays),

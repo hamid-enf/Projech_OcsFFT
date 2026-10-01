@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R256 \u00b7 2026-10-02 \u00b7 the continuous-measurement round \u2014 trigger freq/duty count edges across captures (ResetRecord: per-capture records, run-continuous rings \u2014 BUG-018 closed, plus the Schmitt reference that never rebuilds mid-run), AC trigger coupling runs LIVE as the real 10 Hz DC-blocker (one engine: live, file replay and the array Find; the whole-capture-mean refusal is retired), the census prints in trigger mode too (the GC bases start with the run), hidden channels name themselves in the measurements panel, Search and Mark works on the live triggered window, the mask refuses rolling honestly and names the trigger-point origin, and Stop settles a quarter-second before the wire accounting";
+        public const string Tag = "R257 \u00b7 2026-10-02 \u00b7 the live-spectrum round \u2014 the FFT Analyzer and the STFT Spectrogram leave the demo behind and run on REAL data: the scope's live stream through the ScopeTapHub (the SerialTapHub pattern \u2014 the board carries one session, the scope owns the wire, the analyzers tap it; the feed costs one volatile read when nobody listens), rolling feeds the channel-processed acquired stream, triggered feeds the raw captured windows (BUG-020, open: the trigger path bypasses the channel config), the demo generators and buttons are retired from both windows, the DeepRing grows the skip/count cursor copy, and every live spectrum/waterfall frame is the SAME engine the file path uses";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R256";
+        public const string Id = "R257";
     }
 }

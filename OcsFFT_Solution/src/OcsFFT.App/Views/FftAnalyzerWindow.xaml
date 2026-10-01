@@ -69,8 +69,15 @@
             <!-- R71: VERTICAL rows — the dockable panel is ~340 px wide; the
                  old single horizontal row ran off the edge and out of view. -->
             <StackPanel>
+                <!-- R257 (the live law, ENF's ruling): the demo generator is
+                     RETIRED from the UI — the window runs on REAL data: the
+                     scope's live stream (through the tap hub; the scope must
+                     be running) or a recorded .enfcap. -->
                 <StackPanel Orientation="Horizontal">
-                    <Button Content="Demo signal" MinWidth="104" Click="OnDemo" />
+                    <Button x:Name="LiveButton" Content="Live scope ▶" MinWidth="104" Click="OnLiveToggle"
+                            ToolTip="Analyze the scope's LIVE stream, refreshed continuously — start a run on the oscilloscope first (rolling or triggered; the board carries one session, so the analyzer taps the scope's stream, never its own)." />
+                    <ComboBox x:Name="LiveChannelCombo" MinWidth="72" Margin="8,0,0,0" VerticalAlignment="Center"
+                              ToolTip="The live tap's channel." />
                     <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
                 </StackPanel>
                 <!-- R78 (stage 7.3): the GRAPHICAL window selector — one-click

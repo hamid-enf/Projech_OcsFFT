@@ -1474,6 +1474,21 @@ namespace Enf.OcsFFT.Core
             int acqTailN = acqRing.CopyTail(acqTail);
             SelfTest.Check(acqTailN == 16 && acqTail[15] == acqStream[2499] && acqTail[0] == acqStream[2484],
                 "the deep ring: the tail copy serves the stats window scan (the last 16, in order)");
+            // R257 (the live tap law): the cursor reader's primitive —
+            // CopyTail(dest, skipTail, count) serves a window that ends
+            // `skipTail` before the newest. The wrapped seam (the physical
+            // copy crosses index 0) is exercised by the ring already
+            // wrapping (2500 written into 1000).
+            var acqCursor = new double[8];
+            int acqCursorN = acqRing.CopyTail(acqCursor, 4, 8);
+            SelfTest.Check(acqCursorN == 8 && acqCursor[0] == acqStream[2488]
+                && acqCursor[7] == acqStream[2495],
+                "the deep ring: the skip/count tail copy reads a window that ends before the newest (the live tap's cursor primitive, seam-safe)",
+                acqCursor[0].ToString(CultureInfo.InvariantCulture) + ".."
+                    + acqCursor[7].ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(acqRing.CopyTail(acqCursor, 1000, 8) == 0
+                && acqRing.CopyTail(acqCursor, 0, 1000) == 1000,
+                "the deep ring: the skip/count tail copy refuses the empty side and clamps the greedy side");
 
             // --- R251b: THE DRAIN LAW (ENF's board round: three channels
             //     at 200 kHz made the render FPS see-saw and the traces
