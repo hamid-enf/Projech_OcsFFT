@@ -1722,27 +1722,27 @@ namespace Enf.OcsFFT.Core
                 {
                     bool ch3Data = t % 3 != 0;   // the deficit second: CH3's ring holds no full slice
                     // OLD — everyone with data drains the full budget; CH3's miss is spent elsewhere
-                    for (int c = 0; c < sN; c++)
+                    for (int sc = 0; sc < sN; sc++)
                     {
-                        if (c == 2 && !ch3Data) continue;
-                        oldPull[c] += sBudgetSlices;
+                        if (sc == 2 && !ch3Data) continue;
+                        oldPull[sc] += sBudgetSlices;
                     }
                     // NEW — one slice per rotation, gated by the LIVE ledger
                     // (the least-drained lockstep total, recomputed before
                     // every decision, exactly like LockstepMinPulled)
                     int[] bud = new int[sN];
-                    for (int c = 0; c < sN; c++) bud[c] = sBudgetSlices;
+                    for (int sc = 0; sc < sN; sc++) bud[sc] = sBudgetSlices;
                     bool progress = true;
                     while (progress)
                     {
                         progress = false;
-                        for (int c = 0; c < sN; c++)
+                        for (int sc = 0; sc < sN; sc++)
                         {
-                            if (bud[c] <= 0) continue;
-                            if (c == 2 && !ch3Data) continue;
+                            if (bud[sc] <= 0) continue;
+                            if (sc == 2 && !ch3Data) continue;
                             long min = Math.Min(newPull[0], Math.Min(newPull[1], newPull[2]));
-                            if (newPull[c] - min > 1) continue;   // the ledger: too far ahead — wait
-                            newPull[c]++; bud[c]--; progress = true;
+                            if (newPull[sc] - min > 1) continue;   // the ledger: too far ahead — wait
+                            newPull[sc]++; bud[sc]--; progress = true;
                         }
                     }
                     long spread = Math.Max(newPull[0], Math.Max(newPull[1], newPull[2]))
