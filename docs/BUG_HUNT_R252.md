@@ -1,5 +1,10 @@
 ﻿# The Bug Hunt — R252-b (up to 100 bugs, visible and hidden)
 
+> **FIX LOG:** BUG-001 + BUG-002 **FIXED in R252-c** (shipped 2026-10-01, the chart
+> lifecycle round: the static render hook and the overview timer now ride the
+> chart's Loaded/Unloaded; static check #112 pins the law "every subscribe path
+> has its unsubscribe"). The rest of the list below is OPEN.
+
 Method: after the rival study (R252-a, docs/COMPETITOR_STUDY.md), systematic
 passes over the codebase, each finding verified by reading the code before it is
 recorded. NO speculative entries — every line below names a file and line and the
@@ -11,7 +16,7 @@ batches is at the bottom; the hunt continues until the count is honest or 100.
 
 ## Confirmed (batch 1 — 2026-10-01)
 
-### BUG-001 · HIGH · SimpleLineChart leaks into the static render event — every analysis window
+### BUG-001 · HIGH · SimpleLineChart leaks into the static render event — every analysis window — **FIXED (R252-c)**
 `OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:105` —
 `CompositionTarget.Rendering += OnFrameStartForDraw;` in the constructor, and
 **no `-=` anywhere in the file** (the other three chart hosts —
@@ -29,7 +34,7 @@ as dead handlers ride every frame. This is the classic "the app gets slower the
 longer you use it" — and ENF's long sessions are exactly that pattern. Fix:
 unhook in Unloaded (and guard double-construct), like the other three do.
 
-### BUG-002 · MED-HIGH · the same chart's 250 ms timer never stops
+### BUG-002 · MED-HIGH · the same chart's 250 ms timer never stops — **FIXED (R252-c, same round)**
 `SimpleLineChart.xaml.cs:88-90` — `_overviewTimer.Start()` in the constructor;
 `_overviewTimer.Stop()` appears NOWHERE (the file's only `.Stop()` calls are on
 other objects — none exist for this timer). Even with BUG-001 fixed, a closed

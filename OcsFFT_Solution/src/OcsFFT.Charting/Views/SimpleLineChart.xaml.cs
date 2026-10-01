@@ -87,7 +87,6 @@ namespace Enf.OcsFFT.Charting.Views
             Chart.ManipulationDelta += OnChartPinch;
             _overviewTimer.Interval = TimeSpan.FromMilliseconds(250);
             _overviewTimer.Tick += OnOverviewTimer;
-            _overviewTimer.Start();
             Loaded += delegate { RedrawOverview(); };
             // R251j (the render-pass separator): the R251-i census proved
             // every app phase innocent (tmax/rmax/smax/ovmax all small)
@@ -102,7 +101,24 @@ namespace Enf.OcsFFT.Charting.Views
             // dmax in the census. With the F9 hide-test beside it, the
             // layer is named: dmax big = the chart draw itself; dmax
             // small with fmax still big = WPF layout/DWM/driver.
-            CompositionTarget.Rendering += OnFrameStartForDraw;
+            // R252-c (the chart lifecycle — bug hunt BUG-001/002): the
+            // static hook and the 4 Hz overview timer are LIFECYCLE-BOUND,
+            // not constructor-bound. CompositionTarget.Rendering is a
+            // STATIC event: subscribing in the constructor with no
+            // unsubscribe kept EVERY closed window's whole visual tree
+            // alive forever (15 windows host this chart — the "app slows
+            // down the longer you use it" signature), and the
+            // never-stopped 250 ms timer made the dead charts redraw at
+            // 4 Hz on top of it. The other three chart hosts always
+            // unhooked on close; the chart now manages its own pair:
+            // hook + timer on Loaded (a constructed-but-never-shown chart
+            // hooks nothing at all), unhook + timer-stop on Unloaded
+            // (fires on window close AND on tab switches — a hidden tab's
+            // chart stops riding every WPF frame, a small fps gift), and
+            // the stale frame stamp is cleared so the first frame after a
+            // re-load cannot report a bogus dmax.
+            Loaded += OnChartLifecycleLoaded;
+            Unloaded += OnChartLifecycleUnloaded;
             Chart.Rendered += OnChartRendered;
             // R251l: the frame cap (config: performance.render_max_fps,
             // set into ChartingBoot by the App before this ctor runs).
@@ -1568,6 +1584,32 @@ namespace Enf.OcsFFT.Charting.Views
 
         private long _frameStartTicks;      // R251j: this frame's Rendering stamp
         private double _drawMaxMs;          // R251j: the worst chart draw this second
+
+        /// <summary>R252-c (BUG-001/002): the chart's own life rides the
+        /// static render hook — subscribe on Loaded (idempotently: the -=
+        /// first makes a double-Loaded impossible to double-charge) and
+        /// start the overview timer with the visible life, never with the
+        /// constructor (a chart that is built but never shown now costs
+        /// nothing at all).</summary>
+        private void OnChartLifecycleLoaded(object sender, System.Windows.RoutedEventArgs e)
+        {
+            CompositionTarget.Rendering -= OnFrameStartForDraw;   // idempotent re-subscribe
+            CompositionTarget.Rendering += OnFrameStartForDraw;
+            _overviewTimer.Start();
+        }
+
+        /// <summary>R252-c (BUG-001/002): Unloaded fires on window close AND
+        /// on tab switches — release the STATIC render hook (the one that
+        /// kept every closed chart alive forever) and stop the 4 Hz overview
+        /// timer. The frame stamp is cleared so a re-load's first Rendered
+        /// cannot be measured against a stale pre-unload stamp (a bogus
+        /// giant dmax).</summary>
+        private void OnChartLifecycleUnloaded(object sender, System.Windows.RoutedEventArgs e)
+        {
+            CompositionTarget.Rendering -= OnFrameStartForDraw;
+            _overviewTimer.Stop();
+            _frameStartTicks = 0;
+        }
 
         private void OnFrameStartForDraw(object sender, EventArgs e)
         {

@@ -7837,10 +7837,12 @@ def check_r251r_senderceiling():
         "the sender ceiling: the boundary table must be self-tested")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ['public const string Id = "R251-'],
-        "the sender ceiling: the build id must name the round")
-    # (pin loosened to the R251- prefix at the R251-s bump — pinning the
-    # exact value broke on every later bump; see the R251p note above)
+        ['public const string Id = "'],
+        "the sender ceiling: the build id must exist and name the round (its shape is check_r251i's law)")
+    # (pin reduced to the DECLARATION SHAPE at the R252-c bump — the R251-
+    # prefix pin broke the moment the id left the R251 family; a historical
+    # check pins laws, never the transient build id — the R251q lesson,
+    # twice re-learned)
     return problems
 
 
@@ -7879,6 +7881,39 @@ def check_r251s_lockstepledger():
     return problems
 
 
+def check_r252c_chartlifecycle():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    chart = pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
+        ["R252-c (the chart lifecycle",
+         "Unloaded += OnChartLifecycleUnloaded",
+         "private void OnChartLifecycleUnloaded",
+         "private void OnChartLifecycleLoaded",
+         "CompositionTarget.Rendering -= OnFrameStartForDraw",
+         "_overviewTimer.Stop()",
+         "_frameStartTicks = 0;"],
+        "the chart lifecycle: the static render hook and the overview timer must be bound to Loaded/Unloaded (BUG-001/002)")
+    # the LAW: every subscribe path must have its unsubscribe — the unhook
+    # count can never be smaller than the hook count (a ctor-only += with no
+    # matching -= is exactly the leak the round killed; the Loaded handler's
+    # idempotent -=+= pair keeps the counts balanced by construction)
+    hooks = chart.count("+= OnFrameStartForDraw")
+    unhooks = chart.count("-= OnFrameStartForDraw")
+    if hooks == 0 or unhooks < hooks:
+        problems.append("the chart lifecycle: OnFrameStartForDraw has %d hook(s) but %d unhook(s) — every subscribe path needs its unsubscribe (the static-event leak)" % (hooks, unhooks))
+    if "_overviewTimer.Start();" not in chart:
+        problems.append("the chart lifecycle: the overview timer must start on Loaded (not in the ctor — a never-shown chart costs nothing)")
+    # (the build id is NOT pinned here — check_r251i guards its shape)
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -7894,6 +7929,7 @@ CHECKS.extend([
     ("R251q the rotating head (PASS 2 resumes where the box cut it)", check_r251q_rotatinghead),
     ("R251r the honest refusal (the sender ceiling: 2.0M stream samples/s)", check_r251r_senderceiling),
     ("R251s the lockstep ledger (no trace may lead the least-drained channel)", check_r251s_lockstepledger),
+    ("R252c the chart lifecycle (the static render hook + overview timer ride Loaded/Unloaded)", check_r252c_chartlifecycle),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),
