@@ -3,8 +3,11 @@
 // ---------------------------------------------------------------------------
 // Chunk-continuous running measurements over a live sample stream: V
 // min/max/Vpp, mean, RMS, plus frequency (the median pace of the last
-// Schmitt up-crossings) and duty (fraction of samples at/above the
-// mid-level).
+// Schmitt up-crossings) and duty (R254-a: the EDGE law — the median of the
+// last complete cycles' high-times, measured Schmitt up-crossing to
+// down-crossing over the full period; the old "fraction of samples above
+// the running mid-level" answered a different question and wobbled with
+// the startup-converging reference).
 //
 // Every accumulator advances per sample in stream order, so the result is
 // identical no matter how the stream was chunked (the Signals/ house
@@ -60,7 +63,6 @@ namespace Enf.OcsFFT.Core.Signals
         private double _max;
         private double _sum;
         private double _sumSquares;
-        private long _aboveMidCount;
         private bool _aboveBand;          // the Schmitt state (R248-3)
         private double _previous;         // the reversal tracker's window
         private double _previous2;
@@ -70,6 +72,13 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly long[] _crossings = new long[CrossingRing];
         private int _crossingCount;       // crossings held in the ring (<= 64)
         private int _crossingHead;        // next write position
+        // R254-a (the duty EDGE law): the down-crossing ring — the Schmitt
+        // law's other half, recorded when the armed state falls below
+        // mid - band. Together with the up-ring it yields complete cycles:
+        // duty_k = (down_k - up_k) / (up_(k+1) - up_k).
+        private readonly long[] _downCrossings = new long[CrossingRing];
+        private int _downCount;
+        private int _downHead;
 
         /// <summary>Samples measured since the last Reset.</summary>
         public long Count
@@ -107,10 +116,65 @@ namespace Enf.OcsFFT.Core.Signals
             get { return _count == 0 ? 0.0 : Math.Sqrt(_sumSquares / _count); }
         }
 
-        /// <summary>Fraction of samples at/above the running mid-level (0..1).</summary>
+        /// <summary>R254-a (the duty EDGE law): the median high-time
+        /// fraction over the LAST COMPLETE CYCLES in the crossing rings —
+        /// per cycle, duty = (Schmitt down-crossing - up-crossing) /
+        /// (next up-crossing - up-crossing), exactly what a scope's duty
+        /// measurement is: edge to edge, immune to where the reference
+        /// level sits, converging within a few cycles and stabilized by
+        /// the same median outvoting as the frequency law. The OLD law
+        /// (fraction of samples at/above the running mid-level) answered a
+        /// different question: its reference converges FROM THE START of
+        /// the run (early samples are misclassified forever), it has no
+        /// hysteresis, and on a square whose period divides the sample
+        /// rate unevenly it quantizes in phase-dependent steps (ENF's
+        /// board round read 32%/36% "jumping every reading" on a signal
+        /// he knew was 50%). A flat stream (no Vpp) reports 1.0 — always
+        /// at the level; a stream with no COMPLETE cycle yet reports 0
+        /// (nothing measured, honestly).</summary>
         public double Duty
         {
-            get { return _count == 0 ? 0.0 : (double)_aboveMidCount / _count; }
+            get
+            {
+                if (_count == 0) return 0.0;
+                if (_max == _min) return 1.0;   // flat: the level IS the high
+                if (_crossingCount < 2 || _downCount < 1) return 0.0;   // no complete cycle yet
+
+                // Walk both rings oldest -> newest (they are in stream
+                // order by construction) and pair each up-crossing with
+                // the first down-crossing after it; a cycle is complete
+                // when that down precedes the NEXT up.
+                int ups = _crossingCount;
+                int oldestUp = (_crossingHead - _crossingCount + CrossingRing) % CrossingRing;
+                int oldestDown = (_downHead - _downCount + CrossingRing) % CrossingRing;
+                double[] duties = new double[ups - 1 < _downCount ? ups - 1 : _downCount];
+                int found = 0;
+                int downCursor = 0;   // index into the walked downs (0 = oldest)
+                for (int k = 0; k + 1 < ups; k++)
+                {
+                    long up = _crossings[(oldestUp + k) % CrossingRing];
+                    long nextUp = _crossings[(oldestUp + k + 1) % CrossingRing];
+                    // advance the cursor to the first down AFTER this up
+                    while (downCursor < _downCount
+                        && _downCrossings[(oldestDown + downCursor) % CrossingRing] <= up)
+                    {
+                        downCursor++;
+                    }
+                    if (downCursor >= _downCount) break;
+                    long down = _downCrossings[(oldestDown + downCursor) % CrossingRing];
+                    if (down < nextUp && nextUp > up)
+                    {
+                        duties[found++] = (double)(down - up) / (nextUp - up);
+                    }
+                }
+                if (found == 0) return 0.0;
+                // the median over the complete cycles (reuse the tail
+                // array; sort the filled prefix only)
+                Array.Sort(duties, 0, found);
+                return found % 2 == 1
+                    ? duties[found / 2]
+                    : 0.5 * (duties[found / 2 - 1] + duties[found / 2]);
+            }
         }
 
         /// <summary>Return to the initial state (nothing measured).</summary>
@@ -121,7 +185,6 @@ namespace Enf.OcsFFT.Core.Signals
             _max = 0;
             _sum = 0;
             _sumSquares = 0;
-            _aboveMidCount = 0;
             _aboveBand = false;
             _previous = 0;
             _previous2 = 0;
@@ -130,6 +193,8 @@ namespace Enf.OcsFFT.Core.Signals
             _maxReversal = 0;
             _crossingCount = 0;
             _crossingHead = 0;
+            _downCount = 0;
+            _downHead = 0;
         }
 
         /// <summary>Measure a chunk of the stream (in stream order).</summary>
@@ -201,10 +266,6 @@ namespace Enf.OcsFFT.Core.Signals
             // function of the sample sequence, so chunking cannot change
             // any decision below).
             double mid = 0.5 * (_min + _max);
-            if (sample >= mid)
-            {
-                _aboveMidCount++;
-            }
 
             // R248-3: the reversal tracker — the smaller of the in-step and
             // the out-step around the previous sample. A noise wobble is
@@ -244,6 +305,9 @@ namespace Enf.OcsFFT.Core.Signals
                 else if (_aboveBand && sample < mid - band)
                 {
                     _aboveBand = false;
+                    _downCrossings[_downHead] = _count - 1;   // R254-a: the duty law's other half
+                    _downHead = (_downHead + 1) % CrossingRing;
+                    if (_downCount < CrossingRing) _downCount++;
                 }
             }
         }

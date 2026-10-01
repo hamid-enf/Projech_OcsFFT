@@ -1,12 +1,13 @@
 ﻿# The Bug Hunt — R252-b (up to 100 bugs, visible and hidden)
 
-> **FIX LOG:** BUG-001 + BUG-002 **FIXED in R252-c** (shipped 2026-10-01, the chart
-> lifecycle round: the static render hook and the overview timer now ride the
-> chart's Loaded/Unloaded; static check #112 pins the law "every subscribe path
-> has its unsubscribe"). **BUG-008 FOUND+FIXED in R253-a** (the same law ported
-> to DigitalLaneChart: its two DispatcherTimers self-leaked every closed
-> window — a timer's Tick holds its owner alive — and it missed the R251l
-> frame cap; static check #113 pins both). The rest of the list below is OPEN.
+> **FIX LOG:** BUG-001 + BUG-002 **FIXED in R252-c** (the chart lifecycle round;
+> static check #112). **BUG-008 FOUND+FIXED in R253-a** (DigitalLaneChart's two
+> self-leaking timers + the missing frame cap; static check #113).
+> **BUG-010 + BUG-011 FOUND+FIXED in R254-a** (the display-mode switch left the
+> Y-T series attached — X-Y drew over stale traces and auto-ranged them into
+> 150-160 ms tick ovens; the math line kept the old formula's history on
+> preset change; static check #115). **BUG-009 OPEN** (see below). The rest of
+> the list below is OPEN.
 
 Method: after the rival study (R252-a, docs/COMPETITOR_STUDY.md), systematic
 passes over the codebase, each finding verified by reading the code before it is
@@ -16,6 +17,36 @@ MED (leak / hidden failure / perf rot), LOW (hygiene with a real failure mode).
 
 Status: **batch 1 of the hunt — 7 confirmed.** The pass queue for the next
 batches is at the bottom; the hunt continues until the count is honest or 100.
+
+## Confirmed (batch 3 — 2026-10-01, the R254-a control-surface round)
+
+### BUG-010 · HIGH · the display-mode switch kept the old mode's series alive — **FOUND+FIXED (R254-a)**
+`OscilloscopeWindow.OnDisplayModeChanged` cleared the XY/persistence RINGS on a
+mode switch but never the CHART: entering X-Y left every Y-T stream series
+attached with its full FIFO history (the "I must Clear manually for new data
+to look right" report), and X-Y's per-frame auto-range then re-ranged over ALL
+the stale series — ENF's own census caught the result: ticks exploding to
+150-160 ms with the wall pinned and 930 kS/s dropping for ten seconds straight.
+Fix: `if (mode != 0) ScopeChart.ClearAll()` — a mode change starts the view
+clean; the new mode's renderer owns an empty chart.
+
+### BUG-011 · MED · the math line kept the old formula's history on preset change — **FOUND+FIXED (R254-a)**
+`OnMathApply` swapped `_mathFormula` mid-run while line 5 kept its stream — the
+new appends continued at the live position over the old formula's history, and
+the trace's tail visibly broke where the two met (ENF: "switching CH1 to CH2 —
+the end breaks"). Fix: ClearLine(5) on a rolling formula change; the chart
+re-anchors on the next append.
+
+### BUG-009 · LOW-MED (edge case, documented) · a single-sample transient can swallow the Schmitt band forever — **OPEN**
+Found in simulation while upgrading the duty law: the R248-3 chatter floor is
+`2 x the LARGEST reversal SINCE START` — one large transient spike (reversal
+≈ the spike height) permanently inflates the band past the signal's own
+excursion, and crossings stop entirely (frequency reads 0, duty reads 0) until
+the run restarts. ENF's clean board signal never engages it (his frequency
+reads correctly every run), which is why it was never seen. Candidate fix: a
+windowed or slowly-decaying reversal estimate instead of the since-start max.
+Deliberately NOT changed this round — the band law is board-proven (R248-3's
+50.99→50.01 tuning) and deserves its own round with its own tests.
 
 ## Confirmed (batch 1 — 2026-10-01)
 

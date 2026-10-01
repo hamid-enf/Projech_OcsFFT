@@ -437,6 +437,7 @@ namespace Enf.OcsFFT.Charting.Views
         public void AppendStreamEnvelope(int line, double[] pairXs, double[] pairYs,
             long baseIndex, double sampleRateHz, double tSkewSeconds, double[] viewSamples)
         {
+            _appendCount++;   // R254-a: the envelope path counts as an update too (the R253-c counter read 0 in envelope mode)
             CheckLine(line);
             if (pairXs == null || pairYs == null)
             {

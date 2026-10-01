@@ -2803,6 +2803,46 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(dcStats.Duty == 1.0, "DC duty = 1");
 
             // --------------------------------------------------------------
+            // R254-a: the duty EDGE law — the board round's metrology fix.
+            // ENF read 32%/36% "jumping every reading" on a 50% signal: the
+            // OLD fraction-of-samples-above-the-running-mid law had a
+            // startup-converging reference (early samples misclassified
+            // forever), no hysteresis, and phase-quantization on squares
+            // whose period divides the sample rate unevenly. The new law
+            // is what a scope actually measures: per cycle,
+            // (Schmitt down-crossing - up-crossing) / (next up - up), the
+            // median over the last complete cycles.
+            // --------------------------------------------------------------
+            {
+                // (a) exact asymmetric duty on a clean square.
+                var asym = new PwmGenerator(100000, 1000, 0.7);
+                var asymStats = new RunningMeasurements();
+                asymStats.Add(asym.Generate(100000));
+                SelfTest.Check(Math.Abs(asymStats.Duty - 0.7) < 1e-4,
+                    "the duty edge law: a clean 70% square reads exactly 70% (edge to edge, not a reference-level guess)",
+                    asymStats.Duty.ToString("F4", CultureInfo.InvariantCulture));
+
+                // (b) the OLD law's failure mode: a startup ramp (the
+                // front end converging) ahead of a clean 50% square — the
+                // fraction law misclassified the ramp's samples forever;
+                // the edge law outvotes startup garbage within a few
+                // cycles and reads the true duty.
+                var ramped = new double[100000];
+                for (int i = 0; i < 100000; i++)
+                {
+                    bool high = (i % 100) < 50;   // 1 kHz, true 50% duty
+                    double v = high ? 2.3 : -2.3;
+                    if (i < 800) v = -3.0 + 5.3 * i / 800.0;   // the converging ramp
+                    ramped[i] = v;
+                }
+                var rampedStats = new RunningMeasurements();
+                rampedStats.Add(ramped);
+                SelfTest.Check(Math.Abs(rampedStats.Duty - 0.5) < 0.02,
+                    "the duty edge law: a startup ramp ahead of a clean square cannot bend the reading (the up/down ring pairing survives a garbage prefix; the median of complete cycles outvotes it)",
+                    rampedStats.Duty.ToString("F4", CultureInfo.InvariantCulture));
+            }
+
+            // --------------------------------------------------------------
             // R248-3 rounds 5-6: the LIVE-BOARD case, twice over. A 50 Hz
             // tone at 1 MS/s whose noise (~15 mV RMS) dwarfs the per-sample
             // slew (~0.3 mV): the OLD bare mid-level detector minted many

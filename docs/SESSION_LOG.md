@@ -3765,6 +3765,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.442 — 2026-10-01 — ENF's control-bug round: X-Y, math, duty, and the 100 k question — R254-a ships
+
+**His report (2ch fps now good — 48-101 steady, g50 17-19 ms, upd<<rnd coalescing confirmed):** X-Y needs a manual Clear to look right; the math preset switch breaks the trace's tail; duty reads 32%/36% "jumping every reading" on a signal he knows is 50%; 100 kS/s reads WORSE fps (15-30) than 500 k; what does Sync ×2/4/8 do; Single still not right. His own log convicted X-Y with numbers: t=55-64 s ticks exploded to 145-160 ms with the wall pinned and 930 kS/s dropping — the mode-switch bug was a perf oven, not just cosmetics.
+
+**R254-a:** ① the clean-slate law — `if (mode != 0) ScopeChart.ClearAll()` in OnDisplayModeChanged: entering X-Y/Persistence detached nothing before (the Y-T stream series stayed attached with their FIFOs; X-Y's per-frame auto-range re-ranged over every stale series = the 150 ms oven, and the mixed view = the manual-Clear report). ② the math line clears on a rolling formula change (the old formula's history was mixing into the new at the live position = the broken tail). ③ **the duty EDGE law** — RunningMeasurements.Duty was the fraction of samples above the running mid-level (startup-converging reference, no hysteresis, phase-quantization on uneven period/sample ratios); now it is what a scope measures: per cycle (Schmitt down-crossing − up-crossing)/(next up − up), the median over the last complete cycles — the R248-3 median culture extended to duty; simulated first (50→50.00, 25→25.00, ramp-immune); the down-crossing ring ships with it; flat streams report 1.0, no-complete-cycle reports 0 (honest). ④ `meas=` in the census: Vpp/frequency/duty per channel per second (his ask: "extend the log to whether sampling is right"). ⑤ the upd= counter now counts envelope appends (it read 0 in envelope mode — an R253-c instrumentation gap caught by his paste). +2 self-tests (the 70% square exact; the startup-ramp regression) → **2722/0** expected. Static **115/115** (check_r254a_controlsurface). Struct 286. Build id R254-a.
+
+**The hunt:** BUG-010 (the mode-switch stale series + auto-range oven) and BUG-011 (the math stale tail) found+fixed; **BUG-009 discovered in simulation and documented OPEN**: the R248-3 chatter floor (2× the since-start max reversal) is swallowed permanently by ONE large transient spike — crossings stop until restart; ENF's clean board signal never engages it (his freq is right every run); the fix (windowed/decaying reversal) deserves its own board-proven round. 11 found / 6 fixed.
+
+**Answers shipped in the card:** Sync = display-only sin(x)/x reconstruction (measurements always raw; off at high rates); the 100 k vs 500 k hypothesis = the GPU idles at light load (the WebGL-convicted mechanism) — the discriminating census is a 30 s 100 k run reading g50/g95/rnd (500 k reads g50≈17); duty physics note (≥20 samples/period); the startup 1.9 s freezes = the known splash question (STILL open); the config WARNs = the self-test's own fixtures.
+
+**Next session should**
+1. ENF — card **R254-a** rows 2-7: the clean X-Y/persistence/math switches, the steady duty, the meas= paste + the generator's settings answer, the 100 k census, and one sentence on Single's misbehavior (Single gets its own round).
+2. If the 100 k census confirms the clock story → the FPS front's closing experiments are the IGCC driver fix (and/or the GTX 1650) — the two-channel law already did its share.
+3. Watch: BUG-009 (spike-y signals), the open-after-close WARN, the 1 garbage datagram per open.
+
 ## Session 3.441 — 2026-10-01 — ENF's real-data ruling + the FPS forensics mandate — R253-c ships
 
 **Two rulings in one session.** ① "The scope's capabilities must serve REAL data — remove the fake/test sources entirely." ② The FPS investigation mandate: stop proposing optimizations; explain why the pipeline cannot hold frame cadence with multiple channels; go one layer deeper; every claim measured; deliver ruled-out/open/under-examined lists + the strongest hypothesis with the decisive experiment.

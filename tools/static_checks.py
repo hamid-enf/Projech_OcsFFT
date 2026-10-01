@@ -7963,6 +7963,46 @@ def check_r253a_twochannel():
     return problems
 
 
+def check_r254a_controlsurface():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+        return text
+
+    win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        ["R254-a (the clean-slate law",
+         "if (mode != 0) ScopeChart.ClearAll();",
+         "R254-a (ENF's board round: switching the math preset",
+         "ScopeChart.ClearLine(5);",
+         '"meas="',
+         "R254-a (the measurement census"],
+        "the control surface: the mode switch must start clean, the math line must clear on change, and the census must carry meas=")
+
+    meas = pins("src/OcsFFT.Core/Signals/RunningMeasurements.cs",
+        ["R254-a (the duty EDGE law)",
+         "_downCrossings",
+         "the median high-time",
+         "_max == _min) return 1.0"],
+        "the duty edge law: RunningMeasurements must carry it")
+    if "_aboveMidCount" in meas:
+        problems.append("the duty edge law: the old fraction-of-samples state (_aboveMidCount) must be gone with the law")
+
+    pins("src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
+        ["the duty edge law: a clean 70% square reads exactly 70%",
+         "cannot bend the reading"],
+        "the duty edge law: the self-tests must pin it")
+
+    chart = pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
+        ["_appendCount++;   // R254-a"],
+        "the envelope appends must join the upd= counter")
+    # (the build id is NOT pinned here — check_r251i guards its shape)
+    return problems
+
+
 def check_r253c_realdata():
     problems = []
     def pins(rel, tokens, label):
@@ -8024,6 +8064,7 @@ CHECKS.extend([
     ("R252c the chart lifecycle (the static render hook + overview timer ride Loaded/Unloaded)", check_r252c_chartlifecycle),
     ("R253a the two-channel law (2 analog inputs everywhere: catalog, UI, run config, math preset)", check_r253a_twochannel),
     ("R253c the real-data law + the FPS forensics instruments (g50/g95/g99/gN + upd/rnd)", check_r253c_realdata),
+    ("R254a the control surface (clean mode switch + math clear + duty edge law + meas census)", check_r254a_controlsurface),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

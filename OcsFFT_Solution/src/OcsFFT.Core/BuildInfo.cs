@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R253-c · 2026-10-01 · the real-data law + the FPS forensics instruments — the scope’s synthetic sources are retired (every enabled channel is the ENF board; no code path fabricates samples) and every census line now carries the frame-gap distribution (g50/g95/g99/gN) and the update:render ratio (upd=/rnd=) that the decisive cadence experiment reads";
+        public const string Tag = "R254-a · 2026-10-01 · the control-surface round — the display-mode switch starts the view clean (X-Y/Persistence drew over stale Y-T series and auto-ranged 150 ms ovens), the math line clears on formula change, duty is the EDGE law (Schmitt up-to-down over the full period, median of complete cycles — not a reference-level guess), and the census prints meas= (Vpp/freq/duty per channel per second)";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R253-c";
+        public const string Id = "R254-a";
     }
 }

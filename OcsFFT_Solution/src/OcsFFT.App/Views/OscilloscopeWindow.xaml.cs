@@ -4936,6 +4936,24 @@ namespace Enf.OcsFFT.App.Views
                         else pulls.Append(((int)rate).ToString(
                             CultureInfo.InvariantCulture));
                     }
+                    // R254-a (the measurement census — ENF's ask: "extend the
+                    // log to whether sampling is right"): Vpp / frequency /
+                    // duty per channel, per second, from the same running
+                    // meters the stats panel shows — the measurement front's
+                    // own numbers beside the pipeline's, so a wobble (the
+                    // duty 32%/36% jumping) is DATA, not a screenshot.
+                    System.Text.StringBuilder meas =
+                        new System.Text.StringBuilder("meas=");
+                    for (int ch = 0; ch < _sources.Length; ch++)
+                    {
+                        if (_sources[ch] == null) continue;
+                        if (meas.Length > "meas=".Length) meas.Append(',');
+                        RunningMeasurements m = _measurements[ch];
+                        if (m.Count == 0) { meas.Append("-"); continue; }
+                        meas.Append(m.Vpp.ToString("F2", CultureInfo.InvariantCulture)).Append("V/")
+                            .Append(m.FrequencyHz(_activeSampleRate).ToString("F0", CultureInfo.InvariantCulture)).Append("Hz/")
+                            .Append((m.Duty * 100.0).ToString("F1", CultureInfo.InvariantCulture)).Append("%");
+                    }
                     Enf.OcsFFT.Transport.EnfDevice censusBoard =
                         _runDevice as Enf.OcsFFT.Transport.EnfDevice;
                     int wireGaps = censusBoard != null ? censusBoard.DseqGaps : 0;
@@ -4980,6 +4998,7 @@ namespace Enf.OcsFFT.App.Views
                         + " smax=" + _secStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " " + pulls.ToString() + "S/s"
+                        + " " + meas.ToString()
                         // R251s: the ledger's own number — the run-cumulative
                         // lockstep spread (see LockstepSpread). The drift
                         // ENF photographed IS this number growing; the law
@@ -5178,6 +5197,16 @@ namespace Enf.OcsFFT.App.Views
             if (ScopeChart == null || ScopeHeatmap == null || DisplayCombo == null) return; // during InitializeComponent
 
             int mode = DisplayMode;
+            // R254-a (the clean-slate law — ENF's board round: switching to
+            // X-Y or Persistence left the Y-T stream series ATTACHED with
+            // their whole FIFO histories, so the X-Y view drew over stale
+            // traces until the user cleared manually, and — worse — X-Y's
+            // per-frame auto-range re-ranged over EVERY stale series: the
+            // census caught 150-160 ms TICKS with the wall pinned and
+            // 930 kS/s dropping while the mode was on. A mode change now
+            // starts the view CLEAN: every line detaches, stream positions
+            // reset, and the new mode's renderer owns an empty chart.
+            if (mode != 0) ScopeChart.ClearAll();
             if (mode != 0) ClearMaskOverlay("mask needs the YT (time) display");   // R123
             else if (MaskCheck != null && MaskCheck.IsChecked == true) DrawMaskOverlay();   // R123b
             bool xy = mode == 1;
@@ -5858,6 +5887,16 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _mathFormula = formula;
+            // R254-a (ENF's board round: switching the math preset CH1->CH2
+            // mid-run left line 5 carrying the OLD formula's history while
+            // the new appends continued at the live stream position — the
+            // trace's tail broke where the two met. The formula change now
+            // starts the line CLEAN; the next rolling tick re-anchors it
+            // (the chart re-anchors every append onto its own position).
+            if (_running && !_triggerMode && DisplayMode == 0)
+            {
+                ScopeChart.ClearLine(5);
+            }
             DrawMath();   // static views redraw now; rolling picks it up next tick
             if (!_triggerMode && _running && DisplayMode == 0)
             {
