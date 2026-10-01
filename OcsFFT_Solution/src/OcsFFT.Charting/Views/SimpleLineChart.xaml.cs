@@ -255,6 +255,7 @@ namespace Enf.OcsFFT.Charting.Views
                 {
                     FifoCapacity = renderFifoCapacity
                 };
+                ApplyStreamDistributionLaw(series);
                 _lines[i].DataSeries = series;
                 _gridUniform[i] = false;   // grid starts at the first AppendStream
                 _gridLinear[i] = false;
@@ -325,10 +326,38 @@ namespace Enf.OcsFFT.Charting.Views
                 // scrollback the user pans through is the mirror's, not the
                 // render series'.
                 series = new XyDataSeries<double, double> { FifoCapacity = _renderFifoSeed };
+                ApplyStreamDistributionLaw(series);
                 _lines[line].DataSeries = series;
                 _gridFifoCap[line] = StreamMirrorCapacity;
             }
             return series;
+        }
+
+        /// <summary>R251h (the distribution law): the stream series is
+        /// SORTED BY CONSTRUCTION — the envelope's anti-backward law
+        /// guarantees strictly ascending X (the R251e board fix), and the
+        /// exact path appends on a monotone time grid. DECLARING it (the
+        /// official UserDefinedDistributionCalculator — verified against
+        /// the repo's own SciChart 8.0.0.27737 DLLs: the class, the
+        /// parameterless ctor and all three setters exist in
+        /// SciChart.Charting.Model.DataSeries) switches SciChart onto its
+        /// high-performance resampling algorithms (MinMaxWithUnevenSpacing
+        /// — the pairs are not evenly spaced) and kills the per-append
+        /// distribution scan. SciChart's own Data Performance Tips: when
+        /// IsSortedAscending is false OR UNKNOWN, "the engine falls back
+        /// to a no-resampling path that is orders of magnitude slower for
+        /// large datasets" — the renderer side's last unexcluded suspect
+        /// for the see-saw. The A/B verdict (the software renderer ran
+        /// SLOWER on the board machine) already cleared the GPU; this
+        /// closes the renderer-side question the honest way.</summary>
+        private static void ApplyStreamDistributionLaw(XyDataSeries<double, double> series)
+        {
+            series.DataDistributionCalculator = new UserDefinedDistributionCalculator<double, double>
+            {
+                IsSortedAscending = true,   // proven by construction (the anti-backward law)
+                IsEvenlySpaced = false,     // honest: the min/max pairs are not uniform
+                ContainsNaN = false         // the stream appends real volts only
+            };
         }
 
         /// <summary>R251e (the render-density law): append a DECIMATED

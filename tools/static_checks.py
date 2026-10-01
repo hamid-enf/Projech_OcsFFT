@@ -7402,9 +7402,42 @@ def check_r251g_audit():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R251h: the distribution law — the stream series declares itself sorted
+# (the anti-backward law's construction proof), switching SciChart onto
+# its high-performance resampling path. The API was verified against the
+# repo's own SciChart 8.0.0.27737 DLLs via a .NET metadata walk:
+# UserDefinedDistributionCalculator`2 lives in SciChart.Charting.Model
+# .DataSeries with a parameterless ctor and set_IsSortedAscending /
+# set_IsEvenlySpaced / set_ContainsNaN.
+# ---------------------------------------------------------------------------
+def check_r251h_distribution():
+    problems = []
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                        "SimpleLineChart.xaml.cs")
+    chart = read_text(path).decode("utf-8-sig")
+    for tok in ("private static void ApplyStreamDistributionLaw(",
+                "new UserDefinedDistributionCalculator<double, double>",
+                "IsSortedAscending = true",
+                "IsEvenlySpaced = false",
+                "ContainsNaN = false",
+                "ApplyStreamDistributionLaw(series);"):
+        if tok not in chart:
+            problems.append("SimpleLineChart must declare the stream "
+                            "series' distribution (missing '%s')" % tok)
+    # BOTH construction sites must carry the law (BeginStream + the
+    # EnsureStreamSeries fallback)
+    if chart.count("ApplyStreamDistributionLaw(series);") != 2:
+        problems.append("the distribution law must ride BOTH stream "
+                        "series construction sites (found %d)"
+                        % chart.count("ApplyStreamDistributionLaw(series);"))
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
+    ("R251h the distribution law (the sorted declaration, both sites)", check_r251h_distribution),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

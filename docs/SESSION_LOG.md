@@ -3765,6 +3765,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.426 — 2026-10-01 — R251h: the A/B verdict + the distribution law — the renderer question closed the honest way
+
+**ENF's A/B: console 2682/0; WITHOUT the tick (GPU) it was better — WITH the tick (software renderer) it got SLOWER.** The switch itself worked (the second log shows no GPU capability test at all — VisualXccelerator never initialized). **The verdict: the frame time is NOT in the GPU — the GPU renderer stays.** The software-render option remains in Settings as a diagnostic.
+
+**The distribution law (the round's code):** SciChart's Data Performance Tips — when a series' IsSortedAscending is false OR UNKNOWN, "the engine falls back to a no-resampling path that is orders of magnitude slower for large datasets." Our stream series has been sorted BY CONSTRUCTION since the anti-backward fix, but the app never DECLARED it — the engine was auto-detecting (a per-append distribution scan, and any detection miss meant the slow path). This build declares it officially: `UserDefinedDistributionCalculator<double, double> { IsSortedAscending = true, IsEvenlySpaced = false, ContainsNaN = false }` on BOTH stream-series construction sites (BeginStream + the EnsureStreamSeries fallback). **The API was verified against the repo's own SciChart 8.0.0.27737 DLLs with a .NET metadata walk (dnfile): the class lives in SciChart.Charting.Model.DataSeries with a parameterless ctor and set_IsSortedAscending/set_IsEvenlySpaced/set_ContainsNaN — no build surprise on the board machine.** IsEvenlySpaced stays honest (false — the min/max pairs are not uniform), which routes the resampler to MinMaxWithUnevenSpacing; the range computation becomes O(1) from the first/last X.
+
+**The debugger confound (the round's methodology):** every FPS report so far ran under the VS debugger (symbol loading + first-chance exception notifications — the self-test's ~700 intentional throws each cost the debugger an IPC round-trip). The card now demands the standalone run (Ctrl+F5 / double-click) for honest numbers.
+
+**Console unchanged (2682/0 — chart-side). Static 100/100** (the R251h check pins the declaration and BOTH construction sites), **struct 285.**
+
+**Next session should**
+1. ENF — card **R251-h**: untick software render, run STANDALONE, send the census lines.
+2. The census lines name whatever still dips — or the FPS question closes green.
+
+
 ## Session 3.425 — 2026-10-01 — R251g: the maximum-skepticism audit — the see-saw decomposed
 
 **ENF's report: console 2682/0, and the FPS still see-saws 15-50 (biased high after every round). His order: attack from every angle, maximum doubt, "why would FPS be high one moment and low another AT ALL? It is not logical — unless the buffers have a problem or the method itself." Below 30 FPS is unacceptable on his machine.**

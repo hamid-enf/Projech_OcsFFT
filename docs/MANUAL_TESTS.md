@@ -13,7 +13,27 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-g (the maximum-skepticism audit — the see-saw decomposed; two runs, ~20 minutes)
+## Current card — R251-h (the distribution law + the honest-numbers round; ~15 minutes)
+
+**Your A/B was the verdict we needed: WITH the tick (software renderer) it got SLOWER → the frame time is NOT in the GPU.** Keep the renderer on GPU (untick the box — the setting persists). Two more things came out of this round:
+
+1. **The distribution law:** SciChart's own performance docs say that when a series' `IsSortedAscending` flag is false **or unknown**, the engine falls back to a **no-resampling path that is orders of magnitude slower**. Our stream series is sorted *by construction* (the anti-backward law from the unsorted-throw fix) — but we never TOLD SciChart. This build declares it officially (`UserDefinedDistributionCalculator` — the API verified against the repo's own SciChart 8.0.0.27737 DLLs with a .NET metadata walk). This is the renderer side's last unexcluded suspect for the see-saw.
+2. **The debugger confound:** every FPS number you have sent so far ran UNDER THE DEBUGGER (the logs show VS symbol loading and first-chance exception notifications — each one costs the debugger an IPC round-trip). Honest FPS numbers need the app **standalone**: start it WITHOUT debugging (Ctrl+F5) or double-click the exe.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2682   Failed: 0` (unchanged — chart-side round) |
+| 2 | Settings → Performance → **untick** "Software renderer" → OK | the GPU renderer stays (the A/B verdict) |
+| 3 | Run the app → Tools → Run self-test… | `Failed: 0` |
+| 4 | **Standalone run:** start WITHOUT the debugger (Ctrl+F5 or double-click `bin\Debug\net472\Enf.OcsFFT.App.exe`), worst state (3ch, 200 kS/s, the same s/div), 30 s → Stop | **fps higher and steadier than every previous report** (no debugger + the distribution law + the demand law + the time box together) |
+| 5 | Open the log (the `census` lines — Tools → Open log folder, or the newest file in the log dir) and send them | the census lines are the naming data: fmax vs tmax/rmax/smax/ovmax/gen1 — whatever still dips gets the next round |
+| 6 | Stop at the end | 0 gaps, 0 dropped |
+
+If fps still dips in the standalone run WITH all phase maxima small: the renderer-side question is closed honestly (GPU + declared-sorted + law-capped series) and the census lines decide the next target.
+
+
+## Previous card — R251-g (the audit round) — the A/B ran: the software renderer was SLOWER → the GPU is exonerated and stays; the census instruments shipped → R251-h closes the renderer question and reads the verdict
 
 You asked the right question: **why would FPS oscillate AT ALL when everything is bounded?** The audit read every UI-thread phase end-to-end with fresh eyes and the answer is structural: **everything shares ONE thread.** The drain tick, the chart append, the axis push, the overview, the readouts, the status refresh, the rendering itself — and three amplifiers sat on top: (1) the drain budget pulled up to 3× after every stall — a long tick delays the next tick, the backlog grows, the next tick pulls triple again (a self-sustaining oscillation — THE see-saw generator); (2) the tick fired at 8 ms (125 Hz) for a 60 Hz display — double the fixed cost and double the tick/render collisions for nothing; (3) the GPU: SciChart itself warned your Intel HD 530 (128 MB VRAM) is marginal — GPU frame times can see-saw on their own.
 
