@@ -2874,13 +2874,13 @@ namespace Enf.OcsFFT.Core
                     truncated.Length.ToString(CultureInfo.InvariantCulture) + " samples");
 
                 var solo = MathEngine.EvaluateCommonPrefix("CH1*2", tickNames,
-                    new[] { sumA, null }, new[] { 4, 0 }, 500000.0);
+                    new double[][] { sumA, null }, new[] { 4, 0 }, 500000.0);
                 SelfTest.Check(solo.Length == 4 && solo[2] == 6,
                     "the math continuity law: a channel with no samples this tick is dropped, not fatal (a formula that never names it runs on)",
                     solo.Length.ToString(CultureInfo.InvariantCulture) + " samples");
 
                 var none = MathEngine.EvaluateCommonPrefix("CH1+CH2", tickNames,
-                    new[] { null, null }, new[] { 0, 0 }, 500000.0);
+                    new double[][] { null, null }, new[] { 0, 0 }, 500000.0);
                 SelfTest.Check(none.Length == 0,
                     "the math continuity law: an empty tick returns an empty result (the caller skips the append — the line pauses, it never dies)",
                     none.Length.ToString(CultureInfo.InvariantCulture) + " samples");

@@ -8136,6 +8136,28 @@ def check_manual_history_guard():
         problems.append("SESSION_LOG.md lost its origin sentinel '## Session 3.0'")
     return problems
 
+
+def check_no_all_null_implicit_arrays():
+    """R255-a hotfix: his build died on CS0826 (SelfTestCases 2883) — an
+    ALL-NULL implicitly-typed array ('new[] { null, null }') has no best
+    type in ANY C# version, and this repo has no dotnet in the authoring
+    sandbox (compiles only on ENF's machine), so the class of break ships
+    silently. Every .cs file under src/ is swept: an implicitly-typed array
+    whose elements are all null literals is always a compile error."""
+    problems = []
+    pattern = re.compile(r"new\[\]\s*\{\s*(?:null\s*,\s*)*null\s*\}")
+    for root, _dirs, files in os.walk(os.path.join(SOLUTION, "src")):
+        for name in files:
+            if not name.endswith(".cs"):
+                continue
+            path = os.path.join(root, name)
+            text = read_text(path).decode("utf-8-sig", errors="replace")
+            for match in pattern.finditer(text):
+                line = text.count("\n", 0, match.start()) + 1
+                problems.append("%s:%d carries an all-null implicitly-typed array (CS0826 — write 'new <type>[]' explicitly)"
+                                % (os.path.relpath(path, SOLUTION), line))
+    return problems
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -8157,6 +8179,7 @@ CHECKS.extend([
     ("R254a the control surface (clean mode switch + math clear + duty edge law + meas census)", check_r254a_controlsurface),
     ("R255a the continuity laws (math rides the slices + live channel toggles + both-mode census)", check_r255a_continuity),
     ("the manual-history guard (exactly one current card + the previous-card archive + the session-log depth)", check_manual_history_guard),
+    ("no all-null implicitly-typed arrays anywhere under src/ (CS0826 — the sandbox cannot compile, so the check must)", check_no_all_null_implicit_arrays),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),
