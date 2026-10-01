@@ -141,6 +141,13 @@ namespace Enf.OcsFFT.App
             }
             Log.Info("SciChart engine backend — "
                 + Enf.OcsFFT.Charting.ChartingBoot.DescribeEngineBackend() + ".");
+            // R251m: the force-wait state, named in the log — the R251-l
+            // A/B pastes could not prove WHICH arm ran (backend and cap
+            // were logged, the wait was not); a verdict line must name
+            // its own state. The same config value ApplyEngineTuning
+            // just consumed, read back.
+            Log.Info("SciChart engine force-wait for GPU — "
+                + (Config.Performance.RenderForceGpuWait ? "on" : "off") + ".");
             // R251l: the chart frame cap (per-machine; 0 = unlimited)
             Enf.OcsFFT.Charting.ChartingBoot.FrameCap = Config.Performance.RenderMaxFps;
             Log.Info("SciChart chart frame cap — "

@@ -11950,6 +11950,283 @@ namespace Enf.OcsFFT.Core
 
 
     // ====================================================================
+    // StreamPumpTests — R251m (the stall wall): the pump thread + staging
+    // ring that takes the rolling drain off the UI thread. Goldens derive
+    // from the R251-l board verdict: the ~500 ms stalls are environmental
+    // and can cluster (~1.8 s apart in the cap-30 arm) — a UI freeze of
+    // any length must cost NOTHING but display latency. The staging ring
+    // mirrors the border ring's own honesty laws (order, oldest-dropped-
+    // and-counted, never laundered by Reset), so its battery mirrors the
+    // bridge battery one law at a time.
+    // ====================================================================
+
+    internal static class StreamPumpTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Devices/stream pump (R251m)");
+
+            // ---- honest refusals ------------------------------------------
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { new PumpedSampleSource(null, 64); },
+                "null tap refused");
+            FakeDevice refusalDevice = new FakeDevice();
+            DeviceStreamSource refusalTap = new DeviceStreamSource(refusalDevice, "CH1", 1000, 64);
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { new PumpedSampleSource(refusalTap, 0); },
+                "zero staging capacity refused");
+            refusalTap.Dispose();
+            StreamPump lifePump = new StreamPump("test pump (lifecycle)");
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { lifePump.Add(null); },
+                "the pump refuses a null stage");
+            lifePump.Add(new PumpedSampleSource(
+                new DeviceStreamSource(new FakeDevice(), "CH1", 1000, 64), 64));
+            lifePump.Start();
+            SelfTest.CheckThrows<InvalidOperationException>(
+                delegate
+                {
+                    lifePump.Add(new PumpedSampleSource(
+                        new DeviceStreamSource(new FakeDevice(), "CH1", 1000, 64), 64));
+                },
+                "stages are added before Start");
+            SelfTest.CheckThrows<InvalidOperationException>(
+                delegate { lifePump.Start(); },
+                "a started pump refuses a second Start");
+            SelfTest.Check(lifePump.IsRunning,
+                "Start puts the pump thread on the air");
+            lifePump.Dispose();
+            SelfTest.Check(!lifePump.IsRunning,
+                "Dispose stops the pump thread");
+            bool idempotent = true;
+            try { lifePump.Dispose(); }
+            catch (Exception) { idempotent = false; }
+            SelfTest.Check(idempotent && !lifePump.IsRunning,
+                "Dispose is idempotent");
+
+            // ---- the passthrough law (deterministic, manual pump passes) --
+            FakeDevice device = new FakeDevice();
+            DeviceStreamSource tap = new DeviceStreamSource(device, "CH1", 1000,
+                DeviceStreamSource.DefaultCapacity);
+            PumpedSampleSource stage = new PumpedSampleSource(tap, 1024);
+            SelfTest.Check(stage.PumpOnce() == 0 && stage.BufferedCount == 0,
+                "an empty tap pumps nothing (the live-stream contract)");
+            device.Push(Frame(0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5));
+            SelfTest.Check(stage.PumpOnce() == 10 && stage.BufferedCount == 10,
+                "one pump pass moves everything the tap holds");
+            double[] a = stage.Generate(4);
+            double[] b = stage.Generate(7);   // only 6 remain
+            SelfTest.Check(a.Length == 4 && b.Length == 6
+                && Near(a[0], 0.5) && Near(a[3], 3.5) && Near(b[0], 4.5) && Near(b[5], 9.5),
+                "staging drains strictly in arrival order; an underrun returns only the remainder",
+                "a=" + a.Length + " b=" + b.Length);
+            SelfTest.Check(stage.Generate(5).Length == 0 && stage.SamplesEmitted == 10,
+                "nothing new -> empty chunk; the emission counter counts the staged stream");
+            SelfTest.Check(Near(stage.SampleRateHz, 48000),
+                "SampleRateHz passes through to the live frames",
+                stage.SampleRateHz.ToString(CultureInfo.InvariantCulture));
+            tap.Dispose();
+
+            // ---- GenerateInto: the tick's zero-alloc slice law ------------
+            FakeDevice intoDevice = new FakeDevice();
+            DeviceStreamSource intoTap = new DeviceStreamSource(intoDevice, "CH1", 1000, 4096);
+            PumpedSampleSource intoStage = new PumpedSampleSource(intoTap, 4096);
+            var intoBuf = new double[16];   // LONGER than the asks — caller-owned, oversized
+            intoDevice.Push(Frame(0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5));
+            intoStage.PumpOnce();
+            SelfTest.Check(intoStage is IBufferedSampleSource,
+                "the staging ring IS the buffered source (the tick's slice path engages)");
+            SelfTest.Check(intoStage.GenerateInto(intoBuf, 4) == 4
+                && Near(intoBuf[0], 0.5) && Near(intoBuf[3], 3.5),
+                "GenerateInto fills the caller's buffer in arrival order (oversized buffer honoured)");
+            SelfTest.Check(intoStage.GenerateInto(intoBuf, 8) == 6
+                && Near(intoBuf[0], 4.5) && Near(intoBuf[5], 9.5),
+                "a short return signals the momentary end (6 of 10 remain after 4)");
+            SelfTest.Check(intoStage.GenerateInto(intoBuf, 4) == 0,
+                "a drained staging ring returns 0 (the live-stream contract)");
+            intoTap.Dispose();
+
+            // ---- staging overflow: the oldest goes first, counted ---------
+            FakeDevice overDevice = new FakeDevice();
+            DeviceStreamSource overTap = new DeviceStreamSource(overDevice, "CH1", 1000, 4096);
+            PumpedSampleSource overStage = new PumpedSampleSource(overTap, 8);
+            double[] twenty = new double[20];
+            for (int i = 0; i < 20; i++) twenty[i] = i;
+            overDevice.Push(Frame(0, twenty));
+            overStage.PumpOnce();
+            double[] kept = overStage.Generate(100);
+            bool keptOk = kept.Length == 8;
+            for (int i = 0; keptOk && i < 8; i++) keptOk = Near(kept[i], 12 + i);
+            SelfTest.Check(keptOk && overStage.OverflowDroppedSamples == 12,
+                "a single over-long pass keeps the staging tail (12..19), the 12 oldest dropped and counted",
+                "dropped " + overStage.OverflowDroppedSamples + " kept " + kept.Length);
+            overTap.Dispose();
+
+            // gradual overflow: the ring fills BETWEEN passes (the second
+            // push is SMALLER than the ring — the buffered-overflow path,
+            // not the over-long-pass trim above)
+            FakeDevice gradDevice = new FakeDevice();
+            DeviceStreamSource gradTap = new DeviceStreamSource(gradDevice, "CH1", 1000, 4096);
+            PumpedSampleSource gradStage = new PumpedSampleSource(gradTap, 8);
+            double[] tenA = new double[10], sixB = new double[6];
+            for (int i = 0; i < 10; i++) tenA[i] = i;
+            for (int i = 0; i < 6; i++) sixB[i] = 10 + i;
+            gradDevice.Push(Frame(0, tenA));
+            gradStage.PumpOnce();
+            gradDevice.Push(Frame(10, sixB));
+            gradStage.PumpOnce();
+            double[] gradKept = gradStage.Generate(100);
+            bool gradOk = gradKept.Length == 8;
+            for (int i = 0; gradOk && i < 8; i++) gradOk = Near(gradKept[i], 8 + i);
+            SelfTest.Check(gradOk && gradStage.OverflowDroppedSamples == 8,
+                "gradual overflow (a 10 pass then a 6 pass into a ring of 8) drops the oldest across passes, counted once honestly",
+                "dropped " + gradStage.OverflowDroppedSamples + " kept " + gradKept.Length);
+            gradTap.Dispose();
+
+            // ---- Reset: discards pending, forwards to the tap, keeps books -
+            FakeDevice resetDevice = new FakeDevice();
+            DeviceStreamSource resetTap = new DeviceStreamSource(resetDevice, "CH1", 1000, 4096);
+            PumpedSampleSource resetStage = new PumpedSampleSource(resetTap, 4096);
+            resetDevice.Push(Frame(0, 1, 2, 3, 4, 5));
+            resetStage.PumpOnce();
+            resetStage.Generate(2);
+            resetStage.Reset();
+            SelfTest.Check(resetStage.BufferedCount == 0 && resetStage.SamplesEmitted == 0
+                && resetTap.BufferedCount == 0,
+                "Reset discards the staging pending + the emission counter and FORWARDS to the tap");
+            SelfTest.Check(resetStage.OverflowDroppedSamples == 0,
+                "Reset never launders the honesty counters");
+            resetTap.Dispose();
+
+            // ---- Dispose: no more intake, staged data still drains --------
+            FakeDevice disDevice = new FakeDevice();
+            DeviceStreamSource disTap = new DeviceStreamSource(disDevice, "CH1", 1000, 4096);
+            PumpedSampleSource disStage = new PumpedSampleSource(disTap, 4096);
+            disDevice.Push(Frame(0, 7, 8, 9));
+            disStage.PumpOnce();
+            disStage.Dispose();
+            disDevice.Push(Frame(3, 10, 11));
+            SelfTest.Check(disStage.PumpOnce() == 0,
+                "a disposed stage never pulls again (the data stays in the tap, counted there — never lost mid-chain)");
+            double[] leftover = disStage.Generate(100);
+            SelfTest.Check(leftover.Length == 3 && Near(leftover[0], 7),
+                "already-staged data may still drain after Dispose (the tap's own law, preserved)",
+                "leftover " + leftover.Length);
+            disTap.Dispose();
+
+            // ---- THE LAW: a frozen UI thread cannot bleed the border ring --
+            // The R251-l cap-30 arm measured the failure: ~500 ms freezes
+            // clustering ~1.8 s apart pinned the 262k border ring and bled
+            // 2,449,723 samples in 45 s. Here the consumer sleeps 300 ms
+            // mid-stream (a freeze at this rate is three ring-seconds of
+            // arrival) while the pump thread alone keeps draining — the
+            // conservation invariant must hold EXACTLY.
+            FakeDevice stallDevice = new FakeDevice();
+            DeviceStreamSource stallTap = new DeviceStreamSource(stallDevice, "CH1", 1000,
+                DeviceStreamSource.DefaultCapacity);
+            PumpedSampleSource stallStage = new PumpedSampleSource(stallTap,
+                PumpedSampleSource.DefaultStagingCapacity);
+            StreamPump stallPump = new StreamPump("test pump (stall law)");
+            stallPump.Add(stallStage);
+            stallPump.Start();
+            const int StallFrames = 300, StallLen = 100;   // 30 000 samples total
+            Thread pusher = new Thread(delegate()
+            {
+                for (int i = 0; i < StallFrames; i++)
+                {
+                    double[] values = new double[StallLen];
+                    int baseValue = i * StallLen;
+                    for (int j = 0; j < StallLen; j++) values[j] = baseValue + j;
+                    stallDevice.Push(Frame(baseValue, values));
+                }
+            });
+            pusher.Start();
+            Thread.Sleep(300);   // the "freeze": nobody consumes, the pump alone works
+            pusher.Join(5000);
+            var stallBuf = new double[StreamDrain.SlicePointsPerPull];
+            long consumed = 0;
+            double firstValue = -1, lastValue = -1;
+            int stallGuard = 0;
+            // pull until EVERY pushed sample is drained (the outcome we
+            // assert), bounded by the guard: a momentary-dry staging just
+            // waits one 5 ms beat for the pump's next pass — no empties
+            // heuristic can misread an in-flight slice.
+            while (consumed < StallFrames * StallLen && stallGuard++ < 600)
+            {
+                int got = stallStage.GenerateInto(stallBuf, stallBuf.Length);
+                if (got > 0)
+                {
+                    if (firstValue < 0) firstValue = stallBuf[0];
+                    lastValue = stallBuf[got - 1];
+                    consumed += got;
+                    continue;
+                }
+                Thread.Sleep(5);
+            }
+            SelfTest.Check(consumed == StallFrames * StallLen,
+                "the stall law: a 300 ms consumer freeze loses NOTHING — every pushed sample is staged and drained",
+                "consumed " + consumed + " of " + (StallFrames * StallLen));
+            SelfTest.Check(stallTap.OverflowDroppedSamples == 0
+                && stallStage.OverflowDroppedSamples == 0,
+                "the stall law: neither ring ever overflowed (the pump never stalls; the wall never filled)",
+                "tap " + stallTap.OverflowDroppedSamples
+                    + " staging " + stallStage.OverflowDroppedSamples);
+            SelfTest.Check(Near(firstValue, 0) && Near(lastValue, StallFrames * StallLen - 1),
+                "the stall law: order preserved end to end (first 0, last 29999)",
+                "first " + firstValue.ToString(CultureInfo.InvariantCulture)
+                    + " last " + lastValue.ToString(CultureInfo.InvariantCulture));
+            SelfTest.Check(stallStage.PumpedSamples == StallFrames * StallLen,
+                "the pump counter accounts every moved sample",
+                "pumped " + stallStage.PumpedSamples);
+            stallPump.Dispose();
+            stallTap.Dispose();
+        }
+
+        private static bool Near(double a, double b)
+        {
+            return Math.Abs(a - b) < 1e-9;
+        }
+
+        private static DeviceFrame Frame(long firstIndex, params double[] analog)
+        {
+            DeviceFrame frame = new DeviceFrame { FirstSampleIndex = firstIndex, SampleRateHz = 48000 };
+            frame.Channels.Add(new DeviceChannelData { ChannelId = "CH1", Unit = "V", Analog = analog });
+            return frame;
+        }
+
+        /// <summary>The minimal contract holder: pushes frames synchronously
+        /// so every pump check is deterministic (the threaded check owns its
+        /// own timing margins).</summary>
+        private sealed class FakeDevice : IAcquisitionDevice
+        {
+            public DeviceCapabilities Capabilities
+            {
+                get { throw new NotSupportedException("not used by the pump"); }
+            }
+
+            public DeviceState State { get { return DeviceState.Streaming; } }
+
+            public event EventHandler<DeviceDataEventArgs> DataAvailable;
+            public event EventHandler<DeviceErrorEventArgs> Error { add { } remove { } }
+            public event EventHandler Completed { add { } remove { } }
+
+            public void Open() { }
+            public void Close() { }
+            public void Configure(AcquisitionRequest request) { }
+            public void Start() { }
+            public void Stop() { }
+            public void Dispose() { }
+
+            public void Push(DeviceFrame frame)
+            {
+                EventHandler<DeviceDataEventArgs> handler = DataAvailable;
+                if (handler != null) handler(this, new DeviceDataEventArgs(frame));
+            }
+        }
+    }
+
+
+    // ====================================================================
     // ScpiTests — R116 (E2.4): the SCPI engine. Goldens derive from the
     // IEEE 488.2 / SCPI-1999 rules documented in ScpiEngine.cs (the short
     // forms, the error codes, the FIFO queue, the 9.91E+307 NaN encoding).

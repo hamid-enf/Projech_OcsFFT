@@ -13,23 +13,26 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-l (the frame cap — two more A/Bs; ~15 minutes)
+## Current card — R251-m (the stall wall — the structural round; ~10 minutes)
 
-**Your D3D9 census taught us three things:** (1) the ~500 ms spikes SURVIVED (up to 709 ms) — they are **backend-independent**; (2) D3D9 added a constant ~50 ms cost to EVERY draw pass — even the 2 ms window (200 points!) drew 50-65 ms, and even the hidden chart's pass cost ~62 ms, while D3D11's normal draws were 6-13 ms — so **D3D11 stays, set the backend back to Auto-detect**; (3) on D3D11 the normal 9.4k-point draw is nearly FREE — the damage is purely the occasional stall. Conclusion: the stall is an event (driver/compositor sync class), not a load problem — and one lever for exactly that class is still untried, plus a new one ships now:
+**Your R251-l A/B was the best paste of the whole saga — it closed the book:** arm A (force-wait ON, unlimited) survived every stall with **drop=0 in every single second** — the FIRST spiky run in history with zero loss (5,315,223 produced = sent, wire clean, buf peaked at 136k, never pinned). Arm B (force-wait OFF, cap 30) was the disaster arm: the stalls CLUSTERED (25 stall-seconds of 45), the ring pinned at 262,144 and bled **2,449,723 samples**. And the paste carried two discoveries: the stalls come in TWO FLAVOURS (seconds where only fmax spikes = the UI thread froze while the chart drew clean; seconds where only dmax spikes = the chart's render pass froze while the UI ticked — t=26 of arm A) — whichever thread touches the graphics stack next pays. That is a driver/compositor signature, not our code. Your settings from arm A are now the LOCKED machine settings.
 
-- **Force wait for GPU** (already in the dialog) — the documented lever for drivers that report GPU idle wrongly.
-- **NEW — Chart frame cap** (Settings → Performance → CHART RENDERER): Unlimited / 60 / **30** / 20 FPS via SciChart's official MaxFrameRate — 30 FPS is a normal DSO refresh and halves the stall opportunities + the per-second GPU load.
+So the FPS stall itself is environmental — the app cannot delete it, but it can make it **cost nothing**. This build ships the **stall wall**: a dedicated pump thread (it never renders, never layouts — the graphics stack has no reason to freeze it) drains the board ring into a 1M-sample staging ring per channel (ten seconds at 100 kS/s). A UI freeze of ANY length now only makes the display lag — the data waits in the wall, counted and ordered. The rolling drain can never bleed the border ring again, structurally, whatever the driver does.
 
 | # | Action | Expected |
 |---|--------|----------|
 | 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
-| 1 | `tests\run-tests.bat` | `Passed: 2682   Failed: 0` (unchanged — engine round) |
-| 2 | Settings → Performance: DirectX backend = **Auto-detect**, Force wait for GPU = **ticked**, frame cap = Unlimited → restart | the startup log: `engine backend — GPU (DirectX 11).` + `chart frame cap — unlimited.` |
-| 3 | Ctrl+F5, the same state, 30 s → Stop → **Copy performance census → paste** | the force-wait verdict: spikes gone (dmax stays < 100 ms) or unchanged |
-| 4 | Settings: Force wait for GPU = **unticked**, frame cap = **30 FPS** → restart → 30 s → paste | the cap verdict: half the draws — fewer/no spikes, fps ~30 steady, buf draining |
-| 5 | Whichever wins, keep it (the config persists) | the census lines decide |
+| 1 | `tests\run-tests.bat` | `Passed: 2709   Failed: 0` (2682 + the new 27-check pump battery; a different number → report the number, nothing else) |
+| 2 | Settings stay EXACTLY as arm A: backend Auto-detect, Force wait for GPU ticked, cap Unlimited → launch | startup log: `engine backend — GPU (DirectX 11).` + `force-wait for GPU — on.` (new line) + `chart frame cap — unlimited.` |
+| 3 | Ctrl+F5 → Run, the same sweep as last time: 3ch/100 kS/s, a few seconds at 2 ms → 20 ms window, ~45 s total, F9 (chart off) for a stretch mid-run → Stop | right after Run: `Stream pump — engaged: 3 channel(s), staging 1024k samples/ch…`; at Stop: `Stream pump — stopped: moved …` |
+| 4 | Copy performance census → paste it with the startup block | **drop=0 S/s in EVERY line — including the fmax-spiked seconds**; buf may climb in stall seconds (it now watches the staging wall) but stays far below 1M; the fps law is UNCHANGED by design (environmental stalls may still dip it) |
+| 5 | The two finals lines (board finals + device stream accounting + pump stopped) | produced = sent, 0 dseq gaps, **0 overflow-dropped anywhere** |
 
-**Reading it:** force-wait cures it → the driver's idle reporting was the staller. Cap-30 cures it (spikes rare/gone at half rate) → the stalls are per-draw events and the cap is your machine's setting. Neither → the next round takes the last structural road: moving the drain off the UI thread (the ring would never bleed again regardless of render health) + SciChart's resampling/quality settings.
+**Reading it:** drop=0 everywhere under the same stalls → the ring-bleed failure class is CLOSED (a UI freeze can now only cost display latency, never data). The FPS floor in normal seconds (19-26 with the chart visible vs 51-79 hidden — your own paste) is the NEXT round's target: the chart's render cost, SciChart's resampling/quality levers, with dmax still watching.
+
+## Previous card — R251-l (the frame cap) — the verdict: force-wait WON (drop=0 through every stall), cap-30 LOST (2,449,723 dropped) → the stalls are environmental; R251-m builds the structural wall
+
+Arm A (force-wait ON + unlimited + D3D11): fps 19-26 typical with dips to 10-16 in stall seconds, ~9-10 spikes of ~500 ms in 53 s (including one at the F9 transition with the chart off), buf peaked 136.5k — **but drop=0 in every second and clean finals**. Arm B (force-wait OFF + cap 30): stalls clustered ~1.8 s apart, buf pinned at 262,144 again and again, **2,449,723 overflow-dropped in ~45 s** (~54% of everything the board sent), and the cap did not even govern the UI pass rate (chart-off seconds read 72-79 fps). Locked settings: Auto-detect + force-wait ON + unlimited. (The paste's first run was the stale D3D9 config — noted, no census; the self-test's two "not json" config warnings are its own negative fixtures.)
 
 
 ## Previous card — R251-k (the engine A/B) — the verdict: D3D9 did NOT cure the spikes and added a constant ~50 ms per-pass cost (even a 200-point window drew 50-65 ms; the hidden chart cost 61-63 ms) — D3D11's normal draws were 6-13 ms → back to Auto; the spikes are backend-independent → R251-l

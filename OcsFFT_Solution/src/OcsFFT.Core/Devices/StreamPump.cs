@@ -1,0 +1,362 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Devices / StreamPump.cs
+// ---------------------------------------------------------------------------
+// R251m (the stall wall): the pump that takes the border ring's drain
+// OFF the UI thread. The R251-l A/B on the board machine closed the
+// question of WHERE the loss lives:
+//
+//   * the ~500 ms stalls are ENVIRONMENTAL — they survived D3D9 and
+//     D3D11 (R251-k), unlimited and 30-FPS caps, force-wait on and off,
+//     a 200-point window and a 2 000-point one, and they hit in two
+//     FLAVOURS (an fmax-only freeze of the UI thread while the chart
+//     draw stays clean, and a dmax-only freeze of the chart's render
+//     pass while the UI thread keeps ticking) — whichever thread touches
+//     the graphics stack next is the one that pays;
+//   * with force-wait ON + unlimited the run survived them ALL with
+//     drop=0 every second (buf peaking at 136k of the 262k ring);
+//   * with force-wait OFF + cap-30 the stalls clustered (25 stall-
+//     seconds of 45), the ring PINNED at 262 144 and bled 2 449 723
+//     samples — the UI thread could not repay between stalls.
+//
+// The UI thread cannot be made stall-proof (that layer is the driver's,
+// not ours) — but the RING can be made stall-IMMUNE. This file moves
+// the drain to a dedicated pump thread that never renders, never
+// layouts, never touches WPF: it memcpy's frames from the border ring
+// into a staging ring an order of magnitude deeper (1M samples per
+// channel — ten seconds at 100 kS/s). A UI freeze of any length now
+// only makes the DISPLAY lag; the data waits in staging, counted,
+// ordered, and drop-free. Loss becomes possible again only if the UI
+// thread stays dead longer than the staging wall — and that is a hang,
+// not a stutter, a different bug with a different owner.
+//
+// Semantics (the same LIVE-STREAM contract as the border ring):
+//   * the consumer (the scope's tick) pulls from the STAGING ring;
+//     PumpOnce (the pump thread) moves everything the tap holds;
+//   * ordering is preserved exactly — the pump never reorders, never
+//     invents, never duplicates;
+//   * a staging overflow drops the OLDEST and counts it
+//     (OverflowDroppedSamples) — never silently, never laundered by
+//     Reset;
+//   * thread-safe: the pump thread and the UI thread may race freely
+//     (one lock per ring; the pump takes the tap's lock and the
+//     staging's lock strictly in sequence, never nested — no
+//     lock-order deadlock is possible);
+//   * the hop costs at most one pump pass (a 1 ms sleep cadence; up to
+//     one scheduler quantum on systems without a 1 ms timer
+//     resolution) — the tick pulls every 16 ms anyway, so the added
+//     display latency is bounded by the tick the data would have
+//     waited for regardless.
+//
+// Rolling runs only: the triggered collector already drains on its own
+// background task and needs no wall.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.Core.Devices
+{
+    /// <summary>The staging ring: one device channel's samples as the UI
+    /// thread sees them. Same interface, same honesty counters, same
+    /// live-stream contract as the border ring it shields — the tick's
+    /// slice law (R251c) engages on it unchanged.</summary>
+    public sealed class PumpedSampleSource : ISampleSource, IBufferedSampleSource,
+        IDisposable
+    {
+        /// <summary>Default staging depth: 1M samples per channel — ten
+        /// seconds at 100 kS/s, four border-rings deep. The wall must be
+        /// long enough that a CLUSTER of stalls (the R251-l cap-30 arm
+        /// measured one every ~1.8 s) still cannot reach its end.</summary>
+        public const int DefaultStagingCapacity = 1 << 20;
+
+        private readonly DeviceStreamSource _tap;
+        private readonly double[] _staging;
+        private readonly object _gate = new object();
+
+        private long _appended;      // samples written into staging (monotonic)
+        private long _drained;       // samples removed (Generate + overflow drops)
+        private long _emitted;       // samples handed out by Generate/GenerateInto
+        private long _overflowDropped;
+        private bool _disposed;
+        private double[] _pumpSlice;   // the PUMP thread's own buffer (never the UI's)
+
+        /// <summary>Bridge the tap into a staging ring of the given
+        /// capacity. The tap keeps its own accounting (gaps, duplicates,
+        /// wire honesty); the staging adds only its own overflow count.</summary>
+        public PumpedSampleSource(DeviceStreamSource tap, int stagingCapacity)
+        {
+            if (tap == null) throw new ArgumentNullException("tap");
+            if (stagingCapacity < 1)
+            {
+                throw new ArgumentOutOfRangeException("stagingCapacity",
+                    "Staging capacity must be >= 1.");
+            }
+            _tap = tap;
+            _staging = new double[stagingCapacity];
+        }
+
+        public double SampleRateHz
+        {
+            get { return _tap.SampleRateHz; }
+        }
+
+        public long SamplesEmitted
+        {
+            get { lock (_gate) { return _emitted; } }
+        }
+
+        /// <summary>Samples staged but not yet consumed by the UI thread
+        /// (the display's debt — the census's buf watches this).</summary>
+        public int BufferedCount
+        {
+            get { lock (_gate) { return (int)(_appended - _drained); } }
+        }
+
+        /// <summary>Samples dropped because the UI thread stayed frozen
+        /// past the staging wall (the OLDEST went first, counted — never
+        /// silent, never laundered).</summary>
+        public long OverflowDroppedSamples
+        {
+            get { lock (_gate) { return _overflowDropped; } }
+        }
+
+        /// <summary>Total samples the pump moved tap->staging (the pump
+        /// summary line's number — with OverflowDroppedSamples it closes
+        /// the conservation account: staged + dropped = moved).</summary>
+        public long PumpedSamples
+        {
+            get { lock (_gate) { return _appended; } }
+        }
+
+        /// <summary>One pump pass (PUMP THREAD ONLY): move EVERYTHING the
+        /// tap currently holds into staging, in order, in slices of
+        /// StreamDrain.SlicePointsPerPull. Returns the samples moved. A
+        /// disposed stage pulls nothing — data the pump never took stays
+        /// in the tap, counted there, never lost mid-chain.</summary>
+        public int PumpOnce()
+        {
+            lock (_gate)
+            {
+                if (_disposed) return 0;
+            }
+            if (_pumpSlice == null)
+            {
+                _pumpSlice = new double[StreamDrain.SlicePointsPerPull];
+            }
+            int moved = 0;
+            int got;
+            while ((got = _tap.GenerateInto(_pumpSlice, _pumpSlice.Length)) > 0)
+            {
+                lock (_gate)
+                {
+                    AppendCore(_pumpSlice, got);
+                }
+                moved += got;
+                if (got < _pumpSlice.Length) break;   // the tap is momentary-dry
+            }
+            return moved;
+        }
+
+        /// <summary>The staging append (caller holds _gate). Mirrors the
+        /// border ring's overflow law exactly: an over-long pass keeps its
+        /// tail, a full ring drops its OLDEST, both counted.</summary>
+        private void AppendCore(double[] values, int count)
+        {
+            int capacity = _staging.Length;
+            int n = count;
+            int start = 0;
+            if (n > capacity)
+            {
+                // Absurd pass larger than the whole staging ring: keep its tail.
+                start = n - capacity;
+                _overflowDropped += start;
+                n = capacity;
+            }
+            long buffered = _appended - _drained;
+            if (buffered + n > capacity)
+            {
+                long drop = buffered + n - capacity;
+                _drained += drop;
+                _overflowDropped += drop;
+            }
+            int write = (int)(_appended % capacity);
+            int first = Math.Min(n, capacity - write);
+            Array.Copy(values, start, _staging, write, first);
+            if (first < n) Array.Copy(values, start + first, _staging, 0, n - first);
+            _appended += n;
+        }
+
+        public double[] Generate(int count)
+        {
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            lock (_gate)
+            {
+                long buffered = _appended - _drained;
+                int n = (int)Math.Min((long)count, buffered);
+                if (n <= 0) return new double[0];
+                double[] result = new double[n];
+                int capacity = _staging.Length;
+                int read = (int)(_drained % capacity);
+                int first = Math.Min(n, capacity - read);
+                Array.Copy(_staging, read, result, 0, first);
+                if (first < n) Array.Copy(_staging, 0, result, first, n - first);
+                _drained += n;
+                _emitted += n;
+                return result;
+            }
+        }
+
+        /// <summary>The zero-alloc slice path (R251c law) — same contract
+        /// as the border ring's GenerateInto, same accounting.</summary>
+        public int GenerateInto(double[] buffer, int maxCount)
+        {
+            if (buffer == null) throw new ArgumentNullException("buffer");
+            if (maxCount < 0) throw new ArgumentOutOfRangeException("maxCount");
+            if (maxCount > buffer.Length)
+            {
+                throw new ArgumentException(
+                    "maxCount exceeds the buffer length.", "maxCount");
+            }
+            lock (_gate)
+            {
+                long buffered = _appended - _drained;
+                int n = (int)Math.Min((long)maxCount, buffered);
+                if (n <= 0) return 0;
+                int capacity = _staging.Length;
+                int read = (int)(_drained % capacity);
+                int first = Math.Min(n, capacity - read);
+                Array.Copy(_staging, read, buffer, 0, first);
+                if (first < n) Array.Copy(_staging, 0, buffer, first, n - first);
+                _drained += n;
+                _emitted += n;
+                return n;
+            }
+        }
+
+        /// <summary>Documented stream semantics (mirrors the tap): the tap
+        /// resets first, then the staging discards its pending and zeroes
+        /// the emission counter. A pump pass racing the two resets can only
+        /// rescue data that arrived after the reset began. The honesty
+        /// counters (overflow drops) are KEPT — a reset must never launder
+        /// losses.</summary>
+        public void Reset()
+        {
+            _tap.Reset();
+            lock (_gate)
+            {
+                _drained = _appended;
+                _emitted = 0;
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                _disposed = true;
+            }
+        }
+    }
+
+    /// <summary>The pump thread: one dedicated thread draining every stage
+    /// of a run. Never renders, never layouts, never allocates per pass
+    /// (one slice buffer per stage) — a thread the graphics stack has no
+    /// reason to freeze. AboveNormal per the worker law; background so a
+    /// lost Join can never keep the process alive.</summary>
+    public sealed class StreamPump : IDisposable
+    {
+        private readonly object _gate = new object();
+        private readonly List<PumpedSampleSource> _stages =
+            new List<PumpedSampleSource>();
+        private readonly string _threadName;
+        private Thread _thread;
+        private volatile bool _stop;
+
+        /// <param name="threadName">The pump thread's name (visible in
+        /// thread dumps — a named thread is a debuggable thread).</param>
+        public StreamPump(string threadName)
+        {
+            _threadName = string.IsNullOrEmpty(threadName)
+                ? "ENF stream pump"
+                : threadName;
+        }
+
+        /// <summary>True while the pump thread is on the air.</summary>
+        public bool IsRunning
+        {
+            get { lock (_gate) { return _thread != null; } }
+        }
+
+        /// <summary>Add a stage to the pump. Stages are fixed at Start —
+        /// the thread then reads the list lock-free (it is never mutated
+        /// again; Thread.Start is the publication barrier).</summary>
+        public void Add(PumpedSampleSource stage)
+        {
+            if (stage == null) throw new ArgumentNullException("stage");
+            lock (_gate)
+            {
+                if (_thread != null)
+                {
+                    throw new InvalidOperationException(
+                        "Stages are added before Start.");
+                }
+                _stages.Add(stage);
+            }
+        }
+
+        /// <summary>Start the pump thread. Refuses a second Start (one
+        /// thread per pump — the ownership is the whole design).</summary>
+        public void Start()
+        {
+            Thread thread = new Thread(Run);
+            thread.IsBackground = true;
+            thread.Name = _threadName;
+            thread.Priority = ThreadPriority.AboveNormal;
+            lock (_gate)
+            {
+                if (_thread != null)
+                {
+                    throw new InvalidOperationException(
+                        "The pump is already running.");
+                }
+                _stop = false;
+                _thread = thread;
+            }
+            thread.Start();
+        }
+
+        /// <summary>The pump loop: drain every stage each pass, then sleep
+        /// 1 ms — a fixed cadence whether or not work was found (a
+        /// work-dependent sleep would busy-spin at full load), ~0.1% of one
+        /// core, immune to every stall the UI thread can suffer.</summary>
+        private void Run()
+        {
+            while (!_stop)
+            {
+                for (int i = 0; i < _stages.Count; i++)
+                {
+                    _stages[i].PumpOnce();
+                }
+                Thread.Sleep(1);
+            }
+        }
+
+        /// <summary>Stop the pump thread (idempotent). Joins up to 2 s —
+        /// the 1 ms sleep makes the exit near-instant; the thread is
+        /// background, so even a lost join never blocks process exit.</summary>
+        public void Dispose()
+        {
+            Thread thread;
+            lock (_gate)
+            {
+                thread = _thread;
+                _thread = null;
+            }
+            if (thread == null) return;
+            _stop = true;
+            thread.Join(2000);
+        }
+    }
+}

@@ -111,6 +111,17 @@ namespace Enf.OcsFFT.App.Views
         // border lifecycle, driven by the UI.
         private IAcquisitionDevice _runDevice;
         private readonly List<DeviceStreamSource> _runDeviceTaps = new List<DeviceStreamSource>();
+        // R251m (the stall wall): the rolling run's pump — a dedicated
+        // thread draining the device taps into staging rings, so a
+        // UI-thread freeze can never bleed the border ring. The R251-l
+        // A/B proved the ~500 ms stalls are environmental (they survived
+        // every backend/cap/point-count setting); force-wait ON survived
+        // them with drop=0, the cap-30 arm bled 2,449,723 samples when
+        // they clustered. The wall makes the survival STRUCTURAL. The
+        // stages mirror the taps one-to-one; null/empty = no device run
+        // is rolling on the pump.
+        private StreamPump _runPump;
+        private readonly List<PumpedSampleSource> _runPumpStages = new List<PumpedSampleSource>();
         private readonly RunningMeasurements[] _measurements = new RunningMeasurements[ChannelCatalog.AnalogInputCount];
         private readonly TextBlock[,] _cells = new TextBlock[MetricCount, ChannelCatalog.AnalogInputCount];
 
@@ -1490,6 +1501,7 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = error;
                 return;
             }
+            AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
 
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
@@ -3100,11 +3112,86 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        /// <summary>R251m (the stall wall): wrap every device tap of the
+        /// rolling run in a staging ring fed by the pump thread, and swap
+        /// the tick's sources to the wrappers. From here on the border
+        /// ring is drained by a thread that never renders — a UI freeze of
+        /// any length only deepens the staging backlog (1M samples per
+        /// channel; the R251-l cap-30 arm proved ~500 ms freezes can
+        /// cluster every ~1.8 s, and the 262k ring bled 2.4M samples
+        /// repaying between them; the wall holds ten seconds at
+        /// 100 kS/s). ROLLING ONLY — the triggered collector already
+        /// drains on its own background task, and its loop's
+        /// "source exhausted" semantics must not meet a pump cadence.</summary>
+        private void AttachPump()
+        {
+            DetachPump();   // idempotent — a previous run's pump never survives a rebuild
+            if (_runDeviceTaps.Count == 0) return;   // synthetic/serial sources: no border ring at risk
+            StreamPump pump = new StreamPump("ENF stream pump");
+            int wrapped = 0;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                DeviceStreamSource tap = _sources[ch] as DeviceStreamSource;
+                if (tap == null) continue;
+                PumpedSampleSource stage = new PumpedSampleSource(tap,
+                    PumpedSampleSource.DefaultStagingCapacity);
+                _sources[ch] = stage;
+                _runPumpStages.Add(stage);
+                pump.Add(stage);
+                wrapped++;
+            }
+            if (wrapped == 0) return;
+            _runPump = pump;
+            pump.Start();
+            Log.Info("Stream pump — engaged: " + wrapped.ToString(CultureInfo.InvariantCulture)
+                + " channel(s), staging "
+                + (PumpedSampleSource.DefaultStagingCapacity / 1024).ToString(CultureInfo.InvariantCulture)
+                + "k samples/ch ahead of the UI thread (R251m).");
+        }
+
+        /// <summary>R251m: stop the pump thread and account the staging
+        /// honestly. The pump stops BEFORE the taps close (a pump pass
+        /// racing a disposed border would pull into a closed tap); the
+        /// staging's undrained remainder is logged (it is discarded with
+        /// the run, exactly as the tap's own remainder always was — but
+        /// now it is NAMED). Returns the staging overflow drops, folded by
+        /// the caller into the run account: a drop anywhere in the chain
+        /// is a drop of the run.</summary>
+        private long DetachPump()
+        {
+            StreamPump pump = _runPump;
+            _runPump = null;
+            if (pump != null)
+            {
+                pump.Dispose();
+            }
+            long moved = 0, staged = 0, dropped = 0;
+            foreach (PumpedSampleSource stage in _runPumpStages)
+            {
+                moved += stage.PumpedSamples;
+                staged += stage.BufferedCount;
+                dropped += stage.OverflowDroppedSamples;
+                stage.Dispose();
+            }
+            if (_runPumpStages.Count > 0)
+            {
+                Log.Info("Stream pump — stopped: moved "
+                    + moved.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " sample(s), " + staged.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " staged undrained, "
+                    + dropped.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " overflow-dropped.");
+            }
+            _runPumpStages.Clear();
+            return dropped;
+        }
+
         /// <summary>R115: close the run's device border and release the taps.
         /// Returns a one-line honesty account when anything was lost ("" when
         /// clean or no device ran) — losses are never silent.</summary>
         private string StopRunDevice()
         {
+            long stagingDropped = DetachPump();   // R251m: the pump stops before the border closes
             if (_runDevice == null) return "";
             IAcquisitionDevice device = _runDevice;
             _runDevice = null;
@@ -3118,6 +3205,7 @@ namespace Enf.OcsFFT.App.Views
                 duplicates += tap.DuplicatesSkipped;
                 tap.Dispose();
             }
+            dropped += stagingDropped;   // R251m: staging losses are the run's losses (the account names one number)
             _runDeviceTaps.Clear();
             try { device.Stop(); } catch (Exception) { }
             // R248 (phase 3): the ENF board's own wire accounting — the
@@ -4635,6 +4723,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (tap.BufferedCount > backlog) backlog = tap.BufferedCount;
             }
+            // R251m: with the pump engaged the backlog lives in the STAGING
+            // ring (the tap side stays near zero — the pump never stalls);
+            // the census must watch the deepest layer the display owes,
+            // whichever ring holds it.
+            foreach (PumpedSampleSource stage in _runPumpStages)
+            {
+                if (stage.BufferedCount > backlog) backlog = stage.BufferedCount;
+            }
             return backlog;
         }
 
@@ -4678,6 +4774,7 @@ namespace Enf.OcsFFT.App.Views
                     // frame period, all maxima small, gen1 0.
                     long dropNow = 0;
                     foreach (DeviceStreamSource tap in _runDeviceTaps) dropNow += tap.OverflowDroppedSamples;
+                    foreach (PumpedSampleSource stage in _runPumpStages) dropNow += stage.OverflowDroppedSamples;   // R251m: the staging ring rides the same honesty line
                     if (_censusDropBase < 0) _censusDropBase = dropNow;
                     double dropRate = (dropNow - _censusDropBase) / seconds;
                     _censusDropBase = dropNow;

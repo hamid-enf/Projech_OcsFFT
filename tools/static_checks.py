@@ -7588,6 +7588,62 @@ def check_r251l_framecap():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R251m: the stall wall. The R251-l board A/B closed the question: the
+# ~500 ms stalls are environmental (they survived D3D9/D3D11, unlimited
+# and 30-FPS caps, force-wait on and off, 200- and 2000-point windows,
+# and froze the UI thread and the chart's render pass in independent
+# flavours) — force-wait ON survived them with drop=0, the cap-30 arm
+# bled 2,449,723 samples when the stalls clustered. The wall: a pump
+# thread (never renders, never layouts) drains the border rings into
+# 1M-sample staging rings, so a UI freeze of any length costs only
+# display latency. The census's buf/drop fold the staging layer in, and
+# the startup log names the force-wait state the R251-l pastes could
+# not prove.
+# ---------------------------------------------------------------------------
+def check_r251m_pump():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+
+    pins("src/OcsFFT.Core/Devices/StreamPump.cs",
+         ["public sealed class StreamPump",
+          "public sealed class PumpedSampleSource",
+          "public const int DefaultStagingCapacity = 1 << 20;",
+          "public int PumpOnce()",
+          "public long PumpedSamples",
+          "ThreadPriority.AboveNormal",
+          "IsBackground = true",
+          "public long OverflowDroppedSamples"],
+         "StreamPump must carry the staging ring + the pump thread (the wall)")
+    pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+         ["private void AttachPump()",
+          "private long DetachPump()",
+          "_runPumpStages",
+          "new PumpedSampleSource(",
+          "new StreamPump(",
+          "PumpedSampleSource stage in _runPumpStages",
+          "Stream pump — engaged:",
+          "Stream pump — stopped:",
+          "dropped += stagingDropped"],
+         "the scope window must wire the pump into the rolling run + census")
+    pins("src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
+         ["internal static class StreamPumpTests",
+          "the stall law: a 300 ms consumer freeze loses NOTHING"],
+         "the pump battery must exist (the stall law is its golden)")
+    pins("src/OcsFFT.Core/SelfTest/SelfTest.cs",
+         ["Devices/stream pump (R251m)"],
+         "the pump battery must be registered")
+    pins("src/OcsFFT.App/App.xaml.cs",
+         ["SciChart engine force-wait for GPU"],
+         "the startup log must name the force-wait state")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -7596,6 +7652,7 @@ CHECKS.extend([
     ("R251j the render-pass separator (dmax, F9, self-describing census)", check_r251j_separator),
     ("R251k the engine A/B (D3D9/D3D11/force-wait, verified API)", check_r251k_engine),
     ("R251l the frame cap (MaxFrameRate, verified API)", check_r251l_framecap),
+    ("R251m the stall wall (the stream pump + staging rings)", check_r251m_pump),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),
