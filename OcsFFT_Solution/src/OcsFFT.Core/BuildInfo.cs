@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R251-i · 2026-10-01 · the traceable build — the render-density epoch: the census names the dip's owner";
+        public const string Tag = "R251-j · 2026-10-01 · the render-pass separator — dmax times the chart draw; F9 hides the chart and the gaps name the layer";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R251-i";
+        public const string Id = "R251-j";
     }
 }

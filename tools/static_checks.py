@@ -7468,11 +7468,45 @@ def check_r251i_traceable():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R251j: the render-pass separator. The R251-i board census proved every
+# app phase innocent (tmax<=7.3, rmax<=0.2, smax<=2.1, ovmax<=11.6 ms)
+# while frame gaps ran 90-557 ms and the tap ring sat PINNED at capacity
+# (1,020,729 samples overflow-dropped) — the time lives inside the render
+# pass. dmax times the chart draw (Rendering -> the surface's Rendered
+# event, EventHandler<EventArgs>, verified by a metadata walk); F9 hides
+# the whole chart control mid-run (fmax collapses => the chart draw owned
+# the stalls; fmax stays => WPF layout/DWM/driver); the census carries
+# cfg= (channels/rate/window), chart=off and drop= (the live overflow
+# rate) so pasted lines are self-describing.
+# ---------------------------------------------------------------------------
+def check_r251j_separator():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+
+    pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
+         ["public double TakeDrawMaxMs()",
+          "Chart.Rendered += OnChartRendered",
+          "CompositionTarget.Rendering += OnFrameStartForDraw"],
+         "SimpleLineChart must time the chart draw")
+    pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+         ["Key.F9", "dmax=", "cfg=", "drop=", "chart=off",
+          "TakeDrawMaxMs()", "_censusDropBase"],
+         "the window must carry the F9 A/B + the self-describing census")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
     ("R251h the distribution law (the sorted declaration, both sites)", check_r251h_distribution),
     ("R251i the traceable build (build id + the one-click census)", check_r251i_traceable),
+    ("R251j the render-pass separator (dmax, F9, self-describing census)", check_r251j_separator),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

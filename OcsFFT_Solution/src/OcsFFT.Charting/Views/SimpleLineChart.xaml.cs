@@ -88,6 +88,21 @@ namespace Enf.OcsFFT.Charting.Views
             _overviewTimer.Tick += OnOverviewTimer;
             _overviewTimer.Start();
             Loaded += delegate { RedrawOverview(); };
+            // R251j (the render-pass separator): the R251-i census proved
+            // every app phase innocent (tmax/rmax/smax/ovmax all small)
+            // while the frame gaps ran 90-557 ms — the time lives INSIDE
+            // the render pass. These two subscriptions split that pass:
+            // CompositionTarget.Rendering stamps the frame's start, and
+            // the chart surface's Rendered event (verified in the repo's
+            // own SciChart DLL by a metadata walk: an
+            // EventHandler<EventArgs> on the surface type in
+            // SciChart.Charting.Visuals) stamps the chart's draw end —
+            // the delta is the CHART DRAW time, reported per second as
+            // dmax in the census. With the F9 hide-test beside it, the
+            // layer is named: dmax big = the chart draw itself; dmax
+            // small with fmax still big = WPF layout/DWM/driver.
+            CompositionTarget.Rendering += OnFrameStartForDraw;
+            Chart.Rendered += OnChartRendered;
         }
 
         // ------------------------------------------------------------------
@@ -1527,6 +1542,33 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         private double _overviewEnvelopeMaxMs;
+
+        private long _frameStartTicks;      // R251j: this frame's Rendering stamp
+        private double _drawMaxMs;          // R251j: the worst chart draw this second
+
+        private void OnFrameStartForDraw(object sender, EventArgs e)
+        {
+            _frameStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+
+        private void OnChartRendered(object sender, EventArgs e)
+        {
+            if (_frameStartTicks == 0) return;
+            double ms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - _frameStartTicks)
+                / System.Diagnostics.Stopwatch.Frequency;
+            if (ms > _drawMaxMs) _drawMaxMs = ms;
+        }
+
+        /// <summary>R251j: the worst CHART DRAW (Rendering -> Rendered) in
+        /// the last second, ms — read-and-reset by the window's census
+        /// heartbeat. The separator: dmax big while the app phases are
+        /// small = the time is SciChart's draw itself.</summary>
+        public double TakeDrawMaxMs()
+        {
+            double v = _drawMaxMs;
+            _drawMaxMs = 0;
+            return v;
+        }
 
         /// <summary>R251g: the worst overview-envelope redraw in the last
         /// second (ms) — read-and-reset by the window's census heartbeat.</summary>

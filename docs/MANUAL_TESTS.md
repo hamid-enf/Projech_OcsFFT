@@ -13,7 +13,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-i (the traceable build + the one-click census; ~15 minutes)
+## Current card — R251-j (the render-pass separator — one run, three segments; ~10 minutes)
+
+**Your census was the breakthrough — thank you.** What it proved: every phase of OUR code is innocent (tmax ≤ 7.3 ms, rmax ≤ 0.2, smax ≤ 2.1, ovmax ≤ 11.6, GC ≈ 0) while the frame gaps ran **90-557 ms** — so the time is spent INSIDE the render pass itself. It also showed the tap ring pinned at capacity (buf = 262k) with **1,020,729 samples overflow-dropped** — the render stalls starve the ticks, the ticks under-pull, the ring bleeds. The stalls are even quantized (~500 ms), which smells like driver/compositor behavior.
+
+This build splits the render pass into its two layers and names the owner:
+
+- **dmax** (new in every census line) = the worst CHART DRAW time (frame start → SciChart finished drawing).
+- **F9** = hide/show the whole chart mid-run. The window keeps rendering, the ticks keep draining — but SciChart draws nothing.
+- Every census line now also carries **cfg=** (channels/rate/window), **chart=off** when hidden, and **drop=** (the live overflow rate) — pasted lines are self-describing.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2682   Failed: 0` (unchanged — instrument round) |
+| 2 | Ctrl+F5, your usual worst state (whatever you ran last time is fine — cfg= records it), let it run 10 s | census lines with `dmax=` — note what dmax reads while it stutters |
+| 3 | Press **F9** (chart hides — the hint line confirms), keep running 10 s | the separator moment: **fmax collapses (small gaps, fps jumps) ⇒ SciChart's draw owned the stalls** · **fmax stays ~500 ms ⇒ the time is WPF layout / DWM / driver** |
+| 4 | F9 again (chart back), 5 s, Stop | the three segments in one paste |
+| 5 | Tools → Copy performance census → paste all lines here | one paste decides the next round: the dmax/fmax/chart=off pattern is the verdict |
+
+**Reading the verdict:** dmax ~40-500 ms = the chart draw itself (next round: SciChart render settings — resampling mode, quality, the D3D9/D3D11 engine choice). dmax small but fmax ~500 ms with the chart VISIBLE = between the draw and the frame (layout/DWM/driver). F9-hidden segments with fmax still big = outside the chart entirely (the window's own tree / OS compositor / GPU driver).
+
+
+## Previous card — R251-i (the traceable build) — the first census arrived and SPOKE: every app phase innocent, the ring pinned, 1.02M samples overflow-dropped, gaps 90-557 ms → R251-j splits the render pass itself
 
 Your standalone run read **fps 10-35** — but nothing in that number says WHICH build it ran (the distribution law might not even have been in it — the law was shipped in the same round you tested). This round ends that class of doubt forever:
 

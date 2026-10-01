@@ -3765,6 +3765,19 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.428 — 2026-10-01 — R251j: the census spoke — every app phase innocent; the render pass itself is split
+
+**ENF's first census paste (R251-i build): the breakthrough.** The numbers: fps 9-28, fmax 90-557 ms (quantized near 500), tick 2.5-3.4 ms, **tmax ≤ 7.3 · rmax ≤ 0.2 · smax ≤ 2.1 · ovmax ≤ 11.6 ms** — every app phase cheap; gen0 2-5/s, gen1 ≈ 0, gen2 once. **pull 40-148 kS/s/ch against a 512k budget** — the ticks starve because the UI thread is ~70-85% consumed by rendering; **buf climbed to 262,144 and pinned** (= the tap ring's full 1<<18 capacity) and the stop accounting showed **1,020,729 overflow-dropped samples**. The device delivered ~103 kS/s aggregate over 38 s (3.93M samples, 0 wire gaps) — the wire was clean; the app under-pulled. CONCLUSION: the time lives INSIDE the render pass — between two Rendering callbacks — in one of three layers: SciChart's draw, WPF's layout/render of the window tree, or the DWM/GPU present. The ~500 ms quantization smells like driver/compositor behavior.
+
+**R251j (the separator):** (1) **dmax** — the chart draw timed per frame (CompositionTarget.Rendering stamps the frame start; the SciChart surface's `Rendered` event — verified by a metadata walk of the repo's own SciChart DLL: `EventHandler<EventArgs>` on the surface type in SciChart.Charting.Visuals — stamps the draw end; the delta reported per second in the census). (2) **F9** — hides/shows the whole chart control mid-run (pure WPF Visibility, zero SciChart API risk): the window keeps compositing and the ticks keep draining while the chart draws NOTHING — ten hidden seconds decide whether the stalls were the chart's. (3) The census became **self-describing**: `cfg=` (channels/rate/window), `chart=off` when hidden, `drop=` (the live overflow rate — the ring-bleed instrument, re-baselined per run). Build id bumped R251-j; the Tag too.
+
+**Console 2682/0 unchanged (instrument round). Static 102/102 (the R251j check pins the draw timer, F9, and the self-describing census), struct 285.** (The round also hit the usings-map check: a comment mentioning a SciChart type name reads as a use — reworded.)
+
+**Next session should**
+1. ENF — card **R251-j**: one run, three segments (visible 10 s → F9 hidden 10 s → back 5 s), one paste.
+2. The verdict pattern picks the round: dmax big → SciChart render settings (resampling mode/quality/D3D9 vs D3D11); dmax small + fmax big → layout/DWM/driver (then the OS-level A/Bs: window on another monitor, basic theme, driver settings); chart hidden + fmax big → outside the chart entirely.
+
+
 ## Session 3.427 — 2026-10-01 — R251i: the traceable build — no number without a name
 
 **ENF's report: the standalone (Ctrl+F5) run still reads fps 10-35, still see-sawing — and he could not tell what the "maxima small + fmax high" sentence asked of him. The report contained no census lines and no build id — the number could predate the distribution law entirely.**

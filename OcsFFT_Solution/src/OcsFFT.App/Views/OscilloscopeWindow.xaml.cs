@@ -162,6 +162,11 @@ namespace Enf.OcsFFT.App.Views
         /// clipboard. A report that carries its own build id can never
         /// silently be from a stale build.</summary>
         private readonly Queue<string> _censusLines = new Queue<string>();
+        // R251j: the tap overflow rate (samples the ring lost because the
+        // render stalls starved the ticks — the R251-i census had the ring
+        // PINNED at capacity and 1,020,729 samples overflow-dropped while
+        // every app phase read small). Reported per second as drop=.
+        private long _censusDropBase = -1;
         private int _gc0Base, _gc1Base, _gc2Base;
         private long _gcBaseTickMs;
         private double _gc0Rate, _gc1Rate, _gc2Rate;
@@ -1018,6 +1023,23 @@ namespace Enf.OcsFFT.App.Views
                 e.Handled = true;
                 ConfigHint.Text = "A — Auto-set.";
             }
+            else if (e.Key == Key.F9)
+            {
+                // R251j (the render A/B that needs no SciChart API): hide /
+                // show the WHOLE chart control mid-run. The window keeps
+                // compositing (the FPS meter stays meaningful), the ticks
+                // keep draining, but SciChart draws NOTHING — ten hidden
+                // seconds decide the layer: fmax collapses => SciChart's
+                // draw owned the stalls; fmax stays ~500 ms => the time is
+                // WPF layout / DWM / driver level. The census carries
+                // chart=off so the pasted lines are self-describing.
+                bool hide = ScopeChart.Visibility == Visibility.Visible;
+                ScopeChart.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+                e.Handled = true;
+                ConfigHint.Text = hide
+                    ? "F9 — chart HIDDEN (the render A/B): the frame gaps now name the layer. F9 again to restore."
+                    : "F9 — chart restored.";
+            }
         }
 
         // ==================================================================
@@ -1517,6 +1539,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _displayStrideRate = -1;
             _runStartTickMs = Environment.TickCount;   // R251f: the flow census t=0
+            _censusDropBase = -1;   // R251j: the drop rate re-baselines with the run's own taps
             _gc0Base = GC.CollectionCount(0);   // R251c: the GC readout starts with the run
             _gc1Base = GC.CollectionCount(1);   // R251g: Gen1 pauses (5-15 ms) are a real dip source
             _gc2Base = GC.CollectionCount(2);
@@ -4653,10 +4676,20 @@ namespace Enf.OcsFFT.App.Views
                     // status refresh / overview envelope), gen1 = the
                     // mid-generation GC pauses. Healthy: fmax near the
                     // frame period, all maxima small, gen1 0.
+                    long dropNow = 0;
+                    foreach (DeviceStreamSource tap in _runDeviceTaps) dropNow += tap.OverflowDroppedSamples;
+                    if (_censusDropBase < 0) _censusDropBase = dropNow;
+                    double dropRate = (dropNow - _censusDropBase) / seconds;
+                    _censusDropBase = dropNow;
                     string census = "census build=" + Enf.OcsFFT.Core.BuildInfo.Id
                         + " t=" + ((now - _runStartTickMs) / 1000.0).ToString("0", CultureInfo.InvariantCulture)
-                        + "s fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
+                        + "s cfg=" + _enabledCount.ToString(CultureInfo.InvariantCulture) + "ch/"
+                        + (_activeSampleRate / 1000.0).ToString("0", CultureInfo.InvariantCulture) + "k/"
+                        + (_rollingWindowSeconds * 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + "ms"
+                        + (ScopeChart.Visibility != Visibility.Visible ? " chart=off" : "")
+                        + " fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
                         + " fmax=" + _fps.MaxGapMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                        + " dmax=" + ScopeChart.TakeDrawMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " tick=" + _tickMs.ToString("F1", CultureInfo.InvariantCulture)
                         + "ms tmax=" + _secTickMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " rmax=" + _secReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
@@ -4664,6 +4697,7 @@ namespace Enf.OcsFFT.App.Views
                         + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " pull=" + FormatRate(_fps.PointsPerSecond / Math.Max(1, _enabledCount)) + "S/s/ch"
                         + " buf=" + FormatRate(LiveBacklog())
+                        + " drop=" + FormatRate(dropRate) + "S/s"
                         + " ser=" + FormatRate(ScopeChart.MaxStreamPoints()) + "/ch"
                         + " vis=" + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch"
                         + " gen0=" + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
