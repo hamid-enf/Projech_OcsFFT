@@ -1541,11 +1541,15 @@ namespace Enf.OcsFFT.Core
                 && StreamDrain.TimeBoxFraction(96000, 0) == 0.5
                 && StreamDrain.TimeBoxFraction(96000, -24000) == 0.5,
                 "the fair share: degenerate inputs (negative backlog, non-positive budget) keep the safe base — the box law NEVER throws mid-stream");
-            double fairPipeline = 2800.0 * 1000.0;   // samples/s per ms of box (the R251-o census measurement)
-            double fairBaseCeiling = fairPipeline * StreamDrain.BaseTimeBoxFraction * 16.0;
-            double fairDebtCeiling = fairPipeline * StreamDrain.DebtTimeBoxFraction * 16.0;
+            double fairPipelineSamplesPerMs = 2800.0;   // samples of drain per ms of drain time (the R251-o census: 405k pulled in 145 ms)
+            // The per-second ceiling: each second holds 1000 ms of wall time
+            // and the box spends only its FRACTION of it pulling (the tick
+            // interval cancels — 125 x 8 ms ticks or 62 x 16 ms ticks buy
+            // the same fraction of the second).
+            double fairBaseCeiling = fairPipelineSamplesPerMs * 1000.0 * StreamDrain.BaseTimeBoxFraction;
+            double fairDebtCeiling = fairPipelineSamplesPerMs * 1000.0 * StreamDrain.DebtTimeBoxFraction;
             SelfTest.Check(fairBaseCeiling < 1.5e6 && fairDebtCeiling > 1.5e6,
-                "the fair share: at the measured 2.8k samples/ms the 0.5 box caps the drain BELOW 3 x 500 kS/s of arrival (the deficit that bled the wall) and the 0.8 debt box lifts it ABOVE it — the debt engagement is what makes the regime sustainable");
+                "the fair share: at the measured 2.8k samples/ms the 0.5 box caps the drain BELOW 3 x 500 kS/s of arrival (1.4 M/s vs 1.5 M/s — the deficit that bled the wall) and the 0.8 debt box lifts it ABOVE it (2.24 M/s) — the debt engagement is what makes the regime sustainable");
             // THE STARVATION COUNTERFACTUAL — the drain loop itself, both
             // laws, one model: three channels, a box that fits only five
             // slice-pulls per tick, budgets of five slices per channel.
