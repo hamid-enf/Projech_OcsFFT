@@ -22,6 +22,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core.Ui;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Charting;   // R251l: ChartingBoot.FrameCap (the frame cap law)
 using SciChart.Charting;
 using SciChart.Charting.ChartModifiers;
 using SciChart.Charting.Visuals.PointMarkers;
@@ -103,6 +104,15 @@ namespace Enf.OcsFFT.Charting.Views
             // small with fmax still big = WPF layout/DWM/driver.
             CompositionTarget.Rendering += OnFrameStartForDraw;
             Chart.Rendered += OnChartRendered;
+            // R251l: the frame cap (config: performance.render_max_fps,
+            // set into ChartingBoot by the App before this ctor runs).
+            // 0 = unlimited (the default); 30 halves the redraw rate —
+            // a normal DSO refresh — and with it the stall opportunities
+            // the R251-k A/B proved backend-independent.
+            if (ChartingBoot.FrameCap > 0)
+            {
+                Chart.MaxFrameRate = ChartingBoot.FrameCap;
+            }
         }
 
         // ------------------------------------------------------------------

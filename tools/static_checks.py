@@ -7546,6 +7546,48 @@ def check_r251k_engine():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R251l: the frame cap. The R251-k board A/B proved the ~500 ms draw
+# stalls are BACKEND-INDEPENDENT (D3D9 spiked to 709 ms while ALSO adding
+# a constant ~50 ms per-pass cost — even a 200-point/2 ms window drew
+# 50-65 ms and the hidden chart's pass cost 61-63 ms, versus D3D11's
+# 6-13 ms normal draws) while the normal 9.4k-point draw is nearly free.
+# The lever: SciChart's official MaxFrameRate on the surface (verified
+# against the repo's own SciChart DLL: get_/set_MaxFrameRate public on
+# the surface base type) — capping the redraw rate (30 FPS, a normal DSO
+# refresh) halves the stall opportunities and the per-second GPU load.
+# ---------------------------------------------------------------------------
+def check_r251l_framecap():
+    problems = []
+    def pins(rel, tokens, label):
+        path = os.path.join(SOLUTION, rel)
+        text = read_text(path).decode("utf-8-sig")
+        for tok in tokens:
+            if tok not in text:
+                problems.append(label + " (missing '%s')" % tok)
+
+    pins("src/OcsFFT.Charting/ChartingBoot.cs",
+         ["public static double FrameCap;"],
+         "ChartingBoot must carry the frame cap")
+    pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
+         ["ChartingBoot.FrameCap > 0", "Chart.MaxFrameRate = ChartingBoot.FrameCap"],
+         "SimpleLineChart must apply the cap at construction")
+    pins("src/OcsFFT.Core/Settings.cs",
+         ['"render_max_fps"', "public double RenderMaxFps = 0;"],
+         "PerformanceSettings must persist the frame cap")
+    pins("src/OcsFFT.App/App.xaml.cs",
+         ["ChartingBoot.FrameCap = Config.Performance.RenderMaxFps",
+          "SciChart chart frame cap"],
+         "App must set + log the cap before any chart")
+    pins("src/OcsFFT.App/Dialogs/SettingsDialog.xaml",
+         ['x:Name="FrameCapCombo"', "30 FPS"],
+         "the dialog must expose the frame cap")
+    pins("src/OcsFFT.App/Dialogs/SettingsDialog.xaml.cs",
+         ["FrameCapCombo.SelectedIndex"],
+         "the dialog code-behind must load/save the cap")
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -7553,6 +7595,7 @@ CHECKS.extend([
     ("R251i the traceable build (build id + the one-click census)", check_r251i_traceable),
     ("R251j the render-pass separator (dmax, F9, self-describing census)", check_r251j_separator),
     ("R251k the engine A/B (D3D9/D3D11/force-wait, verified API)", check_r251k_engine),
+    ("R251l the frame cap (MaxFrameRate, verified API)", check_r251l_framecap),
     ("hardware golden sync (twin selftest + enf_goldens.h + bounds)", check_hw_golden_sync),
     ("firmware/enf portability: HAL/lwIP only in enf_stm32_port", check_enf_portability),
     ("a sibling class never calls another class's private member (R248-2 CS0103)", check_cs_private_cross_class),

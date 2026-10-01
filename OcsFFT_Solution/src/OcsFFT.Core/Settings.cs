@@ -304,6 +304,17 @@ namespace Enf.OcsFFT.Core
         /// is needed on this machine.</summary>
         public bool RenderForceGpuWait = false;
 
+        /// <summary>R251l: the chart's frame cap (SciChart's official
+        /// MaxFrameRate on the surface; 0 = unlimited). The R251-k A/B
+        /// proved the ~500 ms draw stalls are backend-independent (D3D9
+        /// AND D3D11 both spike) while the NORMAL draw of a 9.4k-point
+        /// series is nearly free (6-13 ms on D3D11) — so the damage is
+        /// the occasional stall, not the load. Capping the redraw rate
+        /// (e.g. 30 FPS — a normal DSO refresh) halves the stall
+        /// opportunities and the GPU load per second. Per-machine
+        /// setting; 0 (unlimited) stays the default.</summary>
+        public double RenderMaxFps = 0;
+
         public PerformanceSettings Clone()
         {
             return (PerformanceSettings)MemberwiseClone();
@@ -316,7 +327,8 @@ namespace Enf.OcsFFT.Core
                 { "tier", Tier.ConfigValue() },
                 { "software_render", SoftwareRender },
                 { "render_directx", RenderDirectX ?? "auto" },
-                { "render_force_gpu_wait", RenderForceGpuWait }
+                { "render_force_gpu_wait", RenderForceGpuWait },
+                { "render_max_fps", RenderMaxFps }
             };
         }
 
@@ -331,6 +343,12 @@ namespace Enf.OcsFFT.Core
             if (dx != "d3d9" && dx != "d3d11") dx = "auto";   // repairs, never rejects
             p.RenderDirectX = dx;
             p.RenderForceGpuWait = Dicts.AsBool(dict, "render_force_gpu_wait", false);
+            double cap = Dicts.AsDouble(dict, "render_max_fps", 0.0);
+            // snap to the honest ladder (0 / 20 / 30 / 60), repairs never reject
+            if (cap <= 0 || cap >= 90) p.RenderMaxFps = 0;
+            else if (cap < 25) p.RenderMaxFps = 20;
+            else if (cap < 45) p.RenderMaxFps = 30;
+            else p.RenderMaxFps = 60;
             return p;
         }
     }

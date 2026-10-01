@@ -141,6 +141,13 @@ namespace Enf.OcsFFT.App
             }
             Log.Info("SciChart engine backend — "
                 + Enf.OcsFFT.Charting.ChartingBoot.DescribeEngineBackend() + ".");
+            // R251l: the chart frame cap (per-machine; 0 = unlimited)
+            Enf.OcsFFT.Charting.ChartingBoot.FrameCap = Config.Performance.RenderMaxFps;
+            Log.Info("SciChart chart frame cap — "
+                + (Config.Performance.RenderMaxFps > 0
+                    ? Config.Performance.RenderMaxFps.ToString("0",
+                        System.Globalization.CultureInfo.InvariantCulture) + " FPS"
+                    : "unlimited") + ".");
 
             try
             {

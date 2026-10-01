@@ -3765,6 +3765,21 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.430 — 2026-10-01 — R251l: the D3D9 verdict — the stalls are backend-independent; the frame cap ships
+
+**ENF's R251-k census (D3D9 engaged — the log's backend line proves it ran):** the ~500 ms draw spikes SURVIVED (dmax to 709 ms), and D3D9 added a constant ~50 ms cost to every pass — even the 2 ms window (200 visible points) drew 50-65 ms, and the HIDDEN chart's pass cost 61-63 ms (D3D11's hidden pass: 8-11 ms). The ring bled the whole run (buf pinned at 262k, drop 100-275 kS/s, 8.4M samples lost over 67 s) because the halved frame rate starved the ticks. **The verdict: back to Auto/D3D11 — its normal 9.4k-point draw is nearly free (6-13 ms); the damage is purely the occasional stall, which is backend-independent** (both D3D9 and D3D11 spike) — an event class (driver/compositor sync), not a load problem.
+
+**R251l (the frame cap):** SciChart's official `MaxFrameRate` on the surface (verified against the repo's own SciChart DLL by a metadata walk: get_/set_ public on the surface base type). Config `performance.render_max_fps` (0/20/30/60, snap-clamped, repairs never reject), dialog combo in the CHART RENDERER group, set by the App into `ChartingBoot.FrameCap` before any chart is constructed, applied at SimpleLineChart construction, logged at startup (`SciChart chart frame cap — 30 FPS.`). 30 FPS — a normal DSO refresh — halves the stall opportunities and the per-second GPU load; unlimited stays the default.
+
+**Also pending from R251-k: Force wait for GPU** (shipped, untried) — the documented lever for drivers that report GPU idle wrongly; the card runs it as A/B #1, the cap as A/B #2.
+
+**Console 2682/0 unchanged. Static 104/104 (the R251l check pins the cap across all six files), struct 285. Build id R251-l.**
+
+**Next session should**
+1. ENF — card **R251-l**: the two A/Bs (force-wait, then cap-30) with census pastes.
+2. A winner closes the epoch; neither → the structural round: the drain off the UI thread (the ring never bleeds again) + SciChart resampling/quality settings.
+
+
 ## Session 3.429 — 2026-10-01 — R251k: the F9 verdict — the chart DRAW itself stalls; the DirectX 9c lever ships
 
 **ENF's R251-j census: the decisive experiment.** Chart visible: fps 11-31, fmax 90-557 ms, **dmax 443-506 ms** — every big frame gap is a big chart draw, on a series of only ~9.4k points/channel (ser = the render law's cap at his plot width) — a draw SciChart does in single-digit milliseconds on a healthy machine. Chart hidden (F9): **fps 48-60, fmax 46-64 ms, dmax 8-11 ms** within one second, the backlog drained (buf → ~5k), 0 overflow drops all run, pull stabilized at arrival. Every app phase stayed innocent throughout (tmax ≤ 6.5, rmax ≤ 4.0, smax ≤ 3.1, ovmax ≤ 11.7 ms; GC ≈ 0). Also notable: a 2.6 s UI freeze at startup (the freeze watchdog caught it — the first surface's engine init), and his profile log confirms 8 logical processors / 31.9 GB RAM — the machine is strong; the stall is the GPU/driver draw path (the HD 530 with 128 MB VRAM runs SciChart on DirectX 11 — "Use Direct3D9 - False").

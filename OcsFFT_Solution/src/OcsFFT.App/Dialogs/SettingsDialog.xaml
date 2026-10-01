@@ -169,6 +169,14 @@
                                 <CheckBox x:Name="ForceGpuWaitCheck" VerticalAlignment="Center" Margin="0,8,0,6"
                                           Content="Force wait for GPU (deterministic frame submission)"
                                           ToolTip="The engine's documented lever for drivers that report GPU idle wrongly — a classic Intel iGPU stutter class. Slower per frame in exchange for determinism; the census's dmax decides whether this machine needs it. Takes effect after restart." />
+                                <TextBlock Text="Chart frame cap:" Margin="0,8,0,2" />
+                                <ComboBox x:Name="FrameCapCombo" MinWidth="160" HorizontalAlignment="Left"
+                                          ToolTip="R251l: caps the chart's redraw rate (SciChart's official MaxFrameRate). The R251-k A/B proved the ~500 ms draw stalls are backend-independent while the normal draw is nearly free — 30 FPS (a normal DSO refresh) halves the stall opportunities and the GPU load. Takes effect after restart; the startup log line 'SciChart chart frame cap —' names the active cap.">
+                                    <ComboBoxItem Content="Unlimited (default)" />
+                                    <ComboBoxItem Content="60 FPS" />
+                                    <ComboBoxItem Content="30 FPS" />
+                                    <ComboBoxItem Content="20 FPS" />
+                                </ComboBox>
                                 <TextBlock TextWrapping="Wrap" FontSize="11.5"
                                            Foreground="{DynamicResource Brush.TextDim}"
                                            Text="The R251-j verdict: with the chart visible the draw itself ran up to 506 ms (dmax) while every app phase stayed small; with the chart hidden the app sat at 55-60 FPS instantly. These switches attack the draw path itself — try DirectX 9c first." />

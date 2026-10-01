@@ -13,7 +13,26 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R251-k (the engine A/B — DirectX 9c vs 11 on the HD 530; ~15 minutes)
+## Current card — R251-l (the frame cap — two more A/Bs; ~15 minutes)
+
+**Your D3D9 census taught us three things:** (1) the ~500 ms spikes SURVIVED (up to 709 ms) — they are **backend-independent**; (2) D3D9 added a constant ~50 ms cost to EVERY draw pass — even the 2 ms window (200 points!) drew 50-65 ms, and even the hidden chart's pass cost ~62 ms, while D3D11's normal draws were 6-13 ms — so **D3D11 stays, set the backend back to Auto-detect**; (3) on D3D11 the normal 9.4k-point draw is nearly FREE — the damage is purely the occasional stall. Conclusion: the stall is an event (driver/compositor sync class), not a load problem — and one lever for exactly that class is still untried, plus a new one ships now:
+
+- **Force wait for GPU** (already in the dialog) — the documented lever for drivers that report GPU idle wrongly.
+- **NEW — Chart frame cap** (Settings → Performance → CHART RENDERER): Unlimited / 60 / **30** / 20 FPS via SciChart's official MaxFrameRate — 30 FPS is a normal DSO refresh and halves the stall opportunities + the per-second GPU load.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull in `D:\Projech_OcsFFT\git3` → close the exe → Rebuild (clean bin/obj) | builds clean |
+| 1 | `tests\run-tests.bat` | `Passed: 2682   Failed: 0` (unchanged — engine round) |
+| 2 | Settings → Performance: DirectX backend = **Auto-detect**, Force wait for GPU = **ticked**, frame cap = Unlimited → restart | the startup log: `engine backend — GPU (DirectX 11).` + `chart frame cap — unlimited.` |
+| 3 | Ctrl+F5, the same state, 30 s → Stop → **Copy performance census → paste** | the force-wait verdict: spikes gone (dmax stays < 100 ms) or unchanged |
+| 4 | Settings: Force wait for GPU = **unticked**, frame cap = **30 FPS** → restart → 30 s → paste | the cap verdict: half the draws — fewer/no spikes, fps ~30 steady, buf draining |
+| 5 | Whichever wins, keep it (the config persists) | the census lines decide |
+
+**Reading it:** force-wait cures it → the driver's idle reporting was the staller. Cap-30 cures it (spikes rare/gone at half rate) → the stalls are per-draw events and the cap is your machine's setting. Neither → the next round takes the last structural road: moving the drain off the UI thread (the ring would never bleed again regardless of render health) + SciChart's resampling/quality settings.
+
+
+## Previous card — R251-k (the engine A/B) — the verdict: D3D9 did NOT cure the spikes and added a constant ~50 ms per-pass cost (even a 200-point window drew 50-65 ms; the hidden chart cost 61-63 ms) — D3D11's normal draws were 6-13 ms → back to Auto; the spikes are backend-independent → R251-l
 
 **Your F9 test ended the investigation: the chart's own DRAW is the stall.** With the chart visible the draw ran up to **506 ms** (dmax — on a series of only ~9.4k points per channel, which SciChart draws in single-digit milliseconds on a healthy machine); hidden, the app instantly sat at **55-60 FPS with 8-11 ms draws** and the backlog drained. Every app phase stayed innocent the whole time. That leaves the GPU/driver path — and your machine's iGPU (HD 530, 128 MB VRAM) is running SciChart on **DirectX 11** (the log said "Use Direct3D9 - False").
 

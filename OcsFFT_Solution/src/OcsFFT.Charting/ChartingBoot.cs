@@ -31,6 +31,18 @@ namespace Enf.OcsFFT.Charting
         /// (null when none).</summary>
         public static string LastEngineError { get; private set; }
 
+        /// <summary>R251l: the chart frame cap (config:
+        /// performance.render_max_fps; 0 = unlimited). Set by the App at
+        /// startup BEFORE any chart is constructed; SimpleLineChart reads
+        /// it once at construction and applies SciChart's official
+        /// MaxFrameRate to its surface (the property lives on the surface
+        /// base — verified against the repo's own SciChart DLL by a
+        /// metadata walk). The R251-k A/B proved the ~500 ms draw stalls
+        /// are backend-independent while the normal 9.4k-point draw is
+        /// nearly free (6-13 ms on D3D11): capping the redraw rate halves
+        /// the stall opportunities and the per-second GPU load.</summary>
+        public static double FrameCap;
+
         /// <summary>
         /// Apply the SciChart runtime licence. Call once at application
         /// startup, before the first SciChartSurface is created.
