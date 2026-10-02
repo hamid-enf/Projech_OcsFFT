@@ -135,6 +135,28 @@ namespace Enf.OcsFFT.Core.Fft
                 throw new ArgumentException("Mask length must be N/2+1 = " + (Half + 1) + ", got " + gain.Length + ".");
             }
             PushUndo();
+            ApplyMaskCore(gain);
+        }
+
+        /// <summary>R264 (the live mask ride): apply a gain array to the
+        /// working spectrum WITHOUT touching the undo history. The ride
+        /// re-applies the mask to every fresh frame on the worker — a
+        /// per-frame PushUndo both churned the undo stack and made the
+        /// Undo button "undo" ONE FRAME's mask (a meaningless action that
+        /// read as the mask misbehaving). The interactive path (ApplyMask)
+        /// keeps its undo entry.</summary>
+        public void ApplyMaskWithoutUndo(double[] gain)
+        {
+            if (gain == null) throw new ArgumentNullException("gain");
+            if (gain.Length != Half + 1)
+            {
+                throw new ArgumentException("Mask length must be N/2+1 = " + (Half + 1) + ", got " + gain.Length + ".");
+            }
+            ApplyMaskCore(gain);
+        }
+
+        private void ApplyMaskCore(double[] gain)
+        {
             for (int k = 0; k <= Half; k++)
             {
                 _re[k] *= gain[k];

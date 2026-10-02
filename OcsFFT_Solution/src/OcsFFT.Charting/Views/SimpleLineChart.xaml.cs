@@ -381,6 +381,18 @@ namespace Enf.OcsFFT.Charting.Views
         /// tracks the anchor so the window logic and the mirror stay
         /// coherent. Gaps where math had no data are simply not drawn (an
         /// honest hole, never a compression).</summary>
+        /// <summary>R264 (the math trace that drew at the run's far end when
+        /// applied MID-run): the line's absolute stream position — the
+        /// sample count appended since the run started. The math channel's
+        /// pending queues are seeded with THIS when the formula is applied
+        /// while rolling, so the trace anchors at the LIVE edge instead of
+        /// the run's origin.</summary>
+        public long StreamPositionOf(int line)
+        {
+            CheckLine(line);
+            return _streamPosition[line];
+        }
+
         public void AppendStreamAnchored(int line, double[] samples,
             double sampleRateHz, long baseIndex)
         {
@@ -1029,6 +1041,31 @@ namespace Enf.OcsFFT.Charting.Views
         public void SetCursors(bool vertical, bool horizontal,
             double timeA, double timeB, double voltageC, double voltageD)
         {
+            // R264 (his «این مارکرهای آبی روی اسپکتروم واقعاً مزخرفن … تکون
+            // هم نمی‌خورن» — ROOT): this used to RemoveCursors() and RECREATE
+            // the annotations on EVERY call. The FFT window calls it on every
+            // live frame, so the annotation under his pointer was destroyed
+            // before a drag could ever take — the cursors were undraggable
+            // while live (and worked the moment he stopped: no renders, no
+            // recreation). When the SHAPE is unchanged the existing lines
+            // are simply MOVED (the watcher glues the labels); recreation
+            // happens only when the shape itself changes.
+            bool haveV = _cursorLineA != null && _cursorLineB != null;
+            bool haveH = _cursorLineC != null && _cursorLineD != null;
+            if (vertical == haveV && horizontal == haveH && (vertical || horizontal))
+            {
+                if (vertical)
+                {
+                    _cursorLineA.X1 = timeA;
+                    _cursorLineB.X1 = timeB;
+                }
+                if (horizontal)
+                {
+                    _cursorLineC.Y1 = voltageC;
+                    _cursorLineD.Y1 = voltageD;
+                }
+                return;
+            }
             RemoveCursors();
             if (vertical)
             {
@@ -1728,7 +1765,12 @@ namespace Enf.OcsFFT.Charting.Views
         {
             CompositionTarget.Rendering -= OnFrameStartForDraw;   // idempotent re-subscribe
             CompositionTarget.Rendering += OnFrameStartForDraw;
-            _overviewTimer.Start();
+            // R264: the timer follows the VISIBILITY — a chart created with
+            // the overview OFF (the FFT's default) must never start it.
+            if (_overviewVisible)
+            {
+                _overviewTimer.Start();
+            }
         }
 
         /// <summary>R252-c (BUG-001/002): Unloaded fires on window close AND

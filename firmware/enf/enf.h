@@ -1,4 +1,4 @@
-/*
+﻿/*
  * enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols).
  *
  * The public face of firmware/enf/. ENF passes HANDLES only (ENF_Port); the
@@ -144,7 +144,12 @@ typedef struct ENF_Port {
      * per channel); engine_sample(ch, n) feeds the SAME sample_fn hook
      * the packer already pulls — no protocol byte changes (HARDWARE_EPOCH:
      * "the ADC lands in P1 behind the same sample_fn port"). */
-    int      (*engine_start)(void *ctx, uint32_t rate_hz);  /* 0 ok, -1 no */
+    /* R264: the resolution rides engine_start — the ENF board's ADCs are
+     * commanded at 8/10/12/14/16 bits (the H7's native set; anything else
+     * is refused with -1 and START answers ERR_PARAM). The engines convert
+     * at the native resolution and the sample hook normalizes the code
+     * into the 16-bit container, so the wire's volts law never changes. */
+    int      (*engine_start)(void *ctx, uint32_t rate_hz, uint8_t resolution);  /* 0 ok, -1 no */
     void     (*engine_stop)(void *ctx);
     uint32_t (*engine_status)(void *ctx, uint32_t read_pos, uint32_t *lost);
     int16_t  (*engine_sample)(uint8_t ch, uint32_t n, uint8_t resolution);

@@ -1,4 +1,4 @@
-/*
+﻿/*
  * stm32h7xx_hal.h — HOST-TEST STUB, not the real HAL.
  *
  * Part of the R243a lesson: enf_stm32_port.c used a Cube-generated global
@@ -131,7 +131,15 @@ typedef struct { ADC_TypeDef *Instance; ADC_InitTypeDef Init; void *DMA_Handle; 
 /* the async kernel divider (the helper v0.2 tree: PLL2 -> 36 MHz) */
 #define ADC_CLOCK_ASYNC_DIV1          0x0u
 #define ADC_CLOCK_SYNC_PCLK_DIV4      0x1u
+/* R264: the H7's native ADC resolution constants — the NAMES per the real
+ * stm32h7xx_hal_adc.h (the port only assigns/compares them; the stub's
+ * values just need to be distinct). The real HAL supplies the real CFGR
+ * RES[2:0] encodings on his side. */
 #define ADC_RESOLUTION_16B            0x0u
+#define ADC_RESOLUTION_14B            0x1u
+#define ADC_RESOLUTION_12B            0x2u
+#define ADC_RESOLUTION_10B            0x3u
+#define ADC_RESOLUTION_8B             0x4u
 #define ADC_SCAN_DISABLE              0x0u
 #define ADC_EOC_SINGLE_CONV           0x1u
 /* distinct STAND-IN encodings — the REAL values come from the project's

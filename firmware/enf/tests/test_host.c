@@ -1,4 +1,4 @@
-/*
+﻿/*
  * test_host.c — the host-side C unit tests for firmware/enf (P0).
  *
  * The twin (tools/mirrors/mirror_hw_proto.py) generated every byte these
@@ -101,8 +101,9 @@ static int16_t eng_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
     return (resolution == 8u) ? (int16_t)(v >> 8) : (int16_t)v;
 }
 
-static int eng_start_fn(void *ctx, uint32_t rate)
+static int eng_start_fn(void *ctx, uint32_t rate, uint8_t resolution)
 {
+    (void)resolution;   /* R264: the mock only counts the ask */
     (void)ctx;
     /* the P1f window: the 16-bit ARR floor (240 MHz/65536 -> 3663 Hz) and
      * the 36 MHz async-kernel ceiling (2.117 MS/s hard, 2.0 M capped) */

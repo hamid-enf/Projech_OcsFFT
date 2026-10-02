@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R263 \u00b7 2026-10-02 \u2014 the reachability round \u2014 the harmonic comb was DEAD CODE since the day it was written (the bars branch's greater-than-zero test swallowed mode 3 first, so he kept seeing rectangles — now the bars own modes 1+2 and the comb finally renders its one-sample needles), the annotation-group law (ClearMarkers used to wipe Chart.Annotations \u2014 the A/B cursor lines died mid-drag, his «مارکرهای آبی جابجا نمی‌شن», and the mask regions the same render had just drawn vanished: each marker family now owns a tracked group and the cursors are never touched), the leakage test's skirt init fixed (the 2764/1 he pasted \u2014 a skirt is BELOW the peak, not above), and the ADC resolution's scope stated honestly in the UI itself: display + metrology only, the board's real register is commanded in the hardware-protocol round";
+        public const string Tag = "R264 \u00b7 2026-10-02 \u2014 the realtime round \u2014 the math trace anchors at the LIVE edge when applied mid-run (it used to draw at the run's origin \u2014 the queues now adopt the channels' absolute position), the blue A/B cursors are draggable while live (SetCursors moves in place instead of destroying the drag target every frame), the live mask's KILLER is fixed (the diff panel read a null frame, threw inside the commit and the refresh died forever \u2014 the unmasked frame rides the worker too, a fresh array per frame, and the ride never touches the undo history), both FFT analyzer charts get Overview checkboxes (OFF by default \u2014 off hides the strip AND stops its 250 ms repaint), and the ADC resolution is the FULL CHAIN at last: the combo (the H7's native 8/10/12/14/16) rides the request, the SET payload's TagResolution (the wire field that always existed), the firmware's engine_start, the REAL ADC resolution register and the code normalize into the 16-bit container \u2014 lower bits are REAL quantization, the volts law never moves (firmware host tests 85/85; reflash the board)";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R263";
+        public const string Id = "R264";
     }
 }

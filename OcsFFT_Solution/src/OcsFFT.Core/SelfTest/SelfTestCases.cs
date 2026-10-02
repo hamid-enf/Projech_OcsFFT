@@ -3523,6 +3523,21 @@ namespace Enf.OcsFFT.Core
                 ed.LastInverseImaginaryResidue.ToString("E2", CultureInfo.InvariantCulture));
             SelfTest.Check(!ed.IsModified, "fresh editor reports unmodified");
 
+            // R264 (the live mask ride): the no-undo variant — the ride
+            // re-applies the mask to every fresh frame on the worker; a
+            // per-frame PushUndo made the Undo button "undo" ONE frame's
+            // mask (a meaningless action that read as the mask misbehaving)
+            // and churned the undo stack. The interactive path keeps its
+            // undo entry; the ride's path never touches it.
+            var edRide = new SpectrumEditor(rd.Re, rd.Im, Nd, FsD);
+            edRide.ApplyMaskWithoutUndo(SpectrumMask.LowPass(Nd / 2 + 1, FsD,
+                1000, 100, MaskShape.Hann));
+            double[] rideRe = edRide.CopySpectrumRe();
+            SelfTest.Check(edRide.IsModified && !edRide.CanUndo
+                && rideRe[0] > 0.99 * rd.Re[0] && rideRe[rideRe.Length - 1] < 0.5 * rd.Re[rideRe.Length - 1],
+                "the no-undo mask: the ride applies the gain (DC passes, Nyquist stops) and the undo history stays CLEAN (the live ride never pollutes it)",
+                "CanUndo=" + edRide.CanUndo.ToString());
+
             ed.ApplyMask(SpectrumMask.Unity(Nd / 2 + 1));
             double[] reU = ed.CopySpectrumRe();
             double[] reO = ed.CopyOriginalSpectrumRe();

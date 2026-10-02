@@ -89,7 +89,6 @@ namespace Enf.OcsFFT.App.Views
         // ride only when the USER MOVES it (the value changes from what it
         // was at Apply).
         private int _liveMaskComboAtApply;
-        private double[] _liveMaskBlock;
         private string _liveMaskSummary;
         private double[] _liveMaskRegionStarts;
         private double[] _liveMaskRegionEnds;
@@ -284,6 +283,7 @@ namespace Enf.OcsFFT.App.Views
             // contract) announces every genuine user zoom/pan; from that
             // moment the renders STOP re-pinning the X axis (the view is the
             // user's). Fit / Full (fs/2) hand the axis back to the auto modes.
+            SpectrumChart.IsOverviewVisible = false;   // R264: off by default (the checkbox owns it)
             SpectrumChart.UserViewChanged += delegate
             {
                 if (!_spectrumSpanManual)
@@ -305,7 +305,13 @@ namespace Enf.OcsFFT.App.Views
             // UserControl is a XAML namescope boundary, so a named chart
             // inside DetachableHost.HostContent cannot compile (the R78
             // build lesson). The host takes the instance as its content.
+            // R264 (his ask: «این captureها تیکاشون رو بذار که هزینه رندر
+            // بی‌خودی از من نگیره … بیشتر هم خاموش باشه»): BOTH analyzer
+            // charts start with their capture-overview strips OFF (the
+            // 250 ms envelope timer never starts); the two checkboxes in
+            // the options panel turn them on.
             WaveformChart = new SimpleLineChart();
+            WaveformChart.IsOverviewVisible = false;
             WaveformHost.HostContent = WaveformChart;
             // R199a: the waveform's chart-epoch wiring - AFTER the creation
             // (titled axes + SI ticks; auto-range until the first user input,
@@ -622,12 +628,14 @@ namespace Enf.OcsFFT.App.Views
                         }
                         return;
                     }
-                    if (_liveMaskBlock == null || _liveMaskBlock.Length != rideN)
-                    {
-                        _liveMaskBlock = new double[rideN];
-                    }
-                    Array.Copy(_liveBlock, _liveBlock.Length - rideN, _liveMaskBlock, 0, rideN);
-                    samples = _liveMaskBlock;   // the newest maskN samples
+                    // R264: a FRESH array per frame. The reused buffer was
+                    // aliased into the async worker (and _rawBlock for the
+                    // display) while the next tick overwrote it — torn
+                    // spectra and a tearing cyan waveform. One allocation
+                    // per frame, exactly like SelectBlock's own path.
+                    var ride = new double[rideN];
+                    Array.Copy(_liveBlock, _liveBlock.Length - rideN, ride, 0, rideN);
+                    samples = ride;   // the newest maskN samples
                     _liveMaskWaitAnnounced = false;
                 }
                 else
@@ -719,11 +727,24 @@ namespace Enf.OcsFFT.App.Views
                 // (line 1 = the before, line 0 = the after, live).
                 bool liveMaskApplied = false;
                 double[] maskedFrame = null;
+                double[] maskedOriginalFrame = null;
                 if (liveMask != null && liveMask.Length == result.Re.Length)
                 {
-                    editor.ApplyMask(liveMask);
+                    // R264: WithoutUndo — the ride re-applies every frame; a
+                    // per-frame PushUndo made the Undo button "undo" one
+                    // frame's mask (meaningless) and churned the stack.
+                    editor.ApplyMaskWithoutUndo(liveMask);
                     liveMaskApplied = true;
                     maskedFrame = editor.ToWaveform();   // the filtered signal (the IFFT rides the worker too)
+                    // R264 (the ride's KILLER — found at last): the diff
+                    // panel reads _originalFrame, which the ride left NULL
+                    // (lazy) — _editor.Diff(null, ..) THREW on the UI thread
+                    // inside the commit, everything AFTER it died
+                    // (_analyzing never reset) and the live refresh stopped
+                    // FOREVER: exactly the «یک لحظه میاد و بعدش می‌ره،
+                    // اتفاقی نمی‌افته». The unmasked frame rides the worker
+                    // too (an IFFT on the UI thread is the R258 freeze class).
+                    maskedOriginalFrame = editor.OriginalWaveform();
                 }
                 else if (liveMask != null)
                 {
@@ -770,6 +791,7 @@ namespace Enf.OcsFFT.App.Views
                         _maskRegionEnds = _liveMaskRegionEnds;
                         _maskRegionLabels = _liveMaskRegionLabels;
                         _editedFrame = maskedFrame;   // the filtered waveform (the lazy arrays skip the copy)
+                        _originalFrame = maskedOriginalFrame;   // R264: the diff panel's before (never null now)
                         if (_liveMaskWaitAnnounced)
                         {
                             hint = "The live mask reconnected — riding every frame again.";
@@ -1414,6 +1436,21 @@ namespace Enf.OcsFFT.App.Views
                     : (mode == 2
                         ? "Display: BARS + PEAK HOLD — the amber bars are the per-bar maximum since the mode started (switch modes or spans to re-seed)."
                         : "Display: HARMONIC COMB — one thin spike per measured harmonic (H1, H2, H3, ...), a pointing finger at each harmonic's own frequency, the calibrated amplitude in dB (the measurement panel's HARMONICS section carries the exact numbers). No trace, no leakage skirt — the distortion analyser's view."));
+        }
+
+        /// <summary>R264 (his ask): the two analyzer charts' capture-overview
+        /// strips — on only when HE wants them (both start OFF; the strips'
+        /// 250 ms envelope timers never run while off).</summary>
+        private void OnSpectrumOverviewToggled(object sender, RoutedEventArgs e)
+        {
+            if (SpectrumChart == null || SpectrumOverviewCheck == null) return;   // during InitializeComponent
+            SpectrumChart.IsOverviewVisible = SpectrumOverviewCheck.IsChecked == true;
+        }
+
+        private void OnWaveformOverviewToggled(object sender, RoutedEventArgs e)
+        {
+            if (WaveformChart == null || WaveformOverviewCheck == null) return;   // during InitializeComponent
+            WaveformChart.IsOverviewVisible = WaveformOverviewCheck.IsChecked == true;
         }
 
         private void OnSpanSet(object sender, RoutedEventArgs e)

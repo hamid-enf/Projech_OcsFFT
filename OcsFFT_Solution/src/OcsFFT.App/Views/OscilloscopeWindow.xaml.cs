@@ -1427,13 +1427,19 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>R262: the ADC resolution combo (6..16 bit, his board's
-        /// range) — announced to the analyzers through the run header.</summary>
+        /// <summary>R264 (the FULL chain, his ask: «نمی‌خوام فقط شبیه‌سازی
+        /// باشه»): the ADC resolution combo — the H7's NATIVE set
+        /// 8/10/12/14/16 (his first recollection said 6..16, but the H7 has
+        /// no 6-bit register mode; the honest list is the native five).
+        /// The value rides the request -> the SET_ACQ_CONFIG payload's
+        /// TagResolution -> the board's engine_start -> the REAL ADC
+        /// resolution register (the firmware in this repo, 85/85 host
+        /// tests). Default 16 = the engine's truth.</summary>
         private int AdcResolutionBits()
         {
-            int[] bits = { 6, 8, 10, 12, 14, 16 };
-            int index = AdcResolutionCombo == null ? 3 : AdcResolutionCombo.SelectedIndex;
-            return (index >= 0 && index < bits.Length) ? bits[index] : 12;
+            int[] bits = { 8, 10, 12, 14, 16 };
+            int index = AdcResolutionCombo == null ? 4 : AdcResolutionCombo.SelectedIndex;
+            return (index >= 0 && index < bits.Length) ? bits[index] : 16;
         }
 
         private void OnAdcResolutionChanged(object sender, SelectionChangedEventArgs e)
@@ -1445,7 +1451,7 @@ namespace Enf.OcsFFT.App.Views
             DisplayHint.Text = "ADC resolution " + bits.ToString(CultureInfo.InvariantCulture)
                 + " bit — full-scale SQNR " + sqnr.ToString("F1", CultureInfo.InvariantCulture)
                 + " dB (6.02N+1.76). The FFT panel's ADC line and the THD+N preset's ENOB follow it; the frequency math itself is resolution-independent (stated, not faked)."
-                + " Display + metrology only for now — the board's real ADC register is commanded in the hardware-protocol round (the SET payload gains a resolution field, like the rate).";
+                + " The FULL chain: the next run's SET_ACQ_CONFIG carries it (TagResolution) and the board's ADCs run it on the real register — reflash the board with this repo's firmware (the engine now honors it; 85/85 host tests).";
         }
 
         /// <summary>R262 (the FPS ask): the capture-overview strip's toggle —
@@ -3041,9 +3047,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 MathFormulaBox.Text = CfgString(config, "math.formula", "CH1 + CH2");
                 // R262: the ADC resolution + the overview toggle come back with the session
-                int[] resBits = { 6, 8, 10, 12, 14, 16 };
-                int resIndex = Array.IndexOf(resBits, (int)CfgDouble(config, "adc.resolution", 12));
-                AdcResolutionCombo.SelectedIndex = resIndex >= 0 ? resIndex : 3;
+                int[] resBits = { 8, 10, 12, 14, 16 };   // R264: the H7's native set
+                int resIndex = Array.IndexOf(resBits, (int)CfgDouble(config, "adc.resolution", 16));
+                AdcResolutionCombo.SelectedIndex = resIndex >= 0 ? resIndex : 4;
                 if (config.ContainsKey("chart.overview"))
                 {
                     OverviewCheck.IsChecked = CfgBool(config, "chart.overview", true);
@@ -3364,7 +3370,11 @@ namespace Enf.OcsFFT.App.Views
                         }
                         if (error == null)
                         {
-                            var request = new AcquisitionRequest { SampleRateHz = fs };
+                            var request = new AcquisitionRequest
+                            {
+                                SampleRateHz = fs,
+                                ResolutionBits = AdcResolutionBits()   // R264: the full chain — the SET's TagResolution -> the real ADC register
+                            };
                             foreach (DeviceChannel boardChannel in boardChannels)
                             {
                                 request.Channels.Add(
@@ -6284,7 +6294,26 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _mathFormula = formula;
+            // R264 (his rolling verdict: «این مچسماتیک زمانی که همون لحظه
+            // اعمالش می‌کنم نمیاد، ولی زمانی که استاپ وران می‌کنم خوب می‌شه»
+            // — ROOT): the pending queues were born at index 0 whenever the
+            // formula was applied MID-run, while the channels' streams were
+            // already millions of samples deep — the trace anchored at the
+            // RUN'S ORIGIN (the far end of the axis, a giant slope) instead
+            // of the live edge. The queues now adopt the channels' CURRENT
+            // absolute stream position, so the first evaluation anchors
+            // exactly where the channels are. Only for a queue born idle —
+            // a running formula's queues already carry the true clock (the
+            // formula-change law keeps them alive on purpose).
+            bool mathQueuesWereIdle = _mathTickBuf == null;
             MathTickEnsure();   // R255-a: the tick buffers exist before the first live tick
+            if (mathQueuesWereIdle && _running && !_triggerMode && DisplayMode == 0 && ScopeChart != null)
+            {
+                for (int ch = 0; ch < _sources.Length && ch < _mathFedTotal.Length; ch++)
+                {
+                    _mathFedTotal[ch] = ScopeChart.StreamPositionOf(ch);   // born at the LIVE edge
+                }
+            }
             _mathFailStreak = 0;   // R255-a: a fresh apply starts with a clean failure slate
             // R254-a (ENF's board round: switching the math preset CH1->CH2
             // mid-run left line 5 carrying the OLD formula's history while

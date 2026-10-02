@@ -457,10 +457,23 @@ namespace Enf.OcsFFT.Transport
                     "The ENF board acquires CH1, CH2 and CH3 — request at least one of them.");
             }
 
+            // R264 (the full ADC chain): the request's resolution rides the
+            // SET payload's TagResolution (the wire field always existed;
+            // the engine now commands the real ADC register with it). The
+            // H7's native set only — an honest refusal beats a silent
+            // nearest-rung lie. 0 = the board default (16).
+            int bits = request.ResolutionBits;
+            if (bits == 0) bits = 16;
+            if (bits != 8 && bits != 10 && bits != 12 && bits != 14 && bits != 16)
+            {
+                throw new ArgumentException(
+                    "The ENF board's ADCs run the H7's native 8/10/12/14/16 bits — requested "
+                    + bits.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".");
+            }
             var config = new EnfAcqConfig
             {
                 ChannelsMask = mask,
-                ResolutionBits = 16,
+                ResolutionBits = bits,
                 RateHz = (uint)Math.Round(request.SampleRateHz),
                 Mode = 0,
                 Transfer = 0,

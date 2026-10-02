@@ -162,6 +162,15 @@ namespace Enf.OcsFFT.Core.Devices
     {
         public List<ChannelRequest> Channels = new List<ChannelRequest>();
         public double SampleRateHz;
+        /// <summary>R264 (ENF's ask: «این ADC که چند بیت باشه رو کامل
+        /// پیاده‌سازی بکن … از محاسبات نرم‌افزاری تا محاسبات سخت‌افزاری»):
+        /// the ADC resolution in BITS. 0 = the device's own default (the
+        /// ENF board's 16). The ENF board accepts the H7's native set
+        /// 8/10/12/14/16 — the SET_ACQ_CONFIG payload's TagResolution (the
+        /// wire field existed from day one; the engine now honors it on the
+        /// real register). The backends validate; the frequency math itself
+        /// is resolution-independent (stated, never faked).</summary>
+        public int ResolutionBits;
         /// <summary>null = free run.</summary>
         public TriggerRequest Trigger;
 

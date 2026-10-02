@@ -8114,7 +8114,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R263"],   # R263: the round id advances with the round
+        ["R264"],   # R264: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8875,7 +8875,7 @@ def check_r260_window_feed_clock():
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
         ["private double[] _liveMaskGain;",
          "double[] liveMask = _liveRunning ? _liveMaskGain : null;",
-         "editor.ApplyMask(liveMask);",
+         "editor.ApplyMaskWithoutUndo(liveMask);",   # R264: the ride never touches the undo history
          "bool liveMaskWasWanted",
          "_editor.IsModified && _liveMaskGain == null",
          "Live · mask ON",
@@ -9050,7 +9050,7 @@ def check_r262_scope_fft_stft():
          "private int _liveMaskComboAtApply;",
          "_liveMaskComboAtApply = SelectedBlock();",
          "if (_liveBlock.Length < rideN)",
-         "Array.Copy(_liveBlock, _liveBlock.Length - rideN, _liveMaskBlock, 0, rideN);",
+         "Array.Copy(_liveBlock, _liveBlock.Length - rideN, ride, 0, rideN);",   # R264: a FRESH array per frame (the reused buffer tore under the async worker)
          "ys[base0 + j] = (j == half) ? levels[s] : yMin;",
          "ScopeTapHub.Current.ResolutionBits",
          "((r.SinadDb - 1.76) / 6.02)"],
@@ -9175,11 +9175,137 @@ def check_r263_reachability_groups():
 
     scopex = read_text(scope_xaml).decode("utf-8-sig", errors="replace")
     pins("OscilloscopeWindow.xaml", scopex,
-        ["HONEST SCOPE (R263)"],
-        "the ADC combo's honest tooltip (display + metrology only, until the protocol round)")
+        ["THE FULL CHAIN (R264)"],
+        "the ADC combo's tooltip (R264: the full chain — the SET's TagResolution -> the real ADC register)")
     return problems
 
 
+def check_r264_realtime_round():
+    """R264 (his bench verdict + the full-implementation orders):
+    (1) THE MATH MID-RUN ANCHOR — «این مچسماتیک زمانی که همون لحظه
+        اعمالش می‌کنم نمیاد، ولی زمانی که استاپ وران می‌کنم خوب می‌شه»:
+        the pending queues were born at index 0 whenever the formula was
+        applied mid-run while the channels were millions of samples deep —
+        the trace anchored at the run's ORIGIN. The queues now adopt the
+        channels' CURRENT stream position (ScopeChart.StreamPositionOf).
+    (2) THE IDEMPOTENT CURSORS — «این مارکرهای آبی ... تکون هم نمی‌خورن»:
+        SetCursors used to RemoveCursors + RECREATE on every call, and the
+        FFT calls it per live frame — the drag target was destroyed under
+        his pointer. Same shape = MOVE in place.
+    (3) THE RIDE'S KILLER — the mask that "came for a moment then
+        stopped": the diff panel read _originalFrame which the ride left
+        NULL; _editor.Diff(null, ..) THREW inside the commit, _analyzing
+        never reset and the live refresh died FOREVER. The unmasked frame
+        now rides the worker too (+ the FRESH per-frame array — the reused
+        buffer tore under the async worker; + ApplyMaskWithoutUndo — the
+        ride never touches the undo history).
+    (4) THE FFT OVERVIEW CHECKBOXES — both analyzer charts' strips OFF by
+        default (his ask), the checkboxes own them, and a default-off
+        chart never starts the 250 ms timer (the Loaded guard).
+    (5) THE FULL ADC CHAIN — his order: «کامل پیاده‌سازیش بکن. نمی‌خوام فقط
+        شبیه‌سازی باشه. از محاسبات نرم‌افزاری تا محاسبات سخت‌افزاری»:
+        AcquisitionRequest.ResolutionBits -> EnfDevice validates the H7's
+        native 8/10/12/14/16 -> the SET payload's TagResolution -> the
+        firmware's engine_start(rate, resolution) -> the REAL ADC
+        resolution register + the right-aligned code normalized into the
+        16-bit container (the volts law never moves; lower bits = REAL
+        quantization). Firmware host tests 85/85 (gcc-verified in-repo)."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    transport = os.path.join(SOLUTION, "src", "OcsFFT.Transport")
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting")
+    fw = os.path.join(ROOT, "firmware", "enf")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    # (1) the math anchor
+    scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["bool mathQueuesWereIdle = _mathTickBuf == null;",
+         "_mathFedTotal[ch] = ScopeChart.StreamPositionOf(ch);"],
+        "the math mid-run anchor (the queues adopt the channels' live position)")
+    chart_code = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("SimpleLineChart.xaml.cs", chart_code,
+        ["public long StreamPositionOf(int line)",
+         "bool haveV = _cursorLineA != null && _cursorLineB != null;",
+         "if (vertical == haveV && horizontal == haveH && (vertical || horizontal))",
+         "if (_overviewVisible)"],
+        "the stream-position reader + the idempotent cursors + the Loaded timer guard")
+
+    # (2) the ride's fixes
+    fft_code = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["editor.ApplyMaskWithoutUndo(liveMask);",
+         "maskedOriginalFrame = editor.OriginalWaveform();",
+         "_originalFrame = maskedOriginalFrame;",
+         "var ride = new double[rideN];",
+         "WaveformChart.IsOverviewVisible = false;",
+         "SpectrumChart.IsOverviewVisible = false;",
+         "private void OnSpectrumOverviewToggled(object sender, RoutedEventArgs e)",
+         "private void OnWaveformOverviewToggled(object sender, RoutedEventArgs e)"],
+        "the ride's killer fix + the fresh array + the overview defaults/handlers")
+    if "_liveMaskBlock" in fft_code:
+        problems.append("FftAnalyzerWindow still carries _liveMaskBlock (the reused buffer that tore under the async worker)")
+
+    fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fft_xaml,
+        ['x:Name="SpectrumOverviewCheck"', 'x:Name="WaveformOverviewCheck"'],
+        "the two overview checkboxes (off by default)")
+
+    # (3) the editor + the tests
+    editor = read_text(os.path.join(core, "Fft", "SpectrumEditor.cs")).decode("utf-8-sig", errors="replace")
+    pins("SpectrumEditor.cs", editor,
+        ["public void ApplyMaskWithoutUndo(double[] gain)",
+         "private void ApplyMaskCore(double[] gain)"],
+        "the no-undo mask (the ride never pollutes the undo history)")
+    tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
+    if "the no-undo mask: the ride applies the gain" not in tests:
+        problems.append("SelfTestCases lost the no-undo mask law test")
+
+    # (4) the ADC chain — request, device, combo
+    model = read_text(os.path.join(core, "Devices", "DeviceModel.cs")).decode("utf-8-sig", errors="replace")
+    pins("DeviceModel.cs", model,
+        ["public int ResolutionBits;"],
+        "the request's resolution field")
+    device = read_text(os.path.join(transport, "EnfDevice.cs")).decode("utf-8-sig", errors="replace")
+    pins("EnfDevice.cs", device,
+        ["ResolutionBits = bits,",
+         "The ENF board's ADCs run the H7's native 8/10/12/14/16 bits"],
+        "the device validates the native set and threads it into the SET")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["ResolutionBits = AdcResolutionBits()",
+         "int[] bits = { 8, 10, 12, 14, 16 };"],
+        "the request carries the combo's value; the combo is the native set")
+
+    # (5) the firmware chain
+    port = read_text(os.path.join(fw, "enf_stm32_port.c")).decode("utf-8-sig", errors="replace")
+    pins("enf_stm32_port.c", port,
+        ["static int port_resolution_ok(uint8_t bits)",
+         "e->hadc.Init.Resolution = port_adc_resolution(resolution);",
+         "static int engine_arm(int i, uint32_t arr, uint8_t resolution)",
+         "raw = (uint16_t)(raw << (16u - resolution));"],
+        "the native register + the right-aligned code normalize")
+    enfh = read_text(os.path.join(fw, "enf.h")).decode("utf-8-sig", errors="replace")
+    pins("enf.h", enfh,
+        ["uint8_t resolution);  /* 0 ok, -1 no */"],
+        "the engine_start signature carries the resolution")
+    ctl = read_text(os.path.join(fw, "enf_ctl.c")).decode("utf-8-sig", errors="replace")
+    pins("enf_ctl.c", ctl,
+        ["dev->cfg.resolution) != 0)"],
+        "START passes the configured resolution to the engines")
+    proto_test = read_text(os.path.join(transport, "EnfProtocolSelfTest.cs")).decode("utf-8-sig", errors="replace")
+    if "the SET payload carries TagResolution = 12" not in proto_test:
+        problems.append("EnfProtocolSelfTest lost the 12-bit round-trip")
+    return problems
+
+
+CHECKS.extend([
+    ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
+])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),
 ])

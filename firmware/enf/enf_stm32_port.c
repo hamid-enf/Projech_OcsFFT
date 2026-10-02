@@ -1,4 +1,4 @@
-/*
+﻿/*
  * enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter.
  *
  * THE ONLY FILE that includes HAL/lwIP headers (static check #95). The
@@ -415,8 +415,33 @@ static void adc_invalidate_span(volatile const uint16_t *ring,
  * HAL shapes are the ones the single-engine P1 build proved; only the
  * instance rows differ. Returns 0 ok, -1 refused (the caller disarms
  * what it already armed — a partial front end never runs). */
-static int engine_arm(int i, uint32_t arr)
+/* R264: the requested bits -> the H7's native ADC_RESOLUTION_* constant.
+ * The SET layer already confines asks to 8/10/12/14/16 (the echo law);
+ * anything else reaching this far still arms NOTHING (honest -1). NOTE:
+ * ADC_RESOLUTION_16B is 0x0 — the VALIDITY test is port_resolution_ok,
+ * never the constant's value. */
+static int port_resolution_ok(uint8_t bits)
 {
+    return bits == 8u || bits == 10u || bits == 12u
+        || bits == 14u || bits == 16u;
+}
+
+static uint32_t port_adc_resolution(uint8_t bits)
+{
+    switch (bits) {
+    case 8u:  return ADC_RESOLUTION_8B;
+    case 10u: return ADC_RESOLUTION_10B;
+    case 12u: return ADC_RESOLUTION_12B;
+    case 14u: return ADC_RESOLUTION_14B;
+    default:  return ADC_RESOLUTION_16B;   /* 16 (the only other ok value) */
+    }
+}
+
+static int engine_arm(int i, uint32_t arr, uint8_t resolution)
+{
+    if (!port_resolution_ok(resolution)) {
+        return -1;                     /* a non-native ask arms nothing */
+    }
     GPIO_InitTypeDef gpio;
     ADC_ChannelConfTypeDef ch;
     TIM_MasterConfigTypeDef mc;
@@ -457,15 +482,19 @@ static int engine_arm(int i, uint32_t arr)
         return -1;
     }
 
-    /* the ADC: 16-bit, one channel, ITS timer's TRGO pacing, DMA
-     * circular, overrun-tolerant (a stalled reader must not wedge the
-     * converter). The kernel divider picks the helper's 36 MHz async
-     * source (ADC_CLOCK_ASYNC_DIV1 — the source mux itself is Cube's,
-     * already in his clock tree). */
+    /* the ADC: one channel, ITS timer's TRGO pacing, DMA circular,
+     * overrun-tolerant (a stalled reader must not wedge the converter).
+     * The kernel divider picks the helper's 36 MHz async source
+     * (ADC_CLOCK_ASYNC_DIV1 — the source mux itself is Cube's, already in
+     * his clock tree). R264: the RESOLUTION is the caller's (the SET
+     * payload's TagResolution, the H7's native 8/10/12/14/16) — the code
+     * lands right-aligned in the DMA halfword and the sample hook shifts
+     * it into the 16-bit container, so lower resolutions are REAL
+     * quantization, not a label. */
     memset(&e->hadc, 0, sizeof(e->hadc));
     e->hadc.Instance = enf_hw[i].adc;
     e->hadc.Init.ClockPrescaler = ADC_CLOCK_ASYNC_DIV1;
-    e->hadc.Init.Resolution = ADC_RESOLUTION_16B;
+    e->hadc.Init.Resolution = port_adc_resolution(resolution);
     e->hadc.Init.ScanConvMode = ADC_SCAN_DISABLE;
     e->hadc.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
     e->hadc.Init.LowPowerAutoWait = DISABLE;
@@ -550,7 +579,7 @@ static void engine_disarm(int i)
     (void)HAL_ADC_Stop_DMA(&e->hadc);
 }
 
-static int port_engine_start(void *ctx, uint32_t rate)
+static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution)
 {
     uint32_t arr;
     int i;
@@ -561,11 +590,15 @@ static int port_engine_start(void *ctx, uint32_t rate)
     if (rate < ENF_ADC_RATE_MIN || rate > ENF_ADC_RATE_MAX) {
         return -1;
     }
+    /* R264: the resolution window is silicon too — the H7's native set */
+    if (!port_resolution_ok(resolution)) {
+        return -1;
+    }
     arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
     /* arm in index order — the arming lag this leaves between the rings
      * is the LAG the twin models; W = min(W_i) absorbs it honestly */
     for (i = 0; i < 3; i++) {
-        if (engine_arm(i, arr) != 0) {
+        if (engine_arm(i, arr, resolution) != 0) {
             while (--i >= 0) {
                 engine_disarm(i);           /* a partial front end never runs */
             }
@@ -643,6 +676,14 @@ static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
         return 0;                           /* unreachable: the mask law */
     }
     raw = enf_hw[ch].ring[n & (ENF_ADC_RING - 1u)];
+    /* R264: the native code is RIGHT-ALIGNED in the halfword (an 8-bit
+     * conversion reads 0..255). Shift it into the 16-bit scale FIRST, so
+     * the offset-binary -> signed law and the PC's volts law (0 V =
+     * -32768, VREF = +32767) hold at EVERY resolution — the quantization
+     * step is the resolution's own, the volts mapping never moves. */
+    if (resolution >= 8u && resolution < 16u) {
+        raw = (uint16_t)(raw << (16u - resolution));
+    }
     v = (int16_t)((uint16_t)raw ^ 0x8000u);  /* offset binary -> signed */
     return (resolution == 8u) ? (int16_t)(v >> 8) : v;
 }

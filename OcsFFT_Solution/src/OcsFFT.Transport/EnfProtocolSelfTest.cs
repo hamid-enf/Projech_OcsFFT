@@ -188,6 +188,38 @@ namespace Enf.OcsFFT.Transport
             SelfTest.Check(!EnfAcqConfig.TryVerifyConfigEcho(echoBody, out echoed, out echoErr),
                 "CONFIG: a corrupted echo fails the checksum (the stale-answer trap)");
 
+            // ---- 8b. R264 (the FULL ADC chain): a non-16 resolution rides
+            // the SET payload AND the echo — the wire field always existed;
+            // the engine now commands the real register with it.
+            var cfg12 = new EnfAcqConfig
+            {
+                ChannelsMask = 0x01,
+                ResolutionBits = 12,
+                RateHz = 1000000u,
+                Mode = 0,
+                Transfer = 0,
+                K = 1
+            };
+            byte[] payload12 = cfg12.BuildSetPayload();
+            List<KeyValuePair<byte, byte[]>> tlvs12;
+            byte[] res12;
+            bool okTlv12 = EnfProtocol.TryParseTlvs(payload12, 0, payload12.Length, out tlvs12)
+                && EnfProtocol.TryFindTlv(tlvs12, EnfProtocol.TagResolution, out res12)
+                && res12.Length >= 1 && res12[0] == 12;
+            SelfTest.Check(okTlv12, "CONFIG: the SET payload carries TagResolution = 12 (the native rung)");
+            byte[] echo12 = new byte[2 + payload12.Length];
+            ushort ck12 = EnfProtocol.Crc16(payload12, 0, payload12.Length);
+            echo12[0] = (byte)(ck12 & 0xFF);
+            echo12[1] = (byte)(ck12 >> 8);
+            Buffer.BlockCopy(payload12, 0, echo12, 2, payload12.Length);
+            EnfAcqConfig echoed12;
+            string echoErr12;
+            bool okEcho12 = EnfAcqConfig.TryVerifyConfigEcho(echo12, out echoed12, out echoErr12)
+                && echoed12.ResolutionBits == 12 && echoed12.RateHz == 1000000u;
+            SelfTest.Check(okEcho12,
+                "CONFIG: the 12-bit echo verifies (checksum + values — the board answers the rung it was asked)",
+                okEcho12 ? null : echoErr12);
+
             // ---- 9. the volts rail law ---------------------------------------
             // Mid-scale is NOT exactly VREF/2: 65536 codes over a /65535
             // scale put code 0 half an LSB ABOVE half — 3.3*32768/65535 =

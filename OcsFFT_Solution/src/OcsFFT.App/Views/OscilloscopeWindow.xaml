@@ -142,9 +142,8 @@
                              — stated honestly, never faked. -->
                         <TextBlock Text="ADC:" VerticalAlignment="Center" Margin="10,0,6,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="AdcResolutionCombo" MinWidth="72" SelectedIndex="3" SelectionChanged="OnAdcResolutionChanged"
-                                  ToolTip="The ADC's sampling resolution (his board: 6..16 bit). HONEST SCOPE (R263): this is DISPLAY + METROLOGY for now — the analyzer windows' ADC line (full-scale SQNR = 6.02N+1.76 dB) and the THD+N preset's ENOB follow it. It does NOT yet command the board: the device-protocol round will carry a resolution field in the SET payload (the same way it carries the rate), and the firmware applies it to the real ADC register.">
-                            <ComboBoxItem Content="6 bit" />
+                        <ComboBox x:Name="AdcResolutionCombo" MinWidth="72" SelectedIndex="4" SelectionChanged="OnAdcResolutionChanged"
+                                  ToolTip="The ADC's sampling resolution — the H7's native 8/10/12/14/16 bits (no 6-bit register mode exists on this silicon). THE FULL CHAIN (R264): the next run's SET_ACQ_CONFIG carries it (TagResolution — the wire field always existed), the board's engine commands the REAL ADC resolution register, and the sample hook normalizes the code so the volts law never moves; lower bits = REAL quantization (a coarser noise floor, an honest ENOB). The FFT panel's ADC line (SQNR = 6.02N+1.76) and the THD+N preset's ENOB follow it. Reflash the board with this repo's firmware — the engine now honors the field.">
                             <ComboBoxItem Content="8 bit" />
                             <ComboBoxItem Content="10 bit" />
                             <ComboBoxItem Content="12 bit" />

@@ -1,4 +1,4 @@
-/*
+﻿/*
  * test_port_stub.c — the HOST smoke tests for the STM32 adapter
  * (enf_stm32_port.c) against the fake HAL/lwIP in this directory.
  *
@@ -396,11 +396,11 @@ int main(void)
     {
         uint32_t lost = 99u;
         check("engine: the rate window — 3 kHz is below the 16-bit ARR floor",
-              port->engine_start(NULL, 3000u) == -1);
+              port->engine_start(NULL, 3000u, 16u) == -1);
         check("engine: 2.5 MS/s is above the 36 MHz kernel ceiling",
-              port->engine_start(NULL, 2500000u) == -1);
+              port->engine_start(NULL, 2500000u, 16u) == -1);
         check("engine: 200 kHz arms ALL THREE engines",
-              port->engine_start(NULL, 200000u) == 0);
+              port->engine_start(NULL, 200000u, 16u) == 0);
         check("engine: one ARR per pacing timer (240 MHz/rate = 1199, PSC 0)",
               stub_tim6.ARR == 1199u && stub_tim8.ARR == 1199u &&
               stub_tim3.ARR == 1199u &&
@@ -481,6 +481,25 @@ int main(void)
               port->engine_status(NULL, 0u, &lost) == 16474u && lost == 0u);
         check("engine: stop halted all three timers + all three ADCs",
               stub_tim_stop_calls >= 3 && stub_adc_stopdma_calls == 3);
+
+        /* R264 (his ask: the ADC resolution must be REAL): the resolution
+         * window is silicon — the H7's native 8/10/12/14/16. A 6-bit ask
+         * (his first recollection) arms NOTHING; a native rung arms all
+         * three engines and lands its own ADC resolution register, and
+         * the sample hook normalizes the right-aligned native code into
+         * the 16-bit container (mid-scale -> 0 at EVERY resolution; the
+         * volts law never moves). */
+        check("engine: a NON-native resolution (6 bit) arms nothing",
+              port->engine_start(NULL, 200000u, 6u) == -1);
+        check("engine: 12 bit arms all three engines",
+              port->engine_start(NULL, 200000u, 12u) == 0);
+        check("engine: the ADC resolution register follows the ask (12B)",
+              stub_adc_init_by[0].Resolution == ADC_RESOLUTION_12B);
+        stub_adc_ring[0][2] = 0x0800u;    /* the 12-bit mid-scale code */
+        stub_adc_ring[0][3] = 0x0FFFu;    /* the 12-bit full-scale code */
+        check("engine: a 12-bit code normalizes into the 16-bit container",
+              port->engine_sample(0, 2u, 12) == 0 &&
+              port->engine_sample(0, 3u, 12) == 32752);
     }
 
     /* == 8. the DAC test tones (P1b R247 / P1e auto-start) ================= */

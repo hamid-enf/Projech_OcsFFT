@@ -111,6 +111,17 @@
                         <ComboBoxItem Content="Bars + peak hold" />
                         <ComboBoxItem Content="Harmonic comb" />
                     </ComboBox>
+                    <!-- R264 (his ask: «این captureها تیکاشون رو بذار که هزینه
+                         رندر بی‌خودی از من نگیره … بیشتر هم خاموش باشه»): the
+                         two analyzer charts' capture-overview strips. Both OFF
+                         by default — off hides the strip AND stops its 250 ms
+                         envelope repaint (the scope's Overview law). -->
+                    <CheckBox x:Name="SpectrumOverviewCheck" Content="Overview — spectrum" IsChecked="False"
+                              Margin="0,6,0,0" Checked="OnSpectrumOverviewToggled" Unchecked="OnSpectrumOverviewToggled"
+                              ToolTip="The spectrum chart's capture-overview mini strip. OFF by default — off hides it and stops its 250 ms repaint (zero render cost)." />
+                    <CheckBox x:Name="WaveformOverviewCheck" Content="Overview — waveform" IsChecked="False"
+                              Margin="0,4,0,0" Checked="OnWaveformOverviewToggled" Unchecked="OnWaveformOverviewToggled"
+                              ToolTip="The waveform chart's capture-overview mini strip. OFF by default — off hides it and stops its 250 ms repaint (zero render cost)." />
                 </StackPanel>
                 <!-- R259 (ENF's verdict: «از کجا تا کجاش محدود باشه»): the
                      MANUAL span — type the band's edges and Set. The axis is

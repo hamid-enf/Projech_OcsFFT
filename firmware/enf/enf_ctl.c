@@ -1,4 +1,4 @@
-/*
+﻿/*
  * enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and
  * the dispatcher (response cache, execution, statuses, the config-first
  * and order gates). The serial plane is RECEIVE-ONLY on the device: every
@@ -266,8 +266,10 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                 return ENF_ST_PARAM;
             }
             if (dev->port->engine_start(dev->port->ctx,
-                                        dev->cfg.rate) != 0) {
-                return ENF_ST_PARAM;
+                                        dev->cfg.rate,
+                                        dev->cfg.resolution) != 0) {
+                return ENF_ST_PARAM;   /* R264: the resolution is real silicon
+                                        * too — a non-native ask arms nothing */
             }
         }
         dev->streaming = 1;
