@@ -96,6 +96,21 @@
                             Click="OnSpanFull"
                             ToolTip="The whole band 0 .. fs/2 (the honest full span)." />
                 </StackPanel>
+                <!-- R259a (ENF's ask: «نمایش قله‌ای یا میلیه‌ای»): the standard
+                     display modes — the line trace, the RTA BAR graph (each
+                     bar = its bucket's loudest bin), or the bars with a
+                     per-bar PEAK HOLD (the classic meter with the caps). -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="Display:" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="DisplayModeCombo" MinWidth="150" Margin="6,0,0,0" SelectedIndex="0"
+                              SelectionChanged="OnDisplayModeChanged"
+                              ToolTip="The spectrum's display mode: Trace = the line; Bars = the span as 48 bar-graph bars (each bar reads its bucket's LOUDEST bin — the peak detector); Bars + peak = the bars with the per-bar maximum since the mode started.">
+                        <ComboBoxItem Content="Trace (line)" />
+                        <ComboBoxItem Content="Bars" />
+                        <ComboBoxItem Content="Bars + peak hold" />
+                    </ComboBox>
+                </StackPanel>
                 <!-- R259 (ENF's verdict: «از کجا تا کجاش محدود باشه»): the
                      MANUAL span — type the band's edges and Set. The axis is
                      then HELD there on every live refresh (the same hold a

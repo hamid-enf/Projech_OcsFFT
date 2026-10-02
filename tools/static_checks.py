@@ -8710,6 +8710,85 @@ def check_r259_hands_on():
     return problems
 
 
+def check_r259a_display_modes():
+    """R259a (the hotfix + display round, ENF's ask: «سایر نمایش‌های استاندارد
+    رو هم برای بخش fft or stft در نظر بگیر — مثلا نمایش قله‌ای یا میله‌ای»).
+    The standard display modes — Trace / Bars / Bars + peak hold — on the FFT
+    spectrum AND the STFT slice, through ONE Core engine (BarLevels: the
+    per-bucket positive-peak detector; BarStaircase: the bar shape), pinned
+    by the console battery. Also the CS0029 stand-in: the sandbox has no
+    compiler, so 'string x = CultureInfo...' (a format provider assigned to
+    a string — the R259 hotfix's root, 10 cascade errors on ENF's machine)
+    must be caught here."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    fft_cs = os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")
+    fft_xaml = os.path.join(app, "Views", "FftAnalyzerWindow.xaml")
+    spec_cs = os.path.join(app, "Views", "SpectrogramWindow.xaml.cs")
+    spec_xaml = os.path.join(app, "Views", "SpectrogramWindow.xaml")
+    core_fft = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft", "SpectrumAnalyzer.cs")
+    core_tests = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["private int _displayMode;",
+         "private const int DisplayBarCount = 48;",
+         "SpectrumAnalyzer.BarLevels(m.Db, fromBin, toBin, DisplayBarCount)",
+         "SpectrumAnalyzer.BarStaircase(levels, yMin)",
+         "private void OnDisplayModeChanged(object sender, SelectionChangedEventArgs e)",
+         "SpectrumChart.TryGetVisibleXRange(out barLo, out barHi)",   # the bars follow the user's manual span
+         "CultureInfo nl = CultureInfo.InvariantCulture;"],
+        "the FFT spectrum's display modes (trace/bars/bars+peak) + the CS0029 hotfix")
+
+    fftx = read_text(fft_xaml).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fftx,
+        ['x:Name="DisplayModeCombo"', 'SelectionChanged="OnDisplayModeChanged"',
+         'Content="Trace (line)"', 'Content="Bars"', 'Content="Bars + peak hold"'],
+        "the display-mode selector")
+
+    spec_code = read_text(spec_cs).decode("utf-8-sig", errors="replace")
+    pins("SpectrogramWindow.xaml.cs", spec_code,
+        ["private int _sliceDisplayMode;",
+         "SpectrumAnalyzer.BarLevels(",
+         "private void OnSliceDisplayChanged(object sender, SelectionChangedEventArgs e)"],
+        "the STFT slice's display modes (the same law)")
+
+    specx = read_text(spec_xaml).decode("utf-8-sig", errors="replace")
+    pins("SpectrogramWindow.xaml", specx,
+        ['x:Name="SliceDisplayCombo"', 'SelectionChanged="OnSliceDisplayChanged"'],
+        "the slice's display-mode selector")
+
+    core = read_text(core_fft).decode("utf-8-sig", errors="replace")
+    pins("SpectrumAnalyzer.cs", core,
+        ["public static double[] BarLevels(double[] db, int fromBin, int toBin, int barCount)",
+         "public static double[] BarStaircase(double[] levels, double floorDb)"],
+        "the bar engine (Core, tested)")
+
+    tests = read_text(core_tests).decode("utf-8-sig", errors="replace")
+    for label in ("the bar display: the tone's bucket reads the tone",
+                  "the bar display: two peaks in one bucket read the MAXIMUM",
+                  "the bar display: fewer bins than bars leaves the empty buckets at the floor",
+                  "the bar staircase: 4 samples per bar"):
+        if label not in tests:
+            problems.append("SelfTestCases lost the bar-display test '%s'" % label)
+
+    # THE CS0029 STAND-IN: a format provider (CultureInfo) assigned to a
+    # string local — the sandbox cannot compile, so this grep must.
+    import re as _re
+    pattern = _re.compile(r"\bstring\s+[A-Za-z_]\w*\s*=\s*CultureInfo\.")
+    for cs_path in iter_files(SOLUTION, {".cs"}):
+        text = read_text(cs_path).decode("utf-8-sig", errors="replace")
+        for m in pattern.finditer(text):
+            problems.append("%s assigns CultureInfo to a STRING ('%s' — CS0029 on any real compiler; a format provider local must be CultureInfo-typed)"
+                            % (os.path.relpath(cs_path, ROOT), m.group(0).strip()))
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -8738,6 +8817,7 @@ CHECKS.extend([
     ("R257 the live FFT/STFT law (the ScopeTapHub + the demo retired from both windows)", check_r257_live_tap),
     ("R258 the readability round (worker-owned FFT render + edit-hold + span modes + marker declutter + the STFT overlap repair + the data-riding ceiling)", check_r258_fft_live_render),
     ("R259 the hands-on round (manual span + window-law battery + the vertical measurements + the marker ride + per-channel panels + live trigger)", check_r259_hands_on),
+    ("R259a the display modes (trace/bars/bars+peak on the FFT spectrum + the STFT slice, one Core engine) + the CS0029 format-provider stand-in", check_r259a_display_modes),
     ("no volatile double/long/ulong/decimal fields anywhere under src/ (CS0677 — the sandbox cannot compile, so the check must)", check_no_illegal_volatile_types),
     ("the manual-history guard (exactly one current card + the previous-card archive + the session-log depth)", check_manual_history_guard),
     ("no all-null implicitly-typed arrays anywhere under src/ (CS0826 — the sandbox cannot compile, so the check must)", check_no_all_null_implicit_arrays),

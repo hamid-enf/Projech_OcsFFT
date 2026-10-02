@@ -163,6 +163,76 @@ namespace Enf.OcsFFT.Core.Fft
         }
 
         // ------------------------------------------------------------------
+        // R259a: THE STANDARD DISPLAY MODES (ENF's ask: «سایر نمایش‌های
+        // استاندارد رو هم برای بخش fft or stft در نظر بگیر — مثلا نمایش
+        // قله‌ای یا میله‌ای»). The BAR display's engine side, here in Core
+        // where the console battery can pin it: the per-bar LEVEL (the
+        // positive-peak detector — a bar shows the LOUDEST bin in its
+        // bucket, the spectrum analyzer's standard) and the STAIRCASE (the
+        // bar trace's shape as a uniform-sampled polyline: 4 samples per
+        // bar, [floor, h, h, h] — the rise, the top, the drop into the
+        // next bar — so the chart's ordinary line machinery draws bars).
+        // ------------------------------------------------------------------
+
+        /// <summary>The bar levels of a one-sided dB trace over a bin
+        /// window: barCount buckets divide [fromBin, toBin) evenly, each
+        /// bar reads the MAXIMUM dB in its bucket (the positive-peak
+        /// detector — a narrow spike inside the bucket is the bucket's
+        /// reading, never averaged away). An empty bucket (fewer bins
+        /// than bars) reads the DbFloor.</summary>
+        public static double[] BarLevels(double[] db, int fromBin, int toBin, int barCount)
+        {
+            if (db == null) throw new ArgumentNullException("db");
+            if (barCount < 1) throw new ArgumentOutOfRangeException("barCount");
+            if (fromBin < 0) fromBin = 0;
+            if (toBin > db.Length) toBin = db.Length;
+            var levels = new double[barCount];
+            int bins = toBin - fromBin;
+            if (bins <= 0)
+            {
+                for (int i = 0; i < barCount; i++) levels[i] = DbFloor;
+                return levels;
+            }
+            for (int i = 0; i < barCount; i++)
+            {
+                int lo = fromBin + (int)((long)i * bins / barCount);
+                int hi = fromBin + (int)((long)(i + 1) * bins / barCount);
+                if (hi <= lo)
+                {
+                    levels[i] = DbFloor;   // fewer bins than bars: this bucket is empty
+                    continue;
+                }
+                double max = DbFloor;
+                for (int k = lo; k < hi; k++)
+                {
+                    if (db[k] > max) max = db[k];
+                }
+                levels[i] = max;
+            }
+            return levels;
+        }
+
+        /// <summary>The bar STAIRCASE: a uniform-sampled polyline that the
+        /// chart's ordinary line machinery renders as bars — 4 samples per
+        /// bar, [floor, level, level, level]: the rise from the floor, the
+        /// flat top, and the drop into the next bar's rise. length =
+        /// 4 x levels.Length.</summary>
+        public static double[] BarStaircase(double[] levels, double floorDb)
+        {
+            if (levels == null) throw new ArgumentNullException("levels");
+            var ys = new double[levels.Length * 4];
+            for (int i = 0; i < levels.Length; i++)
+            {
+                int o = i * 4;
+                ys[o] = floorDb;
+                ys[o + 1] = levels[i];
+                ys[o + 2] = levels[i];
+                ys[o + 3] = levels[i];
+            }
+            return ys;
+        }
+
+        // ------------------------------------------------------------------
         // R241: the FFTA spectrum-helpers parity.
         // ------------------------------------------------------------------
 

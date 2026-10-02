@@ -75,6 +75,19 @@ namespace Enf.OcsFFT.App.Views
         // re-pin while it holds. Fit/Full (or the toolbar's fit) resume.
         private bool _spectrumSpanFit;
         private bool _spectrumSpanManual;
+        // R259a (ENF's ask: «نمایش قله‌ای یا میله‌ای»): the STANDARD DISPLAY
+        // MODES for the spectrum — 0 = TRACE (the line, the default),
+        // 1 = BARS (the RTA bar graph: the visible span divides into
+        // DisplayBarCount buckets, each bar reads its bucket's LOUDEST bin
+        // — the positive-peak detector), 2 = BARS + PEAK HOLD (a second
+        // bar trace rides line 1 with the per-bar max-hold — the classic
+        // meter with the peak caps). The engine side (the bucket levels +
+        // the staircase shape) lives in Core, tested by the console.
+        private int _displayMode;
+        private double[] _barPeakDb;          // mode 2's per-bar max-hold
+        private double _barPeakLo, _barPeakHi;   // the span it was seeded on
+        private int _barPeakBins;             // the bin count it was seeded on
+        private const int DisplayBarCount = 48;
         private SpectrumZoneMaskResult _lastMaskResult;      // R207: the campaign's verdict feed
         private bool _maskCampaignLooping;                   // R207
         private bool _maskCampaignStopRequested;             // R207
@@ -787,14 +800,75 @@ namespace Enf.OcsFFT.App.Views
                 SpectrumChart.SetXRange(0, spanRight);
             }
             SpectrumChart.SetYRange(yMin, yMax);
-            SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, AnalyzerPointBudget);
-            if (_editor.IsModified)
+            // R259a: the display mode owns the spectrum's shape — the line
+            // (trace), the bar graph (bars), or the bars with the peak-hold
+            // caps. The bars span the CURRENT span (manual reads the
+            // chart's own visible range; the auto modes use their range).
+            if (_displayMode > 0)
             {
-                SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                double barLo = 0.0, barHi;
+                if (_spectrumSpanManual && SpectrumChart.TryGetVisibleXRange(out barLo, out barHi))
+                {
+                    // the user's own zoom defines the bars' band
+                }
+                else if (_spectrumSpanFit)
+                {
+                    barLo = 0.0;
+                    barHi = spanRight;
+                }
+                else
+                {
+                    barLo = 0.0;
+                    barHi = _analysisFs / 2;
+                }
+                double binHz = _analysisFs / m.Length;
+                int fromBin = Math.Max(0, (int)Math.Floor(barLo / binHz));
+                int toBin = Math.Min(m.Db.Length, (int)Math.Ceiling(barHi / binHz));
+                if (toBin - fromBin < 2) { fromBin = 0; toBin = m.Db.Length; }
+                double[] levels = SpectrumAnalyzer.BarLevels(m.Db, fromBin, toBin, DisplayBarCount);
+                double[] barYs = SpectrumAnalyzer.BarStaircase(levels, yMin);
+                double barRate = 4.0 * DisplayBarCount / Math.Max(1e-9, (toBin - fromBin) * binHz);
+                SpectrumChart.SetLineData(0, barYs, barRate, AnalyzerPointBudget);
+                if (_displayMode == 2)
+                {
+                    // the peak hold: per-bar max, re-seeded when the span,
+                    // the block or the bin count changes (a bar that
+                    // changes meaning must not carry an old peak).
+                    if (_barPeakDb == null || _barPeakDb.Length != DisplayBarCount
+                        || Math.Abs(_barPeakLo - barLo) > 1e-9 || Math.Abs(_barPeakHi - barHi) > 1e-9
+                        || _barPeakBins != m.Db.Length)
+                    {
+                        _barPeakDb = (double[])levels.Clone();
+                        _barPeakLo = barLo;
+                        _barPeakHi = barHi;
+                        _barPeakBins = m.Db.Length;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < levels.Length; i++)
+                        {
+                            if (levels[i] > _barPeakDb[i]) _barPeakDb[i] = levels[i];
+                        }
+                    }
+                    double[] peakYs = SpectrumAnalyzer.BarStaircase(_barPeakDb, yMin);
+                    SpectrumChart.SetLineData(1, peakYs, barRate, AnalyzerPointBudget);
+                }
+                else
+                {
+                    SpectrumChart.ClearLine(1);
+                }
             }
             else
             {
-                SpectrumChart.ClearLine(1);
+                SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, AnalyzerPointBudget);
+                if (_editor.IsModified)
+                {
+                    SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                }
+                else
+                {
+                    SpectrumChart.ClearLine(1);
+                }
             }
 
             // R158: the hold trace rides line 3 - max/min over successive
@@ -1046,6 +1120,30 @@ namespace Enf.OcsFFT.App.Views
         /// the MANUAL span — type the band's edges, press Set, the axis goes
         /// there and STAYS there across every live refresh (the same hold a
         /// hand zoom earns).</summary>
+        /// <summary>R259a: the display-mode selector — Trace / Bars /
+        /// Bars + peak hold. Switching re-renders the LAST measure
+        /// instantly (the bars need no new analysis) and re-seeds the peak
+        /// hold (an old peak must never ride a new mode's bars).</summary>
+        private void OnDisplayModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (SpectrumChart == null || DisplayModeCombo == null) return;   // during InitializeComponent
+            int mode = Math.Max(0, Math.Min(2, DisplayModeCombo.SelectedIndex));
+            bool changed = mode != _displayMode;
+            _displayMode = mode;
+            _barPeakDb = null;   // a new mode re-seeds the peak hold
+            if (!changed) return;
+            if (_lastMeasure != null)
+            {
+                ApplySpectrumRender(_lastMeasure);
+            }
+            HintText.Text = mode == 0
+                ? "Display: TRACE — the spectrum as a line."
+                : (mode == 1
+                    ? "Display: BARS — the span divides into " + DisplayBarCount.ToString(CultureInfo.InvariantCulture)
+                      + " bars; each bar reads its bucket's LOUDEST bin (the peak detector — a narrow spike never averages away)."
+                    : "Display: BARS + PEAK HOLD — the amber bars are the per-bar maximum since the mode started (switch modes or spans to re-seed).");
+        }
+
         private void OnSpanSet(object sender, RoutedEventArgs e)
         {
             if (_analysisFs <= 0)
@@ -1577,7 +1675,11 @@ namespace Enf.OcsFFT.App.Views
         private string FormatMeasurements(SpectrumResult r)
         {
             var sb = new StringBuilder();
-            string nl = CultureInfo.InvariantCulture;
+            // R259a (the CS0029 hotfix): this local is a CultureInfo, NOT a
+            // string — the R259 edit typed it wrong and the sandbox (no
+            // compiler) never saw the cascade. A format provider local is
+            // fine; its TYPE is the whole contract.
+            CultureInfo nl = CultureInfo.InvariantCulture;
             sb.AppendLine("— SIGNAL —");
             double f0Shown = r.InterpolatedFundamentalHz > 0 ? r.InterpolatedFundamentalHz : r.FundamentalHz;
             sb.Append("  f0        ").Append(FormatFreqHz(f0Shown));

@@ -151,6 +151,24 @@
                                     <TextBlock Text="floor (dB):" VerticalAlignment="Center" />
                                     <TextBox Grid.Column="1" x:Name="FloorBox">-110</TextBox>
                                 </Grid>
+                                <!-- R259a (ENF's ask: the standard display modes
+                                     for the FFT/STFT): the SLICE chart gets the
+                                     same Trace / Bars / Bars+peak treatment as
+                                     the FFT spectrum. -->
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="display:" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1" x:Name="SliceDisplayCombo" MinWidth="150" SelectedIndex="0"
+                                              SelectionChanged="OnSliceDisplayChanged"
+                                              ToolTip="The slice chart's display mode: Trace = the line; Bars = the slice's band as 48 bar-graph bars (each bar reads its bucket's loudest bin); Bars + peak = the bars with the per-bar maximum since the mode started.">
+                                        <ComboBoxItem Content="Trace (line)" />
+                                        <ComboBoxItem Content="Bars" />
+                                        <ComboBoxItem Content="Bars + peak hold" />
+                                    </ComboBox>
+                                </Grid>
                                 <!-- R81 (stage 7.5): colormap chips — one click swaps the
                                      palette (series + legend together); the active map carries
                                      the accent border. -->

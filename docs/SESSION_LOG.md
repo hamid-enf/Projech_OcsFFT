@@ -3765,6 +3765,16 @@ The Education core: `LabTemplate` (instruction/question/measurement steps, plain
 2. P0 order unchanged: `tools/mirrors/mirror_hw_proto.py` + host C tests → `firmware/enf/` skeleton → C# links → loopback card.
 3. Still pending: the machine run 2590/0 + card rows 171-187.
 
+## Session 3.449 — 2026-10-02 — the R259 hotfix + the standard display modes — R259a ships in R259's card
+
+**His report:** the R259 build DIED on his compiler — CS0029 + 10x CS1503 in FftAnalyzerWindow (all one root: my new measurement formatter's local was typed `string nl = CultureInfo.InvariantCulture;` — a format provider in a string's clothing; the sandbox has no dotnet, the static battery never saw it) + CS0649 (`_channelUiLoading` lost its last writer in the channel-panel rewrite). **And the ask:** «سایر نمایش‌های استاندارد رو هم برای بخش fft or stft در نظر بگیر — مثلا نمایش قله‌ای یا میله‌ای» — the standard display modes, bars and peaks.
+
+**The hotfix:** the local is `CultureInfo nl = ...` (one line, the whole cascade dies with it); the vestigial flag is retired (the `_chanCfg == null` null-guard it shared IS the InitializeComponent guard — the selector-loading dance it guarded went out with the shared channel bar). **The stand-in law holds again:** every compiler-error class his machine finds, the sandbox adopts a check for — #128 now greps every .cs for `string x = CultureInfo.` (the CS0029 class).
+
+**The display modes (R259a):** a **Display** selector on BOTH analyzers — Trace (line, unchanged) / **Bars** / **Bars + peak hold**. The engine is ONE Core pair (console-tested, +4): `SpectrumAnalyzer.BarLevels(db, fromBin, toBin, count)` — the per-bucket POSITIVE-PEAK detector (a bar reads its bucket's loudest bin; a narrow spike never averages away; fewer bins than bars leaves honest floor gaps) — and `BarStaircase(levels, floorDb)` — the bar shape as a uniform 4-samples-per-bar polyline ([floor, h, h, h]: rise, top, drop), so the charts' ordinary line machinery draws bars with ZERO Charting API surface. The FFT spectrum's bars span the CURRENT span (fit / full / the user's manual zoom via TryGetVisibleXRange); the peak-hold re-seeds when the span, block or bin count changes (an old peak never rides a bar that changed meaning). The STFT SLICE gets the same selector over the slice's own zoom-linked band.
+
+**Shipped:** static **128/128** (new #128), struct 287, console expectation **2757/0** (2753 + 4 bar tests). The R259 card carries the rows (row 1 corrected, row 3b added).
+
 ## Session 3.448 — 2026-10-02 — the hands-on round: the user owns the view — R259 ships
 
 **His report (R258 on his machine): «بینهایت خیلی واضح‌تر شده» + the console 2737/0 GREEN (the DeepRing fix + DominantPeaks landed clean). The verdict, item by item:**

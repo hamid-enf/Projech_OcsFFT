@@ -30538,6 +30538,44 @@ steps:
                 + wlAfter.Db[100].ToString("F1", CultureInfo.InvariantCulture)
                 + " dB, 5 kHz " + wlBase.Db[500].ToString("F1", CultureInfo.InvariantCulture) + " -> "
                 + wlAfter.Db[500].ToString("F1", CultureInfo.InvariantCulture) + " dB");
+
+            // (15) R259a (ENF's ask: «نمایش قله‌ای یا میله‌ای»): THE BAR
+            //      DISPLAY'S ENGINE — the per-bucket peak detector and the
+            //      staircase shape, the law the FFT spectrum and the STFT
+            //      slice share.
+            var barDb = new double[1024];
+            for (int i = 0; i < barDb.Length; i++) barDb[i] = -80.0;
+            barDb[500] = -6.0;   // a narrow tone, 48 bars over 1024 bins
+            double[] barLv = SpectrumAnalyzer.BarLevels(barDb, 0, 1024, 48);
+            int toneBar = 500 * 48 / 1024;   // 23
+            bool toneLaw = barLv.Length == 48 && Math.Abs(barLv[toneBar] + 6.0) < 1e-12;
+            for (int i = 0; i < barLv.Length && toneLaw; i++)
+            {
+                if (i != toneBar && Math.Abs(barLv[i] + 80.0) > 1e-12) toneLaw = false;
+            }
+            SelfTest.Check(toneLaw,
+                "the bar display: the tone's bucket reads the tone, every other bucket reads its own (honest) floor");
+
+            barDb[102] = -12.0;   // a second, weaker peak in the SAME bucket as nothing... 102*48/1024 = 4
+            barDb[100] = -6.0;
+            double[] peakLv = SpectrumAnalyzer.BarLevels(barDb, 0, 1024, 48);
+            SelfTest.Check(Math.Abs(peakLv[4] + 6.0) < 1e-12,
+                "the bar display: two peaks in one bucket read the MAXIMUM (the positive-peak detector — a narrower, weaker neighbour never averages the bar down)");
+
+            var fewDb = new double[8];
+            for (int i = 0; i < 8; i++) fewDb[i] = -10.0 - i;
+            double[] fewLv = SpectrumAnalyzer.BarLevels(fewDb, 0, 8, 48);
+            bool sparseLaw = Math.Abs(fewLv[5] + 10.0) < 1e-12 && Math.Abs(fewLv[11] + 11.0) < 1e-12
+                && Math.Abs(fewLv[47] + 17.0) < 1e-12 && fewLv[0] == SpectrumAnalyzer.DbFloor
+                && fewLv[6] == SpectrumAnalyzer.DbFloor;
+            SelfTest.Check(sparseLaw,
+                "the bar display: fewer bins than bars leaves the empty buckets at the floor (bars 5/11/.../47 carry the 8 bins, the gaps read DbFloor — never a fake bar)");
+
+            double[] stair = SpectrumAnalyzer.BarStaircase(new double[] { -6.0, -20.0 }, -80.0);
+            SelfTest.Check(stair.Length == 8
+                && stair[0] == -80.0 && stair[1] == -6.0 && stair[2] == -6.0 && stair[3] == -6.0
+                && stair[4] == -80.0 && stair[5] == -20.0 && stair[6] == -20.0 && stair[7] == -20.0,
+                "the bar staircase: 4 samples per bar — [floor, level, level, level]: the rise, the top, the drop into the next bar");
         }
     }
 

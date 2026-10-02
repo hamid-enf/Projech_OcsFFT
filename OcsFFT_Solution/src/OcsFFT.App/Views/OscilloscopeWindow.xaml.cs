@@ -361,7 +361,6 @@ namespace Enf.OcsFFT.App.Views
         // persistence, math) sees the CONDITIONED volts.
         private ScopeChannel[] _chanCfg;
         private ScopeAcquisition.Envelope[] _envelopes;
-        private bool _channelUiLoading;
 
         // R236 — THE COMPLETION SET: sin(x)/x display reconstruction, the
         // acquisition statistics (+trend/histogram), Ref A, deskew, the
@@ -1218,7 +1217,11 @@ namespace Enf.OcsFFT.App.Views
         /// dance, no loading states: the panels ARE the two channels.</summary>
         private void OnChannelConfigChanged(object sender, RoutedEventArgs e)
         {
-            if (_chanCfg == null || _channelUiLoading) return;   // during InitializeComponent
+            // during InitializeComponent _chanCfg is still null (the arrays
+            // are built later in the ctor) — that null IS the guard now
+            // (the R259 per-channel panels retired the selector loading
+            // dance the old flag guarded; CS0649 followed it out).
+            if (_chanCfg == null) return;
             int ch;
             if (ReferenceEquals(sender, Ch1Coupling) || ReferenceEquals(sender, Ch1Probe)
                 || ReferenceEquals(sender, Ch1Invert) || ReferenceEquals(sender, Ch1Bw)

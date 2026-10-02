@@ -114,6 +114,13 @@ namespace Enf.OcsFFT.App.Views
         // flicker), recomputed on the worker alongside the frames.
         private double _liveFloorDb = -110.0;
         private double _liveCeilingDb = -30.0;
+        // R259a: the slice chart's display mode (Trace / Bars / Bars+peak)
+        // — the same law as the FFT spectrum's, over the slice's own band.
+        private int _sliceDisplayMode;
+        private double[] _sliceBarPeakDb;
+        private double _sliceBarPeakLo, _sliceBarPeakHi;
+        private int _sliceBarPeakBins;
+        private const int SliceBarCount = 48;
 
         public SpectrogramWindow(PerformanceProfile profile)
         {
@@ -719,21 +726,74 @@ namespace Enf.OcsFFT.App.Views
                 SliceChart.ClearAll();
                 return;
             }
-            // SetLineData builds x = i / rate — for a Hz axis, rate = 1 / binHz.
-            SliceChart.SetLineData(0, row, 1.0 / binHz, 8192);
             SliceChart.SetAxisAutoRange(false, false);
             SliceChart.SetYRange(_colorMin, _colorMax);
             double heatXMin, heatXMax, heatYMin, heatYMax;
+            double sliceLo = 0.0, sliceHi = binHz * row.Length;
             if (SpectrogramChart.TryGetVisibleRanges(
                     out heatXMin, out heatXMax, out heatYMin, out heatYMax)
                 && heatYMax > heatYMin)
             {
-                SliceChart.SetXRange(heatYMin, heatYMax);   // zoom-linked
+                sliceLo = heatYMin; sliceHi = heatYMax;
+            }
+            SliceChart.SetXRange(sliceLo, sliceHi);   // zoom-linked
+            // R259a: the display mode owns the slice's shape — the line, the
+            // bar graph over the visible band, or the bars with peak caps.
+            if (_sliceDisplayMode > 0)
+            {
+                int fromBin = Math.Max(0, (int)Math.Floor(sliceLo / binHz));
+                int toBin = Math.Min(row.Length, (int)Math.Ceiling(sliceHi / binHz));
+                if (toBin - fromBin < 2) { fromBin = 0; toBin = row.Length; }
+                double[] levels = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarLevels(
+                    row, fromBin, toBin, SliceBarCount);
+                double[] barYs = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarStaircase(
+                    levels, _colorMin);
+                double barRate = 4.0 * SliceBarCount / Math.Max(1e-9, (toBin - fromBin) * binHz);
+                SliceChart.SetLineData(0, barYs, barRate, 8192);
+                if (_sliceDisplayMode == 2)
+                {
+                    if (_sliceBarPeakDb == null || _sliceBarPeakDb.Length != SliceBarCount
+                        || Math.Abs(_sliceBarPeakLo - sliceLo) > 1e-9
+                        || Math.Abs(_sliceBarPeakHi - sliceHi) > 1e-9
+                        || _sliceBarPeakBins != row.Length)
+                    {
+                        _sliceBarPeakDb = (double[])levels.Clone();
+                        _sliceBarPeakLo = sliceLo;
+                        _sliceBarPeakHi = sliceHi;
+                        _sliceBarPeakBins = row.Length;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < levels.Length; i++)
+                        {
+                            if (levels[i] > _sliceBarPeakDb[i]) _sliceBarPeakDb[i] = levels[i];
+                        }
+                    }
+                    double[] peakYs = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarStaircase(
+                        _sliceBarPeakDb, _colorMin);
+                    SliceChart.SetLineData(1, peakYs, barRate, 8192);
+                }
+                else
+                {
+                    SliceChart.ClearLine(1);
+                }
             }
             else
             {
-                SliceChart.SetXRange(0.0, binHz * row.Length);
+                // SetLineData builds x = i / rate — for a Hz axis, rate = 1 / binHz.
+                SliceChart.SetLineData(0, row, 1.0 / binHz, 8192);
+                SliceChart.ClearLine(1);
             }
+        }
+
+        /// <summary>R259a: the slice's display-mode selector (the FFT
+        /// spectrum's law, over the slice's own band).</summary>
+        private void OnSliceDisplayChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (SliceChart == null || SliceDisplayCombo == null) return;   // during InitializeComponent
+            _sliceDisplayMode = Math.Max(0, Math.Min(2, SliceDisplayCombo.SelectedIndex));
+            _sliceBarPeakDb = null;   // a new mode re-seeds the peak hold
+            UpdateSlice();
         }
 
         // ==================================================================
