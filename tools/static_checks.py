@@ -5791,9 +5791,11 @@ def check_r235_vertical_channel_and_envelope():
     if "rate *= 0.5;" not in env_block:
         problems.append("the envelope branch must halve the interval rate honestly (the pair law)")
 
-    # (4) the panel
-    for token in ('x:Name="ChanCombo"', 'x:Name="CouplingCombo"', 'x:Name="BwLimitCheck"',
-                  'x:Name="InvertCheck"', 'x:Name="ProbeCombo"', '<ComboBoxItem Content="Envelope" />',
+    # (4) the panel (R259: the shared channel bar retired — every channel's
+    # front end lives under ITS OWN panel; the pins follow the refactor)
+    for token in ('x:Name="Ch1Coupling"', 'x:Name="Ch1Probe"', 'x:Name="Ch1Invert"',
+                  'x:Name="Ch1Bw"', 'x:Name="Ch2Coupling"', 'x:Name="Ch2Probe"',
+                  'x:Name="Ch2Invert"', 'x:Name="Ch2Bw"', '<ComboBoxItem Content="Envelope" />',
                   'OnChannelConfigChanged'):
         if token not in xaml:
             problems.append("the ACQUISITION panel must carry '" + token + "'")
@@ -5895,7 +5897,7 @@ def check_r236_completion_round():
         problems.append("the compact deck must be TWO top-level WrapPanel rows + ONE inside the collapsed files expander (3 total — was one ragged stack) — ENF: too much space")
     if 'Header="Files &amp; info' not in deck or 'IsExpanded="False"' not in deck:
         problems.append("the file actions must live in a COLLAPSED expander (the compact deck)")
-    for token in ('x:Name="SincCombo"', 'x:Name="SkewBox"', 'x:Name="MemoryCombo"',
+    for token in ('x:Name="SincCombo"', 'x:Name="Ch1Skew"', 'x:Name="Ch2Skew"', 'x:Name="MemoryCombo"',
                   'x:Name="TrendButton"', 'x:Name="RefAButton"', 'x:Name="ZoomButton"',
                   'x:Name="StatsReadoutText"', 'x:Name="ZoomPanel"', 'x:Name="ScopeZoomChart"',
                   '<ComboBoxItem Content="Triggered (auto)" />'):
@@ -8112,7 +8114,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R258"],   # R258: the round id advances with the round
+        ["R259"],   # R259: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8619,6 +8621,95 @@ def check_r258_fft_live_render():
     return problems
 
 
+def check_r259_hands_on():
+    """R259 (the hands-on round, ENF's bench verdict: the FFT is clearer but
+    the view must be MINE). Pins: the MANUAL span mode (the chart's
+    UserViewChanged flips it; renders stop re-pinning X), the From/To span
+    boxes, the vertical measurement panel, the Live button's edit-hold
+    state, the spectrogram's marker ride, the per-channel front-end panels
+    (the shared bar retired), the live trigger update (the shared
+    TryReadTriggerOptions reader + no restart), and the window-law battery
+    in the console self-tests."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    fft_cs = os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")
+    fft_xaml = os.path.join(app, "Views", "FftAnalyzerWindow.xaml")
+    spec_cs = os.path.join(app, "Views", "SpectrogramWindow.xaml.cs")
+    scope_cs = os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")
+    scope_xaml = os.path.join(app, "Views", "OscilloscopeWindow.xaml")
+    core_tests = os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["private bool _spectrumSpanManual;",
+         "SpectrumChart.UserViewChanged +=",   # the user's zoom flips the span to MANUAL
+         "SpectrumChart.ViewFit +=",           # the toolbar's fit hands the axis back
+         "if (!_spectrumSpanManual)",          # the render leaves the X axis alone in manual
+         "private void OnSpanSet(object sender, RoutedEventArgs e)",
+         "EnsureCursorsInside(double right)",
+         "Live \u23f8 edit held".replace("\u23f8", "\u23f8"),   # the hold is ON the button
+         "private string FormatMeasurements(SpectrumResult r)",   # R259: instance (reads _rawVpp)
+         "\u2014 SIGNAL \u2014".replace("\u2014", "\u2014")],
+        "the manual span law + the held-edit announcement + the vertical measurement panel")
+    if "private static string FormatMeasurements" in fft_code:
+        problems.append("FormatMeasurements must be an INSTANCE method now (it reads _rawVpp for the Vpp line)")
+
+    fftx = read_text(fft_xaml).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fftx,
+        ['x:Name="SpanFromBox"', 'x:Name="SpanToBox"', 'Click="OnSpanSet"', 'Content="Set span"'],
+        "the manual span boxes (ENF: from where to where)")
+
+    spec_code = read_text(spec_cs).decode("utf-8-sig", errors="replace")
+    pins("SpectrogramWindow.xaml.cs", spec_code,
+        ["SpectrogramChart.AddTimeMarker(0.0);",                       # starts at the first frame
+         "markerT.Value < firstTime || markerT.Value > lastTime",      # the ride detects the exit
+         "SpectrogramChart.AddTimeMarker(0.5 * (firstTime + lastTime));"],
+        "the time marker rides the scrolling waterfall (the slice never goes permanently empty)")
+
+    scope_code = read_text(scope_cs).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["private bool TryReadTriggerOptions(out string error)",   # the ONE shared reader
+         "private void ApplyTriggerOptionsLive()",
+         "ReferenceEquals(sender, ModeCombo)",                      # the run mode still restarts
+         "the next capture fires on it (no restart needed)"],
+        "the live trigger law (ENF: no more re-run after touching the trigger panel)")
+
+    scopex = read_text(scope_xaml).decode("utf-8-sig", errors="replace")
+    for n in (1, 2):
+        pins("OscilloscopeWindow.xaml", scopex,
+            ['x:Name="Ch%dCoupling"' % n, 'x:Name="Ch%dProbe"' % n,
+             'x:Name="Ch%dInvert"' % n, 'x:Name="Ch%dBw"' % n, 'x:Name="Ch%dSkew"' % n],
+            "channel %d's front end lives under its OWN panel" % n)
+    for retired in ('x:Name="ChanCombo"', 'x:Name="CouplingCombo"', 'x:Name="BwLimitCheck"',
+                    'x:Name="InvertCheck"', 'x:Name="ProbeCombo"', 'x:Name="SkewBox"'):
+        if retired in scopex:
+            problems.append("the shared channel bar is retired (R259) but %s is still in the XAML" % retired)
+    # the advanced trigger boxes are wired for live updates
+    wired = scopex.count('SelectionChanged="OnAcquisitionConfigChanged"') + scopex.count('TextChanged="OnAcquisitionConfigChanged"')
+    if wired < 20:
+        problems.append("the trigger panel's boxes must be wired to OnAcquisitionConfigChanged (found %d wirings, need >= 20)" % wired)
+
+    tests = read_text(core_tests).decode("utf-8-sig", errors="replace")
+    # the cosine-family checks are BUILT from the WindowKind enum (a
+    # concatenation) — pin the array of kinds under test + the literal labels
+    for label in ('WindowKind.Hann, WindowKind.Hamming, WindowKind.Blackman',
+                  'WindowKind.BlackmanHarris, WindowKind.FlatTop',
+                  'window law: Kaiser with beta=0 is EXACTLY the rectangular window',
+                  'window law: Kaiser beta=8.6 hits its Bessel form',
+                  'window law: the Gaussian window hits its sigma-centre form',
+                  'window law END-TO-END: an exact-bin 0.5 V tone',
+                  "window law END-TO-END: the off-bin tone's skirt",
+                  'the mask end-to-end: a 1500 Hz low-pass'):
+        if label not in tests:
+            problems.append("SelfTestCases lost the window-law test '%s'" % label)
+    return problems
+
+
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),
@@ -8646,6 +8737,7 @@ CHECKS.extend([
     ("every EdgeTrigger.Find call carries 4 or 8 arguments (CS7036 stand-in - the multi-line call grep miss, generalized)", check_edge_find_arity),
     ("R257 the live FFT/STFT law (the ScopeTapHub + the demo retired from both windows)", check_r257_live_tap),
     ("R258 the readability round (worker-owned FFT render + edit-hold + span modes + marker declutter + the STFT overlap repair + the data-riding ceiling)", check_r258_fft_live_render),
+    ("R259 the hands-on round (manual span + window-law battery + the vertical measurements + the marker ride + per-channel panels + live trigger)", check_r259_hands_on),
     ("no volatile double/long/ulong/decimal fields anywhere under src/ (CS0677 — the sandbox cannot compile, so the check must)", check_no_illegal_volatile_types),
     ("the manual-history guard (exactly one current card + the previous-card archive + the session-log depth)", check_manual_history_guard),
     ("no all-null implicitly-typed arrays anywhere under src/ (CS0826 — the sandbox cannot compile, so the check must)", check_no_all_null_implicit_arrays),

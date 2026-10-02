@@ -30378,6 +30378,166 @@ steps:
             SelfTest.Check(dpEmpty.Length == 0 && dpSingle.Length == 1 && dpSingle[0] == 0
                 && dpFlat.Length == 0,
                 "dominant peaks: the empty trace yields nothing, the one-bin trace yields its only bin, and a FLAT trace yields nothing (plateau interiors and edge-equal bins are not peaks — the cap can never fill with noise-floor bins)");
+
+            // (13) R259 (ENF's demand: «نوع پنجره‌هاش رو هم بررسی کن ببین واقعا
+            //      هر پنجره قاعده خودش رو اعمال می‌کنه؟ ... کامل چک بکن») —
+            //      THE WINDOW LAW BATTERY. Every window is verified against
+            //      its own analytic law: the periodic-cosine coefficient
+            //      identity (endpoint = sum of coefficients, mean = c0,
+            //      w[i] = w[N-i]), the ENBW identity
+            //      (c0^2 + sum(ck^2)/2) / c0^2 against the numeric
+            //      EnbwBins, the published table values, and the two
+            //      parametric windows' own forms — then the END-TO-END
+            //      proof that switching windows changes the leakage, never
+            //      the calibrated amplitude.
+            int wlN = 1024;
+            WindowKind[] wlCosine = new WindowKind[]
+            {
+                WindowKind.Hann, WindowKind.Hamming, WindowKind.Blackman,
+                WindowKind.BlackmanHarris, WindowKind.FlatTop
+            };
+            double[] wlTableEnbw = new double[] { 1.5, 1.3628, 1.7268, 2.0044, 3.7702 };
+            for (int wi = 0; wi < wlCosine.Length; wi++)
+            {
+                WindowKind wk = wlCosine[wi];
+                double[] c = WindowFunctions.Coefficients(wk);
+                double endpoint = 0;
+                for (int k = 0; k < c.Length; k++) endpoint += c[k];
+                double mean = 0;
+                bool symmetric = true;
+                for (int i = 0; i < wlN; i++)
+                {
+                    double v = WindowFunctions.Value(wk, i, wlN);
+                    mean += v;
+                    if (Math.Abs(v - WindowFunctions.Value(wk, wlN - i, wlN)) > 1e-12) symmetric = false;
+                }
+                mean /= wlN;
+                SelfTest.Check(Math.Abs(WindowFunctions.Value(wk, 0, wlN) - endpoint) < 1e-12
+                    && Math.Abs(mean - c[0]) < 1e-9 && symmetric,
+                    "window law: " + wk + " is its coefficient series (endpoint = sum c_k, mean = c0, w[i] = w[N-i])");
+                double analyticEnbw = c[0] * c[0];
+                for (int k = 1; k < c.Length; k++) analyticEnbw += 0.5 * c[k] * c[k];
+                analyticEnbw /= c[0] * c[0];
+                SelfTest.Check(Math.Abs(WindowFunctions.EnbwBins(wk, wlN, null) - analyticEnbw) < 1e-9
+                    && Math.Abs(analyticEnbw - wlTableEnbw[wi]) < 1e-3,
+                    "window law: " + wk + " ENBW = the coefficient identity AND the published table ("
+                    + wlTableEnbw[wi].ToString("0.0000", CultureInfo.InvariantCulture) + " bins)");
+            }
+
+            // Kaiser: beta=0 IS the rectangle (I0(0)=1 everywhere); beta=8.6
+            // hits its own I0 law at the edges and exactly 1 at the centre.
+            var wlZeroBeta = new WindowParams();
+            wlZeroBeta.KaiserBeta = 0.0;
+            double[] wlKaiser0 = WindowFunctions.Generate(WindowKind.Kaiser, wlN, wlZeroBeta);
+            bool kaiser0IsRect = true;
+            for (int i = 0; i < wlN; i++)
+            {
+                if (Math.Abs(wlKaiser0[i] - 1.0) > 1e-12) { kaiser0IsRect = false; break; }
+            }
+            SelfTest.Check(kaiser0IsRect,
+                "window law: Kaiser with beta=0 is EXACTLY the rectangular window (I0(0)=1 at every r) — the parametric family degenerates honestly");
+            // ODD length: the parametric forms' centre sample ((N-1)/2)
+            // must EXIST — for an even N the centre sits between samples
+            // and "centre = 1" would be a half-sample approximation.
+            int wlPN = 1025;
+            var wlBeta = new WindowParams();
+            wlBeta.KaiserBeta = 8.6;
+            double[] wlKaiser = WindowFunctions.Generate(WindowKind.Kaiser, wlPN, wlBeta);
+            double wlI0Beta = WindowFunctions.BesselI0(8.6);
+            bool kaiserSymmetric = Math.Abs(wlKaiser[0] - 1.0 / wlI0Beta) < 1e-12
+                && Math.Abs(wlKaiser[wlPN - 1] - 1.0 / wlI0Beta) < 1e-12
+                && Math.Abs(wlKaiser[(wlPN - 1) / 2] - 1.0) < 1e-12;
+            for (int i = 1; i < wlPN / 2; i++)
+            {
+                if (Math.Abs(wlKaiser[i] - wlKaiser[wlPN - 1 - i]) > 1e-12) { kaiserSymmetric = false; break; }
+            }
+            SelfTest.Check(kaiserSymmetric,
+                "window law: Kaiser beta=8.6 hits its Bessel form (edges = 1/I0(beta), centre = 1, symmetric)");
+
+            // Gaussian: sigma*centre form — centre = 1, symmetric, and the
+            // edge follows exp(-0.5/sigma^2).
+            var wlSigma = new WindowParams();
+            wlSigma.GaussianSigma = 0.5;
+            double[] wlGauss = WindowFunctions.Generate(WindowKind.Gaussian, wlPN, wlSigma);
+            bool gaussLaw = Math.Abs(wlGauss[(wlPN - 1) / 2] - 1.0) < 1e-12
+                && Math.Abs(wlGauss[0] - Math.Exp(-0.5 / (0.5 * 0.5))) < 1e-12;
+            for (int i = 1; i < wlPN / 2; i++)
+            {
+                if (Math.Abs(wlGauss[i] - wlGauss[wlPN - 1 - i]) > 1e-12) { gaussLaw = false; break; }
+            }
+            SelfTest.Check(gaussLaw,
+                "window law: the Gaussian window hits its sigma-centre form (centre = 1, edge = exp(-0.5/sigma^2), symmetric)");
+
+            // END-TO-END (a): the calibration law — an exact-bin tone reads
+            // the SAME amplitude under every window (the CG compensation);
+            // what the window changes is the skirt and the floor, never A1.
+            int wlCalN = 8192;
+            double wlCalFs = 81920.0;   // bin = 10 Hz: 1 kHz = bin 100, 5 kHz = bin 500
+            var wlCal = new double[wlCalN];
+            for (int i = 0; i < wlCalN; i++)
+            {
+                wlCal[i] = 0.5 * Math.Sin(2.0 * Math.PI * 1000.0 * i / wlCalFs)
+                    + 0.05 * Math.Sin(2.0 * Math.PI * 5000.0 * i / wlCalFs);
+            }
+            double wlA1Rect = SpectrumAnalyzer.Analyze(wlCal, wlCalFs, WindowKind.Rect,
+                8, null, InterpolationMethod.None, true, false, false).FundamentalAmplitude;
+            double wlA1Hann = SpectrumAnalyzer.Analyze(wlCal, wlCalFs, WindowKind.Hann,
+                8, null, InterpolationMethod.None, true, false, false).FundamentalAmplitude;
+            double wlA1Bh = SpectrumAnalyzer.Analyze(wlCal, wlCalFs, WindowKind.BlackmanHarris,
+                8, null, InterpolationMethod.None, true, false, false).FundamentalAmplitude;
+            SelfTest.Check(Math.Abs(wlA1Rect - 0.5) <= 0.002 && Math.Abs(wlA1Hann - 0.5) <= 0.002
+                && Math.Abs(wlA1Bh - 0.5) <= 0.002,
+                "window law END-TO-END: an exact-bin 0.5 V tone reads 0.5 V under Rect, Hann AND Blackman-Harris — switching windows can never bend the calibrated amplitude",
+                "A1 rect=" + wlA1Rect.ToString("0.0000", CultureInfo.InvariantCulture)
+                + " hann=" + wlA1Hann.ToString("0.0000", CultureInfo.InvariantCulture)
+                + " bh=" + wlA1Bh.ToString("0.0000", CultureInfo.InvariantCulture));
+
+            // END-TO-END (b): the leakage law — an OFF-bin tone under Rect
+            // smears its skirt everywhere; under Hann the same tone's skirt
+            // collapses (this is the visible difference when you switch).
+            int wlLeakN = 4096;
+            double wlLeakFs = 48000.0;
+            var wlLeak = new double[wlLeakN];
+            for (int i = 0; i < wlLeakN; i++)
+            {
+                wlLeak[i] = 0.5 * Math.Sin(2.0 * Math.PI * 1000.0 * i / wlLeakFs);   // bin 85.33 — off-bin
+            }
+            double[] wlDbRect = SpectrumAnalyzer.Analyze(wlLeak, wlLeakFs, WindowKind.Rect,
+                8, null, InterpolationMethod.None, true, false, false).Db;
+            double[] wlDbHann = SpectrumAnalyzer.Analyze(wlLeak, wlLeakFs, WindowKind.Hann,
+                8, null, InterpolationMethod.None, true, false, false).Db;
+            double wlRectSkirt = SpectrumAnalyzer.DbFloor, wlHannSkirt = SpectrumAnalyzer.DbFloor;
+            for (int k = 101; k <= 300; k++)   // >= 16 bins from the 85.33 peak
+            {
+                if (wlDbRect[k] > wlRectSkirt) wlRectSkirt = wlDbRect[k];
+                if (wlDbHann[k] > wlHannSkirt) wlHannSkirt = wlDbHann[k];
+            }
+            SelfTest.Check(wlHannSkirt < wlRectSkirt - 25.0,
+                "window law END-TO-END: the off-bin tone's skirt (16+ bins out) collapses by >25 dB under Hann vs Rect — switching the window DOES change the trace you see",
+                "rect skirt " + wlRectSkirt.ToString("F1", CultureInfo.InvariantCulture)
+                + " dB, hann skirt " + wlHannSkirt.ToString("F1", CultureInfo.InvariantCulture) + " dB");
+
+            // (14) R259 (ENF's verdict: «چطور من Apply Mask رو می‌زنم، همه
+            //      سیگنال ... می‌ره زیر فیلتر — معلوم نیست واقعا فیلتر درست
+            //      کار می‌کنه یا نه»): THE MASK END-TO-END. A low-pass at
+            //      1500 Hz over a 1 kHz + 5 kHz pair: the in-band tone
+            //      passes UNTOUCHED (<= 0.05 dB) and the out-of-band tone
+            //      dies (>= 40 dB) — the mask is a real filter, in numbers.
+            SpectrumResult wlBase = SpectrumAnalyzer.Analyze(wlCal, wlCalFs, WindowKind.Hann,
+                8, null, InterpolationMethod.None, true, false, false);
+            var wlEditor = new SpectrumEditor(wlBase.Re, wlBase.Im, wlBase.Length, wlCalFs);
+            double[] wlMask = SpectrumMask.LowPass(wlBase.Length, wlCalFs, 1500.0, 100.0, MaskShape.Blackman);
+            wlEditor.ApplyMask(wlMask);
+            SpectrumResult wlAfter = SpectrumAnalyzer.MeasureFromSpectrum(
+                wlEditor.CopySpectrumRe(), wlEditor.CopySpectrumIm(), wlCal, wlCalFs,
+                WindowKind.Hann, 8);
+            SelfTest.Check(Math.Abs(wlAfter.Db[100] - wlBase.Db[100]) <= 0.05
+                && wlAfter.Db[500] <= wlBase.Db[500] - 40.0,
+                "the mask end-to-end: a 1500 Hz low-pass leaves the 1 kHz bin within 0.05 dB and kills the 5 kHz bin by >= 40 dB — the filter filters, provably",
+                "1 kHz " + wlBase.Db[100].ToString("F1", CultureInfo.InvariantCulture) + " -> "
+                + wlAfter.Db[100].ToString("F1", CultureInfo.InvariantCulture)
+                + " dB, 5 kHz " + wlBase.Db[500].ToString("F1", CultureInfo.InvariantCulture) + " -> "
+                + wlAfter.Db[500].ToString("F1", CultureInfo.InvariantCulture) + " dB");
         }
     }
 

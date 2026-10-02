@@ -1211,39 +1211,38 @@ namespace Enf.OcsFFT.App.Views
         /// bandwidth limiter, the invert stage and the probe attenuation.
         /// The changes apply LIVE (the next tick conditions with them; the
         /// filter states survive — the capacitor keeps its charge).</summary>
+        /// <summary>R259 (ENF's ruling: «تنظیمات چنل رو بیار زیر مجموعه
+        /// چنل‌های خودشون ... توی پنل خودشون»): the shared channel bar is
+        /// retired — each channel's front-end controls live in ITS OWN panel,
+        /// so the channel index comes from WHICH panel fired. No selector
+        /// dance, no loading states: the panels ARE the two channels.</summary>
         private void OnChannelConfigChanged(object sender, RoutedEventArgs e)
         {
-            if (_chanCfg == null || ChanCombo == null || CouplingCombo == null
-                || BwLimitCheck == null || InvertCheck == null || ProbeCombo == null
-                || SkewBox == null) return;
-            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, ChanCombo.SelectedIndex));   // R253: rides the arrays
-            if (_channelUiLoading) return;
-
-            ScopeChannel cfg = _chanCfg[ch];
-            if (ReferenceEquals(sender, ChanCombo))
+            if (_chanCfg == null || _channelUiLoading) return;   // during InitializeComponent
+            int ch;
+            if (ReferenceEquals(sender, Ch1Coupling) || ReferenceEquals(sender, Ch1Probe)
+                || ReferenceEquals(sender, Ch1Invert) || ReferenceEquals(sender, Ch1Bw)
+                || ReferenceEquals(sender, Ch1Skew))
             {
-                // the selector moved: LOAD this channel's state into the row
-                _channelUiLoading = true;
-                CouplingCombo.SelectedIndex = (int)cfg.Coupling;
-                BwLimitCheck.IsChecked = cfg.BwLimit;
-                InvertCheck.IsChecked = cfg.Invert;
-                ProbeCombo.SelectedIndex = cfg.Probe == 10.0 ? 1 : cfg.Probe == 100.0 ? 2 : cfg.Probe == 1000.0 ? 3 : 0;
-                SkewBox.Text = (_chanSkew[ch] * 1e9).ToString("0.###", CultureInfo.InvariantCulture);
-                _channelUiLoading = false;
-                if (DisplayHint != null)
-                {
-                    DisplayHint.Text = "CH" + (ch + 1) + ": coupling " + cfg.Coupling
-                        + (cfg.BwLimit ? ", BW 20 MHz" : ", full BW")
-                        + (cfg.Invert ? ", inverted" : "")
-                        + ", probe " + cfg.Probe.ToString("0", CultureInfo.InvariantCulture) + "X";
-                }
+                ch = 0;
+            }
+            else if (ReferenceEquals(sender, Ch2Coupling) || ReferenceEquals(sender, Ch2Probe)
+                || ReferenceEquals(sender, Ch2Invert) || ReferenceEquals(sender, Ch2Bw)
+                || ReferenceEquals(sender, Ch2Skew))
+            {
+                ch = 1;
+            }
+            else
+            {
                 return;
             }
+            if (ch >= _chanCfg.Length) return;
 
-            if (ReferenceEquals(sender, SkewBox))
+            if (ReferenceEquals(sender, ch == 0 ? (object)Ch1Skew : (object)Ch2Skew))
             {
+                string text = (ch == 0 ? Ch1Skew.Text : Ch2Skew.Text) ?? "";
                 double skewNs;
-                if (!double.TryParse((SkewBox.Text ?? "").Trim(), NumberStyles.Float,
+                if (!double.TryParse(text.Trim(), NumberStyles.Float,
                         CultureInfo.InvariantCulture, out skewNs)) skewNs = 0;
                 if (skewNs < -1e6 || skewNs > 1e6) skewNs = 0;
                 _chanSkew[ch] = skewNs * 1e-9;
@@ -1255,16 +1254,20 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            double probe = ProbeCombo.SelectedIndex == 1 ? 10.0
-                : ProbeCombo.SelectedIndex == 2 ? 100.0
-                : ProbeCombo.SelectedIndex == 3 ? 1000.0 : 1.0;
-            var coupling = (ChannelCoupling)Math.Max(0, Math.Min(2, CouplingCombo.SelectedIndex));
-            cfg.Configure(probe, coupling, BwLimitCheck.IsChecked == true, InvertCheck.IsChecked == true);
+            ComboBox couplingCombo = ch == 0 ? Ch1Coupling : Ch2Coupling;
+            ComboBox probeCombo = ch == 0 ? Ch1Probe : Ch2Probe;
+            CheckBox invertCheck = ch == 0 ? Ch1Invert : Ch2Invert;
+            CheckBox bwCheck = ch == 0 ? Ch1Bw : Ch2Bw;
+            double probe = probeCombo.SelectedIndex == 1 ? 10.0
+                : probeCombo.SelectedIndex == 2 ? 100.0
+                : probeCombo.SelectedIndex == 3 ? 1000.0 : 1.0;
+            var coupling = (ChannelCoupling)Math.Max(0, Math.Min(2, couplingCombo.SelectedIndex));
+            _chanCfg[ch].Configure(probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true);
             if (DisplayHint != null)
             {
                 DisplayHint.Text = "CH" + (ch + 1) + ": coupling " + coupling
-                    + (cfg.BwLimit ? ", BW 20 MHz" : ", full BW")
-                    + (cfg.Invert ? ", inverted" : "")
+                    + (_chanCfg[ch].BwLimit ? ", BW 20 MHz" : ", full BW")
+                    + (_chanCfg[ch].Invert ? ", inverted" : "")
                     + ", probe " + probe.ToString("0", CultureInfo.InvariantCulture) + "X"
                     + (coupling == ChannelCoupling.GND ? " — the front end is GROUNDED (0 V)" : "");
             }
@@ -1711,30 +1714,29 @@ namespace Enf.OcsFFT.App.Views
             ReportWorkbenchBusy();
         }
 
-        private void StartTriggered(bool single)
+        /// <summary>R259 (ENF's ruling: «وقتی دارم آپشن‌های تریگر رو
+        /// دستکاری می‌کنم باید دوباره اوسیلوسکوپ رو ران کنم — این هم باید
+        /// خودش اعمال بشه»): the ONE trigger-options reader, shared by
+        /// StartTriggered (a fresh run) and the LIVE update path (a running
+        /// triggered run re-reads the panel on every change — the capture
+        /// loop already reads the _trig* fields per capture, so the next
+        /// window fires on the new options with no restart). Writes the
+        /// fields; returns false + the reason on any refusal.</summary>
+        private bool TryReadTriggerOptions(out string error)
         {
-            string error;
-            if (!TryBuildSources(out error))
-            {
-                ConfigHint.Text = error;
-                return;
-            }
-            SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
-            if (_mathFormula != null) MathTickEnsure();   // R255-a: the static math path (DrawMath) needs no tick buffers, but a later switch to rolling must not stall
-
-            _autoMode = ModeCombo.SelectedIndex == 2 && !single;   // R236: AUTO = trigger priority, free-run fallback
-
-            PrepareDisplayForRun();   // stage 4.5: fresh X-Y buffers / phosphor map
-
-            _trigChannel = Math.Max(0, TrigChannelCombo.SelectedIndex);
-            if (_sources[_trigChannel] == null)
-            {
-                ConfigHint.Text = "Trigger channel " + ChannelCatalog.AnalogInputName(_trigChannel)
-                    + " is disabled — enable it or pick another channel.";
-                return;
-            }
-
             error = null;
+            // the channel pick + the disabled-channel refusal (the live path
+            // validates a mid-run channel change against the run's sources
+            // exactly like a fresh start).
+            int newChannel = Math.Max(0, Math.Min(
+                ChannelCatalog.AnalogInputCount - 1, TrigChannelCombo.SelectedIndex));
+            if (_sources != null && newChannel < _sources.Length && _sources[newChannel] == null)
+            {
+                error = "Trigger channel " + ChannelCatalog.AnalogInputName(newChannel)
+                    + " is disabled — enable it or pick another channel.";
+                return false;
+            }
+            _trigChannel = newChannel;
             // R171: per-family parsing — only the boxes the selected family
             // actually uses are read (a stale number in a hidden panel no
             // longer blocks the run).
@@ -1850,55 +1852,82 @@ namespace Enf.OcsFFT.App.Views
             }
             if (error != null)
             {
-                ConfigHint.Text = error;
-                return;
+                return false;
             }
             if (_trigType == 1
                 && (_pulseMin < 0 || (PulseCondCombo.SelectedIndex >= 2 && _pulseMax < _pulseMin)))
             {
-                ConfigHint.Text = "Pulse width: min must be >= 0 and max >= min.";
-                return;
+                error = "Pulse width: min must be >= 0 and max >= min.";
+                return false;
             }
             if (_trigType == 2 && _trigLower > _trigUpper)
             {
-                ConfigHint.Text = "Trigger lower level must not exceed the upper level.";
-                return;
+                error = "Trigger lower level must not exceed the upper level.";
+                return false;
             }
             if ((_trigType == 3 || _trigType == 7 || _trigType == 8) && _trigLower >= _trigUpper)
             {
-                ConfigHint.Text = "Runt / rise / fall thresholds must satisfy lower < upper (the unified engine is strict).";
-                return;
+                error = "Runt / rise / fall thresholds must satisfy lower < upper (the unified engine is strict).";
+                return false;
             }
             if (_trigType == 4 && _glitchMax <= 0)
             {
-                ConfigHint.Text = "Glitch limit must be > 0.";
-                return;
+                error = "Glitch limit must be > 0.";
+                return false;
             }
             if (_trigType == 5 && _timeoutSeconds <= 0)
             {
-                ConfigHint.Text = "Timeout must be > 0.";
-                return;
+                error = "Timeout must be > 0.";
+                return false;
             }
             if (_trigType == 6 && edgeIndex == 2)
             {
-                ConfigHint.Text = "Nth edge needs Rising or Falling (not Both).";
-                return;
+                error = "Nth edge needs Rising or Falling (not Both).";
+                return false;
             }
             if ((_trigType == 7 || _trigType == 8) && (_rfMin < 0 || _rfMin > _rfMax))
             {
-                ConfigHint.Text = "Rise/fall bounds: 0 <= min <= max.";
-                return;
+                error = "Rise/fall bounds: 0 <= min <= max.";
+                return false;
             }
             if (_trigType == 9 && !double.IsPositiveInfinity(_cmbWindowSeconds) && _cmbWindowSeconds < 0)
             {
-                ConfigHint.Text = "A-B window must be >= 0 (or empty for no window).";
-                return;
+                error = "A-B window must be >= 0 (or empty for no window).";
+                return false;
             }
             if (_trigType != 0 && _trigType != 2 && _holdoffSeconds < 0)
             {
-                ConfigHint.Text = "Trigger holdoff must be >= 0.";
+                error = "Trigger holdoff must be >= 0.";
+                return false;
+            }
+            return true;
+        }
+
+        private void StartTriggered(bool single)
+        {
+            string error;
+            if (!TryBuildSources(out error))
+            {
+                ConfigHint.Text = error;
                 return;
             }
+            SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
+            if (_mathFormula != null) MathTickEnsure();   // R255-a: the static math path (DrawMath) needs no tick buffers, but a later switch to rolling must not stall
+
+            _autoMode = ModeCombo.SelectedIndex == 2 && !single;   // R236: AUTO = trigger priority, free-run fallback
+
+            PrepareDisplayForRun();   // stage 4.5: fresh X-Y buffers / phosphor map
+
+            // R259: the shared reader (see TryReadTriggerOptions) — the
+            // start path and the LIVE update path parse IDENTICALLY (the
+            // channel pick lives inside it: a live channel change is
+            // validated against the run's sources the same way).
+            if (!TryReadTriggerOptions(out error))
+            {
+                ConfigHint.Text = error;
+                return;
+            }
+
 
             _activeSampleRate = SelectedSampleRate();
             _sdivIndex = (int)Math.Round(SdivSlider.Value);   // R255-b: the capture task's live copy, seeded before the task starts
@@ -7648,7 +7677,56 @@ namespace Enf.OcsFFT.App.Views
         private void OnAcquisitionConfigChanged(object sender, RoutedEventArgs e)
         {
             UpdateCouplingUnit();
+            // R259: the run MODE itself changes the run's nature — that one
+            // still restarts (Stop + press Run). Everything else on this
+            // handler is the TRIGGER panel.
+            if (ReferenceEquals(sender, ModeCombo))
+            {
+                ConfigChanged();
+                return;
+            }
+            // R259 (ENF's ruling: trigger options must apply WITHOUT a
+            // restart): a RUNNING triggered run re-reads the panel LIVE —
+            // the capture loop reads the _trig* fields before every
+            // capture, so the next window fires on the new options. A
+            // rolling run never used the trigger panel — the change is a
+            // no-op, not a stop.
+            if (_running)
+            {
+                if (_triggerMode)
+                {
+                    ApplyTriggerOptionsLive();
+                }
+                return;
+            }
             ConfigChanged();
+        }
+
+        /// <summary>R259: re-read the trigger panel while a triggered run is
+        /// LIVE. The field writes are the same atomics the R255-b window
+        /// refresh uses (int/double writes on the UI thread, read per
+        /// capture on the capture task — a torn set is a one-capture
+        /// flicker at worst, and only while a box holds an invalid value;
+        /// the next keystroke re-parses).</summary>
+        private void ApplyTriggerOptionsLive()
+        {
+            string error;
+            if (!TryReadTriggerOptions(out error))
+            {
+                ConfigHint.Text = "Trigger NOT updated: " + error
+                    + " — the last good trigger keeps running.";
+                return;
+            }
+            string typeName = "?";
+            if (TrigTypeCombo != null && TrigTypeCombo.SelectedItem is ComboBoxItem)
+            {
+                typeName = ((ComboBoxItem)TrigTypeCombo.SelectedItem).Content.ToString();
+            }
+            ConfigHint.Text = "Trigger updated LIVE: CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+                + " " + typeName
+                + ", level " + _trigLevel.ToString("0.###", CultureInfo.InvariantCulture) + " V"
+                + ", " + _trigEdge
+                + " — the next capture fires on it (no restart needed).";
         }
 
         /// <summary>R182b: the video On: mode drives the Line box —
@@ -7684,6 +7762,17 @@ namespace Enf.OcsFFT.App.Views
         {
             if (PulseTrigPanel == null) return; // during InitializeComponent
             UpdateTriggerControls();
+            // R259: switching the trigger FAMILY also applies live (the
+            // capture loop builds the advanced trigger per capture from the
+            // fields — BuildAdvancedTrigger reads them every window).
+            if (_running)
+            {
+                if (_triggerMode)
+                {
+                    ApplyTriggerOptionsLive();
+                }
+                return;
+            }
             ConfigChanged();
         }
 

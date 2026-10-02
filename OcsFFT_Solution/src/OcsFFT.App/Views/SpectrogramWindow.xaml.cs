@@ -337,7 +337,10 @@ namespace Enf.OcsFFT.App.Views
             SpectrogramChart.ShowLegend(true);
             if (MarkerCheck.IsChecked == true)
             {
-                SpectrogramChart.AddTimeMarker(LiveCapacityFrames * hop / _liveFs / 2.0);
+                // R259: the marker starts at the FIRST frame — the data
+                // grows from t=0; the old capacity-midpoint start sat in
+                // the not-yet-arrived future (the slice opened EMPTY).
+                SpectrogramChart.AddTimeMarker(0.0);
                 SpectrogramChart.AddFreqMarker(_liveFs / 8.0);
             }
 
@@ -455,9 +458,21 @@ namespace Enf.OcsFFT.App.Views
                 _liveFirstFrame = _liveStreamer.FramesEmitted - _liveRows.Count;
 
                 double firstTime = _liveFirstFrame * hop / _liveFs;
+                double lastTime = (_liveFirstFrame + _liveRows.Count) * hop / _liveFs;
                 SpectrogramChart.PushStreamFrames(rows, firstTime);
-                SpectrogramChart.SetAxisRanges(firstTime,
-                    (_liveFirstFrame + _liveRows.Count) * hop / _liveFs, 0.0, _liveFs / 2);
+                SpectrogramChart.SetAxisRanges(firstTime, lastTime, 0.0, _liveFs / 2);
+                // R259 (ENF's verdict: «اسلاید و اون کپچر زیرش ... یه واری
+                // میاد بعدش میره»): the time marker is a FIXED t, but the
+                // waterfall scrolls — once the data passed it, the slice
+                // went empty FOREVER (the marker sat left of the window).
+                // The marker now RIDES: outside the data span, it jumps to
+                // the span's centre (drag it anywhere INSIDE and it stays
+                // exactly where you put it).
+                double? markerT = SpectrogramChart.TimeMarkerPosition;
+                if (markerT != null && (markerT.Value < firstTime || markerT.Value > lastTime))
+                {
+                    SpectrogramChart.AddTimeMarker(0.5 * (firstTime + lastTime));
+                }
                 UpdateMarkerReadout();
                 UpdateSlice();
             }

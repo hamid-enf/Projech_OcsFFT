@@ -139,34 +139,12 @@
                     </WrapPanel>
 
                     <WrapPanel Margin="0,6,0,0">
-                        <TextBlock Text="Channel:" VerticalAlignment="Center" Margin="0,0,6,0"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="ChanCombo" MinWidth="56" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
-                              ToolTip="The channel menu: pick a channel, then set its front end below. The changes apply live.">
-                            <ComboBoxItem Content="CH1" />
-                            <ComboBoxItem Content="CH2" />
-                        </ComboBox>
-                        <ComboBox x:Name="CouplingCombo" MinWidth="54" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
-                              ToolTip="The input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
-                            <ComboBoxItem Content="DC" />
-                            <ComboBoxItem Content="AC" />
-                            <ComboBoxItem Content="GND" />
-                        </ComboBox>
-                        <CheckBox x:Name="BwLimitCheck" Content="BW 20M" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
-                              ToolTip="The 20 MHz bandwidth limiter — a one-pole front-end filter (DC passes exactly; -3 dB at 20 MHz). Kills HF noise and aliasing fodder." VerticalAlignment="Center" />
-                        <CheckBox x:Name="InvertCheck" Content="Invert" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
-                              ToolTip="Negate the displayed (and measured) volts — the front-end amplifier's invert stage, LAST in the chain." VerticalAlignment="Center" />
-                        <ComboBox x:Name="ProbeCombo" MinWidth="56" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
-                              ToolTip="The probe attenuation (1X/10X/100X/1000X): the probe divides the tip voltage on its way to the BNC — the channel multiplies it back, so every readout carries the TIP voltage (1 V at the BNC on 10X reads 10 V at the tip).">
-                            <ComboBoxItem Content="1X" />
-                            <ComboBoxItem Content="10X" />
-                            <ComboBoxItem Content="100X" />
-                            <ComboBoxItem Content="1000X" />
-                        </ComboBox>
-                        <TextBlock Text="Skew ns:" VerticalAlignment="Center" Margin="8,0,4,0"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                        <TextBox x:Name="SkewBox" Width="56" Text="0" TextChanged="OnChannelConfigChanged"
-                                 ToolTip="The channel deskew (ns): the calibration offset shifts THIS channel's time grid only — the classic channel-to-channel skew calibration." />
+                        <!-- R259 (ENF's ruling: «تنظیمات چنل ... بیار زیر مجموعه
+                             چنل‌های خودشون ... توی پنل خودشون، زیرمجموعه
+                             خودشون باشه که فضای بالا رو هم اشغال نکنه»): the
+                             shared channel bar is RETIRED from the top deck —
+                             every channel's front end lives in ITS OWN panel
+                             on the right (see the CH1/CH2 groups). -->
                         <TextBlock Text="Memory:" VerticalAlignment="Center" Margin="10,0,6,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <ComboBox x:Name="MemoryCombo" MinWidth="70" SelectedIndex="1" SelectionChanged="OnMemoryChanged"
@@ -334,6 +312,33 @@
                     <StackPanel>
                         <CheckBox x:Name="Ch1Enable" Content="Enabled" IsChecked="True"
                                   Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
+                        <!-- R259: the channel's OWN front end — coupling, probe,
+                             invert, BW limit and deskew live UNDER the channel
+                             (the shared top bar is retired). -->
+                        <WrapPanel Margin="0,6,0,0">
+                            <ComboBox x:Name="Ch1Coupling" MinWidth="52" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
+                                  ToolTip="This channel's input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
+                                <ComboBoxItem Content="DC" />
+                                <ComboBoxItem Content="AC" />
+                                <ComboBoxItem Content="GND" />
+                            </ComboBox>
+                            <ComboBox x:Name="Ch1Probe" MinWidth="54" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
+                                  ToolTip="This channel's probe attenuation (1X/10X/100X/1000X): the probe divides the tip voltage on its way to the BNC — the channel multiplies it back, so every readout carries the TIP voltage.">
+                                <ComboBoxItem Content="1X" />
+                                <ComboBoxItem Content="10X" />
+                                <ComboBoxItem Content="100X" />
+                                <ComboBoxItem Content="1000X" />
+                            </ComboBox>
+                            <CheckBox x:Name="Ch1Invert" Content="Inv" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                                  ToolTip="Negate this channel's displayed (and measured) volts — the front-end amplifier's invert stage, LAST in the chain." VerticalAlignment="Center" />
+                            <CheckBox x:Name="Ch1Bw" Content="BW 20M" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                                  ToolTip="This channel's 20 MHz bandwidth limiter — a one-pole front-end filter (DC passes exactly; -3 dB at 20 MHz)." VerticalAlignment="Center" />
+                            <TextBlock Text="skew ns" VerticalAlignment="Center" Margin="6,0,4,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch1Skew" Width="48" Text="0" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="This channel's deskew (ns): the calibration offset shifts THIS channel's time grid only — the classic channel-to-channel skew calibration." />
+                        </WrapPanel>
+
                         
                         
                         
@@ -373,6 +378,33 @@
                     <StackPanel>
                         <CheckBox x:Name="Ch2Enable" Content="Enabled" IsChecked="True"
                                   Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
+                        <!-- R259: the channel's OWN front end — coupling, probe,
+                             invert, BW limit and deskew live UNDER the channel
+                             (the shared top bar is retired). -->
+                        <WrapPanel Margin="0,6,0,0">
+                            <ComboBox x:Name="Ch2Coupling" MinWidth="52" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
+                                  ToolTip="This channel's input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
+                                <ComboBoxItem Content="DC" />
+                                <ComboBoxItem Content="AC" />
+                                <ComboBoxItem Content="GND" />
+                            </ComboBox>
+                            <ComboBox x:Name="Ch2Probe" MinWidth="54" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
+                                  ToolTip="This channel's probe attenuation (1X/10X/100X/1000X): the probe divides the tip voltage on its way to the BNC — the channel multiplies it back, so every readout carries the TIP voltage.">
+                                <ComboBoxItem Content="1X" />
+                                <ComboBoxItem Content="10X" />
+                                <ComboBoxItem Content="100X" />
+                                <ComboBoxItem Content="1000X" />
+                            </ComboBox>
+                            <CheckBox x:Name="Ch2Invert" Content="Inv" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                                  ToolTip="Negate this channel's displayed (and measured) volts — the front-end amplifier's invert stage, LAST in the chain." VerticalAlignment="Center" />
+                            <CheckBox x:Name="Ch2Bw" Content="BW 20M" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                                  ToolTip="This channel's 20 MHz bandwidth limiter — a one-pole front-end filter (DC passes exactly; -3 dB at 20 MHz)." VerticalAlignment="Center" />
+                            <TextBlock Text="skew ns" VerticalAlignment="Center" Margin="6,0,4,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch2Skew" Width="48" Text="0" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="This channel's deskew (ns): the calibration offset shifts THIS channel's time grid only — the classic channel-to-channel skew calibration." />
+                        </WrapPanel>
+
                         
                         
                         
@@ -661,28 +693,28 @@
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                     <StackPanel x:Name="PulseTrigPanel" Orientation="Horizontal" Visibility="Collapsed">
                         <TextBlock Text="Pulse:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <ComboBox x:Name="PulseCondCombo" MinWidth="88" SelectedIndex="0">
+                        <ComboBox x:Name="PulseCondCombo" MinWidth="88" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                             <ComboBoxItem Content="&lt;" />
                             <ComboBoxItem Content="&gt;" />
                             <ComboBoxItem Content="in range" />
                             <ComboBoxItem Content="out of range" />
                         </ComboBox>
-                        <TextBox x:Name="PulseMinBox" Width="60" Margin="6,0,0,0" Text="0.0001" />
+                        <TextBox x:Name="PulseMinBox" Width="60" Margin="6,0,0,0" Text="0.0001"  TextChanged="OnAcquisitionConfigChanged"/>
                         <TextBlock x:Name="PulseMaxLabel" Text=".." VerticalAlignment="Center" Margin="4,0,4,0" Visibility="Collapsed" />
-                        <TextBox x:Name="PulseMaxBox" Width="60" Text="0.001" Visibility="Collapsed" />
+                        <TextBox x:Name="PulseMaxBox" Width="60" Text="0.001" Visibility="Collapsed"  TextChanged="OnAcquisitionConfigChanged"/>
                         <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
                     </StackPanel>
                     <StackPanel x:Name="BandTrigPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="12,0,0,0">
                         <TextBlock Text="Lower:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBox x:Name="TrigLowerBox" Width="60" Text="0.1" />
+                        <TextBox x:Name="TrigLowerBox" Width="60" Text="0.1"  TextChanged="OnAcquisitionConfigChanged"/>
                         <TextBlock Text="Upper:" VerticalAlignment="Center" Margin="8,0,6,0" />
-                        <TextBox x:Name="TrigUpperBox" Width="60" Text="0.7" />
+                        <TextBox x:Name="TrigUpperBox" Width="60" Text="0.7"  TextChanged="OnAcquisitionConfigChanged"/>
                         <TextBlock x:Name="WindowEventLabel" Text="on:" VerticalAlignment="Center" Margin="10,0,6,0" Visibility="Collapsed" />
-                        <ComboBox x:Name="WindowEventCombo" MinWidth="76" SelectedIndex="0" Visibility="Collapsed">
+                        <ComboBox x:Name="WindowEventCombo" MinWidth="76" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnAcquisitionConfigChanged">
                             <ComboBoxItem Content="Enter" />
                             <ComboBoxItem Content="Exit" />
                         </ComboBox>
-                        <ComboBox x:Name="RuntDirCombo" MinWidth="88" SelectedIndex="0" Visibility="Collapsed">
+                        <ComboBox x:Name="RuntDirCombo" MinWidth="88" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnAcquisitionConfigChanged">
                             <ComboBoxItem Content="Positive" />
                             <ComboBoxItem Content="Negative" />
                         </ComboBox>
@@ -695,49 +727,49 @@
                     <TextBlock Text="Glitch:" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="A pulse of the chosen family no longer than the limit (width &lt;= limit), at the Level above. Fires at the closing edge — the unified R152 engine." />
                     <ComboBox x:Name="GlitchPolarityCombo" MinWidth="88" SelectedIndex="0"
-                              ToolTip="Informational only: the R152 glitch engine judges a pulse of EITHER polarity (documented) - the limit below is what decides. Kept for catalog symmetry with the pulse-width family.">
+                              ToolTip="Informational only: the R152 glitch engine judges a pulse of EITHER polarity (documented) - the limit below is what decides. Kept for catalog symmetry with the pulse-width family." SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="Positive" />
                         <ComboBoxItem Content="Negative" />
                         <ComboBoxItem Content="Either" />
                     </ComboBox>
                     <TextBlock Text="≤" VerticalAlignment="Center" Margin="8,0,6,0" />
-                    <TextBox x:Name="GlitchMaxBox" Width="60" Text="0.0001" />
+                    <TextBox x:Name="GlitchMaxBox" Width="60" Text="0.0001"  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
                 <StackPanel x:Name="TimeoutTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="Idle ≥" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="Timeout: the signal stays quiet — no crossings of the Level above in either direction — for at least this long. Fires at the completion point of the quiet interval." />
-                    <TextBox x:Name="TimeoutBox" Width="60" Text="0.001" />
+                    <TextBox x:Name="TimeoutBox" Width="60" Text="0.001"  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
                 <StackPanel x:Name="NthTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="N:" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="Fires at every Nth crossing of the Level above in the chosen direction (the live trigger re-arms forever; N = 1 is the plain edge)." />
-                    <TextBox x:Name="NthCountBox" Width="48" Text="2" />
+                    <TextBox x:Name="NthCountBox" Width="48" Text="2"  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text="(every Nth crossing)" VerticalAlignment="Center" Margin="6,0,0,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
                 <StackPanel x:Name="RiseFallTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="Between" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="Rise/fall time between the Lower and Upper levels above (rise: Low crossing → High crossing; fall: the mirror). Inclusive bounds; a one-sample jump through both levels is width 0. Fires at the completing sample — the R170 engine." />
-                    <TextBox x:Name="RfMinBox" Width="60" Text="0" />
+                    <TextBox x:Name="RfMinBox" Width="60" Text="0"  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
-                    <TextBox x:Name="RfMaxBox" Width="60" Text="0.0001" />
+                    <TextBox x:Name="RfMaxBox" Width="60" Text="0.0001"  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text="s (inclusive)" VerticalAlignment="Center" Margin="4,0,0,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
                 <StackPanel x:Name="ComboTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="A:" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="The ARM event: an edge on the trigger channel." />
-                    <TextBox x:Name="CmbLevelABox" Width="56" Text="0.5" />
-                    <ComboBox x:Name="CmbEdgeACombo" MinWidth="72" Margin="4,0,0,0" SelectedIndex="0">
+                    <TextBox x:Name="CmbLevelABox" Width="56" Text="0.5"  TextChanged="OnAcquisitionConfigChanged"/>
+                    <ComboBox x:Name="CmbEdgeACombo" MinWidth="72" Margin="4,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="Rising" />
                         <ComboBoxItem Content="Falling" />
                     </ComboBox>
                     <TextBlock Text="B:" VerticalAlignment="Center" Margin="10,0,6,0"
                                ToolTip="The FIRE event: an edge on the same trigger channel." />
-                    <TextBox x:Name="CmbLevelBBox" Width="56" Text="0.5" />
-                    <ComboBox x:Name="CmbEdgeBCombo" MinWidth="72" Margin="4,0,0,0" SelectedIndex="1">
+                    <TextBox x:Name="CmbLevelBBox" Width="56" Text="0.5"  TextChanged="OnAcquisitionConfigChanged"/>
+                    <ComboBox x:Name="CmbEdgeBCombo" MinWidth="72" Margin="4,0,0,0" SelectedIndex="1" SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="Rising" />
                         <ComboBoxItem Content="Falling" />
                     </ComboBox>
@@ -745,14 +777,14 @@
                 <StackPanel x:Name="ComboWindowPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="Window:" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="B must fire within this time after A (the A→B delay-by-time window). Empty or 'inf' = no window: B fires any time after A. A fires again while waiting = re-arm." />
-                    <TextBox x:Name="CmbWindowBox" Width="60" Text="" />
+                    <TextBox x:Name="CmbWindowBox" Width="60" Text=""  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text="s (empty = none)" VerticalAlignment="Center" Margin="4,0,0,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
                 <StackPanel x:Name="ComboEventsPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="N:" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="The Nth B event after the arm fires (N = 1 is edge-then-edge — the delay-by-events trigger). The LATEST A re-arms and restarts the count." />
-                    <TextBox x:Name="CmbEventsBox" Width="48" Text="2" />
+                    <TextBox x:Name="CmbEventsBox" Width="48" Text="2"  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text="× B" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
                 <StackPanel x:Name="VideoTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
@@ -776,7 +808,7 @@
                 <StackPanel x:Name="HoldoffTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="Holdoff:" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="After a fire the trigger ignores events until this many seconds have passed (suppressed events are LOST, never queued). Applies to every unified-engine family; not available on the classic edge and window triggers." />
-                    <TextBox x:Name="TrigHoldoffBox" Width="60" Text="0" />
+                    <TextBox x:Name="TrigHoldoffBox" Width="60" Text="0"  TextChanged="OnAcquisitionConfigChanged"/>
                     <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </StackPanel>
 

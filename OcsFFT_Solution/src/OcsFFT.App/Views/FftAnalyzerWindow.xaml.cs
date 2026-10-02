@@ -70,7 +70,11 @@ namespace Enf.OcsFFT.App.Views
         // own the axis; every render re-applies the CHOSEN mode (a manual
         // zoom always survived only until the next 250 ms tick — the pin
         // raced the user).
+        // R259: the THIRD mode — MANUAL. The user's own zoom/pan (the chart's
+        // UserViewChanged) or the from/to boxes own the axis; renders never
+        // re-pin while it holds. Fit/Full (or the toolbar's fit) resume.
         private bool _spectrumSpanFit;
+        private bool _spectrumSpanManual;
         private SpectrumZoneMaskResult _lastMaskResult;      // R207: the campaign's verdict feed
         private bool _maskCampaignLooping;                   // R207
         private bool _maskCampaignStopRequested;             // R207
@@ -226,6 +230,26 @@ namespace Enf.OcsFFT.App.Views
             // R78 (stage 7.3): the draggable A/B cursor pair + live readout on
             // the spectrum, the waveform tear-off, and the selector chips.
             SpectrumChart.CursorMoved += OnSpectrumCursorMoved;
+            // R259 (ENF's bench verdict: «من وقتی تغییرش بدم، دوباره برمی‌گرده
+            // سر جای خودش»): the span law gains its third mode — MANUAL. The
+            // chart's own user-view detection (the R66 echo-marked axis
+            // contract) announces every genuine user zoom/pan; from that
+            // moment the renders STOP re-pinning the X axis (the view is the
+            // user's). Fit / Full (fs/2) hand the axis back to the auto modes.
+            SpectrumChart.UserViewChanged += delegate
+            {
+                if (!_spectrumSpanManual)
+                {
+                    _spectrumSpanManual = true;
+                    if (SpanFitButton != null) SpanFitButton.IsEnabled = true;
+                    if (SpanFullButton != null) SpanFullButton.IsEnabled = true;
+                    HintText.Text = "X span: MANUAL — your zoom is held on every refresh (Fit signal / Full (fs/2) resume the auto spans).";
+                }
+            };
+            SpectrumChart.ViewFit += delegate
+            {
+                SetSpanMode(_spectrumSpanFit);
+            };
             WaveformHost.FloatingChanged += OnWaveformFloatingChanged;
             BuildSelectorChips();
 
@@ -341,17 +365,26 @@ namespace Enf.OcsFFT.App.Views
             // R258 (the "Apply mask does nothing on live" verdict): while
             // the editor holds a modification the refresh WAITS — the next
             // analysis would open a FRESH editor and discard the edit. The
-            // hold is announced ONCE, not per tick.
+            // hold is announced ONCE, not per tick. R259: the announcement
+            // is now UNMISSABLE (ENF's «دیگه استاپ کرد و حرکتی نمی‌کنه —
+            // نمی‌دونم یعنی داره کار می‌کنه یا چیز دیگری»): the LIVE
+            // button itself says the session is HELD on your edit, so a
+            // paused refresh can never read as a dead window.
             if (_editor != null && _editor.IsModified)
             {
                 if (!_livePausedAnnounced)
                 {
                     _livePausedAnnounced = true;
-                    HintText.Text = "Live refresh is HOLDING your spectrum edit — Undo / Reset editor releases it (or stop live; the last spectrum stays).";
+                    LiveButton.Content = "Live ⏸ edit held";
+                    HintText.Text = "Live refresh is HOLDING your spectrum edit — the spectrum on screen is your EDITED one (not stale). Undo / Reset editor releases the refresh (or stop live; the last spectrum stays).";
                 }
                 return;
             }
-            _livePausedAnnounced = false;
+            if (_livePausedAnnounced)
+            {
+                _livePausedAnnounced = false;
+                LiveButton.Content = "Live scope ■";
+            }
             PullLiveSnapshot();
             if (_liveBlock != null)
             {
@@ -744,13 +777,15 @@ namespace Enf.OcsFFT.App.Views
             _lastSpectrumYMin = yMin;
             _lastSpectrumYMax = yMax;
             SpectrumChart.SetAxisAutoRange(false, false);
-            // R258 (the span law — ENF's "CH1 = 50 Hz but the axis runs to
-            // 250 kHz" verdict): FULL = the whole band; FIT = auto-zoom to
-            // the signal. The chosen mode is RE-APPLIED every render (the
-            // old code re-pinned 0..fs/2 on every 250 ms tick, so a manual
-            // zoom or a fit never survived the next frame).
+            // R258/R259 (the span law): FULL = the whole band; FIT =
+            // auto-zoom to the signal; MANUAL = the user's zoom is held
+            // (UserViewChanged / the from-to boxes) — the render leaves the
+            // X axis alone while manual holds.
             double spanRight = _spectrumSpanFit ? SpectrumSpanFitHz(m) : _analysisFs / 2;
-            SpectrumChart.SetXRange(0, spanRight);
+            if (!_spectrumSpanManual)
+            {
+                SpectrumChart.SetXRange(0, spanRight);
+            }
             SpectrumChart.SetYRange(yMin, yMax);
             SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, AnalyzerPointBudget);
             if (_editor.IsModified)
@@ -949,34 +984,44 @@ namespace Enf.OcsFFT.App.Views
             return right;
         }
 
-        /// <summary>R258: set the span mode + refresh the buttons (the
-        /// active one presses in). Called by the live start (fit) and the
-        /// two buttons.</summary>
+        /// <summary>R258/R259: set the AUTO span mode (fit or full) + refresh
+        /// the buttons (the active one presses in). MANUAL mode leaves both
+        /// buttons enabled — it is entered by the user's zoom (the chart's
+        /// UserViewChanged) or the from/to boxes, and left by these buttons
+        /// or the toolbar's fit. Called by the live start (fit) and the
+        /// buttons.</summary>
         private void SetSpanMode(bool fit)
         {
             _spectrumSpanFit = fit;
+            _spectrumSpanManual = false;
             if (SpanFitButton != null) SpanFitButton.IsEnabled = !fit;
             if (SpanFullButton != null) SpanFullButton.IsEnabled = fit;
             if (fit && _lastMeasure != null)
             {
                 double right = SpectrumSpanFitHz(_lastMeasure);
                 SpectrumChart.SetXRange(0, right);
-                // R258: the A/B cursor pair was placed at 30/70 percent of the
-                // FULL band — in fit mode both sat far outside the visible
-                // span (a 50 Hz fit leaves 75 kHz cursors off-screen). If
-                // they fall outside the new span, they follow it in.
-                if (_spectrumCursorSet
-                    && (_spectrumCursorA > right || _spectrumCursorB > right))
-                {
-                    _spectrumCursorA = 0.30 * right;
-                    _spectrumCursorB = 0.70 * right;
-                    SpectrumChart.SetCursors(true, false, _spectrumCursorA, _spectrumCursorB, 0, 0);
-                    UpdateCursorReadout();
-                }
+                EnsureCursorsInside(right);
             }
             else if (!fit && _analysisFs > 0)
             {
                 SpectrumChart.SetXRange(0, _analysisFs / 2);
+                EnsureCursorsInside(_analysisFs / 2);
+            }
+        }
+
+        /// <summary>R258: the A/B cursor pair was placed at 30/70 percent of
+        /// the FULL band — in a fit span both sat far outside the visible
+        /// window (a 50 Hz fit leaves 75 kHz cursors off-screen). If they
+        /// fall outside the span, they follow it in.</summary>
+        private void EnsureCursorsInside(double right)
+        {
+            if (_spectrumCursorSet
+                && (_spectrumCursorA > right || _spectrumCursorB > right))
+            {
+                _spectrumCursorA = 0.30 * right;
+                _spectrumCursorB = 0.70 * right;
+                SpectrumChart.SetCursors(true, false, _spectrumCursorA, _spectrumCursorB, 0, 0);
+                UpdateCursorReadout();
             }
         }
 
@@ -995,6 +1040,43 @@ namespace Enf.OcsFFT.App.Views
         {
             SetSpanMode(false);
             HintText.Text = "X span: FULL — the whole band 0..fs/2.";
+        }
+
+        /// <summary>R259 (ENF's verdict: «مثلا از کجا تا کجاش محدود باشه»):
+        /// the MANUAL span — type the band's edges, press Set, the axis goes
+        /// there and STAYS there across every live refresh (the same hold a
+        /// hand zoom earns).</summary>
+        private void OnSpanSet(object sender, RoutedEventArgs e)
+        {
+            if (_analysisFs <= 0)
+            {
+                HintText.Text = "Analyze a source first — the span boxes limit the analyzed spectrum's axis.";
+                return;
+            }
+            double from, to;
+            if (!double.TryParse((SpanFromBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out from)
+                || !double.TryParse((SpanToBox.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out to))
+            {
+                HintText.Text = "Span needs two numbers (Hz): From and To, e.g. 0 and 5000.";
+                return;
+            }
+            if (from < 0) from = 0;
+            if (to > _analysisFs / 2) to = _analysisFs / 2;
+            if (to <= from)
+            {
+                HintText.Text = "Span needs To > From (both in Hz, within 0..fs/2 = 0.."
+                    + FormatFreqHz(_analysisFs / 2) + ").";
+                return;
+            }
+            _spectrumSpanManual = true;
+            if (SpanFitButton != null) SpanFitButton.IsEnabled = true;
+            if (SpanFullButton != null) SpanFullButton.IsEnabled = true;
+            SpectrumChart.SetXRange(from, to);
+            EnsureCursorsInside(to);
+            HintText.Text = "X span: MANUAL " + FormatFreqHz(from) + " .. " + FormatFreqHz(to)
+                + " — held on every refresh (Fit signal / Full (fs/2) resume the auto spans).";
         }
 
         // ==================================================================
@@ -1485,39 +1567,62 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private static string FormatMeasurements(SpectrumResult r)
+        /// <summary>R259 (ENF's verdict: «در اون پنجره Measurement پایین خیلی
+        /// تمیزتر باید درش بیاری … زیرهم درشون بیار، زیبا، مفهوم»): the
+        /// run-on pipe-wall is dead. One measurement per line, a fixed
+        /// label column (Consolas, already the TextBlock's font), three
+        /// labelled sections — SIGNAL (what the tone is), SPECTRUM (how it
+        /// was measured — the window line makes every window switch
+        /// VISIBLE), HARMONICS (the distortion table).</summary>
+        private string FormatMeasurements(SpectrumResult r)
         {
             var sb = new StringBuilder();
-            sb.Append("block ").Append(r.Length.ToString("N0", CultureInfo.InvariantCulture));
-            sb.Append("  |  window ").Append(r.Window);
-            sb.Append("  |  bin ").Append(r.BinWidthHz.ToString("F3", CultureInfo.InvariantCulture)).Append(" Hz");
+            string nl = CultureInfo.InvariantCulture;
+            sb.AppendLine("— SIGNAL —");
             double f0Shown = r.InterpolatedFundamentalHz > 0 ? r.InterpolatedFundamentalHz : r.FundamentalHz;
-            sb.Append("  |  f0 ").Append(f0Shown.ToString("F2", CultureInfo.InvariantCulture)).Append(" Hz");
+            sb.Append("  f0        ").Append(FormatFreqHz(f0Shown));
             if (r.Interpolation != InterpolationMethod.None && r.InterpolatedFundamentalHz > 0)
             {
-                sb.Append(" (").Append(r.Interpolation).Append(" +")
-                  .Append(r.FundamentalDeltaBins.ToString("F3", CultureInfo.InvariantCulture)).Append(" bins)");
+                sb.Append("   (").Append(r.Interpolation).Append(" +")
+                  .Append(r.FundamentalDeltaBins.ToString("F3", nl)).Append(" bins)");
             }
-            sb.Append("  |  ENBW ").Append(r.EnbwBins.ToString("F3", CultureInfo.InvariantCulture)).Append(" bins");
-            sb.Append("  |  A1 ").Append(r.FundamentalAmplitude.ToString("F4", CultureInfo.InvariantCulture));
-            sb.Append(" (").Append(ToDb(r.FundamentalAmplitude)).Append(" dB)");
-            sb.Append("  |  THD ").Append(r.ThdPercent.ToString("F3", CultureInfo.InvariantCulture)).Append(" %");
             sb.AppendLine();
-            sb.Append("harmonics:");
-            for (int h = 0; h < r.HarmonicAmplitudes.Length; h++)
+            sb.Append("  A1        ").Append(r.FundamentalAmplitude.ToString("F4", nl))
+              .Append(" V   (").Append(ToDb(r.FundamentalAmplitude)).Append(" dB)").AppendLine();
+            sb.Append("  RMS       ").Append(r.TotalRms.ToString("F4", nl)).Append(" V")
+              .Append("   DC ").Append(r.DcOffset.ToString("+0.0000;-0.0000", nl)).Append(" V")
+              .Append("   Vpp ").Append(_rawVpp.ToString("F4", nl)).Append(" V").AppendLine();
+            sb.AppendLine("— SPECTRUM —");
+            sb.Append("  block     ").Append(r.Length.ToString("N0", nl))
+              .Append("   bin ").Append(r.BinWidthHz.ToString("F3", nl)).Append(" Hz").AppendLine();
+            sb.Append("  window    ").Append(r.Window)
+              .Append("   ENBW ").Append(r.EnbwBins.ToString("F3", nl)).Append(" bins")
+              .Append("   (switching the window changes the leakage skirt and the floor — never the calibrated A1)").AppendLine();
+            sb.Append("  floor     ").Append(r.NoiseFloorDb.ToString("F1", nl)).Append(" dB")
+              .Append("   THD ").Append(r.ThdPercent.ToString("F3", nl)).Append(" %").AppendLine();
+            sb.AppendLine("— HARMONICS —");
+            if (r.HarmonicAmplitudes == null || r.HarmonicAmplitudes.Length == 0)
             {
-                double amp = r.HarmonicAmplitudes[h];
-                if (amp == 0) continue;
-                double freq = r.FundamentalHz * (h + 2);
-                sb.Append("  H").Append((h + 2).ToString(CultureInfo.InvariantCulture))
-                  .Append(" ").Append(freq.ToString("F1", CultureInfo.InvariantCulture))
-                  .Append(" Hz A=").Append(amp.ToString("F4", CultureInfo.InvariantCulture))
-                  .Append(" (").Append(ToDb(amp)).Append(" dB)");
+                sb.AppendLine("  (none above the floor)");
             }
-            sb.AppendLine();
-            sb.Append("noise floor ").Append(r.NoiseFloorDb.ToString("F1", CultureInfo.InvariantCulture)).Append(" dB");
-            sb.Append("  |  DC ").Append(r.DcOffset.ToString("F4", CultureInfo.InvariantCulture));
-            sb.Append("  |  RMS ").Append(r.TotalRms.ToString("F4", CultureInfo.InvariantCulture));
+            else
+            {
+                int shown = 0;
+                for (int h = 0; h < r.HarmonicAmplitudes.Length; h++)
+                {
+                    double amp = r.HarmonicAmplitudes[h];
+                    if (amp == 0) continue;
+                    double freq = r.FundamentalHz * (h + 2);
+                    if (shown > 0 && shown % 2 == 0) sb.AppendLine();
+                    if (shown % 2 == 0) sb.Append("  ");
+                    sb.Append("H").Append((h + 2).ToString(CultureInfo.InvariantCulture))
+                      .Append(" ").Append(FormatFreqHz(freq))
+                      .Append("  ").Append(ToDb(amp)).Append(" dB   ");
+                    shown++;
+                }
+                if (shown == 0) sb.Append("(none above the floor)");
+                sb.AppendLine();
+            }
             return sb.ToString();
         }
 

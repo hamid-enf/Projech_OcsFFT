@@ -96,6 +96,22 @@
                             Click="OnSpanFull"
                             ToolTip="The whole band 0 .. fs/2 (the honest full span)." />
                 </StackPanel>
+                <!-- R259 (ENF's verdict: «از کجا تا کجاش محدود باشه»): the
+                     MANUAL span — type the band's edges and Set. The axis is
+                     then HELD there on every live refresh (the same hold a
+                     hand zoom earns — the chart's own user-view detection). -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="From:" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBox x:Name="SpanFromBox" Width="76" Margin="4,0,0,0" Text="0"
+                             ToolTip="The manual span's left edge (Hz, clamped to 0)." />
+                    <TextBlock Text="To:" VerticalAlignment="Center" Margin="8,0,4,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBox x:Name="SpanToBox" Width="76" Text="5000"
+                             ToolTip="The manual span's right edge (Hz, clamped to fs/2)." />
+                    <Button Content="Set span" MinWidth="72" Margin="8,0,0,0" Click="OnSpanSet"
+                            ToolTip="Apply the manual span — the axis is held there on every live refresh until Fit signal / Full (fs/2) is pressed." />
+                </StackPanel>
                 <!-- R78 (stage 7.3): the GRAPHICAL window selector — one-click
                      chips (built in code from the WindowKinds catalogue) with
                      instant re-analysis. -->

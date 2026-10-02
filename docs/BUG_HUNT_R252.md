@@ -18,7 +18,10 @@
 > stacked three controls in one grid cell — a checkbox literally fell on
 > the window combo; and every 250 ms live FFT refresh silently DISCARDED
 > the user's spectrum edit, so Apply-mask looked like a no-op; static
-> check #126). The rest of the list is OPEN.
+> check #126). **BUG-023 FOUND+FIXED in R259** (the spectrogram's time
+> marker is a fixed t while the waterfall scrolls — once the data passed
+> it, the slice chart went empty FOREVER; static check #127). The rest of
+> the list is OPEN.
 
 Method: after the rival study (R252-a, docs/COMPETITOR_STUDY.md), systematic
 passes over the codebase, each finding verified by reading the code before it is
@@ -93,6 +96,15 @@ eighteen rounds because the FFT Analyzer's panel (a plain StackPanel) never had 
 panel is a narrow dock that hides its bottom rows behind the scroll. FIX: proper RowDefinitions — one
 element per cell, pinned by static check #126 (exactly one element per row/column in that grid). The
 CLASS lesson: WPF Grid + insert-without-Row is a silent overlap; the check now guards it.
+
+### BUG-023 · LOW-MED · the spectrogram's time marker is a FIXED t on a SCROLLING waterfall — **FIXED in R259 (found on ENF's bench: «اون کپچر زیرش … یه واری میاد بعدش میره»)**
+
+The slice chart under the heatmap draws the spectrum at the amber TIME marker's column. The marker is a static
+annotation, but a live waterfall's data window scrolls (firstTime advances every frame). The live start even placed
+the marker at the ring's capacity midpoint — in the not-yet-arrived future — so the slice opened EMPTY, showed
+something once the data reached it, then went empty FOREVER when the window scrolled past it ("something comes and
+goes"). FIX: the marker starts at the FIRST frame (t=0) and RIDES — outside the data span it jumps to the span's
+centre; drag it anywhere INSIDE and it stays exactly where you put it. Pinned by static check #127.
 
 ### BUG-022 · MED · every live FFT refresh silently DISCARDED the user's spectrum edit — **FIXED in R258 (found on ENF's bench: «aplay mask … کار ظاهری نمی‌کنه»)**
 The editor law says "every analysis opens a FRESH editor (editing the previous analysis is discarded)"
