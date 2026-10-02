@@ -8202,8 +8202,9 @@ def check_r265_ifft_realtime_round():
 
     tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
     pins("SelfTestCases.cs", tests,
-        ["the ride's grid law: the mask is one-sided N/2+1"],
-        "the console tripwire (the length law on both sides of the gate)")
+        ["the ride's grid law: the mask is one-sided N/2+1",
+         "edRide.ApplyMaskWithoutUndo(SpectrumMask.LowPass(Nd, FsD,"],
+        "the console tripwire (the length law on both sides of the gate) + the size-vs-length trap (LowPass takes the FFT size — the R264 test passed the bin count and died on his machine)")
     return problems
 
 

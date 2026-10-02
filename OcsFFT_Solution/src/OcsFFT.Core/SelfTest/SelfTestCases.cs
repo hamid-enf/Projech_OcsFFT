@@ -3530,12 +3530,25 @@ namespace Enf.OcsFFT.Core
             // and churned the undo stack. The interactive path keeps its
             // undo entry; the ride's path never touches it.
             var edRide = new SpectrumEditor(rd.Re, rd.Im, Nd, FsD);
-            edRide.ApplyMaskWithoutUndo(SpectrumMask.LowPass(Nd / 2 + 1, FsD,
+            // R265b (HIS CONSOLE CATCH — the test's OWN mask was wrong):
+            // SpectrumMask.LowPass takes the FFT SIZE (it builds the N/2+1
+            // gains itself) while Unity takes a plain LENGTH — the R264
+            // version passed Nd/2+1 as the SIZE and built a 16385-bin mask
+            // for a 65536-point editor, so the test died at the very gate
+            // it was testing (never executed anywhere before his run —
+            // this sandbox has no dotnet; his machine is the first
+            // runner). The gains are pinned with EXACT laws now: gain 1.0
+            // at DC is bit-identical and gain 0.0 at Nyquist is exactly
+            // zero — the old half-gain comparisons were a coin flip on
+            // the SIGN of the noise-level DC and Nyquist bins (x > 0.99*x
+            // is false for x <= 0, and the demo carries no DC — the bin
+            // is noise with an arbitrary sign).
+            edRide.ApplyMaskWithoutUndo(SpectrumMask.LowPass(Nd, FsD,
                 1000, 100, MaskShape.Hann));
             double[] rideRe = edRide.CopySpectrumRe();
             SelfTest.Check(edRide.IsModified && !edRide.CanUndo
-                && rideRe[0] > 0.99 * rd.Re[0] && rideRe[rideRe.Length - 1] < 0.5 * rd.Re[rideRe.Length - 1],
-                "the no-undo mask: the ride applies the gain (DC passes, Nyquist stops) and the undo history stays CLEAN (the live ride never pollutes it)",
+                && rideRe[0] == rd.Re[0] && rideRe[rideRe.Length - 1] == 0.0,
+                "the no-undo mask: the ride applies the gain (DC bit-identical, the 2/3 kHz tones zeroed, Nyquist exactly 0) and the undo history stays CLEAN (the live ride never pollutes it)",
                 "CanUndo=" + edRide.CanUndo.ToString());
 
             // R265 (THE «یه لحظه میاد و می‌ره» ROOT — the ride died at the
