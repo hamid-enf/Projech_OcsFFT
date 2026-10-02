@@ -19,7 +19,7 @@ and what appeared instead.
 
 | # | Action | Expected |
 |---|--------|----------|
-| 0 | Pull → close the exe → **Rebuild** | builds clean |
+| 0 | Pull → close the exe → **Rebuild** | builds clean — **R267a**: اگر هنوز چیزی قرمز بود کل لیست را بفرست (این بار خطای SciChart/WPF که کامپایلرِ من نمی‌دید گرفت؛ ریشه‌یابی شد، نه فقط صرفاً فیکس) |
 | 1 | `tests\\run-tests.bat` | `Passed: 2773   Failed: 0` (2770 + ۳ تست فرانت‌اند خارجی) |
 | 2 | **دیال نرخ:** به ردیف زیر acquisition نگاه کن؛ اسلایدرها را بکش | پهن و راحت؛ با کشیدن پنجره بازتر می‌شوند؛ ردیف acquisition (که پسندیدی) شکل خودش را دارد |
 | 3 | **ستون چپ:** Trend / Ref A / Zoom / Auto-scale / Overview / Record | همه زیر s/div در ستون چپ‌اند؛ دکمه Stop دیگر همسایهٔ چسبیده‌ای ندارد |

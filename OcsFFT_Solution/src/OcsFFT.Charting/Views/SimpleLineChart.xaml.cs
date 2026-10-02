@@ -376,10 +376,17 @@ namespace Enf.OcsFFT.Charting.Views
         {
             CheckLine(line);
             _lines[line].Stroke = System.Windows.Media.Color.FromRgb(r, g, b);
-            _lines[line].StrokeThickness = thickness;
-            _lines[line].StrokeDashArray = dash == null
-                ? null
-                : new System.Windows.Media.DoubleCollection(dash);
+            // R267a (his compiler's CS0266/CS0029 catch): SciChart's
+            // FastLineRenderableSeries is NOT a WPF Shape — StrokeThickness
+            // is INTEGER device pixels and StrokeDashArray a PLAIN double[]
+            // (WPF's DoubleCollection is the Shape family's type; the
+            // sandbox has no compiler, so the wrong family assumption
+            // survived every static check — the R259a lesson again). The
+            // thickness rounds to the nearest whole pixel, never below 1
+            // (a hairline must stay visible); the dash array passes
+            // through as-is.
+            _lines[line].StrokeThickness = (int)Math.Max(1.0, Math.Round(thickness));
+            _lines[line].StrokeDashArray = dash;
         }
 
         /// <summary>Append streaming samples to one line (time axis = absolute sample time).</summary>
