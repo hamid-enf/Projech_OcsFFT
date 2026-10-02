@@ -13,7 +13,28 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R267 (the ergonomics + front-end round — the wide dial, the left display deck, the position PAIR, the external Scale/Offset, both signals on the spectrum, the QUALITY block; ~35 minutes)
+## Current card — R268 (the pair/single round — Pos Y in divisions, the MATH pair, the Single fix, the cross-mode fresh slate, the first-check overview, the dashed before, the always-ENOB; ~30 minutes)
+
+**What changed, in one breath:** **(۱) جفت‌موقعیت کامل شد** — Pos Y حالا مثل Pos X بر حسب **دیویژن** حرف می‌زند (±۵ دیو، گام ۰٫۱؛ ولتاژش را V/div خودِ کانال می‌سازد؛ اسلایدر قدیمی ±۵V همان مکانیزم بود ولی شبیه نیمهٔ Y دیده نمی‌شد). ریداوت هر دو را می‌گوید: «2.50 div (1.25 V)». AutoScale هم همان‌جا می‌نشد. **(۲) مچ هم جفتش را گرفت:** Math Pos Y (div با V/div خود مچ) + **Math Pos X (div)** جدید — در Rolling هم زنده (re-anchor روی mirror)، آفست فقط روی نمایش می‌نشیند، نه روی هم‌ترازی مچ (قانون BUG-016 دست‌نخورده). **(۳) سینگل درست شد:** بعد از پایان تک‌کاپچر، پنجره دوباره روی صفحه assert می‌شود — دیگر لازم نیست با تیک اوورویو بازی کنی. **(۴) قانون slate تازه:** ریشهٔ «بعد از رولینگ، تریگر خیلی سنگین می‌شود» پیدا شد — رولینگ روی هر خط یک سری FIFO پر و mirror پُر جا می‌گذاشت و مود تریگر هر فریم داده‌های کهنه را دوباره رندر می‌کرد؛ حالا هر run تریگر با ClearAll شروع می‌شود (همان حالت اپ تازه که سریع بود). **(۵) تیک اول اوورویو (پنجرهٔ FFT) درست شد:** ریشه — استریپ داخل canvas عرض-صفر «می‌کشید»، پرچم dirty را می‌خورد و تایمر تا تیک دوم بی‌کار می‌ماند. **(۶) هر دو سیگنال روی چارت طیف، خوانا:** ریشهٔ «فقط رنگش عوض می‌شود» — هر دو همیشه کشیده می‌شدند ولی فیروزه‌ای (قبل) دقیقاً روی نارنجی (بعد) می‌نشست؛ حالا «قبل» **خط‌چین نازک** است: نارنجی توپُر از داخل خط‌چین‌ها دیده می‌شود — دو سیگنال، همیشه جدا. هدر چارت هم زنده نام‌شان می‌برد: «SOLID orange: AFTER · DASHED cyan: BEFORE». **(۷) ENOB همیشه چاپ می‌شود:** ریشهٔ «ADC واقعی اضافه نشده» — خط ENOB هر جا پریست SINAD سیگنال تمیز پیدا نمی‌کرد حذف می‌شد؛ حالا همیشه هست: اندازه‌گیری‌شده، یا سقف پلاک («10 bit max …») با دلیل.
+
+| # | Action | Expected |
+|---|--------|----------|
+| 0 | Pull → close the exe → **Rebuild** | builds clean |
+| 1 | `tests\\run-tests.bat` | `Passed: 2773   Failed: 0` (بدون تغییر — این راند Core را لمس نکرد) |
+| 2 | **Pos Y:** هر کانال را با Pos Y بکش؛ V/div را عوض کن | trace به دیو جابه‌جا می‌شود؛ ریداوت div+V می‌گوید؛ بعد از AutoScale هم درست می‌ماند |
+| 3 | **جفت مچ:** فرمول math بده؛ Math Pos X/Y را بکش | trace مچ همزمان می‌لغزد؛ هم‌ترازی مچ با کانال‌ها خراب نمی‌شود |
+| 4 | **سینگل:** وسط یک run (رولینگ یا تریگر) Single بزن | پنجرهٔ تک‌کاپچر بلافاصله روی چارت اصلی هست — بدون هیچ تیک‌بازی |
+| 5 | **نشت بین‌مودی:** رولینگ چند ثانیه → Stop → مود Triggered → Run | تریگر از همان اول سبک است (مثل اپ تازه) — دیگر «سنگین» نمی‌شود |
+| 6 | **اوورویوی FFT:** تیک Overview — spectrum / — waveform را بار اول بزن | بار اول هم استریپ پر است (نه بعد از برداشتن/زدن دوباره) |
+| 7 | **هر دو سیگنال:** Apply Mask بزن (هر مود نمایشی) | نارنجی توپُر (بعد) + فیروزه‌ای خط‌چین (قبل) — حتی جایی که ماسک باند را دست نمی‌زند، دو خط از هم تفکیک می‌شوند؛ هدر چارت نام‌شان می‌برد |
+| 8 | **ENOB:** پنل Measurement را با سیگنال واقعی برد ببین | خط ENOB همیشه هست: اندازه‌گیری‌شده، یا «N bit max» با دلیل کوتاه؛ خط SNR/SINAD هم به‌جای حذف، دلیلش را می‌گوید |
+| 9 | **برای راند بعد:** اگر بعد از «تریگر → رولینگ» هنوز FFT کند بود، **F9** را بزن و لاگ FPS را بفرست (بخش ۱۴) — ریشه‌یابی بدون عدد شروع نمی‌شود | گزارشت + لاگ F9 سرآغاز R269 است |
+
+**Known open, honest list:** BUG-015 (RMS drift), BUG-019 (closed as CONFIRMED), the 100k pull-rate question, the 200 ms question, forensic FPS §14 (حالا با کارت F9), **R269 = the IFFT/DSP QUALITY rework (reopened by ENF) + هر چیز از این راند که روی بنچت درست نبود**.
+
+---
+
+## Previous card — R267 (the ergonomics + front-end round — the wide dial, the left display deck, the position PAIR, the external Scale/Offset, both signals on the spectrum, the QUALITY block)
 
 **What changed, in one breath:** **(۱) دیال نرخ** به ردیف تمام-عرض خودش رفت، زیر ردیف acquisition — اسلایدرها با پنجره **کش می‌آیند** (ستون‌های ستاره‌ای؛ دیگر ۱۱۲/۸۸ پیکسل نیستند). **(۲) ستون چپ** زیر s/div دیگر خالی نیست: Trend Vpp، Ref A، Zoom A–B، Auto-scale، Overview و رکوردر آنجا نشستند — ردیف دِک بالا جا برای خودش پیدا کرد. **(۳) جفت‌موقعیت هر کانال:** Position عمودی که بود + **Pos X (div)** جدید (±۵ دیویژن، گام ۰٫۱) — در Rolling هم زنده است (trace روی mirror خودش دوباره لنگر می‌اندازد، وسط اجرا) و در Triggered هم پنجره جابه‌جا می‌شود؛ دو سیگنال را روی هم بگذار یا کنار هم. **(۴) فرانت‌اند خارجی — سفارش ۱۰۰۰ ولت:** هر کانال یک **Scale (×)** و یک **Offset (V)** گرفت: `v = raw × probe × scale + offset`، قبل از coupling. مثال خودت: ریل ±۵۰۰V پشت مقسوم‌کنندهٔ ÷۲۰۰ با بایاس +۱٫۶۵V روی ADC تک‌قطبی → **scale = 200، offset = −330** (دقت کامل دوبل — هزارم‌ها زنده‌اند). نامعتبر → مقدار قبلی می‌ماند با پیام صادقانه. Session هم ذخیره‌اش می‌کند. **(۵) هر دو سیگنال روی اسپکتروم dB:** در مودهای Bars و Comb، trace «قبل» حالا به‌صورت خط نازک سایه‌دار فیروزه‌ای (dashed cyan) کنار بعد کشیده می‌شود — ریشهٔ «روی Chart بالایی فقط یک سیگنال هست» همین بود: آن مودها فقط بعد را می‌کشیدند. مود Trace هم قبلاً و حالا هر دو را دارد (سرتیتر چارت رنگ‌ها را می‌گوید). **(۶) بلوک QUALITY در Measurement:** SNR و SINAD اندازه‌گیری‌شده + **ENOB — بیت مؤثر واقعی به زبان ساده**: «ENOB 11.9 bit (the measured effective bits; the nameplate says 16)» — دیگر سواد ریاضی لازم نیست. **(۷) ردیف گزینه‌های FFT** (Display و تیک‌ها و Waveform X) حالا WrapPanel است — در عرض پنجره می‌شکند، نه تا ته؛ و هدر چارت پایینی **واحد فعلی‌اش را نام می‌برد** (t یا Hz).
 

@@ -1066,6 +1066,14 @@ namespace Enf.OcsFFT.App.Views
                 SpectrumChart.SetXRange(0, spanRight);
             }
             SpectrumChart.SetYRange(yMin, yMax);
+            // R268: the header names what is on screen — the pair law in
+            // words (his «کدام اصلی است؟» answered before it is asked).
+            if (SpectrumGroup != null)
+            {
+                SpectrumGroup.Header = _editor.IsModified
+                    ? "SPECTRUM dB — SOLID orange: AFTER (filtered/live) · DASHED cyan: BEFORE (original)"
+                    : "SPECTRUM dB — orange: the spectrum";
+            }
             // R259a: the display mode owns the spectrum's shape — the line
             // (trace), the bar graph (bars), or the bars with the peak-hold
             // caps. The bars span the CURRENT span (manual reads the
@@ -1129,6 +1137,10 @@ namespace Enf.OcsFFT.App.Views
                     }
                     double[] peakYs = SpectrumAnalyzer.BarStaircase(_barPeakDb, yMin);
                     SpectrumChart.SetLineData(1, peakYs, barRate, AnalyzerPointBudget);
+                    // R268: line 1 is the PEAK HOLD here, not the before —
+                    // the palette's solid pink (the trace-mode dashed-cyan
+                    // styling must not leak into the caps).
+                    SpectrumChart.SetLineStroke(1, 0xFF, 0x3D, 0xA8, 1.0, null);
                 }
                 else
                 {
@@ -1202,6 +1214,18 @@ namespace Enf.OcsFFT.App.Views
                 if (_editor.IsModified)
                 {
                     SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                    // R268 (his «همون سیگنال خودشو فقط رنگش رو عوض می‌کنه …
+                    // همه‌ی سیگنالی که روی چارت FFT میاد رنگش آبی می‌شه»):
+                    // BOTH traces were always drawn — but the before (cyan,
+                    // line 1) sits ON TOP of the after (orange, line 0) in
+                    // the z-order, and wherever the mask leaves the band
+                    // untouched the two 1-px lines overlap EXACTLY: the
+                    // screen shows one cyan trace, "the same signal with
+                    // its colour changed". The before is now the DASHED
+                    // THIN reference (the classic instrument look): the
+                    // solid orange after shows through the gaps — two
+                    // signals, readable in every display mode.
+                    SpectrumChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.25, new double[] { 4.0, 3.0 });
                 }
                 else
                 {
@@ -2116,6 +2140,16 @@ namespace Enf.OcsFFT.App.Views
             return sorted[sorted.Length / 2];
         }
 
+        /// <summary>R268: a preset's refusal in one short parenthesised
+        /// phrase — the QUALITY lines stay within the panel's default
+        /// width (the R266 law) while still naming the reason.</summary>
+        private static string ShortWhy(Exception ex)
+        {
+            string message = ex.Message == null ? "measurement failed" : ex.Message.Replace("\r", " ").Replace("\n", " ");
+            if (message.Length > 52) message = message.Substring(0, 52) + "…";
+            return "(" + message + ")";
+        }
+
         private string FormatMeasurements(SpectrumResult r)
         {
             var sb = new StringBuilder();
@@ -2170,34 +2204,55 @@ namespace Enf.OcsFFT.App.Views
             // numbers. The nameplate says 16 bit; these say what the
             // signal really carries. The presets' own engines measure
             // (no new math); a spectrum without a clear signal says so.
+            // R267 (his «هر دیتایی که از توی FFT می‌تونیم استخراج کنیم,
+            // اینجا بذارش … حالا ADC واقعی من چند بیته؟ شاید اصلا طرف
+            // چندان سواد ریاضی نداشته باشه»): the QUALITY block — the
+            // measured SNR, SINAD and the EFFECTIVE BITS (ENOB), in plain
+            // numbers. R268 (his «توی میجرمنت‌های FFT هم هنوز ADC واقعی
+            // رو فکر کنم اضافه نکردی»): the ENOB line ALWAYS prints. The
+            // old block skipped the whole ENOB line when SINAD's clear-
+            // signal gate refused — a real board spectrum with no clean
+            // tone read as "not added". A spectrum the presets cannot
+            // lock onto now says so per line, any failure names itself,
+            // and the nameplate's ceiling (SQNR = 6.02N + 1.76) stands in
+            // until the measurement can.
             sb.AppendLine("— QUALITY —");
             try
             {
-                // R267a batch 2 (his compiler's CS0426 catch): the result
-                // types are NAMESPACE siblings (using Enf.OcsFFT.Core.Fft),
-                // not nested in the preset classes — the file's own
-                // call-site pattern (:1640/:1657) is the law to mirror.
+                // R267a batch 2: the result types are NAMESPACE siblings
+                // (using Enf.OcsFFT.Core.Fft), not nested in the preset
+                // classes — the file's own call-site pattern is the law.
                 SnrResult snr = SpectrumPresets.SnrAnalyze(r.Re, r.Im, r.SampleRateHz);
-                sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl));
+                sb.Append("  SNR     ").Append(snr.SnrDb.ToString("F1", nl)).AppendLine();
             }
-            catch (ArgumentException)
+            catch (Exception ex)
             {
-                sb.Append("  SNR     (needs a clear signal)");
+                sb.Append("  SNR     ").Append(ShortWhy(ex)).AppendLine();
             }
             try
             {
                 ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(r.Re, r.Im, r.SampleRateHz);
                 double enob = (sinad.SinadDb - 1.76) / 6.02;
-                sb.Append("  SINAD ").Append(sinad.SinadDb.ToString("F1", nl)).Append(" dB").AppendLine();
+                sb.Append("  SINAD   ").Append(sinad.SinadDb.ToString("F1", nl)).Append(" dB").AppendLine();
                 sb.Append("  ENOB    ").Append(enob.ToString("F2", nl)).Append(" bit")
                   .Append("  (the measured effective bits; the nameplate says ")
-                  .Append(adcBits > 0 ? adcBits.ToString(CultureInfo.InvariantCulture) : "?")
+                  .Append(adcBits > 0 ? adcBits.ToString(CultureInfo.InvariantCulture) + " bit" : "unknown — no live board run")
                   .Append(")").AppendLine();
             }
-            catch (ArgumentException)
+            catch (Exception ex)
             {
+                sb.Append("  SINAD   ").Append(ShortWhy(ex)).AppendLine();
+                sb.Append("  ENOB    ");
+                if (adcBits > 0)
+                {
+                    sb.Append(adcBits.ToString(CultureInfo.InvariantCulture))
+                      .Append(" bit max (the nameplate ceiling; the measured value needs a clear fundamental above the floor)");
+                }
+                else
+                {
+                    sb.Append("(the measurement needs a clear fundamental above the noise floor)");
+                }
                 sb.AppendLine();
-                sb.Append("  SINAD   (needs a clear signal above the floor)").AppendLine();
             }
             sb.AppendLine("— HARMONICS —");
             if (r.HarmonicAmplitudes == null || r.HarmonicAmplitudes.Length == 0)

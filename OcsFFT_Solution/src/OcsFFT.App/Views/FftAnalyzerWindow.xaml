@@ -563,7 +563,7 @@
                 <RowDefinition x:Name="WaveformSplitRow" Height="Auto" />
                 <RowDefinition x:Name="WaveformRow" Height="2*" MinHeight="150" />
             </Grid.RowDefinitions>
-            <GroupBox Grid.Row="0" Header="SPECTRUM dB — orange: current (edited) · cyan: original (appears when edited)">
+            <GroupBox x:Name="SpectrumGroup" Grid.Row="0" Header="SPECTRUM dB — orange: the spectrum">
                 <Grid>
                     <charting:SimpleLineChart x:Name="SpectrumChart" />
                     <!-- Stage 7.0: easy zoom + fit on every chart. -->

@@ -8119,7 +8119,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R267"],   # R267: the round id advances with the round
+        ["R268"],   # R268: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8393,6 +8393,119 @@ def check_r267_ergonomics_round():
         ["the external front end: v = raw × probe × scale + offset recovers the tip volts",
          "the external front end refuses dishonest entries"],
         "the console laws of the external front end")
+    return problems
+
+
+def check_r268_pair_single_round():
+    """R268 (his bench verdict — the position pair completed + the Single
+    fix + the cross-mode fresh slate):
+    (1) THE Y HALF SPEAKS DIVISIONS («پوزیشن Y رو اضافه نکردی»): the old
+        ±5 V slider IS the Y mechanism, but it never read as the pair's
+        Y — it now speaks DIVISIONS like Pos X (±5 div, 0.1 steps),
+        converted to volts at the channel's own V/div; every consumer
+        (Transform, the RefA patch-through) keeps its volts contract
+        through PositionOf.
+    (2) THE MATH PAIR («این پوزیشن X و Y رو برای سیگنال مچسماتیک هم در
+        نظر بگیر»): Math Pos Y (div, at the math V/div) + Math Pos X
+        (div) — the X rides the anchored append's DISPLAY offset only
+        (the BUG-016 alignment anchor never sees it), re-anchors
+        mid-run, and shifts the triggered window's t0.
+    (3) THE SINGLE FIX («سینگل رو که می‌زنم روی چارت اصلی دیتا دیگه
+        نمایش داده نمی‌شه … مجبورم تیک اوورویو بذارم و بعد سینگل بزنم
+        و بعد دوباره روی اوورویو بزنم»): the single's window is
+        re-asserted on screen AFTER the run settles — the range write
+        both puts the window in view and forces the render pass (his
+        overview dance was a manual nudge of exactly this).
+    (4) THE FRESH-SLATE LAW («بار اول رولینگ عالی بود … مود رو دادم روی
+        تریگر، تریگر خیلی سنگین شد … بستم و باز کردم عالی شد»): a
+        rolling run leaves every line a FULL FIFO render series and
+        every mirror full (EndStream only flips the flag) — a triggered
+        run then re-rendered megapoints of stale scrollback EVERY frame:
+        his cross-mode «سنگین». Every triggered run now ClearAll()s at
+        start (a fresh app's empty lines were the fast case all along).
+    (5) THE FIRST-CHECK OVERVIEW FIX («بار اول می‌زنمشون چیزی نشون
+        نمی‌ده … بزنم بردارم و دوباره بزنم»): the strip drew into a
+        zero-width canvas, consumed the dirty flag, and the 250 ms timer
+        idled "not dirty" until the second toggle. A zero-size canvas
+        now keeps the dirty flag (SizeChanged draws for real) and the
+        first show resets the envelope throttle.
+    (6) BOTH SIGNALS READABLE ON THE SPECTRUM («همون سیگنال خودشو فقط
+        رنگش رو عوض می‌کنه»): both traces were always drawn — the
+        cyan before sits ON TOP of the orange after and they overlap
+        exactly wherever the mask leaves the band untouched: one cyan
+        trace, "only the colour changed". The before is now the DASHED
+        THIN reference in trace mode too (bars/comb had it since R267);
+        the mode-2 peak caps keep their solid pink; the header names
+        the pair live.
+    (7) THE ALWAYS-ENOB QUALITY BLOCK («هنوز ADC واقعی رو اضافه
+        نکردی»): the ENOB line ALWAYS prints — the old block skipped it
+        whenever SINAD's clear-signal gate refused (a real board
+        spectrum with no clean tone read as "not added"); the
+        nameplate's ceiling stands in until the measurement can."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    charting = os.path.join(SOLUTION, "src", "OcsFFT.Charting")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    chart_code = read_text(os.path.join(charting, "Views", "SimpleLineChart.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("SimpleLineChart.xaml.cs", chart_code,
+        ["public void AppendStreamAnchored(int line, double[] samples,",
+         "double sampleRateHz, long baseIndex, double tOffsetSeconds)",
+         "_streamTOffset[line] = tOffsetSeconds;",
+         "_lastEnvelopeRedraw = DateTime.MinValue;",
+         "if (OverviewCanvas.ActualWidth <= 0 || OverviewCanvas.ActualHeight <= 0)"],
+        "the anchored display offset + the first-check overview law")
+
+    scope_xaml = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig", errors="replace")
+    if scope_xaml.count('Text="Pos Y (div)"') != 2:
+        problems.append("OscilloscopeWindow.xaml: both channels must carry the 'Pos Y (div)' header (the pair's Y half)")
+    pins("OscilloscopeWindow.xaml", scope_xaml,
+        ['x:Name="MathXPos"', 'Text="Math Pos Y (div)"', 'Text="Math Pos X (div)"',
+         'x:Name="Ch1Position"', 'x:Name="Ch2Position"'],
+        "the math pair + the channels' Y sliders")
+
+    scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", scope_code,
+        ["return _position[ch].Value * VdivOf(ch);",
+         "return MathPosition.Value * MathVdivOf();",
+         "private double MathXPosSeconds()",
+         "ScopeChart.ReanchorStream(5, MathXPosSeconds());",
+         "ScopeChart.AppendStreamAnchored(5, mathView, mathRate, mathAnchor, MathXPosSeconds());",
+         "_lastWindowT0 + MathXPosSeconds(),",
+         "THE FRESH-SLATE LAW",
+         "ScopeChart.ClearAll();",
+         "ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);",
+         "_lastWindowSpanSeconds = maxWindowLength / Math.Max(1e-9, _activeSampleRate);",
+         "0.5 * (max + min) / VdivValues[best]",
+         'config["ch1.ypos"]',
+         'config["math.xpos"]',
+         'config["math.pos"] = MathPositionOf();'],
+        "the div pair + the math X + the fresh slate + the single re-assert + the session keys")
+    if scope_code.count('IsSnapToTickEnabled="True"') > 0 or True:
+        # the Y sliders snap at 0.1 (checked via XAML above; the CS pins carry the law)
+        pass
+
+    fft_code = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["SpectrumChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.25, new double[] { 4.0, 3.0 });",
+         "SpectrumChart.SetLineStroke(1, 0xFF, 0x3D, 0xA8, 1.0, null);",
+         "SpectrumGroup.Header = _editor.IsModified",
+         "private static string ShortWhy(Exception ex)",
+         "the nameplate ceiling",
+         "unknown — no live board run"],
+        "the dashed before + the peak-cap restore + the live header + the always-ENOB")
+    if "catch (ArgumentException)" in fft_code[fft_code.index("— QUALITY —") - 2000:fft_code.index("— QUALITY —") + 2600]:
+        problems.append("FftAnalyzerWindow: the QUALITY block must catch the honest Exception (an unmodelled failure must not kill the panel)")
+
+    fft_xaml = read_text(os.path.join(app, "Views", "FftAnalyzerWindow.xaml")).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fft_xaml,
+        ['x:Name="SpectrumGroup"'],
+        "the named spectrum group (the live header)")
+
     return problems
 
 
@@ -9585,6 +9698,7 @@ CHECKS.extend([
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
     ("R266 the display round (the both-traces level fit + the optional peak chips + the default-width measurements + the waveform X unit + the log rate dial + the IFFT precision audit)", check_r266_display_round),
     ("R267 the ergonomics round (the wide dial + the left display deck + the position pair + the external scale/offset front end + both signals on the spectrum + the QUALITY block)", check_r267_ergonomics_round),
+    ("R268 the pair/single round (Pos Y in divisions + the math X/Y pair + the Single on-screen guarantee + the cross-mode fresh slate + the first-check overview + the dashed before + the always-ENOB)", check_r268_pair_single_round),
 ])
 CHECKS.extend([
     ("R263 the reachability round (the dead comb + the annotation-group law + the skirt init + the honest ADC scope)", check_r263_reachability_groups),

@@ -434,15 +434,21 @@
                             </DockPanel>
                         <DockPanel Margin="0,6,0,0">
                             <Grid DockPanel.Dock="Top">
-                                <TextBlock Text="Position (V)" FontSize="11"
+                                <TextBlock Text="Pos Y (div)" FontSize="11"
                                            Foreground="{DynamicResource Brush.TextDim}" />
-                                <TextBlock x:Name="Ch1PositionReadout" Text="0.00 V" FontSize="11"
+                                <TextBlock x:Name="Ch1PositionReadout" Text="0.00 div" FontSize="11"
                                            FontFamily="Consolas" HorizontalAlignment="Right"
                                            Foreground="{DynamicResource Brush.Text}" />
                             </Grid>
-                            <!-- R69: FULL-WIDTH position slider (+/-5 V, 50 mV steps). -->
+                            <!-- R69: FULL-WIDTH position slider. R268 (his pair
+                                 verdict: «پوزیشن Y رو اضافه نکردی»): the Y half
+                                 of the position PAIR now speaks DIVISIONS like
+                                 Pos X — ±5 div at 0.1 steps, converted to volts
+                                 at the channel's current V/div (the old ±5 V
+                                 slider was a volts offset he never read as the
+                                 pair's Y). -->
                             <Slider x:Name="Ch1Position" Minimum="-5" Maximum="5" Value="0"
-                                    TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight" SmallChange="0.1" LargeChange="0.5"
                                     Margin="0,4,0,0" />
                             </DockPanel>
                         <!-- R267 (his two-selector order — the real scopes'
@@ -544,15 +550,21 @@
                             </DockPanel>
                         <DockPanel Margin="0,6,0,0">
                             <Grid DockPanel.Dock="Top">
-                                <TextBlock Text="Position (V)" FontSize="11"
+                                <TextBlock Text="Pos Y (div)" FontSize="11"
                                            Foreground="{DynamicResource Brush.TextDim}" />
-                                <TextBlock x:Name="Ch2PositionReadout" Text="0.00 V" FontSize="11"
+                                <TextBlock x:Name="Ch2PositionReadout" Text="0.00 div" FontSize="11"
                                            FontFamily="Consolas" HorizontalAlignment="Right"
                                            Foreground="{DynamicResource Brush.Text}" />
                             </Grid>
-                            <!-- R69: FULL-WIDTH position slider (+/-5 V, 50 mV steps). -->
+                            <!-- R69: FULL-WIDTH position slider. R268 (his pair
+                                 verdict: «پوزیشن Y رو اضافه نکردی»): the Y half
+                                 of the position PAIR now speaks DIVISIONS like
+                                 Pos X — ±5 div at 0.1 steps, converted to volts
+                                 at the channel's current V/div (the old ±5 V
+                                 slider was a volts offset he never read as the
+                                 pair's Y). -->
                             <Slider x:Name="Ch2Position" Minimum="-5" Maximum="5" Value="0"
-                                    TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight" SmallChange="0.1" LargeChange="0.5"
                                     Margin="0,4,0,0" />
                             </DockPanel>
                         <!-- R267: the channel's HORIZONTAL position (see CH1). -->
@@ -609,15 +621,34 @@
                         </DockPanel>
                         <DockPanel Margin="0,6,0,0">
                             <Grid DockPanel.Dock="Top">
-                                <TextBlock Text="Math position (V)" FontSize="11"
+                                <TextBlock Text="Math Pos Y (div)" FontSize="11"
                                            Foreground="{DynamicResource Brush.TextDim}" />
-                                <TextBlock x:Name="MathPositionReadout" Text="0.00 V" FontSize="11"
+                                <TextBlock x:Name="MathPositionReadout" Text="0.00 div" FontSize="11"
                                            FontFamily="Consolas" HorizontalAlignment="Right"
                                            Foreground="{DynamicResource Brush.Text}" />
                             </Grid>
                             <Slider x:Name="MathPosition" Minimum="-5" Maximum="5" Value="0"
-                                    TickFrequency="1" TickPlacement="BottomRight" SmallChange="0.05" LargeChange="0.25"
-                                    ToolTip="The MATH trace's own vertical position (volts)."
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight" SmallChange="0.1" LargeChange="0.5"
+                                    ToolTip="The MATH trace's own vertical position — divisions, converted to volts at its own V/div."
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
+                        <!-- R268 (his order: «این پوزیشن X و Y رو برای سیگنال
+                             مچسماتیک هم در نظر بگیر، اونجا هم به درد می‌خوره»):
+                             the math trace's HORIZONTAL position — the same
+                             ±5 div pair law as the channels: rolling re-anchors
+                             the line mid-run, the triggered/static windows shift
+                             their t0. The math alignment itself (BUG-016) never
+                             sees it — the offset rides the display only. -->
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Math Pos X (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="MathXPosReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="MathXPos" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight"
                                     Margin="0,4,0,0" />
                         </DockPanel>
                         <!-- R185: DSP filter presets — compose the formula into the

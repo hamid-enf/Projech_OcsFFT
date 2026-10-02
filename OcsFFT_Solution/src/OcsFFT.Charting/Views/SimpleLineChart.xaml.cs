@@ -463,6 +463,19 @@ namespace Enf.OcsFFT.Charting.Views
         public void AppendStreamAnchored(int line, double[] samples,
             double sampleRateHz, long baseIndex)
         {
+            AppendStreamAnchored(line, samples, sampleRateHz, baseIndex, 0.0);
+        }
+
+        /// <summary>R268 (his math order: «این پوزیشن X و Y رو برای سیگنال
+        /// مچسماتیک هم در نظر بگیر»): the anchored append with the line's
+        /// own DISPLAY offset (the math trace's Pos X, in seconds). The
+        /// anchor grid itself is untouched — the offset rides the drawn X
+        /// only, the mirror's x0 carries it, and _streamTOffset remembers
+        /// it so a mid-run knob turn can ReanchorStream on the same
+        /// offset. Default 0 = the R255-b law exactly as it was.</summary>
+        public void AppendStreamAnchored(int line, double[] samples,
+            double sampleRateHz, long baseIndex, double tOffsetSeconds)
+        {
             _appendCount++;   // the update side of the update:render ratio
             CheckLine(line);
             if (samples == null || samples.Length == 0) return;
@@ -470,7 +483,11 @@ namespace Enf.OcsFFT.Charting.Views
             if (baseIndex < 0) baseIndex = 0;   // the run origin
 
             var series = EnsureStreamSeries(line);
-            double t0 = baseIndex / sampleRateHz;   // the channel grid (the caller's absolute sample number)
+            // R268: the offset rides the drawn grid (t0 + i·dt + offset);
+            // the ANCHOR (baseIndex) keeps its absolute meaning — the math
+            // alignment law (BUG-016) never sees the display offset.
+            _streamTOffset[line] = tOffsetSeconds;
+            double t0 = baseIndex / sampleRateHz + tOffsetSeconds;   // the channel grid (the caller's absolute sample number)
             double dt = 1.0 / sampleRateHz;
             double[] x = _streamScratchX[line];
             if (x == null || x.Length != samples.Length)
@@ -1482,6 +1499,16 @@ namespace Enf.OcsFFT.Charting.Views
                     if (value)
                     {
                         if (IsLoaded) _overviewTimer.Start();
+                        // R268 (his FFT-overview verdict: «بار اول می‌زنمشون
+                        // چیزی نشون نمی‌ده، باید بزنم بردارم و دوباره بزنم»):
+                        // the strip was Collapsed — its envelope throttle
+                        // budget is meaningless (and its canvas had no
+                        // size), so the first show must always draw the
+                        // ENVELOPE, not just the rect. The old path drew at
+                        // zero width, consumed the dirty flag, and the 250
+                        // ms timer then idled ("not dirty") until the user
+                        // toggled a SECOND time — exactly his symptom.
+                        _lastEnvelopeRedraw = DateTime.MinValue;
                         RedrawOverview();
                     }
                     else
@@ -1779,6 +1806,17 @@ namespace Enf.OcsFFT.Charting.Views
         private void RedrawOverview()
         {
             if (!_overviewVisible || OverviewCanvas == null) return;
+            // R268: no layout yet (the host just left Collapsed — the canvas
+            // measures zero): draw NOTHING and KEEP the dirty flag. The old
+            // path "drew" into a zero-width canvas, consumed the dirty flag,
+            // and the timer idled forever — the first-check blank. The
+            // canvas's SizeChanged fires the moment it gets a real size and
+            // draws for real.
+            if (OverviewCanvas.ActualWidth <= 0 || OverviewCanvas.ActualHeight <= 0)
+            {
+                _overviewDirty = true;
+                return;
+            }
             _overviewDirty = false;   // explicit redraws consume the dirty flag
             DateTime now = DateTime.UtcNow;
             if ((now - _lastEnvelopeRedraw).TotalMilliseconds >= 200)

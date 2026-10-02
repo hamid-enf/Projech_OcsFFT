@@ -447,6 +447,7 @@ namespace Enf.OcsFFT.App.Views
         // Stage 4.9: export + reference overlay.
         private int _exportGeneration;
         private double _lastWindowT0;
+        private double _lastWindowSpanSeconds;   // R268: the single's on-screen re-assert
 
         // R123b (E3.1 UI): the pass/fail waveform mask — parsed from the
         // options deck, evaluated against every triggered window. The
@@ -631,6 +632,24 @@ namespace Enf.OcsFFT.App.Views
                     UpdateMathReadouts();
                     if (!_running || _triggerMode) DrawMath();
                 };
+                // R268: the math pair's X half — rolling re-anchors line 5
+                // on its own mirror at the new offset; the static/triggered
+                // views re-render through the t0.
+                if (MathXPos != null)
+                {
+                    MathXPos.ValueChanged += delegate
+                    {
+                        UpdateMathReadouts();
+                        if (_running && !_triggerMode)
+                        {
+                            ScopeChart.ReanchorStream(5, MathXPosSeconds());
+                        }
+                        else if (!_running || _triggerMode)
+                        {
+                            DrawMath();
+                        }
+                    };
+                }
                 UpdateMathReadouts();
             }
             UpdateVerticalReadouts();
@@ -753,7 +772,13 @@ namespace Enf.OcsFFT.App.Views
 
         private double PositionOf(int ch)
         {
-            return _position[ch].Value;   // R68: slider (always finite, clamped to +/-5 V)
+            // R268 (his pair verdict: «پوزیشن Y رو اضافه نکردی»): the slider
+            // now speaks DIVISIONS (±5 div, 0.1 steps — the Y half of the
+            // position pair, matching Pos X); the volts the transform
+            // subtracts are div × the channel's current V/div. Every
+            // consumer (Transform, the RefA patch-through, the readouts)
+            // keeps its volts contract.
+            return _position[ch].Value * VdivOf(ch);
         }
 
         // R261 (ENF's ask: «برای اون حالت ریاضیش اسلایدر ولت بزاریم»): the
@@ -806,7 +831,20 @@ namespace Enf.OcsFFT.App.Views
 
         private double MathPositionOf()
         {
-            return MathPosition.Value;
+            // R268: the math position speaks DIVISIONS at its own V/div —
+            // the Y half of the math pair (the R261 volts slider is the
+            // mechanism; the pair's semantics are the user's).
+            return MathPosition.Value * MathVdivOf();
+        }
+
+        /// <summary>R268 (his order: «این پوزیشن X و Y رو برای سیگنال
+        /// مچسماتیک هم در نظر بگیر»): the math trace's HORIZONTAL
+        /// position — divisions of the current s/div, riding the drawn X
+        /// only (the BUG-016 alignment anchor never sees it).</summary>
+        private double MathXPosSeconds()
+        {
+            if (MathXPos == null) return 0;   // during InitializeComponent
+            return MathXPos.Value * TimebaseSeconds;
         }
 
         private void UpdateMathReadouts()
@@ -816,7 +854,14 @@ namespace Enf.OcsFFT.App.Views
             double vdiv = (index >= 0 && index < VdivValues.Length) ? VdivValues[index] : 0.5;
             SetReadout(MathVdivReadout, KnobFormat.Engineering(vdiv, "V"));
             SetReadout(MathPositionReadout,
-                MathPosition.Value.ToString("F2", CultureInfo.InvariantCulture) + " V");
+                MathPosition.Value.ToString("F2", CultureInfo.InvariantCulture)
+                + " div  (" + KnobFormat.Engineering(MathPositionOf(), "V") + ")");
+            if (MathXPosReadout != null)
+            {
+                SetReadout(MathXPosReadout,
+                    (MathXPos == null ? 0 : MathXPos.Value).ToString("F2", CultureInfo.InvariantCulture)
+                    + " div  (" + KnobFormat.Engineering(MathXPosSeconds(), "s") + ")");
+            }
         }
 
         /// <summary>R68: refresh the V/div + position readouts next to the sliders.</summary>
@@ -835,8 +880,10 @@ namespace Enf.OcsFFT.App.Views
                 int index = (int)Math.Round(_vdiv[ch].Value);
                 double vdiv = (index >= 0 && index < VdivValues.Length) ? VdivValues[index] : 0.5;
                 SetReadout(_vdivReadouts[ch], KnobFormat.Engineering(vdiv, "V"));
+                // R268: the Y half of the pair — divisions + the volts it means
                 SetReadout(_positionReadouts[ch],
-                    _position[ch].Value.ToString("F2", CultureInfo.InvariantCulture) + " V");
+                    _position[ch].Value.ToString("F2", CultureInfo.InvariantCulture)
+                    + " div  (" + KnobFormat.Engineering(_position[ch].Value * vdiv, "V") + ")");
             }
         }
 
@@ -2149,6 +2196,17 @@ namespace Enf.OcsFFT.App.Views
             _singleShot = single;
             _stopTriggered = false;
             _captureCount = 0;
+            // R268 (his cross-mode verdict: «بار اول رولینگ عالی بود … مود رو
+            // دادم روی تریگر، تریگر خیلی سنگین شد … بستم و باز کردم توی
+            // مود تریگر عالی شد»): THE FRESH-SLATE LAW. A rolling run leaves
+            // every line carrying a FULL FIFO render series and every
+            // mirror ring full (EndStream only flips the flag) — a
+            // triggered run then re-renders megapoints of stale rolling
+            // scrollback EVERY frame for the whole run: exactly his
+            // «تریگر خیلی سنگین». A fresh app in trigger mode has empty
+            // lines — fast. Every triggered run now starts with the same
+            // clean slate (the first capture redraws within one window).
+            ScopeChart.ClearAll();
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", AdcResolutionBits());
@@ -2350,6 +2408,18 @@ namespace Enf.OcsFFT.App.Views
                 _running = false;
                 StopRunDevice();   // R115: the border closes with the run
                 RunButton.Content = "Run";
+                // R268 (his Single verdict: «سینگل رو که می‌زنم روی چارت
+                // اصلی دیتا دیگه نمایش داده نمی‌شه … مجبورم تیک اوورویو
+                // بذارم و بعد سینگل بزنم و بعد دوباره روی اوورویو بزنم»):
+                // the single's capture is re-asserted on screen AFTER the
+                // run settles — the range write both puts the window in
+                // view and forces the render pass (his overview dance was
+                // a manual nudge of exactly this). Continuous runs keep
+                // their last view (the inspect-zoom law: _viewLocked).
+                if (_singleShot && !_viewLocked)
+                {
+                    ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);
+                }
                 UpdateStatus();
                 ReportWorkbenchBusy();
             }));
@@ -2453,6 +2523,7 @@ namespace Enf.OcsFFT.App.Views
             int preForRange = result.Triggered ? result.TriggerIndexInWindow : 0;
             double rangeStart = -preForRange / _activeSampleRate;
             _lastWindowT0 = rangeStart;   // stage 4.9: export/DeepMeasure window origin
+            _lastWindowSpanSeconds = maxWindowLength / Math.Max(1e-9, _activeSampleRate);   // R268: the single's on-screen guarantee
             if (display == 0)
             {
                 // R66: while the user inspects the captured buffer the live
@@ -2981,12 +3052,15 @@ namespace Enf.OcsFFT.App.Views
             config["ch1.scale"] = ParseScalar(Ch1ExtScale.Text);
             config["ch1.offset"] = ParseScalar(Ch1ExtOffset.Text);
             config["ch1.xpos"] = Ch1XPos.Value;
+            config["ch1.ypos"] = Ch1Position.Value;   // R268: the pair's Y half (divisions)
             config["ch2.scale"] = ParseScalar(Ch2ExtScale.Text);
             config["ch2.offset"] = ParseScalar(Ch2ExtOffset.Text);
             config["ch2.xpos"] = Ch2XPos.Value;
+            config["ch2.ypos"] = Ch2Position.Value;   // R268: the pair's Y half (divisions)
             config["chart.overview"] = OverviewCheck != null && OverviewCheck.IsChecked == true;   // R262: the overview strip's toggle persists
             config["math.vdiv"] = (int)Math.Round(MathVdiv.Value);   // R261: the math trace's own scale persists
-            config["math.pos"] = MathPosition.Value;
+            config["math.pos"] = MathPositionOf();   // R268: still VOLTS (compat) — the slider speaks div now
+            config["math.xpos"] = MathXPos == null ? 0 : MathXPos.Value;   // R268: the math pair's X half
             config["math.active"] = _mathFormula != null;
             // R190 (the R187 debt ledger): the filter composer and the WHOLE
             // mask panel now ride the session — a reloaded session restores
@@ -3100,9 +3174,11 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("ch1.scale")) Ch1ExtScale.Text = CfgDouble(config, "ch1.scale", 1).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch1.offset")) Ch1ExtOffset.Text = CfgDouble(config, "ch1.offset", 0).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch1.xpos")) Ch1XPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch1.xpos", 0)));
+            if (config.ContainsKey("ch1.ypos")) Ch1Position.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch1.ypos", 0)));
             if (config.ContainsKey("ch2.scale")) Ch2ExtScale.Text = CfgDouble(config, "ch2.scale", 1).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch2.offset")) Ch2ExtOffset.Text = CfgDouble(config, "ch2.offset", 0).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch2.xpos")) Ch2XPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch2.xpos", 0)));
+            if (config.ContainsKey("ch2.ypos")) Ch2Position.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch2.ypos", 0)));
             if (config.ContainsKey("trig.type")) TrigTypeCombo.SelectedIndex = (int)CfgDouble(config, "trig.type", 0);
             // R253: the two-channel law — a pre-R253 config may name CH3/CH4
             // (trig.channel 2/3); clamp to the combo's own item count so a
@@ -3157,7 +3233,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 ScopeChart.IsOverviewVisible = OverviewCheck.IsChecked == true;
                 if (config.ContainsKey("math.vdiv")) MathVdiv.Value = CfgDouble(config, "math.vdiv", 8);
-                if (config.ContainsKey("math.pos")) MathPosition.Value = CfgDouble(config, "math.pos", 0);
+                if (config.ContainsKey("math.pos")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos", 0) / MathVdivOf()));   // R268: volts -> div at the restored V/div
+                if (config.ContainsKey("math.xpos") && MathXPos != null) MathXPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.xpos", 0)));
             }
             if (config.ContainsKey("math.active") && CfgBool(config, "math.active", false))
             {
@@ -4307,7 +4384,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             mathView[i] = (mathRaw[i] - mpos) / vdiv;
                         }
-                        ScopeChart.AppendStreamAnchored(5, mathView, mathRate, mathAnchor);
+                        ScopeChart.AppendStreamAnchored(5, mathView, mathRate, mathAnchor, MathXPosSeconds());
                     }
                     _mathFailStreak = 0;
                 }
@@ -6568,7 +6645,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     mathView[i] = (mathRaw[i] - mpos) / vdiv;
                 }
-                ScopeChart.SetLineData(5, mathView, _activeSampleRate, _lastWindowT0,
+                ScopeChart.SetLineData(5, mathView, _activeSampleRate,
+                    _lastWindowT0 + MathXPosSeconds(),   // R268: the math pair's X half
                     _profile.ScopeMaxPointsPerRender);
             }
             catch (Exception mathEx)
@@ -7590,7 +7668,11 @@ namespace Enf.OcsFFT.App.Views
                     if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
                 }
                 _vdiv[ch].Value = best;
-                _position[ch].Value = 0.5 * (max + min);   // the slider clamps to +/-5 V
+                // R268: the position slider speaks divisions now — the
+                // centre-in-graticule volts convert at the JUST-SET V/div
+                // (the slider clamps to ±5 div; a signal taller than the
+                // graticule centres as far as it can, the honest DSO law).
+                _position[ch].Value = Math.Max(-5.0, Math.Min(5.0, 0.5 * (max + min) / VdivValues[best]));
                 any = true;
             }
 
