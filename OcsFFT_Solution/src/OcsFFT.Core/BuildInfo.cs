@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R259 \u00b7 2026-10-02 \u00b7 the hands-on round \u2014 the user owns the view: the FFT span gains a MANUAL mode (your zoom is held across every live refresh, plus From/To span boxes), the measurement panel is rebuilt vertical and legible, the window family is verified test-by-test against its coefficient laws (and the calibration law: switching windows never bends A1), Apply-mask's live hold is announced on the Live button itself, the spectrogram's time marker rides the scrolling waterfall (the slice never goes permanently empty), each scope channel's front end lives under its own panel, and the trigger options apply LIVE \u2014 no restart";
+        public const string Tag = "R260 \u00b7 2026-10-02 \u00b7 the bench-fix round \u2014 the frequency clock: triggered windows feed the measurement engine at their TRUE stream positions (the re-arm gap was real time the old contiguous clock denied; 50 Hz read 54 \u2014 now exact at every rate), BUG-020 closed (coupling/probe/invert apply to triggered windows at capture time, in-place, before history, display, measurements and the FFT tap \u2014 no AutoSet needed), Apply Mask is REAL-TIME (the mask rides every live frame; bin edits still hold), a fourth display mode Harmonic bars (one bar per measured harmonic, its own frequency, calibrated dB), and the bar span's fit edge latches (the peak hold accumulates instead of re-seeding on every strongest-bin hop)";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -34,6 +34,6 @@ namespace Enf.OcsFFT.Core
         /// performance report that names its own build can never silently
         /// be from a stale build (the R251h A/B might have predated the
         /// distribution law; this closes that class of doubt).</summary>
-        public const string Id = "R259";
+        public const string Id = "R260";
     }
 }

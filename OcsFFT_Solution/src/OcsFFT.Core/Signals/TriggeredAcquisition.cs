@@ -41,6 +41,15 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>Trigger-channel samples examined during the search.</summary>
         public long Examined;
+
+        /// <summary>R260 (the frequency-clock law): the trigger sample's
+        /// TRUE absolute index in the trigger source's stream (the
+        /// source's own SamplesEmitted is the clock; -1 when not
+        /// triggered). The window's absolute start = this minus
+        /// TriggerIndexInWindow — the measurement engine adopts it so
+        /// cross-window crossing spans carry the REAL re-arm gap instead
+        /// of a contiguous fiction (the 50 Hz that read 54 Hz).</summary>
+        public long TriggerAbsoluteIndex;
     }
 
     public static class TriggeredAcquisition
@@ -93,7 +102,8 @@ namespace Enf.OcsFFT.Core.Signals
                 Windows = new double[n][],
                 Triggered = false,
                 TriggerIndexInWindow = -1,
-                Examined = 0
+                Examined = 0,
+                TriggerAbsoluteIndex = -1
             };
 
             bool hasPrev = false;
@@ -151,6 +161,11 @@ namespace Enf.OcsFFT.Core.Signals
                 }
 
                 // ---- Trigger found: absolute index T = examined - len + local.
+                // R260: the TRUE stream position — SamplesEmitted is the
+                // source's own clock, so the re-arm gaps between captures
+                // are real time the measurement can finally see.
+                long triggerAbsolute = sources[triggerChannel].SamplesEmitted
+                    - triggerChunk.Length + local;
 
                 // Samples of this chunk BEFORE the trigger belong to the
                 // pre-trigger history (aligned across channels). A channel
@@ -213,6 +228,7 @@ namespace Enf.OcsFFT.Core.Signals
                 result.Triggered = true;
                 result.TriggerIndexInWindow = triggerIndexInWindow;
                 result.Examined = examined;
+                result.TriggerAbsoluteIndex = triggerAbsolute;
                 return result;
             }
 
@@ -269,7 +285,8 @@ namespace Enf.OcsFFT.Core.Signals
                 Windows = new double[n][],
                 Triggered = false,
                 TriggerIndexInWindow = -1,
-                Examined = 0
+                Examined = 0,
+                TriggerAbsoluteIndex = -1
             };
 
             // Honest re-arm: every capture starts from the trigger's
@@ -319,6 +336,10 @@ namespace Enf.OcsFFT.Core.Signals
                 }
 
                 // ---- Trigger found at absolute index examined + local.
+                // R260: the TRUE stream position (the source's own clock —
+                // same law as CaptureMulti).
+                long triggerAbsolute = sources[triggerChannel].SamplesEmitted
+                    - triggerChunk.Length + local;
 
                 if (local > 0)
                 {
@@ -369,6 +390,7 @@ namespace Enf.OcsFFT.Core.Signals
                 result.Triggered = true;
                 result.TriggerIndexInWindow = triggerIndexInWindow;
                 result.Examined = examined + local + 1;
+                result.TriggerAbsoluteIndex = triggerAbsolute;
                 return result;
             }
 

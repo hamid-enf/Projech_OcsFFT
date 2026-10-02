@@ -2100,6 +2100,7 @@ namespace Enf.OcsFFT.App.Views
 
                 TriggeredCaptureResult captured = result;
                 int capturedGeneration = generation;
+                ApplyChannelFrontEnd(result);   // R260 (BUG-020): coupling/probe/invert apply at capture time
                 PushCaptureHistory(result);   // R106: every triggered window lands in history
                 // R255-b (the display-coalescing law — the freeze storm's
                 // drowning half): the loop USED to BeginInvoke a full
@@ -2232,7 +2233,22 @@ namespace Enf.OcsFFT.App.Views
                 // real number" — ENF's log). The scope's frequency counter
                 // counts edges continuously; now so do we.
                 _measurements[ch].ResetRecord();
-                _measurements[ch].Add(window);
+                // R260 (the frequency-clock law): the window feeds at its
+                // TRUE stream position — the crossings carry real absolute
+                // indices, so cross-window spans include the re-arm gap
+                // (the contiguous clock read the 50 Hz as 54: every
+                // straddling span lost the capture turnaround). Not
+                // triggered (the honest tail) has no position — the old
+                // contiguous feed.
+                if (result.Triggered && result.TriggerAbsoluteIndex >= 0)
+                {
+                    long windowStartAbs = result.TriggerAbsoluteIndex - result.TriggerIndexInWindow;
+                    _measurements[ch].AddWindow(window, Math.Max(0, windowStartAbs));
+                }
+                else
+                {
+                    _measurements[ch].Add(window);
+                }
             }
 
             int preForRange = result.Triggered ? result.TriggerIndexInWindow : 0;
@@ -2384,6 +2400,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] tail = QueueTail(queues[ch], segment.Samples.Length);
                 if (tail.Length > 0) windows[ch] = tail;
             }
+            ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows });   // R260 (BUG-020): couple BEFORE the history entry shares the arrays
             var dense = new List<double[]>();
             var map = new List<int>();
             for (int ch = 0; ch < channels; ch++)
@@ -2411,7 +2428,10 @@ namespace Enf.OcsFFT.App.Views
                 Windows = windows,
                 Triggered = true,
                 TriggerIndexInWindow = offset,
-                Examined = collector.Examined
+                Examined = collector.Examined,
+                // R260: the segmented slices carry no stream position —
+                // the measurement takes the contiguous feed (as before).
+                TriggerAbsoluteIndex = -1
             };
             Dispatcher.BeginInvoke(new Action(delegate
             {
@@ -2423,6 +2443,30 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>Normal mode: store one triggered capture (never the
         /// not-triggered tail — history holds acquisitions, not absence).</summary>
+        /// <summary>R260 (BUG-020 closed, ENF's verdict: «این حالت AC و DC
+        /// و GND توی Trigger رو کامل درست بشه»): the vertical channel
+        /// engine runs on the TRIGGERED path too. The SAME ScopeChannel
+        /// instances (their AC-capacitor state stays continuous across
+        /// windows, exactly like the rolling drain) process every captured
+        /// window IN PLACE, ONCE, at capture time — before the history,
+        /// the display, the measurements, the tap feed, the mask, the
+        /// search and the export — so every consumer judges the SAME
+        /// coupled/probe/inverted volts. The trigger COMPARATOR still
+        /// watches the raw wire (the trigger's own coupling combo governs
+        /// that pickoff — DC/AC/Noise-rej/HF-rej, unchanged).</summary>
+        private void ApplyChannelFrontEnd(TriggeredCaptureResult result)
+        {
+            if (result == null || result.Windows == null || _chanCfg == null) return;
+            for (int ch = 0; ch < result.Windows.Length && ch < _chanCfg.Length; ch++)
+            {
+                double[] window = result.Windows[ch];
+                if (window != null && window.Length > 0 && _chanCfg[ch] != null)
+                {
+                    _chanCfg[ch].Process(window);   // in place: the window IS the coupled record now
+                }
+            }
+        }
+
         private void PushCaptureHistory(TriggeredCaptureResult result)
         {
             if (result == null || !result.Triggered || result.Windows == null) return;

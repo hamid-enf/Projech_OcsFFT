@@ -30576,6 +30576,64 @@ steps:
                 && stair[0] == -80.0 && stair[1] == -6.0 && stair[2] == -6.0 && stair[3] == -6.0
                 && stair[4] == -80.0 && stair[5] == -20.0 && stair[6] == -20.0 && stair[7] == -20.0,
                 "the bar staircase: 4 samples per bar — [floor, level, level, level]: the rise, the top, the drop into the next bar");
+
+            // (16) R260 (ENF's bench: the 50 Hz that read 54 Hz at 50 kS/s,
+            //      worse at 10 k, both channels wrong at 100 k): THE
+            //      FREQUENCY-CLOCK LAW. The triggered windows are SLICES of
+            //      a live stream — the re-arm gap between captures is real
+            //      time the old contiguous sample clock denied, so every
+            //      CROSS-WINDOW crossing span lost the capture turnaround
+            //      (a 74-sample bite out of each 1000-sample period reads
+            //      53.998 Hz — his exact number). AddWindow feeds each
+            //      window at its TRUE absolute position; spans whose
+            //      crossings share a window decide the median whenever any
+            //      exist (a window is contiguous stream — its spans are
+            //      period measurements by construction).
+            var fc = new Enf.OcsFFT.Core.Signals.RunningMeasurements();
+            var fcA = new double[1000];
+            for (int i = 0; i < 500; i++) fcA[i] = -1.0;      // up-crossing at true 500
+            for (int i = 500; i < 1000; i++) fcA[i] = 1.0;
+            fc.AddWindow(fcA, 0);
+            var fcB = new double[1000];
+            for (int i = 0; i < 426; i++) fcB[i] = -1.0;      // true start 1074 (a 74-sample re-arm gap)
+            for (int i = 426; i < 1000; i++) fcB[i] = 1.0;    // up-crossing at true 1500
+            fc.AddWindow(fcB, 1074);
+            var fcC = new double[1000];
+            for (int i = 0; i < 352; i++) fcC[i] = -1.0;      // true start 2148
+            for (int i = 352; i < 1000; i++) fcC[i] = 1.0;    // up-crossing at true 2500
+            fc.AddWindow(fcC, 2148);
+            SelfTest.Check(Math.Abs(fc.FrequencyHz(50000.0) - 50.0) < 1e-9,
+                "the frequency-clock law: three one-crossing windows at their TRUE stream positions read 50.00 Hz exact (the cross-window spans carry the real gap; the contiguous clock read 53.998 — the 54 Hz bench number)");
+
+            var fd = new Enf.OcsFFT.Core.Signals.RunningMeasurements();
+            var fdW = new double[2000];
+            for (int i = 0; i < 500; i++) fdW[i] = -1.0;
+            for (int i = 500; i < 1000; i++) fdW[i] = 1.0;
+            for (int i = 1000; i < 1500; i++) fdW[i] = -1.0;
+            for (int i = 1500; i < 2000; i++) fdW[i] = 1.0;   // TWO ups in one window: 500, 1500 (true period 1000)
+            fd.AddWindow(fdW, 0);
+            var fdX = new double[1000];
+            for (int i = 0; i < 500; i++) fdX[i] = -1.0;
+            for (int i = 500; i < 1000; i++) fdX[i] = 1.0;    // one up at true 5500 (start 5000)
+            fd.AddWindow(fdX, 5000);
+            SelfTest.Check(Math.Abs(fd.FrequencyHz(50000.0) - 50.0) < 1e-9,
+                "the frequency-clock law: the within-window span (a period measurement by construction) decides the median over the gap-carrying cross-window span — a 4000-sample gap can never bend the 50.00 Hz reading");
+
+            // (17) R260 (ENF's ask: the harmonic display — «فقط همون
+            //      هارمونیکا رو نشون بده … محاسبات کامل چک کن»): the
+            //      harmonic law the bars display. The 0.5 + 0.05 two-tone:
+            //      A1 = 0.5, H5 = 0.05 (the 5th slot), the neighbours at
+            //      the window's leakage floor, THD = 10 %.
+            SpectrumResult hm = SpectrumAnalyzer.Analyze(wlCal, wlCalFs, WindowKind.Hann,
+                8, null, InterpolationMethod.None, true, false, false);
+            SelfTest.Check(Math.Abs(hm.FundamentalAmplitude - 0.5) <= 0.002
+                && Math.Abs(hm.HarmonicAmplitudes[3] - 0.05) <= 0.002
+                && hm.HarmonicAmplitudes[0] < 1e-4 && hm.HarmonicAmplitudes[1] < 1e-4
+                && hm.ThdPercent > 9.0 && hm.ThdPercent < 11.0,
+                "the harmonic law: the 0.5 + 0.05 two-tone reads A1 = 0.5, H5 = 0.05, H2/H3 at the leakage floor, THD = 10 % (the harmonic-bars display's numbers are the measured ones)",
+                "A1=" + hm.FundamentalAmplitude.ToString("0.0000", CultureInfo.InvariantCulture)
+                + " H5=" + hm.HarmonicAmplitudes[3].ToString("0.0000", CultureInfo.InvariantCulture)
+                + " THD=" + hm.ThdPercent.ToString("0.00", CultureInfo.InvariantCulture) + "%");
         }
     }
 

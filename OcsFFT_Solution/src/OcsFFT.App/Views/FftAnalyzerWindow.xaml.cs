@@ -63,6 +63,21 @@ namespace Enf.OcsFFT.App.Views
         // edit a quarter-second after it was made (the "Apply mask does
         // nothing" report: it worked, then the next frame erased it).
         private bool _livePausedAnnounced;
+        // R260 (ENF's verdict: «ماسک‌ها ریال‌تایم نیستن … Apply Mask رو که
+        // می‌زنم چارت Spectrum dB وایمیسه»): the mask RIDES the live
+        // refresh. Instead of freezing the session on an edit (the R258
+        // hold — which read as a dead chart), the SAME gain array is
+        // re-applied to every NEW frame's spectrum on the worker before
+        // any consumer sees it: the chart keeps moving with the filter
+        // live on it, the amplitudes stay readable. Masks ride; BIN edits
+        // (set/zero) still take the pause-hold (a per-bin gain is
+        // phase-locked to the frame it was cut from — re-applying it to a
+        // new frame would be a lie).
+        private double[] _liveMaskGain;
+        private string _liveMaskSummary;
+        private double[] _liveMaskRegionStarts;
+        private double[] _liveMaskRegionEnds;
+        private string[] _liveMaskRegionLabels;
         // R258 (the "CH1 = 50 Hz but the axis runs to 250 kHz" verdict): the
         // spectrum X span has TWO owned modes — FULL (0 .. fs/2, the honest
         // whole band) and FIT (auto-zoom to the signal: 0 .. 1.25 x the
@@ -75,6 +90,10 @@ namespace Enf.OcsFFT.App.Views
         // re-pin while it holds. Fit/Full (or the toolbar's fit) resume.
         private bool _spectrumSpanFit;
         private bool _spectrumSpanManual;
+        // R260 (the «two different modes» bug): the fit edge's hysteresis
+        // latch — its Hz and the bin count it was computed on.
+        private double _spanFitLatchedHz;
+        private int _spanFitBins;
         // R259a (ENF's ask: «نمایش قله‌ای یا میله‌ای»): the STANDARD DISPLAY
         // MODES for the spectrum — 0 = TRACE (the line, the default),
         // 1 = BARS (the RTA bar graph: the visible span divides into
@@ -326,6 +345,7 @@ namespace Enf.OcsFFT.App.Views
             _liveFrameCount = 0;
             _liveSkippedTicks = 0;
             _livePausedAnnounced = false;
+            _liveMaskGain = null;   // R260: a fresh session starts unmasked
             // R258 (the "50 Hz on a 250 kHz axis" verdict): a live session
             // STARTS in fit-span mode — the X axis zooms to the signal's
             // band instead of stretching a 50 Hz line across 0.1 percent of
@@ -383,7 +403,7 @@ namespace Enf.OcsFFT.App.Views
             // نمی‌دونم یعنی داره کار می‌کنه یا چیز دیگری»): the LIVE
             // button itself says the session is HELD on your edit, so a
             // paused refresh can never read as a dead window.
-            if (_editor != null && _editor.IsModified)
+            if (_editor != null && _editor.IsModified && _liveMaskGain == null)
             {
                 if (!_livePausedAnnounced)
                 {
@@ -396,7 +416,13 @@ namespace Enf.OcsFFT.App.Views
             if (_livePausedAnnounced)
             {
                 _livePausedAnnounced = false;
-                LiveButton.Content = "Live scope ■";
+            }
+            // R260: the button names the ride (the mask is ON and live —
+            // not a dead chart).
+            string liveContent = _liveMaskGain != null ? "Live · mask ON" : "Live scope ■";
+            if (LiveButton.Content as string != liveContent)
+            {
+                LiveButton.Content = liveContent;
             }
             PullLiveSnapshot();
             if (_liveBlock != null)
@@ -563,6 +589,12 @@ namespace Enf.OcsFFT.App.Views
             _analyzing = true;
             AnalyzeButton.IsEnabled = false;
             HintText.Text = "Analyzing…";
+            // R260: the live mask snapshot, taken on the UI thread (the
+            // worker never touches the field — the user may Undo mid-flight;
+            // the in-flight analysis simply finishes unmasked or masked per
+            // THIS snapshot).
+            double[] liveMask = _liveRunning ? _liveMaskGain : null;
+            bool liveMaskWasWanted = liveMask != null;   // R260: for the retirement announcement
             System.Threading.Tasks.Task.Run(delegate
             {
                 SpectrumResult result;
@@ -601,6 +633,24 @@ namespace Enf.OcsFFT.App.Views
                 // forward transform (editing the previous analysis is discarded).
                 SpectrumEditor editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs);
                 double[] originalDb = (double[])result.Db.Clone();
+                // R260 (the real-time mask): the SAME gain array the editor
+                // applied rides THIS frame too — applied on the worker,
+                // before any consumer sees the spectrum. The editor opens
+                // MODIFIED (the orange reconstruction, the regions and the
+                // diff panel all work); originalDb stays the UNMASKED trace
+                // (line 1 = the before, line 0 = the after, live).
+                bool liveMaskApplied = false;
+                double[] maskedFrame = null;
+                if (liveMask != null && liveMask.Length == result.Re.Length)
+                {
+                    editor.ApplyMask(liveMask);
+                    liveMaskApplied = true;
+                    maskedFrame = editor.ToWaveform();   // the filtered signal (the IFFT rides the worker too)
+                }
+                else if (liveMask != null)
+                {
+                    liveMask = null;   // the block changed — the bins changed meaning (the callback announces)
+                }
                 // R258 (ENF's freeze verdict — the scope's render law comes
                 // to the FFT window): the MEASURE runs on the WORKER too.
                 // RenderEdited used to recompute ToWaveform (an IFFT), two
@@ -612,8 +662,10 @@ namespace Enf.OcsFFT.App.Views
                 // only PUSHES. The editor's frame/spectrum copies became
                 // LAZY — an edit path pays for them exactly when it edits.
                 SpectrumResult m = SpectrumAnalyzer.MeasureFromSpectrum(
-                    result.Re, result.Im, samples, fs, window, 8,
-                    windowParams, interpolation, true);
+                    liveMaskApplied ? editor.CopySpectrumRe() : result.Re,
+                    liveMaskApplied ? editor.CopySpectrumIm() : result.Im,
+                    liveMaskApplied ? maskedFrame : samples,
+                    fs, window, 8, windowParams, interpolation, true);
 
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -630,11 +682,32 @@ namespace Enf.OcsFFT.App.Views
                     _editedFrame = null;     // R258: lazy (unmodified renders never read them;
                     _editedRe = null;        // the first edit re-derives them from the editor)
                     _editedIm = null;
-                    _lastMaskGain = null;
-                    _lastMaskSummary = null;
-                    _maskRegionStarts = null;
-                    _maskRegionEnds = null;
-                    _maskRegionLabels = null;
+                    if (liveMaskApplied && _liveMaskGain != null)
+                    {
+                        // R260: the ride continues — this frame's mask state
+                        // IS the live mask state.
+                        _lastMaskGain = _liveMaskGain;
+                        _lastMaskSummary = (_liveMaskSummary ?? "masked") + " · LIVE (re-applied to every frame)";
+                        _maskRegionStarts = _liveMaskRegionStarts;
+                        _maskRegionEnds = _liveMaskRegionEnds;
+                        _maskRegionLabels = _liveMaskRegionLabels;
+                        _editedFrame = maskedFrame;   // the filtered waveform (the lazy arrays skip the copy)
+                    }
+                    else
+                    {
+                        if (_liveRunning && liveMaskWasWanted && _liveMaskGain != null)
+                        {
+                            // the block changed under the mask — the bins
+                            // changed meaning; retire the ride honestly.
+                            _liveMaskGain = null;
+                            hint = "The live mask retired — the block length changed (its bins changed meaning). Re-apply it on the new block.";
+                        }
+                        _lastMaskGain = null;
+                        _lastMaskSummary = null;
+                        _maskRegionStarts = null;
+                        _maskRegionEnds = null;
+                        _maskRegionLabels = null;
+                    }
                     HintText.Text = hint;
                     ApplySpectrumRender(m);
                     _analyzing = false;
@@ -834,8 +907,14 @@ namespace Enf.OcsFFT.App.Views
                     // the peak hold: per-bar max, re-seeded when the span,
                     // the block or the bin count changes (a bar that
                     // changes meaning must not carry an old peak).
+                    // R260: a re-seed needs a MEANINGFUL span change — half a
+                    // bar's width or more (a sub-bar edge wiggle re-maps no
+                    // bucket that matters; the old peak survives).
+                    double barWidthHz = (barHi - barLo) / DisplayBarCount;
+                    bool spanShifted = Math.Abs(_barPeakLo - barLo) > barWidthHz * 0.5
+                        || Math.Abs(_barPeakHi - barHi) > barWidthHz * 0.5;
                     if (_barPeakDb == null || _barPeakDb.Length != DisplayBarCount
-                        || Math.Abs(_barPeakLo - barLo) > 1e-9 || Math.Abs(_barPeakHi - barHi) > 1e-9
+                        || spanShifted
                         || _barPeakBins != m.Db.Length)
                     {
                         _barPeakDb = (double[])levels.Clone();
@@ -855,6 +934,53 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
+                    SpectrumChart.ClearLine(1);
+                }
+            }
+            else if (_displayMode == 3)
+            {
+                // R260 (ENF's ask: «فقط همون هارمونیکا رو نشون بده … این مود
+                // میله‌ای که صرفاً هارمونیکا رو نشون بده»): the HARMONIC BAR
+                // display — one bar per measured harmonic (H1 = the
+                // fundamental, then the analysis's harmonics), each at its
+                // OWN frequency slot (bar k is centred on k x f0), the
+                // calibrated amplitudes in dB. No continuous trace, no
+                // leakage skirt — the distortion analyser's view.
+                double f0 = m.InterpolatedFundamentalHz > 0 ? m.InterpolatedFundamentalHz : m.FundamentalHz;
+                if (f0 > 0 && f0 * 4.0 < _analysisFs)
+                {
+                    int harmCount = m.HarmonicAmplitudes == null ? 0 : m.HarmonicAmplitudes.Length;
+                    int bars = 1 + harmCount;   // H1 + H2..H(1+count)
+                    var levels = new double[bars];
+                    levels[0] = m.FundamentalAmplitude > 0
+                        ? Math.Max(SpectrumAnalyzer.DbFloor, 20.0 * Math.Log10(m.FundamentalAmplitude))
+                        : SpectrumAnalyzer.DbFloor;
+                    for (int h = 0; h < harmCount; h++)
+                    {
+                        double amp = m.HarmonicAmplitudes[h];
+                        levels[h + 1] = amp > 0
+                            ? Math.Max(SpectrumAnalyzer.DbFloor, 20.0 * Math.Log10(amp))
+                            : SpectrumAnalyzer.DbFloor;
+                    }
+                    double[] stair = SpectrumAnalyzer.BarStaircase(levels, yMin);
+                    var ys = new double[2 + stair.Length];
+                    ys[0] = yMin;
+                    ys[1] = yMin;   // the lead-in dead zone [0, f0/2): bar k centres on (k+1) x f0
+                    Array.Copy(stair, 0, ys, 2, stair.Length);
+                    double barRate = 4.0 / f0;
+                    SpectrumChart.SetLineData(0, ys, barRate, AnalyzerPointBudget);
+                    SpectrumChart.ClearLine(1);
+                    if (!_spectrumSpanManual)
+                    {
+                        // the harmonic view owns the span: the whole family
+                        SpectrumChart.SetXRange(0, (bars + 0.5) * f0);
+                    }
+                }
+                else
+                {
+                    // no fundamental found (or it sits past fs/4): the honest
+                    // trace — bars at a phantom f0 would be a lie.
+                    SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, AnalyzerPointBudget);
                     SpectrumChart.ClearLine(1);
                 }
             }
@@ -1055,6 +1181,24 @@ namespace Enf.OcsFFT.App.Views
             double right = strongestHz * 1.25;
             if (right < 20 * binHz) right = 20 * binHz;
             if (right > _analysisFs / 2) right = _analysisFs / 2;
+            // R260 (the «یکیشون باگ داشت … دو حالت مختلف» verdict): the fit
+            // edge LATCHES. It expands instantly (a new harmonic deserves
+            // the room) but shrinks only past 80 % — otherwise a one-bin hop
+            // of the strongest bin (two near-equal tones trading places,
+            // frame-to-frame noise) jerked the bars' bucket edges and
+            // re-seeded the peak hold on every frame: the two bar modes
+            // looked like two different bugs. A new block (a new bin count)
+            // clears the latch — the new grid earns its own fit.
+            if (_spanFitBins != m.Length)
+            {
+                _spanFitLatchedHz = 0;
+                _spanFitBins = m.Length;
+            }
+            if (_spanFitLatchedHz > 0 && right >= _spanFitLatchedHz * 0.80)
+            {
+                right = Math.Max(right, _spanFitLatchedHz);
+            }
+            _spanFitLatchedHz = right;
             return right;
         }
 
@@ -1127,7 +1271,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnDisplayModeChanged(object sender, SelectionChangedEventArgs e)
         {
             if (SpectrumChart == null || DisplayModeCombo == null) return;   // during InitializeComponent
-            int mode = Math.Max(0, Math.Min(2, DisplayModeCombo.SelectedIndex));
+            int mode = Math.Max(0, Math.Min(3, DisplayModeCombo.SelectedIndex));
             bool changed = mode != _displayMode;
             _displayMode = mode;
             _barPeakDb = null;   // a new mode re-seeds the peak hold
@@ -1141,7 +1285,9 @@ namespace Enf.OcsFFT.App.Views
                 : (mode == 1
                     ? "Display: BARS — the span divides into " + DisplayBarCount.ToString(CultureInfo.InvariantCulture)
                       + " bars; each bar reads its bucket's LOUDEST bin (the peak detector — a narrow spike never averages away)."
-                    : "Display: BARS + PEAK HOLD — the amber bars are the per-bar maximum since the mode started (switch modes or spans to re-seed).");
+                    : (mode == 2
+                        ? "Display: BARS + PEAK HOLD — the amber bars are the per-bar maximum since the mode started (switch modes or spans to re-seed)."
+                        : "Display: HARMONIC BARS — one bar per measured harmonic (H1, H2, H3, ...), each at its own frequency, the calibrated amplitude in dB. The measurement panel's HARMONICS section carries the exact numbers; no trace, no leakage skirt — the distortion analyser's view."));
         }
 
         private void OnSpanSet(object sender, RoutedEventArgs e)
@@ -2233,6 +2379,22 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _editor.ApplyMask(mask);
                 DescribeMask(mask, transition, shape);
+                // R260: the mask becomes the LIVE mask — it rides every
+                // frame from here (the worker re-applies this exact gain
+                // array to each new spectrum). Undo / Reset / a new mask
+                // replaces it; a block-length change retires it (its bins
+                // changed meaning).
+                _liveMaskGain = (double[])mask.Clone();
+                _liveMaskSummary = _lastMaskSummary;
+                _liveMaskRegionStarts = _maskRegionStarts == null ? null : (double[])_maskRegionStarts.Clone();
+                _liveMaskRegionEnds = _maskRegionEnds == null ? null : (double[])_maskRegionEnds.Clone();
+                _liveMaskRegionLabels = _maskRegionLabels == null ? null : (string[])_maskRegionLabels.Clone();
+                _livePausedAnnounced = false;
+                if (_liveRunning)
+                {
+                    LiveButton.Content = "Live · mask ON";
+                    HintText.Text = "The mask is LIVE — every new frame's spectrum is filtered through it (the orange trace is the filtered signal; Undo / Reset editor takes it off).";
+                }
                 RenderEdited();
             }
             catch (Exception ex)
@@ -2319,6 +2481,11 @@ namespace Enf.OcsFFT.App.Views
             }
 
             EnsureEditorArrays();   // R258: the lazy arrays exist before the first edit reads/mutates them
+            if (_liveMaskGain != null)
+            {
+                _liveMaskGain = null;   // R260: a bin edit ends the mask ride (it takes the pause-hold)
+                HintText.Text = "The live mask ride ended — a bin edit HOLDS the refresh (masks ride it; bin edits freeze it).";
+            }
 
             double freq = ParseField(BinFreqBox.Text);
             if (double.IsNaN(freq) || freq < 0)
@@ -2405,6 +2572,11 @@ namespace Enf.OcsFFT.App.Views
             }
 
             EnsureEditorArrays();   // R258: the lazy arrays exist before the first edit reads/mutates them
+            if (_liveMaskGain != null)
+            {
+                _liveMaskGain = null;   // R260: a bin edit ends the mask ride (it takes the pause-hold)
+                HintText.Text = "The live mask ride ended — a bin edit HOLDS the refresh (masks ride it; bin edits freeze it).";
+            }
             double freq = ParseField(BinFreqBox.Text);
             if (double.IsNaN(freq) || freq < 0)
             {
@@ -2441,6 +2613,7 @@ namespace Enf.OcsFFT.App.Views
         {
             EnsureEditorArrays();   // R258: lazy arrays before the edit path
             if (_editor == null || !_editor.Undo()) return;
+            _liveMaskGain = null;   // R260: Undo takes the live mask off (the ride ends)
             RenderEdited();
         }
 
@@ -2455,6 +2628,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_editor == null) return;
             EnsureEditorArrays();   // R258: the diff panel reads the pre-reset arrays
+            _liveMaskGain = null;   // R260: Reset takes the live mask off (the ride ends)
             _editor.Reset();
             _lastMaskGain = null;
             _lastMaskSummary = null;

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
@@ -8114,7 +8114,7 @@ def check_r255a_continuity():
         "the channel continuity law: the chart must be able to hide a line without dropping its data")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
-        ["R259"],   # R259: the round id advances with the round
+        ["R260"],   # R260: the round id advances with the round
         "the build id must name the round")
     return problems
 
@@ -8553,7 +8553,7 @@ def check_r258_fft_live_render():
     fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
         ["private void ApplySpectrumRender(SpectrumResult m)",
-         "result.Re, result.Im, samples, fs, window, 8,",   # the WORKER measure (inside Task.Run)
+         "liveMaskApplied ? editor.CopySpectrumRe() : result.Re,",   # the WORKER measure (inside Task.Run; R260 evolved the call to feed the riding mask)
          "private void EnsureEditorArrays()",
          "private static int LiveIntervalMs(int blockSamples)",
          "LiveIntervalMs(SelectedBlock())",
@@ -8789,6 +8789,127 @@ def check_r259a_display_modes():
     return problems
 
 
+def check_r260_window_feed_clock():
+    """R260 (ENF's bench round). Four laws:
+    (1) THE FREQUENCY CLOCK — triggered windows are slices of a live stream;
+        the re-arm gap between captures is real time the contiguous sample
+        clock denied (50 Hz read 53.998 — the exact bench number). AddWindow
+        feeds each window at its TRUE absolute position; same-window spans
+        decide the median (a window is contiguous stream — its spans are
+        period measurements by construction).
+    (2) THE FRONT-END LAW (BUG-020) — triggered windows pass
+        ScopeChannel.Process in-place at capture time, BEFORE history,
+        display, measurements, the tap hub (the root of 'FFT better in
+        rolling than triggered'), mask, search and export; the trigger
+        itself stays on the raw wire.
+    (3) THE REAL-TIME MASK — Apply Mask re-applies its gain array to every
+        live frame (the worker applies it before any consumer sees the
+        spectrum); BIN edits keep the pause-hold; Undo/Reset/a fresh
+        session end the ride; the fit edge LATCHES (the 'two different
+        modes' bug: a one-bin hop of the strongest bin jerked the bars'
+        buckets and re-seeded the peak hold every frame).
+    (4) THE HARMONIC BARS display — one bar per measured harmonic, at its
+        own frequency, the calibrated amplitude in dB."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+    rm = os.path.join(core, "Signals", "RunningMeasurements.cs")
+    ta = os.path.join(core, "Signals", "TriggeredAcquisition.cs")
+    ow = os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")
+    fft_cs = os.path.join(app, "Views", "FftAnalyzerWindow.xaml.cs")
+    fft_xaml = os.path.join(app, "Views", "FftAnalyzerWindow.xaml")
+    tests = os.path.join(core, "SelfTest", "SelfTestCases.cs")
+
+    def pins(where, text, needles, why):
+        for needle in needles:
+            if needle not in text:
+                problems.append("%s lost '%s' (%s)" % (where, needle, why))
+
+    # (1) the frequency clock
+    rm_code = read_text(rm).decode("utf-8-sig", errors="replace")
+    pins("RunningMeasurements.cs", rm_code,
+        ["public void AddWindow(double[] samples, long absoluteStartIndex)",
+         "_windowSerial++;",
+         "if (absoluteStartIndex > _absIndex) _absIndex = absoluteStartIndex;",
+         "after <= before",   # the defensive skip: a stamp can never run backwards
+         "int sameWindow = 0, total = 0;"],
+        "the frequency clock: window-stamped crossings + AddWindow + the same-window median")
+
+    # (2) the absolute trigger stamp + the front-end law
+    ta_code = read_text(ta).decode("utf-8-sig", errors="replace")
+    pins("TriggeredAcquisition.cs", ta_code,
+        ["public long TriggerAbsoluteIndex;",
+         "- triggerChunk.Length + local;"],
+        "the trigger's absolute stream position (both capture paths)")
+    if ta_code.count("long triggerAbsolute = sources[triggerChannel].SamplesEmitted") < 2:
+        problems.append("TriggeredAcquisition: BOTH capture paths must compute the trigger's absolute position from the source's own clock - found %d"
+                        % ta_code.count("long triggerAbsolute = sources[triggerChannel].SamplesEmitted"))
+
+    if ta_code.count("TriggerAbsoluteIndex = -1") < 2:
+        problems.append("TriggeredAcquisition: both result initializers must pre-set TriggerAbsoluteIndex = -1 (found %d)"
+                        % ta_code.count("TriggerAbsoluteIndex = -1"))
+
+    ow_code = read_text(ow).decode("utf-8-sig", errors="replace")
+    pins("OscilloscopeWindow.xaml.cs", ow_code,
+        ["private void ApplyChannelFrontEnd(",
+         "_chanCfg[ch].Process(window)",
+         "AddWindow(window, Math.Max(0, "],
+        "the front-end law (BUG-020): coupling/probe/invert applied in-place at capture time + the absolute feed")
+    if ow_code.count("ApplyChannelFrontEnd(result);") < 1:
+        problems.append("OscilloscopeWindow: the normal triggered loop lost its ApplyChannelFrontEnd(result) call")
+    # the history view must NOT re-couple (the entries were coupled at capture
+    # time; a second pass would double-apply AC coupling and invert) - the
+    # front-end calls must be exactly the two capture-time sites + the helper
+    if ow_code.count("ApplyChannelFrontEnd(") != 3:
+        problems.append("ApplyChannelFrontEnd must appear EXACTLY 3 times (the loop call + the segmented pre-history call + the definition) - found %d"
+                        % ow_code.count("ApplyChannelFrontEnd("))
+    # the segmented path couples BEFORE the history entry shares the arrays
+    if "ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows })" not in ow_code:
+        problems.append("the segmented path lost its pre-history front-end call (ApplyChannelFrontEnd BEFORE _history.Add shares the arrays)")
+    # the segmented slices carry no stream position: the measurement feed stays contiguous
+    if "TriggerAbsoluteIndex = -1" not in ow_code:
+        problems.append("the segmented TriggeredCaptureResult must carry TriggerAbsoluteIndex = -1 (the contiguous feed, as before)")
+
+    # (3) the real-time mask + the latched fit edge + the peak-hold tolerance
+    fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["private double[] _liveMaskGain;",
+         "double[] liveMask = _liveRunning ? _liveMaskGain : null;",
+         "editor.ApplyMask(liveMask);",
+         "bool liveMaskWasWanted",
+         "_editor.IsModified && _liveMaskGain == null",
+         "Live · mask ON",
+         "_liveMaskGain = null;   // R260: Undo takes the live mask off",
+         "_liveMaskGain = null;   // R260: Reset takes the live mask off",
+         "_liveMaskGain = null;   // R260: a fresh session starts unmasked",
+         "_spanFitLatchedHz",
+         "right >= _spanFitLatchedHz * 0.80",
+         "barWidthHz * 0.5"],
+        "the real-time mask ride + the latched fit edge (the two-modes bug) + the peak-hold tolerance")
+
+    # (4) the harmonic bars display
+    pins("FftAnalyzerWindow.xaml.cs", fft_code,
+        ["else if (_displayMode == 3)",
+         "int bars = 1 + harmCount;",
+         "Math.Min(3, DisplayModeCombo.SelectedIndex)",
+         "20.0 * Math.Log10(m.FundamentalAmplitude)"],
+        "the harmonic-bars display (one bar per measured harmonic, its own frequency, calibrated dB)")
+    fftx = read_text(fft_xaml).decode("utf-8-sig", errors="replace")
+    pins("FftAnalyzerWindow.xaml", fftx, ['Content="Harmonic bars"'], "the harmonic-bars combo item")
+
+    # the console battery pins the laws
+    t = read_text(tests).decode("utf-8-sig", errors="replace")
+    for label in ("the frequency-clock law: three one-crossing windows at their TRUE stream positions read 50.00 Hz exact",
+                  "the frequency-clock law: the within-window span",
+                  "the harmonic law: the 0.5 + 0.05 two-tone"):
+        if label not in t:
+            problems.append("SelfTestCases lost the R260 test '%s'" % label)
+    return problems
+
+
+CHECKS.extend([
+    ("R260 the window feed clock (same-window frequency median) + the front-end law (BUG-020) + the real-time mask + the latched fit edge + the harmonic bars", check_r260_window_feed_clock),
+])
 CHECKS.extend([
     ("R251c the zero-alloc drain law (GenerateInto slices, no per-pull arrays)", check_zero_alloc_drain),
     ("R251g the audit round (fmax, phase maxima, the time box, the renderer A/B)", check_r251g_audit),

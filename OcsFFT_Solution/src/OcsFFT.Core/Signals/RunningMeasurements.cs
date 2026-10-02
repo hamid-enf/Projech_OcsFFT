@@ -92,6 +92,20 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly long[] _downCrossings = new long[CrossingRing];
         private int _downCount;
         private int _downHead;
+        // R260 (the frequency-clock law, ENF's bench: the 50 Hz that read
+        // 54 Hz at 50 kS/s, worse at 10 k, both channels wrong at 100 k):
+        // the triggered windows are SLICES of a live stream — the re-arm
+        // gap between captures is real time, but the contiguous sample
+        // clock denied it, shortening every CROSS-WINDOW crossing span by
+        // the capture turnaround (54 Hz = a 74-sample bite out of every
+        // 1000-sample period). Each crossing now carries its WINDOW
+        // serial: spans whose crossings share a window are period
+        // measurements BY CONSTRUCTION (a window is contiguous stream);
+        // cross-window spans (true absolute positions, gap included)
+        // serve only when no window held a pair.
+        private readonly int[] _crossingWindow = new int[CrossingRing];
+        private readonly int[] _downWindow = new int[CrossingRing];
+        private int _windowSerial;   // 0 = the contiguous stream (rolling never bumps it)
         // R256 (the continuous-measurement law, BUG-018): the trigger loop
         // measures ONE WINDOW per capture, and a window can hold a single
         // cycle of the signal — the OLD per-capture Reset() wiped the
@@ -260,6 +274,25 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        /// <summary>R260 (the frequency-clock law): feed a CAPTURED
+        /// WINDOW that sits at a TRUE absolute stream position. The
+        /// window gets its own serial (its internal spans are trusted as
+        /// period measurements); the sample clock ADOPTS the true
+        /// position (forward-only) so cross-window spans carry the real
+        /// gap. The rolling path keeps the plain Add (serial 0, the
+        /// contiguous stream — its behavior is byte-for-byte
+        /// unchanged).</summary>
+        public void AddWindow(double[] samples, long absoluteStartIndex)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            _windowSerial++;
+            if (absoluteStartIndex > _absIndex) _absIndex = absoluteStartIndex;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                AddSample(samples[i]);
+            }
+        }
+
         /// <summary>
         /// Measured frequency in Hz: the MEDIAN interval between the LAST
         /// 64 up-crossings (the Schmitt law below), so the reading
@@ -280,22 +313,43 @@ namespace Enf.OcsFFT.Core.Signals
             if (_crossingCount < 2) return 0.0;
 
             // The intervals between consecutive crossings in the ring,
-            // oldest to newest. Each is >= 1 (crossing indices strictly
-            // increase), so the median can never divide by zero.
+            // oldest to newest. R260: spans whose crossings share a window
+            // serial are period measurements BY CONSTRUCTION (the window
+            // is a contiguous stream slice) — they decide the median
+            // whenever any exist; cross-window spans (true positions, the
+            // re-arm gap included) serve only the too-short-window regime
+            // (one crossing per window — the trigger-to-trigger interval).
             int intervals = _crossingCount - 1;
-            long[] spans = new long[intervals];
+            long[] inWindow = new long[intervals];
+            long[] all = new long[intervals];
+            int sameWindow = 0, total = 0;
             int oldest = (_crossingHead - _crossingCount + CrossingRing) % CrossingRing;
             for (int k = 0; k < intervals; k++)
             {
                 long before = _crossings[(oldest + k) % CrossingRing];
                 long after = _crossings[(oldest + k + 1) % CrossingRing];
-                spans[k] = after - before;
+                if (after <= before) continue;   // defensive: a never-monotone stamp never divides
+                all[total++] = after - before;
+                if (_crossingWindow[(oldest + k) % CrossingRing]
+                    == _crossingWindow[(oldest + k + 1) % CrossingRing])
+                {
+                    inWindow[sameWindow++] = after - before;
+                }
             }
-            Array.Sort(spans);
-            double median = intervals % 2 == 1
-                ? (double)spans[intervals / 2]
-                : 0.5 * (spans[intervals / 2 - 1] + spans[intervals / 2]);
-            return sampleRateHz / median;
+            if (sameWindow >= 1)
+            {
+                Array.Sort(inWindow, 0, sameWindow);
+                double median = sameWindow % 2 == 1
+                    ? (double)inWindow[sameWindow / 2]
+                    : 0.5 * (inWindow[sameWindow / 2 - 1] + inWindow[sameWindow / 2]);
+                return sampleRateHz / median;
+            }
+            if (total == 0) return 0.0;
+            Array.Sort(all, 0, total);
+            double fallback = total % 2 == 1
+                ? (double)all[total / 2]
+                : 0.5 * (all[total / 2 - 1] + all[total / 2]);
+            return sampleRateHz / fallback;
         }
 
         private void AddSample(double sample)
@@ -373,6 +427,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     _aboveBand = true;
                     _crossings[_crossingHead] = _absIndex;   // the ABSOLUTE stream index (R256)
+                    _crossingWindow[_crossingHead] = _windowSerial;   // R260: the window stamp
                     _crossingHead = (_crossingHead + 1) % CrossingRing;
                     if (_crossingCount < CrossingRing) _crossingCount++;
                 }
@@ -380,6 +435,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     _aboveBand = false;
                     _downCrossings[_downHead] = _absIndex;   // R254-a: the duty law's other half
+                    _downWindow[_downHead] = _windowSerial;   // R260: the window stamp
                     _downHead = (_downHead + 1) % CrossingRing;
                     if (_downCount < CrossingRing) _downCount++;
                 }
